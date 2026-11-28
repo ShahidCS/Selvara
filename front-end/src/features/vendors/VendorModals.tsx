@@ -1,4 +1,4 @@
-import { BusyButton, SelectList } from "@/components/ui";
+import { BusyButton, FormMessage, SelectList } from "@/components/ui";
 /* Short vendor dialogs: add certificate, flag finding, change tier. The record is a page (VendorDetail); add, reassess and waiver are form pages (VendorForms). */
 import { useState } from "react";
 import { API_ON } from "@/lib/rbac";
@@ -48,13 +48,12 @@ export const openAddCert = (L: LayerApi, id: string) => L.openModal("Add certifi
 function FindingForm({ id }: { id: string }) {
   const L = useLayer(); const act = useAct();
   const [title, setTitle] = useState(""); const [sev, setSev] = useState("Medium"); const [err, setErr] = useState(false);
-  const save = () => act(() => svc.addFinding(id, { title, sev }), (r) => { wsLog("vendor.finding.flagged", r.title + " (" + r.name + ")", "Vendor"); L.closeLayer(); L.toast("Finding flagged"); bumpData(); }, () => setErr(true));
+  const save = () => act(() => svc.addFinding(id, { title, sev }), (r) => { wsLog("vendor.finding.flagged", r.title + " (" + r.name + ")", "Vendor"); L.closeLayer(); L.toast("Finding flagged"); bumpData(); }, () => { setErr(true); document.getElementById("vff-title")?.focus(); });
   return (
     <>
       <div>
-        <div className="field"><label htmlFor="vff-title">Finding <Req /></label><input className="input" id="vff-title" data-focus maxLength={300} placeholder="e.g. Incident response SLA not evidenced" value={title} onChange={(e) => setTitle(e.target.value)} aria-invalid={err} aria-describedby={err ? "vff-err" : undefined} /></div>
+        <div className="field"><label htmlFor="vff-title">Finding <Req /></label><input className="input" id="vff-title" data-focus maxLength={300} placeholder="e.g. Incident response SLA not evidenced" value={title} onChange={(e) => { setTitle(e.target.value); setErr(false); }} aria-invalid={err} aria-describedby={err ? "vff-err" : undefined} />{err ? <FormMessage id="vff-err">Finding description is required.</FormMessage> : null}</div>
         <div className="field"><label htmlFor="vff-sev">Severity</label><SelectList className="select" id="vff-sev" value={sev} onChange={(e) => setSev(e.target.value)}>{FINDING_SEVS.map((s) => <option key={s}>{s}</option>)}</SelectList></div>
-        {errP("vff-err", err, "Finding description is required.")}
       </div>
       <Foot L={L} label="Flag" onSave={save} />
     </>

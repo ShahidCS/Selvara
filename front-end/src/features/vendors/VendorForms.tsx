@@ -28,7 +28,7 @@ function useSubmit(opts: { run: () => Promise<svc.Res<any>>; done: (r: any) => v
       const r = await opts.run();
       if (!r.ok) { opts.setBusy(false); if (INVALID.test(r.msg)) opts.setErr(r.msg); else { opts.setErr(""); L.toast(r.msg, false); } return; }
       opts.allowLeave(); opts.done(r);
-    } catch (x) { opts.setBusy(false); opts.setErr(""); L.toast(uiMessage(x) || FAIL_MSG, false); }
+    } catch (x) { opts.setBusy(false); const m = uiMessage(x) || FAIL_MSG; if (INVALID.test(m)) opts.setErr(m); else { opts.setErr(""); L.toast(m, false); } } // production refuses with the same words
   };
 }
 
@@ -47,6 +47,11 @@ export function VendorFormPage() {
   const { allowLeave } = useUnsavedGuard(dirty, L);
   const ref = useRef<HTMLInputElement>(null); useEffect(() => { ref.current?.focus(); }, []);
   const back = { href: LIST, label: "Third parties" };
+  /** Which field a refusal is about, so the message sits under it and only that field is marked invalid (as on the waiver form). */
+  const errField = !err ? "" : /vendor name/i.test(err) ? "name" : /score/i.test(err) ? "score" : "";
+  const errMsg = (f: string) => errField === f ? <FormMessage id="vn-err">{err}</FormMessage> : null;
+  const inv = (f: string) => ({ "aria-invalid": errField === f, "aria-describedby": errField === f ? "vn-err" : undefined });
+  useEffect(() => { if (errField) document.getElementById("vn-" + errField)?.focus(); }, [errField, err]);
   const submit = useSubmit({ run: () => svc.createVendor({ name, cat, tier, score }), allowLeave, setErr, setBusy,
     done: (r) => { wsLog("vendor.added", r.name + ", " + r.tier + " tier", "Vendor"); L.toast("Vendor added"); bumpData(); const v = DATA.vendors.find((x: any) => x.name === r.name); go(v ? `${LIST}/${encodeURIComponent(v.id)}` : LIST); } });
   if (!vendorCanManage(role)) return <Denied title="Add vendor" back={back} />;
@@ -55,16 +60,16 @@ export function VendorFormPage() {
       <div className="scroll rec-scroll"><form className="rec-form" onSubmit={submit} noValidate>
         <PrefillBanner form="vendor" onFill={fill} filled={pf.count} />
         <FormSection n={1} title="Vendor" note="Who the third party is and how critical it is.">
-          <div className={pf.cls("name")}><label htmlFor="vn-name">Vendor name <Req />{pf.tag("name")}</label><input ref={ref} className="input" id="vn-name" maxLength={120} placeholder="e.g. Acme Cloud" value={name} onChange={(e) => { setName(e.target.value); pf.clear("name"); }} aria-invalid={!!err} aria-describedby={err ? "vn-err" : undefined} /></div>
+          <div className={pf.cls("name")}><label htmlFor="vn-name">Vendor name <Req />{pf.tag("name")}</label><input ref={ref} className="input" id="vn-name" maxLength={120} placeholder="e.g. Acme Cloud" value={name} onChange={(e) => { setName(e.target.value); pf.clear("name"); setErr(""); }} {...inv("name")} />{errMsg("name")}</div>
           <div style={grid2}>
             <div className={pf.cls("cat")}><label htmlFor="vn-cat">Category{pf.tag("cat")}</label><input className="input" id="vn-cat" maxLength={80} placeholder="e.g. Messaging" value={cat} onChange={(e) => { setCat(e.target.value); pf.clear("cat"); }} /></div>
             <div className={pf.cls("tier")}><label htmlFor="vn-tier">Tier{pf.tag("tier")}</label><select className="select" id="vn-tier" value={tier} onChange={(e) => { setTier(e.target.value); pf.clear("tier"); }}>{VENDOR_TIERS.map((x) => <option key={x}>{x}</option>)}</select></div>
           </div>
         </FormSection>
         <FormSection n={2} title="Initial risk" note="You can reassess later; the tier sets the cadence.">
-          <div className={pf.cls("score")}><label htmlFor="vn-score">Initial risk score (0-100){pf.tag("score")}</label><input className="input" id="vn-score" type="number" min={0} max={100} step="any" value={score} onChange={(e) => { setScore(e.target.value); pf.clear("score"); }} /></div>
+          <div className={pf.cls("score")}><label htmlFor="vn-score">Initial risk score (0-100){pf.tag("score")}</label><input className="input" id="vn-score" type="number" min={0} max={100} step="any" value={score} onChange={(e) => { setScore(e.target.value); pf.clear("score"); setErr(""); }} {...inv("score")} />{errMsg("score")}</div>
         </FormSection>
-        {err ? <FormMessage id="vn-err">{err}</FormMessage> : null}
+        {err && !errField ? <FormMessage id="vn-err">{err}</FormMessage> : null}
         <FormActions><button type="button" className="btn btn-secondary" onClick={() => go(LIST)}>Cancel</button><button type="submit" className="btn btn-primary" disabled={busy}>Add vendor</button></FormActions>
       </form></div>
     </Page>
