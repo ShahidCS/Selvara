@@ -72,7 +72,7 @@ export default function RiskModule() {
           {TABS.map((t) => <button key={t[0]} id={`risk-tab-${t[0]}`} role="tab" aria-selected={tab === t[0]} aria-controls="riskMain" style={{ whiteSpace: "nowrap" }} onClick={() => riskSetTab(t[0])}>{t[1]}</button>)}
         </div>
       </div>
-      <div className="scroll" id="riskMain" role="tabpanel" aria-labelledby={`risk-tab-${tab}`} style={{ flex: "1 1 auto", minHeight: 0, overflow: "auto", display: "flex", flexDirection: "column", gap: 14, paddingRight: 2 }}>
+      <div className="scroll" id="riskMain" role="tabpanel" tabIndex={0} aria-labelledby={`risk-tab-${tab}`} style={{ flex: "1 1 auto", minHeight: 0, overflow: "auto", display: "flex", flexDirection: "column", gap: 14, paddingRight: 2 }}>
         {tab === "dash" ? <RiskDash /> : tab === "reg" ? <RiskRegister /> : tab === "crit" ? <RiskCrit /> : tab === "ip" ? <RiskParties /> : <RiskGov />}
       </div>
     </Page>

@@ -1,5 +1,5 @@
 import { adminLog } from "@/lib/adminAudit";
-import { Chip, DataTable, Icon, KpiStrip, KpiTile, Page, Ring, StatusChip, Table, type DTColumn, Person } from "@/components/ui";
+import { Chip, DataTable, Icon, KpiStrip, KpiTile, Page, Ring, StatusChip, Table, type DTColumn, Person, RowActions } from "@/components/ui";
 import { DATA } from "@/lib/data";
 import { useApp, useData } from "@/lib/store";
 import { hasRole } from "@/lib/sod";
@@ -101,10 +101,11 @@ function AiList() {
                       <tr key={s.id}>
                         <td className="strong" style={{ minWidth: 200 }}>{s.name}<div style={{ fontSize: ".75rem", color: "var(--muted)", fontWeight: 400 }}>{s.data} · {s.risk}</div></td>
                         <td style={{ fontSize: ".75rem" }}>{s.found}</td><td style={{ fontSize: ".75rem", color: "var(--muted)" }}>{s.where}</td>
-                        <td className="r"><div style={{ display: "flex", flexWrap: "wrap", gap: 4, justifyContent: "flex-end" }}>
-                          <button className="btn btn-ghost sm" disabled={!canReg} aria-label={`Register ${s.name}`} onClick={() => go(`/ws/ai/new/${encodeURIComponent(s.id)}`)}><Icon name="plus" />Register</button>
-                          <button className="btn btn-ghost sm" disabled={!canReg} aria-label={`Dismiss ${s.name}`} onClick={() => dismiss(s.id, s.name)}><Icon name="x" />Dismiss</button>
-                        </div></td>
+                        {/* A3: two row actions fold into "More actions" */}
+                        <td className="r"><RowActions of={s.name} actions={[
+                          { label: "Register", icon: "plus", name: `Register ${s.name}`, whyNot: canReg ? null : "Your role cannot register AI systems", run: () => go(`/ws/ai/new/${encodeURIComponent(s.id)}`) },
+                          { label: "Dismiss", icon: "x", name: `Dismiss ${s.name}`, whyNot: canReg ? null : "Your role cannot dismiss a finding", run: () => dismiss(s.id, s.name) },
+                        ]} /></td>
                       </tr>
                     ))}
                   </Table>

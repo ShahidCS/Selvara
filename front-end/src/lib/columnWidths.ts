@@ -6,7 +6,7 @@ export const COLUMN_WIDTHS: Record<string, number> = {
   // A3: the title (a risk, a control statement) is the column people read; it also takes any spare width (DataTable `grow`)
   title: 260, name: 220,
   // identifiers and short codes
-  id: 110, seq: 64, ref: 120, ver: 90, hash: 140, ticket: 120, chain: 80,
+  id: 110, seq: 64, order: 56, ref: 120, ver: 90, hash: 140, ticket: 120, chain: 80,
   // statuses, levels and small values
   status: 130, mfa: 130, level: 110, sev: 100, tier: 100, result: 110, verified: 100, scope: 130, currency: 90, tax: 90, uses: 70,
   // people and roles

@@ -141,7 +141,12 @@ export function DataTable<T>(p: DataTableProps<T>) {
         let rest = root?.textContent || ""; chips.forEach((ch) => { rest = rest.replace(ch.textContent || "", ""); });
         // the chips' own widths plus the gaps between them: never the cell's width, so a wider column cannot make the next measurement wider
         if (root && !rest.trim()) { const list = [...chips]; w = list.reduce((a, ch, i) => a + ch.scrollWidth + (i ? Math.max(0, ch.getBoundingClientRect().left - list[i - 1].getBoundingClientRect().right) : 0), 0); }
-        else chips.forEach((ch) => { w = Math.max(w, ch.scrollWidth); });
+        else {
+          // a chip after a short value (a score, an icon): that value and the chip; after long text (a title): the chip alone, so a title
+          // column is never sized by its text
+          const left = root ? root.getBoundingClientRect().left : 0;
+          chips.forEach((ch) => { const off = ch.getBoundingClientRect().left - left; w = Math.max(w, ch.scrollWidth + (off > 0 && off <= 64 ? off : 0)); });
+        }
       }
       if (!w) return;
       const cs = getComputedStyle(td); const total = Math.ceil(w + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight)) + 2;

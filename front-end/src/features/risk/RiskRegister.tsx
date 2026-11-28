@@ -34,7 +34,8 @@ const COLS: DTColumn<Risk>[] = [
   { key: "prio", header: "Priority", width: 90, value: (r) => riskPriority(r), render: (r) => <span className="tag">{riskPriority(r)}</span> },
   { key: "treat", header: "Treatment", width: 110, value: (r) => r.treat, render: (r) => r.treat },
   { key: "status", header: "Status", value: (r) => r.status, render: (r) => <StatusChip s={r.status} /> },
-  { key: "next", header: "Suggested next step", width: 200, value: (r) => riskNextStep(r) || "", render: (r) => riskNextStep(r) || <span style={{ color: "var(--faint)" }}>None</span> },
+  // A3: shown from the Columns menu, so Status stays in view at 1280px
+  { key: "next", header: "Suggested next step", width: 200, defaultHidden: true, value: (r) => riskNextStep(r) || "", render: (r) => riskNextStep(r) || <span style={{ color: "var(--faint)" }}>None</span> },
 ];
 
 export default function RiskRegister() {
