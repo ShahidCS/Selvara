@@ -98,7 +98,7 @@ const DIALOGS: { role: string; path: string; open: (p: import("@playwright/test"
   { role: "admin", path: "/ws/team", open: async (p) => { await p.getByRole("button", { name: /^Change role of / }).first().click(); } },
   { role: "admin", path: "/ws/api", open: async (p) => { await p.getByRole("button", { name: /^More actions for |^Revoke / }).first().click(); const r = p.getByRole("menuitem", { name: /^Revoke/ }); if (await r.count()) await r.first().click(); } },
   { role: "admin", path: "/ws/issues", open: async (p) => { await p.keyboard.press("Control+k"); } },
-  { role: "admin", path: "/ws/access", open: async (p) => { await p.getByRole("button", { name: /^Revoke / }).first().click(); } },
+  { role: "employee", path: "/ws/work", open: async (p) => { await p.getByRole("tab", { name: /^Policies/ }).first().click(); await p.getByRole("button", { name: "Read & acknowledge" }).first().click(); } },
 ];
 for (const d of DIALOGS) {
   test(`a11y dialog: ${d.path}`, async ({ browser }, ti) => {
