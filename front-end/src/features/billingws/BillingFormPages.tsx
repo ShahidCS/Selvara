@@ -73,7 +73,7 @@ function PlanChangeSummary({ to, close, run }: { to: string; close: () => void; 
   return (
     <>
       <dl className="meta-grid lstart" style={{ margin: 0 }}>
-        <dt>Price</dt><dd className="num">{cur ? `${money(cur.price)}/mo → ` : ""}{money(next.price)}/mo, billed {s.cycle.toLowerCase()}</dd>
+        <dt>Price</dt><dd className="num">{cur ? `${money(cur.price)}/mo → ` : ""}{money(next.price)}/mo, billed {s.cycle === "Annual" ? "annually" : s.cycle === "Monthly" ? "monthly" : s.cycle.toLowerCase()}</dd>
         <dt>Seats</dt><dd>{next.seats} seats ({s.seatsUsed} in use)</dd>
         <dt>Modules</dt><dd>{lost.length ? <>You lose {lost.join(", ")}</> : "No module is lost"}</dd>
         <dt>Applies</dt><dd>From the next billing cycle, {s.nextInvoice}</dd>
