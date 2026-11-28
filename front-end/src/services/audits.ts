@@ -90,20 +90,44 @@ export function endAuditorAccess(id: string, reason = "") {
 export function freezePopulations(id: string) {
   return viaApi(() => { const a = need(id); guard(whyCannotManage()); a.populationsFrozen = true; return true; }, () => post<boolean>(`/audits/${enc(id)}/populations/freeze`, {}));
 }
+/** The stage after this one, or null once the engagement is complete (a stage not in the list restarts at Planned, as before). */
+export const nextStage = (a: any): string | null => DATA.auditStages[DATA.auditStages.indexOf(a.stage) + 1] ?? null;
+/** Moves the engagement to the next stage and writes the audit entry. Completing locks it, so it follows the same rules as "Complete & end
+ *  auditor access": nothing waiting for a decision, and a reason when findings or requests are still open. Any other move can be undone. */
 export function advanceStage(id: string, reason = "") {
   return viaApi(() => {
     const a = need(id); guard(whyCannotManage());
     const i = DATA.auditStages.indexOf(a.stage);
     if (i < DATA.auditStages.length - 1) {
-      const next = DATA.auditStages[i + 1];
+      const from = String(a.stage); const next = DATA.auditStages[i + 1]; const me = getActor().name;
+      let why = "";
       if (next === "Complete") {
         guard(whyCannotComplete(a));
         if (a.auditorAccess === "granted") throw new SodError("Use \"Complete & end auditor access\" so the external auditor is revoked and the reason is recorded.");
+        why = needsCloseReason(a) ? reasonText(reason, 10, "A reason for closing with open findings or outstanding requests") : String(reason).trim().slice(0, 500);
       }
-      a.stage = next; a.progress = Math.min(100, STAGE_PROGRESS[i + 1]); return { stage: a.stage as string };
+      a.stage = next; a.progress = Math.min(100, STAGE_PROGRESS[i + 1]);
+      a.lastAdvance = next === "Complete" ? undefined : { from, to: next, by: me };
+      wsLog("audit.stage.advanced", `${a.id} ${a.name} → ${next}` + (next === "Complete" ? ` by ${me}` + (why ? `: ${why}` : "") : ""), "Audit");
+      return { stage: a.stage as string };
     }
     return null;
   }, () => post<{ stage: string } | null>(`/audits/${enc(id)}/advance`, { reason }));
+}
+/** Undoes the latest stage move (the toast's Undo). The same management check as advancing; only the person who made the move; only while the
+ *  engagement is still at the stage that move reached (`from`); never back to Planned while an external auditor has access. Audited. */
+export function revertStage(id: string, from: string) {
+  return viaApi(() => {
+    const a = need(id); guard(whyCannotManage());
+    if (a.stage === "Complete") throw new SodError("This engagement is complete and locked.");
+    const last = a.lastAdvance as { from: string; to: string; by: string } | undefined;
+    if (!last || last.to !== a.stage || a.stage !== from) throw new SodError("Only the latest stage move can be undone, while the engagement is still at that stage.");
+    if (!samePerson(getActor().name, last.by)) throw new SodError("Only the person who moved the stage can undo it.");
+    if (last.from === "Planned" && a.auditorAccess === "granted") throw new SodError("Auditor access is live, so the engagement stays in Fieldwork. End the access first.");
+    a.stage = last.from; a.progress = STAGE_PROGRESS[Math.max(0, DATA.auditStages.indexOf(last.from))]; a.lastAdvance = undefined;
+    wsLog("audit.stage.reverted", `${a.id} ${a.name}: ${from} → ${a.stage} (undo by ${getActor().name})`, "Audit");
+    return { stage: a.stage as string };
+  }, () => post<{ stage: string }>(`/audits/${enc(id)}/stage/undo`, { from }));
 }
 /** Management PBC items: only management advances them (auditors raise information requests instead). */
 export function cyclePbc(id: string, pid: string) {

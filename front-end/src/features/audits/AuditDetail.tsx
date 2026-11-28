@@ -9,7 +9,6 @@ import { useGo } from "@/lib/route";
 import { useLayer } from "@/hooks/useLayer";
 import { useSyncExternalStore } from "react";
 import { API_ON } from "@/lib/rbac";
-import { DATA } from "@/lib/data";
 import { askReason } from "@/components/kit/ReasonDialog";
 import { g4Meta } from "@/services/ws";
 import * as svc from "@/services/audits";
@@ -63,11 +62,17 @@ export function AuditDetail({ id }: { id: string }) {
     await svc.freezePopulations(id);
     wsLog("audit.populations.frozen", a.name, "Audit"); L.toast("Populations frozen for " + a.name); bumpData();
   });
-  const nextIsComplete = DATA.auditStages[DATA.auditStages.indexOf(a.stage) + 1] === "Complete";
-  const advance = () => API_ON && nextIsComplete ? askReason(L, { title: "Complete " + a.name, label: svc.needsCloseReason(a) ? "Reason for closing with open findings or outstanding requests" : "Closing note (optional)", min: svc.needsCloseReason(a) ? 10 : 0, max: 500, confirm: "Complete engagement",
-    intro: "Completing locks the engagement.", run: async (why) => { await svc.advanceStage(id, why); return a.name + " completed"; } }) : attempt(L, async () => {
-    const r = await svc.advanceStage(id);
-    if (r) { wsLog("audit.stage.advanced", `${a.id} ${a.name} → ${r.stage}`, "Audit"); L.toast(a.name + " moved to " + r.stage); bumpData(); }
+  const next = svc.nextStage(a); const nextIsComplete = next === "Complete";
+  /* Completing locks the engagement, so it is confirmed first. Any other move happens at once and the toast offers Undo (the service checks
+     and audits the undo as it does the move). */
+  const undo = (from: string, to: string) => attempt(L, async () => {
+    const r = await svc.revertStage(id, from);
+    L.toast(`${a.name} moved back to ${r?.stage ?? to}`); bumpData();
+  });
+  const advance = () => nextIsComplete ? askReason(L, { title: `Complete ${a.name}?`, label: svc.needsCloseReason(a) ? "Reason for closing with open findings or outstanding requests" : "Closing note (optional)", min: svc.needsCloseReason(a) ? 10 : 0, max: 500, confirm: "Complete engagement",
+    intro: "Completing locks the engagement: its requests, findings and shared records can no longer change. This cannot be undone.", run: async (why) => { await svc.advanceStage(id, why); return a.name + " completed"; } }) : attempt(L, async () => {
+    const from = a.stage; const r = await svc.advanceStage(id);
+    if (r) { L.toast(`${a.name} moved to ${r.stage}`, "ok", { action: { label: "Undo", run: () => undo(r.stage, from) } }); bumpData(); }
   });
   const cycle = (pid: string) => attempt(L, async () => {
     const r = await svc.cyclePbc(id, pid);
@@ -215,7 +220,7 @@ export function AuditDetail({ id }: { id: string }) {
       <>
         <StageChip st={a.stage} />
         <button className="btn btn-secondary" onClick={report}><Icon name="reports" />Generate report</button>
-        {a.stage !== "Complete" ? <button className="btn btn-primary" {...dis(manageWhy)} onClick={advance}><Icon name="check" />Advance stage</button> : null}
+        {a.stage !== "Complete" && next ? <button className="btn btn-primary" {...dis(manageWhy)} onClick={advance}><Icon name="check" />{nextIsComplete ? "Complete engagement" : `Move to ${next}`}</button> : null}
       </>}>
       <div className="card">
         <div className="c-head" style={{ padding: "0 8px" }}>

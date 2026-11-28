@@ -5,7 +5,7 @@ import { DATA } from "@/lib/data";
 import { API_ON } from "@/lib/rbac";
 import { askReason } from "@/components/kit/ReasonDialog";
 import { wsLog } from "@/lib/audit";
-import { hasRole } from "@/lib/sod";
+import { hasRole, SodError } from "@/lib/sod";
 import { bumpData, useApp, useData, useModState } from "@/lib/store";
 import { TRUST } from "@/lib/trustData";
 import * as svc from "@/features/trust/services/trust";
@@ -34,14 +34,15 @@ export default function TrustAdmin({ L, setPublic }: { L: LayerApi; setPublic: (
   /** The approver chooses which documents under NDA to share (none chosen is refused, here and on the server). */
   const approve = (id: string) => { if (TRUST.requests.some((x) => x.id === id)) L.openModal("Approve access request", <ApproveForm id={id} L={L} />); };
   const deny = (id: string) => { if (TRUST.requests.some((x) => x.id === id)) L.openModal("Deny access request", <DenyForm id={id} L={L} />); };
-  const revoke = (i: number) => API_ON ? askReason(L, { title: "Revoke Trust Center access", label: "Reason", confirm: "Revoke access", danger: true, intro: `${TRUST.accounts[i]?.company}'s viewers lose access to private documents at once.`,
-    run: async (why) => { await svc.revokeAccount(i, why); return `${TRUST.accounts[i]?.company ?? "Account"} access revoked`; } }) : attempt(L, async () => {
-    const a = await svc.revokeAccount(i);
-    if (!a) return;
-    wsLog("trust.account.revoked", a.company, "Policy"); L.toast(a.company + " access revoked"); bumpData();
-  });
-  const unblock = (d: string) => API_ON ? askReason(L, { title: "Unblock " + d, label: "Reason", confirm: "Unblock", intro: "Someone else must approve requests from this domain afterwards.",
-    run: async (why) => { await svc.unblockDomain(d, why); return d + " unblocked"; } }) : attempt(L, async () => { await svc.unblockDomain(d); wsLog("trust.domain.unblocked", d, "Policy"); L.toast(d + " unblocked"); bumpData(); });
+  /* Revoking and unblocking ask for a reason first, in both modes (production records it on the server; the demonstration logs it here). */
+  const revoke = (i: number) => askReason(L, { title: `Revoke ${TRUST.accounts[i]?.company ?? "this account"}'s access?`, label: "Reason", confirm: "Revoke access", danger: true, intro: `${TRUST.accounts[i]?.company}'s viewers lose access to private documents at once.`,
+    run: async (why) => {
+      const a = await svc.revokeAccount(i, why); if (!a) throw new SodError("This account no longer exists.");
+      if (!API_ON) wsLog("trust.account.revoked", `${a.company}; reason: ${why}`, "Policy");
+      return `${a.company} access revoked`;
+    } });
+  const unblock = (d: string) => askReason(L, { title: `Unblock ${d}?`, label: "Reason", confirm: "Unblock", intro: "Someone else must approve requests from this domain afterwards.",
+    run: async (why) => { await svc.unblockDomain(d, why); if (!API_ON) wsLog("trust.domain.unblocked", `${d}; reason: ${why}`, "Policy"); return d + " unblocked"; } });
   const toggleChatbot = () => attempt(L, async () => { const on = await svc.setChatbot(!TRUST.chatbot); wsLog("trust.chatbot." + (on ? "enabled" : "disabled"), "Trust Center chatbot", "Policy"); bumpData(); });
   const doToggleVis = (i: number) => attempt(L, async () => {
     const t = await svc.toggleVisibility(i);

@@ -12,6 +12,7 @@ import { clampText } from "@/lib/security";
 import { ANSWER_LIB, VENDOR_Q } from "@/lib/trustData";
 import { apiFetch, viaApi } from "@/services/http";
 import { wsPost, wsUpload } from "@/services/ws";
+import { API_ON } from "@/lib/rbac";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const stillPending = (id?: string) => !!id && getApproval(id)?.status === "Pending";
@@ -33,8 +34,8 @@ export const qContributors = (q: any): string[] => [q.author, ...(q.editors || [
 registerApprovalHandler("q.send", {
   apply: (ap) => {
     const q = DATA.questionnaires.find((x) => x.qid === payloadStr(ap, "qid")); if (!q) throw new SodError("Questionnaire not found.");
-    const b = parseInt(String(q.prog).split("/")[1], 10);
-    q.prog = b + " / " + b; q.status = "Complete"; q.due = "Submitted"; q.sentBy = ap.requestedBy; q.reviewedBy = ap.approvals.map((x) => x.by).join(", "); delete q.pendingSend;
+    // what is sent is what the reviewer saw: the answers so far (the count is no longer set to "all answered" here)
+    answersOf(q); q.status = "Complete"; q.due = "Submitted"; q.sentBy = ap.requestedBy; q.reviewedBy = ap.approvals.map((x) => x.by).join(", "); delete q.pendingSend;
     wsLog("questionnaire.completed", `${q.name} (sent externally; author ${q.author || ap.requestedBy}; reviewed by ${q.reviewedBy})`, "Vendor");
   },
   closed: (ap) => { const q = DATA.questionnaires.find((x) => x.qid === payloadStr(ap, "qid")); if (q) delete q.pendingSend; },
@@ -73,6 +74,25 @@ export function importQuestionnaire(name: string, total: number, due: string) {
   return viaApi(() => { work("importing a questionnaire"); const q: any = { name, prog: "0 / " + total, status: "Not started", due: due || "TBD", author: getActor().name, editors: [] }; qid(q); DATA.questionnaires.unshift(q); return { name }; },
     () => wsPost<any>("/ws/questionnaires", { name, total, due }));
 }
+/** One answered question as the reviewer sees it: the answer, and the library answer it was drafted from (`source`, empty when none was used). */
+export interface QAnswer { n: number; q: string; a: string; source: string; verified: boolean }
+/** A draft made from the answer library. Demonstration only and synthetic: the imported file's own questions are not kept, so the library
+ *  question stands in for question `n`. */
+const draftFromLibrary = (n: number): QAnswer => {
+  const lib = ANSWER_LIB.length ? ANSWER_LIB[(n - 1) % ANSWER_LIB.length] : null;
+  return lib ? { n, q: lib.q, a: lib.a, source: lib.id ?? "Answer library", verified: !!lib.verified } : { n, q: `Question ${n}`, a: "", source: "", verified: false };
+};
+/** Each answered question with its answer, so the author and the reviewer see what is sent (B3, D2-27). The demonstration drafts one from the
+ *  answer library for every answered question (also the ones answered before drafts were kept). Production does not keep answers question by
+ *  question yet: null. */
+export function answersOf(q: any): QAnswer[] | null {
+  if (API_ON) return Array.isArray(q?.answers) ? q.answers : null;
+  if (!q) return [];
+  const [a] = splitProg(q.prog);
+  if (!Array.isArray(q.answers)) q.answers = [];
+  while (q.answers.length < (a || 0)) q.answers.push(draftFromLibrary(q.answers.length + 1));
+  return q.answers;
+}
 export function advanceQuestionnaire(i: number) {
   return viaApi(() => {
     work("answering questions");
@@ -80,8 +100,10 @@ export function advanceQuestionnaire(i: number) {
     if (q.status === "Complete") throw new SodError("This questionnaire has already been sent.");
     if (stillPending(q.pendingSend)) throw new SodError("This questionnaire is awaiting review and cannot be edited.");
     const [a0, b] = splitProg(q.prog);
+    answersOf(q); // the answers so far, before the count moves on
     const a = Math.min(b, a0 + 10);
     q.prog = a + " / " + b; q.status = a >= b ? "Complete" : "In progress";
+    answersOf(q); // drafts for the questions just answered
     const me = getActor().name; q.editors = Array.from(new Set([...(q.editors || []), me])); qid(q);
     return { q, a, b };
   }, () => wsPost<any>(`/ws/questionnaires/${encodeURIComponent(DATA.questionnaires[i]?.qid ?? "")}/advance`, {}));

@@ -1,6 +1,6 @@
 /* Shared UI for four-eyes steps (contract: docs/security/SOD_MATRIX.md): service-error toasts and the pending-approvals card.
  * Disabled buttons always show the reason text (never a silent disable). The UI is not a control: services enforce the same rules. */
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Chip, Icon } from "@/components/ui";
 import { LayerFoot, useLayer } from "@/components/shell/LayerProvider";
 import type { LayerApi } from "@/components/shell/LayerProvider";
@@ -23,7 +23,7 @@ export const WhyNot = ({ text, id }: { text: string | null; id?: string }) => (t
 
 const VERB: Record<Decision, string> = { approve: "Approve", reject: "Reject", withdraw: "Withdraw" };
 
-function DecideForm({ a, decision }: { a: Approval; decision: Decision }) {
+function DecideForm({ a, decision, review }: { a: Approval; decision: Decision; review?: ReactNode }) {
   const L = useLayer();
   const [reason, setReason] = useState(""); const [err, setErr] = useState("");
   const go = () => attempt(L, async () => {
@@ -36,6 +36,10 @@ function DecideForm({ a, decision }: { a: Approval; decision: Decision }) {
       <div>
         <p style={{ margin: "0 0 8px", fontSize: ".8125rem" }}>{VERB[decision]}: <strong>{a.title}</strong></p>
         <p className="field help" style={{ margin: "0 0 10px" }}>Requested by {a.requestedBy} · {a.id}. {decision === "approve" ? (a.needs > 1 ? `Needs ${a.needs} different approvers (${a.approvals.length} recorded).` : "Your decision is recorded in the audit log with your name and reason.") : decision === "reject" ? "The change will not be applied." : "Withdrawing is not a rejection."}</p>
+        {/* What is being approved, read before deciding: it takes the first focus, above the reason (B3). */}
+        {review && decision !== "withdraw" ? (
+          <div role="region" aria-label="What you are deciding on" tabIndex={0} data-focus style={{ border: "1px solid var(--line)", borderRadius: 10, padding: "4px 12px", margin: "0 0 12px" }}>{review}</div>
+        ) : null}
         {decision !== "withdraw" ? (
           <div className="field"><label htmlFor="ap-reason">Reason <span style={{ color: "var(--bad-ink)" }}>*</span></label><textarea className="input" id="ap-reason" data-focus rows={3} maxLength={300} style={{ resize: "vertical" }} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "ap-err" : undefined} /></div>
         ) : null}
@@ -49,7 +53,9 @@ function DecideForm({ a, decision }: { a: Approval; decision: Decision }) {
 const statusChip = (s: Approval["status"]) => s === "Approved" ? <Chip cls="ok" icon="check">Approved</Chip> : s === "Pending" ? <Chip cls="warn" icon="clock">Pending</Chip> : s === "Rejected" ? <Chip cls="bad" icon="x">Rejected</Chip> : <Chip cls="neutral" icon="dot">{s}</Chip>;
 
 /** Card listing pending (and the latest decided) approval requests whose `kind` starts with one of `prefix`. */
-export function ApprovalsPanel({ prefix, title = "Pending approvals" }: { prefix: string | string[]; title?: string }) {
+export function ApprovalsPanel({ prefix, title = "Pending approvals", review }: { prefix: string | string[]; title?: string;
+  /** What a request changes, shown in full in the Approve and Reject dialogs before the reason (for example each answer of a questionnaire). */
+  review?: (a: Approval) => ReactNode }) {
   useData(); useApp((s) => s.role);
   const L = useLayer();
   const pre = Array.isArray(prefix) ? prefix : [prefix];
@@ -59,7 +65,7 @@ export function ApprovalsPanel({ prefix, title = "Pending approvals" }: { prefix
   const rows = [...pending, ...recent];
   if (!rows.length) return null;
   const me = getActor().name;
-  const open = (a: Approval, d: Decision) => L.openModal(`${VERB[d]} request`, () => <DecideForm a={a} decision={d} />);
+  const open = (a: Approval, d: Decision) => { const r = d !== "withdraw" ? review?.(a) : undefined; L.openModal(`${VERB[d]} request`, () => <DecideForm a={a} decision={d} review={r} />, undefined, r ? { wide: true } : undefined); };
   return (
     <div className="card" style={{ marginBottom: 12, borderColor: "color-mix(in srgb,var(--accent) 30%,var(--line))" }}>
       <div className="c-head"><h2>{title}</h2>{pending.length ? <span className="tag" style={{ marginLeft: 6 }}>{pending.length}</span> : null}</div>

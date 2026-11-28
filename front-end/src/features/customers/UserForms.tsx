@@ -1,4 +1,4 @@
-import { Empty, SelectList } from "@/components/ui";
+import { Empty, Icon, SelectList } from "@/components/ui";
 import { useState } from "react";
 import { LayerFoot } from "@/components/shell/LayerProvider";
 import { useLayer } from "@/hooks/useLayer";
@@ -85,6 +85,33 @@ function RemoveBody({ cid, uid, close }: { cid: string; uid: string; close: () =
   );
 }
 export const openRemoveUser = (L: ReturnType<typeof useLayer>, uid: string, cid: string) => { const u = svc.findUser(uid); if (!u) return; L.openModal("Remove " + u.name + "?", (close) => <RemoveBody cid={cid} uid={uid} close={close} />); };
+
+/** Suspending says what it does first (and when the person is the customer's only active Company Admin); it can be undone from the toast,
+ *  which reactivates through the same service call (elevation checked and audited again). Cancel has the first focus. */
+function SuspendBody({ cid, uid, close }: { cid: string; uid: string; close: () => void }) {
+  const L = useLayer(); const gate = useGate(); const u = svc.findUser(uid);
+  if (!u) return <p className="sub" style={{ margin: 0 }}>User not found.</p>;
+  const onlyAdmin = u.role === "Company Admin" && u.status !== "Suspended" && !svc.usersFor(cid).some((x) => x.id !== u.id && x.role === "Company Admin" && x.status !== "Suspended");
+  const reactivate = async () => {
+    try { await svc.userAction(cid, uid, "activate"); L.toast(u.name + " reactivated"); }
+    catch (x) { L.toast(sodMessage(x, "Could not reactivate the user"), false); }
+  };
+  const go = async () => {
+    try {
+      await svc.userAction(cid, uid, "suspend"); // the service writes the audit entry
+      close(); L.toast(u.name + " suspended", "ok", { action: { label: "Undo", run: reactivate } });
+    } catch (x) { L.toast(sodMessage(x, "Could not suspend the user"), false); }
+  };
+  return (
+    <>
+      <p style={{ margin: "0 0 4px" }}><strong>{u.name}</strong> ({u.email}) cannot sign in to <strong>{custName(cid)}</strong> while suspended. Their account and history are kept.</p>
+      {onlyAdmin ? <p className="field help" role="note" style={{ margin: "8px 0 0", color: "var(--warn-ink)" }}><Icon name="alert" /> {u.name} is the only Company Admin of {custName(cid)}. Until they are reactivated, nobody there can manage its users or settings.</p> : null}
+      <p className="sub" style={{ margin: "8px 0 0" }}>You can reactivate them at any time.</p>
+      <LayerFoot><button className="btn btn-secondary" data-focus onClick={close}>Cancel</button><button className="btn btn-danger" onClick={go} disabled={gate.locked} title={gate.title}>Suspend user</button></LayerFoot>
+    </>
+  );
+}
+export const openSuspendUser = (L: ReturnType<typeof useLayer>, uid: string, cid: string) => { const u = svc.findUser(uid); if (!u) return; L.openModal(`Suspend ${u.name}?`, (close) => <SuspendBody cid={cid} uid={uid} close={close} />); };
 
 /** Prototype: uActivity (last 8 admin-log entries whose object mentions the user's name, newest first). */
 export function openActivity(L: ReturnType<typeof useLayer>, uid: string) {

@@ -1,5 +1,5 @@
 import { Icon } from "@/components/ui";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLayer } from "@/hooks/useLayer";
 import { LayerFoot } from "@/components/shell/LayerProvider";
 import { wsLog } from "@/lib/audit";
@@ -11,7 +11,9 @@ import { API_ON } from "@/lib/rbac";
 
 /** Key shown ONCE after creation. The plaintext lives only in this component's props/state; it is dropped when the modal closes. */
 export function KeyCreated({ full, label, scope, close }: { full: string; label: string; scope: string; close: () => void }) {
-  const L = useLayer(); const ref = useRef<HTMLInputElement>(null);
+  const L = useLayer(); const ref = useRef<HTMLInputElement>(null); const copyRef = useRef<HTMLButtonElement>(null);
+  // also when the key replaces the content of a dialog that is already open (the reveal after a second admin's approval)
+  useEffect(() => { copyRef.current?.focus(); }, []);
   const copy = async () => {
     try { await navigator.clipboard.writeText(full); L.toast("Copied to clipboard"); }
     catch { ref.current?.focus(); ref.current?.select(); L.toast("Copy did not work here. The key is selected: copy it yourself.", "info"); }
@@ -22,7 +24,8 @@ export function KeyCreated({ full, label, scope, close }: { full: string; label:
       <div className="field"><input ref={ref} className="input num" id="ak-full" readOnly value={full} style={{ fontSize: ".75rem" }} aria-label={API_ON ? "New API key" : "New API key (demo)"} autoComplete="off" spellCheck={false} /></div>
       <p className="field help">{label} · {scope} scope</p>
       <p className="field help">{API_ON ? "Selvara keeps only a fingerprint of this key: if it is lost, revoke it and create a new one." : "Demo key only: generated in this browser, accepted by nothing."}</p>
-      <LayerFoot><button className="btn btn-secondary" onClick={copy}><Icon name="copy" />Copy key</button><button className="btn btn-primary" onClick={close}>Done</button></LayerFoot>
+      {/* Focus starts on Copy key, not on the close icon, so Enter copies the key that is shown only once (D2-36). */}
+      <LayerFoot><button ref={copyRef} className="btn btn-secondary" data-focus onClick={copy}><Icon name="copy" />Copy key</button><button className="btn btn-primary" onClick={close}>Done</button></LayerFoot>
     </>
   );
 }

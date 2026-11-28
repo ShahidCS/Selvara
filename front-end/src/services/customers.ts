@@ -75,15 +75,17 @@ export function changePlan(id: string, pn: string, reason: string) {
     return c;
   }, () => post<any>(`/customers/${encodeURIComponent(id)}/plan`, { plan: pn, reason }));
 }
-/** Prototype: custToggleModule. Returns whether the module was enabled before (so the caller logs enabled/disabled). */
-export function toggleModule(id: string, mod: string) {
+/** Prototype: custToggleModule. Returns whether the module was enabled before (so the caller logs enabled/disabled). Turning on a module outside
+ *  the customer's plan is a chargeable add-on, so it needs a reason, recorded with the change. */
+export function toggleModule(id: string, mod: string, reason = "") {
   return viaApi<{ had: boolean }>(() => {
     guard("module changes"); const c = must(id); if (!PLAN_MODULES.includes(mod)) throw new ApiError(400, "Unknown module");
-    custInit(c); const had = c.modules.includes(mod);
+    custInit(c); const had = c.modules.includes(mod); const addOn = !had && !planOf(c).modules.includes(mod);
+    const why = addOn ? reasonOf(reason) : "";
     c.modules = had ? c.modules.filter((x: string) => x !== mod) : c.modules.concat([mod]);
-    audit("customer.module." + (had ? "disabled" : "enabled"), c.name + ": " + mod, { tenant: id, categories: ["Billing"] });
+    audit("customer.module." + (had ? "disabled" : "enabled"), c.name + ": " + mod, { tenant: id, categories: ["Billing"], ...(addOn ? { after: "Chargeable add-on; reason: " + why } : {}) });
     return { had };
-  }, () => post<{ had: boolean }>(`/customers/${encodeURIComponent(id)}/modules`, { module: mod }));
+  }, () => post<{ had: boolean }>(`/customers/${encodeURIComponent(id)}/modules`, { module: mod, reason }));
 }
 
 export interface OnboardInput { name: string; adminName: string; adminEmail: string; region: string; plan: string; currency: string; cycle: string; billingMethod: string; modules: string[]; reason: string }

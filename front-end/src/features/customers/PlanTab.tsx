@@ -4,9 +4,11 @@ import { LayerFoot } from "@/components/shell/LayerProvider";
 import { useLayer } from "@/hooks/useLayer";
 import { ELEV_REASON_MIN, sodMessage } from "@/lib/elevation";
 import { useGate } from "@/components/kit/admin/ElevateGate";
+import { askReason } from "@/components/kit/ReasonDialog";
 import { money, num } from "@/lib/format";
 import { PLANS } from "@/services/billing";
 import * as svc from "@/services/customers";
+import { MODULE_PRICING } from "@/features/billing";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /** Usage against a plan limit. Near and over the limit are said in words with an icon, never by the bar colour alone. */
@@ -65,8 +67,17 @@ export function ChangePlanForm({ id, close }: { id: string; close: () => void })
 /** Prototype: custPlanTab. */
 export function PlanTab({ c }: { c: any }) {
   const L = useLayer(); const gate = useGate(); svc.custInit(c); const p = svc.planOf(c);
+  /* Turning on a module outside the plan is chargeable: it is confirmed first with its monthly price and a reason (the service requires the
+     reason too). Any other change applies at once and says so. */
   const toggle = async (mod: string) => {
-    try { await svc.toggleModule(c.id, mod); }
+    const on = c.modules.includes(mod);
+    if (!on && !p.modules.includes(mod)) {
+      askReason(L, { title: `Turn on ${mod} for ${c.name}?`, label: `Reason (at least ${ELEV_REASON_MIN} characters, recorded in the audit log)`, min: ELEV_REASON_MIN, confirm: "Turn on add-on",
+        intro: <>{mod} is not in the {c.plan} plan. It is billed as an add-on at <strong>{money(MODULE_PRICING[mod] ?? 0)}/mo</strong> from the next invoice, until it is turned off.</>,
+        run: async (why) => { await svc.toggleModule(c.id, mod, why); return `${mod} turned on for ${c.name}`; } });
+      return;
+    }
+    try { await svc.toggleModule(c.id, mod); L.toast(`${mod} turned ${on ? "off" : "on"} for ${c.name}`); }
     catch (x) { L.toast(sodMessage(x, "Could not change the module"), false); }
   };
   return (

@@ -8,6 +8,7 @@ import { bumpData, useApp, useData } from "@/lib/store";
 import { getApproval } from "@/lib/approvals";
 import * as svc from "@/features/questionnaires/services/questionnaires";
 import { WhyNot, attempt } from "@/components/kit/sodKit";
+import { QuestionnaireAnswers } from "./QuestionnaireAnswers";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /** A due date that has passed while the questionnaire is still open. */
@@ -57,6 +58,9 @@ export function QuestionnaireDetail({ id }: { id: string }) {
               </div>
               {q.status !== "Complete" ? <p className="field help" style={{ margin: "12px 0 0" }}>Sending it to the customer is approved by an admin or owner who did not write or edit it.</p> : null}
               {waiting ? <WhyNot text="Awaiting review by someone other than the author. It cannot be edited meanwhile." /> : null}
+            </div></div>
+            <div className="card"><div className="c-head"><h3>Answers</h3><span className="sub">{q.status === "Complete" ? "As sent to the customer" : "What the reviewer sees before approving"}</span></div><div className="c-body">
+              <QuestionnaireAnswers q={q} />
             </div></div>
           </div>
         </div>
