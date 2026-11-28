@@ -46,7 +46,7 @@ export function ApiMfa() {
             : view === "history" ? (history.length ? <History rows={history} /> : <Empty icon="check" title="No resets yet">Decided, withdrawn and expired requests are listed here.</Empty>)
             : d.admins.length ? (
               <DataTable<Admin> id="mfa-admins-api" label="Company admins and owners" rows={d.admins} rowKey={(a) => `${a.tenantId}:${a.userId}`} columns={cols} searchText={(a) => `${a.person} ${a.email} ${a.company} ${a.ref}`}
-                rowActions={(a) => [{ label: "Request an MFA reset", whyNot: lock ?? (a.pending ? "A reset is already pending" : !d.supers.some((x) => x.id !== a.userId) ? "No other platform super admin can approve it" : null), run: () => L.openModal(`Reset MFA of ${a.person}`, (close) => <RequestForm d={d} a={a} close={close} />) }]}
+                rowActions={(a) => [{ label: "Request an MFA reset", whyNot: lock ?? (a.pending ? "A reset is already pending" : !d.supers.some((x) => x.id !== a.userId) ? "No other platform super admin can approve it" : null), run: () => L.openModal("Request an MFA reset", (close) => <><p style={{ margin: "0 0 10px" }}>For <strong>{a.person}</strong>.</p><RequestForm d={d} a={a} close={close} /></>) }]}
                 filters={[{ key: "mfa", label: "MFA", options: ["Enrolled", "Not enrolled", "Reset pending"], get: (a) => (a.pending ? "Reset pending" : a.mfa) }]} exportName="company-admins" />
             ) : <Empty icon="people" title="No company admins yet">Admins and owners of active companies appear here.</Empty>}
         </div>

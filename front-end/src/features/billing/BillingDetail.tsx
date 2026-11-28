@@ -9,6 +9,8 @@ import { findCustomer } from "@/services/customers";
 import * as svc from "@/features/billing/services/billing-admin";
 import { useGate } from "@/components/kit/admin/ElevateGate";
 import { FinanceForm } from "./BillingModals";
+/** E2-10: dialog titles are "<Verb> <object>"; the invoice is named on the first line of the dialog. */
+const FINANCE_TITLE: Record<svc.FinanceKind, string> = { credit: "Credit an invoice", refund: "Refund an invoice", markpaid: "Mark an invoice paid", writeoff: "Write off an invoice" };
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /** Prototype: billingDetail (Current / History tabs), invoiceAction, resendInvoice. `id` comes from the URL and is looked up in CUSTOMERS. */
@@ -23,7 +25,7 @@ export function BillingDetail({ id }: { id: string }) {
       L.toast(action === "Retry" ? "Payment retry queued for " + r.id : r.id + " voided");
     } catch (e) { L.toast(sodMessage(e, "That invoice action could not be completed"), false); }
   };
-  const fin = (invId: string, kind: svc.FinanceKind) => L.openModal(svc.FINANCE_LABEL[kind] + " " + invId, (close) => <FinanceForm cid={id} invId={invId} kind={kind} close={close} />);
+  const fin = (invId: string, kind: svc.FinanceKind) => L.openModal(FINANCE_TITLE[kind], (close) => <><p style={{ margin: "0 0 10px" }}>Invoice <strong>{invId}</strong>{kind === "markpaid" ? ", marked paid by hand (manual override)" : ""}.</p><FinanceForm cid={id} invId={invId} kind={kind} close={close} /></>);
   const resend = async (invId: string) => {
     try { const r = await svc.resendInvoice(id, invId); L.toast("Invoice " + invId + " resent to " + r.email); }
     catch (e) { L.toast(sodMessage(e, "Could not resend the invoice"), false); }

@@ -20,6 +20,8 @@ import * as api from "./services/api";
    provider confirms them. Nothing here computes an amount: the server does. */
 const VIEWS: [string, string][] = [["accounts", "Accounts"], ["invoices", "Invoices"], ["ledger", "Ledger"], ["plans", "Plan requests"], ["prices", "Price list"], ["requests", "Requests"]];
 const KIND_LABEL: Record<api.FinanceKind, string> = { credit: "Credit", refund: "Refund", markpaid: "Mark paid", writeoff: "Write off", void: "Void" };
+/** E2-10: dialog titles are "<Verb> <object>"; the invoice is named on the first line of the dialog. */
+const FINANCE_TITLE: Record<api.FinanceKind, string> = { credit: "Credit an invoice", refund: "Refund an invoice", markpaid: "Mark an invoice paid", writeoff: "Write off an invoice", void: "Void an invoice" };
 const ENTRY_LABEL: Record<string, string> = { payment: "Payment", markpaid: "Marked paid", credit: "Credit", refund: "Refund", writeoff: "Write-off", void: "Void", unmatched: "Received, not applied" };
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -87,7 +89,7 @@ function Accounts({ b, lock }: { b: api.Billing; lock?: string }) {
   if (!b.accounts.length) return <Empty icon="billing" title="No billing accounts yet">Set up a billing account for a company: its plan, cycle, currency, tax country and billing contact. Invoices are then issued from it.</Empty>;
   return <DataTable<api.Account> id="billing-accounts-api" label="Billing accounts" rows={b.accounts} rowKey={(a) => a.tenantId} columns={cols} searchText={(a) => `${a.company} ${a.ref} ${a.plan}`}
     onOpen={(a) => go(`/admin/billing/${encodeURIComponent(a.tenantId)}`)}
-    rowActions={(a) => [{ label: "Open", run: () => go(`/admin/billing/${encodeURIComponent(a.tenantId)}`) }, { label: "Change account", whyNot: lock ?? null, run: () => L.openModal(`Billing account of ${a.company}`, (close) => <AccountForm b={b} acc={a} close={close} />) }]}
+    rowActions={(a) => [{ label: "Open", run: () => go(`/admin/billing/${encodeURIComponent(a.tenantId)}`) }, { label: "Change account", whyNot: lock ?? null, run: () => L.openModal("Change billing account", (close) => <><p style={{ margin: "0 0 10px" }}>For <strong>{a.company}</strong>.</p><AccountForm b={b} acc={a} close={close} /></>) }]}
     filters={[{ key: "status", label: "Status", options: ["Active", "Trial", "Past due"], get: (a) => (a.pastDue ? "Past due" : a.status) }, { key: "plan", label: "Plan", options: Object.keys(b.prices.plans), get: (a) => a.plan }]} exportName="billing-accounts" />;
 }
 
@@ -100,7 +102,7 @@ function AccountDetail({ b, acc, lock }: { b: api.Billing; acc: api.Account; loc
       <div className="c-head" style={{ gap: 10 }}>
         <div><h3>{acc.company}</h3><div className="sub">{acc.ref}, {acc.plan}, {acc.cycle.toLowerCase()}</div></div>
         <div className="r" style={{ display: "flex", gap: 8, alignItems: "center" }}><StatusChip s={acc.pastDue ? "Past due" : acc.status} />
-          <button className="btn btn-secondary sm" disabled={!!lock} title={lock} onClick={() => L.openModal(`Billing account of ${acc.company}`, (close) => <AccountForm b={b} acc={acc} close={close} />)}><Icon name="edit" />Change account</button></div>
+          <button className="btn btn-secondary sm" disabled={!!lock} title={lock} onClick={() => L.openModal("Change billing account", (close) => <><p style={{ margin: "0 0 10px" }}>For <strong>{acc.company}</strong>.</p><AccountForm b={b} acc={acc} close={close} /></>)}><Icon name="edit" />Change account</button></div>
       </div>
       <div className="c-body scroll">
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(260px, 100%), 1fr))", gap: 16 }}>
@@ -119,7 +121,7 @@ function AccountDetail({ b, acc, lock }: { b: api.Billing; acc: api.Account; loc
 
 function Invoices({ b, rows, lock }: { b: api.Billing; rows: api.Invoice[]; lock?: string }) {
   const L = useLayer();
-  const fin = (i: api.Invoice, k: api.FinanceKind) => L.openModal(`${KIND_LABEL[k]} ${i.id}`, (close) => <FinanceForm b={b} inv={i} kind={k} close={close} />);
+  const fin = (i: api.Invoice, k: api.FinanceKind) => L.openModal(FINANCE_TITLE[k], (close) => <><p style={{ margin: "0 0 10px" }}>Invoice <strong>{i.id}</strong>.</p><FinanceForm b={b} inv={i} kind={k} close={close} /></>);
   const link = async (i: api.Invoice) => {
     try { const r = await api.paymentLink(i.id); bumpData(); L.openModal(`Payment link for ${i.id}`, () => <PayLink url={r.url} email={b.accounts.find((a) => a.tenantId === i.tenantId)?.contact.email ?? ""} />); }
     catch (x) { L.toast(apiMessage(x, "Could not create the payment link"), false); }

@@ -14,6 +14,7 @@ Small fixes found during the second UI review.
 - Tables on phones: in a kit table that scrolls sideways, the Actions column stays pinned at the right edge, so Approve, Reject and Reset MFA stay in view (F-32).
 - Webhook signing secret: once shown, focus moves to Copy secret, as for a new API key (production).
 - Admin Console in production: the elevated-session chip (ticket, time left, End, 5-minute warning) now shows in the top bar as in the demonstration; the "Elevated until" banner gives way to it (A7).
+- Dialog titles follow one pattern everywhere, "<Verb> <object>", with the record named on the first line of the dialog (E2-10): about 50 workspace dialogs, and seven Admin Console dialogs the first pass missed (Reset MFA, Request an MFA reset, Open a support session, Change billing account, the invoice actions, Cancel the erasure, View purge run).
 - Docs: the audits checklist names the stage button as it is now and records the role rule for audit changes.
 
 ## [0.4.3] - 2026-11-28

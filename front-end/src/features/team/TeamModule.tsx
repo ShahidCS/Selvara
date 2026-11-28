@@ -56,7 +56,7 @@ function TeamTabs() {
     { key: "status", header: "Status", value: () => "Active", render: () => <StatusChip s="Active" /> },
     { key: "act", header: "Actions", align: "end", locked: true, render: (p) => (manage ? (sodReason("nobody changes their own role", p.name)
       ? <span style={{ color: "var(--muted)", fontSize: ".75rem", whiteSpace: "nowrap" }}>You<span className="vh">: another admin changes your role</span></span>
-      : <button className="btn btn-ghost sm" aria-label={`Change role of ${p.name}`} onClick={() => L.openModal("Change role, " + p.name, (close) => <ChangeRoleForm personId={p.id} close={close} />)}><Icon name="access" />Role</button>) : null) },
+      : <button className="btn btn-ghost sm" aria-label={`Change role of ${p.name}`} onClick={() => L.openModal("Change role", (close) => <ChangeRoleForm personId={p.id} close={close} />)}><Icon name="access" />Role</button>) : null) },
   ];
   const spaces: [string, string][] = [["ws", "Company"], ["admin", "Admin Console"]];
   return (
