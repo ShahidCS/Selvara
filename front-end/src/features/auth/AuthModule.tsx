@@ -49,6 +49,8 @@ function Gallery() {
         </div>
         <div id="authBody" className="stack" role="tabpanel" tabIndex={0} {...lab}>
           {view === "account" ? <YourAccount /> : <AuthCard>
+            {/* A2-30: a preview is marked as one, so it is not mistaken for something that acts on your account */}
+            <p className="field help" style={{ margin: "0 0 14px" }}>Preview of a sign-in screen, in the words the real sign-in uses. Nothing here changes your account.</p>
             {view === "signin" ? <SignIn key="signin" api={api} />
               : view === "challenge" ? <Challenge key="challenge" api={api} />
               : view === "create" ? <Create key="create" api={api} />

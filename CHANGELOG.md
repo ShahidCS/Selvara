@@ -4,6 +4,18 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+Small fixes found during the second UI review.
+
+### Fixed
+- Overview: the three dashboard panels show all their content; "Audits in motion" and the Low severity row were hidden in an inner scroll box (B2-3, regression).
+- Team › Members: no empty band above the search when nothing is pending (D2-42, regression).
+- Your account (demonstration): the sign-in previews use the real sign-in's words from one shared source, so they cannot drift (no passkey button on Sign in, "Accept your invitation", "Set up your authenticator"), and each preview is marked as one (A2-30, regression).
+- Trust Center: the public preview has its own address (`/ws/trust/preview`) with a pinned "You are previewing what customers see" notice and Back to admin; browser Back and coming back to Trust Center open the admin view (D2-23).
+- Tables on phones: in a kit table that scrolls sideways, the Actions column stays pinned at the right edge, so Approve, Reject and Reset MFA stay in view (F-32).
+- Webhook signing secret: once shown, focus moves to Copy secret, as for a new API key (production).
+- Admin Console in production: the elevated-session chip (ticket, time left, End, 5-minute warning) now shows in the top bar as in the demonstration; the "Elevated until" banner gives way to it (A7).
+- Docs: the audits checklist names the stage button as it is now and records the role rule for audit changes.
+
 ## [0.4.3] - 2026-11-28
 
 Second UI review (v0.4): the owner's approved decisions (docs/architecture/UI_REVIEW_2.md, D1 tabs, D2 wrap, D3 one tier), including the owner's answers on A6 (risk scores, My Work task buttons).

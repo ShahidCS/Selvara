@@ -1,6 +1,7 @@
 /* Sign-in & Security gallery: pure rules (prototype lines 2093-2096, 2112-2126, 2142-2155). DEMO ONLY: nothing here talks to a server.
  * Passwords, OTPs and phone numbers live only in component state and are dropped on unmount; never stored, logged or put in a URL. */
-export const AUTH_TABS: [string, string][] = [["account", "Your account"], ["signin", "Sign in"], ["create", "Create account"], ["password", "Set password"], ["mfa", "MFA enrollment"], ["reset", "Reset password"]];
+/** Your account, then previews of the sign-in screens in the real sign-in's words (authCopy.ts, A2-30). */
+export const AUTH_TABS: [string, string][] = [["account", "Your account"], ["signin", "Sign in"], ["create", "Accept invitation"], ["password", "Set password"], ["mfa", "Set up authenticator"], ["reset", "Reset password"]];
 export type AuthView = "account" | "signin" | "challenge" | "create" | "password" | "resetpw" | "mfa" | "reset";
 export const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 

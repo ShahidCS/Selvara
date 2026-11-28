@@ -104,3 +104,30 @@ describe("A6 (owner decision): what saving risk scores does beyond the scores, s
     expect(riskScoreEffect(pending, { l: 4, i: 4, cl: 4, ci: 4, rl: 4, ri: 5 }).cancelsPending).toBe(true);
   });
 });
+
+describe("A2-30: the sign-in previews on /auth say what the real sign-in says", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { SignIn, Create, Mfa } = await import("@/features/auth/AuthPanels");
+  const { ENROLL, INVITE, SIGN_IN } = await import("@/features/auth/authCopy");
+  const api = { go: noop, toast: noop };
+  const text = (m: string) => m.replace(/<[^>]+>/g, " ").replace(/&#x27;|&#39;/g, "'").replace(/\s+/g, " ");
+  it("the sign-in preview has the real heading, Forgot password and Request to join, and no passkey button", () => {
+    const t = text(html(<SignIn api={api} />));
+    for (const s of [SIGN_IN.h, SIGN_IN.sub, SIGN_IN.forgot, SIGN_IN.joinLead, SIGN_IN.join]) expect(t).toContain(s);
+    expect(t.toLowerCase()).not.toContain("passkey");
+  });
+  it("the invitation preview and the authenticator preview use the real headings and buttons", () => {
+    const inv = text(html(<Create api={api} />));
+    for (const s of [INVITE.h, INVITE.sub, INVITE.submit]) expect(inv).toContain(s);
+    expect(inv).not.toContain("Create your account");
+    const mfa = text(html(<Mfa api={api} />));
+    for (const s of [ENROLL.h, ENROLL.sub]) expect(mfa).toContain(s);
+    expect(mfa).not.toMatch(/Register passkey|Passkey \/ security key/);
+  });
+  it("the real sign-in takes these words from the same constants (no second copy to drift)", () => {
+    const src = readFileSync(join(process.cwd(), "src/features/auth/LoginPage.tsx"), "utf8");
+    for (const s of [SIGN_IN.sub, INVITE.sub, ENROLL.sub, "New to your company"]) expect(src).not.toContain(s);
+    expect(src).toContain('from "./authCopy"');
+  });
+});

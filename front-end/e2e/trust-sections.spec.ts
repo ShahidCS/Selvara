@@ -8,7 +8,7 @@ import { gotoModule, nextPush, openAs, switchTo } from "./helpers";
 const card = (p: Page) => p.getByRole("region", { name: "What visitors can see" });
 const sw = (p: Page, name: string) => card(p).getByRole("switch", { name });
 const h3 = (p: Page, name: string) => p.locator("main#content h2", { hasText: new RegExp(`^${name}$`) });
-async function preview(p: Page) { await p.getByRole("button", { name: "Preview public page" }).click(); await expect(p.getByText("Preview: this is the page your customers see.")).toBeVisible(); }
+async function preview(p: Page) { await p.getByRole("button", { name: "Preview public page" }).click(); await expect(p.getByText("You are previewing what customers see.")).toBeVisible(); await expect(p).toHaveURL(/\/ws\/trust\/preview$/); }
 async function backToAdmin(p: Page) { await p.getByRole("button", { name: "Back to admin" }).click(); await expect(card(p)).toBeVisible(); }
 
 test("an admin chooses the sections; live control status needs a second admin; the preview follows", async ({ browser }, ti) => {

@@ -66,7 +66,8 @@ function TeamTabs() {
         <div className={`c-body ${flush ? "flush" : ""} scroll`} style={flush ? { padding: 0 } : undefined} id="teamBody" data-tour="team-body">
           {view === "members" ? (
             <>
-            <div className="empty:hidden" data-tour="team-approvals" style={{ padding: 12, display: "flex", flexDirection: "column", gap: 12 }}>
+            {/* D2-42: layout in classes, so `empty:hidden` wins when nothing is pending (an inline display:flex left an empty 24px band) */}
+            <div className="flex flex-col gap-3 p-3 empty:hidden" data-tour="team-approvals">
               <JoinRequests manage={manage} />
               <PendingApprovals kinds={svc.KINDS} title="Pending approvals (privileged roles and invitations)" subjectLabel="Subject" />
               {svc.INVITATIONS.length ? (

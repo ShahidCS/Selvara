@@ -124,7 +124,8 @@ function PostureOverview() {
       </KpiStrip>
       <FocusCard can={can} />
       <PostureBrief can={can} />
-      <CardGrid cols={3} capped tour="overview-panels">
+      {/* B2-3: not capped. A capped body hid "Audits in motion" and the Low severity row in an inner scroll with no cue (a scroll trap on phones) */}
+      <CardGrid cols={3} tour="overview-panels">
         <div className="card">
           <div className="c-head"><h2>Risk posture</h2>{can("risk") ? <div className="r"><button className="btn btn-ghost sm" onClick={() => go("/ws/risk")}>Risk register</button></div> : null}</div>
           <div className="c-body scroll">

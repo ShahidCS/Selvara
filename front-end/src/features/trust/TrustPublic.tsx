@@ -53,9 +53,13 @@ export default function TrustPublic({ L, manage, back }: { L: LayerApi; manage: 
   };
 
   return (
-    <Page mod="trust" title={`${company} Trust Center`} sub="Security, privacy and compliance, in one place" acts={manage ? <button className="btn btn-secondary" onClick={back}><Icon name="back" />Back to admin</button> : undefined}>
+    <Page mod="trust" title={`${company} Trust Center`} sub="Security, privacy and compliance, in one place">
       <div className="scroll" style={{ overflow: "auto" }}><div style={{ maxWidth: 860, margin: "0 auto" }}>
-        {manage ? <p className="field help" style={{ margin: "0 0 14px" }}>Preview: this is the page your customers see.</p> : null}
+        {/* D2-23: a pinned notice says this is a preview, with the way back */}
+        {manage ? <div className="banner info" role="status" style={{ position: "sticky", top: 0, zIndex: 2, marginBottom: 14, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          <Icon name="eye" /><span>You are previewing what customers see.</span>
+          <button type="button" className="linkbtn" onClick={back}>Back to admin</button>
+        </div> : null}
         <div className="split" style={{ gridTemplateColumns: show.controls ? "1fr 1fr" : "1fr", marginBottom: 14 }}>
           <div className="card" data-tour="trust-pub-access"><div className="c-head"><h2>Your access</h2></div><div className="c-body">
             <p className="field help" style={{ margin: "0 0 10px" }}>{acct ? `Shared with you: ${acct.access.join(", ") || "no documents yet"}. Your NDA: ${acct.nda}.`

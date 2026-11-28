@@ -66,15 +66,17 @@ export function RevealKeyModal({ id, close }: { id: string; close: () => void })
 
 /** Production: a webhook's signing secret, shown once to the admin who asked for the webhook. */
 export function RevealSecretModal({ id, close }: { id: string; close: () => void }) {
-  const L = useLayer(); const ref = useRef<HTMLInputElement>(null);
+  const L = useLayer(); const ref = useRef<HTMLInputElement>(null); const copyRef = useRef<HTMLButtonElement>(null);
   const [s, setS] = useState<string | null>(null);
   const show = () => attempt(L, async () => { const r = await svc.revealHookSecret(id); setS(r.secret); bumpData(); });
+  /* as for a new API key (D2-36): once the secret is shown, focus moves to Copy secret (the Show button it replaced is gone), so Enter copies it */
+  useEffect(() => { if (s) copyRef.current?.focus(); }, [s]);
   const copy = async () => { try { await navigator.clipboard.writeText(s || ""); L.toast("Copied to clipboard"); } catch { ref.current?.focus(); ref.current?.select(); L.toast("Copy did not work here. The secret is selected: copy it yourself.", "info"); } };
   if (s) return (
     <>
       <p style={{ margin: "0 0 10px" }}>Copy this signing secret now and store it where your endpoint verifies signatures. It will not be shown again.</p>
       <div className="field"><input ref={ref} className="input num" readOnly value={s} style={{ fontSize: ".75rem" }} aria-label="Webhook signing secret" autoComplete="off" spellCheck={false} /></div>
-      <LayerFoot><button className="btn btn-secondary" onClick={copy}><Icon name="copy" />Copy secret</button><button className="btn btn-primary" onClick={() => { setS(null); close(); }}>Done</button></LayerFoot>
+      <LayerFoot><button ref={copyRef} className="btn btn-secondary" data-focus onClick={copy}><Icon name="copy" />Copy secret</button><button className="btn btn-primary" onClick={() => { setS(null); close(); }}>Done</button></LayerFoot>
     </>
   );
   return (
