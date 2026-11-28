@@ -5,10 +5,11 @@ import { useLayer } from "@/hooks/useLayer";
 import { wsLog } from "@/lib/audit";
 import { ackOf } from "@/lib/me";
 import { bumpData, useApp, useData } from "@/lib/store";
-import { getActor } from "@/lib/sod";
+import { getActor, SodError } from "@/lib/sod";
 import { useGo } from "@/lib/route";
 import { isoDay, samePerson, uiMessage } from "@/lib/grcSod";
 import { acknowledge } from "@/services/me";
+import { openPolicyAck } from "@/components/kit/PolicyAck";
 import * as svc from "@/features/policies/services/policies";
 import { ReassignForm, SubmitForm, VER_ICON, VER_TONE, Why, openMapControl, reasonModal } from "./PolicyLayers";
 
@@ -144,7 +145,10 @@ export function PolicyDetail({ id }: { id: string }) {
                     {manager ? btn("Remind outstanding", "bell", null, () => remind(), "btn-ghost") : null}
                     {me.base === "auditor" ? <span className="field help" style={{ margin: 0 }}>Auditors review policies; acknowledgement is for the company&apos;s own members.</span>
                       : myAck ? <Chip cls="ok" icon="check">You acknowledged v{live.ver}{myAck.at ? ` on ${myAck.at}` : ""}</Chip>
-                      : <button className="btn btn-primary sm" disabled={!!canAckWhy} title={canAckWhy || undefined} onClick={() => run(async () => { const r = await acknowledge(me.name, id); if (!r) throw new Error("x"); wsLog("policy.acknowledged", `${p.id} v${live.ver} by ${me.name}`, "Policy"); }, "Acknowledged")}><Icon name="check" />Read &amp; acknowledge</button>}
+                      : <button className="btn btn-primary sm" disabled={!!canAckWhy} title={canAckWhy || undefined} onClick={() => openPolicyAck(L, { name: p.name, ver: live.ver, owner: p.owner, text: live.body || "", run: async () => {
+                          const r = await acknowledge(me.name, id); if (!r) throw new SodError("This policy is not published, so it cannot be acknowledged.");
+                          wsLog("policy.acknowledged", `${p.id} v${live.ver} by ${me.name}`, "Policy"); return "Acknowledged";
+                        } })}><Icon name="check" />Read &amp; acknowledge</button>}
                   </div>
                 </>
               ) : <p className="field help">Acceptance tracking begins once the policy is published.</p>}

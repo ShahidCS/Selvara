@@ -19,6 +19,12 @@ export const fmtDay = (d = new Date()) => `${String(d.getDate()).padStart(2, "0"
 
 /** Published = approved and Active. Read-only view of the policy register. */
 export const publishedPolicies = () => DATA.policies.filter((p: any) => p.status === "Active");
+/** The published text of a policy: its published version's body, else the register's copy (what production sends a member without the Policies module). */
+export const publishedText = (id: string): string => {
+  const p: any = DATA.policies.find((x: any) => x.id === id);
+  const live = (p?.versions || []).find((v: any) => v.status === "Published");
+  return String(live?.body || p?.body || "").trim();
+};
 export const approvedOn = (id: string): string => {
   if (PRODUCTION) { const p: any = DATA.policies.find((x: any) => x.id === id); const live = p?.versions?.find((v: any) => v.status === "Published"); return live?.approvedAt || live?.publishedAt || p?.approvedAt || "Not recorded"; }
   return (seed.approved as Record<string, string>)[id] || "Not recorded";
