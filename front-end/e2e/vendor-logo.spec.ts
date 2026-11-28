@@ -11,7 +11,7 @@ test("vendor logo: add, shown in the list, refused for other types, then removed
   const name = (await first.locator(".person .strong").first().textContent())!.trim();
   await first.locator(".person").first().click();
   await expect(p.getByRole("heading", { level: 1 })).toHaveText(name);
-  const card = p.locator(".card").filter({ has: p.getByRole("heading", { level: 3, name: "Logo" }) });
+  const card = p.locator(".card").filter({ has: p.getByRole("heading", { level: 2, name: "Logo" }) });
   await expect(card).toContainText("A letter tile is shown");
   await card.locator('input[type="file"]').setInputFiles({ name: "logo.svg", mimeType: "image/svg+xml", buffer: Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'/>") });
   await expect(card.getByRole("alert")).toContainText("Choose a PNG, JPEG or WebP image.");
@@ -21,8 +21,8 @@ test("vendor logo: add, shown in the list, refused for other types, then removed
   await p.getByRole("link", { name: "Back to Third parties" }).click();
   await expect(p.getByRole("table", { name: /Vendors|Third parties/ }).locator("tbody tr").filter({ hasText: name }).locator(".vendor-tile.img")).toHaveCount(1);
   await p.getByRole("table", { name: /Vendors|Third parties/ }).locator("tbody tr").filter({ hasText: name }).locator(".person").first().click();
-  await p.locator(".card").filter({ has: p.getByRole("heading", { level: 3, name: "Logo" }) }).getByRole("button", { name: "Remove" }).click();
-  await expect(p.locator(".card").filter({ has: p.getByRole("heading", { level: 3, name: "Logo" }) })).toContainText("A letter tile is shown");
+  await p.locator(".card").filter({ has: p.getByRole("heading", { level: 2, name: "Logo" }) }).getByRole("button", { name: "Remove" }).click();
+  await expect(p.locator(".card").filter({ has: p.getByRole("heading", { level: 2, name: "Logo" }) })).toContainText("A letter tile is shown");
   expect(s.errors).toEqual([]);
   await s.close();
 });

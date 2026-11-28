@@ -1,4 +1,4 @@
-import { Chip, DataTable, Icon, KpiStrip, KpiTile, Page, type DTColumn } from "@/components/ui";
+import { Chip, DataTable, Icon, KpiStrip, KpiTile, Page, type DTColumn, RowActions } from "@/components/ui";
 import { useApp, useData } from "@/lib/store";
 import { useGo, useRoute } from "@/lib/route";
 import { INTEGRATIONS, intCanManage, type Integration } from "@/features/integrations/services/integrations";
@@ -31,10 +31,10 @@ function IntegrationsList() {
     { key: "records", header: "Records", defaultHidden: true, value: (r) => r.records, render: (r) => <span className="num" style={{ color: "var(--muted)" }}>{r.records}</span> },
     { key: "status", header: "Status", value: (r) => r.status, render: (r) => (r.status === "Connected" ? <HealthChip h={r.health} /> : <Chip cls="neutral" icon="x">Not connected</Chip>) },
     { key: "act", header: "Actions", align: "end", locked: true, render: (r) => (manage ? (r.status === "Connected" ? (
-      <div className="btngrp" style={{ justifyContent: "flex-end", flexWrap: "nowrap", whiteSpace: "nowrap" }}>
-        <button className="btn btn-ghost sm" aria-label={`Sync ${r.name}`} onClick={() => act.sync(r.name)}><Icon name="refresh" />Sync</button>
-        <button className="btn btn-ghost sm" aria-label={`Disconnect ${r.name}`} title="Disconnect" onClick={() => act.disconnect(r.name)}><Icon name="x" /></button>
-      </div>
+      <RowActions of={r.name} actions={[
+        { label: "Sync", icon: "refresh", name: `Sync ${r.name}`, run: () => act.sync(r.name) },
+        { label: "Disconnect", icon: "x", name: `Disconnect ${r.name}`, run: () => act.disconnect(r.name) },
+      ]} />
     ) : <button className="btn btn-ghost sm" aria-label={`Connect read-only: ${r.name}`} onClick={() => act.toggle(r.name)}><Icon name="plus" />Connect read-only</button>) : <Icon name="chevron" />) },
   ];
   return (

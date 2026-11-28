@@ -5,7 +5,9 @@ import { EmailField, ErrP, PwField, emailValid } from "./AuthFields";
 import { LENGTH_COPY, checkPassword } from "@/lib/credentials";
 import { nameBlock } from "@/lib/rules";
 import { BrandMark } from "@/components/ui";
-import { landingPath, ROLES } from "@/lib/rbac";
+import { allowedSpaces, landingPath, modAllowed, ROLES } from "@/lib/rbac";
+import { parseRoute } from "@/lib/route";
+import { peekResume, resumePathFor, whyText, type Resume } from "@/lib/sessionEnd";
 import { ChallengeRequired, DEMO_DOMAIN, DEMO_ENABLED, DEMO_RESET_NOTE, RESET_SENT, restoreSession, type SignInStep } from "@/lib/session";
 import { loadPersisted, useApp } from "@/lib/store";
 import * as auth from "@/services/authApi";
@@ -15,6 +17,8 @@ import { AuthenticatorSetup } from "./AuthenticatorSetup";
 const full = { width: "100%" } as const;
 const msg = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
 const codeInput = (v: string) => v.replace(/\D/g, "").slice(0, 6);
+/** An empty second-step code is answered here and never sent: it is not a failed attempt (the services refuse it the same way). */
+const EMPTY_CODE = "Enter the 6-digit code."; const EMPTY_RECOVERY = "Enter a recovery code.";
 
 /** `/login`: sign in (password, then the second factor), ask to join (a company admin approves), or reset a password. In mock mode the browser runs
  *  the checks (lib/session.ts) and demo accounts exist; in production the server does (services/authApi.ts) and there are no demo accounts. */
@@ -24,6 +28,8 @@ export function LoginPage() {
   const [mode, setMode] = useState<"signin" | "join" | "forgot" | "reset">("signin"); const [token, setToken] = useState("");
   const [hold, setHold] = useState(false); // keep the page while new recovery codes are on screen
   const [invite, setInvite] = useState("");
+  // A8: why the last session ended, and whether a form is waiting to be filled back in (this tab only)
+  const [ended] = useState<Resume | null>(() => (typeof window === "undefined" ? null : peekResume()));
   useEffect(() => {
     loadPersisted(ROLES.map((r) => r.id)); restoreSession();
     // production: the reset email from Supabase opens /login#access_token=…&refresh_token=…&type=recovery; take it out of the address at once
@@ -40,12 +46,20 @@ export function LoginPage() {
       setInvite(inv); setMode("join");
     }
   }, []);
-  useEffect(() => { if (hydrated && signedIn && !hold) router.replace(landingPath(role, "ws")); }, [hydrated, signedIn, hold, role, router]);
+  // after signing in: back to the page the session ended on (the same person only, and a page their role opens), else their start page
+  useEffect(() => {
+    if (!hydrated || !signedIn || hold) return;
+    const opens = (p: string) => { const r = parseRoute(p); return r.space === "auth" || (allowedSpaces(role).includes(r.space) && modAllowed(role, r.space, r.mod)); };
+    router.replace(resumePathFor(opens) ?? landingPath(role, "ws"));
+  }, [hydrated, signedIn, hold, role, router]);
   return (
     <main id="content" style={{ minHeight: "100dvh", display: "grid", placeItems: "center", padding: "24px 16px" }}>
       <div style={{ width: "100%", maxWidth: 420 }}>
         <div className="card auth-card"><div className="c-body" style={{ padding: 24 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 9, marginBottom: 18 }}><BrandMark size={28} className="" /><span style={{ fontWeight: 600, fontSize: "1rem" }}>Selvara</span></div>
+          {mode === "signin" && ended ? (
+            <div className="banner info" role="status" style={{ marginBottom: 14 }}>{whyText(ended.why)}{ended.fields ? " The changes you had not saved are kept, and come back when you return to the page." : ""}</div>
+          ) : null}
           {mode === "signin" ? <SignInForm onJoin={() => setMode("join")} onForgot={() => setMode("forgot")} onHold={setHold} />
             : mode === "join" ? <JoinForm invite={invite} onBack={() => { setInvite(""); setMode("signin"); }} />
             : mode === "forgot" ? <ForgotForm onBack={() => setMode("signin")} onOpen={(t) => { setToken(t); setMode("reset"); }} />
@@ -113,7 +127,7 @@ function SignInForm({ onJoin, onForgot, onHold }: { onJoin: () => void; onForgot
         <EmailField ref={emRef} id="li-email" label="Work email" value={em} onChange={setEm} forced={forced} onTouch={() => setForced(false)} />
         <PwField ref={pwRef} id="li-pw" label="Password" ac="current-password" value={pw} onChange={setPw} invalid={!!err} describedBy={err ? "li-err" : undefined} />
         <ErrP id="li-err" msg={err} />
-        <button type="submit" className="btn btn-primary" style={{ ...full, marginTop: 10 }} disabled={busy}>Sign in</button>
+        <button type="submit" className="btn btn-primary" style={{ ...full, marginTop: 10 }} disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
       </form>
       <div style={{ textAlign: "center", marginTop: 12, fontSize: ".8125rem" }}><button type="button" className="linkbtn" onClick={onForgot}>Forgot password?</button></div>
       <p style={{ textAlign: "center", marginTop: 10, fontSize: ".8125rem" }}>New to your company&apos;s workspace? <button type="button" className="linkbtn inline" onClick={onJoin}>Request to join</button></p>
@@ -142,7 +156,7 @@ function PasskeyStep({ step, onRestart, onNext }: { step: Extract<SignInStep, { 
     } catch (x) { const m = x instanceof DOMException ? "The passkey request was cancelled or timed out. Try again." : msg(x, "Could not verify the passkey."); setErr(m); if (/Start again|expired/.test(m)) setTimeout(onRestart, 1500); }
     setBusy(false);
   };
-  const submitCode = async (e: React.FormEvent) => { e.preventDefault(); setErr(""); try { await auth.completeSignIn(step.ticket, code); } catch (x) { setErr(msg(x, "Could not verify the code.")); setCode(""); } };
+  const submitCode = async (e: React.FormEvent) => { e.preventDefault(); if (!code.trim()) { setErr(EMPTY_CODE); codeRef.current?.focus(); return; } setErr(""); try { await auth.completeSignIn(step.ticket, code); } catch (x) { setErr(msg(x, "Could not verify the code.")); setCode(""); } };
   return (
     <>
       <h1 className="auth-h" style={{ fontSize: "1.25rem" }}>{step.register ? "Add a passkey" : "Use your passkey"}</h1>
@@ -170,7 +184,9 @@ function CodeStep({ step, onHold, onCodes, onRestart }: { step: Exclude<SignInSt
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => { ref.current?.focus(); }, [recovery]);
   const submit = async (e: React.FormEvent) => {
-    e.preventDefault(); if (busy) return; setBusy(true); setErr("");
+    e.preventDefault(); if (busy) return;
+    if (!code.trim()) { setErr(recovery ? EMPTY_RECOVERY : EMPTY_CODE); ref.current?.focus(); return; } // not an attempt: nothing is counted, alerted or locked
+    setBusy(true); setErr("");
     // adding an authenticator signs the person in and returns recovery codes: hold the page first, so they are shown before the workspace opens
     if (step.step === "enroll") onHold(true);
     try { const r = await auth.completeSignIn(step.ticket, code, { recovery }); if (r.recoveryCodes) onCodes(r.recoveryCodes); else onHold(false); }
@@ -195,7 +211,7 @@ function CodeStep({ step, onHold, onCodes, onRestart }: { step: Exclude<SignInSt
           <input ref={ref} className="input num" id="mf-code" inputMode={recovery ? "text" : "numeric"} autoComplete="one-time-code" maxLength={recovery ? 12 : 6} value={code}
             onChange={(e) => setCode(recovery ? e.target.value.toUpperCase().slice(0, 12) : codeInput(e.target.value))} aria-invalid={!!err} aria-describedby={err ? "mf-err" : undefined} /></div>
         <ErrP id="mf-err" msg={err} />
-        <button type="submit" className="btn btn-primary" style={{ ...full, marginTop: 10 }} disabled={busy}>Verify</button>
+        <button type="submit" className="btn btn-primary" style={{ ...full, marginTop: 10 }} disabled={busy}>{busy ? "Checking…" : "Verify"}</button>
       </form>
       {step.step === "mfa" && step.method === "totp" ? <div style={{ textAlign: "center", marginTop: 12, fontSize: ".8125rem" }}><button type="button" className="linkbtn" onClick={() => { setRecovery((r) => !r); setCode(""); setErr(""); }}>{recovery ? "Use your authenticator app" : "Use a recovery code instead"}</button></div> : null}
       <div style={{ textAlign: "center", marginTop: 8, fontSize: ".8125rem" }}><button type="button" className="linkbtn" onClick={onRestart}>Start again</button></div>

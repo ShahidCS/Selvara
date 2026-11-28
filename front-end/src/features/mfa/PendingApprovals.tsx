@@ -5,17 +5,20 @@ import { decideApproval, handlerFor, hoursLeft, myRequest, settle, sodMessage, w
 import { approvals } from "@/lib/approvals";
 import type { Approval } from "@/lib/approvals";
 import { useElevation } from "@/lib/elevation";
+import { READ_ONLY_TEXT } from "@/components/kit/admin/ElevateGate";
 import { API_ON } from "@/lib/rbac";
 import { SERVER_KINDS } from "@/lib/rulesWs";
 import { wsPost } from "@/services/ws";
 import { useApp, useData } from "@/lib/store";
 
-/** Reason prompt for Approve / Reject (>= 10 characters, enforced again by the service). */
-export function DecisionForm({ title, verb, onSubmit, close }: { title: string; verb: string; onSubmit: (reason: string) => void; close: () => void }) {
+/** Reason prompt for Approve / Reject (>= 10 characters, enforced again by the service). `record` names what is decided, on the first line
+ *  (the dialog title is only the action, "Approve request"). */
+export function DecisionForm({ title, verb, onSubmit, close, record }: { title: string; verb: string; onSubmit: (reason: string) => void; close: () => void; record?: string }) {
   const [reason, setReason] = useState(""); const [err, setErr] = useState(false);
   const go = () => { if (reason.trim().length < 10) { setErr(true); return; } onSubmit(reason.trim()); };
   return (
     <>
+      {record ? <p style={{ margin: "0 0 8px", fontWeight: 600 }}>{record}</p> : null}
       <p style={{ margin: "0 0 8px" }}>{title}</p>
       <div className="field"><label htmlFor="dec-reason">Reason (at least 10 characters)</label><textarea className="input" id="dec-reason" data-focus rows={3} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} aria-invalid={err} aria-describedby={err ? "dec-err" : undefined} /></div>
       <p className="field help" id="dec-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>Give a reason of at least 10 characters.</p>
@@ -32,8 +35,8 @@ export function PendingApprovals({ kinds, title = "Pending approval", subjectLab
   const all = approvals.get().list.filter((a) => kinds.includes(a.kind));
   const pending = all.filter((a) => a.status === "Pending");
   const recent = all.filter((a) => a.status !== "Pending").slice(0, 5);
-  const decide = (a: Approval, ok: boolean) => L.openModal(`${ok ? "Approve" : "Reject"}: ${a.title}`, (close) => (
-    <DecisionForm title={ok ? "Your approval is recorded in the audit log with this reason." : "The request ends as rejected."} verb={ok ? "Approve" : "Reject"} close={close}
+  const decide = (a: Approval, ok: boolean) => L.openModal(ok ? "Approve request" : "Reject request", (close) => (
+    <DecisionForm record={a.title} title={ok ? "Your approval is recorded in the audit log with this reason." : "The request ends as rejected."} verb={ok ? "Approve" : "Reject"} close={close}
       onSubmit={async (reason) => {
         try {
           if (API_ON && SERVER_KINDS.includes(a.kind)) { // production: the server decides and applies it
@@ -51,7 +54,7 @@ export function PendingApprovals({ kinds, title = "Pending approval", subjectLab
   if (!pending.length && !recent.length) return null;
   return (
     <div className="card" style={pending.length ? { borderLeft: "3px solid var(--warn-ink)" } : undefined}>
-      <div className="c-head"><h3>{title}</h3><div className="r"><span className={`chip ${pending.length ? "warn" : "neutral"}`}><Icon name="alert" />{pending.length} awaiting approval</span></div></div>
+      <div className="c-head"><h2>{title}</h2><div className="r"><span className={`chip ${pending.length ? "warn" : "neutral"}`}><Icon name="alert" />{pending.length} awaiting approval</span></div></div>
       <div className="c-body flush" style={{ padding: 0 }}>
         <Table cols={[{ t: "Request" }, { t: subjectLabel }, { t: "Details" }, { t: "Requested by" }, { t: "Approvals" }, { t: "Status" }, { t: "" }]}>
           {pending.concat(recent).map((a) => {
@@ -62,12 +65,12 @@ export function PendingApprovals({ kinds, title = "Pending approval", subjectLab
               <tr key={a.id}>
                 <td className="strong num" style={{ whiteSpace: "nowrap" }}>{a.id}</td><td>{a.subject || "—"}</td>
                 <td style={{ fontSize: ".75rem" }}>{handlerFor(a.kind)?.describe(a) || a.title}</td>
-                <td style={{ fontSize: ".75rem" }}>{a.requestedBy}<div style={{ fontSize: ".6875rem", color: "var(--muted)" }}>{new Date(a.createdAt).toISOString().slice(0, 16).replace("T", " ")} UTC</div></td>
-                <td style={{ fontSize: ".75rem" }}>{a.approvals.length}/{a.needs}{named ? <div style={{ fontSize: ".6875rem", color: "var(--muted)" }}>Named: {named}</div> : null}</td>
+                <td style={{ fontSize: ".75rem" }}>{a.requestedBy}<div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{new Date(a.createdAt).toISOString().slice(0, 16).replace("T", " ")} UTC</div></td>
+                <td style={{ fontSize: ".75rem" }}>{a.approvals.length}/{a.needs}{named ? <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>Named: {named}</div> : null}</td>
                 <td>{live ? <Chip cls="warn" icon="clock">Pending, expires in {hoursLeft(a)} h</Chip> : <Chip cls={a.status === "Approved" ? "ok" : "neutral"} icon={a.status === "Approved" ? "check" : "x"}>{a.status}</Chip>}</td>
                 <td className="r" style={{ whiteSpace: "nowrap" }}>
                   {live ? (mine ? (
-                    <button className="btn btn-ghost sm" disabled={adminLocked} title={adminLocked ? "Elevate to make changes" : "Withdraw your request (this is not a rejection)"} aria-label={`Withdraw ${a.id}`} onClick={() => withdrawIt(a)}><Icon name="x" />Withdraw</button>
+                    <button className="btn btn-ghost sm" disabled={adminLocked} title={adminLocked ? (elev.canElevate ? "Elevate to make changes" : READ_ONLY_TEXT) : "Withdraw your request (this is not a rejection)"} aria-label={`Withdraw ${a.id}`} onClick={() => withdrawIt(a)}><Icon name="x" />Withdraw</button>
                   ) : (
                     <>
                       <button className="btn btn-ghost sm" disabled={!!why} title={why || undefined} aria-label={`Approve ${a.id}`} onClick={() => decide(a, true)}><Icon name="check" />Approve</button>

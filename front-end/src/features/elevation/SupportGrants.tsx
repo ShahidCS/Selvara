@@ -18,7 +18,7 @@ export function SupportGrants() {
   });
   return (
     <div className="card" data-tour="elevation-grants">
-      <div className="c-head"><h3>Customer-approved support grants</h3></div>
+      <div className="c-head"><h2>Customer-approved support grants</h2></div>
       <p className="field help" style={{ margin: "0 16px 8px" }}>Approved by the customer, read-only and expiring. The customer creates and revokes them; this list is read-only.</p>
       <div className="c-body flush" style={{ padding: 0 }}>
         <Table cols={[{ t: "Grant" }, { t: "Customer" }, { t: "Approved by" }, { t: "Approved" }, { t: "Access" }, { t: "Expires" }, { t: "Status" }]}>

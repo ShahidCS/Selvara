@@ -46,7 +46,7 @@ function Rules({ title, rules, tour, children }: { title: string; rules: Rule[];
   const planned = rules.filter((r) => r.planned).length;
   return (
     <section className="card" aria-labelledby={`ps-${title.slice(0, 8)}`} data-tour={tour}>
-      <div className="c-head"><h3 id={`ps-${title.slice(0, 8)}`}>{title}</h3><div className="r"><span className="tag num">{rules.length - planned} in place{planned ? `, ${planned} planned` : ""}</span></div></div>
+      <div className="c-head"><h2 id={`ps-${title.slice(0, 8)}`}>{title}</h2><div className="r"><span className="tag num">{rules.length - planned} in place{planned ? `, ${planned} planned` : ""}</span></div></div>
       <div className="c-body">
         {/* C7: every row is icon | text | status on one grid, so icons and "Planned" badges line up down each column */}
         <ul className="checklist">

@@ -4,6 +4,28 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+Second UI review (v0.4): the owner's approved decisions (docs/architecture/UI_REVIEW_2.md, D1 tabs, D2 wrap, D3 one tier). Two parts of A6 wait for the owner's answer: My Work task buttons, and risk score edits and the last editor.
+
+### Added
+- A page skeleton while a module loads, "This page didn't load" with Retry when it fails or crashes, and an offline banner (A1).
+- Work is kept when a session ends: the sign-in page says why, and the same person returns to the page with the form filled in (A8).
+- An elevated-session chip in the Admin Console top bar with ticket, time left and End, and a warning 5 minutes before it ends (A7).
+- Pricing changes in the demo need a reason, a ticket and a second super admin, as in production (A5).
+- Undo after an audit stage move; confirmations naming the consequence for account erasure, paid add-ons, plan changes, suspension, revokes (A6).
+- Policies open their text before they can be acknowledged; questionnaire answers are shown before a send is approved (B3).
+- Regression geometry tests, and accessibility scans of every view tab and the main dialogs (A10).
+
+### Changed
+- Tables: status chips are never cut, the title takes the spare width, two or more row actions fold into "More actions"; the risk register and the billing customers list use the shared table; the Settings menu is a tab row below 1440px (A3, D1).
+- KPI badges move under their label when both do not fit (A2, D2). Uppercase is kept for KPI labels only and no text is below 12px (C1, D3).
+- One source for every count: approvals waiting, tasks, above appetite, next audit, overdue (B1).
+- Info banners are neutral, Closed and verified are success green, Not applicable is hatched, the board pack uses the workspace colour (B2).
+- 24px targets, card titles as h2, hidden Actions headers (B4); 44px touch targets below 760px (C4); 7-second toasts that hold on hover, a visible skip link and a browser title per page (C2).
+
+### Fixed
+- Add risk could not set a score: the dropdown ignored option components (A4, C2-34).
+- Forms accepted empty or invalid input (blank or negative prices, frameworks with no requirements, schedules with no recipients); an empty sign-in code counted as a failed attempt (A5).
+
 ## [0.4.2] - 2026-11-28
 
 Accessibility: text now follows the browser's text-size setting, and large text keeps every word (EDGE-13, closed). At the default text size the app looks exactly as in 0.4.1.

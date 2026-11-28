@@ -1,4 +1,4 @@
-import { Chip, Icon, Table } from "@/components/ui";
+import { Chip, FormMessage, Icon, Table } from "@/components/ui";
 import { DATA } from "@/lib/data";
 import { useModState } from "@/lib/store";
 import { REQ_PAGE, fwCanAdmin } from "@/lib/frameworks";
@@ -11,7 +11,6 @@ interface Add { tpl: string | null; short: string; fname: string; kind: string; 
 const Req = () => <span style={{ color: "var(--bad-ink)" }} aria-hidden="true">*</span>;
 /** Which field a save error belongs to, so the message sits under that field. */
 const errField = (m: string) => (/short name|already in the library/i.test(m) ? "short" : /requirement/i.test(m) ? "text" : "form");
-const errStyle = { color: "var(--bad-ink)", fontSize: ".8125rem", fontWeight: 600, margin: "6px 0 0" } as const;
 const EMPTY: Add = { tpl: null, short: "", fname: "", kind: "Framework", region: "Global", version: "", text: "", err: "" };
 
 /** "Add a regulation, standard or guideline": templates + keyword mapping preview (prototype: renderFwAdd / fwAddPick / fwAddSave). */
@@ -36,7 +35,7 @@ export function FwAdd({ onAdded }: { onAdded: (id: string) => void }) {
   };
   const ef = A.err ? errField(A.err) : null;
   const inv = (k: string) => ({ "aria-invalid": ef === k, "aria-describedby": ef === k ? "fa-err" : undefined });
-  const errLine = (k: string) => (ef === k ? <p id="fa-err" role="alert" style={errStyle}>{A.err}</p> : null);
+  const errLine = (k: string) => (ef === k ? <FormMessage id="fa-err">{A.err}</FormMessage> : null);
 
 
   return (
@@ -75,7 +74,7 @@ export function FwAdd({ onAdded }: { onAdded: (id: string) => void }) {
           </div>
         </>
       ) : null}
-      {ef === "form" ? <p id="fa-err" role="alert" style={errStyle}>{A.err}</p> : null}
+      {errLine("form")}
       {admin
         ? <button className="btn btn-primary" style={{ alignSelf: "flex-start", marginTop: 4 }} onClick={save}><Icon name="plus" />Add to library</button>
         : <p className="field help" style={{ marginTop: 8 }}>You can preview a mapping. Only a company admin can add it to the library.</p>}

@@ -30,13 +30,19 @@ export async function myQuestions(): Promise<HelpQ[]> {
   const role = appStore.get().role;
   return demoHelp.get().list.filter((q) => q.askerRole === role).map(strip);
 }
-/** Checked here for a quick message; the server checks the same again. */
+export type AskField = "topic" | "subject" | "body";
+/** Every problem with a question, in the form's field order (Topic, Subject, Details), so each shows under its own field. Empty when it can be sent. */
+export function askErrors(subject: string, body: string, topic: string): { field: AskField; msg: string }[] {
+  const out: { field: AskField; msg: string }[] = []; const s = subject.trim(); const b = body.trim();
+  if (!HELP_TOPICS.some((t) => t[0] === topic)) out.push({ field: "topic", msg: "Choose a topic." });
+  if (s.length < SUBJECT_MIN || s.length > SUBJECT_MAX) out.push({ field: "subject", msg: `Write a subject of ${SUBJECT_MIN} to ${SUBJECT_MAX} characters.` });
+  if (!b) out.push({ field: "body", msg: "Write your question." });
+  else if (b.length > BODY_MAX) out.push({ field: "body", msg: `Keep the question under ${BODY_MAX} characters.` });
+  return out;
+}
+/** Checked here for a quick message; the server checks the same again. The first problem in field order, then the open-question limit. */
 export function askBlock(subject: string, body: string, topic: string, open: number): string | null {
-  const s = subject.trim(); const b = body.trim();
-  if (s.length < SUBJECT_MIN || s.length > SUBJECT_MAX) return `Write a subject of ${SUBJECT_MIN} to ${SUBJECT_MAX} characters.`;
-  if (!b) return "Write your question.";
-  if (b.length > BODY_MAX) return `Keep the question under ${BODY_MAX} characters.`;
-  if (!HELP_TOPICS.some((t) => t[0] === topic)) return "Choose a topic.";
+  const first = askErrors(subject, body, topic)[0]; if (first) return first.msg;
   if (open >= OPEN_MAX) return `You have ${OPEN_MAX} open questions. Close one you no longer need first.`;
   return null;
 }

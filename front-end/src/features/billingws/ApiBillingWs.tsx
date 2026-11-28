@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { DataTable, Empty, Icon, KpiStrip, KpiTile, Page, StatusChip, type DTColumn } from "@/components/ui";
+import { DataTable, Empty, Icon, KpiStrip, KpiTile, Page, StatusChip, type DTColumn, Skeleton, RowActions } from "@/components/ui";
 import { LayerFoot } from "@/components/shell/LayerProvider";
 import { apiMessage } from "@/components/kit/serverRequests";
 import { useLayer } from "@/hooks/useLayer";
@@ -28,7 +28,7 @@ export function ApiBillingWs() {
   const [paid] = useState(() => (typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("paid") : null));
   useEffect(() => { let on = true; apiFetch<Data>("/ws/data/billingws").then((x) => { if (on) { setD(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load billing")); }); return () => { on = false; }; }, [v]);
   if (err) return <Page mod="billingws"><Empty icon="alert" title="Billing is not available">{err}</Empty></Page>;
-  if (!d) return <Page mod="billingws"><p style={{ color: "var(--muted)" }}>Loading…</p></Page>;
+  if (!d) return <Page mod="billingws"><Skeleton /></Page>;
   const a = d.account; const seats = wsMeta.get().members.length; const limit = a ? d.plans.find((p) => p.name === a.plan)?.seats ?? 0 : 0;
   const open = d.invoices.filter((i) => i.status === "Open" || i.status === "Past due"); const pastDue = open.filter((i) => i.status === "Past due").length;
   const waiting = d.requests.find((r) => !r.answer);
@@ -46,10 +46,10 @@ export function ApiBillingWs() {
     { key: "out", header: "Still due", align: "end", value: (i) => i.outstanding, render: (i) => <span className="num">{minorMoney(i.outstanding, i.currency)}</span> },
     { key: "status", header: "Status", value: (i) => i.status, render: (i) => <StatusChip s={i.status} /> },
     { key: "act", header: "Actions", align: "end", locked: true, render: (i) => (
-      <span style={{ whiteSpace: "nowrap" }}>
-        {d.canPay && i.outstanding > 0 && (i.status === "Open" || i.status === "Past due") ? <button className="btn btn-ghost sm" aria-label={`Pay invoice ${i.id}`} onClick={() => pay(i)}><Icon name="ext" />Pay</button> : null}
-        <button className="btn btn-ghost sm" aria-label={`Download invoice ${i.id}`} onClick={() => download(i)}><Icon name="download" />Download</button>
-      </span>) },
+      <RowActions of={`invoice ${i.id}`} actions={[
+        d.canPay && i.outstanding > 0 && (i.status === "Open" || i.status === "Past due") && { label: "Pay", icon: "ext", name: `Pay invoice ${i.id}`, run: () => pay(i) },
+        { label: "Download", icon: "download", name: `Download invoice ${i.id}`, run: () => download(i) },
+      ]} />) },
   ];
   return (
     <Page mod="billingws" acts={a ? <button className="btn btn-secondary" data-tour="billingws-plan" disabled={!!waiting} title={waiting ? "A plan change is already waiting for the Selvara team" : undefined} onClick={() => L.openModal("Change plan", (close) => <PlanForm d={d} close={close} />)}>Change plan</button> : undefined}>
@@ -65,17 +65,17 @@ export function ApiBillingWs() {
                 <KpiTile label="Open invoices" value={open.length} delta={pastDue ? { tone: "bad", text: `${pastDue} past due` } : { tone: "good", text: "None past due" }} caption={open.length ? minorMoney(open.reduce((n, i) => n + i.outstanding, 0), a.currency) + " due" : "Nothing due"} />
               </KpiStrip>
               <div className="panels" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(320px, 100%), 1fr))", gridAutoRows: "min-content", alignItems: "stretch" }}>
-                <div className="card" data-tour="billingws-subscription"><div className="c-head"><h3>Subscription</h3></div><div className="c-body">
+                <div className="card" data-tour="billingws-subscription"><div className="c-head"><h2>Subscription</h2></div><div className="c-body">
                   <dl className="meta-grid"><dt>Plan</dt><dd className="strong">{a.plan}</dd><dt>Billing cycle</dt><dd>{a.cycle}</dd><dt>Currency</dt><dd>{a.currency}</dd><dt>Status</dt><dd><StatusChip s={a.status} /></dd><dt>Billing contact</dt><dd>{a.contact.name}, {a.contact.email}</dd></dl>
                   {waiting ? <p className="field help" style={{ marginTop: 10 }}><Icon name="clock" /> {waiting.plan} asked by {waiting.by} on {waiting.at}; waiting for the Selvara team.</p> : null}
                 </div></div>
-                <div className="card"><div className="c-head"><h3>Paying</h3></div><div className="c-body">
+                <div className="card"><div className="c-head"><h2>Paying</h2></div><div className="c-body">
                   <dl className="meta-grid"><dt>Method</dt><dd>{a.method}</dd></dl>
                   <p className="field help" style={{ marginTop: 10 }}>{d.canPay ? "Open invoices can be paid by card on the payment provider's own page (Pay). Card details never reach Selvara." : "Pay by bank transfer, using the invoice number as the reference."} To change the billing contact or address, contact the Selvara team.</p>
                 </div></div>
               </div>
               <div className="card" data-tour="billingws-invoices">
-                <div className="c-head"><h3>Invoices</h3><span className="tag" style={{ marginLeft: "auto" }}>{d.invoices.length}</span></div>
+                <div className="c-head"><h2>Invoices</h2><span className="tag" style={{ marginLeft: "auto" }}>{d.invoices.length}</span></div>
                 <div className="c-body flush scroll" style={{ padding: 0 }}>
                   {d.invoices.length ? <DataTable<Inv> id="invoices-api" label="Invoices" rows={d.invoices} rowKey={(i) => i.id} columns={cols} searchText={(i) => `${i.id} ${i.from} ${i.to}`}
                     tabs={["Open", "Past due", "Paid", "Void"].map((st) => ({ key: st, label: st, match: (i: Inv) => i.status === st }))} exportName="invoices" />
@@ -83,13 +83,13 @@ export function ApiBillingWs() {
                 </div>
               </div>
               {d.payments.length ? (
-                <div className="card"><div className="c-head"><h3>Payments and credits</h3></div><div className="c-body flush" style={{ padding: 0 }}>
+                <div className="card"><div className="c-head"><h2>Payments and credits</h2></div><div className="c-body flush" style={{ padding: 0 }}>
                   <div className="tbl-wrap"><table className="tbl"><thead><tr><th scope="col">Date</th><th scope="col">Invoice</th><th scope="col">Type</th><th scope="col" className="r">Amount</th></tr></thead>
                     <tbody>{d.payments.map((p) => <tr key={p.id}><td className="num">{p.at}</td><td className="num">{p.invoiceId}</td><td>{({ payment: "Payment", credit: "Credit", refund: "Refund" } as Record<string, string>)[p.type] ?? p.type}</td><td className="r num">{minorMoney(p.amount, p.currency)}</td></tr>)}</tbody></table></div>
                 </div></div>
               ) : null}
               {d.requests.some((r) => r.answer) ? (
-                <div className="card"><div className="c-head"><h3>Plan change requests</h3></div><div className="c-body">
+                <div className="card"><div className="c-head"><h2>Plan change requests</h2></div><div className="c-body">
                   <ul style={{ margin: 0, paddingLeft: 18, fontSize: ".8125rem", lineHeight: 1.6 }}>{d.requests.filter((r) => r.answer).map((r) => <li key={r.id}>{r.plan} ({r.at}, {r.by}): {r.answer!.accepted ? "accepted, from the next period" : "declined"}; {r.answer!.reason}</li>)}</ul>
                 </div></div>
               ) : null}

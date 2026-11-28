@@ -71,7 +71,7 @@ function VendorsList() {
       </div>
       {VENDOR_REQS.length && canManage ? (
         <div className="card" data-tour="vendors-requests" style={{ flex: "0 0 auto", marginBottom: 12, borderColor: "color-mix(in srgb,var(--accent) 30%,var(--line))" }}>
-          <div className="c-head"><h3>New vendor requests</h3><span className="tag" style={{ marginLeft: 6 }}>{VENDOR_REQS.length}</span></div>
+          <div className="c-head"><h2>New vendor requests</h2><span className="tag" style={{ marginLeft: 6 }}>{VENDOR_REQS.length}</span></div>
           <div className="c-body flush" style={{ padding: 0 }}>
             <Table cols={[{ t: "Request" }, { t: "Vendor" }, { t: "Purpose" }, { t: "Requested by" }, { t: "" }]}>
               {VENDOR_REQS.map((r) => {
@@ -81,9 +81,9 @@ function VendorsList() {
                 return (
                   <tr key={r.id}>
                     <td className="strong num">{r.id}</td>
-                    <td className="strong">{r.name}<div style={{ fontSize: ".71875rem", color: "var(--muted)" }}>{r.cat} · {r.crit} tier{r.data ? <> · <span style={{ color: "var(--warn-ink)" }}>processes our data</span></> : null}</div></td>
+                    <td className="strong">{r.name}<div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{r.cat} · {r.crit} tier{r.data ? <> · <span style={{ color: "var(--warn-ink)" }}>processes our data</span></> : null}</div></td>
                     <td style={{ fontSize: ".78125rem" }}>{r.reason}</td>
-                    <td style={{ fontSize: ".75rem", color: "var(--muted)" }}>{r.requester}<div style={{ fontSize: ".6875rem" }}>{r.at}</div></td>
+                    <td style={{ fontSize: ".75rem", color: "var(--muted)" }}>{r.requester}<div style={{ fontSize: ".75rem" }}>{r.at}</div></td>
                     <td className="r"><div style={{ display: "flex", flexWrap: "wrap", gap: 4, justifyContent: "flex-end" }}>
                       <button className="btn btn-ghost sm" disabled={!!why} aria-describedby={why ? "vrw-" + r.id : undefined} aria-label={`${crit ? "Request approval to add" : "Add"} ${r.name} to inventory`} onClick={() => approve(r.id)}><Icon name="check" />{crit ? "Request approval" : "Add to inventory"}</button>
                       <button className="btn btn-ghost sm" disabled={waiting} aria-label={`Dismiss request ${r.id}`} onClick={() => dismiss(r.id)}><Icon name="x" />Dismiss</button>
@@ -96,7 +96,7 @@ function VendorsList() {
         </div>
       ) : null}
       <div className="card" data-tour="vendors-table">
-        <div className="c-head"><h3>Third parties{vt !== "All" ? ` · ${vt} tier` : ""}</h3>{vt !== "All" ? <button className="btn btn-ghost sm" style={{ marginLeft: "auto" }} onClick={() => setTier("All")}><Icon name="x" />Clear filter</button> : null}</div>
+        <div className="c-head"><h2>Third parties{vt !== "All" ? ` · ${vt} tier` : ""}</h2>{vt !== "All" ? <button className="btn btn-ghost sm" style={{ marginLeft: "auto" }} onClick={() => setTier("All")}><Icon name="x" />Clear filter</button> : null}</div>
         <div className="c-body flush scroll" style={{ padding: 0 }}>
           <DataTable<Vendor> id="vendors" label="Third parties" rows={list} rowKey={(v) => v.id} columns={cols} searchText={(v) => `${v.name} ${v.cat} ${v.tier} ${v.status}`}
             filters={[{ key: "cat", label: "Category", options: cats, get: (v: Vendor) => v.cat }, { key: "status", label: "Status", options: statuses, get: (v: Vendor) => v.status }]}

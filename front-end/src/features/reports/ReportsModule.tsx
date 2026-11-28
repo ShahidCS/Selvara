@@ -84,16 +84,16 @@ export default function ReportsModule() {
           <KpiTile label="Stored reports" value={DATA.reports.length} caption="Generate now, on demand" />
         </KpiStrip>
         <CardGrid cols={3} tour="reports-charts">
-          <div className="card"><div className="c-head"><h3>Weighted compliance</h3><span className="tag" style={{ marginLeft: "auto" }}>{anyAssessed ? `${M.compliance}% now` : "Not assessed"}</span></div>
+          <div className="card"><div className="c-head"><h2>Weighted compliance</h2><span className="tag" style={{ marginLeft: "auto" }}>{anyAssessed ? `${M.compliance}% now` : "Not assessed"}</span></div>
             <div className="c-body">{API_ON ? noHistory(anyAssessed ? `Weighted compliance today is ${M.compliance}%, against a target of ${TARGET}%.` : `Nothing has been assessed yet; the target is ${TARGET}%.`)
               : <LineChart title={`Weighted compliance, ${range}`} data={trend.map((v, i) => ({ label: ticksP[i].label, value: v }))} unit="%" target={TARGET} />}</div></div>
-          <div className="card"><div className="c-head"><h3>Issues closed and opened</h3></div>
+          <div className="card"><div className="c-head"><h2>Issues closed and opened</h2></div>
             <div className="c-body">{API_ON ? noHistory(`${M.openIssues} issue${M.openIssues === 1 ? " is" : "s are"} open today.`)
-              : <PairBarChart title={`Issues closed and opened, ${range}`} data={flow.map((f) => ({ label: f.label, a: f.closed, b: f.opened }))} aLabel="Closed" bLabel="Opened" />}</div></div>
-          <div className="card"><div className="c-head"><h3>Open issues by severity</h3><span className="tag" style={{ marginLeft: "auto" }}>Today</span></div>
+              : <PairBarChart title={`Issues closed and opened, ${range}`} data={flow.map((f) => ({ label: f.label, a: f.closed, b: f.opened }))} aLabel="Closed" bLabel="Opened" aTone="ok" />}</div></div>
+          <div className="card"><div className="c-head"><h2>Open issues by severity</h2><span className="tag" style={{ marginLeft: "auto" }}>Today</span></div>
             <div className="c-body">{sevs.length ? <DonutChart title="Open issues by severity" segments={sevs} center={String(open.length)} centerSub="open" />
               : <Empty compact icon="check" title="No open issues" />}</div></div>
-          <div className="card"><div className="c-head"><h3>Framework readiness</h3><span className="tag" style={{ marginLeft: "auto" }}>Today</span></div>
+          <div className="card"><div className="c-head"><h2>Framework readiness</h2><span className="tag" style={{ marginLeft: "auto" }}>Today</span></div>
             <div className="c-body">{fws.length ? <HBarList title="Furthest from target first" rows={fws.slice(0, FW_SHOWN)} max={100} unit="%" target={TARGET} />
               : <Empty compact icon="frameworks" title="No frameworks are in scope yet" />}
               {fws.length > FW_SHOWN ? <p className="chart-note">{fws.length - FW_SHOWN} more framework{fws.length - FW_SHOWN === 1 ? "" : "s"}, {fws.slice(FW_SHOWN).filter((f) => f.assessed && f.value >= TARGET).length} at or above target. See Frameworks for all.</p> : null}</div></div>
@@ -102,14 +102,14 @@ export default function ReportsModule() {
         <div><AskPanel title="Ask about this report" facts={reportFacts(M)}
           suggestions={["Which framework is furthest behind?", "What should we fix before the next audit?", "Summarise this for the board"]} /></div>
         <div>
-          <div className="card" data-tour="reports-schedules"><div className="c-head"><h3>Scheduled packs</h3><button className="btn btn-ghost sm" style={{ marginLeft: "auto" }} disabled={!can} title={why} onClick={() => schedule()}><Icon name="plus" />Add</button></div>
+          <div className="card" data-tour="reports-schedules"><div className="c-head"><h2>Scheduled packs</h2><button className="btn btn-ghost sm" style={{ marginLeft: "auto" }} disabled={!can} title={why} onClick={() => schedule()}><Icon name="plus" />Add</button></div>
             <div className="c-body flush scroll" style={{ padding: 0 }}>
               <Table cols={[{ t: "Pack and recipients" }, { t: "Frequency" }, { t: "Next" }, { t: "" }]}>
                 {!SCHED_PACKS.length ? <tr><td colSpan={4} style={{ color: "var(--muted)" }}>No packs are scheduled yet.</td></tr> : null}
                 {SCHED_PACKS.map((r, i) => (
                   <tr key={r.id ?? i}>
-                    <td><div className="strong">{r.name}</div><div style={{ fontSize: ".75rem", color: "var(--muted)" }}>To {r.recip}</div>{r.external ? <div style={{ fontSize: ".6875rem", color: "var(--muted)" }}>External · approved{r.approvedBy ? " by " + r.approvedBy : ""}</div> : null}</td>
-                    <td>{r.freq}{r.detail ? <div style={{ fontSize: ".6875rem", color: "var(--muted)" }}>{r.detail}</div> : null}</td>
+                    <td><div className="strong">{r.name}</div><div style={{ fontSize: ".75rem", color: "var(--muted)" }}>To {r.recip}</div>{r.external ? <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>External · approved{r.approvedBy ? " by " + r.approvedBy : ""}</div> : null}</td>
+                    <td>{r.freq}{r.detail ? <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{r.detail}</div> : null}</td>
                     <td style={{ fontSize: ".75rem", whiteSpace: "nowrap" }}>{r.next}</td>
                     <td className="r"><button className="btn btn-ghost sm" disabled={!can} title={why ?? `Remove the schedule for ${r.name}`} onClick={() => unschedule(i)} aria-label={`Remove schedule for ${r.name}`}><Icon name="trash" /></button></td>
                   </tr>
@@ -117,7 +117,7 @@ export default function ReportsModule() {
               </Table>
             </div></div>
         </div>
-        <div className="card" data-tour="reports-stored"><div className="c-head"><h3>Stored reports</h3></div>
+        <div className="card" data-tour="reports-stored"><div className="c-head"><h2>Stored reports</h2></div>
           <div className="c-body flush scroll" style={{ padding: 0 }}>
             <Table cols={[{ t: "Report" }, { t: "Category" }, { t: "Cadence" }, { t: "" }]}>
               {DATA.reports.map((r) => (

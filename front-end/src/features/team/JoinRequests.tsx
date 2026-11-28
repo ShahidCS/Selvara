@@ -14,7 +14,7 @@ export function JoinRequests({ manage }: { manage: boolean }) {
   if (!list.length) return null;
   return (
     <section className="card" style={{ boxShadow: "none" }} aria-labelledby="jr-h">
-      <div className="c-head"><h3 id="jr-h">Requests to join</h3><div className="r"><span className="tag">join as Employee</span></div></div>
+      <div className="c-head"><h2 id="jr-h">Requests to join</h2><div className="r"><span className="tag">join as Employee</span></div></div>
       <div className="c-body flush" style={{ padding: 0 }}>
         <Table cols={[{ t: "Name" }, { t: "Work email" }, { t: "Requested" }, { t: "Status" }, { t: "" }]}>
           {list.map((m) => (

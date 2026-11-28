@@ -56,7 +56,7 @@ export default function RiskParties() {
                   </span>
                 )) : <span style={{ color: "var(--muted)", fontSize: ".75rem" }}>None</span>}
                 {admin ? (
-                  <button className="btn btn-ghost sm" aria-label={`Link a risk to ${p.party}`} disabled={!DATA.risks.some((r) => !p.links.includes(r.id))}
+                  <button className="btn btn-ghost sm" aria-label={`Link risk to ${p.party}`} disabled={!DATA.risks.some((r) => !p.links.includes(r.id))}
                     onClick={() => L.openModal(`Link a risk to ${p.party}`, (close) => <LinkRiskForm options={DATA.risks.filter((r) => !p.links.includes(r.id)).map((r) => ({ id: String(r.id), title: String(r.title) }))} close={close} onLink={(rid) => { close(); link(pi, rid); }} />)}><Icon name="plus" />Link risk</button>
                 ) : null}
               </div></td>

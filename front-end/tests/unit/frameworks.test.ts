@@ -63,7 +63,7 @@ describe("fwScore", () => {
   it("pct is 0, not NaN, when every requirement is N/A", () => {
     fwEdits.get().NA[FW] = Object.fromEntries(reqs().map((i) => [i, { reason: "x", by: "x", date: "2026-11-01" }]));
     expect(fwScore(FW)!.pct).toBe(0);
-    expect(fwLegend(FW)).toBe("n/a " + reqs().length);
+    expect(fwLegend(FW)).toBe("Not applicable " + reqs().length);
   });
   it("is deterministic across reseeds", () => {
     const a = fwScore(FW)!.pct; seedReqCtrl(); expect(fwScore(FW)!.pct).toBe(a);

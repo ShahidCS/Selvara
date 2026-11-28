@@ -1,9 +1,10 @@
 import { Children, type CSSProperties, type ReactNode } from "react";
 import { Icon } from "./Icon";
 
-export type Desirability = "good" | "bad" | "watch" | "flat";
-const CHIP: Record<Desirability, string> = { good: "lime", bad: "bad", watch: "warn", flat: "neutral" };
-const ICON: Record<Desirability, string> = { good: "check", bad: "alert", watch: "clock", flat: "dot" };
+/** `ok` is success green (verified, closed); `good` is the lime "best state" pill. */
+export type Desirability = "good" | "ok" | "bad" | "watch" | "flat";
+const CHIP: Record<Desirability, string> = { good: "lime", ok: "ok", bad: "bad", watch: "warn", flat: "neutral" };
+const ICON: Record<Desirability, string> = { good: "check", ok: "check", bad: "alert", watch: "clock", flat: "dot" };
 
 /** The default icon: a trend arrow only for a signed change ("+3 pts", "-2"), otherwise the state icon of the tone (a good state is a check, not an arrow). */
 function pillIcon(tone: Desirability, children: ReactNode): string {
@@ -31,8 +32,8 @@ export function KpiStrip({ label, children }: { label: string; children: ReactNo
   );
 }
 /** One KPI: label (top) with an optional status badge in the fixed top-right slot, the value (one size everywhere: a number, a percentage or a
- *  short word, kept on one line), then the supporting text. Every tile has the same three rows, so tiles in a strip line up. A long label
- *  ends in an ellipsis and shows in full on hover. */
+ *  short word, kept on one line), then the supporting text. Every tile has the same three rows, so tiles in a strip line up. A label and
+ *  badge that do not fit on one line wrap: the badge moves under the label (A2 / D2). */
 export function KpiTile({ label, value, delta, caption }: { label: string; value: string | number; delta?: { tone: Desirability; text: string; icon?: string }; caption?: string }) {
   const v = String(value);
   return (

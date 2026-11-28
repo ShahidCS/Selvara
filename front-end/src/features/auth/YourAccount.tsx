@@ -10,8 +10,10 @@ import { signOutOthers } from "@/services/me";
 import { ErrP, PwField } from "./AuthFields";
 import { AuthenticatorSetup } from "./AuthenticatorSetup";
 import { bumpData } from "@/lib/store";
+import { localWhen, utcWhen } from "@/lib/format";
 
-const utc = (ms: number) => new Date(ms).toISOString().slice(0, 16).replace("T", " ") + " UTC";
+/** A time in the person's own time zone, with UTC in its tooltip. */
+const When = ({ ms }: { ms: number }) => <time dateTime={new Date(ms).toISOString()} title={utcWhen(ms)}>{localWhen(ms)}</time>;
 const msg = (e: unknown, f: string) => (e instanceof Error && e.message ? e.message : f);
 
 /** The signed-in person's own account: sign-in history, second factor, sessions, password, recovery codes and security activity. Sensitive changes
@@ -34,16 +36,16 @@ export function YourAccount() {
         </div>
       ) : null}
       <CardGrid cols={2} label="Your account">
-      <section className="card" aria-labelledby="ya-last"><div className="c-head"><h3 id="ya-last">Sign-in history</h3></div>
+      <section className="card" aria-labelledby="ya-last"><div className="c-head"><h2 id="ya-last">Sign-in history</h2></div>
         <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: ".8125rem" }}>
           <div><b>{view.person}</b> · <span className="num">{view.email}</span>{view.demo ? <> <Chip cls="warn" icon="alert">Demo account</Chip></> : null}</div>
-          <div>This sign-in: {view.thisSignIn ? `${utc(view.thisSignIn.at)} from ${view.thisSignIn.ip} (${view.thisSignIn.device})` : "not recorded"}</div>
-          <div>Previous sign-in: {w?.previous ? `${utc(w.previous.at)} from ${w.previous.ip} (${w.previous.device})` : "none on record"}</div>
+          <div>This sign-in: {view.thisSignIn ? <><When ms={view.thisSignIn.at} /> from {view.thisSignIn.ip} ({view.thisSignIn.device})</> : "not recorded"}</div>
+          <div>Previous sign-in: {w?.previous ? <><When ms={w.previous.at} /> from {w.previous.ip} ({w.previous.device})</> : "none on record"}</div>
           {w?.failedSince ? <div><Chip cls="warn" icon="alert">{w.failedSince} failed attempt{w.failedSince === 1 ? "" : "s"} before this sign-in</Chip></div> : null}
         </div>
       </section>
 
-      <section className="card" aria-labelledby="ya-mfa"><div className="c-head"><h3 id="ya-mfa">Two-step verification</h3>{view.authenticators.length ? <div className="r"><span className="tag num">{view.authenticators.length} of {view.authenticatorsMax}</span></div> : null}</div>
+      <section className="card" aria-labelledby="ya-mfa"><div className="c-head"><h2 id="ya-mfa">Two-step verification</h2>{view.authenticators.length ? <div className="r"><span className="tag num">{view.authenticators.length} of {view.authenticatorsMax}</span></div> : null}</div>
         <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 10, fontSize: ".8125rem" }}>
           {view.demo ? <p style={{ margin: 0 }}>Demo accounts have no authenticator: the second step shows its code on screen.</p> : <>
             {view.passkeyRequired ? <p style={{ margin: 0 }}>Your passkey is your second step. You can also add an authenticator app: its code is then asked for after the passkey, as an extra step.</p> : null}
@@ -51,7 +53,7 @@ export function YourAccount() {
               <ul style={{ listStyle: "none", margin: 0, padding: 0 }} aria-label="Authenticator apps">
                 {view.authenticators.map((x) => (
                   <li key={x.id} style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "center", padding: "8px 0", borderBottom: "1px solid var(--line)", flexWrap: "wrap" }}>
-                    <div><div style={{ fontWeight: 600 }}><Icon name="access" /> {x.label}</div><div className="sub" style={{ fontSize: ".75rem" }}>Added {utc(x.addedAt)}</div></div>
+                    <div><div style={{ fontWeight: 600 }}><Icon name="access" /> {x.label}</div><div className="sub" style={{ fontSize: ".75rem" }}>Added <When ms={x.addedAt} /></div></div>
                     <div style={{ display: "flex", gap: 6 }}>
                       <button className="btn btn-ghost sm" aria-label={`Replace authenticator app: ${x.label}`} onClick={() => L.openModal(`Replace ${x.label}`, (close) => <AddAppFlow close={close} replaces={x} email={view.email} />)}><Icon name="refresh" />Replace</button>
                       <button className="btn btn-ghost sm" aria-label={`Remove authenticator app: ${x.label}`} disabled={view.authenticators.length <= 1 && !view.passkeyRequired} title={view.authenticators.length <= 1 && !view.passkeyRequired ? "Your account needs an authenticator app: add another one first, or use Replace" : undefined} onClick={() => L.openModal(`Remove ${x.label}`, (close) => <RemoveAppFlow close={close} app={x} />)}><Icon name="x" />Remove</button>
@@ -73,12 +75,12 @@ export function YourAccount() {
         </div>
       </section>
 
-      <section className="card" aria-labelledby="ya-sess"><div className="c-head"><h3 id="ya-sess">Active sessions</h3><div className="r"><span className="tag num">{view.sessions.length}</span></div></div>
+      <section className="card" aria-labelledby="ya-sess"><div className="c-head"><h2 id="ya-sess">Active sessions</h2><div className="r"><span className="tag num">{view.sessions.length}</span></div></div>
         <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <ul style={{ listStyle: "none", margin: 0, padding: 0 }} aria-label="Active sessions">
             {view.sessions.map((x) => (
               <li key={x.id} style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "center", padding: "8px 0", borderBottom: "1px solid var(--line)", fontSize: ".8125rem", flexWrap: "wrap" }}>
-                <div><div style={{ fontWeight: 600 }}>{x.device}</div><div className="sub" style={{ fontSize: ".75rem" }}>{x.ip} · since {utc(x.startedAt)}{x.expiresAt ? ` · ends ${utc(x.expiresAt)}` : ""}</div></div>
+                <div><div style={{ fontWeight: 600 }}>{x.device}</div><div className="sub" style={{ fontSize: ".75rem" }}>{x.ip} · since <When ms={x.startedAt} />{x.expiresAt ? <> · ends <When ms={x.expiresAt} /></> : null}</div></div>
                 {x.current ? <Chip cls="ok" icon="check">This session</Chip> : <Chip cls="neutral" icon="dot">Active</Chip>}
               </li>
             ))}
@@ -93,11 +95,11 @@ export function YourAccount() {
 
       <GuidedTours />
 
-      <section className="card span-all" aria-labelledby="ya-act"><div className="c-head"><h3 id="ya-act">Security activity</h3></div>
+      <section className="card span-all" aria-labelledby="ya-act"><div className="c-head"><h2 id="ya-act">Security activity</h2></div>
         <div className="c-body">
           {view.notices.length ? (
             <ul style={{ listStyle: "none", margin: 0, padding: 0 }} aria-label="Security activity">
-              {view.notices.map((n) => <li key={n.id} style={{ display: "flex", gap: 10, padding: "8px 0", borderBottom: "1px solid var(--line)", fontSize: ".8125rem" }}><span aria-hidden="true" style={{ color: "var(--warn-ink)" }}><Icon name="access" /></span><span style={{ flex: 1 }}>{n.text}</span><span className="num sub" style={{ fontSize: ".75rem", whiteSpace: "nowrap" }}>{utc(n.at)}</span></li>)}
+              {view.notices.map((n) => <li key={n.id} style={{ display: "flex", gap: 10, padding: "8px 0", borderBottom: "1px solid var(--line)", fontSize: ".8125rem" }}><span aria-hidden="true" style={{ color: "var(--warn-ink)" }}><Icon name="access" /></span><span style={{ flex: 1 }}>{n.text}</span><span className="num sub" style={{ fontSize: ".75rem", whiteSpace: "nowrap" }}><When ms={n.at} /></span></li>)}
             </ul>
           ) : <Empty compact icon="check" title="Nothing to report" />}
         </div>
@@ -114,7 +116,7 @@ function GuidedTours() {
   const pick = async (f: TourFreq) => { await setTourFreq(f); L.toast(`Guided tours: ${TOUR_FREQ_LABEL[f]}`); };
   const again = async () => { await resetTourProgress(); L.toast("Every tour will start again the next time you open its page"); };
   return (
-    <section className="card" id="tours" aria-labelledby="ya-tours"><div className="c-head"><h3 id="ya-tours">Guided tours</h3></div>
+    <section className="card" id="tours" aria-labelledby="ya-tours"><div className="c-head"><h2 id="ya-tours">Guided tours</h2></div>
       <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         <p className="field help" style={{ margin: 0 }}>A short walkthrough of a page, in bubbles you move through with Next or skip. Choose when a page&apos;s tour starts by itself. You can always play it again from Help (the question mark at the top), Take the tour of this page.</p>
         <Segmented<TourFreq> label="Start tours" value={prefs.freq} onChange={(f) => void pick(f)} options={(["first", "updates", "off"] as const).map((f) => ({ value: f, label: TOUR_FREQ_LABEL[f] }))} />
@@ -134,7 +136,7 @@ function ChangePassword() {
     setBusy(false);
   };
   return (
-    <section className="card" aria-labelledby="ya-pw"><div className="c-head"><h3 id="ya-pw">Change password</h3></div>
+    <section className="card" aria-labelledby="ya-pw"><div className="c-head"><h2 id="ya-pw">Change password</h2></div>
       <div className="c-body">
         <form onSubmit={submit} noValidate>
           <PwField id="ya-cur" label="Current password" ac="current-password" value={cur} onChange={setCur} />
@@ -183,18 +185,18 @@ function Passkeys({ view }: { view: auth.AccountView }) {
   const add = () => L.openModal("Add a passkey", (close) => <ConfirmThen close={close} label="Add a passkey" run={async () => { await auth.addPasskey(); L.toast("Passkey added"); }} />);
   const remove = (id: string, label: string) => L.openModal(`Remove passkey: ${label}`, (close) => <ConfirmThen close={close} label="Remove passkey" danger run={async () => { await auth.removePasskey(id); L.toast("Passkey removed"); }} />);
   return (
-    <section className="card" aria-labelledby="ya-pk"><div className="c-head"><h3 id="ya-pk">Passkeys</h3>{view.passkeyRequired ? <div className="r"><span className="tag">required for your role</span></div> : null}</div>
+    <section className="card" aria-labelledby="ya-pk"><div className="c-head"><h2 id="ya-pk">Passkeys</h2>{view.passkeyRequired ? <div className="r">{view.passkeys.length ? <span className="tag">Required for your role</span> : <Chip cls="warn" icon="alert">Required, none added</Chip>}</div> : null}</div>
       <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: ".8125rem" }}>
         {view.passkeys.length ? (
           <ul style={{ listStyle: "none", margin: 0, padding: 0 }} aria-label="Passkeys">
             {view.passkeys.map((k) => (
               <li key={k.id} style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "center", padding: "8px 0", borderBottom: "1px solid var(--line)", flexWrap: "wrap" }}>
-                <div><div style={{ fontWeight: 600 }}>{k.label}</div><div className="sub" style={{ fontSize: ".75rem" }}>added {utc(k.createdAt)}</div></div>
+                <div><div style={{ fontWeight: 600 }}>{k.label}</div><div className="sub" style={{ fontSize: ".75rem" }}>Added <When ms={k.createdAt} /></div></div>
                 <button className="btn btn-ghost sm" aria-label={`Remove passkey: ${k.label}`} disabled={view.passkeyRequired && view.passkeys.length <= 1} title={view.passkeyRequired && view.passkeys.length <= 1 ? "Add another passkey before removing this one" : undefined} onClick={() => remove(k.id, k.label)}><Icon name="x" />Remove</button>
               </li>
             ))}
           </ul>
-        ) : <Empty compact icon="shieldcheck" title="No passkey yet">You add one at your next sign-in.</Empty>}
+        ) : <Empty compact icon="shieldcheck" title="No passkey yet">Add one now, or you will be asked at your next sign-in.</Empty>}
         <div><button className="btn btn-secondary sm" onClick={add}>Add a passkey</button></div>
       </div>
     </section>

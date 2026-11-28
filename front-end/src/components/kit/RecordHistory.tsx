@@ -24,7 +24,7 @@ export function RecordHistory({ id, limit = 8 }: { id: string; limit?: number })
   if (API_ON && !modAllowed(role, "ws", "auditlog")) return null;
   const items = historyFor(id);
   return (
-    <div className="card" data-tour="record-history"><div className="c-head"><h3>History</h3></div><div className="c-body">
+    <div className="card" data-tour="record-history"><div className="c-head"><h2>History</h2></div><div className="c-body">
       {items.length ? (
         <ol className="tl">
           {items.slice(0, limit).map((e) => (

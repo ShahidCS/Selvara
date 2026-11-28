@@ -43,5 +43,6 @@ export function FormActions({ children }: { children: ReactNode }) {
 export function FormMessage({ id, kind = "error", children }: { id?: string; kind?: "error" | "note"; children: ReactNode }) {
   if (kind !== "error") return <p id={id} className="field help" role="note">{children}</p>;
   // an error carries an icon as well as its colour (status is never colour alone)
-  return <p id={id} className="field help" role="alert" style={{ color: "var(--bad-ink)", display: "flex", gap: 6, alignItems: "flex-start" }}><Icon name="alert" style={{ width: 15, height: 15, flex: "0 0 auto", marginTop: 2 }} /><span>{children}</span></p>;
+  // A4 (A2-22): one shared style, the icon inline with the first line of the message
+  return <p id={id} className="field help form-msg err" role="alert"><Icon name="alert" /><span>{children}</span></p>;
 }

@@ -6,6 +6,9 @@ import { bumpData, useApp, useData, useModState } from "@/lib/store";
 import { ANSWER_LIB, KB_DOCS } from "@/lib/trustData";
 import * as svc from "@/features/questionnaires/services/questionnaires";
 import { ApprovalsPanel, WhyNot, attempt } from "@/components/kit/sodKit";
+import { askReason } from "@/components/kit/ReasonDialog";
+import type { Approval } from "@/lib/approvals";
+import { QuestionnaireAnswers } from "./QuestionnaireAnswers";
 import { useGo, useRoute } from "@/lib/route";
 import { AddAnswerPage, ImportFormPage } from "./QuestionnaireForms";
 import { QuestionnaireDetail } from "./QuestionnaireDetail";
@@ -57,18 +60,34 @@ function QuestionnairesList() {
     ...(narrow ? [] : [{ key: "a", header: "Answer", value: (a: Answer) => a.a, render: (a: Answer) => <span style={{ display: "block", maxWidth: 340, color: "var(--muted)" }}>{a.a}</span> }]),
     { key: "verified", header: "Verified", value: (a) => (a.verified ? "Verified" : "Unverified"), render: (a) => (a.verified ? <Chip cls="ok" icon="check">Verified</Chip> : <Chip cls="warn" icon="clock">Unverified</Chip>) },
     { key: "uses", header: "Uses", value: (a) => a.uses, align: "end", render: (a) => <span className="num">{a.uses}</span> },
-    { key: "act", header: "Actions", align: "end", locked: true, render: (a) => {
-      const i = ANSWER_LIB.indexOf(a);
-      if (a.verified) return <span style={{ fontSize: ".71875rem", color: "var(--muted)" }}>{a.verifiedBy ? "by " + a.verifiedBy : ""}</span>;
-      const why = svc.verifyBlockReason(a);
-      return (<><button className="btn btn-ghost sm" disabled={!!why} aria-describedby={why ? "vf-" + i : undefined} aria-label={`Verify answer: ${a.q}`} onClick={() => verify(i)}><Icon name="check" />Verify</button><WhyNot id={"vf-" + i} text={why} /></>);
-    } },
+    { key: "act", header: "Actions", align: "end", locked: true, render: (a) => a.verified
+      ? <span style={{ fontSize: ".75rem", color: "var(--muted)" }}>{a.verifiedBy ? "by " + a.verifiedBy : ""}</span>
+      : <button className="btn btn-ghost sm" aria-label={`Review answer: ${a.q}`} onClick={() => openAnswer(a)}><Icon name="eye" />Review</button> },
   ];
-  const verify = (i: number) => attempt(L, async () => {
-    const a = ANSWER_LIB[i]; await svc.verifyAnswer(i);
-    wsLog("answer.verified", ANSWER_LIB[i].q.slice(0, 40) + " (author " + (a.author || "unknown") + "; published to the public chatbot)", "Vendor");
-    L.toast("Answer verified"); bumpData();
-  });
+  /** The reviewer reads every answer before approving the send (D2-27). */
+  const reviewSend = (ap: Approval) => { const q = DATA.questionnaires.find((x: Quest) => svc.qidOf(x) === ap.payload.qid); return q ? <QuestionnaireAnswers q={q} /> : null; };
+  /** A library answer opens in full; Verify is there, under the text, and asks first because it publishes the answer to the public chatbot (D2-28). */
+  const openAnswer = (a: Answer) => {
+    const i = ANSWER_LIB.indexOf(a); const why = a.verified ? null : svc.verifyBlockReason(a);
+    L.openDrawer("Library answer", a.verified ? <Chip cls="ok" icon="check">Verified{a.verifiedBy ? ` by ${a.verifiedBy}` : ""}</Chip> : <Chip cls="warn" icon="clock">Unverified</Chip>, (
+      <div>
+        <div className="sectitle" style={{ marginTop: 0 }}>Question</div>
+        <p style={{ margin: "0 0 14px", fontWeight: 600 }}>{a.q}</p>
+        <div className="sectitle">Answer</div>
+        <p style={{ margin: "0 0 14px", whiteSpace: "pre-wrap", lineHeight: 1.55 }}>{a.a}</p>
+        <dl className="meta-grid lstart"><dt>Written by</dt><dd>{a.author || "Not recorded"}</dd>{a.editedBy ? <><dt>Last edited by</dt><dd>{a.editedBy}</dd></> : null}<dt>Used</dt><dd>{a.uses} times</dd></dl>
+        {a.verified ? null : <p className="field help" style={{ margin: "14px 0 0" }}>Verifying publishes this answer to your public Trust Center chatbot.</p>}
+        <WhyNot id="vf-why" text={why} />
+      </div>
+    ), a.verified ? undefined : <button className="btn btn-primary" disabled={!!why} aria-describedby={why ? "vf-why" : undefined} onClick={() => verify(i)}><Icon name="check" />Verify and publish to chatbot</button>);
+  };
+  const verify = (i: number) => { const a = ANSWER_LIB[i]; if (!a) return; askReason(L, { title: "Verify and publish this answer?", label: "", confirm: "Verify and publish",
+    intro: <><p style={{ margin: "0 0 8px" }}>Visitors to your public Trust Center can get this answer from its chatbot, word for word:</p><blockquote style={{ margin: 0, padding: "8px 12px", borderLeft: "3px solid var(--line)", whiteSpace: "pre-wrap" }}>{a.a}</blockquote></>,
+    run: async () => {
+      await svc.verifyAnswer(i);
+      wsLog("answer.verified", a.q.slice(0, 40) + " (author " + (a.author || "unknown") + "; published to the public chatbot)", "Vendor");
+      return "Answer verified and published to the chatbot";
+    } }); };
   const acts = view === "flight"
     ? <button className="btn btn-primary" data-tour="questionnaires-import" onClick={() => go("/ws/questionnaires/import")}><Icon name="plus" />Import questionnaire</button>
     : view === "library"
@@ -81,7 +100,7 @@ function QuestionnairesList() {
   if (view === "flight") {
     body = (
       <>
-      <div style={{ padding: "12px 12px 0" }}><ApprovalsPanel prefix="q." title="Questionnaires awaiting review before sending" /></div>
+      <div style={{ padding: "12px 12px 0" }}><ApprovalsPanel prefix="q." title="Questionnaires awaiting review before sending" review={reviewSend} /></div>
       <DataTable<Quest> id="questionnaires" label="Questionnaires" rows={DATA.questionnaires} rowKey={(q) => svc.qidOf(q)} columns={flightCols} searchText={(q) => String(q.name)}
         tabs={["Not started", "In progress", "Complete"].map((st) => ({ key: st, label: st === "Complete" ? "Completed" : st, match: (q: Quest) => q.status === st }))}
         onOpen={(q) => go(`/ws/questionnaires/${encodeURIComponent(svc.qidOf(q))}`)} exportName="questionnaires" />
@@ -89,7 +108,7 @@ function QuestionnairesList() {
     );
   } else if (view === "library") {
     body = (
-      <DataTable<Answer> id="answer-library" label="Answer library" rows={ANSWER_LIB} rowKey={(a) => a.id ?? String(ANSWER_LIB.indexOf(a))} columns={libCols} searchText={(a) => `${a.q} ${a.a}`}
+      <DataTable<Answer> id="answer-library" label="Answer library" rows={ANSWER_LIB} rowKey={(a) => a.id ?? String(ANSWER_LIB.indexOf(a))} columns={libCols} searchText={(a) => `${a.q} ${a.a}`} onOpen={openAnswer}
         tabs={[{ key: "Verified", label: "Verified", match: (a: Answer) => !!a.verified }, { key: "Unverified", label: "Unverified", match: (a: Answer) => !a.verified }]} exportName="answer-library" />
     );
   } else {

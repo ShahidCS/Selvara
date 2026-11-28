@@ -5,10 +5,11 @@ import { useLayer } from "@/hooks/useLayer";
 import { wsLog } from "@/lib/audit";
 import { ackOf } from "@/lib/me";
 import { bumpData, useApp, useData } from "@/lib/store";
-import { getActor } from "@/lib/sod";
+import { getActor, SodError } from "@/lib/sod";
 import { useGo } from "@/lib/route";
 import { isoDay, samePerson, uiMessage } from "@/lib/grcSod";
 import { acknowledge } from "@/services/me";
+import { openPolicyAck } from "@/components/kit/PolicyAck";
 import * as svc from "@/features/policies/services/policies";
 import { ReassignForm, SubmitForm, VER_ICON, VER_TONE, Why, openMapControl, reasonModal } from "./PolicyLayers";
 
@@ -67,10 +68,10 @@ export function PolicyDetail({ id }: { id: string }) {
 
         <div className="rec-grid">
           <div className="rec-main">
-            <div className="card"><div className="c-head"><h3>Progress</h3><span className="sub">{work ? `Working version v${work.ver}` : live ? `Published v${live.ver}` : "No version yet"}</span></div>
+            <div className="card"><div className="c-head"><h2>Progress</h2><span className="sub">{work ? `Working version v${work.ver}` : live ? `Published v${live.ver}` : "No version yet"}</span></div>
               <div className="c-body"><Stepper label="Version progress" steps={STEPS} current={step} /></div></div>
 
-            <div className="card"><div className="c-head"><h3>Details</h3></div><div className="c-body">
+            <div className="card"><div className="c-head"><h2>Details</h2></div><div className="c-body">
               <dl className="meta-grid">
                 <dt>Published version</dt><dd>{live ? `v${live.ver}${live.emergency ? " (emergency)" : ""}, ${live.effective ? `effective ${live.effective}` : "effective date not recorded"}` : "None yet"}</dd>
                 <dt>Working version</dt><dd>{work ? <>v{work.ver} <Chip cls={VER_TONE[work.status]} icon={VER_ICON[work.status]}>{work.status}</Chip></> : "None"}</dd>
@@ -80,7 +81,7 @@ export function PolicyDetail({ id }: { id: string }) {
               </dl>
             </div></div>
 
-            <div className="card"><div className="c-head"><h3>Workflow</h3></div><div className="c-body">
+            <div className="card"><div className="c-head"><h2>Workflow</h2></div><div className="c-body">
               {manager ? (
                 <>
                   {(() => {
@@ -118,11 +119,11 @@ export function PolicyDetail({ id }: { id: string }) {
               ) : <p className="field help" role="note">Read-only for your role. Employees read and acknowledge policies; auditors have read access.</p>}
             </div></div>
 
-            <div className="card"><div className="c-head"><h3>Policy text</h3><span className="sub">{live ? `Published v${live.ver}` : work ? `Draft v${work.ver}, not published` : ""}</span></div><div className="c-body">
+            <div className="card"><div className="c-head"><h2>Policy text</h2><span className="sub">{live ? `Published v${live.ver}` : work ? `Draft v${work.ver}, not published` : ""}</span></div><div className="c-body">
               {(live?.body || (manager ? work?.body : "")) ? <div style={{ whiteSpace: "pre-wrap", lineHeight: 1.55, maxWidth: "75ch" }}>{live?.body || work?.body}</div>
                 : <p className="field help" style={{ margin: 0 }}>{live ? "No text has been written for this version." : "The text is shown here once the policy is published."}</p>}
             </div></div>
-            <div className="card"><div className="c-head"><h3>Version history</h3><span className="sub">Immutable once approved</span></div><div className="c-body flush" style={{ padding: 0 }}>
+            <div className="card"><div className="c-head"><h2>Version history</h2><span className="sub">Immutable once approved</span></div><div className="c-body flush" style={{ padding: 0 }}>
               <Table cols={[{ t: "Version" }, { t: "State" }, { t: "Author / last editor" }, { t: "Approved by" }, { t: "Effective" }, { t: "Why" }]}>
                 {p.versions.slice().reverse().map((v: svc.PolicyVersion, i: number) => (
                   <tr key={i}><td className="strong num">v{v.ver}</td><td><Chip cls={VER_TONE[v.status]} icon={VER_ICON[v.status]}>{v.status}</Chip>{v.emergency ? <> <Chip cls="bad" icon="alert">Emergency</Chip></> : null}</td>
@@ -133,7 +134,7 @@ export function PolicyDetail({ id }: { id: string }) {
           </div>
 
           <aside className="rec-side">
-            <div className="card"><div className="c-head"><h3>Acceptance</h3></div><div className="c-body">
+            <div className="card"><div className="c-head"><h2>Acceptance</h2></div><div className="c-body">
               {live ? (
                 <>
                   <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
@@ -144,20 +145,23 @@ export function PolicyDetail({ id }: { id: string }) {
                     {manager ? btn("Remind outstanding", "bell", null, () => remind(), "btn-ghost") : null}
                     {me.base === "auditor" ? <span className="field help" style={{ margin: 0 }}>Auditors review policies; acknowledgement is for the company&apos;s own members.</span>
                       : myAck ? <Chip cls="ok" icon="check">You acknowledged v{live.ver}{myAck.at ? ` on ${myAck.at}` : ""}</Chip>
-                      : <button className="btn btn-primary sm" disabled={!!canAckWhy} title={canAckWhy || undefined} onClick={() => run(async () => { const r = await acknowledge(me.name, id); if (!r) throw new Error("x"); wsLog("policy.acknowledged", `${p.id} v${live.ver} by ${me.name}`, "Policy"); }, "Acknowledged")}><Icon name="check" />Read &amp; acknowledge</button>}
+                      : <button className="btn btn-primary sm" disabled={!!canAckWhy} title={canAckWhy || undefined} onClick={() => openPolicyAck(L, { name: p.name, ver: live.ver, owner: p.owner, text: live.body || "", run: async () => {
+                          const r = await acknowledge(me.name, id); if (!r) throw new SodError("This policy is not published, so it cannot be acknowledged.");
+                          wsLog("policy.acknowledged", `${p.id} v${live.ver} by ${me.name}`, "Policy"); return "Acknowledged";
+                        } })}><Icon name="check" />Read &amp; acknowledge</button>}
                   </div>
                 </>
               ) : <p className="field help">Acceptance tracking begins once the policy is published.</p>}
             </div></div>
 
-            <div className="card"><div className="c-head"><h3>Mapped controls</h3></div><div className="c-body">
+            <div className="card"><div className="c-head"><h2>Mapped controls</h2></div><div className="c-body">
               <div className="btngrp" style={{ marginBottom: 8 }}>
                 {mapped.length ? mapped.map((c: string, i: number) => <span key={i} className="tag num">{c}</span>) : <span style={{ color: "var(--muted)", fontSize: ".8125rem" }}>None mapped</span>}
               </div>
               {manager ? <button className="btn btn-ghost sm" onClick={() => openMapControl(L, id)}><Icon name="plus" />Map control</button> : null}
             </div></div>
 
-            <div className="card"><div className="c-head"><h3>Change log</h3></div><div className="c-body"><Timeline label="Change log" items={log} /></div></div>
+            <div className="card"><div className="c-head"><h2>Change log</h2></div><div className="c-body"><Timeline label="Change log" items={log} /></div></div>
           </aside>
         </div>
       </div>

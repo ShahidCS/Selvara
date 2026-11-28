@@ -4,6 +4,7 @@ import seed from "@/data/seed.json";
 import reqs from "@/data/frameworkReqs.json";
 import annex from "@/data/annexA.json";
 import fwShort from "@/data/fwShort.json";
+import { riskNormRows } from "./riskData";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export interface DataShape {
@@ -16,6 +17,8 @@ const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
  *  (services/ws.ts) for the modules the person may open. The demonstration keeps the seed. */
 const PRODUCTION = (process.env.NEXT_PUBLIC_API_MODE || "mock") === "http";
 export const DATA: DataShape = (PRODUCTION ? Object.fromEntries(Object.keys(seed).map((k) => [k, []])) : clone(seed)) as unknown as DataShape;
+/* Risks are normalised when they load, not when the Risk module renders, so every count reads the same scores (UI review v0.4 B1, C2-36). */
+riskNormRows(DATA.risks);
 /** Requirement catalogue per framework: { g: [groupId, title][], r: [id, title, groupId, guidance][] } */
 export const FRAMEWORK_REQS: Record<string, { g: string[][]; r: string[][] }> = clone(reqs) as any;
 export const ANNEXA: { id: string; title: string; theme: string }[] = annex as any;

@@ -35,20 +35,20 @@ export function TestDetail({ id }: { id: string }) {
       <div className="scroll rec-scroll">
         <div className="rec-grid">
           <div className="rec-main">
-            <div className="card"><div className="c-head"><h3>Test logic</h3></div><div className="c-body">
+            <div className="card"><div className="c-head"><h2>Test logic</h2></div><div className="c-body">
               <p className="field help" style={{ margin: 0, fontFamily: "var(--mono,monospace)", background: "var(--surface-2)", padding: 10, borderRadius: 8 }}>{t.logic}</p>
             </div></div>
-            <div className="card"><div className="c-head"><h3>Results by item</h3></div><div className="c-body flush" style={{ padding: 0 }}>
+            <div className="card"><div className="c-head"><h2>Results by item</h2></div><div className="c-body flush" style={{ padding: 0 }}>
               <Table cols={[{ t: "Item" }, { t: "Result" }]}>
                 {t.items.length ? t.items.map((it: any, i: number) => <tr key={i}><td>{it.item}</td><td>{testChip(it.result)}</td></tr>) : <tr><td colSpan={2} style={{ color: "var(--muted)" }}>No results yet. Run the test to collect them.</td></tr>}
               </Table>
             </div></div>
           </div>
           <aside className="rec-side">
-            <div className="card"><div className="c-head"><h3>Details</h3></div><div className="c-body">
+            <div className="card"><div className="c-head"><h2>Details</h2></div><div className="c-body">
               <dl className="meta-grid"><dt>Latest result</dt><dd>{testChip(t.result)}</dd><dt>Cadence</dt><dd>{t.cadence}</dd><dt>Last run</dt><dd>{t.last}</dd><dt>Source</dt><dd>{t.source}</dd></dl>
             </div></div>
-            <div className="card"><div className="c-head"><h3>Controls this test supports</h3></div><div className="c-body">
+            <div className="card"><div className="c-head"><h2>Controls this test supports</h2></div><div className="c-body">
               <div className="btngrp">{t.controls.map((c: string) => <button key={c} className="fchip" onClick={() => go(`/ws/controls/${encodeURIComponent(c)}`)}><Icon name="controls" />{c}</button>)}</div>
             </div></div>
           </aside>

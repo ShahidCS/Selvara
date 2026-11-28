@@ -33,7 +33,7 @@ export function DelegationCard() {
   };
   return (
     <section className="card" aria-labelledby="deleg-h" style={{ flex: "0 0 auto" }}>
-      <div className="c-head"><h3 id="deleg-h">Delegate your approvals</h3></div>
+      <div className="c-head"><h2 id="deleg-h">Delegate your approvals</h2></div>
       <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
         <p className="field help" style={{ margin: 0 }}>
           Away? Hand your approver slot for policies and member MFA resets to another admin or owner for up to {DELEGATION.MAX_DAYS} days. You can end it at any time.

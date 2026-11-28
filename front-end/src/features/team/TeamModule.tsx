@@ -5,6 +5,7 @@ import { JoinRequests } from "./JoinRequests";
 import { DATA } from "@/lib/data";
 import { SOD } from "@/lib/sod";
 import { API_ON, ROLES, ROLE_MODS } from "@/lib/rbac";
+import { CUSTOMERS } from "@/lib/platform";
 import { ApiTeam } from "./ApiTeam";
 import { useEffect } from "react";
 import { sodMessage, settle } from "@/lib/approvalFlow";
@@ -49,7 +50,7 @@ function TeamTabs() {
     run: async () => { const a = await svc.removeApprover(i); if (a === null) throw new Error("Approver not found"); return "Approver removed"; } });
   const memberCols: DTColumn<Member>[] = [
     { key: "name", header: "Member", value: (p) => p.name, locked: true, render: (p) => <span className="person"><Avatar name={p.name} /><span className="strong">{p.name}</span></span> },
-    { key: "title", header: "Job title", value: (p) => p.role, render: (p) => p.role },
+    { key: "title", header: "Job title", grow: false, value: (p) => p.role, render: (p) => p.role },
     { key: "role", header: "Workspace role", value: (p) => memberRole(p), render: (p) => memberRole(p) },
     { key: "mfa", header: "MFA", value: (p) => (p.mfa ? "Enrolled" : "No MFA"), render: (p) => (p.mfa ? <Chip cls="ok" icon="check">Enrolled</Chip> : <Chip cls="neutral" icon="dot">No MFA</Chip>) },
     { key: "status", header: "Status", value: () => "Active", render: () => <StatusChip s="Active" /> },
@@ -70,7 +71,7 @@ function TeamTabs() {
               <PendingApprovals kinds={svc.KINDS} title="Pending approvals (privileged roles and invitations)" subjectLabel="Subject" />
               {svc.INVITATIONS.length ? (
                 <div className="card" style={{ boxShadow: "none" }}>
-                  <div className="c-head"><h3>Invitations</h3><div className="r"><span className="tag">links expire after {SOD.INVITE_TTL_H} h</span></div></div>
+                  <div className="c-head"><h2>Invitations</h2><div className="r"><span className="tag">links expire after {SOD.INVITE_TTL_H} h</span></div></div>
                   <div className="c-body flush" style={{ padding: 0 }}>
                     <Table cols={[{ t: "Email" }, { t: "Role" }, { t: "Invited by" }, { t: "Expires" }, { t: "Status" }, { t: "" }]}>
                       {svc.INVITATIONS.map((v) => (
@@ -106,12 +107,12 @@ function TeamTabs() {
             <div className="scroll">
               <div style={{ padding: "12px 14px 8px", fontSize: ".75rem", color: "var(--muted)" }}>Server-side permission model: which roles may reach each space. Enforced by the route guard and nav filter.</div>
               <table className="tbl">
-                <thead><tr><th scope="col">Role</th><th scope="col">Tenant</th>{spaces.map((s) => <th scope="col" key={s[0]}>{s[1]} modules</th>)}</tr></thead>
+                <thead><tr><th scope="col">Role</th><th scope="col">Company</th>{spaces.map((s) => <th scope="col" key={s[0]}>{s[1]} modules</th>)}</tr></thead>
                 <tbody>
                   {ROLES.filter((r, i) => ROLES.findIndex((x) => x.name === r.name) === i).map((r) => (
                     <tr key={r.id}>
                       <td className="strong">{r.name}</td>
-                      <td>{r.tenant ? r.tenant : <span style={{ color: "var(--muted)" }}>{r.spaces.includes("admin") ? "Platform" : "External"}</span>}</td>
+                      <td>{r.tenant ? (CUSTOMERS[r.tenant]?.name || r.tenant) : <span style={{ color: "var(--muted)" }}>{r.spaces.includes("admin") ? "Platform" : "External"}</span>}</td>
                       {spaces.map((s) => {
                         const m = (ROLE_MODS[r.id] || {})[s[0]];
                         return <td key={s[0]}>{m === "*" ? <Chip cls="ok" icon="check">All</Chip> : Array.isArray(m) ? <span className="num" style={{ fontSize: ".75rem" }}>{m.length} {m.length === 1 ? "module" : "modules"}</span> : <span style={{ color: "var(--faint)" }}>—</span>}</td>;

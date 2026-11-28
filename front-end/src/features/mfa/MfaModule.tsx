@@ -35,7 +35,7 @@ function DemoMfa() {
           {!can ? <p className="field help" role="status" style={{ margin: 0 }}>Read-only: your role cannot raise or decide MFA resets.</p> : null}
           <PendingApprovals kinds={[svc.KIND_ADMIN]} title="Pending approval" subjectLabel="Admin" />
           <div className="card" data-tour="mfa-admins">
-            <div className="c-head"><h3>Customer admins</h3><div className="r"><span className="tag">{TENANT_ADMINS.length} admins</span></div></div>
+            <div className="c-head"><h2>Customer admins</h2><div className="r"><span className="tag">{TENANT_ADMINS.length} admins</span></div></div>
             <div className="c-body flush" style={{ padding: 0 }}>
               <Table cols={[{ t: "Admin" }, { t: "Customer" }, { t: "Role" }, { t: "MFA" }, { t: "Last sign-in" }, { t: "" }]}>
                 {TENANT_ADMINS.map((a) => (
@@ -51,7 +51,7 @@ function DemoMfa() {
             </div>
           </div>
           <div className="card" data-tour="mfa-history">
-            <div className="c-head"><h3>Reset history</h3><div className="r"><span className="tag">{history.length}</span></div></div>
+            <div className="c-head"><h2>Reset history</h2><div className="r"><span className="tag">{history.length}</span></div></div>
             <div className="c-body flush" style={{ padding: 0 }}>
               {history.length ? (
                 <Table cols={[{ t: "Request" }, { t: "Admin" }, { t: "Customer" }, { t: "Reason" }, { t: "Verified by" }, { t: "Ticket" }, { t: "Decision" }, { t: "Decided by" }]}>
@@ -59,7 +59,7 @@ function DemoMfa() {
                     <tr key={r.id}>
                       <td className="strong num" style={{ whiteSpace: "nowrap" }}>{r.id}</td><td>{r.subject}</td><td>{cn(r.custId)}</td><td style={{ fontSize: ".75rem" }}>{r.reason}</td><td style={{ fontSize: ".75rem" }}>{r.method || "—"}</td><td className="num" style={{ fontSize: ".75rem" }}>{r.ticket || "—"}</td>
                       <td>{r.status === "Approved" ? <Chip cls="ok" icon="check">Approved</Chip> : r.status === "Rejected" ? <Chip cls="bad" icon="x">Rejected</Chip> : <Chip cls="neutral" icon={r.status === "Expired" ? "clock" : "x"}>{r.status}</Chip>}</td>
-                      <td style={{ fontSize: ".75rem" }}>{r.decidedBy || "—"}<div style={{ fontSize: ".6875rem", color: "var(--muted)" }}>{r.decidedAt || ""}</div></td>
+                      <td style={{ fontSize: ".75rem" }}>{r.decidedBy || "—"}<div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{r.decidedAt || ""}</div></td>
                     </tr>
                   ))}
                 </Table>

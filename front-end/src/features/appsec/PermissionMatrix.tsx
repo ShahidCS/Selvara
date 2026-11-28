@@ -12,7 +12,7 @@ function kind(t: string): [string, string] {
 
 export function PermissionMatrix({ roles, rows }: { roles: string[]; rows: MatrixRow[] }) {
   return (
-    <Table cols={[{ t: "Action" }, ...roles.map((r) => ({ t: r }))]} minw={900}>
+    <Table label="Permission matrix" cols={[{ t: "Action" }, ...roles.map((r) => ({ t: r }))]} minw={900}>
       {rows.map((r) => (
         <tr key={r.action}>
           <th scope="row" className="strong" style={{ textAlign: "left", fontWeight: 500, padding: "11px 14px", borderBottom: "1px solid var(--line)" }}>{r.action}</th>

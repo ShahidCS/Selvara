@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Empty, Page, Segmented } from "@/components/ui";
+import { Empty, Page, Segmented, Skeleton } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { ServerElevationBanner, useServerElevation } from "@/components/kit/admin/ServerElevation";
 import { apiMessage, utcMin } from "@/components/kit/serverRequests";
@@ -47,7 +47,7 @@ export function ApiElevation() {
             <p className="field help" id="el-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
             <button type="submit" className="btn btn-primary" disabled={busy}>Elevate</button>
           </form>
-        ) : <p style={{ color: "var(--muted)" }}>Loading…</p>}
+        ) : <Skeleton />}
       </div></div>
     </Page>
   );

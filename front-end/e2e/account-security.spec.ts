@@ -60,7 +60,7 @@ test("after three failures a quick check runs by itself; passing it leads to the
   expect(await axe(p)).toEqual([]);
   await demoSecondStep(p);
   await p.waitForURL(/\/ws\/overview$/, { timeout: 20_000 });
-  await expect(p.getByText(/3 failed sign-in attempts since then|first sign-in on record/)).toBeVisible();
+  await expect(p.getByText(/3 failed attempts before this sign-in|first sign-in on record/)).toBeVisible();
   await nextPush(p, "/auth");
   await expect(p.getByRole("region", { name: "Security activity" })).toContainText("Signed in after 3 failed attempts");
 });

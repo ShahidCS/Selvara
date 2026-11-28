@@ -42,6 +42,7 @@ export interface Audit {
   id: string; name: string; fw: string; auditor: string; lead: string; stage: string; scope: string; period: string; progress: number; opened: string;
   pbc: Pbc[]; tests: unknown[]; findings: Finding[]; irs: Ir[]; access: Access; populationsFrozen: boolean; frozenAt?: string; frozenBy?: string; createdBy: string; createdById: string; closeReason?: string;
   /** Shared with the auditor (missing on older records: nothing shared). */ shared?: Partial<Shared>;
+  /** The latest stage move short of Complete, so its Undo can put it back (who made it, by user id). Cleared by the undo. */ lastAdvance?: { from: string; to: string; byId: string };
 }
 const manageBlock = (role: string) => roleBlock(role, "managing an audit", "admin", "owner");
 const stamp = (ms: number) => new Date(ms).toISOString().slice(0, 16).replace("T", " "); // the same form as a snapshot's `at`
@@ -55,7 +56,7 @@ const sharedOf = (a: Audit): Shared => ({ controls: a.shared?.controls ?? [], ev
 export const auditView = (a: Audit) => ({ ...a, auditorAccess: a.access.status, shared: sharedOf(a) });
 /** What an external auditor receives: names, never the company's internal user ids. */
 const forAuditor = (a: Audit) => {
-  const { createdById: _c, ...rest } = a; void _c;
+  const { createdById: _c, lastAdvance: _l, ...rest } = a; void _c; void _l;
   return { ...rest, auditorAccess: a.access.status, shared: sharedOf(a), access: { status: a.access.status, auditor: a.access.auditor, from: a.access.from, until: a.access.until, endedAt: a.access.endedAt, endedBy: a.access.endedBy },
     pbc: a.pbc.map(({ ownerId: _o, ...p }) => (void _o, p)), irs: a.irs.map(({ byId: _b, ...r }) => (void _b, r)), findings: a.findings.map(({ draftedById: _d, ...f }) => (void _d, f)) };
 };
@@ -138,7 +139,7 @@ export function auditRoutes(h: WsHelpers) {
   });
   /** An action of the assigned auditor while their access is live. */
   const auditor = (fn: (t: WsTx, rec: Rec<Audit>, b: Record<string, unknown>, p: string[]) => Promise<unknown>) => wsRoute(h, "audits", async (d, r, c) => {
-    if (c.actor.role !== "auditor") refuse("Not permitted: this auditor action requires auditor.");
+    if (c.actor.role !== "auditor") refuse("Only the engagement's external auditor raises information requests and drafts findings.");
     return tx(d, c, async (t) => {
       await sweepAudits(t); const rec = await load(t, r.path[2]); const a = rec.data;
       if (a.access.auditorId !== c.actor.id) missing("Audit"); // another auditor's engagement does not exist for them
@@ -219,9 +220,20 @@ export function auditRoutes(h: WsHelpers) {
       if (a.access.status === "granted") invalid("Use “Complete & end auditor access” so the external auditor is revoked and the reason is recorded.");
       await complete(t, rec, txt(b.reason, 500), "advance stage"); return { stage: "Complete" };
     }
-    a.stage = to; a.progress = PROGRESS[AUDIT_STAGES.indexOf(to)]; await save(t, rec);
+    a.lastAdvance = { from: a.stage, to, byId: t.actor.id }; a.stage = to; a.progress = PROGRESS[AUDIT_STAGES.indexOf(to)]; await save(t, rec);
     await t.audit("audit.stage.advanced", `${a.id} ${a.name} → ${to}`, "Audit");
     return { stage: to };
+  });
+  /** Undo of the latest stage move: the same management check as advancing (a completed engagement stays locked), only by the person who made
+   *  the move, only while the engagement is still at the stage it reached (`from`), never back to Planned while an auditor has access. */
+  const undoAdvance = manage(async (_d, t, rec, b) => {
+    const a = rec.data; const last = a.lastAdvance;
+    if (!last || last.to !== a.stage || a.stage !== str(b.from, 20)) invalid("Only the latest stage move can be undone, while the engagement is still at that stage.");
+    if (last!.byId !== t.actor.id) refuse("Only the person who moved the stage can undo it.");
+    if (last!.from === "Planned" && a.access.status === "granted") invalid("Auditor access is live, so the engagement stays in Fieldwork. End the access first.");
+    const from = a.stage; a.stage = last!.from; a.progress = PROGRESS[Math.max(0, AUDIT_STAGES.indexOf(last!.from as (typeof AUDIT_STAGES)[number]))]; delete a.lastAdvance; await save(t, rec);
+    await t.audit("audit.stage.reverted", `${a.id} ${a.name}: ${from} → ${a.stage} (undo by ${t.actor.name})`, "Audit");
+    return { stage: a.stage };
   });
   const addPbc = manage(async (d, t, rec, b) => {
     const a = rec.data; const item = txt(b.item, 300); if (!item) invalid("Request description is required.");
@@ -372,7 +384,7 @@ export function auditRoutes(h: WsHelpers) {
   return {
     "GET ws/data/audits": data, "POST ws/audits": create,
     "POST ws/audits/:id/auditor-access": grant, "POST ws/audits/:id/shared": share, "POST ws/audits/:id/auditor-access/end": end, "POST ws/audits/:id/populations/freeze": freeze,
-    "POST ws/audits/:id/advance": advance, "POST ws/audits/:id/pbc": addPbc, "POST ws/audits/:id/pbc/:pid/advance": advancePbc,
+    "POST ws/audits/:id/advance": advance, "POST ws/audits/:id/stage/undo": undoAdvance, "POST ws/audits/:id/pbc": addPbc, "POST ws/audits/:id/pbc/:pid/advance": advancePbc,
     "POST ws/audits/:id/findings": draft, "POST ws/audits/:id/findings/:fid/issue": promote, "POST ws/audits/:id/findings/:fid/reject": reject,
     "POST ws/audits/:id/information-requests": raiseIr, "POST ws/audits/:id/information-requests/:rid/respond": respond, "POST ws/audits/:id/information-requests/:rid/close": closeIr,
     "POST ws/audits/:id/report": report, "GET ws/audits/:id/snapshots/:sid": snapshot,

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Chip, Empty, FormActions, FormMessage, FormSection, Page } from "@/components/ui";
+import { Chip, Empty, FormActions, FormMessage, FormSection, Icon, Page } from "@/components/ui";
+import { LayerFoot } from "@/components/shell/LayerProvider";
 import { useLayer } from "@/hooks/useLayer";
 import { useUnsavedGuard } from "@/hooks/useUnsavedGuard";
 import { wsLog } from "@/lib/audit";
@@ -22,14 +23,20 @@ export function PlanPage() {
   const dirty = !busy && pick !== s.plan;
   const { allowLeave } = useUnsavedGuard(dirty, L);
   if (!svc.billingCanManage(role)) return <Denied title="Change plan" />;
-  const submit = async (e: FormEvent) => {
-    e.preventDefault(); setBusy(true);
+  const apply = async () => {
+    setBusy(true);
     try {
       const r = await svc.changePlan(pick);
       allowLeave();
       if (r && r.changed) { wsLog("billing.plan.changed", "→ " + r.plan, "System"); L.toast("Plan changed to " + r.plan); bumpData(); }
       go(LIST);
     } catch { setBusy(false); L.toast("Could not change the plan", false); }
+  };
+  /** A different plan is confirmed first with what changes: price, seats, modules lost and when it applies. */
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (pick === s.plan) { void apply(); return; }
+    L.openModal(`Change your plan to ${pick}?`, (close) => <PlanChangeSummary to={pick} close={close} run={apply} />);
   };
   return (
     <Page title="Change plan" sub="Changing plan takes effect next billing cycle. Downgrades may require reducing seats or modules first." back={back}>
@@ -54,6 +61,26 @@ export function PlanPage() {
         <FormActions><button type="button" className="btn btn-secondary" onClick={() => go(LIST)}>Cancel</button><button type="submit" className="btn btn-primary" disabled={busy}>Change plan</button></FormActions>
       </form></div>
     </Page>
+  );
+}
+
+/** What a plan change does, said before it is applied. Losing modules or seats is a downgrade: the button is the danger style and Cancel has the
+ *  first focus. Seats in use above the new limit are said too. */
+function PlanChangeSummary({ to, close, run }: { to: string; close: () => void; run: () => void }) {
+  const s = svc.SUBSCRIPTION; const cur = svc.PLANS[s.plan]; const next = svc.PLANS[to];
+  const lost = (cur?.modules ?? []).filter((m) => !next.modules.includes(m));
+  const over = s.seatsUsed > next.seats; const down = lost.length > 0 || next.seats < (cur?.seats ?? 0);
+  return (
+    <>
+      <dl className="meta-grid lstart" style={{ margin: 0 }}>
+        <dt>Price</dt><dd className="num">{cur ? `${money(cur.price)}/mo → ` : ""}{money(next.price)}/mo, billed {s.cycle === "Annual" ? "annually" : s.cycle === "Monthly" ? "monthly" : s.cycle.toLowerCase()}</dd>
+        <dt>Seats</dt><dd>{next.seats} seats ({s.seatsUsed} in use)</dd>
+        <dt>Modules</dt><dd>{lost.length ? <>You lose {lost.join(", ")}</> : "No module is lost"}</dd>
+        <dt>Applies</dt><dd>From the next billing cycle, {s.nextInvoice}</dd>
+      </dl>
+      {over ? <p className="field help" role="note" style={{ margin: "10px 0 0", color: "var(--warn-ink)" }}><Icon name="alert" /> {s.seatsUsed} people use seats today and {to} includes {next.seats}. Reduce the seats in use first.</p> : null}
+      <LayerFoot><button className="btn btn-secondary" data-focus={down ? "" : undefined} onClick={close}>Cancel</button><button className={`btn ${down ? "btn-danger" : "btn-primary"}`} data-focus={down ? undefined : ""} onClick={() => { close(); run(); }}>Change plan</button></LayerFoot>
+    </>
   );
 }
 

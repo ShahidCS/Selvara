@@ -30,6 +30,9 @@ export function useOpenRequirement() {
   };
 }
 
+/** A mapped code's catalogue title, or null for a legacy short reference that does not resolve (kept for review). */
+const codeTitle = (fwId: string, code: string) => reqTitle(fwId === "iso27002" && !reqTitle("iso27002", code) ? "iso27001" : fwId, code);
+
 /** One framework's mapped requirement codes, with titles where the code resolves in the catalogue. */
 function ReqCodes({ fwId, codes, onOpen }: { fwId: string; codes: string[]; onOpen: (fw: string, req: string) => void }) {
   const [all, setAll] = useState(false);
@@ -38,12 +41,12 @@ function ReqCodes({ fwId, codes, onOpen }: { fwId: string; codes: string[]; onOp
     <>
       <ul className="req-list" style={codeWidth(shown)}>
         {shown.map((code) => {
-          const title = reqTitle(fwId === "iso27002" && !reqTitle("iso27002", code) ? "iso27001" : fwId, code);
+          const title = codeTitle(fwId, code);
           return (
             <li key={code}>
               {title ? <button type="button" className="req-code num" onClick={() => onOpen(fwId, code)} aria-label={`Open ${fwShort(fwId)} requirement ${code}`}>{code}</button>
                 : <span className="req-code num plain">{code}</span>}
-              <span className={title ? "req-title" : "req-title muted"}>{title ?? "Not in the catalogue (short reference, kept for review)"}</span>
+              <span className={title ? "req-title" : "req-title muted"}>{title ?? <span className="tag">Unresolved</span>}</span>
             </li>
           );
         })}
@@ -60,10 +63,11 @@ export function RequirementsSatisfied({ c }: { c: Control }) {
   const open = useOpenRequirement();
   const keys = mappedFws(c);
   const n = keys.reduce((a, k) => a + c.map[k].length, 0);
+  const unresolved = keys.some((k) => c.map[k].some((code: string) => !codeTitle(k, code)));
   if (!keys.length) return null;
   return (
     <div className="stack" style={{ gap: 12 }}>
-      <p className="field help" style={{ margin: 0 }}>{n} requirement{n === 1 ? "" : "s"} across {keys.length} framework{keys.length === 1 ? "" : "s"}. Mappings are draft content until reviewed by qualified compliance staff.</p>
+      <p className="field help" style={{ margin: 0 }}>{n} requirement{n === 1 ? "" : "s"} across {keys.length} framework{keys.length === 1 ? "" : "s"}.{unresolved ? " Unresolved: a short reference that is not in the catalogue, kept for review." : ""} Mappings are draft content until reviewed by qualified compliance staff.</p>
       {keys.map((k) => (
         <section key={k} className="req-group" aria-label={`${FW_ID[k] || k}: ${c.map[k].length} requirements`}>
           <div className="req-group-h">

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { areaOf, barRects, donutArcs, linePoints, niceMax, pathOf, percent, ticks, type Box } from "@/lib/charts";
 
 /* Shared charts. Colour is by tone (these tokens change with the theme); every chart is a <figure> with a caption, an `img` role carrying a one-line
@@ -58,7 +58,8 @@ export function LineChart({ title, data, target, targetLabel = "Target", unit = 
         {pts.length ? <path d={areaOf(pts, base)} fill={col} fillOpacity="0.10" /> : null}
         {ty != null ? <g><line x1={BOX.l} x2={BOX.w - BOX.r} y1={ty} y2={ty} className="chart-target" /><text x={BOX.w - BOX.r} y={ty - 4} textAnchor="end" className="chart-ax">{targetLabel} {target}{unit}</text></g> : null}
         <path d={pathOf(pts)} fill="none" stroke={col} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
-        {pts.map((p, i) => <circle key={i} cx={p.x} cy={p.y} r="4" fill="var(--surface)" stroke={col} strokeWidth="2" className="chart-mark" {...bind(p.x, p.y, `${data[i].label}: ${data[i].value}${unit}`)} />)}
+        {/* B4: each point's target is a 24px circle (transparent); the visible mark stays 8px */}
+        {pts.map((p, i) => <g key={i}><circle cx={p.x} cy={p.y} r="12" fill="transparent" className="chart-mark chart-hit" {...bind(p.x, p.y, `${data[i].label}: ${data[i].value}${unit}`)} /><circle cx={p.x} cy={p.y} r="4" fill="var(--surface)" stroke={col} strokeWidth="2" pointerEvents="none" aria-hidden="true" /></g>)}
       </svg><TipBox tip={tip} w={BOX.w} h={BOX.h} /></div>
     </ChartFigure>
   );
@@ -140,19 +141,22 @@ export function PairBarChart({ title, data, aLabel, bLabel, aTone = "brand", bTo
   );
 }
 
-export interface Segment { label: string; value: number; tone: Tone }
+export interface Segment { label: string; value: number; tone: Tone; /** B2 (B2-32): a hatched fill, for a segment whose tone is close to a neighbour's (Not applicable beside Not assessed). */ hatch?: boolean }
 /** Donut with a centre label and a legend that carries label, count and share (never colour alone). */
 export function DonutChart({ title, segments, center, centerSub }: { title: string; segments: Segment[]; center?: string; centerSub?: string }) {
   const total = segments.reduce((a, s) => a + s.value, 0); const R = 52, C = 2 * Math.PI * R;
   const arcs = donutArcs(segments.map((s) => s.value), R);
+  const uid = useId().replace(/:/g, "");
+  const paint = (s: Segment) => (s.hatch ? `url(#h${uid}-${segments.indexOf(s)})` : TONE_VAR[s.tone]);
   return (
     <ChartFigure title={title} summary={total ? segments.map((s) => `${s.label} ${s.value} (${percent(s.value, total)}%)`).join(", ") + "." : "No data."}
       head={["Segment", "Count", "Share"]} rows={segments.map((s) => [s.label, s.value, `${percent(s.value, total)}%`])}
-      legend={<ul className="legend">{segments.map((s) => <li key={s.label}><span className="legend-sw" style={{ background: TONE_VAR[s.tone] }} aria-hidden="true" />{s.label}<span className="legend-n num">{s.value} <span className="legend-p">{percent(s.value, total)}%</span></span></li>)}</ul>}>
+      legend={<ul className="legend">{segments.map((s) => <li key={s.label}><span className={`legend-sw${s.hatch ? " hatch" : ""}`} style={s.hatch ? { color: TONE_VAR[s.tone] } : { background: TONE_VAR[s.tone] }} aria-hidden="true" />{s.label}<span className="legend-n num">{s.value} <span className="legend-p">{percent(s.value, total)}%</span></span></li>)}</ul>}>
       <div className="donut2">
         <svg viewBox="0 0 140 140" aria-hidden="true">
+          <defs>{segments.map((s, i) => (s.hatch ? <pattern key={i} id={`h${uid}-${i}`} width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="5" fill="var(--surface)" /><rect width="2" height="5" fill={TONE_VAR[s.tone]} /></pattern> : null))}</defs>
           <circle cx="70" cy="70" r={R} fill="none" stroke="var(--surface-3)" strokeWidth="14" />
-          {total ? segments.map((s, i) => <circle key={s.label} cx="70" cy="70" r={R} fill="none" stroke={TONE_VAR[s.tone]} strokeWidth="14" strokeDasharray={`${arcs[i].len} ${C - arcs[i].len}`} strokeDashoffset={arcs[i].offset} transform="rotate(-90 70 70)" />) : null}
+          {total ? segments.map((s, i) => <circle key={s.label} cx="70" cy="70" r={R} fill="none" stroke={paint(s)} strokeWidth="14" strokeDasharray={`${arcs[i].len} ${C - arcs[i].len}`} strokeDashoffset={arcs[i].offset} transform="rotate(-90 70 70)" />) : null}
         </svg>
         <div className="donut2-c"><b className="num">{center ?? total}</b>{centerSub ? <span>{centerSub}</span> : null}</div>
       </div>

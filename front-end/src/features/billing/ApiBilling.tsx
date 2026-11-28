@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useState } from "react";
-import { Chip, DataTable, Empty, Icon, KpiStrip, KpiTile, Page, StatusChip, type DTColumn, type DTRowAction, SelectList } from "@/components/ui";
+import { Chip, DataTable, Empty, Icon, KpiStrip, KpiTile, Page, StatusChip, type DTColumn, type DTRowAction, SelectList, Skeleton } from "@/components/ui";
 import { LayerFoot } from "@/components/shell/LayerProvider";
 import { ReasonTicket, reasonTicketOk } from "@/components/kit/admin/ReasonTicket";
 import { ELEVATE_TEXT, ServerElevationBanner, useServerElevation } from "@/components/kit/admin/ServerElevation";
@@ -38,7 +38,7 @@ export function ApiBilling({ param }: { param?: string | null }) {
     return (
       <Page mod="billing" title={acc?.company} back={{ href: "/admin/billing", label: "Billing" }}>
         <ServerElevationBanner s={s} />
-        {err ? <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p> : !b ? <p style={{ color: "var(--muted)" }}>Loading…</p>
+        {err ? <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p> : !b ? <Skeleton />
           : !acc ? <Empty icon="billing" title="No billing account">This company has no billing account yet.</Empty> : <AccountDetail b={b} acc={acc} lock={lock} />}
       </Page>
     );
@@ -59,7 +59,7 @@ export function ApiBilling({ param }: { param?: string | null }) {
       <div className="card" data-tour="billing-table" style={{ marginTop: 12 }}>
         <div className="c-head"><div className="seg" role="tablist" aria-label="Billing views" data-tour="billing-views">{VIEWS.map((x) => <button key={x[0]} role="tab" aria-selected={view === x[0]} onClick={() => setView(x[0])}>{x[1]}</button>)}</div></div>
         <div className="c-body scroll">
-          {err ? <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p> : !b ? <p style={{ color: "var(--muted)" }}>Loading…</p>
+          {err ? <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p> : !b ? <Skeleton />
             : view === "invoices" ? <Invoices b={b} rows={b.invoices} lock={lock} />
             : view === "ledger" ? <Ledger b={b} rows={b.entries} />
             : view === "plans" ? <PlanRequests b={b} lock={lock} />

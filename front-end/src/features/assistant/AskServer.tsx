@@ -81,7 +81,7 @@ export function AskServer({ scrollRef }: { scrollRef: React.RefObject<HTMLDivEle
       {turns.length ? turns.map((m, i) => m.role === "user" ? (
         <div key={i} style={{ alignSelf: "flex-end", maxWidth: "85%" }}>
           <div style={{ background: "var(--accent-weak)", color: "var(--ink)", padding: "9px 13px", borderRadius: "13px 13px 3px 13px", fontSize: ".84375rem", lineHeight: 1.5, overflowWrap: "anywhere" }}>{m.text}</div>
-          <div style={{ fontSize: ".71875rem", color: "var(--muted)", textAlign: "right", marginTop: 3 }}>{m.notSent ? "Not sent" : m.records?.length ? `Sent with ${m.records.length} record${m.records.length === 1 ? "" : "s"}: ${m.records.join(", ")}` : "No records sent"}</div>
+          <div style={{ fontSize: ".75rem", color: "var(--muted)", textAlign: "right", marginTop: 3 }}>{m.notSent ? "Not sent" : m.records?.length ? `Sent with ${m.records.length} record${m.records.length === 1 ? "" : "s"}: ${m.records.join(", ")}` : "No records sent"}</div>
         </div>
       ) : m.blocked ? (
         <div key={i} role="alert" className="card" style={{ alignSelf: "flex-start", maxWidth: "94%", boxShadow: "none", background: "var(--bad-bg)", borderColor: "transparent" }}>
@@ -93,7 +93,7 @@ export function AskServer({ scrollRef }: { scrollRef: React.RefObject<HTMLDivEle
         </div>
       ) : (
         <div key={i} style={{ alignSelf: "flex-start", maxWidth: "94%" }}>
-          <AIPanel source="Assistant" meta={`Draft, review required${m.model ? ` · ${m.model}` : ""}`} label="Assistant answer"
+          <AIPanel source="Assistant" meta={`Draft${m.model ? ` · ${m.model}` : ""}`} label="Assistant answer"
             footer={<>
               {m.masked ? <Chip cls="warn" icon="alert">Personal data was masked before sending</Chip> : null}
               <button className="btn btn-ghost sm" onClick={() => copy(m.text)}><Icon name="copy" />Copy</button>
@@ -103,7 +103,7 @@ export function AskServer({ scrollRef }: { scrollRef: React.RefObject<HTMLDivEle
           </AIPanel>
         </div>
       )) : (
-        <AIPanel source="Assistant" meta="Draft, review required" label="Assistant introduction">
+        <AIPanel source="Assistant" meta="Draft" label="Assistant introduction">
           <p style={{ margin: 0, fontSize: ".84375rem", lineHeight: 1.55 }}>Ask about the records you choose below: only those are sent, without names of owners or authors. A PII blocker checks every request first{s?.mode === "mask" ? " and masks personal data it finds" : " and stops it if it finds personal data, saying what and where"}. Every answer is a draft for your review. Nothing is used to train AI models.</p>
         </AIPanel>
       )}
@@ -135,7 +135,7 @@ export function AskServer({ scrollRef }: { scrollRef: React.RefObject<HTMLDivEle
       <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
         <button className="btn btn-primary" disabled={busy || !!off || !text.trim()} onClick={ask}><Icon name="assistant" />{busy ? "Drafting…" : "Draft answer"}</button>
         {turns.length ? <button className="btn btn-ghost sm" onClick={() => setTurns([])}><Icon name="x" />Clear</button> : null}
-        <span className="field help" style={{ margin: "0 0 0 auto" }}>Draft only · human review required · {s?.limits.perHour ?? 30} questions an hour</span>
+        <span className="field help" style={{ margin: "0 0 0 auto" }}>{s?.limits.perHour ?? 30} questions an hour</span>
       </div>
     </div>
   );

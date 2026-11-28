@@ -1,4 +1,4 @@
-import { Empty, SelectList } from "@/components/ui";
+import { Empty, Icon, SelectList } from "@/components/ui";
 import { useState } from "react";
 import { LayerFoot } from "@/components/shell/LayerProvider";
 import { useLayer } from "@/hooks/useLayer";
@@ -30,6 +30,7 @@ export function UserForm({ cid, uid, close }: { cid: string; uid?: string; close
   };
   return (
     <>
+      {uid ? null : <p style={{ margin: "0 0 6px" }}>New user for <strong>{custName(cid)}</strong>.</p>}
       <p className="field help" style={{ margin: "0 0 10px" }}>Fields marked <span aria-hidden="true">*</span> are required.</p>
       <div className={"field" + (err?.f === "name" ? " err" : "")}><label htmlFor="uf-name">Full name <span aria-hidden="true" style={{ color: "var(--bad-ink)" }}>*</span></label><input className="input" id="uf-name" data-focus placeholder="e.g. Dana Fischer" maxLength={100} required aria-required="true" aria-invalid={err?.f === "name"} aria-describedby={err?.f === "name" ? "uf-err" : undefined} value={name} onChange={(x) => { setName(x.target.value); setErr(null); }} />
         {err?.f === "name" ? <span className="help" id="uf-err" role="alert" style={{ color: "var(--bad-ink)" }}>{err.m}</span> : null}</div>
@@ -43,7 +44,7 @@ export function UserForm({ cid, uid, close }: { cid: string; uid?: string; close
     </>
   );
 }
-export const openAddUser = (L: ReturnType<typeof useLayer>, cid: string) => { setModState("customers.tab", "users"); L.openModal("Add user, " + custName(cid), (close) => <UserForm cid={cid} close={close} />); };
+export const openAddUser = (L: ReturnType<typeof useLayer>, cid: string) => { setModState("customers.tab", "users"); L.openModal("Add user", (close) => <UserForm cid={cid} close={close} />); };
 export const openEditUser = (L: ReturnType<typeof useLayer>, uid: string, cid: string) => { const u = svc.findUser(uid); if (!u) return; L.openModal("Edit " + u.name, (close) => <UserForm cid={cid} uid={uid} close={close} />); };
 
 /** Prototype: uChangeRole / uDoRole. */
@@ -58,13 +59,14 @@ function RoleForm({ cid, uid, close }: { cid: string; uid: string; close: () => 
   };
   return (
     <>
+      {u ? <p style={{ margin: "0 0 10px" }}><strong>{u.name}</strong> at {custName(cid)} has the {u.role} role.</p> : null}
       <div className="field"><label htmlFor="uf-role2">Role</label><SelectList className="select" id="uf-role2" value={role} onChange={(x) => setRole(x.target.value)}>{svc.USER_ROLES.map((r) => <option key={r}>{r}</option>)}</SelectList></div>
       <p className="field help">Role changes take effect at the user&apos;s next sign-in and are written to the audit log.</p>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" onClick={go} disabled={gate.locked} title={gate.title}>Update role</button></LayerFoot>
     </>
   );
 }
-export const openChangeRole = (L: ReturnType<typeof useLayer>, uid: string, cid: string) => { const u = svc.findUser(uid); if (!u) return; L.openModal("Change role, " + u.name, (close) => <RoleForm cid={cid} uid={uid} close={close} />); };
+export const openChangeRole = (L: ReturnType<typeof useLayer>, uid: string, cid: string) => { const u = svc.findUser(uid); if (!u) return; L.openModal("Change role", (close) => <RoleForm cid={cid} uid={uid} close={close} />); };
 
 /** Prototype: uRemove / uDoRemove. */
 function RemoveBody({ cid, uid, close }: { cid: string; uid: string; close: () => void }) {
@@ -86,12 +88,42 @@ function RemoveBody({ cid, uid, close }: { cid: string; uid: string; close: () =
 }
 export const openRemoveUser = (L: ReturnType<typeof useLayer>, uid: string, cid: string) => { const u = svc.findUser(uid); if (!u) return; L.openModal("Remove " + u.name + "?", (close) => <RemoveBody cid={cid} uid={uid} close={close} />); };
 
+/** Suspending says what it does first (and when the person is the customer's only active Company Admin); it can be undone from the toast,
+ *  which reactivates through the same service call (elevation checked and audited again). Cancel has the first focus. */
+function SuspendBody({ cid, uid, close }: { cid: string; uid: string; close: () => void }) {
+  const L = useLayer(); const gate = useGate(); const u = svc.findUser(uid);
+  if (!u) return <p className="sub" style={{ margin: 0 }}>User not found.</p>;
+  const onlyAdmin = u.role === "Company Admin" && u.status !== "Suspended" && !svc.usersFor(cid).some((x) => x.id !== u.id && x.role === "Company Admin" && x.status !== "Suspended");
+  const reactivate = async () => {
+    try { await svc.userAction(cid, uid, "activate"); L.toast(u.name + " reactivated"); }
+    catch (x) { L.toast(sodMessage(x, "Could not reactivate the user"), false); }
+  };
+  const go = async () => {
+    try {
+      await svc.userAction(cid, uid, "suspend"); // the service writes the audit entry
+      close(); L.toast(u.name + " suspended", "ok", { action: { label: "Undo", run: reactivate } });
+    } catch (x) { L.toast(sodMessage(x, "Could not suspend the user"), false); }
+  };
+  return (
+    <>
+      <p style={{ margin: "0 0 4px" }}><strong>{u.name}</strong> ({u.email}) cannot sign in to <strong>{custName(cid)}</strong> while suspended. Their account and history are kept.</p>
+      {onlyAdmin ? <p className="field help" role="note" style={{ margin: "8px 0 0", color: "var(--warn-ink)" }}><Icon name="alert" /> {u.name} is the only Company Admin of {custName(cid)}. Until they are reactivated, nobody there can manage its users or settings.</p> : null}
+      <p className="sub" style={{ margin: "8px 0 0" }}>You can reactivate them at any time.</p>
+      <LayerFoot><button className="btn btn-secondary" data-focus onClick={close}>Cancel</button><button className="btn btn-danger" onClick={go} disabled={gate.locked} title={gate.title}>Suspend user</button></LayerFoot>
+    </>
+  );
+}
+export const openSuspendUser = (L: ReturnType<typeof useLayer>, uid: string, cid: string) => { const u = svc.findUser(uid); if (!u) return; L.openModal(`Suspend ${u.name}?`, (close) => <SuspendBody cid={cid} uid={uid} close={close} />); };
+
 /** Prototype: uActivity (last 8 admin-log entries whose object mentions the user's name, newest first). */
 export function openActivity(L: ReturnType<typeof useLayer>, uid: string) {
   const u = svc.findUser(uid); if (!u) return;
   const rows = ADMIN_AUDIT.filter((l) => l.object.includes(u.name)).slice().reverse().slice(0, 8);
-  L.openModal("Activity, " + u.name, rows.length ? (
-    <div className="tbl-wrap"><table className="tbl"><thead><tr><th scope="col">When (UTC)</th><th scope="col">Action</th><th scope="col">Detail</th></tr></thead>
-      <tbody>{rows.map((l) => <tr key={l.seq}><td style={{ color: "var(--muted)" }} className="num">{l.at}</td><td className="num">{l.action}</td><td>{l.object}</td></tr>)}</tbody></table></div>
-  ) : <Empty compact icon="log" title="No recent platform events recorded for this user" />);
+  L.openModal("View activity", <>
+    <p style={{ margin: "0 0 10px" }}><strong>{u.name}</strong> ({u.email}), latest platform events.</p>
+    {rows.length ? (
+      <div className="tbl-wrap"><table className="tbl"><thead><tr><th scope="col">When (UTC)</th><th scope="col">Action</th><th scope="col">Detail</th></tr></thead>
+        <tbody>{rows.map((l) => <tr key={l.seq}><td style={{ color: "var(--muted)" }} className="num">{l.at}</td><td className="num">{l.action}</td><td>{l.object}</td></tr>)}</tbody></table></div>
+    ) : <Empty compact icon="log" title="No recent platform events recorded for this user" />}
+  </>);
 }

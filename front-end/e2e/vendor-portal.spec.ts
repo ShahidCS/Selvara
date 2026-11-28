@@ -50,10 +50,10 @@ test("upload gate: disallowed type, oversize and valid file", async ({ browser }
   await expect(evidenceInput(p)).toHaveAttribute("accept", ".pdf,.docx,.xlsx,.png,.jpg");
 
   await evidenceInput(p).setInputFiles({ name: "evil.exe", mimeType: "application/octet-stream", buffer: Buffer.from("MZ\u0090\u0000") });
-  await expect(p.locator("body")).toContainText("evil.exe — file type not allowed");
+  await expect(p.locator("body")).toContainText("evil.exe can't be attached. Use PDF, DOCX, XLSX, PNG or JPG.");
 
   await evidenceInput(p).setInputFiles({ name: "huge.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(26 * 1024 * 1024) });
-  await expect(p.locator("body")).toContainText("huge.pdf — larger than 25 MB");
+  await expect(p.locator("body")).toContainText("huge.pdf can't be attached. It is larger than 25 MB.");
 
   await evidenceInput(p).setInputFiles({ name: "ok.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 minimal") });
   await expect(p.locator("body")).toContainText("ok.pdf — scanning for malware");

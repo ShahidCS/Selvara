@@ -5,7 +5,7 @@ import { useLayer } from "@/hooks/useLayer";
 import { wsLog } from "@/lib/audit";
 import { DATA } from "@/lib/data";
 import { downloadText } from "@/lib/format";
-import { riskCanEdit, riskNormAll } from "@/lib/risk";
+import { riskCanEdit } from "@/lib/risk";
 import { safeFileName } from "@/lib/security";
 import { useGo } from "@/lib/route";
 import { bumpData, setModState, useApp, useData, useModState } from "@/lib/store";
@@ -19,7 +19,7 @@ import RiskGov from "./RiskGov";
 import RiskParties from "./RiskParties";
 import RiskRegister from "./RiskRegister";
 
-/* Helpers for other modules (rband, RISK_APPETITE, riskNorm, ... live in src/lib/risk.ts). */
+/* Helpers for other modules (rband, RISK_APPETITE, riskNorm, ... live in src/lib/risk.ts; risks are normalised when they load, lib/riskData.ts). */
 export { riskOpenDetail, riskGoReg } from "./nav";
 /** `const openRisk = useRiskDrawer(); openRisk("RK-03")` navigates to the Risk register with that risk's detail panel open. Unknown ids show "Risk not found". */
 export function useRiskDrawer() {
@@ -34,7 +34,6 @@ const TABS: [string, string][] = [["dash", "Dashboard"], ["reg", "Register"], ["
 export default function RiskModule() {
   const L = useLayer();
   const role = useApp((s) => s.role);
-  riskNormAll();
   const dv = useData();
   const [tab] = useModState(K_TAB, "dash");
   const canEdit = riskCanEdit(role);
@@ -73,7 +72,7 @@ export default function RiskModule() {
           {TABS.map((t) => <button key={t[0]} id={`risk-tab-${t[0]}`} role="tab" aria-selected={tab === t[0]} aria-controls="riskMain" style={{ whiteSpace: "nowrap" }} onClick={() => riskSetTab(t[0])}>{t[1]}</button>)}
         </div>
       </div>
-      <div className="scroll" id="riskMain" role="tabpanel" aria-labelledby={`risk-tab-${tab}`} style={{ flex: "1 1 auto", minHeight: 0, overflow: "auto", display: "flex", flexDirection: "column", gap: 14, paddingRight: 2 }}>
+      <div className="scroll" id="riskMain" role="tabpanel" tabIndex={0} aria-labelledby={`risk-tab-${tab}`} style={{ flex: "1 1 auto", minHeight: 0, overflow: "auto", display: "flex", flexDirection: "column", gap: 14, paddingRight: 2 }}>
         {tab === "dash" ? <RiskDash /> : tab === "reg" ? <RiskRegister /> : tab === "crit" ? <RiskCrit /> : tab === "ip" ? <RiskParties /> : <RiskGov />}
       </div>
     </Page>

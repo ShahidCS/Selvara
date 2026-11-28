@@ -11,7 +11,7 @@ import { samePerson, uiMessage } from "@/lib/grcSod";
 import * as svc from "@/features/policies/services/policies";
 
 export const Req = () => <span style={{ color: "var(--bad-ink)" }}>*</span>;
-export const Why = ({ t }: { t: string | null }) => (t ? <p className="field help" style={{ margin: "6px 0 0", display: "flex", gap: 6, alignItems: "flex-start" }} role="note"><Icon name="alert" /><span>{t}</span></p> : null);
+export const Why = ({ t }: { t: string | null }) => (t ? <p className="field help form-msg" style={{ margin: "6px 0 0" }} role="note"><Icon name="alert" /><span>{t}</span></p> : null);
 export const VER_TONE: Record<string, string> = { Published: "ok", Approved: "ok", "In review": "warn", Draft: "neutral", Superseded: "neutral" };
 export const VER_ICON: Record<string, string> = { Published: "check", Approved: "check", "In review": "clock", Draft: "edit", Superseded: "archive" };
 /** Error shown directly under the field it belongs to (announced). */

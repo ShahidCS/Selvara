@@ -3,10 +3,12 @@ import { Chip, Icon, StatusChip, Switch } from "@/components/ui";
 import { LayerFoot } from "@/components/shell/LayerProvider";
 import { useLayer } from "@/hooks/useLayer";
 import { ELEV_REASON_MIN, sodMessage } from "@/lib/elevation";
-import { useGate } from "@/components/kit/admin/ElevateGate";
+import { READ_ONLY_TEXT, useGate } from "@/components/kit/admin/ElevateGate";
+import { askReason } from "@/components/kit/ReasonDialog";
 import { money, num } from "@/lib/format";
 import { PLANS } from "@/services/billing";
 import * as svc from "@/services/customers";
+import { MODULE_PRICING } from "@/features/billing";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /** Usage against a plan limit. Near and over the limit are said in words with an icon, never by the bar colour alone. */
@@ -32,7 +34,7 @@ export function ChangePlanForm({ id, close }: { id: string; close: () => void })
   const L = useLayer(); const gate = useGate(); const c = svc.custInit(svc.findCustomer(id)); const [pick, setPick] = useState<string>(c.plan); const [reason, setReason] = useState("");
   const used = Number(c.usage?.seatsUsed) || 0; const tooSmall = PLANS[pick].seats < used;
   // The same conditions that disable "Apply plan", said in words under the form (a disabled button cannot show its tooltip to keyboard or touch users).
-  const why = gate.locked ? "Elevate to make changes: plan changes need an active elevated session." : tooSmall ? "" : pick === c.plan ? "Choose a different plan to apply." : reason.trim().length < ELEV_REASON_MIN ? `Enter a reason of at least ${ELEV_REASON_MIN} characters.` : "";
+  const why = gate.locked ? (gate.canElevate ? "Elevate to make changes: plan changes need an active elevated session." : `${READ_ONLY_TEXT}: a platform super admin changes plans.`) : tooSmall ? "" : pick === c.plan ? "Choose a different plan to apply." : reason.trim().length < ELEV_REASON_MIN ? `Enter a reason of at least ${ELEV_REASON_MIN} characters.` : "";
   const blocked = tooSmall || !!why;
   const apply = async () => {
     try {
@@ -42,6 +44,7 @@ export function ChangePlanForm({ id, close }: { id: string; close: () => void })
   };
   return (
     <>
+      <p style={{ margin: "0 0 10px" }}><strong>{c.name}</strong> is on the {c.plan} plan.</p>
       <div role="radiogroup" aria-label="Plan" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         {Object.keys(PLANS).map((pn) => {
           const p = PLANS[pn];
@@ -65,8 +68,17 @@ export function ChangePlanForm({ id, close }: { id: string; close: () => void })
 /** Prototype: custPlanTab. */
 export function PlanTab({ c }: { c: any }) {
   const L = useLayer(); const gate = useGate(); svc.custInit(c); const p = svc.planOf(c);
+  /* Turning on a module outside the plan is chargeable: it is confirmed first with its monthly price and a reason (the service requires the
+     reason too). Any other change applies at once and says so. */
   const toggle = async (mod: string) => {
-    try { await svc.toggleModule(c.id, mod); }
+    const on = c.modules.includes(mod);
+    if (!on && !p.modules.includes(mod)) {
+      askReason(L, { title: `Turn on ${mod} for ${c.name}?`, label: `Reason (at least ${ELEV_REASON_MIN} characters, recorded in the audit log)`, min: ELEV_REASON_MIN, confirm: "Turn on add-on",
+        intro: <>{mod} is not in the {c.plan} plan. It is billed as an add-on at <strong>{money(MODULE_PRICING[mod] ?? 0)}/mo</strong> from the next invoice, until it is turned off.</>,
+        run: async (why) => { await svc.toggleModule(c.id, mod, why); return `${mod} turned on for ${c.name}`; } });
+      return;
+    }
+    try { await svc.toggleModule(c.id, mod); L.toast(`${mod} turned ${on ? "off" : "on"} for ${c.name}`); }
     catch (x) { L.toast(sodMessage(x, "Could not change the module"), false); }
   };
   return (
@@ -75,7 +87,7 @@ export function PlanTab({ c }: { c: any }) {
         <div style={{ border: "1px solid var(--line)", borderRadius: 12, padding: 14, marginBottom: 14 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}><span style={{ fontSize: "1.125rem", fontWeight: 600 }}>{c.plan}</span><StatusChip s={c.status} /></div>
           <div style={{ fontSize: ".8125rem", color: "var(--muted)" }}>{money(p.price)}/mo base · {c.cycle} billing · {c.seatLimit} seats · {c.modules.length} modules</div>
-          <button className="btn btn-secondary sm" style={{ marginTop: 10 }} disabled={gate.locked} title={gate.title} onClick={() => L.openModal("Change plan — " + c.name, (close) => <ChangePlanForm id={c.id} close={close} />)}><Icon name="edit" />Change plan</button>
+          <button className="btn btn-secondary sm" style={{ marginTop: 10 }} disabled={gate.locked} title={gate.title} onClick={() => L.openModal("Change plan", (close) => <ChangePlanForm id={c.id} close={close} />)}><Icon name="edit" />Change plan</button>
         </div>
         <div className="sectitle">Usage against plan limits</div>
         <Meter label="Seats" used={c.usage.seatsUsed} limit={c.seatLimit} />
@@ -85,7 +97,7 @@ export function PlanTab({ c }: { c: any }) {
       </div>
       <div><div className="sectitle" style={{ marginTop: 0 }}>Module entitlements</div>
         <p className="field help" style={{ margin: "0 0 8px" }}>Choose which modules this customer can use. Modules in {c.plan} are on by default; others are chargeable add-ons.</p>
-        {gate.locked ? <p className="field help" style={{ margin: "0 0 8px" }}>Elevate to make changes: switches are locked until you have an active elevated session.</p> : null}
+        {gate.locked ? <p className="field help" style={{ margin: "0 0 8px" }}>{gate.canElevate ? "Elevate to make changes: switches are locked until you have an active elevated session." : `${READ_ONLY_TEXT}: a platform super admin changes module entitlements.`}</p> : null}
         <div role="group" aria-label="Module entitlements" style={{ display: "flex", flexDirection: "column" }}>
           {svc.PLAN_MODULES.map((mod, i) => {
             const on = c.modules.includes(mod); const inPlan = p.modules.includes(mod);

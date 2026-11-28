@@ -77,7 +77,7 @@ test("questionnaires: in-flight table, a questionnaire is a page, import and add
   await expect(table).toBeVisible();
   await table.locator("tbody tr").first().locator("td").nth(1).click();
   await expect(p).toHaveURL(/\/ws\/questionnaires\/Q-[^/]+$/);
-  await expect(p.getByRole("heading", { level: 3, name: "Completion" })).toBeVisible();
+  await expect(p.getByRole("heading", { level: 2, name: "Completion" })).toBeVisible();
   await p.getByRole("link", { name: "Questionnaires" }).first().click();
 
   await p.getByRole("button", { name: "Import questionnaire" }).click();

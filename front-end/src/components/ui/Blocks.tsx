@@ -26,7 +26,7 @@ export function Kpi({ icon, label, value, tone = "neutral", sub, ...rest }: { ic
 }
 export interface Col { t: string; r?: boolean }
 /** Generic table. `rows` are <tr> elements. Wraps in a horizontally scrolling container with an edge-shadow affordance. */
-export function Table({ cols, children, minw }: { cols: Col[]; children: ReactNode; minw?: number }) {
+export function Table({ cols, children, minw, label }: { cols: Col[]; children: ReactNode; minw?: number; /** B4: names the scrolling region ("Rate limits, scrollable"), so two tables on a page are told apart. */ label?: string }) {
   const mw = minw || (cols.length > 4 ? cols.length * 118 : 0);
   // a region that scrolls must be reachable by keyboard (WCAG 2.1.1); one that fits is not an extra tab stop
   const ref = useRef<HTMLDivElement>(null); const [scrolls, setScrolls] = useState(false);
@@ -39,9 +39,9 @@ export function Table({ cols, children, minw }: { cols: Col[]; children: ReactNo
     return () => ro.disconnect();
   }, []);
   return (
-    <div ref={ref} className="tbl-wrap" tabIndex={scrolls ? 0 : undefined} role={scrolls ? "region" : undefined} aria-label={scrolls ? "Table, scrollable" : undefined} style={mw ? ({ ["--tmw" as string]: `${mw}px` } as React.CSSProperties) : undefined}>
+    <div ref={ref} className="tbl-wrap" tabIndex={scrolls ? 0 : undefined} role={scrolls ? "region" : undefined} aria-label={scrolls ? `${label || "Table"}, scrollable` : undefined} style={mw ? ({ ["--tmw" as string]: `${mw}px` } as React.CSSProperties) : undefined}>
       <table className="tbl">
-        <thead><tr>{cols.map((c, i) => <th key={i} scope="col" className={c.r ? "r" : ""}>{c.t}</th>)}</tr></thead>
+        <thead><tr>{cols.map((c, i) => <th key={i} scope="col" className={c.r ? "r" : ""}>{c.t || <span className="vh">Actions</span>}</th>)}</tr></thead>
         <tbody>{children}</tbody>
       </table>
     </div>
@@ -51,7 +51,7 @@ export function Table({ cols, children, minw }: { cols: Col[]; children: ReactNo
 /* Record and form pages (those with `back`) show who else has the record open. */
 /** The page header's action area, where a form's actions are placed (FormActions). */
 export const PageActsSlot = createContext<HTMLElement | null>(null);
-export function Page({ mod, title, sub, acts, back, status, eyebrow, children }: { mod?: string; title?: string; sub?: string; acts?: ReactNode; /** A small line above the title (the date on the Overview). */ eyebrow?: string; /** Record pages: a link back to the list, shown above the title. */ back?: { href: string; label: string }; /** Record pages: the status chip, shown beside the title. */ status?: ReactNode; children: ReactNode }) {
+export function Page({ mod, title, sub, acts, back, status, eyebrow, children }: { mod?: string; title?: string; sub?: ReactNode; acts?: ReactNode; /** A small line above the title (the date on the Overview). */ eyebrow?: string; /** Record pages: a link back to the list, shown above the title. */ back?: { href: string; label: string }; /** Record pages: the status chip, shown beside the title. */ status?: ReactNode; children: ReactNode }) {
   const [t, s] = mod ? TITLE[mod] || ["", ""] : ["", ""];
   const T = title ?? t, S = sub ?? s;
   // R29: a form's actions (Cancel, Save, Create) render here, in the header that stays in view while the form scrolls
@@ -102,4 +102,11 @@ export function activate(fn: () => void) {
     role: "button" as const, tabIndex: 0, onClick: fn,
     onKeyDown: (e: React.KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fn(); } },
   };
+}
+
+/** C1 (B2-61): structured facts (version, owner, approval date, region) as labelled pairs instead of a middle-dot string. Pairs wrap whole. */
+export function Facts({ items, className }: { items: [string, ReactNode][]; className?: string }) {
+  const shown = items.filter(([, v]) => v !== null && v !== undefined && v !== "" && v !== false);
+  if (!shown.length) return null;
+  return <dl className={`facts${className ? " " + className : ""}`}>{shown.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>;
 }

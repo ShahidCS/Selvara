@@ -20,8 +20,8 @@ const SAMPLE_CSV = "Risk ID,Risk Scenario,Category,Owner,Likelihood,Impact,Resid
   + ",Model drift in automated screening,AI,Data science,3,4,2,3,Mitigate,Open,2026-05-20,Bias testing\n"
   + "RK-01,Ransomware via unpatched edge service,Technology,J. Avery,5,5,2,4,Mitigate,Open,2026-01-31,Patch SLA";
 
-const thStyle: React.CSSProperties = { textAlign: "left", padding: "7px 10px", fontSize: ".6875rem", color: "var(--muted)", fontWeight: 600 };
-const thSticky: React.CSSProperties = { textAlign: "left", padding: "7px 10px", fontSize: ".6875rem", color: "var(--muted)", position: "sticky", top: 0, background: "var(--surface-2)" };
+const thStyle: React.CSSProperties = { textAlign: "left", padding: "7px 10px", fontSize: ".75rem", color: "var(--muted)", fontWeight: 600 };
+const thSticky: React.CSSProperties = { textAlign: "left", padding: "7px 10px", fontSize: ".75rem", color: "var(--muted)", position: "sticky", top: 0, background: "var(--surface-2)" };
 
 const bandTint = (col: string, p: number) => `color-mix(in srgb, ${col} ${p}%, var(--surface))`;
 const bandText = (col: string) => `color-mix(in srgb, ${col} 50%, var(--ink))`;
@@ -40,7 +40,7 @@ function Stepper({ step }: { step: number }) {
         return (
           <span key={s} style={{ display: "contents" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 7, background: cur ? "var(--accent-weak)" : "transparent", borderRadius: 8, padding: "5px 9px" }} aria-current={cur ? "step" : undefined}>
-              <span style={{ flex: "0 0 auto", width: 21, height: 21, borderRadius: 999, background: dot, color: dc, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: ".71875rem", fontWeight: 600 }}>{done ? "✓" : n}</span>
+              <span style={{ flex: "0 0 auto", width: 21, height: 21, borderRadius: 999, background: dot, color: dc, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: ".75rem", fontWeight: 600 }}>{done ? "✓" : n}</span>
               <span style={{ fontSize: ".78125rem", fontWeight: cur ? 600 : 500, color: cur ? "var(--ink)" : "var(--muted)", whiteSpace: "nowrap" }}>{s}</span>
             </div>
             {n < 3 ? <span style={{ flex: "0 0 auto", color: "var(--faint)" }}><Icon name="chevron" /></span> : null}
@@ -201,11 +201,11 @@ export function ImportWizard({ L, onDone }: { L: LayerApi; onDone?: () => void }
                   <tr key={k} style={{ borderTop: "1px solid var(--line)" }}>
                     <td style={{ padding: "6px 10px", color: "var(--muted)", fontSize: ".75rem" }}>{p.row}</td>
                     <td style={{ padding: "6px 10px" }}>{p.result === "New" ? <Chip cls="ok">New</Chip> : p.result === "Update" ? <Chip cls="info">Update</Chip> : <Chip cls="bad">Skip</Chip>}</td>
-                    <td style={{ padding: "6px 10px" }}><div className="strong" style={{ fontSize: ".78125rem" }}>{p.title}</div><div style={{ fontSize: ".6875rem", color: "var(--muted)" }}>{p.id || "—"}{p.cat ? " · " + p.cat : ""}</div></td>
+                    <td style={{ padding: "6px 10px" }}><div className="strong" style={{ fontSize: ".78125rem" }}>{p.title}</div><div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{p.id || "—"}{p.cat ? " · " + p.cat : ""}</div></td>
                     <td style={{ padding: "6px 10px", fontSize: ".75rem" }}>{p.owner || ""}</td>
                     <td style={{ padding: "6px 10px" }}>{p.inh ? <ScoreChip score={p.inh as number} /> : "—"}</td>
                     <td style={{ padding: "6px 10px" }}>{p.res ? <ScoreChip score={p.res as number} /> : "—"}</td>
-                    <td style={{ padding: "6px 10px", fontSize: ".71875rem", color: p.result === "Skip" ? "var(--bad-ink)" : "var(--muted)" }}>{p.notes || ""}</td>
+                    <td style={{ padding: "6px 10px", fontSize: ".75rem", color: p.result === "Skip" ? "var(--bad-ink)" : "var(--muted)" }}>{p.notes || ""}</td>
                   </tr>
                 ))}
               </tbody>

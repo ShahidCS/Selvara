@@ -103,9 +103,14 @@ export const fwScopeIn = (fwId: string) => fwEdits.get().SCOPE[fwId] !== false;
 export const fwSnoozed = (fwId: string) => !!fwEdits.get().SNOOZE[fwId];
 export function fwLegend(fwId: string): string {
   const sc = fwScore(fwId); if (!sc) return "";
-  const parts = ([["Met", sc.cnt.Met], ["partly", sc.cnt["Partially met"]], ["not met", sc.cnt["Not met"]], ["not assessed", sc.cnt["Not assessed"]], ["n/a", sc.cnt["Not applicable"]]] as [string, number][])
-    .filter((p) => p[1] > 0).map((p) => p[0] + " " + p[1]);
-  return parts.length ? parts.join(" · ") : "No requirements scored";
+  const parts = fwLegendParts(fwId).map((p) => p[0] + " " + p[1]);
+  return parts.length ? parts.join(", ") : "No requirements scored";
+}
+/** C1 (B2-61): the readiness counts as labelled pairs (shown with the shared Facts list). */
+export function fwLegendParts(fwId: string): [string, number][] {
+  const sc = fwScore(fwId); if (!sc) return [];
+  return ([["Met", sc.cnt.Met], ["Partly met", sc.cnt["Partially met"]], ["Not met", sc.cnt["Not met"]], ["Not assessed", sc.cnt["Not assessed"]], ["Not applicable", sc.cnt["Not applicable"]]] as [string, number][])
+    .filter((p) => p[1] > 0);
 }
 export { useModState };
 

@@ -187,6 +187,8 @@ export async function completeSignIn(ticketId: string, code: string, opts: { rec
   const t = getTicket(ticketId); if (!t) throw new Error("This sign-in has expired. Start again.");
   const ip = clientIp(); const blocked = ipBlockMessage(ip); if (blocked) { dropTicket(t.id); throw new Error(blocked); }
   const acc = accountOf(t.email); if (!acc) throw new Error("This sign-in has expired. Start again.");
+  // an empty code is not an attempt: no try is used, nothing is counted against the account or the network, no alert is sent
+  if (!String(code ?? "").trim()) throw new Error(opts.recovery ? "Enter a recovery code." : "Enter the 6-digit code.");
   let recoveryCodes: string[] | undefined; let recoveryLeft: number | undefined;
   const wrong = (): never => {
     t.tries += 1; recordIpFailure(ip);

@@ -1,4 +1,4 @@
-import { Children, useEffect, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
+import { Children, Fragment, useEffect, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
 
 /** Toggle switch (`role="switch"`). The label is always visible text; the state is also written (On or Off) so it never rests on position or colour alone. */
 export function Switch({ checked, onChange, label, id, disabled, hint }: { checked: boolean; onChange: (v: boolean) => void; label: string; id?: string; disabled?: boolean; hint?: string }) {
@@ -96,14 +96,27 @@ export function Listbox({ id, label, value, options, onChange, describedBy, inva
  *  <label htmlFor={id}> as before. Each <option>'s value (or its text) and disabled are kept. */
 type OptEl = { props: { value?: string | number; children?: ReactNode; disabled?: boolean } };
 const textOf = (n: ReactNode): string => (n === null || n === undefined || typeof n === "boolean" ? "" : Array.isArray(n) ? n.map(textOf).join("") : typeof n === "object" ? textOf((n as { props?: { children?: ReactNode } }).props?.children) : String(n));
+/** A4 (C2-34): the <option> elements inside `children`, expanding fragments and small option components (`<ScaleOpts />`, a function that
+ *  returns options and uses no hooks), so a list built from a component is not empty. Class components and anything else are skipped. */
+export function optionElements(children: ReactNode, depth = 0): OptEl[] {
+  if (depth > 4) return [];
+  return Children.toArray(children).flatMap((c) => {
+    if (!c || typeof c !== "object" || !("props" in c)) return [];
+    const el = c as unknown as OptEl & { type: unknown };
+    if (typeof el.type === "string") return [el]; // an <option> (any host element counts, as before)
+    if (el.type === Fragment) return optionElements(el.props.children, depth + 1);
+    if (typeof el.type === "function" && !(el.type as { prototype?: { isReactComponent?: unknown } }).prototype?.isReactComponent)
+      return optionElements((el.type as (p: unknown) => ReactNode)(el.props), depth + 1);
+    return [];
+  });
+}
 export function SelectList({ id, value, onChange, children, disabled, className, title, "aria-describedby": describedBy, "aria-label": ariaLabel, "aria-invalid": invalid, "data-focus": focus }: {
   id: string; value: string | number; onChange?: (e: { target: { value: string } }) => void; children: ReactNode; disabled?: boolean; className?: string; title?: string;
   "aria-describedby"?: string; "aria-label"?: string; "aria-invalid"?: boolean | "true" | "false"; "data-focus"?: boolean | string;
 }) {
-  const options: ListboxOption[] = Children.toArray(children).flatMap((c) => {
-    const el = c as unknown as OptEl; if (!el || typeof el !== "object" || !("props" in el)) return [];
+  const options: ListboxOption[] = optionElements(children).map((el) => {
     const label = textOf(el.props.children);
-    return [{ value: el.props.value !== undefined ? String(el.props.value) : label, label: label || "—", disabled: el.props.disabled ? "Not available" : undefined }];
+    return { value: el.props.value !== undefined ? String(el.props.value) : label, label: label || "—", disabled: el.props.disabled ? "Not available" : undefined };
   });
   return <Listbox id={id} label={ariaLabel} value={String(value)} options={options} disabled={disabled} className={className} title={title} describedBy={describedBy}
     invalid={invalid === true || invalid === "true"} focusFirst={focus !== undefined && focus !== false} onChange={(v) => onChange?.({ target: { value: v } })} />;

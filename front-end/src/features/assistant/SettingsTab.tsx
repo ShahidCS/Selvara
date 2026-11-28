@@ -1,7 +1,7 @@
 /* Production Settings view of the AI Assistant (programme group 6): whether the company uses AI at all, what happens when a request holds
    personal data, and the agents' track record. Turning AI on and switching to "mask then send" each need a second admin's approval; turning
    AI off and going back to blocking are immediate (the safe direction). The server checks every rule again and records each change. */
-import { Chip, Icon, SettingsRow } from "@/components/ui";
+import { Chip, Icon, SettingsRow, Skeleton } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { useG6Settings } from "@/lib/g6";
 import { useApp, useData } from "@/lib/store";
@@ -11,7 +11,7 @@ import * as svc from "@/features/assistant/services/assistant";
 export function SettingsTab() {
   useData(); const role = useApp((s) => s.role);
   const L = useLayer(); const s = useG6Settings();
-  if (!s) return <p className="field help">Loading…</p>;
+  if (!s) return <Skeleton />;
   const admin = role === "admin";
   const run = (p: () => Promise<{ pending?: boolean } | object>, pendingMsg: string, doneMsg: string) => attempt(L, async () => { const r = await p() as { pending?: boolean }; L.toast(r.pending ? pendingMsg : doneMsg); });
   return (

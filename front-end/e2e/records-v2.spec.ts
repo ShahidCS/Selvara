@@ -28,7 +28,7 @@ test("overview: the focus card and calendar open their records", async ({ browse
 test("record: round back button and a History card that lists changes to this record", async ({ browser }, ti) => {
   const s = await openAs(browser, ti, "admin"); const p = s.page;
   await gotoModule(p, "/ws/issues/R-014");
-  await expect(p.getByRole("heading", { level: 3, name: "History" })).toBeVisible();
+  await expect(p.getByRole("heading", { level: 2, name: "History" })).toBeVisible();
   await p.getByRole("link", { name: "Back to Issues" }).click();
   await expect(p).toHaveURL(/\/ws\/issues$/);
   expect(s.errors).toEqual([]);

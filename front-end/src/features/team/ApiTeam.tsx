@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Chip, DataTable, Empty, Icon, Listbox, Page, Segmented, StatusChip, type DTColumn, Avatar } from "@/components/ui";
+import { Chip, DataTable, Empty, Icon, Listbox, Page, Segmented, StatusChip, type DTColumn, Avatar, Skeleton, RowActions } from "@/components/ui";
 import { LayerFoot, useLayer } from "@/hooks/useLayer";
 import { CUSTOM_BOUNDS, LOCKOUT, type LockoutPreset } from "@/lib/accountSecurity";
 import { parseJoinDomains } from "@/lib/emailDomains";
@@ -121,10 +121,10 @@ function Invitations() {
     { key: "by", header: "Invited by", value: (i) => i.invitedBy, render: (i) => i.invitedBy },
     { key: "exp", header: "Expires", value: (i) => i.expiresAt, render: (i) => <span className="num">{utcMin(i.expiresAt)}</span> },
     { key: "act", header: "Actions", render: (i) => (i.status === "Pending" ? (
-      <div className="btngrp" style={{ justifyContent: "flex-end" }}>
-        <button className="btn btn-ghost sm" aria-label={`${i.linkAt ? "Send again" : "Send invitation"}: ${i.email}`} onClick={() => newLink(i)}><Icon name="refresh" />{i.linkAt ? "Send again" : "Send invitation"}</button>
-        <button className="btn btn-ghost sm" aria-label={`Revoke: ${i.email}`} onClick={() => revoke(i)}><Icon name="x" />Revoke</button>
-      </div>) : null) },
+      <RowActions of={i.email} actions={[
+        { label: i.linkAt ? "Send again" : "Send invitation", icon: "refresh", name: `${i.linkAt ? "Send again" : "Send invitation"}: ${i.email}`, run: () => newLink(i) },
+        { label: "Revoke", icon: "x", name: `Revoke: ${i.email}`, run: () => revoke(i) },
+      ]} />) : null) },
   ];
   return (
     <>
@@ -159,7 +159,7 @@ function SignIn() {
     try { await svc.setLockoutPreset("custom", { attempts: Number(att), minutes: Number(mins) }); await load(); L.toast("Account lockout saved"); } catch (x) { setCerr(why(x, "Could not save the custom lockout")); }
   };
   if (err) return <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p>;
-  if (!cur) return <p style={{ color: "var(--muted)" }}>Loading…</p>;
+  if (!cur) return <Skeleton />;
   return (
     <>
       <div className="sectitle" style={{ marginTop: 0 }}>Account lockout</div>

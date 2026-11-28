@@ -2,7 +2,7 @@
    dialog for a decision, and the box that shows an invitation link once. The server decides every rule and explains a refusal (`block`);
    these components only show it. */
 import { useEffect, useState } from "react";
-import { Chip, DataTable, Empty, Icon, StatusChip, type DTColumn } from "@/components/ui";
+import { Chip, DataTable, Empty, Icon, RowActions, StatusChip, type DTColumn } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { REASON_MIN } from "@/lib/rules";
 import { SodError } from "@/lib/sod";
@@ -40,10 +40,10 @@ export function RequestsTable({ id, load, decide, note }: { id: string; load: ()
     { key: "act", header: "Actions", render: (a) => (a.status !== "Pending" ? null : a.mine ? (
       <button className="btn btn-ghost sm" aria-label={`Withdraw: ${a.title}`} onClick={() => withdraw(a)}><Icon name="x" />Withdraw</button>
     ) : a.block ? <span className="field help" style={{ margin: 0 }}>{a.block}</span> : (
-      <div className="btngrp" style={{ justifyContent: "flex-end", flexWrap: "nowrap" }}>
-        <button className="btn btn-ghost sm" aria-label={`Approve: ${a.title}`} onClick={() => open(a, "approve")}><Icon name="check" />Approve</button>
-        <button className="btn btn-ghost sm" aria-label={`Reject: ${a.title}`} onClick={() => open(a, "reject")}><Icon name="x" />Reject</button>
-      </div>)) },
+      <RowActions of={a.title} actions={[
+        { label: "Approve", icon: "check", name: `Approve: ${a.title}`, run: () => open(a, "approve") },
+        { label: "Reject", icon: "x", name: `Reject: ${a.title}`, run: () => open(a, "reject") },
+      ]} />)) },
   ];
   if (err) return <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p>;
   if (!rows) return <p style={{ color: "var(--muted)" }}>Loading requests…</p>;

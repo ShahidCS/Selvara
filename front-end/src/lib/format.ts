@@ -10,6 +10,10 @@ export function nowStampUTC(): string {
   const d = new Date();
   return `${d.getUTCFullYear()}-${p2(d.getUTCMonth() + 1)}-${p2(d.getUTCDate())} ${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}`;
 }
+/** A moment in the reader's own time zone, as the Help centre shows it: "28 Nov 2026, 14:09". */
+export const localWhen = (ms: number) => new Date(ms).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+/** The same moment in UTC, "2026-11-28 14:09 UTC" (the tooltip beside a `localWhen`). */
+export const utcWhen = (ms: number) => new Date(ms).toISOString().slice(0, 16).replace("T", " ") + " UTC";
 /** CSV cell with formula-injection guard (cells starting with = + - @ tab CR get a leading apostrophe). */
 export function csvCell(v: unknown): string {
   let x = v == null ? "" : String(v);

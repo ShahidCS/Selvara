@@ -7,12 +7,13 @@ import { acknowledge } from "@/services/me";
 
 const KIND: Record<MeTask["kind"], string> = { Review: "info", Acknowledge: "neutral", Training: "ok", Reply: "warn" };
 
-/** Open task count shared with the greeting (same rule as the board: done = acknowledged policy or clicked task). */
+/** Open task count shared with the greeting (same rule as the board: done = acknowledged policy or clicked task). The list includes the policies
+ *  the person still has to acknowledge (lib/me.ts tasksFor). */
 export function useTasks(role: string) {
   useData();
   const user = getMe().name;
   const [done, setDone] = useModState<Record<string, boolean>>(`me.done.${role}`, {});
-  const tasks = tasksFor(role).map((t) => ({ ...t, isDone: t.ack ? !!ackOf(user, t.ack) : !!done[t.id] }));
+  const tasks = tasksFor(role, user).map((t) => ({ ...t, isDone: t.ack ? !!ackOf(user, t.ack) : !!done[t.id] }));
   return { tasks, markDone: (id: string) => setDone((d) => ({ ...d, [id]: true })) };
 }
 
@@ -30,7 +31,7 @@ export default function MyTasks({ role }: { role: string }) {
   };
   return (
     <div className="card" style={{ flex: "1 1 420px" }}>
-      <div className="c-head"><h3>My tasks</h3></div>
+      <div className="c-head"><h2>My tasks</h2></div>
       <div className="c-body flush">
         {tasks.length === 0 ? <Empty compact icon="check" title="No open tasks">Nothing is waiting on you.</Empty> : (
           <ul style={{ listStyle: "none", margin: 0, padding: "0 16px" }}>

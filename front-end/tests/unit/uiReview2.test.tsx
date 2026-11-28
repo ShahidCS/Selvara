@@ -1,0 +1,90 @@
+/* Second UI review (docs/architecture/UI_REVIEW_2.md), approved actions: kit-level contracts. */
+import { describe, expect, it } from "vitest";
+import { renderToStaticMarkup as html } from "react-dom/server";
+import { FormMessage, PageLoadError, PageSkeleton, SelectList, optionElements } from "@/components/ui";
+
+const noop = () => {};
+const Scale = () => <>{[1, 2, 3].map((n) => <option key={n} value={n}>{n} · Level {n}</option>)}</>;
+
+describe("A4: the shared dropdown reads option components (C2-34)", () => {
+  it("expands a fragment-returning option component, plain options and nested fragments", () => {
+    const els = optionElements(<><option value="">Choose</option><Scale /><><option value="x">X</option></></>);
+    expect(els.map((e) => String(e.props.value))).toEqual(["", "1", "2", "3", "x"]);
+  });
+  it("renders every option of <ScaleOpts />, so Add risk can choose a score", () => {
+    const m = html(<SelectList id="lk" value="2" onChange={noop}><Scale /></SelectList>);
+    expect(m).toContain("2 · Level 2"); expect(m).not.toContain(">—<");
+  });
+  it("skips class components and non-elements", () => {
+    expect(optionElements([null, false, "text", 3])).toEqual([]);
+  });
+});
+
+describe("A4: a form error keeps its icon inline with the message (A2-22)", () => {
+  it("uses the shared form-msg row style and is announced", () => {
+    const m = html(<FormMessage id="e1">Title is required.</FormMessage>);
+    expect(m).toContain('role="alert"'); expect(m).toContain("form-msg err"); expect(m).toContain("<svg"); expect(m).not.toContain("flex-direction:column");
+  });
+});
+
+describe("A1: page loading and failure states", () => {
+  it("the page skeleton is a busy live region with a name", () => {
+    const m = html(<PageSkeleton />);
+    expect(m).toContain('aria-busy="true"'); expect(m).toContain("Loading this page"); expect(m.match(/sk-row/g)?.length).toBe(6);
+  });
+  it("a failed page says so and offers Retry; a slow one is a status, not an alert", () => {
+    const f = html(<PageLoadError onRetry={noop} />);
+    expect(f).toContain('role="alert"'); expect(f).toContain("This page didn’t load"); expect(f).toContain("Check your connection and try again."); expect(f).toContain(">Retry<");
+    const s = html(<PageLoadError onRetry={noop} slow />);
+    expect(s).toContain('role="status"'); expect(s).toContain("taking longer than usual");
+  });
+});
+
+describe("A8: keeping work when a session ends", async () => {
+  const mem = new Map<string, string>();
+  (globalThis as unknown as { sessionStorage: Storage }).sessionStorage = {
+    getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => { mem.set(k, v); }, removeItem: (k: string) => { mem.delete(k); },
+    clear: () => mem.clear(), key: () => null, length: 0,
+  } as Storage;
+  const { appStore } = await import("@/lib/store");
+  const S = await import("@/lib/sessionEnd");
+  const me = () => { const p = appStore.get(); return `${(p as { who?: string }).who ?? ""}`; };
+  it("keeps only app pages, never another site", () => {
+    appStore.set({ role: "admin" });
+    for (const bad of ["//evil.example/x", "https://evil.example", "/ws//x", "javascript:alert(1)", "/login?next=//x"]) { mem.clear(); S.keepForResume({ path: bad, who: "a", fields: {} }, "ended"); expect(S.peekResume()).toBeNull(); }
+    S.keepForResume({ path: "/ws/vendors/new", who: "a" }, "ended"); expect(S.peekResume()?.path).toBe("/ws/vendors/new");
+    void me;
+  });
+  it("returns the same person to the page; another person gets nothing and the record is deleted", async () => {
+    appStore.set({ role: "admin", who: null }); mem.clear();
+    const s = { path: "/help/ask", who: "", fields: { "hq-subject": "Draft" } };
+    const { getMe } = await import("@/lib/audit");
+    s.who = `${getMe().name}|admin`;
+    S.keepForResume(s, "demo-limit");
+    expect(S.resumePathFor(() => true)).toBe("/help/ask");
+    appStore.set({ role: "employee" });
+    expect(S.resumePathFor(() => true)).toBeNull();
+    expect(S.peekResume()).toBeNull();
+  });
+  it("a page the role cannot open is not a return target", async () => {
+    appStore.set({ role: "admin" }); mem.clear();
+    const { getMe } = await import("@/lib/audit");
+    S.keepForResume({ path: "/admin/billing", who: `${getMe().name}|admin` }, "ended");
+    expect(S.resumePathFor((p) => !p.startsWith("/admin"))).toBeNull();
+  });
+  it("says why, with the real limits", () => {
+    expect(S.whyText("demo-limit")).toContain("1 hour after you signed in");
+    expect(S.whyText("limit")).toContain("12 hours");
+    expect(S.whyText("revoked:Password changed")).toBe("You were signed out (password changed). Sign in to continue.");
+    expect(S.whyText("ended")).toMatch(/15 minutes without activity for admin roles, 30 minutes for other roles, and after 12 hours at most/);
+  });
+  it("never keeps passwords, codes, secrets or tokens", () => {
+    const fake = { querySelectorAll: () => [
+      { id: "vn-name", value: "Acme", type: "text", closest: () => null, getAttribute: () => null, disabled: false },
+      { id: "pw", value: "hunter2", type: "password", closest: () => null, getAttribute: () => null, disabled: false },
+      { id: "mfa-code", value: "123456", type: "text", closest: () => null, getAttribute: () => null, disabled: false },
+      { id: "api-secret", value: "s3cr3t", type: "text", closest: () => null, getAttribute: () => null, disabled: false },
+    ] } as unknown as ParentNode;
+    expect(S.captureFields(fake)).toEqual({ "vn-name": "Acme" });
+  });
+});

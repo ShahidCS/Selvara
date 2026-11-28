@@ -6,7 +6,7 @@
    frequency are checked; replacing or removing a schedule that sends outside the company needs a reason and is audited; schedules have ids;
    public mail providers never count as the company's domain. Delivery is off until email is configured (programme group 8): "Next" says so. */
 import { approvalBlock, reasonBlock } from "@/lib/rules";
-import { REPORT_CATALOGUE, REPORT_DIST_TTL_H, REPORT_FREQS, externalRecipientsOf, isoDayOf, issueDueText, reportRoleBlock } from "@/lib/rulesWs";
+import { REPORT_CATALOGUE, REPORT_DIST_TTL_H, REPORT_FREQS, externalRecipientsOf, isoDayOf, issueDueText, recipientsBlock, reportRoleBlock } from "@/lib/rulesWs";
 import type { Deps } from "../types";
 import type { Control } from "./assurance";
 import type { Issue } from "./issues";
@@ -88,7 +88,7 @@ export function reportRoutes(h: WsHelpers) {
     const name = txt(r.body.name, 120); if (!REPORT_CATALOGUE.some((x) => x.name === name)) invalid("Choose a report pack from the list.");
     const freq = str(r.body.freq, 20); if (!(REPORT_FREQS as readonly string[]).includes(freq)) invalid("Choose a frequency.");
     const detail = freq === "On demand" ? "" : txt(r.body.detail, 120); if (freq === "Custom" && !detail) invalid("Describe the custom schedule.");
-    const recip = txt(r.body.recip, 300) || "—"; const why = txt(r.body.reason, 300);
+    const recip = txt(r.body.recip, 300); const noRecip = recipientsBlock(recip); if (noRecip) invalid(noRecip); const why = txt(r.body.reason, 300);
     const ext = externalRecipientsOf(recip, await ownDomains(d, c.actor));
     return tx(d, c, async (t) => {
       await sweepApprovals(t, REPORT_KINDS);

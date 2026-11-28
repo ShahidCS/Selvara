@@ -17,7 +17,7 @@ function DecideForm({ a, ok, run, close }: { a: Approval; ok: boolean; run: (id:
   };
   return (
     <>
-      <p style={{ margin: "0 0 10px" }}>{a.title}</p>
+      <p style={{ margin: "0 0 10px" }}>{a.title} <span className="num">({a.id})</span></p>
       <p className="field help" style={{ margin: "0 0 10px" }}>Requested by {a.requestedBy}{a.ticket ? ", ticket " + a.ticket : ""}. Your decision and reason are written to Audit Logs.</p>
       <div className="field"><label htmlFor="apReason">Reason (at least {APPROVAL_REASON_MIN} characters)</label><textarea className="input" id="apReason" data-focus maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} /></div>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className={"btn " + (ok ? "btn-primary" : "btn-danger")} disabled={short} onClick={go}>{ok ? "Approve" : "Reject"}</button></LayerFoot>
@@ -37,10 +37,10 @@ export function PendingApprovals({ prefix, title, run, withdraw }: {
   const doWithdraw = async (a: Approval) => {
     try { await withdraw(a.id); L.toast("Request withdrawn"); } catch (e) { L.toast(sodMessage(e, "Could not withdraw the request"), false); }
   };
-  const open = (a: Approval, ok: boolean) => L.openModal((ok ? "Approve" : "Reject") + " " + a.id, (close) => <DecideForm a={a} ok={ok} run={run} close={close} />);
+  const open = (a: Approval, ok: boolean) => L.openModal(ok ? "Approve request" : "Reject request", (close) => <DecideForm a={a} ok={ok} run={run} close={close} />);
   return (
     <div className="card" style={{ flex: "0 0 auto", marginBottom: 14 }} aria-label={title}>
-      <div className="c-head"><h3>{title} ({list.length})</h3></div>
+      <div className="c-head"><h2>{title} ({list.length})</h2></div>
       <div className="c-body flush" style={{ padding: 0 }}>
         <Table cols={[{ t: "Request" }, { t: "Requested by" }, { t: "Ticket" }, { t: "Expires" }, { t: "" }]}>
           {list.map((a) => {

@@ -9,7 +9,6 @@ import { useGo } from "@/lib/route";
 import { useLayer } from "@/hooks/useLayer";
 import { useSyncExternalStore } from "react";
 import { API_ON } from "@/lib/rbac";
-import { DATA } from "@/lib/data";
 import { askReason } from "@/components/kit/ReasonDialog";
 import { g4Meta } from "@/services/ws";
 import * as svc from "@/services/audits";
@@ -63,11 +62,17 @@ export function AuditDetail({ id }: { id: string }) {
     await svc.freezePopulations(id);
     wsLog("audit.populations.frozen", a.name, "Audit"); L.toast("Populations frozen for " + a.name); bumpData();
   });
-  const nextIsComplete = DATA.auditStages[DATA.auditStages.indexOf(a.stage) + 1] === "Complete";
-  const advance = () => API_ON && nextIsComplete ? askReason(L, { title: "Complete " + a.name, label: svc.needsCloseReason(a) ? "Reason for closing with open findings or outstanding requests" : "Closing note (optional)", min: svc.needsCloseReason(a) ? 10 : 0, max: 500, confirm: "Complete engagement",
-    intro: "Completing locks the engagement.", run: async (why) => { await svc.advanceStage(id, why); return a.name + " completed"; } }) : attempt(L, async () => {
-    const r = await svc.advanceStage(id);
-    if (r) { wsLog("audit.stage.advanced", `${a.id} ${a.name} → ${r.stage}`, "Audit"); L.toast(a.name + " moved to " + r.stage); bumpData(); }
+  const next = svc.nextStage(a); const nextIsComplete = next === "Complete";
+  /* Completing locks the engagement, so it is confirmed first. Any other move happens at once and the toast offers Undo (the service checks
+     and audits the undo as it does the move). */
+  const undo = (from: string, to: string) => attempt(L, async () => {
+    const r = await svc.revertStage(id, from);
+    L.toast(`${a.name} moved back to ${r?.stage ?? to}`); bumpData();
+  });
+  const advance = () => nextIsComplete ? askReason(L, { title: `Complete ${a.name}?`, label: svc.needsCloseReason(a) ? "Reason for closing with open findings or outstanding requests" : "Closing note (optional)", min: svc.needsCloseReason(a) ? 10 : 0, max: 500, confirm: "Complete engagement",
+    intro: "Completing locks the engagement: its requests, findings and shared records can no longer change. This cannot be undone.", run: async (why) => { await svc.advanceStage(id, why); return a.name + " completed"; } }) : attempt(L, async () => {
+    const from = a.stage; const r = await svc.advanceStage(id);
+    if (r) { L.toast(`${a.name} moved to ${r.stage}`, "ok", { action: { label: "Undo", run: () => undo(r.stage, from) } }); bumpData(); }
   });
   const cycle = (pid: string) => attempt(L, async () => {
     const r = await svc.cyclePbc(id, pid);
@@ -151,11 +156,11 @@ export function AuditDetail({ id }: { id: string }) {
           <div className="sectitle" style={{ margin: 0 }}>Information requests</div>
           <button className="btn btn-secondary sm" style={{ marginLeft: "auto" }} {...dis(audWhy)} onClick={() => openRaiseIr(L, id, a.name)}><Icon name="plus" />Raise request</button>
         </div>
-        {audWhy && a.irs.length ? <p className="field help" role="note" style={{ margin: "0 0 8px" }}>Raise request: {audWhy}</p> : null}
+        {audWhy && a.irs.length ? <p className="field help" role="note" style={{ margin: "0 0 8px" }}>{role === "auditor" ? `Raise request: ${audWhy}` : "Only the engagement's external auditor raises information requests. You respond to them here."}</p> : null}
         {a.irs.length ? (
           <Table cols={[{ t: "ID" }, { t: "Request" }, { t: "Raised by" }, { t: "Status" }, { t: "Response" }, { t: "" }]}>
             {a.irs.map((r: any) => (
-              <tr key={r.id}><td className="strong num">{r.id}</td><td>{r.item}</td><td>{r.by}<div style={{ fontSize: ".71875rem", color: "var(--muted)" }}>{r.at}</div></td>
+              <tr key={r.id}><td className="strong num">{r.id}</td><td>{r.item}</td><td>{r.by}<div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{r.at}</div></td>
                 <td><IrChip s={r.status} /></td><td>{r.response || "—"}</td>
                 <td className="r"><div className="btngrp" style={{ justifyContent: "flex-end" }}>
                   {r.status === "Open" ? <button className="btn btn-ghost sm" {...dis(manageWhy)} onClick={() => openRespondIr(L, id, r.id)}><Icon name="check" />Respond</button> : null}
@@ -188,14 +193,14 @@ export function AuditDetail({ id }: { id: string }) {
           <div className="sectitle" style={{ margin: 0 }}>Findings</div>
           <button className="btn btn-secondary sm" style={{ marginLeft: "auto" }} {...dis(audWhy)} onClick={() => openDraftFinding(L, id, a.name)}><Icon name="plus" />Draft finding</button>
         </div>
-        {audWhy && a.findings.length ? <p className="field help" role="note" style={{ margin: "0 0 8px" }}>Draft finding: {audWhy}</p> : null}
+        {audWhy && a.findings.length ? <p className="field help" role="note" style={{ margin: "0 0 8px" }}>{role === "auditor" ? `Draft finding: ${audWhy}` : "Only the engagement's external auditor drafts findings. You accept or decline them here."}</p> : null}
         {a.findings.length ? (
           <Table cols={[{ t: "ID" }, { t: "Finding" }, { t: "Severity" }, { t: "Status" }, { t: "Linked issue" }, { t: "" }]}>
             {a.findings.map((f: any) => (
               <tr key={f.id}>
                 <td className="strong num">{f.id}</td>
-                <td><div>{f.title}</div><div style={{ fontSize: ".71875rem", color: "var(--muted)" }}>{f.rec}</div></td>
-                <td><SeverityBars level={f.sev} /></td><td><StatusChip s={f.status} />{f.status === "Draft" ? <div style={{ fontSize: ".71875rem", color: "var(--muted)" }}>by {f.draftedBy}</div> : null}{f.status === "Rejected" ? <div style={{ fontSize: ".71875rem", color: "var(--muted)" }}>{f.rejectedReason}</div> : null}</td>
+                <td><div>{f.title}</div><div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{f.rec}</div></td>
+                <td><SeverityBars level={f.sev} /></td><td><StatusChip s={f.status} />{f.status === "Draft" ? <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>by {f.draftedBy}</div> : null}{f.status === "Rejected" ? <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{f.rejectedReason}</div> : null}</td>
                 <td className="num">{f.issue ? <Link href={`/ws/issues/${encodeURIComponent(f.issue)}`} onClick={(e) => { e.preventDefault(); go(`/ws/issues/${encodeURIComponent(f.issue)}`); }}>{f.issue}</Link> : <span style={{ color: "var(--muted)" }}>—</span>}</td>
                 <td className="r">{f.issue || f.status === "Closed" || f.status === "Rejected" ? null : (
                   <div className="btngrp" style={{ justifyContent: "flex-end" }}>
@@ -215,7 +220,7 @@ export function AuditDetail({ id }: { id: string }) {
       <>
         <StageChip st={a.stage} />
         <button className="btn btn-secondary" onClick={report}><Icon name="reports" />Generate report</button>
-        {a.stage !== "Complete" ? <button className="btn btn-primary" {...dis(manageWhy)} onClick={advance}><Icon name="check" />Advance stage</button> : null}
+        {a.stage !== "Complete" && next ? <button className="btn btn-primary" {...dis(manageWhy)} onClick={advance}><Icon name="check" />{nextIsComplete ? "Complete engagement" : `Move to ${next}`}</button> : null}
       </>}>
       <div className="card">
         <div className="c-head" style={{ padding: "0 8px" }}>

@@ -114,9 +114,10 @@ test("access: grants, requests with decision buttons, reviews", async ({ browser
   await p.getByRole("tab", { name: "Access requests", exact: true }).click();
   await expect(table(p, "Access requests")).toBeVisible();
   await expect(p.getByRole("tablist", { name: "Access requests status" }).getByRole("tab", { name: /^Pending/ })).toBeVisible();
-  // the decision buttons still render inside the table for a role that may decide (and open the reason form, not decide directly)
-  const approve = p.locator('button[aria-label^="Approve "]');
-  expect(await approve.count()).toBeGreaterThan(0);
+  // the decisions still sit in each row, in its More actions menu (A3), for a role that may decide
+  await table(p, "Access requests").getByRole("button", { name: /^More actions for / }).first().click();
+  await expect(p.getByRole("menuitem", { name: /^Approve / })).toBeVisible();
+  await p.keyboard.press("Escape");
   await p.getByRole("tab", { name: "Access reviews", exact: true }).click();
   await expect(p.getByRole("heading", { level: 1 })).toBeVisible();
   expect(s.errors).toEqual([]);

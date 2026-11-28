@@ -39,7 +39,7 @@ test("a super admin adds a passkey at the first sign-in, then signs in with it; 
 
   await nextPush(p, "/auth");
   const card = p.getByRole("region", { name: "Passkeys" });
-  await expect(card).toContainText("required for your role");
+  await expect(card).toContainText("Required for your role");
   await expect(card.getByRole("listitem")).toHaveCount(1);
   await expect(card.getByRole("button", { name: /^Remove passkey/ })).toBeDisabled();
   expect(await axe(p)).toEqual([]);

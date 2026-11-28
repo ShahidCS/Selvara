@@ -108,7 +108,7 @@ describe("last sign-in and alerts", () => {
     for (let i = 0; i < 3; i++) await expect(attempt(JORDAN, "nope")).rejects.toThrow();
     const r = await attempt(JORDAN, DEMO);
     expect(r.previous).not.toBeNull(); expect(r.failedSince).toBe(3);
-    expect(welcomeText({ previous: r.previous, failedSince: 3 })).toMatch(/Last sign-in .* UTC from .*3 failed sign-in attempts since then/);
+    expect(welcomeText({ previous: r.previous, failedSince: 3 })).toMatch(/^Welcome back\. Last sign-in .* from .*3 failed attempts before this sign-in\.$/);
     expect(noticesFor(JORDAN).some((n) => n.text.startsWith("Signed in after 3 failed attempts"))).toBe(true);
   });
   it("tells the owner when attempts on their account come from a blocked address", async () => {
@@ -232,6 +232,16 @@ describe("two-step verification", () => {
     expect(noticesFor(ALEX).filter((n) => n.text.startsWith("Someone entered your correct password")).length).toBe(1);
     await expect(completeSignIn(st.ticket, "000000")).rejects.toThrow(/Too many attempts|Too many wrong codes/);
     await expect(completeSignIn(st.ticket, await codeFor(ALEX))).rejects.toThrow(/expired/);
+  });
+  it("an empty code is not an attempt: no try used, no alert, no lock, and the right code still works", async () => {
+    await realAccount("Alex Kim", ALEX, PW);
+    const st = await firstStep(ALEX, PW);
+    for (const empty of ["", "   ", "\t"]) for (let i = 0; i < 3; i++) await expect(completeSignIn(st.ticket, empty)).rejects.toThrow("Enter the 6-digit code.");
+    await expect(completeSignIn(st.ticket, " ", { recovery: true })).rejects.toThrow("Enter a recovery code.");
+    expect(noticesFor(ALEX).some((n) => n.text.startsWith("Someone entered your correct password"))).toBe(false);
+    expect(acct().failedSince[ALEX] || 0).toBe(0);
+    const r = await completeSignIn(st.ticket, await codeFor(ALEX)); // nine empty presses later the ticket is still alive: more than the 5 tries
+    expect(r.failedSince).toBe(0); expect(appStore.get().signedIn).toBe(true);
   });
   it("a code cannot be used twice, and a recovery code works once", async () => {
     const r = await realAccount("Alex Kim", ALEX, PW);

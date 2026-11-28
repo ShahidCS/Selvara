@@ -1,12 +1,12 @@
 import { Chip, DataTable, Icon, StatusChip, type DTColumn, type DTRowAction } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import type { TableState } from "@/lib/dataTable";
-import { ELEVATE_TEXT, sodMessage } from "@/lib/elevation";
+import { sodMessage } from "@/lib/elevation";
 import { useGo } from "@/lib/route";
 import { getModState, setModState } from "@/lib/store";
 import * as svc from "@/services/customers";
 import { useGate } from "@/components/kit/admin/ElevateGate";
-import { openActivity, openAddUser, openChangeRole, openEditUser, openRemoveUser } from "./UserForms";
+import { openActivity, openAddUser, openChangeRole, openEditUser, openRemoveUser, openSuspendUser } from "./UserForms";
 
 type User = svc.TenantUser;
 
@@ -32,7 +32,6 @@ export function UsersTab({ cid }: { cid: string }) {
       else if (kind === "resend") L.toast("Invite resent to " + u.email);
       else if (kind === "verify") L.toast("Verification email sent to " + u.email);
       else if (kind === "logout") L.toast("All sessions revoked for " + u.name);
-      else if (kind === "suspend") L.toast(u.name + " suspended");
       else if (kind === "activate") L.toast(u.name + " reactivated");
     } catch (x) { L.toast(sodMessage(x, "That action could not be completed"), false); }
   };
@@ -48,7 +47,7 @@ export function UsersTab({ cid }: { cid: string }) {
 
   // Mutating items are disabled with the exact reason unless elevated; read-only items (activity, MFA module link) are always available.
   const rowActions = (u: User): DTRowAction<User>[] => {
-    const lock = gate.locked ? ELEVATE_TEXT : null; const susp = u.status === "Suspended";
+    const lock = gate.locked ? gate.title ?? null : null; const susp = u.status === "Suspended";
     return [
       { label: "Edit profile", whyNot: lock, run: () => openEditUser(L, u.id, cid) },
       { label: "Change role", whyNot: lock, run: () => openChangeRole(L, u.id, cid) },
@@ -58,12 +57,12 @@ export function UsersTab({ cid }: { cid: string }) {
       { label: "Resend email verification", whyNot: lock, run: () => act("verify", u.id) },
       { label: "Force sign-out", whyNot: lock, run: () => act("logout", u.id) },
       { label: "View activity", run: () => openActivity(L, u.id) },
-      { label: susp ? "Reactivate user" : "Suspend user", whyNot: lock, run: () => act(susp ? "activate" : "suspend", u.id) },
+      { label: susp ? "Reactivate user" : "Suspend user", whyNot: lock, run: () => (susp ? act("activate", u.id) : openSuspendUser(L, u.id, cid)) },
       { label: "Remove user", whyNot: lock, run: () => openRemoveUser(L, u.id, cid) },
     ];
   };
   const cols: DTColumn<User>[] = [
-    { key: "name", header: "User", locked: true, value: (u) => u.name, render: (u) => <><div className="strong">{u.name}</div><div style={{ fontSize: ".71875rem", color: "var(--muted)" }}>{u.email}</div></> },
+    { key: "name", header: "User", locked: true, value: (u) => u.name, render: (u) => <><div className="strong">{u.name}</div><div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{u.email}</div></> },
     { key: "role", header: "Role", value: (u) => u.role, render: (u) => u.role },
     { key: "country", header: "Location", value: (u) => u.country, render: (u) => u.country },
     { key: "status", header: "Status", value: (u) => u.status, render: (u) => <StatusChip s={u.status} /> },

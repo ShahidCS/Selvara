@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Chip, Icon, Table } from "@/components/ui";
+import { Chip, Icon, Table, Skeleton } from "@/components/ui";
 import { apiMessage } from "@/components/kit/serverRequests";
 import { LayerFoot, useLayer } from "@/hooks/useLayer";
 import { MAX_RETENTION_MONTHS } from "@/lib/retention";
@@ -17,18 +17,18 @@ export function ApiRetention() {
   const [rows, setRows] = useState<svc.RetentionView[] | null>(null); const [err, setErr] = useState("");
   useEffect(() => { let on = true; svc.getRetention().then((x) => { if (on) { setRows(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load the retention settings")); }); return () => { on = false; }; }, [v]);
   if (err) return <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p>;
-  if (!rows) return <p style={{ color: "var(--muted)" }}>Loading…</p>;
+  if (!rows) return <Skeleton />;
   return (
     <div style={{ maxWidth: 960, display: "flex", flexDirection: "column", gap: 12 }}>
       <div className="banner warn" style={{ margin: 0 }}><b>Draft for review.</b> The periods and minimums are proposals; compliance must confirm them for each regulator (for example, FATF Recommendation 11 asks for at least five years of due-diligence and transaction records). Keeping data longer takes effect at once; keeping it for less time needs a different company admin to approve and can never go below the minimum. A legal hold stops all deletion of that kind of record until a different admin approves releasing it. Nothing is deleted until the purge job is switched on.</div>
       <Table cols={[{ t: "Records" }, { t: "Keep for" }, { t: "Minimum" }, { t: "Status" }, { t: "" }]}>
         {rows.map((t) => (
           <tr key={t.id}>
-            <td className="strong">{t.label}<div style={{ fontSize: ".71875rem", color: "var(--muted)", fontWeight: 400 }}>{t.basis}</div></td>
-            <td className="num">{span(t.months)}{t.pendingMonths ? <div style={{ fontSize: ".71875rem", color: "var(--muted)" }}>{span(t.pendingMonths)} awaiting approval</div> : null}</td>
+            <td className="strong">{t.label}<div style={{ fontSize: ".75rem", color: "var(--muted)", fontWeight: 400 }}>{t.basis}</div></td>
+            <td className="num">{span(t.months)}{t.pendingMonths ? <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{span(t.pendingMonths)} awaiting approval</div> : null}</td>
             <td className="num">{span(t.floor)}</td>
             <td>{t.hold ? <Chip cls="warn" icon="alert">{t.releaseRequested ? "Legal hold (release requested)" : "Legal hold"}</Chip> : <Chip cls="neutral" icon="dot">No hold</Chip>}
-              {t.hold ? <div style={{ fontSize: ".71875rem", color: "var(--muted)" }}>by {t.hold.by}: {t.hold.reason}</div> : null}</td>
+              {t.hold ? <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>by {t.hold.by}: {t.hold.reason}</div> : null}</td>
             <td className="r">
               <div className="btngrp" style={{ justifyContent: "flex-end", flexWrap: "wrap" }}>
                 <button className="btn btn-ghost sm" aria-label={`Change retention: ${t.label}`} onClick={() => L.openModal(`Change retention: ${t.label}`, (close) => <Change t={t} close={close} />)}><Icon name="edit" />Change</button>

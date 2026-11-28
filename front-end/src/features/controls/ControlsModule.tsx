@@ -49,8 +49,10 @@ function ControlsList() {
   useData();
   const L = useLayer();
   const go = useGo();
-  useApp((s) => s.role);
+  const role = useApp((s) => s.role);
   const manageWhy = svc.whyCannotManage(), runWhy = svc.whyCannotRunTests();
+  // an external auditor sees only what a live engagement shares, so an empty list needs its reason
+  const emptyText = role === "auditor" ? "No engagement shares controls with you yet. They appear here when management opens one." : undefined;
   const controls: Control[] = scoped("controls", DATA.controls), tests: Test[] = scopedTests(DATA.tests); // an external auditor: only what is shared with them
   const [view, setView] = useModState<View>("controls.view", "controls");
   const [mxSel, setMxSel] = useModState<string[] | null>("controls.mxSel", null);
@@ -112,7 +114,7 @@ function ControlsList() {
   const testLabel = (r: string) => (r === "Pass" ? "Pass" : r === "Fail" ? "Fail" : "Needs evidence");
   const testTabs = ["Pass", "Needs evidence", "Fail"].filter((x) => tests.some((t: Test) => testLabel(t.result) === x));
   const testCols: DTColumn<Test>[] = [
-    { key: "name", header: "Test", value: (t) => t.name, locked: true, render: (t) => <><div className="strong">{t.name}</div><div style={{ fontSize: ".71875rem", color: "var(--muted)" }}>{t.id}</div></> },
+    { key: "name", header: "Test", value: (t) => t.name, locked: true, render: (t) => <><div className="strong">{t.name}</div><div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{t.id}</div></> },
     { key: "source", header: "Source", value: (t) => t.source, render: (t) => t.source },
     { key: "supports", header: "Supports", value: (t) => t.controls.join(" "), render: (t) => <>{t.controls.map((c: string, i: number) => <span key={c}>{i ? " " : ""}<span className="tag num">{c}</span></span>)}</> },
     { key: "cadence", header: "Cadence", value: (t) => t.cadence, render: (t) => t.cadence },
@@ -159,7 +161,7 @@ function ControlsList() {
           <DataTable<Control> id="controls" label="Controls" rows={controls} rowKey={(c) => c.id} columns={cols} searchText={(c) => `${c.id} ${c.title} ${c.owner} ${c.domain}`}
             tabs={STATUSES.filter((x) => x !== "All").map((x) => ({ key: x, label: x, match: (c: Control) => c.status === x }))}
             filters={[{ key: "fw", label: "Framework", options: scoped("frameworks", DATA.frameworks).map((f) => f.id), labels: FW_ID, get: () => "", test: (c: Control, want: string) => !!(c.map && c.map[want]) }]}
-            onOpen={(c) => go(`/ws/controls/${encodeURIComponent(c.id)}`)} exportName="controls" />
+            onOpen={(c) => go(`/ws/controls/${encodeURIComponent(c.id)}`)} exportName="controls" emptyText={emptyText} />
         </div>
       </div>
     </Page>

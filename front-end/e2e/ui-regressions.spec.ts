@@ -96,3 +96,99 @@ test("Overview date line: weekday, DD Month YYYY · Overall Security Posture, th
   const month = line.split(" ")[2]; expect(line.split(month).length - 1).toBe(1);
   await s.close();
 });
+
+/* ---------- Second UI review (docs/architecture/UI_REVIEW_2.md), A10: one geometry check per earlier fix, so it cannot come back unnoticed ---------- */
+
+/** Status chips whole and inside their cell, row actions inside the visible table area, KPI labels not squeezed or cut. */
+async function geometry(p: Page) {
+  return p.evaluate(() => {
+    const out = { chips: [] as string[], acts: [] as string[], kpi: [] as string[] };
+    document.querySelectorAll(".tbl.dt-fixed").forEach((t) => {
+      const wrap = t.closest(".tbl-wrap")!.getBoundingClientRect();
+      t.querySelectorAll("td .chip").forEach((c) => { const td = c.closest("td")!.getBoundingClientRect(); const r = c.getBoundingClientRect(); if (c.scrollWidth > c.clientWidth + 1 || r.right > td.right + 1) out.chips.push(c.textContent!.trim()); });
+      t.querySelectorAll("td[data-k='act'] .dt-c-act > *").forEach((b) => { const r = b.getBoundingClientRect(); if (r.right > wrap.right + 1) out.acts.push(b.getAttribute("aria-label") || b.textContent!); });
+    });
+    document.querySelectorAll(".kpi-head .eyebrow").forEach((e) => { if (e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().width < 24) out.kpi.push(e.textContent!.trim()); });
+    return out;
+  });
+}
+const REGISTERS: [string, string][] = [
+  ["admin", "/ws/controls"], ["admin", "/ws/frameworks"], ["admin", "/ws/issues"], ["admin", "/ws/vendors"], ["admin", "/ws/ai"], ["admin", "/ws/people"], ["admin", "/ws/access"],
+  ["admin", "/ws/team"], ["admin", "/ws/integrations"], ["admin", "/ws/api"], ["admin", "/ws/auditlog"], ["admin", "/ws/billingws"],
+  ["super", "/admin/customers"], ["super", "/admin/billing"], ["super", "/admin/rates"], ["super", "/admin/adminlog"],
+];
+for (const [role, path] of REGISTERS) {
+  test(`A3/A2 at 1280: ${path} shows status chips and row actions whole, KPI labels unsqueezed (B2-35, D2-1, E2-27/F-18)`, async ({ browser }, ti) => {
+    const s = await openAs(browser, ti, role);
+    await gotoModule(s.page, path); await s.page.waitForTimeout(400);
+    expect(await geometry(s.page)).toEqual({ chips: [], acts: [], kpi: [] });
+    await s.close();
+  });
+}
+test("A2: KPI labels are readable at 390px (the badge moves under the label instead of cutting it)", async ({ browser }, ti) => {
+  for (const [role, path] of [["admin", "/ws/overview"], ["admin", "/ws/controls"], ["admin", "/ws/issues"], ["super", "/admin/rates"], ["super", "/admin/adminlog"]] as const) {
+    const s = await openAs(browser, ti, role, { width: 390, height: 844 });
+    await gotoModule(s.page, path); await s.page.waitForTimeout(300);
+    expect((await geometry(s.page)).kpi, path).toEqual([]);
+    await s.close();
+  }
+});
+test("A3 (C-41, C2-37): the risk register is the shared table; rows keep table semantics and Status is in view at 1280", async ({ browser }, ti) => {
+  const s = await openAs(browser, ti, "admin");
+  await gotoModule(s.page, "/ws/risk"); await s.page.getByRole("tab", { name: /Register/ }).first().click();
+  const t = s.page.getByRole("table", { name: "Risk register" });
+  await expect(t).toBeVisible();
+  expect(await t.locator("tbody tr[role]").count()).toBe(0);
+  expect(await geometry(s.page)).toEqual({ chips: [], acts: [], kpi: [] });
+  const fits = await t.evaluate((el) => el.getBoundingClientRect().width <= el.closest(".tbl-wrap")!.clientWidth + 1);
+  expect(fits).toBe(true);
+  await s.close();
+});
+test("A4 (C2-34, C-40): Add risk offers every likelihood and impact score, and saves the scores chosen", async ({ browser }, ti) => {
+  const s = await openAs(browser, ti, "admin"); const p = s.page;
+  await gotoModule(p, "/ws/risk"); await p.getByRole("tab", { name: /Register/ }).first().click();
+  await p.getByRole("button", { name: /^Add risk/ }).first().click();
+  const dlg = p.getByRole("dialog");
+  await dlg.locator("#rk-title").fill("Synthetic test risk for scores");
+  const pick = async (id: string, option: string) => { await dlg.locator(`#${id}`).click(); const lb = dlg.getByRole("listbox"); await expect(lb.getByRole("option")).toHaveCount(5); await lb.getByRole("option", { name: option }).click(); };
+  await pick("rk-l", "5 · Almost certain");
+  await pick("rk-i", "4 · Major");
+  await dlg.getByRole("button", { name: "Add as draft" }).click();
+  await expect(p.getByText(/added as draft/)).toBeVisible();
+  await expect(p.getByRole("table", { name: "Risk register" }).getByText("Synthetic test risk for scores")).toBeVisible();
+  await s.close();
+});
+test("D1: the Settings menu is a tab row below 1440px and a side menu on wide screens", async ({ browser }, ti) => {
+  for (const [w, want] of [[1280, "row"], [1500, "side"]] as const) {
+    const s = await openAs(browser, ti, "admin", { width: w, height: 900 });
+    await gotoModule(s.page, "/ws/team");
+    const shape = await s.page.locator(".settings-menu").evaluate((m) => { const r = m.getBoundingClientRect(); return r.width > r.height ? "row" : "side"; });
+    expect(shape, `${w}px`).toBe(want);
+    await s.close();
+  }
+});
+test("E-38 (D2-50): the chain links table shows every column at 1280", async ({ browser }, ti) => {
+  const s = await openAs(browser, ti, "admin");
+  await gotoModule(s.page, "/ws/auditlog");
+  await s.page.getByRole("tab", { name: /Chain/ }).first().click();
+  const cut = await s.page.locator("main table").first().evaluate((t) => { const w = t.closest(".tbl-wrap")!.getBoundingClientRect(); return [...t.querySelectorAll("th")].filter((h) => h.getBoundingClientRect().right > w.right + 1).map((h) => h.textContent); });
+  expect(cut).toEqual([]);
+  await s.close();
+});
+test("B-30 (B2-32): Not applicable has a hatched swatch, distinct from Not assessed", async ({ browser }, ti) => {
+  const s = await openAs(browser, ti, "admin");
+  await gotoModule(s.page, "/ws/frameworks/iso27001");
+  const li = s.page.locator(".legend li", { hasText: "Not applicable" }).first();
+  if (await li.count()) await expect(li.locator(".legend-sw.hatch")).toHaveCount(1);
+  await s.close();
+});
+test("A9 (B2-40): at 200% text, record details put each label above its value (no word broken letter by letter)", async ({ browser }, ti) => {
+  for (const path of ["/ws/controls/IAM-1", "/ws/policies/P-001", "/ws/issues"]) {
+    const s = await openAs(browser, ti, "admin");
+    const c = await s.page.context().newCDPSession(s.page); await c.send("Page.enable"); await c.send("Page.setFontSizes", { fontSizes: { standard: 32, fixed: 26 } });
+    await gotoModule(s.page, path); await s.page.waitForTimeout(400);
+    const narrow = await s.page.evaluate(() => [...document.querySelectorAll(".rec-side .meta-grid dd, .rec-side .kv-list dd")].filter((d) => d.textContent!.trim().length > 3 && d.getBoundingClientRect().width < 60).map((d) => d.textContent!.trim()));
+    expect(narrow, path).toEqual([]);
+    await s.close();
+  }
+});

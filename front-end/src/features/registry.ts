@@ -1,13 +1,25 @@
 /* Module registry: route key -> component. One file per module under features/<name>/. */
 import dynamic from "next/dynamic";
-import type { ComponentType } from "react";
+import { createElement, type ComponentType } from "react";
+import { PageLoadError, PageSkeleton } from "@/components/ui";
 
 type ModuleProps = { param?: string | null };
 
 /* Each module is its own chunk, fetched when its route is first opened, so a page no longer downloads all 29 modules.
    Importing the feature's index (its public API) keeps the lint boundary intact. */
+/* A1: while a module's chunk loads, the page skeleton (after 200ms, so a cached chunk does not flash it); after 10 seconds a "taking longer"
+   message with Retry; a failed load (offline, a deploy replaced the chunk) says so with Retry instead of leaving an empty panel. */
+type LoadState = { error?: Error | null; retry?: () => void; pastDelay?: boolean; timedOut?: boolean };
+function ModuleLoading({ error, retry, pastDelay, timedOut }: LoadState) {
+  const again = () => (retry ? retry() : window.location.reload());
+  if (error) return createElement(PageLoadError, { onRetry: again });
+  if (timedOut) return createElement(PageLoadError, { onRetry: again, slow: true });
+  // C2: a record page (/ws/<module>/<id>) loads with the record's shape, a register with the register's
+  const record = typeof window !== "undefined" && window.location.pathname.split("/").filter(Boolean).length > 2;
+  return pastDelay ? createElement(PageSkeleton, { kind: record ? "record" : "register" }) : null;
+}
 const lazy = (load: () => Promise<ComponentType<ModuleProps>>): ComponentType<ModuleProps> =>
-  dynamic<ModuleProps>(load, { loading: () => null });
+  dynamic<ModuleProps>(load, { loading: ModuleLoading, delay: 200, timeout: 10_000 } as Parameters<typeof dynamic>[1]);
 
 export const MODULES: Record<string, ComponentType<ModuleProps>> = {
   overview: lazy(() => import("@/features/overview").then((m) => m.OverviewModule)),

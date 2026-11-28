@@ -9,12 +9,13 @@ test("integrations: KPI strip, connector table, a connector is a page", async ({
   await expect(p.getByRole("group", { name: "Integration summary" })).toContainText("Sync health");
   const table = p.getByRole("table", { name: "Connectors", exact: true });
   await expect(table).toBeVisible();
-  // the row buttons work on their own and do not open the page
-  await table.getByRole("button", { name: /^Sync / }).first().click();
+  // the row actions (in the More actions menu, A3) work on their own and do not open the page
+  await table.getByRole("button", { name: /^More actions for / }).first().click();
+  await p.getByRole("menuitem", { name: /^Sync / }).click();
   await expect(p).toHaveURL(/\/ws\/integrations$/);
   await table.locator("tbody tr").first().locator("td").nth(1).click();
   await expect(p).toHaveURL(/\/ws\/integrations\/[^/]+$/);
-  await expect(p.getByRole("heading", { level: 3, name: "Data use" })).toBeVisible();
+  await expect(p.getByRole("heading", { level: 2, name: "Data use" })).toBeVisible();
   await p.getByRole("link", { name: "Integrations" }).first().click();
   await expect(p).toHaveURL(/\/ws\/integrations$/);
   await nextPush(p, "/ws/integrations/Nope");

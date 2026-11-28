@@ -60,7 +60,7 @@ function DemoAdminLogModule() {
   const cols: DTColumn<Entry>[] = [
     { key: "seq", header: "#", value: (l) => l.seq, render: (l) => <span className="num" style={{ color: "var(--muted)" }}>{l.seq}</span>, locked: true },
     { key: "at", header: "Timestamp (UTC)", value: (l) => l.at, render: (l) => <span className="num" style={{ color: "var(--muted)", whiteSpace: "nowrap" }}>{l.at}</span> },
-    { key: "actor", header: "Actor / role", value: (l) => `${l.actor} (${l.role})`, render: (l) => <><div className="strong" style={{ whiteSpace: "nowrap" }} title={l.actor}>{svc.actorDisplay(l.actor)}</div><div style={{ fontSize: ".6875rem", color: "var(--muted)" }}>{l.role}</div></> },
+    { key: "actor", header: "Actor / role", value: (l) => `${l.actor} (${l.role})`, render: (l) => <><div className="strong" style={{ whiteSpace: "nowrap" }} title={l.actor}>{svc.actorDisplay(l.actor)}</div><div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{l.role}</div></> },
     { key: "tenant", header: "Tenant", value: (l) => svc.tenantName(l.tenant), render: (l) => svc.tenantName(l.tenant) },
     { key: "action", header: "Action", value: (l) => l.action, render: (l) => <span className="num">{l.action}</span> },
     { key: "object", header: "Object", value: (l) => l.object, render: (l) => l.object },
@@ -71,7 +71,7 @@ function DemoAdminLogModule() {
     { key: "basis", header: "Basis", defaultHidden: true, value: (l) => l.basis, render: (l) => l.basis },
     { key: "cats", header: "Categories", defaultHidden: true, value: (l) => (l.categories || []).join("; "), render: (l) => <>{(l.categories || []).map((c, i) => <span key={i}>{i ? " " : ""}<span className="tagchip">{c}</span></span>)}</> },
     { key: "ip", header: "IP", defaultHidden: true, value: (l) => l.ip, render: (l) => <span className="num" style={{ color: "var(--muted)" }}>{l.ip}</span> },
-    { key: "hash", header: "Hash", defaultHidden: true, value: (l) => l.hash, render: (l) => <span className="num" style={{ fontSize: ".6875rem", color: "var(--muted)" }}>{l.hash}</span> },
+    { key: "hash", header: "Hash", defaultHidden: true, value: (l) => l.hash, render: (l) => <span className="num" style={{ fontSize: ".75rem", color: "var(--muted)" }}>{l.hash}</span> },
   ];
   const filters = [
     { key: "tenant", label: "Tenant", options: tenants, get: (l: Entry) => svc.tenantName(l.tenant) },
@@ -83,7 +83,7 @@ function DemoAdminLogModule() {
       <ElevateGateBanner />
       <KpiStrip label="Admin log summary">
         <KpiTile label="Entries" value={all.length} delta={{ tone: "flat", text: "Append-only" }} caption="Read-only; never edited or deleted" />
-        <KpiTile label="Chain" value={chainOk ? "Intact" : "Broken"} delta={{ tone: chainOk ? "good" : "bad", text: chainOk ? "Hashes verified" : "Verification failed" }} caption="Each entry hashes the one before" />
+        <KpiTile label="Chain" value={chainOk ? "Intact" : "Broken"} delta={{ tone: chainOk ? "ok" : "bad", text: chainOk ? "Hashes verified" : "Verification failed" }} caption="Each entry hashes the one before" />
         <KpiTile label="Tenants touched" value={tenants.length} delta={{ tone: "flat", text: "Includes platform" }} caption="Distinct scopes in the log" />
         <KpiTile label="Latest event" value={all[0] ? all[0].at.slice(0, 10) : "None"} delta={{ tone: "flat", text: all[0] ? all[0].action : "No events" }} caption="Newest entry" />
       </KpiStrip>

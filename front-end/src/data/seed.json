@@ -6850,7 +6850,8 @@
    "status": "Active",
    "owner": "J. Avery",
    "ver": "4.2",
-   "review": "01 Feb 2027"
+   "review": "01 Feb 2027",
+   "body": "Purpose. This Information Security Policy sets the rules the company follows in this area.\n\nScope. Everyone who works for or on behalf of the company, and the systems and records this policy covers.\n\nRules. Follow the procedures linked from this policy. Ask the policy owner when something is unclear. Report anything that breaks this policy to the owner. Exceptions need written approval from the policy owner.\n\nThis text is sample content for the demonstration."
   },
   {
    "id": "P-004",
@@ -6858,7 +6859,8 @@
    "status": "Active",
    "owner": "O. Hart",
    "ver": "3.1",
-   "review": "15 Mar 2027"
+   "review": "15 Mar 2027",
+   "body": "Purpose. This Access Control & Identity Policy sets the rules the company follows in this area.\n\nScope. Everyone who works for or on behalf of the company, and the systems and records this policy covers.\n\nRules. Follow the procedures linked from this policy. Ask the policy owner when something is unclear. Report anything that breaks this policy to the owner. Exceptions need written approval from the policy owner.\n\nThis text is sample content for the demonstration."
   },
   {
    "id": "P-006",
@@ -6866,7 +6868,8 @@
    "status": "In review",
    "owner": "P. Nair",
    "ver": "2.0 draft",
-   "review": "Pending approval"
+   "review": "Pending approval",
+   "body": "Purpose. This Acceptable Use & Awareness sets the rules the company follows in this area.\n\nScope. Everyone who works for or on behalf of the company, and the systems and records this policy covers.\n\nRules. Follow the procedures linked from this policy. Ask the policy owner when something is unclear. Report anything that breaks this policy to the owner. Exceptions need written approval from the policy owner.\n\nThis text is sample content for the demonstration."
   },
   {
    "id": "P-009",
@@ -6874,7 +6877,8 @@
    "status": "Active",
    "owner": "J. Avery",
    "ver": "5.0",
-   "review": "20 Jan 2027"
+   "review": "20 Jan 2027",
+   "body": "Purpose. This AML/CFT & Sanctions Policy sets the rules the company follows in this area.\n\nScope. Everyone who works for or on behalf of the company, and the systems and records this policy covers.\n\nRules. Follow the procedures linked from this policy. Ask the policy owner when something is unclear. Report anything that breaks this policy to the owner. Exceptions need written approval from the policy owner.\n\nThis text is sample content for the demonstration."
   },
   {
    "id": "P-012",
@@ -6882,7 +6886,8 @@
    "status": "Draft",
    "owner": "A. Rivera",
    "ver": "0.9 draft",
-   "review": "Not started"
+   "review": "Not started",
+   "body": "Purpose. This AI Governance Policy sets the rules the company follows in this area.\n\nScope. Everyone who works for or on behalf of the company, and the systems and records this policy covers.\n\nRules. Follow the procedures linked from this policy. Ask the policy owner when something is unclear. Report anything that breaks this policy to the owner. Exceptions need written approval from the policy owner.\n\nThis text is sample content for the demonstration."
   },
   {
    "id": "P-003",
@@ -6890,7 +6895,8 @@
    "status": "Active",
    "owner": "A. Rivera",
    "ver": "3.4",
-   "review": "10 Feb 2027"
+   "review": "10 Feb 2027",
+   "body": "Purpose. This Data Protection & Privacy Policy sets the rules the company follows in this area.\n\nScope. Everyone who works for or on behalf of the company, and the systems and records this policy covers.\n\nRules. Follow the procedures linked from this policy. Ask the policy owner when something is unclear. Report anything that breaks this policy to the owner. Exceptions need written approval from the policy owner.\n\nThis text is sample content for the demonstration."
   },
   {
    "id": "P-007",
@@ -6898,7 +6904,8 @@
    "status": "Active",
    "owner": "J. Avery",
    "ver": "2.6",
-   "review": "05 Mar 2027"
+   "review": "05 Mar 2027",
+   "body": "Purpose. This Business Continuity & DR Policy sets the rules the company follows in this area.\n\nScope. Everyone who works for or on behalf of the company, and the systems and records this policy covers.\n\nRules. Follow the procedures linked from this policy. Ask the policy owner when something is unclear. Report anything that breaks this policy to the owner. Exceptions need written approval from the policy owner.\n\nThis text is sample content for the demonstration."
   },
   {
    "id": "P-011",
@@ -6906,7 +6913,8 @@
    "status": "In review",
    "owner": "A. Rivera",
    "ver": "1.8 draft",
-   "review": "Pending approval"
+   "review": "Pending approval",
+   "body": "Purpose. This Third-Party Risk Management Policy sets the rules the company follows in this area.\n\nScope. Everyone who works for or on behalf of the company, and the systems and records this policy covers.\n\nRules. Follow the procedures linked from this policy. Ask the policy owner when something is unclear. Report anything that breaks this policy to the owner. Exceptions need written approval from the policy owner.\n\nThis text is sample content for the demonstration."
   },
   {
    "id": "P-014",
@@ -6914,7 +6922,8 @@
    "status": "Active",
    "owner": "N. Kim",
    "ver": "2.1",
-   "review": "18 Apr 2027"
+   "review": "18 Apr 2027",
+   "body": "Purpose. This Cryptography & Key Management Policy sets the rules the company follows in this area.\n\nScope. Everyone who works for or on behalf of the company, and the systems and records this policy covers.\n\nRules. Follow the procedures linked from this policy. Ask the policy owner when something is unclear. Report anything that breaks this policy to the owner. Exceptions need written approval from the policy owner.\n\nThis text is sample content for the demonstration."
   }
  ],
  "audits": [

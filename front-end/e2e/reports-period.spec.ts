@@ -11,7 +11,7 @@ test("reports: the period control changes the figures and the Overview's trend f
   const period = p.getByRole("radiogroup", { name: "Period" });
   await expect(period.getByRole("radio", { name: "30 days" })).toHaveAttribute("aria-checked", "true");
   await expect(p.locator(".page-eyebrow")).toContainText(/Reports · \d+ \w+ to \d+ \w+/);
-  for (const name of ["Weighted compliance", "Issues closed and opened", "Framework readiness", "Open issues by severity"]) await expect(p.getByRole("heading", { level: 3, name })).toBeVisible();
+  for (const name of ["Weighted compliance", "Issues closed and opened", "Framework readiness", "Open issues by severity"]) await expect(p.getByRole("heading", { level: 2, name })).toBeVisible();
   await expect(p.getByRole("group", { name: /Issues closed and opened.*This week: closed/ })).toBeVisible();
   await expect(p.getByText("Target 80%").first()).toBeVisible();
   await period.getByRole("radio", { name: "Quarter" }).click();

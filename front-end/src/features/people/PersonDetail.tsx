@@ -35,7 +35,7 @@ export function PersonDetail({ id }: { id: string }) {
       <div className="scroll rec-scroll">
         <div className="rec-grid">
           <div className="rec-main">
-            <div className="card"><div className="c-head"><h3>Device posture</h3>{p.device === "Not connected" ? null : <DeviceChip d={p.device} />}</div><div className="c-body">
+            <div className="card"><div className="c-head"><h2>Device posture</h2>{p.device === "Not connected" ? null : <DeviceChip d={p.device} />}</div><div className="c-body">
               {p.device === "Not connected" ? <p className="field help" style={{ margin: 0 }}>Not connected. Device posture appears here once a device management integration is connected.</p> : <>
               <Row k="Operating system" v={pz.os} ok={!/EOL/.test(pz.os)} />
               <Row k="Disk encryption" v={pz.encryption} ok={pz.encryption === "On"} />
@@ -44,7 +44,7 @@ export function PersonDetail({ id }: { id: string }) {
               <Row k="Password manager" v={pz.passwordMgr} ok={pz.passwordMgr === "In use"} />
               </>}
             </div></div>
-            <div className="card"><div className="c-head"><h3>Accounts owned</h3><span className="sub">{p.accounts.length}</span></div><div className="c-body flush" style={{ padding: 0 }}>
+            <div className="card"><div className="c-head"><h2>Accounts owned</h2><span className="sub">{p.accounts.length}</span></div><div className="c-body flush" style={{ padding: 0 }}>
               {p.accounts.length ? (
                 <Table cols={[{ t: "System" }, { t: "Level" }]}>
                   {p.accounts.map((a: { system: string; level: string }, i: number) => <tr key={a.system + i}><td className="strong">{a.system}</td><td>{a.level}</td></tr>)}
@@ -53,7 +53,7 @@ export function PersonDetail({ id }: { id: string }) {
             </div></div>
           </div>
           <aside className="rec-side">
-            <div className="card"><div className="c-head"><h3>Details</h3></div><div className="c-body">
+            <div className="card"><div className="c-head"><h2>Details</h2></div><div className="c-body">
               <dl className="meta-grid"><dt>Role</dt><dd>{p.role}</dd><dt>Department</dt><dd>{p.dept}</dd><dt>Employment</dt><dd>{p.employment}</dd><dt>MFA</dt><dd>{p.mfa ? "Enrolled" : "Not enrolled"}</dd><dt>Device</dt><dd>{p.device}</dd></dl>
               {canAct ? (self || selfOff || !p.mfa ? <ul className="field help" role="note" style={{ margin: "8px 0 0", paddingLeft: 18 }}>
                 {self || !p.mfa ? <li>Reset MFA: {self || noMfa}</li> : null}

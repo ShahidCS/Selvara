@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Chip, Table } from "@/components/ui";
+import { Chip, FormMessage, Table } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { useData } from "@/lib/store";
 import * as gov from "./services/governance";
@@ -18,8 +18,8 @@ export function RetentionTab({ manage }: { manage: boolean }) {
           const prev = gov.retentionPreview(t.id);
           return (
             <tr key={t.id}>
-              <td className="strong">{t.label}<div style={{ fontSize: ".71875rem", color: "var(--muted)", fontWeight: 400 }}>{t.basis}</div></td>
-              <td className="num">{years(t.months)}{t.pendingShorter ? <div style={{ fontSize: ".71875rem", color: "var(--muted)" }}>{years(t.pendingShorter.months)} awaiting approval</div> : null}</td>
+              <td className="strong">{t.label}<div style={{ fontSize: ".75rem", color: "var(--muted)", fontWeight: 400 }}>{t.basis}</div></td>
+              <td className="num">{years(t.months)}{t.pendingShorter ? <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{years(t.pendingShorter.months)} awaiting approval</div> : null}</td>
               <td className="num">{years(t.floor)}</td>
               <td>{t.hold ? <Chip cls="warn" icon="alert">{t.hold.releaseApproval ? "Legal hold (release requested)" : "Legal hold"}</Chip> : <Chip cls="neutral" icon="dot">{prev.due ? `${prev.due} past retention` : "Nothing due"}</Chip>}</td>
               <td className="r">{manage ? (
@@ -39,8 +39,11 @@ export function RetentionTab({ manage }: { manage: boolean }) {
 
 function ChangeForm({ id, close }: { id: string; close: () => void }) {
   const L = useLayer(); const t = gov.RETENTION.find((x) => x.id === id) as gov.RetentionType;
-  const [months, setMonths] = useState(String(t.months));
-  return <Reason close={close} label="Save" extra={
-    <div className="field"><label htmlFor="rt-m">Keep for (months, at least {t.floor})</label><input className="input num" id="rt-m" type="number" min={t.floor} max={240} value={months} onChange={(e) => setMonths(e.target.value)} /></div>
-  } run={(why) => { const r = gov.setRetention(id, Number(months), why); L.toast(r.pending ? "A shorter period needs a different company admin to approve" : "Retention updated"); }} />;
+  const [months, setMonths] = useState(String(t.months)); const [mErr, setMErr] = useState("");
+  // a refusal about the period ("… months") sits under the period, which alone is marked invalid and gets focus; anything else is about the reason
+  const onExtraErr = (m: string) => { if (!/months/i.test(m)) return false; setMErr(m); document.getElementById("rt-m")?.focus(); return true; };
+  return <Reason close={close} label="Save" onExtraErr={onExtraErr} extra={
+    <div className="field"><label htmlFor="rt-m">Keep for (months, at least {t.floor})</label><input className="input num" id="rt-m" type="number" min={t.floor} max={240} value={months} onChange={(e) => { setMonths(e.target.value); setMErr(""); }} aria-invalid={!!mErr || undefined} aria-describedby={mErr ? "rt-m-err" : undefined} />
+      {mErr ? <FormMessage id="rt-m-err">{mErr}</FormMessage> : null}</div>
+  } run={(why) => { setMErr(""); const r = gov.setRetention(id, Number(months), why); L.toast(r.pending ? "A shorter period needs a different company admin to approve" : "Retention updated"); }} />;
 }

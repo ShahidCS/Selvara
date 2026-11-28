@@ -70,7 +70,7 @@ export default function CommitmentsModule() {
       <div className="scroll" style={{ flex: "1 1 auto" }}>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,340px),1fr))", gap: 14, alignItems: "start", paddingRight: 2 }}>
           <div className="card" data-tour="commitments-table">
-            <div className="c-head"><h3>Commitments</h3><button className="btn btn-ghost sm" data-tour="commitments-analysis" style={{ marginLeft: "auto" }} onClick={() => openAnalysis(L)}><Icon name="search" />Run contract analysis</button></div>
+            <div className="c-head"><h2>Commitments</h2><button className="btn btn-ghost sm" data-tour="commitments-analysis" style={{ marginLeft: "auto" }} onClick={() => openAnalysis(L)}><Icon name="search" />Run contract analysis</button></div>
             <div className="c-body flush" style={{ padding: 0 }}>
               <DataTable<Commitment> id="commitments" label="Commitments" rows={DATA.commitments} rowKey={(c) => c.id ?? c.name} columns={cols} searchText={(c) => `${c.name} ${c.detail}`}
                 filters={[{ key: "status", label: "Status", options: Array.from(new Set<string>(DATA.commitments.map((c: Commitment) => String(c.status)))), get: (c: Commitment) => c.status }]} exportName="commitments" />
@@ -78,7 +78,7 @@ export default function CommitmentsModule() {
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
           <div className="card" data-tour="commitments-terms">
-            <div className="c-head"><h3>Standard terms</h3></div>
+            <div className="c-head"><h2>Standard terms</h2></div>
             <div className="c-body flush" style={{ padding: 0 }}>
               <Table cols={[{ t: "Term" }, { t: "Commitment" }]}>
                 {STANDARD_TERMS.map((t) => <tr key={t.term}><td className="strong">{t.term}</td><td>{t.val}</td></tr>)}
@@ -87,7 +87,7 @@ export default function CommitmentsModule() {
           </div>
           {API_ON && incidents.length ? (
             <div className="card">
-              <div className="c-head"><h3>Incident history</h3></div>
+              <div className="c-head"><h2>Incident history</h2></div>
               <div className="c-body flush" style={{ padding: 0 }}>
                 <Table cols={[{ t: "Incident" }, { t: "Started" }, { t: "Closed" }, { t: "Outcome" }]}>
                   {incidents.map((x) => <tr key={x.id}><td className="strong">{x.id} {x.summary}</td><td>{x.started} by {x.startedBy}</td><td>{x.closed ? `${x.closed} by ${x.closedBy}` : "Open"}</td><td>{x.outcome || "—"}</td></tr>)}

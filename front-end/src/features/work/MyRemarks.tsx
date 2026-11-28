@@ -5,7 +5,7 @@ export default function MyRemarks({ role }: { role: string }) {
   const remarks = remarksFor(role);
   return (
     <div className="card" style={{ flex: "1 1 420px" }}>
-      <div className="c-head"><h3>My remarks</h3></div>
+      <div className="c-head"><h2>My remarks</h2></div>
       <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         {remarks.length === 0 ? <p className="sub" style={{ margin: 0 }}>You have not added any remarks.</p> : remarks.map((r) => (
           <div key={r.id} style={{ border: "1px solid var(--line)", borderRadius: 8, padding: "10px 12px", display: "flex", flexDirection: "column", gap: 4 }}>

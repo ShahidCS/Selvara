@@ -123,7 +123,8 @@ test.describe("create forms", () => {
     await page.addInitScript(() => localStorage.setItem("assurance.v1", JSON.stringify({ role: "admin", collapsed: false, theme: "light", signedIn: true })));
     await page.goto("/ws/frameworks");
     await page.getByRole("searchbox", { name: "Search Frameworks" }).fill("ISO/IEC 27001:2022");
-    await page.getByRole("button", { name: "Details for ISO/IEC 27001:2022" }).click();
+    await page.getByRole("button", { name: "More actions for ISO/IEC 27001:2022" }).click(); // A3: row actions are in a menu
+    await page.getByRole("menuitem", { name: "Details for ISO/IEC 27001:2022" }).click();
     const [dl] = await Promise.all([page.waitForEvent("download"), page.locator("text=Export gap assessment").click()]);
     const fs = await import("node:fs");
     const csv = fs.readFileSync(await dl.path(), "utf8");

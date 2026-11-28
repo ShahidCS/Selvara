@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Chip, DataTable, Icon, Segmented, StatusChip, type DTColumn, Empty } from "@/components/ui";
+import { Chip, DataTable, Icon, Segmented, StatusChip, type DTColumn, Empty, Skeleton } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { apiMessage, utcMin } from "@/components/kit/serverRequests";
 import { REASON_MIN, SUPPORT_GRANT_HOURS } from "@/lib/rules";
@@ -44,7 +44,7 @@ export function ApiSupportAccess() {
     { key: "detail", header: "Details", value: (x) => x.target, render: (x) => (x.action === "support.viewed" ? VIEW_LABEL[x.target] ?? x.target : x.target) },
   ];
   if (err) return <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p>;
-  if (!data) return <p style={{ color: "var(--muted)" }}>Loading…</p>;
+  if (!data) return <Skeleton />;
   return (
     <>
       <p className="field help" style={{ marginTop: 0 }}>Selvara staff cannot see your workspace unless you give support access here. It is read-only (members, the sign-in setting and the audit log), lasts {data.maxHours} hours at most, and you can revoke it at any time. Each support session needs its own reason and ticket, lasts 60 minutes at most, and is listed below with everything it looked at.</p>

@@ -33,7 +33,7 @@ export function AskPanel({ title, facts, suggestions }: { title: string; facts: 
   const good = out && out.blocked === false ? out : null;
   return (
     <section className="card ask-panel" aria-labelledby={`${id}-h`} data-tour="reports-ask">
-      <div className="c-head"><h3 id={`${id}-h`} style={{ display: "flex", alignItems: "center", gap: 8 }}><AiMark size={18} />{title}</h3></div>
+      <div className="c-head"><h2 id={`${id}-h`} style={{ display: "flex", alignItems: "center", gap: 8 }}><AiMark size={18} />{title}</h2></div>
       <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         <form onSubmit={(e) => { e.preventDefault(); void ask(q); }} style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <label className="vh" htmlFor={`${id}-q`}>Your question</label>
