@@ -138,7 +138,7 @@ export function auditRoutes(h: WsHelpers) {
   });
   /** An action of the assigned auditor while their access is live. */
   const auditor = (fn: (t: WsTx, rec: Rec<Audit>, b: Record<string, unknown>, p: string[]) => Promise<unknown>) => wsRoute(h, "audits", async (d, r, c) => {
-    if (c.actor.role !== "auditor") refuse("Not permitted: this auditor action requires auditor.");
+    if (c.actor.role !== "auditor") refuse("Only the engagement's external auditor raises information requests and drafts findings.");
     return tx(d, c, async (t) => {
       await sweepAudits(t); const rec = await load(t, r.path[2]); const a = rec.data;
       if (a.access.auditorId !== c.actor.id) missing("Audit"); // another auditor's engagement does not exist for them

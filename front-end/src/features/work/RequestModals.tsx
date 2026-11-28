@@ -44,7 +44,8 @@ export function AccessRequestForm({ close }: { close: () => void }) {
           <div className="field"><label htmlFor="arq-lvl">Level</label><SelectList className="select" id="arq-lvl" value={lvl} onChange={(e) => setLvl(e.target.value)}>{accessSvc.LEVELS.map((x) => <option key={x}>{x}</option>)}</SelectList></div>
           <div className="field"><label htmlFor="arq-user">User</label><input className="input" id="arq-user" value={user} readOnly={employee} maxLength={100} onChange={(e) => setUser(e.target.value)} />{employee ? <span className="help">Employees can request access for themselves only.</span> : null}</div>
         </div>
-        <div className="field"><label htmlFor="arq-reason">Reason</label><input className="input" id="arq-reason" maxLength={300} placeholder={lvl === "Admin" ? "Required for Admin: why is this access needed?" : "Why is this access needed?"} value={reason} onChange={(e) => setReason(e.target.value)} /></div>
+        <div className="field"><label htmlFor="arq-reason">Reason{lvl === "Admin" ? <> <Req /></> : null}</label><input className="input" id="arq-reason" maxLength={300} placeholder="Why is this access needed?" value={reason} onChange={(e) => setReason(e.target.value)} aria-describedby={lvl === "Admin" ? "arq-reason-help" : undefined} />
+          {lvl === "Admin" ? <p className="field help" id="arq-reason-help">Required for Admin access: at least 10 characters.</p> : null}</div>
       </div>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" onClick={submit}>Submit request</button></LayerFoot>
     </>

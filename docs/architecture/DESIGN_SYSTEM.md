@@ -373,7 +373,7 @@ Recurring layout defects are fixed in the shared components and tokens, never sc
 The three mapping views follow the original sources (`GRC_Unified_Compliance_Dashboard.html`, "Controls and tests") and read each control's own mappings (`map`):
 
 - **Cross-framework matrix** (Controls & Tests, third tab): a `DataTable` with one column per chosen in-scope catalogue (the six with most mapped controls until the reader picks, with `fchip` toggles showing passing over mapped controls). A cell (`.mx-cell`) is the number of requirements the control satisfies there, with the control's status as its icon and tone, never colour alone; opening it shows the requirement ids and titles in a drawer. The CSV export uses the columns shown.
-- **Requirements satisfied** (a control's page, main column): mapped requirements grouped by framework, each id with its catalogue title (`.req-list`, shared code column from `codeWidth` in `lib/format.ts`); an id opens the framework page on that requirement. A legacy short reference that does not resolve is plain text, marked "kept for review".
+- **Requirements satisfied** (a control's page, main column): mapped requirements grouped by framework, each id with its catalogue title (`.req-list`, shared code column from `codeWidth` in `lib/format.ts`); an id opens the framework page on that requirement. A legacy short reference that does not resolve is plain text with an "Unresolved" tag; the card's help line explains it once ("not in the catalogue, kept for review").
 - **Mapped controls** (an opened requirement on a framework page): each control's id, title and status, with Remove for an admin.
 
 Every view carries the draft-for-compliance-review note.

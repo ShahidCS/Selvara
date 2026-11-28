@@ -151,7 +151,7 @@ export function AuditDetail({ id }: { id: string }) {
           <div className="sectitle" style={{ margin: 0 }}>Information requests</div>
           <button className="btn btn-secondary sm" style={{ marginLeft: "auto" }} {...dis(audWhy)} onClick={() => openRaiseIr(L, id, a.name)}><Icon name="plus" />Raise request</button>
         </div>
-        {audWhy && a.irs.length ? <p className="field help" role="note" style={{ margin: "0 0 8px" }}>Raise request: {audWhy}</p> : null}
+        {audWhy && a.irs.length ? <p className="field help" role="note" style={{ margin: "0 0 8px" }}>{role === "auditor" ? `Raise request: ${audWhy}` : "Only the engagement's external auditor raises information requests. You respond to them here."}</p> : null}
         {a.irs.length ? (
           <Table cols={[{ t: "ID" }, { t: "Request" }, { t: "Raised by" }, { t: "Status" }, { t: "Response" }, { t: "" }]}>
             {a.irs.map((r: any) => (
@@ -188,7 +188,7 @@ export function AuditDetail({ id }: { id: string }) {
           <div className="sectitle" style={{ margin: 0 }}>Findings</div>
           <button className="btn btn-secondary sm" style={{ marginLeft: "auto" }} {...dis(audWhy)} onClick={() => openDraftFinding(L, id, a.name)}><Icon name="plus" />Draft finding</button>
         </div>
-        {audWhy && a.findings.length ? <p className="field help" role="note" style={{ margin: "0 0 8px" }}>Draft finding: {audWhy}</p> : null}
+        {audWhy && a.findings.length ? <p className="field help" role="note" style={{ margin: "0 0 8px" }}>{role === "auditor" ? `Draft finding: ${audWhy}` : "Only the engagement's external auditor drafts findings. You accept or decline them here."}</p> : null}
         {a.findings.length ? (
           <Table cols={[{ t: "ID" }, { t: "Finding" }, { t: "Severity" }, { t: "Status" }, { t: "Linked issue" }, { t: "" }]}>
             {a.findings.map((f: any) => (
