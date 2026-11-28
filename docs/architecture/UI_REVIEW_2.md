@@ -9,6 +9,17 @@ This is an end-to-end review of every module, screen and process in the shipped 
 
 It builds on the first review ([UI_REVIEW.md](UI_REVIEW.md), v0.2, 279 findings). Items fixed there were not re-reported. Earlier items that are still open are cited by their old ID, and earlier fixes that have regressed are named as regressions.
 
+## Owner decisions and implementation (2026-11-28)
+
+All 21 items were approved: D1 a tab row below 1440px, D2 the badge under the label only when both do not fit, D3 uppercase for KPI labels only with a 12px minimum. Every action is implemented on branch `claude/ecstatic-knuth-xymoyc` (see CHANGELOG "Unreleased" and DESIGN_SYSTEM "Second UI review"), with these open points:
+
+| Item | Open point |
+|---|---|
+| A6 | My Work task buttons ("open the task, only the task page completes it") wait for the owner: the Training and Reply tasks have no page to open. |
+| A6 | "Risk score edits no longer make you the last editor" waits for the owner: SOD_MATRIX bars the last editor from accepting or closing a risk. |
+| A8 | The sign-in message states the real limits (demo 1 hour after sign-in; production 15 or 30 minutes idle, 12 hours at most), not "60 minutes of inactivity". |
+| C4 | The top bar's icon buttons stay 36px below 360px and with large text, where six 44px buttons do not fit. |
+
 ## How it was reviewed
 - **Build and roles.** The running demonstration build (synthetic data), as every persona that uses each screen: company admin, owner, analyst, employee, auditor, vendor, Trust Center visitor, platform super admin (two, for four-eyes) and platform support.
 - **Sizes and themes.** 1280x900 in light and dark, and 390x844. Each screen was also checked at the browser's 200% text size, on a throttled network, offline, and with the session expiring mid-form.
