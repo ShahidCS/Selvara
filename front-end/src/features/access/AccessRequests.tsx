@@ -10,8 +10,8 @@ import { DecisionForm } from "@/features/mfa";
 type Req = any;
 export function AccessRequests({ canAct }: { canAct: boolean }) {
   const L = useLayer();
-  const decide = (r: { id: string; user: string; system: string }, d: svc.AccessDecision) => L.openModal(`${d === "Approved" ? "Approve" : "Deny"} ${r.id}`, (close) => (
-    <DecisionForm title={`${r.user} → ${r.system}. Your decision and reason are written to the audit log.`} verb={d === "Approved" ? "Approve" : "Deny"} close={close}
+  const decide = (r: { id: string; user: string; system: string }, d: svc.AccessDecision) => L.openModal(d === "Approved" ? "Approve access request" : "Deny access request", (close) => (
+    <DecisionForm record={r.id} title={`${r.user} → ${r.system}. Your decision and reason are written to the audit log.`} verb={d === "Approved" ? "Approve" : "Deny"} close={close}
       onSubmit={async (reason) => {
         try {
           const out = await svc.decideRequest(r.id, d, reason);

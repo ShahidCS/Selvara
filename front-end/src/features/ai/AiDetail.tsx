@@ -1,5 +1,6 @@
 /* An AI system as a page (`/ws/ai/:id`) with the same tabs the drawer had: overview, EU AI Act, impact, bias, signals. The short dialogs (guardrail, EU
    classification, impact assessment, bias test, oversight, owner) stay dialogs; the page re-renders from the data store behind them. */
+import type { ReactNode } from "react";
 import { Chip, Empty, Icon, Page, StatusChip } from "@/components/ui";
 import { useLayer } from "@/components/shell/LayerProvider";
 import { getApproval } from "@/lib/approvals";
@@ -34,8 +35,8 @@ export function AiDetail({ id }: { id: string }) {
   /** Run a service call; a refusal shows the source toast, an exception a generic one. */
   const act = (p: () => Promise<svc.Res<any>>, ok: (r: any) => void) => attempt(L, async () => { const r = await p(); if (!r.ok) { L.toast(r.msg, false); return; } ok(r); });
   /** Production: a step that needs a reason (or a choice) asks for it first; the server checks it again. */
-  const withReason = (title: string, label: string, confirm: string, run: (reason: string) => Promise<svc.Res<any>>, done: string) =>
-    askReason(L, { title, label, confirm, run: async (reason) => { const r = await run(reason); if (!r.ok) throw new Error((r as { msg: string }).msg); return done; } });
+  const withReason = (title: string, label: string, confirm: string, run: (reason: string) => Promise<svc.Res<any>>, done: string, intro?: ReactNode) =>
+    askReason(L, { title, label, confirm, intro, run: async (reason) => { const r = await run(reason); if (!r.ok) throw new Error((r as { msg: string }).msg); return done; } });
   const attach = () => (API_ON
     ? askReason(L, { title: `Attach evidence to ${a.name}`, label: "", confirm: "Attach", select: DATA.evidence.map((e: any) => ({ id: e.id, name: `${e.id} ${e.name}` })), selectLabel: "Evidence record", intro: DATA.evidence.length ? "Link the evidence record that documents this system (for example its impact assessment or technical documentation)." : "There is no evidence record yet. Add one in Evidence first.", run: async (_t, pick) => { const r = await svc.attachEvidence(id, pick); if (!r.ok) throw new Error((r as { msg: string }).msg); return "Evidence attached to " + a.name; } })
     : act(() => svc.attachEvidence(id), (r) => { aiLog("ai.evidence.attached", a.name); L.toast("Evidence attached to " + r.name); bumpData(); }));
@@ -76,7 +77,7 @@ export function AiDetail({ id }: { id: string }) {
               <button className="btn btn-secondary sm" onClick={() => go(`/ws/ai/${encodeURIComponent(id)}/edit`)}><Icon name="edit" />Edit</button>
               <button className="btn btn-secondary sm" onClick={() => openAssign(L, id)}><Icon name="user" />Assign owner</button>
               <button className="btn btn-secondary sm" onClick={attach}><Icon name="evidence" />{a.evidence ? "Change evidence" : "Attach evidence"}</button>
-              <button className="btn btn-secondary sm" disabled={a.status === "In review" && !!reviewWhy} aria-describedby={a.status === "In review" && reviewWhy ? "ai-rw" : undefined} onClick={() => (API_ON && a.status !== "In review") ? withReason(`Start a new review of ${a.name}`, "Why it needs a new review", "Start review", (reason) => svc.toggleReview(id, reason), "Review started for " + a.name) : act(() => svc.toggleReview(id), (r) => { aiLog(r.completed ? "ai.review.completed" : "ai.review.started", a.name); L.toast((r.completed ? "Review completed for " : "Review started for ") + r.name); bumpData(); })}><Icon name="play" />{a.status === "In review" ? "Complete review" : "Start review"}</button>
+              <button className="btn btn-secondary sm" disabled={a.status === "In review" && !!reviewWhy} aria-describedby={a.status === "In review" && reviewWhy ? "ai-rw" : undefined} onClick={() => (API_ON && a.status !== "In review") ? withReason("Start a new review", "Why it needs a new review", "Start review", (reason) => svc.toggleReview(id, reason), "Review started for " + a.name, <><strong>{a.name}</strong>{a.nextReview ? `, next review due ${a.nextReview}` : ""}.</>) : act(() => svc.toggleReview(id), (r) => { aiLog(r.completed ? "ai.review.completed" : "ai.review.started", a.name); L.toast((r.completed ? "Review completed for " : "Review started for ") + r.name); bumpData(); })}><Icon name="play" />{a.status === "In review" ? "Complete review" : "Start review"}</button>
               <button className="btn btn-danger sm" disabled={pendingOf(a.archivePending) || a.status === "Archived"} onClick={() => act(() => svc.archiveSystem(id), (r) => { aiLog("ai.archive.requested", a.name); L.closeLayer(); bumpData(); L.toast("Archive of " + r.name + " requested; a second approver must confirm"); })}><Icon name="archive" />{pendingOf(a.archivePending) ? "Archive awaiting approval" : "Request archive"}</button>
             </div>
             {a.status === "In review" ? <WhyNot id="ai-rw" text={reviewWhy} /> : null}
