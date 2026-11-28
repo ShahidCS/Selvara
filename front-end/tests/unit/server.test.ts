@@ -95,6 +95,16 @@ describe("sign-in with MFA", () => {
     const st3 = await call("POST", "auth/sign-in", { email: "alex.kim@company.example", password: PW });
     expect((await call("POST", "auth/sign-in/verify", { ticket: (st3.body as { ticket: string }).ticket, code: a.codes[0], recovery: true })).status).toBe(400);
   });
+  it("an empty code is not an attempt: no try used, no alert, no lock, and the right code still works", async () => {
+    await account("alex.kim@company.example");
+    const st = await call("POST", "auth/sign-in", { email: "alex.kim@company.example", password: PW }, { ip: "198.51.100.21" });
+    const t = (st.body as { ticket: string }).ticket;
+    for (const empty of ["", "   ", undefined]) for (let i = 0; i < 3; i++) expect((await call("POST", "auth/sign-in/verify", { ticket: t, code: empty }, { ip: "198.51.100.21" })).body).toEqual({ error: "Enter the 6-digit code." });
+    expect((await call("POST", "auth/sign-in/verify", { ticket: t, code: " ", recovery: true }, { ip: "198.51.100.21" })).body).toEqual({ error: "Enter a recovery code." });
+    expect(store.notices.filter((n) => n.text.startsWith("Someone entered your correct password")).length).toBe(0);
+    const v = await call("POST", "auth/sign-in/verify", { ticket: t, code: await code("alex.kim@company.example") }, { ip: "198.51.100.21" });
+    expect(v.status).toBe(200); expect((v.body as { failedSince: number }).failedSince).toBe(0);
+  });
   it("sessions end when idle (15 minutes for privileged roles, 30 otherwise), on sign-out, and the ticket is sealed", async () => {
     const a = await account("alex.kim@company.example");
     clock += 29 * 60_000; expect((await call("GET", "auth/session", {}, { cookie: a.cookie })).status).toBe(200);

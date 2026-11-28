@@ -15,6 +15,8 @@ import { AuthenticatorSetup } from "./AuthenticatorSetup";
 const full = { width: "100%" } as const;
 const msg = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
 const codeInput = (v: string) => v.replace(/\D/g, "").slice(0, 6);
+/** An empty second-step code is answered here and never sent: it is not a failed attempt (the services refuse it the same way). */
+const EMPTY_CODE = "Enter the 6-digit code."; const EMPTY_RECOVERY = "Enter a recovery code.";
 
 /** `/login`: sign in (password, then the second factor), ask to join (a company admin approves), or reset a password. In mock mode the browser runs
  *  the checks (lib/session.ts) and demo accounts exist; in production the server does (services/authApi.ts) and there are no demo accounts. */
@@ -142,7 +144,7 @@ function PasskeyStep({ step, onRestart, onNext }: { step: Extract<SignInStep, { 
     } catch (x) { const m = x instanceof DOMException ? "The passkey request was cancelled or timed out. Try again." : msg(x, "Could not verify the passkey."); setErr(m); if (/Start again|expired/.test(m)) setTimeout(onRestart, 1500); }
     setBusy(false);
   };
-  const submitCode = async (e: React.FormEvent) => { e.preventDefault(); setErr(""); try { await auth.completeSignIn(step.ticket, code); } catch (x) { setErr(msg(x, "Could not verify the code.")); setCode(""); } };
+  const submitCode = async (e: React.FormEvent) => { e.preventDefault(); if (!code.trim()) { setErr(EMPTY_CODE); codeRef.current?.focus(); return; } setErr(""); try { await auth.completeSignIn(step.ticket, code); } catch (x) { setErr(msg(x, "Could not verify the code.")); setCode(""); } };
   return (
     <>
       <h1 className="auth-h" style={{ fontSize: "1.25rem" }}>{step.register ? "Add a passkey" : "Use your passkey"}</h1>
@@ -170,7 +172,9 @@ function CodeStep({ step, onHold, onCodes, onRestart }: { step: Exclude<SignInSt
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => { ref.current?.focus(); }, [recovery]);
   const submit = async (e: React.FormEvent) => {
-    e.preventDefault(); if (busy) return; setBusy(true); setErr("");
+    e.preventDefault(); if (busy) return;
+    if (!code.trim()) { setErr(recovery ? EMPTY_RECOVERY : EMPTY_CODE); ref.current?.focus(); return; } // not an attempt: nothing is counted, alerted or locked
+    setBusy(true); setErr("");
     // adding an authenticator signs the person in and returns recovery codes: hold the page first, so they are shown before the workspace opens
     if (step.step === "enroll") onHold(true);
     try { const r = await auth.completeSignIn(step.ticket, code, { recovery }); if (r.recoveryCodes) onCodes(r.recoveryCodes); else onHold(false); }

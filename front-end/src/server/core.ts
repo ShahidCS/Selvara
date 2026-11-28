@@ -229,6 +229,8 @@ const verify: H = async (d, r) => {
   const tid = s(r.body.ticket, 100); const t = await loadTicket(d, tid); if (!t || t.method === "passkey") return err(400, "This sign-in has expired. Start again.");
   if (await blocked(d, r.ip)) return err(403, BLOCKED_MSG);
   const code = s(r.body.code, 20).trim();
+  // an empty code is not an attempt: no try is used, nothing is counted against the account or the address, no alert is sent
+  if (!code) return err(400, r.body.recovery === true ? "Enter a recovery code." : "Enter the 6-digit code.");
   if (r.body.recovery === true && t.method === "totp") {
     const left = await redeemRecovery(d, t.userId, code); if (left < 0) return wrongSecond(d, r, tid, t);
     await notify(d, t.userId, `A recovery code was used to sign in. ${left} left.`);
