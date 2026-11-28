@@ -132,6 +132,19 @@ describe("My tasks and the greeting count the same list (B2-15)", () => {
     expect(adminTasks.length).toBe(toAcknowledge("Jordan Avery")); // no seeded tasks: only acknowledgements, so "No open tasks" is never shown beside them
     expect(taskSummary(adminTasks.length, adminTasks.length)).toBe(`You have ${adminTasks.length} policies to acknowledge`);
   });
+  it("A6: every task opens a real page; a review task drops off when its policy is no longer in review", () => {
+    as("employee");
+    const tasks = tasksFor("employee", "Priya Nair");
+    expect(tasks.every((t) => t.kind === "Review" || t.kind === "Acknowledge")).toBe(true); // no Training or Reply task: neither has a page
+    expect(tasks.every((t) => !!t.policyId)).toBe(true);
+    const reviews = tasks.filter((t) => t.kind === "Review").map((t) => t.policyId);
+    expect(reviews).toEqual(["P-011", "P-006"]);
+    const p = DATA.policies.find((x) => x.id === "P-011")!; const was = p.status;
+    try {
+      p.status = "Approved";
+      expect(tasksFor("employee", "Priya Nair").filter((t) => t.kind === "Review").map((t) => t.policyId)).toEqual(["P-006"]);
+    } finally { p.status = was; }
+  });
   it("an acknowledged policy leaves the list and the count together", () => {
     as("employee");
     const before = tasksFor("employee", "Priya Nair").length;

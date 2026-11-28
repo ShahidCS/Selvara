@@ -15,8 +15,8 @@ All 21 items were approved: D1 a tab row below 1440px, D2 the badge under the la
 
 | Item | Open point |
 |---|---|
-| A6 | My Work task buttons ("open the task, only the task page completes it") wait for the owner: the Training and Reply tasks have no page to open. |
-| A6 | "Risk score edits no longer make you the last editor" waits for the owner: SOD_MATRIX bars the last editor from accepting or closing a risk. |
+| A6 | My Work task buttons: the owner chose to remove the demo's Training and Reply tasks (neither has a page, and production never creates them). "Open review" opens the policy page and the task drops off when the policy leaves review; Acknowledge opens the policy text first (B3). Training assignments from a training platform and replies on policy remarks are possible later features. |
+| A6 | Risk score edits: the owner kept the last-editor rule (SOD_MATRIX) and chose an explicit Save with Undo. Changing a score changes a draft; Save says it makes you the last editor; Undo is offered unless the save withdrew an acceptance, which is confirmed first. |
 | A8 | The sign-in message states the real limits (demo 1 hour after sign-in; production 15 or 30 minutes idle, 12 hours at most), not "60 minutes of inactivity". |
 | C4 | The top bar's icon buttons stay 36px below 360px and with large text, where six 44px buttons do not fit. |
 

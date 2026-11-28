@@ -14,11 +14,9 @@
   },
   "tasks": {
     "employee": [
-      { "id": "t1", "kind": "Review", "title": "Third-Party Risk Management Policy v1.8", "policyId": "P-011", "detail": "Invited as reviewer by Alex Rivera · 2 open remarks", "due": "Due 30 Oct 2026", "late": false, "btn": "Open review", "doneMsg": "Opening review — you can add remarks; editing stays with the owner" },
-      { "id": "t2", "kind": "Reply", "title": "Owner response on your remark §4.2", "detail": "Access Control & Identity Policy · remark was due 24 Oct", "due": "Overdue", "late": true, "btn": "View reply", "doneMsg": "Reply viewed" },
-      { "id": "t3", "kind": "Review", "title": "Acceptable Use & Awareness v2.0", "policyId": "P-006", "detail": "Invited as reviewer by Owen Hart", "due": "Due 28 Oct 2026", "late": false, "btn": "Open review", "doneMsg": "Opening review" },
-      { "id": "t4", "kind": "Acknowledge", "title": "Cryptography & Key Management Policy", "policyId": "P-014", "detail": "Published 18 Sep · acknowledge within 14 days", "due": "Due 05 Nov 2026", "late": false, "ack": "P-014", "btn": "Acknowledge", "doneMsg": "" },
-      { "id": "t5", "kind": "Training", "title": "Annual security & privacy awareness", "detail": "35 minutes · includes phishing module", "due": "Due 15 Nov 2026", "late": false, "btn": "Start", "doneMsg": "Training launched" }
+      { "id": "t1", "kind": "Review", "title": "Third-Party Risk Management Policy v1.8", "policyId": "P-011", "detail": "Invited as reviewer by Alex Rivera · 2 open remarks", "due": "Due 30 Oct 2026", "late": false, "btn": "Open review" },
+      { "id": "t3", "kind": "Review", "title": "Acceptable Use & Awareness v2.0", "policyId": "P-006", "detail": "Invited as reviewer by Owen Hart", "due": "Due 28 Oct 2026", "late": false, "btn": "Open review" },
+      { "id": "t4", "kind": "Acknowledge", "title": "Cryptography & Key Management Policy", "policyId": "P-014", "detail": "Published 18 Sep · acknowledge within 14 days", "due": "Due 05 Nov 2026", "late": false, "ack": "P-014", "btn": "Acknowledge" }
     ],
     "owner": [],
     "analyst": []

@@ -11,7 +11,7 @@ import { clampText, isIsoDate } from "@/lib/security";
 import {
   ACCEPT_AUTH, ACCEPT_RANK, RISK_CATS, RISK_CSV_COLS, RISK_CSV_HEADERS, RISK_PARTIES, RISK_SCORE_FIELDS, RISK_SNAPSHOTS, RISK_TREATS,
   isoInDays, rband, riskAcceptState, riskCancelPending, riskCanApprove, riskCanEdit, riskCtrl, riskFindR, riskLog, riskNorm, riskNormAll, riskOpen, riskOpenActions,
-  riskPriority, riskRevalidateAcceptance, sCur, sInh, sRes, todayIso,
+  riskPriority, riskRevalidateAcceptance, riskScoresOf, sCur, sInh, sRes, todayIso, type RiskScores,
 } from "@/lib/risk";
 import { API_ON } from "@/lib/rbac";
 import { riskAcceptRoleBlock, riskCloseRoleBlock } from "@/lib/rulesWs";
@@ -54,17 +54,27 @@ export function createRisk(f: RiskInput): Promise<Res<{ id: string }>> {
     return { ok: true, id };
   }, () => post<Res<{ id: string }>>("/risks", f));
 }
-export function setScore(id: string, field: string, val: unknown): Promise<Res<{ value: number; invalidated: string }>> {
-  return viaApi<Res<{ value: number; invalidated: string }>>(() => {
+export type ScoresSaved = { before: RiskScores; changed: string[]; invalidated: string; pendingCancelled: boolean };
+/** A6 (owner decision): the scores are saved together, only with an explicit Save, and saving still makes the person the last editor (SOD_MATRIX).
+ *  `expect` is for Undo: the scores the save left. If anyone changed them since, Undo is refused rather than overwriting their change. */
+export function saveScores(id: string, scores: Partial<RiskScores>, o: { expect?: RiskScores; undo?: boolean } = {}): Promise<Res<ScoresSaved>> {
+  return viaApi<Res<ScoresSaved>>(() => {
     if (!edit()) return DENIED;
     const r = riskFindR(id); if (!r) return NOT_FOUND;
-    if (!RISK_SCORE_FIELDS.includes(field)) return { ok: false, msg: "Invalid score field" };
-    r[field] = score(val); r.reviewed = todayIso(); touch(r); riskLog(r, "Score updated (" + field + "=" + r[field] + ")");
+    if (Object.keys(scores).some((f) => !RISK_SCORE_FIELDS.includes(f))) return { ok: false, msg: "Invalid score field" };
+    const before = riskScoresOf(r);
+    if (o.expect && RISK_SCORE_FIELDS.some((f) => (before as any)[f] !== (o.expect as any)[f])) return { ok: false, msg: "The scores were changed again after your save, so it cannot be undone. Check the current scores." };
+    const next: any = { ...before }; for (const [f, v] of Object.entries(scores)) next[f] = score(v);
+    const changed = RISK_SCORE_FIELDS.filter((f) => next[f] !== (before as any)[f]);
+    if (!changed.length) return { ok: false, msg: "No score changed." };
+    for (const f of changed) r[f] = next[f];
+    r.reviewed = todayIso(); touch(r);
+    riskLog(r, (o.undo ? "Score change undone (" : "Scores updated (") + changed.map((f) => f + "=" + r[f]).join(", ") + ")");
     /* an acceptance only holds for the scores it was given on: re-check, and drop a pending acceptance whose evidence no longer matches */
     const invalidated = riskRevalidateAcceptance(r);
-    if (r.pendingAcceptance && sRes(r) !== r.pendingAcceptance.score) riskCancelPending(r, "residual score changed to " + sRes(r) + " before the evidence was verified");
-    return { ok: true, value: r[field] as number, invalidated: invalidated || "" };
-  }, () => post<Res<{ value: number; invalidated: string }>>(`/risks/${enc(id)}/score`, { field, value: val }));
+    const pendingCancelled = !!r.pendingAcceptance && sRes(r) !== r.pendingAcceptance.score && riskCancelPending(r, "residual score changed to " + sRes(r) + " before the evidence was verified");
+    return { ok: true, before, changed, invalidated: invalidated || "", pendingCancelled };
+  }, () => post<Res<ScoresSaved>>(`/risks/${enc(id)}/scores`, { scores, ...(o.expect ? { expect: o.expect } : {}), ...(o.undo ? { undo: true } : {}) }));
 }
 export function mapControl(id: string, cid: string): Promise<Res> {
   return viaApi<Res>(() => {

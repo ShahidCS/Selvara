@@ -69,14 +69,30 @@ function acceptedCapIdx(acc: any): number {
   RBANDS.forEach((b, i) => { if ((ACCEPT_RANK[ACCEPT_AUTH[b.name]] ?? 0) <= rank) idx = i; });
   return idx;
 }
+/** Why an acceptance would no longer hold at residual rl × ri (residual above the accepted band, or above the Board threshold with no
+ *  evidence), or "" when it holds or the risk is not accepted. */
+function acceptanceBreak(r: any, rl: number, ri: number): string {
+  if (r.status !== "Accepted" || !r.acceptance) return "";
+  const acc = r.acceptance; const sc = rl * ri;
+  if (RBANDS.indexOf(rband(sc)) > acceptedCapIdx(acc)) return "residual rose to " + rband(sc).name + " (" + sc + "), above the accepted band";
+  if (riskNeedsBoard(sc) && !acc.board) return "residual " + sc + " is above " + SOD.RISK_BOARD_THRESHOLD + " and has no Board approval evidence";
+  return "";
+}
+/** The six scores of a risk (current falls back to inherent, as the details page shows it). */
+export type RiskScores = { l: number; i: number; cl: number; ci: number; rl: number; ri: number };
+export const riskScoresOf = (r: any): RiskScores => ({ l: r.l, i: r.i, cl: r.cl || r.l, ci: r.ci || r.i, rl: r.rl, ri: r.ri });
+export const RISK_SCORE_LABEL: Record<string, string> = { l: "Inherent likelihood", i: "Inherent impact", cl: "Current likelihood", ci: "Current impact", rl: "Residual likelihood", ri: "Residual impact" };
+/** A6: what saving these scores would do beyond the scores themselves, said before the save. `withdraws`: the reason the acceptance would be
+ *  withdrawn; `cancelsPending`: an acceptance waiting for Board evidence verification would be cancelled. Neither can be undone. */
+export function riskScoreEffect(r: any, next: RiskScores): { withdraws: string; cancelsPending: boolean } {
+  return { withdraws: acceptanceBreak(r, next.rl, next.ri), cancelsPending: !!r.pendingAcceptance && next.rl * next.ri !== r.pendingAcceptance.score };
+}
 /** After any score change: if the acceptance no longer holds (residual above the accepted band, or above the Board threshold with no evidence)
  *  the risk goes back to Open and the reason is logged. Returns the reason, or null when the acceptance still holds. */
 export function riskRevalidateAcceptance(r: any): string | null {
-  if (r.status !== "Accepted" || !r.acceptance) return null;
-  const acc = r.acceptance; const sc = r.rl * r.ri; let why = "";
-  if (RBANDS.indexOf(rband(sc)) > acceptedCapIdx(acc)) why = "residual rose to " + rband(sc).name + " (" + sc + "), above the accepted band";
-  else if (riskNeedsBoard(sc) && !acc.board) why = "residual " + sc + " is above " + SOD.RISK_BOARD_THRESHOLD + " and has no Board approval evidence";
+  const why = acceptanceBreak(r, r.rl, r.ri);
   if (!why) return null;
+  const acc = r.acceptance;
   r.invalidatedAcceptance = { ...acc, invalidatedAt: todayIso(), invalidatedReason: why };
   delete r.acceptance; r.status = "Open"; r.treat = "Mitigate";
   riskLog(r, "Acceptance invalidated: " + why);
