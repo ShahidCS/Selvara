@@ -44,6 +44,7 @@ export function ChangePlanForm({ id, close }: { id: string; close: () => void })
   };
   return (
     <>
+      <p style={{ margin: "0 0 10px" }}><strong>{c.name}</strong> is on the {c.plan} plan.</p>
       <div role="radiogroup" aria-label="Plan" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         {Object.keys(PLANS).map((pn) => {
           const p = PLANS[pn];
@@ -86,7 +87,7 @@ export function PlanTab({ c }: { c: any }) {
         <div style={{ border: "1px solid var(--line)", borderRadius: 12, padding: 14, marginBottom: 14 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}><span style={{ fontSize: "1.125rem", fontWeight: 600 }}>{c.plan}</span><StatusChip s={c.status} /></div>
           <div style={{ fontSize: ".8125rem", color: "var(--muted)" }}>{money(p.price)}/mo base · {c.cycle} billing · {c.seatLimit} seats · {c.modules.length} modules</div>
-          <button className="btn btn-secondary sm" style={{ marginTop: 10 }} disabled={gate.locked} title={gate.title} onClick={() => L.openModal("Change plan — " + c.name, (close) => <ChangePlanForm id={c.id} close={close} />)}><Icon name="edit" />Change plan</button>
+          <button className="btn btn-secondary sm" style={{ marginTop: 10 }} disabled={gate.locked} title={gate.title} onClick={() => L.openModal("Change plan", (close) => <ChangePlanForm id={c.id} close={close} />)}><Icon name="edit" />Change plan</button>
         </div>
         <div className="sectitle">Usage against plan limits</div>
         <Meter label="Seats" used={c.usage.seatsUsed} limit={c.seatLimit} />

@@ -112,7 +112,7 @@ function AnnexCard() {
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>{["Organizational", "People", "Physical", "Technological"].map((th) => <span key={th} className="tag">{th}: {ANNEXA.filter((a) => a.theme === th).length}</span>)}</div>
         <div className="scroll" style={{ maxHeight: 260, border: "1px solid var(--line)", borderRadius: 8 }}>
           <Table cols={[{ t: "Ref" }, { t: "Control" }, { t: "Coverage" }]}>
-            {ANNEXA.map((a) => <tr key={a.id}><td className="strong num">{a.id}</td><td>{a.title}</td><td>{covered.has(a.id) ? <StatusChip s="Applied" /> : <Chip cls="neutral" icon="dot">Not mapped</Chip>}</td></tr>)}
+            {ANNEXA.map((a) => <tr key={a.id}><td className="strong num">{a.id}</td><td>{a.title}</td><td>{covered.has(a.id) ? <Chip cls="neutral" icon="controls">Mapped</Chip> : <Chip cls="neutral" icon="dot">Not mapped</Chip>}</td></tr>)}
           </Table>
         </div>
       </div>
@@ -143,7 +143,8 @@ function ReqPane({ fwId, reqF, setReqF, rq, setRq, grp, setGrp, limit, setLimit 
         </div>
         <div className="scroll" id="fwReqBody" style={{ flex: "1 1 auto", minHeight: 120, maxHeight: 520, overflow: "auto", display: "flex", flexDirection: "column", gap: 6 }}>
           {!list.length ? (
-            <Empty icon="search" title="No requirements match">No requirements with this status, group or search.</Empty>
+            rq.trim() ? <Empty icon="search" title={`No requirements match “${rq.trim()}”`}>Check the spelling or search by ID{reqF !== "all" || grp ? ". The status and group filters also apply." : "."}</Empty>
+              : <Empty icon="search" title="No requirements match">No requirements with this status or group.</Empty>
           ) : (
             <>
               {page.map((r) => <ReqRow key={r[0]} fwId={fwId} r={r} />)}

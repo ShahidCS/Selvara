@@ -48,7 +48,7 @@ function AskDemo({ scrollRef }: { scrollRef: React.RefObject<HTMLDivElement | nu
         <div key={i} style={{ alignSelf: "flex-end", maxWidth: "85%", background: "var(--accent-weak)", color: "var(--ink)", padding: "9px 13px", borderRadius: "13px 13px 3px 13px", fontSize: ".84375rem", lineHeight: 1.5, overflowWrap: "anywhere" }}>{mm.text}</div>
       ) : (
         <div key={i} style={{ alignSelf: "flex-start", maxWidth: "94%" }}>
-          <AIPanel source="Assistant" meta="Draft, review required" label="Assistant answer"
+          <AIPanel source="Assistant" meta="Draft" label="Assistant answer"
             footer={<>
               <button className="btn btn-ghost sm" onClick={() => copy(i)}><Icon name="copy" />Copy</button>
               {rev[i] ? <Chip cls="ok" icon="check">Reviewed by {rev[i]}</Chip> : <button className="btn btn-ghost sm" onClick={() => reviewed(i)}><Icon name="check" />Mark reviewed</button>}
@@ -57,8 +57,8 @@ function AskDemo({ scrollRef }: { scrollRef: React.RefObject<HTMLDivElement | nu
           </AIPanel>
         </div>
       )) : (
-        <AIPanel source="Assistant" meta="Draft, review required" label="Assistant introduction">
-          <p style={{ margin: 0, fontSize: ".84375rem", lineHeight: 1.55 }}>Based on current workspace data, {mtr.ctrlFail} of {mtr.ctrlTotal} controls need attention and {mtr.highRisk} of {mtr.risks} risks are rated high or critical. Ask me to summarise risks, draft a board update, or explain your posture. Every answer is a draft for your review.</p>
+        <AIPanel source="Assistant" meta="Draft" label="Assistant introduction">
+          <p style={{ margin: 0, fontSize: ".84375rem", lineHeight: 1.55 }}>Based on current workspace data, {mtr.ctrlFail} of {mtr.ctrlTotal} controls {svc.needs(mtr.ctrlFail)} attention and {mtr.highRisk} of {mtr.risks} risks {svc.isAre(mtr.highRisk)} rated high or critical. Ask me to summarise risks, draft a board update, or explain your posture. Every answer is a draft for your review.</p>
         </AIPanel>
       )}
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>{SUGG.map((s) => <button key={s} className="fchip" onClick={() => ask(s)}>{s}</button>)}</div>
@@ -70,7 +70,6 @@ function AskDemo({ scrollRef }: { scrollRef: React.RefObject<HTMLDivElement | nu
       <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
         <button className="btn btn-primary" onClick={() => ask()}><Icon name="assistant" />Draft answer</button>
         {thread.length ? <button className="btn btn-ghost sm" onClick={clear}><Icon name="x" />Clear</button> : null}
-        <span className="field help" style={{ margin: "0 0 0 auto" }}>Draft only · human review required</span>
       </div>
     </div>
   );

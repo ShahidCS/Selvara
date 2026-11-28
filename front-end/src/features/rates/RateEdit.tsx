@@ -2,8 +2,8 @@ import { SelectList } from "@/components/ui";
 import { useState } from "react";
 import { LayerFoot } from "@/components/shell/LayerProvider";
 import { useLayer } from "@/hooks/useLayer";
-import { ELEV_REASON_MIN, sodMessage } from "@/lib/elevation";
-import { ReasonTicket, reasonTicketOk } from "@/components/kit/admin/ReasonTicket";
+import { sodMessage } from "@/lib/elevation";
+import { ReasonTicket, reasonTicketWhy } from "@/components/kit/admin/ReasonTicket";
 import { useGate } from "@/components/kit/admin/ElevateGate";
 import * as svc from "@/features/rates/services/rates";
 
@@ -14,7 +14,6 @@ const fromIso = (d: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d); 
 type Fld = "eCur" | "eRate" | "eTaxType" | "eTaxRate";
 /** Which field a validation message from `parseRateEdit` is about, so the error shows under that field. */
 const fieldOf = (msg: string): Fld => (/currency code/i.test(msg) ? "eCur" : /exchange rate/i.test(msg) ? "eRate" : /tax type/i.test(msg) ? "eTaxType" : "eTaxRate");
-const reasonHint = `Enter a reason of at least ${ELEV_REASON_MIN} characters and a ticket reference such as FIN-1234.`;
 
 /** Prototype: rateEdit / rateSave (drawer). Blank, non-numeric or 0 numeric fields keep the old value (source); out-of-range values are rejected (added).
  *  Owner decision: saving only REQUESTS the override; a second elevated super admin must approve it before the rate changes. */
@@ -29,7 +28,7 @@ export function RateEditForm({ code, close }: { code: string; close: () => void 
     try { await svc.requestRateOverride(code, v, reason, ticket); close(); L.toast(r.country + " override sent for approval by a second super admin"); }
     catch (e) { L.toast(sodMessage(e, "Could not request the override"), false); }
   };
-  const why = gate.locked ? "Elevate to make changes: this needs an active elevated session." : !reasonTicketOk(reason, ticket) ? reasonHint : "";
+  const why = gate.locked ? "Elevate to make changes: this needs an active elevated session." : reasonTicketWhy(reason, ticket, "Request override");
   const cls = (f: Fld) => "field" + (err?.f === f ? " err" : "");
   const inv = (f: Fld) => ({ "aria-invalid": err?.f === f, "aria-describedby": err?.f === f ? "eErr" : undefined });
   const msg = (f: Fld) => (err?.f === f ? <span className="help" id="eErr" role="alert" style={{ color: "var(--bad-ink)" }}>{err.m}</span> : null);
@@ -55,7 +54,7 @@ export function HeldRequestForm({ code, ok, close }: { code: string; ok: boolean
   const L = useLayer(); const gate = useGate(); const r = svc.RATE_ROWS.find((x) => x.code === code);
   const [reason, setReason] = useState(""); const [ticket, setTicket] = useState("");
   if (!r) return <p className="sub">Country not found.</p>;
-  const why = gate.locked ? "Elevate to make changes: this needs an active elevated session." : !reasonTicketOk(reason, ticket) ? reasonHint : "";
+  const why = gate.locked ? "Elevate to make changes: this needs an active elevated session." : reasonTicketWhy(reason, ticket, "Send request");
   const go = async () => {
     try { await svc.requestHeldDecision(code, ok, reason, ticket); close(); L.toast("Request sent for approval by a second super admin"); }
     catch (e) { L.toast(sodMessage(e, "Could not send the request"), false); }

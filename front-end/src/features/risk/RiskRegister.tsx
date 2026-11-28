@@ -27,7 +27,8 @@ const COLS: DTColumn<Risk>[] = [
   { key: "title", header: "Risk", locked: true, value: (r) => r.title, render: (r) => <span className="strong">{r.title}</span>,
     sub: (r) => <>{r.cat}{r.parent ? ", parent " + r.parent.id : ""}{r.imported ? <>, <span style={{ color: "var(--accent-ink)", fontWeight: 600 }}>imported</span></> : null}</> },
   { key: "team", header: "Team", width: 130, value: (r) => r.team, render: (r) => r.team },
-  { key: "jur", header: "Jurisdiction", width: 120, value: (r) => r.jur, render: (r) => r.jur },
+  // A3: Jurisdiction is in the Columns menu and the filters, so Status stays in view at 1280px
+  { key: "jur", header: "Jurisdiction", width: 120, defaultHidden: true, value: (r) => r.jur, render: (r) => r.jur },
   { key: "inh", header: "Inherent", width: 110, value: (r) => sInh(r), render: (r) => <ScoreBars score={sInh(r)} /> },
   { key: "cur", header: "Current", width: 110, value: (r) => sCur(r), render: (r) => <ScoreBars score={sCur(r)} /> },
   { key: "res", header: "Residual", width: 110, value: (r) => sRes(r), render: (r) => <ScoreBars score={sRes(r)} /> },

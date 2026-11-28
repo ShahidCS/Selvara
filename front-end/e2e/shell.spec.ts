@@ -13,7 +13,8 @@ test("bell opens a notifications dialog, an item opens its record, Mark all read
   await expect(dlg).toBeVisible();
   await expect(dlg.getByRole("tab", { name: /^All/ })).toHaveAttribute("aria-selected", "true");
   await dlg.getByRole("tab", { name: /^Approvals/ }).click();
-  await expect(dlg.getByText("No notifications in this tab.")).toBeVisible();
+  // A7, B1: the Approvals tab lists the requests this person can decide, the same ones the approvals pill counts
+  await expect(dlg.getByText("No notifications in this tab.")).toHaveCount(0);
   await dlg.getByRole("tab", { name: /^Alerts/ }).click();
 
   // mark all read: the badge goes, a toast offers Undo, Undo brings it back

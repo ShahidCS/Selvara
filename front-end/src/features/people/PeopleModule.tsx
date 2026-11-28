@@ -47,7 +47,7 @@ function PeopleList() {
         <KpiTile label="Workforce" value={n} caption="People on record" />
         <KpiTile label="Device compliant" value={noDevices ? "—" : `${comp}/${n}`} caption={noDevices ? "No device integration connected" : "Managed and up to date"} />
         <KpiTile label="MFA enrolled" value={`${mfa}/${n}`} caption="Second factor set up" />
-        <KpiTile label="Unmanaged" value={noDevices ? "—" : n - comp} delta={noDevices ? undefined : n - comp ? { tone: "bad", text: "Needs action" } : { tone: "good", text: "None" }} caption={noDevices ? "Shown once devices are connected" : "Devices not compliant"} />
+        <KpiTile label="Not compliant" value={noDevices ? "—" : n - comp} delta={noDevices ? undefined : n - comp ? { tone: "bad", text: "Needs action" } : { tone: "good", text: "None" }} caption={noDevices ? "Shown once devices are connected" : "At risk or non-compliant devices"} />
       </KpiStrip>
       <PendingApprovals kinds={KINDS} title="Pending approvals (MFA reset, offboarding)" subjectLabel="Person" />
       <div className="card" data-tour="people-table">

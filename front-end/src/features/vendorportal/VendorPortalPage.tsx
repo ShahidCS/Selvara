@@ -104,7 +104,7 @@ function VendorPortalDemo() {
     const ids = QUESTIONS.filter((q) => CLARIFICATIONS[q.id]).map((q) => q.id);
     const b: ClarBase = { notes: {}, files: {} };
     ids.forEach((id) => { b.notes[id] = a.notes[id] || ""; b.files[id] = a.files[id] ? a.files[id].name : ""; });
-    setBase(b); setStep("clarify", `${INVITE.customerName} requested clarification on ${ids.length} answers. You can change only those.`, "info");
+    setBase(b); setStep("clarify"); // the banner on the clarification page says what was asked; no toast repeating it
   };
   const onSendClar = async () => {
     setBusy(true);

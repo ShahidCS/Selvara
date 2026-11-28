@@ -8,6 +8,13 @@ import { useLayer } from "@/hooks/useLayer";
 const ERR: React.CSSProperties = { color: "var(--bad-ink)", display: "flex", gap: 6, alignItems: "flex-start" };
 const ERR_IC: React.CSSProperties = { flex: "none", width: 14, height: 14, marginTop: 2 };
 type Step = "form" | "key" | "touch";
+/** What is wrong with the ticket reference, so a near miss ("SEC1234") is told what to fix rather than asked again for a reference. */
+const ticketError = (t: string) => {
+  const v = t.trim();
+  if (!v) return ELEV_FAIL.ticket + ".";
+  if (/^[A-Z]{2,6}\d{1,6}$/.test(v)) return "Add the dash: use letters, a dash, then digits, such as SEC-1234.";
+  return "Use 2 to 6 capital letters, a dash, then up to 6 digits, such as SEC-1234.";
+};
 /** Request flow: reason (required) -> duration (60 min max) -> SIMULATED hardware-key prompt. No key, credential or challenge is read or generated. */
 export function RequestElevation() {
   const L = useLayer(); const el = useElevation();
@@ -57,7 +64,7 @@ export function RequestElevation() {
             <div className={"field" + (terr ? " err" : "")} style={{ maxWidth: 420 }}>
               <label htmlFor="elTicket">Ticket reference (required)</label>
               <input className="input" style={{ maxWidth: 220 }} id="elTicket" maxLength={12} autoComplete="off" placeholder="SEC-1234" aria-invalid={terr} aria-describedby="elTicketH" value={ticket} onChange={(e) => { setTicket(e.target.value.toUpperCase()); setTerr(false); }} />
-              <span className="help" id="elTicketH" style={terr ? ERR : undefined}>{terr ? <><Icon name="alert" style={ERR_IC} />{ELEV_FAIL.ticket + "."}</> : "2 to 6 capital letters, a dash, up to 6 digits, such as SEC-1234. Recorded in every audit entry of this session."}</span>
+              <span className="help" id="elTicketH" style={terr ? ERR : undefined}>{terr ? <><Icon name="alert" style={ERR_IC} />{ticketError(ticket)}</> : "2 to 6 capital letters, a dash, up to 6 digits, such as SEC-1234. Recorded in every audit entry of this session."}</span>
             </div>
             <div className="field" style={{ maxWidth: 220 }}>
               <label htmlFor="elMins">Duration (maximum {ELEV_MAX_MIN} minutes)</label>

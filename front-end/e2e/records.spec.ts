@@ -78,8 +78,8 @@ test("control: the record page, a test page, the request-exception form and the 
   await expect(p).toHaveURL(/\/ws\/controls\/[^/]+$/);
   const cid = decodeURIComponent(new URL(p.url()).pathname.split("/").pop()!);
   await expect(p.getByRole("navigation", { name: "Breadcrumb" })).toContainText(cid);
-  await expect(p.getByRole("heading", { level: 3, name: "Owner attestation" })).toBeVisible();
-  await expect(p.getByRole("heading", { level: 3, name: "Exceptions & waivers" })).toBeVisible();
+  await expect(p.getByRole("heading", { level: 2, name: "Owner attestation" })).toBeVisible();
+  await expect(p.getByRole("heading", { level: 2, name: "Exceptions & waivers" })).toBeVisible();
 
   // request exception is a form page; validation is announced and nothing is lost on Cancel without typing
   await p.getByRole("button", { name: "Request exception" }).click();
@@ -107,7 +107,7 @@ test("control: the record page, a test page, the request-exception form and the 
   await p.getByRole("table", { name: "Tests", exact: true }).locator("tbody tr").first().locator("td").nth(1).click();
   await expect(p).toHaveURL(/\/ws\/controls\/test\/[^/]+$/);
   await expect(p.getByRole("navigation", { name: "Breadcrumb" })).toContainText("Tests");
-  await expect(p.getByRole("heading", { level: 3, name: "Test logic" })).toBeVisible();
+  await expect(p.getByRole("heading", { level: 2, name: "Test logic" })).toBeVisible();
   await p.getByRole("link", { name: "Controls" }).first().click();
   await expect(p).toHaveURL(/\/ws\/controls$/);
 
@@ -152,7 +152,7 @@ test("vendor: add on its own page, land on the record, reassess and waiver are f
   await expect(p.getByRole("heading", { level: 1, name: "Northwind Messaging" })).toBeVisible();
   const id = new URL(p.url()).pathname.split("/").pop()!;
   await expect(p.getByRole("navigation", { name: "Breadcrumb" })).toContainText(id);
-  await expect(p.getByRole("heading", { level: 3, name: "Certificates & attestations" })).toBeVisible();
+  await expect(p.getByRole("heading", { level: 2, name: "Certificates & attestations" })).toBeVisible();
 
   // a short dialog adds a certificate and the page updates behind it
   await p.getByRole("button", { name: "Add certificate" }).click();
@@ -196,7 +196,7 @@ test("people: add a contractor on its own page, open the person page, offboardin
   await p.getByRole("button", { name: "Add contractor" }).last().click();
   await expect(p).toHaveURL(/\/ws\/people\/[^/]+$/);
   await expect(p.getByRole("heading", { level: 1, name: "Jordan Reyes" })).toBeVisible();
-  await expect(p.getByRole("heading", { level: 3, name: "Device posture" })).toBeVisible();
+  await expect(p.getByRole("heading", { level: 2, name: "Device posture" })).toBeVisible();
   await p.getByRole("button", { name: "Offboard" }).click();
   await expect(p.getByRole("dialog", { name: "Offboard Jordan Reyes" })).toBeVisible();
   await p.keyboard.press("Escape");

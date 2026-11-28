@@ -49,8 +49,10 @@ function ControlsList() {
   useData();
   const L = useLayer();
   const go = useGo();
-  useApp((s) => s.role);
+  const role = useApp((s) => s.role);
   const manageWhy = svc.whyCannotManage(), runWhy = svc.whyCannotRunTests();
+  // an external auditor sees only what a live engagement shares, so an empty list needs its reason
+  const emptyText = role === "auditor" ? "No engagement shares controls with you yet. They appear here when management opens one." : undefined;
   const controls: Control[] = scoped("controls", DATA.controls), tests: Test[] = scopedTests(DATA.tests); // an external auditor: only what is shared with them
   const [view, setView] = useModState<View>("controls.view", "controls");
   const [mxSel, setMxSel] = useModState<string[] | null>("controls.mxSel", null);
@@ -159,7 +161,7 @@ function ControlsList() {
           <DataTable<Control> id="controls" label="Controls" rows={controls} rowKey={(c) => c.id} columns={cols} searchText={(c) => `${c.id} ${c.title} ${c.owner} ${c.domain}`}
             tabs={STATUSES.filter((x) => x !== "All").map((x) => ({ key: x, label: x, match: (c: Control) => c.status === x }))}
             filters={[{ key: "fw", label: "Framework", options: scoped("frameworks", DATA.frameworks).map((f) => f.id), labels: FW_ID, get: () => "", test: (c: Control, want: string) => !!(c.map && c.map[want]) }]}
-            onOpen={(c) => go(`/ws/controls/${encodeURIComponent(c.id)}`)} exportName="controls" />
+            onOpen={(c) => go(`/ws/controls/${encodeURIComponent(c.id)}`)} exportName="controls" emptyText={emptyText} />
         </div>
       </div>
     </Page>

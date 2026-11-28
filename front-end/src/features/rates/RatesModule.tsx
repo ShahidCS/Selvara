@@ -50,7 +50,7 @@ function DemoRates() {
   // Roles that can never elevate (support) see no action column: the page banner already says the page is read-only for them.
   const cols = el.canElevate ? allCols : allCols.filter((c) => c.key !== "act");
   const regionTest = (r: svc.RateRow, o: string) => r.region === o || (o === "Americas" && r.code === "US");
-  const decide = (r: svc.RateRow, ok: boolean) => L.openModal((ok ? "Release held rate: " : "Reject held rate: ") + r.country, (close) => <HeldRequestForm code={r.code} ok={ok} close={close} />);
+  const decide = (r: svc.RateRow, ok: boolean) => L.openModal(ok ? "Release held rate" : "Reject held rate", (close) => <HeldRequestForm code={r.code} ok={ok} close={close} />);
   const refresh = async () => {
     setRefreshing(true);
     try { await svc.refreshRates(); } catch (e) { setRefreshing(false); L.toast(sodMessage(e, "Could not refresh the rates"), false); return; }

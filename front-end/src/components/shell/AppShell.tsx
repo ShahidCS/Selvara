@@ -179,7 +179,7 @@ function Frame({ children }: { children: ReactNode }) {
   return (
     <div id="app" className={`${s.collapsed ? "collapsed" : ""}${s.mobOpen ? " mobonly-open" : ""}`}>
       <Head><title>{docTitle}</title></Head>
-      <a href="#content" className="skip" onClick={(e) => { e.preventDefault(); document.getElementById("content")?.focus(); }}>Skip to content</a>
+      <a href="#content" className="vh skip" onClick={(e) => { e.preventDefault(); document.getElementById("content")?.focus(); }}>Skip to content</a>
       <Sidebar />
       <Topbar />
       <main id="content" tabIndex={-1}>

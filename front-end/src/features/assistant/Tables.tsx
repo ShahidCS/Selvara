@@ -60,6 +60,14 @@ export function AgentsTab({ manage }: { manage: boolean }) {
         </div>
       );
   };
+  // the cards keep their buttons in view (a card has room); the table folds them into More actions (A3)
+  const cardActions = (a: Agent) => (manage ? (
+      <div className="btngrp" style={{ justifyContent: "flex-end", flexWrap: "nowrap", whiteSpace: "nowrap" }}>
+        <button className="btn btn-ghost sm" disabled={a.status !== "Active"} title={a.status === "Active" ? "Run now" : "Only an active agent can run"} aria-label={`Run ${a.name} now`} onClick={() => run(a.id)}><Icon name="play" /></button>
+        <button className="btn btn-ghost sm" disabled={a.status === "Pending approval"} title={a.status === "Pending approval" ? "Waiting for a different admin or owner to approve" : undefined} onClick={() => toggle(a.id)}>{a.status === "Active" ? "Pause" : a.status === "Pending approval" ? "Awaiting approval" : "Request enable"}</button>
+        <button className="btn btn-ghost sm" title="Delete agent" aria-label={`Delete agent ${a.name}`} onClick={() => del(a)}><Icon name="trash" /></button>
+      </div>
+    ) : <span style={{ color: "var(--faint)", fontSize: ".75rem" }}>View only</span>);
   const actionsCell = (a: Agent) => (manage ? (
       <RowActions of={a.name} actions={[
         { label: "Run now", icon: "play", name: `Run ${a.name} now`, whyNot: a.status === "Active" ? null : "Only an active agent can run", run: () => run(a.id) },
@@ -86,7 +94,7 @@ export function AgentsTab({ manage }: { manage: boolean }) {
       <AgentSummary manage={manage} />
       <AgentLists />
       <div style={{ display: "flex", justifyContent: "flex-end" }}><Segmented<"cards" | "table"> label="Show agents as" value={view} onChange={(v) => setView(v)} options={[{ value: "cards", label: "Cards" }, { value: "table", label: "Table" }]} /></div>
-      {view === "cards" ? <AgentCards rows={svc.ASST.agents} autonomy={autonomyCell} actions={actionsCell} /> : (
+      {view === "cards" ? <AgentCards rows={svc.ASST.agents} autonomy={autonomyCell} actions={cardActions} /> : (
       <DataTable<Agent> id="agents" label="Agents" rows={svc.ASST.agents} rowKey={(a) => a.id} columns={cols} searchText={(a) => `${a.name} ${a.trigger} ${a.runsAs}`}
         tabs={["Active", "Pending approval", "Paused"].map((st) => ({ key: st, label: st, match: (a: Agent) => a.status === st }))} exportName="agents" />
       )}

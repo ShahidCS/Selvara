@@ -57,13 +57,16 @@ test("frameworks: the library is a table, a framework is a page with requirement
   await p.getByRole("searchbox", { name: "Search Frameworks" }).fill("");
   await expect(table.locator("tbody tr")).toHaveCount(all);
 
-  // the scope toggle works on its own and does not open the row
-  const scope = table.getByRole("button", { name: /out of scope|in scope/i }).first();
-  const before = await scope.getAttribute("aria-pressed");
-  await scope.click();
+  // the scope toggle (in the row's More actions menu, A3) works on its own and does not open the row
+  const scopeCell = table.locator("tbody tr").first().locator("td[data-k='scope']");
+  const before = await scopeCell.innerText();
+  await table.getByRole("button", { name: /^More actions for / }).first().click();
+  await p.getByRole("menuitem", { name: /scope/i }).click();
   await expect(p).toHaveURL(/\/ws\/frameworks$/);
-  await expect(scope).not.toHaveAttribute("aria-pressed", before!);
-  await scope.click();
+  await expect(scopeCell).not.toHaveText(before);
+  await table.getByRole("button", { name: /^More actions for / }).first().click();
+  await p.getByRole("menuitem", { name: /scope/i }).click();
+  await expect(scopeCell).toHaveText(before);
 
   await table.locator("tbody tr").first().locator("td").nth(1).click();
   await expect(p).toHaveURL(/\/ws\/frameworks\/[^/]+$/);

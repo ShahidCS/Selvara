@@ -5,8 +5,10 @@ import { useEffect, useState } from "react";
 import { DataTable, Empty, Icon, StatusChip, type DTColumn, Skeleton } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import * as svc from "@/services/help";
+import { utcMin } from "@/components/kit/serverRequests";
 
-const when = (ms: number) => new Date(ms).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+/** UTC, as every other Admin Console table. */
+const when = utcMin;
 const message = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
 
 export function SupportQuestions() {
@@ -23,7 +25,7 @@ export function SupportQuestions() {
     { key: "subject", header: "Question", value: (x) => x.subject, render: (x) => x.subject, sub: (x) => `${x.company ?? ""} · ${x.asker} · ${svc.topicName(x.topic)}` },
     { key: "updated", header: "Updated", nowrap: true, value: (x) => when(x.updatedAt), sortBy: (x) => x.updatedAt, render: (x) => when(x.updatedAt) },
     { key: "status", header: "Status", value: (x) => x.status, render: (x) => <StatusChip s={x.status} /> },
-    { key: "open", header: "Open", hideHeader: true, align: "end", locked: true, render: (x) => <button className="btn btn-ghost sm" aria-label={`Open ${x.ref}`} onClick={() => setSel(x.id)}>Open</button> },
+    { key: "open", header: "View", hideHeader: true, align: "end", locked: true, render: (x) => <button className="btn btn-ghost sm" aria-label={`View ${x.ref}`} onClick={() => setSel(x.id)}>View</button> },
   ];
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -42,7 +44,7 @@ function Thread({ q, onDone, onClose, L }: { q: svc.HelpQ; onDone: () => void; o
   const run = async (f: () => Promise<unknown>, done: string) => { setBusy(true); setErr(""); try { await f(); setText(""); L.toast(done); onDone(); } catch (e) { setErr(message(e, "That did not work. Try again.")); } finally { setBusy(false); } };
   return (
     <section className="card" aria-labelledby={`sq-${q.id}`}>
-      <div className="c-head"><h2 id={`sq-${q.id}`}>{q.ref}: {q.subject}</h2><StatusChip s={q.status} /><button className="btn btn-ghost sm" style={{ marginLeft: "auto" }} onClick={onClose}><Icon name="x" />Close panel</button></div>
+      <div className="c-head"><h2 id={`sq-${q.id}`}>{q.ref}: {q.subject}</h2><StatusChip s={q.status} /><button className="btn btn-ghost sm" style={{ marginLeft: "auto" }} onClick={onClose}><Icon name="x" />Hide</button></div>
       <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         <p className="cell-sub" style={{ margin: 0 }}>{q.company} · asked by {q.asker} · {svc.topicName(q.topic)}</p>
         <ol className="help-thread" aria-label={`Messages on ${q.ref}`}>

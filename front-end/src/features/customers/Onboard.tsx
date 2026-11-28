@@ -46,7 +46,7 @@ export function OnboardForm({ close }: { close: () => void }) {
   const cls = (f: F) => "field" + (errs[f] ? " err" : "");
   return (
     <>
-      <p className="field help" style={{ marginBottom: 14 }}>Fields marked <span aria-hidden="true">*</span> are required. Creates a new tenant with a company admin. The admin receives an invite and enrols MFA at first sign-in. Region is locked at creation for data-residency.</p>
+      <p className="field help" style={{ marginBottom: 14 }}>Fields marked <span aria-hidden="true">*</span> are required. Creates a new tenant with a company admin. New customers start on a 30-day trial of the chosen plan. The admin receives an invite and enrols MFA at first sign-in. Region is locked at creation for data-residency.</p>
       <div className="grid2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
         <div className={cls("oName")}><label htmlFor="oName">Company name<Req /></label><input className="input" {...fp("oName")} placeholder="e.g. Globex Pay" data-focus maxLength={100} value={name} onChange={(x) => { setName(x.target.value); clear("oName"); }} />{msg("oName")}</div>
         <div className="field"><label htmlFor="oRegion">Region (data residency)</label><SelectList className="select" id="oRegion" value={region} onChange={(x) => setRegion(x.target.value)}>{svc.ONBOARD_REGIONS.map((r) => <option key={r}>{r}</option>)}</SelectList></div>

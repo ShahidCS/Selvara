@@ -82,7 +82,7 @@ function UploadFile({ id, close }: { id: string; close: () => void }) {
     setBusy(true);
     try { await svc.uploadAttachment(id, file); close(); L.toast("File attached"); } catch (x) { setErr(uiMessage(x)); setBusy(false); }
   };
-  if (!configured) return <><p style={{ margin: 0 }}>File storage is not configured yet. The platform owner creates the private evidence bucket first (SUPABASE.md section 4d).</p><LayerFoot><button className="btn btn-secondary" onClick={close}>Close</button></LayerFoot></>;
+  if (!configured) return <><p style={{ margin: 0 }}>File uploads aren&apos;t available yet. Contact your platform administrator.</p><LayerFoot><button className="btn btn-secondary" onClick={close}>Close</button></LayerFoot></>;
   return (
     <>
       <div>

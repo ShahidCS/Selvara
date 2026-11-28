@@ -7,7 +7,7 @@ import { gotoModule, nextPush, openAs, switchTo } from "./helpers";
    approvals live in memory. */
 const card = (p: Page) => p.getByRole("region", { name: "What visitors can see" });
 const sw = (p: Page, name: string) => card(p).getByRole("switch", { name });
-const h3 = (p: Page, name: string) => p.locator("main#content h3", { hasText: new RegExp(`^${name}$`) });
+const h3 = (p: Page, name: string) => p.locator("main#content h2", { hasText: new RegExp(`^${name}$`) });
 async function preview(p: Page) { await p.getByRole("button", { name: "Preview public page" }).click(); await expect(p.getByText("Preview: this is the page your customers see.")).toBeVisible(); }
 async function backToAdmin(p: Page) { await p.getByRole("button", { name: "Back to admin" }).click(); await expect(card(p)).toBeVisible(); }
 

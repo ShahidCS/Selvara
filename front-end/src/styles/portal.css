@@ -1377,8 +1377,7 @@ form:not(.rec-form):not([style*="gap"])>.field+*,form:not(.rec-form):not([style*
 #toast[data-on]{opacity:1;transform:translateX(-50%) translateY(0)}
 #toast[data-action],#toast[data-on]{pointer-events:auto} /* C2: hovering any toast holds it */
 /* C2 (A2-5): the skip link is hidden until focused, then shows at the top left */
-.skip{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-.skip:focus,.skip:focus-visible{position:fixed;top:8px;left:8px;width:auto;height:auto;clip:auto;overflow:visible;z-index:300;padding:8px 14px;background:var(--surface);color:var(--ink);border:2px solid var(--ring);border-radius:var(--radius-full);font-weight:500;text-decoration:none}
+.vh.skip:focus,.vh.skip:focus-visible{margin:0;position:fixed;top:8px;left:8px;width:auto;height:auto;clip:auto;overflow:visible;z-index:300;padding:8px 14px;background:var(--surface);color:var(--ink);border:2px solid var(--ring);border-radius:var(--radius-full);font-weight:500;text-decoration:none}
 
 /* ---------- C1-C4: the card grid (CardGrid in components/ui/Blocks.tsx) ----------
    Up to --cols cards per row, one width, the shared gap for rows and columns. Cards in a row stretch to one height; a short last row grows to
@@ -1479,15 +1478,17 @@ th:hover .col-rs::after,.col-rs:focus-visible::after{opacity:1}
 .tbl.dt-fixed td .dt-c.dt-c-act .btngrp{flex-wrap:nowrap}
 
 /* C4: touch density on phones (below 760px). Buttons, selects, tabs and pagination are at least 44px, the size recommended for touch; WCAG's
-   24px minimum is met everywhere else. Sizes in rem so they also grow with large text. */
+   24px minimum is met everywhere else. A control already larger (large text) keeps its size. The top bar's icon buttons stay 36px where six
+   of them at 44px cannot fit: below 360px and with large text (still above the 24px minimum). */
 @media (max-width:760px){
-  .btn,.btn.sm,.select,.lb-btn,.fchip,.dt-sortbtn{min-height:2.75rem}
-  .btn,.btn.sm{height:auto}
-  .icon-btn{width:2.75rem;height:2.75rem}
-  .tab,.seg button{min-height:2.75rem}
-  .pg-b{min-width:2.75rem;height:2.75rem}
-  .settings-sec a{min-height:2.75rem}
+  .btn,.btn.sm,.select,.lb-btn,.fchip,.dt-sortbtn{min-height:44px}
+  .icon-btn{width:44px;height:44px}
+  .tab,.seg button{min-height:44px}
+  .pg-b{min-width:44px;height:44px}
+  .settings-sec a{min-height:44px}
+  :root[data-text="large"] #topbar .icon-btn{width:36px;height:36px}
 }
+@media (max-width:359.98px){#topbar .icon-btn{width:36px;height:36px}}
 
 /* ============================ LARGE TEXT (EDGE-13) ============================
    <html data-text="large"> when the browser's text size is above its default (hooks/useLargeText.ts; page zoom does not set it).

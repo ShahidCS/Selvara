@@ -64,8 +64,8 @@ export function ApiRates() {
             : view === "requests" ? <div style={{ padding: 16 }}><RatesRequests /></div>
             : <DataTable<Rate> id="rates-api" label="Exchange rates and tax" rows={d.rates} rowKey={(r) => r.code} columns={cols} searchText={(r) => `${r.country} ${r.currency} ${r.code}`}
               rowActions={s.loaded && !s.canElevate ? undefined : (r) => r.status === "Held" ? [
-                { label: "Release (needs approval)", whyNot: lock ?? null, run: () => L.openModal(`Release the held rate: ${r.country}`, (close) => <HeldForm r={r} release close={close} />) },
-                { label: "Reject, keep the rate in force", whyNot: lock ?? null, run: () => L.openModal(`Reject the held rate: ${r.country}`, (close) => <HeldForm r={r} release={false} close={close} />) },
+                { label: "Release (needs approval)", whyNot: lock ?? null, run: () => L.openModal("Release held rate", (close) => <HeldForm r={r} release close={close} />) },
+                { label: "Reject, keep the rate in force", whyNot: lock ?? null, run: () => L.openModal("Reject held rate", (close) => <HeldForm r={r} release={false} close={close} />) },
               ] : r.currency === "USD" && r.code === "US" ? [] : [{ label: "Override (needs approval)", whyNot: lock ?? null, run: () => L.openDrawer(`Override ${r.country}`, "Currency, exchange rate and tax", (close) => <OverrideForm r={r} close={close} />) }]}
               tabs={[{ key: "Held", label: "Held", match: (r: Rate) => r.status === "Held" }, { key: "Applied", label: "Applied", match: (r: Rate) => r.status === "Applied" }, { key: "Reference", label: "Reference only", match: (r: Rate) => r.status === "Reference" }]}
               filters={[{ key: "region", label: "Region", options: Array.from(new Set(d.rates.map((r) => r.region).filter(Boolean))).sort(), get: (r) => r.region }]} exportName="rates" />}
@@ -86,7 +86,7 @@ function HeldForm({ r, release, close }: { r: Rate; release: boolean; close: () 
   };
   return (
     <>
-      <dl className="meta-grid lstart" style={{ marginTop: 0 }}><dt>In force</dt><dd className="num">{fmt(r.rate)} {r.currency} per USD</dd><dt>Proposed</dt><dd className="num">{fmt(r.candidate?.rate ?? 0)}</dd><dt>European Central Bank</dt><dd className="num">{r.candidate?.ecb ? fmt(r.candidate.ecb) : "—"}</dd><dt>open.er-api.com</dt><dd className="num">{r.candidate?.er ? fmt(r.candidate.er) : "—"}</dd><dt>Why held</dt><dd>{r.candidate?.reason}</dd></dl>
+      <dl className="meta-grid lstart" style={{ marginTop: 0 }}><dt>Country</dt><dd>{r.country}</dd><dt>In force</dt><dd className="num">{fmt(r.rate)} {r.currency} per USD</dd><dt>Proposed</dt><dd className="num">{fmt(r.candidate?.rate ?? 0)}</dd><dt>European Central Bank</dt><dd className="num">{r.candidate?.ecb ? fmt(r.candidate.ecb) : "—"}</dd><dt>open.er-api.com</dt><dd className="num">{r.candidate?.er ? fmt(r.candidate.er) : "—"}</dd><dt>Why held</dt><dd>{r.candidate?.reason}</dd></dl>
       <p className="field help">{release ? "A second platform super admin approves the release; until then the rate in force stays." : "The proposed value is discarded and the rate in force stays. The next refresh checks again."}</p>
       <ReasonTicket p="hr" reason={reason} setReason={(x) => { setReason(x); setErr(""); }} ticket={ticket} setTicket={(x) => { setTicket(x); setErr(""); }} />
       <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>

@@ -44,10 +44,12 @@ const need = (id: string) => { const a = findAudit(id); if (!a) throw new SodErr
 export const whyCannotManage = (): string | null => roleReason("managing an audit", "admin", "owner");
 const leadName = (a: any) => String(a.lead).replace(/^[^,]+,\s*/, "");
 /** Auditor actions (raise information requests, draft findings) need the auditor role, an engagement assigned to them and shared access. */
+const AUDITOR_ONLY = "Only the engagement's external auditor raises information requests and drafts findings.";
+const notAuditor = (): string | null => (baseRole(getActor().roleId) === "auditor" ? null : AUDITOR_ONLY);
 export function whyCannotAuditorAct(a: any): string | null {
   // production: the server sends an auditor only the engagements assigned to them while access is live
-  if (API_ON) return roleReason("this auditor action", "auditor") || (a.auditorAccess === "granted" ? null : a.auditorAccess === "ended" ? "Auditor access for this engagement has ended." : "Auditor access has not been granted for this engagement yet.");
-  return roleReason("this auditor action", "auditor")
+  if (API_ON) return notAuditor() || (a.auditorAccess === "granted" ? null : a.auditorAccess === "ended" ? "Auditor access for this engagement has ended." : "Auditor access has not been granted for this engagement yet.");
+  return notAuditor()
     || (/External/.test(a.lead) && samePerson(getActor().name, leadName(a)) ? null : "You are not the assigned auditor for this engagement.")
     || (a.auditorAccess === "granted" ? null : a.auditorAccess === "ended" ? "Auditor access for this engagement has ended." : "Auditor access has not been granted for this engagement yet.");
 }

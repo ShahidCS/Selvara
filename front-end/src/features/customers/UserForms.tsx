@@ -30,6 +30,7 @@ export function UserForm({ cid, uid, close }: { cid: string; uid?: string; close
   };
   return (
     <>
+      {uid ? null : <p style={{ margin: "0 0 6px" }}>New user for <strong>{custName(cid)}</strong>.</p>}
       <p className="field help" style={{ margin: "0 0 10px" }}>Fields marked <span aria-hidden="true">*</span> are required.</p>
       <div className={"field" + (err?.f === "name" ? " err" : "")}><label htmlFor="uf-name">Full name <span aria-hidden="true" style={{ color: "var(--bad-ink)" }}>*</span></label><input className="input" id="uf-name" data-focus placeholder="e.g. Dana Fischer" maxLength={100} required aria-required="true" aria-invalid={err?.f === "name"} aria-describedby={err?.f === "name" ? "uf-err" : undefined} value={name} onChange={(x) => { setName(x.target.value); setErr(null); }} />
         {err?.f === "name" ? <span className="help" id="uf-err" role="alert" style={{ color: "var(--bad-ink)" }}>{err.m}</span> : null}</div>
@@ -43,7 +44,7 @@ export function UserForm({ cid, uid, close }: { cid: string; uid?: string; close
     </>
   );
 }
-export const openAddUser = (L: ReturnType<typeof useLayer>, cid: string) => { setModState("customers.tab", "users"); L.openModal("Add user, " + custName(cid), (close) => <UserForm cid={cid} close={close} />); };
+export const openAddUser = (L: ReturnType<typeof useLayer>, cid: string) => { setModState("customers.tab", "users"); L.openModal("Add user", (close) => <UserForm cid={cid} close={close} />); };
 export const openEditUser = (L: ReturnType<typeof useLayer>, uid: string, cid: string) => { const u = svc.findUser(uid); if (!u) return; L.openModal("Edit " + u.name, (close) => <UserForm cid={cid} uid={uid} close={close} />); };
 
 /** Prototype: uChangeRole / uDoRole. */
@@ -58,13 +59,14 @@ function RoleForm({ cid, uid, close }: { cid: string; uid: string; close: () => 
   };
   return (
     <>
+      {u ? <p style={{ margin: "0 0 10px" }}><strong>{u.name}</strong> at {custName(cid)} has the {u.role} role.</p> : null}
       <div className="field"><label htmlFor="uf-role2">Role</label><SelectList className="select" id="uf-role2" value={role} onChange={(x) => setRole(x.target.value)}>{svc.USER_ROLES.map((r) => <option key={r}>{r}</option>)}</SelectList></div>
       <p className="field help">Role changes take effect at the user&apos;s next sign-in and are written to the audit log.</p>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" onClick={go} disabled={gate.locked} title={gate.title}>Update role</button></LayerFoot>
     </>
   );
 }
-export const openChangeRole = (L: ReturnType<typeof useLayer>, uid: string, cid: string) => { const u = svc.findUser(uid); if (!u) return; L.openModal("Change role, " + u.name, (close) => <RoleForm cid={cid} uid={uid} close={close} />); };
+export const openChangeRole = (L: ReturnType<typeof useLayer>, uid: string, cid: string) => { const u = svc.findUser(uid); if (!u) return; L.openModal("Change role", (close) => <RoleForm cid={cid} uid={uid} close={close} />); };
 
 /** Prototype: uRemove / uDoRemove. */
 function RemoveBody({ cid, uid, close }: { cid: string; uid: string; close: () => void }) {
@@ -117,8 +119,11 @@ export const openSuspendUser = (L: ReturnType<typeof useLayer>, uid: string, cid
 export function openActivity(L: ReturnType<typeof useLayer>, uid: string) {
   const u = svc.findUser(uid); if (!u) return;
   const rows = ADMIN_AUDIT.filter((l) => l.object.includes(u.name)).slice().reverse().slice(0, 8);
-  L.openModal("Activity, " + u.name, rows.length ? (
-    <div className="tbl-wrap"><table className="tbl"><thead><tr><th scope="col">When (UTC)</th><th scope="col">Action</th><th scope="col">Detail</th></tr></thead>
-      <tbody>{rows.map((l) => <tr key={l.seq}><td style={{ color: "var(--muted)" }} className="num">{l.at}</td><td className="num">{l.action}</td><td>{l.object}</td></tr>)}</tbody></table></div>
-  ) : <Empty compact icon="log" title="No recent platform events recorded for this user" />);
+  L.openModal("View activity", <>
+    <p style={{ margin: "0 0 10px" }}><strong>{u.name}</strong> ({u.email}), latest platform events.</p>
+    {rows.length ? (
+      <div className="tbl-wrap"><table className="tbl"><thead><tr><th scope="col">When (UTC)</th><th scope="col">Action</th><th scope="col">Detail</th></tr></thead>
+        <tbody>{rows.map((l) => <tr key={l.seq}><td style={{ color: "var(--muted)" }} className="num">{l.at}</td><td className="num">{l.action}</td><td>{l.object}</td></tr>)}</tbody></table></div>
+    ) : <Empty compact icon="log" title="No recent platform events recorded for this user" />}
+  </>);
 }
