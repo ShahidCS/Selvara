@@ -11,7 +11,7 @@ It builds on the first review ([UI_REVIEW.md](UI_REVIEW.md), v0.2, 279 findings)
 
 ## Owner decisions and implementation (2026-11-28)
 
-All 21 items were approved: D1 a tab row below 1440px, D2 the badge under the label only when both do not fit, D3 uppercase for KPI labels only with a 12px minimum. Every action is implemented on branch `claude/ecstatic-knuth-xymoyc` (see CHANGELOG "Unreleased" and DESIGN_SYSTEM "Second UI review"), with these open points:
+All 21 items were approved: D1 a tab row below 1440px, D2 the badge under the label only when both do not fit, D3 uppercase for KPI labels only with a 12px minimum. Every action is implemented and released in v0.4.3 (pull requests #149 and #150; see CHANGELOG [0.4.3] and DESIGN_SYSTEM "Second UI review"), with these notes:
 
 | Item | Open point |
 |---|---|

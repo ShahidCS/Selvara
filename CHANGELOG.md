@@ -4,7 +4,11 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-11-28
+
 Second UI review (v0.4): the owner's approved decisions (docs/architecture/UI_REVIEW_2.md, D1 tabs, D2 wrap, D3 one tier), including the owner's answers on A6 (risk scores, My Work task buttons).
+
+**Deploy notes (production):** no migration (the schema stays at 17) and no new secret or setting. Two server routes are added on the existing tables: `POST ws/audits/:id/stage/undo` and `POST ws/risks/:id/scores`. Behaviour people will notice: when the server no longer accepts a session, the browser now signs out and goes to sign-in (the page and an open form are kept in that tab for the same person), and risk scores need an explicit Save. Merge this version bump before pushing the signed tag `v0.4.3`: the release workflow refuses a tag whose commit is not versioned 0.4.3.
 
 ### Added
 - A page skeleton while a module loads, "This page didn't load" with Retry when it fails or crashes, and an offline banner (A1).
