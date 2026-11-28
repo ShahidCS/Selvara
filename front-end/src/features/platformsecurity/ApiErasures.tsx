@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Chip, Icon, Table, Empty } from "@/components/ui";
 import { ELEVATE_TEXT, type ElevationState } from "@/components/kit/admin/ServerElevation";
+import { askReason } from "@/components/kit/ReasonDialog";
 import { apiMessage, utcMin } from "@/components/kit/serverRequests";
 import { LayerFoot } from "@/components/shell/LayerProvider";
 import { useLayer } from "@/hooks/useLayer";
@@ -19,10 +20,9 @@ export function ApiErasures({ s }: { s: ElevationState }) {
   const [rows, setRows] = useState<Erasure[] | null>(null); const [err, setErr] = useState("");
   useEffect(() => { let on = true; apiFetch<Erasure[]>("/admin/erasures").then((x) => { if (on) { setRows(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load the erasures")); }); return () => { on = false; }; }, [v]);
   const lock = s.locked ? ELEVATE_TEXT : undefined;
-  const complete = async (x: Erasure) => {
-    try { await apiFetch(`/admin/erasures/${encodeURIComponent(x.userId)}/complete`, { method: "POST", body: "{}" }); bumpData(); L.toast(`${x.pseudonym}: erased`); }
-    catch (e) { L.toast(apiMessage(e, "Could not complete the erasure"), false); }
-  };
+  /** Erasure cannot be undone: it is confirmed first, naming the person and what is removed. Cancel has the first focus. */
+  const confirmErase = (x: Erasure) => askReason(L, { title: `Erase ${x.person}'s account?`, label: "", danger: true, focusCancel: true, confirm: "Erase account", intro: <EraseSummary x={x} />,
+    run: async () => { await apiFetch(`/admin/erasures/${encodeURIComponent(x.userId)}/complete`, { method: "POST", body: "{}" }); return `${x.pseudonym}: erased`; } });
   return (
     <section className="card" aria-labelledby="era-h">
       <div className="c-head"><h3 id="era-h">Account erasure</h3>
@@ -41,7 +41,7 @@ export function ApiErasures({ s }: { s: ElevationState }) {
                   <td className="r">{s.canElevate && x.status === "Scheduled" ? (
                     <div className="btngrp" style={{ justifyContent: "flex-end" }}>
                       <button className="btn btn-ghost sm" disabled={!!lock} title={lock} aria-label={`Cancel erasure: ${x.person}`} onClick={() => L.openModal(`Cancel the erasure of ${x.person}`, (close) => <Cancel x={x} close={close} />)}><Icon name="x" />Cancel</button>
-                      {x.due ? <button className="btn btn-danger sm" disabled={!!lock} title={lock} aria-label={`Erase now: ${x.person}`} onClick={() => complete(x)}><Icon name="trash" />Erase now</button> : null}
+                      {x.due ? <button className="btn btn-danger sm" disabled={!!lock} title={lock} aria-label={`Erase now: ${x.person}`} onClick={() => confirmErase(x)}><Icon name="trash" />Erase now</button> : null}
                     </div>
                   ) : null}</td>
                 </tr>
@@ -89,6 +89,21 @@ function Cancel({ x, close }: { x: Erasure; close: () => void }) {
       <p className="field help" id="era-cerr" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
       <p className="field help">The account is unblocked at once. Recorded in the platform audit log.</p>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Keep scheduled</button><button className="btn btn-primary" disabled={busy} onClick={go}>Cancel the erasure</button></LayerFoot>
+    </>
+  );
+}
+
+/** What "Erase account" removes (server erasure.ts and migration 0015), said before it happens. */
+function EraseSummary({ x }: { x: Erasure }) {
+  return (
+    <>
+      <p style={{ margin: "0 0 8px" }}>This erases <strong>{x.person}</strong> ({x.email}) for good. It cannot be undone.</p>
+      <ul style={{ margin: "0 0 8px", paddingLeft: 18, lineHeight: 1.55 }}>
+        <li>Their sign-in account, credentials and sessions are removed. The account stays blocked.</li>
+        <li>Their name is replaced with the pseudonym <strong>{x.pseudonym}</strong> in audit entries and workspace records.</li>
+        <li>Their email and client addresses are removed.</li>
+      </ul>
+      <p className="field help" style={{ margin: 0 }}>Ticket <span className="num">{x.ticket}</span>. Recorded in the platform audit log; each company&apos;s log shows only the pseudonym.</p>
     </>
   );
 }
