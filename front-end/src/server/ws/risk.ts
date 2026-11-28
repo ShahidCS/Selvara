@@ -235,6 +235,31 @@ export function riskRoutes(h: WsHelpers) {
     await save(t, rec); await t.audit("risk.scored", `${r.id} ${field}=${v}`, "Risk");
     return { value: v, invalidated: invalidated ?? "" };
   });
+  /* A6 (owner decision): the six scores are saved together, only with an explicit Save, and saving still makes the person the last editor
+     (SOD_MATRIX). Undo sends the scores from before with `expect`, the scores the save left: if anyone changed them since, it is refused (409). */
+  const scoresR = edit(async (_d, t, rec, b) => {
+    const r = rec.data; const cur = r as unknown as Record<string, number>;
+    const set = (v: unknown, all: boolean): Record<string, number> => {
+      if (!v || typeof v !== "object" || Array.isArray(v)) invalid("Scores are required.");
+      const o = v as Record<string, unknown>; const out: Record<string, number> = {};
+      for (const k of Object.keys(o)) { if (!(RISK_SCORES as readonly string[]).includes(k)) invalid("Invalid score field"); out[k] = riskScore(o[k]); }
+      if (all && RISK_SCORES.some((f) => out[f] === undefined)) invalid("Invalid scores");
+      return out;
+    };
+    const next = set(b.scores, false); const expect = b.expect === undefined ? null : set(b.expect, true); const undo = b.undo === true;
+    if (expect && RISK_SCORES.some((f) => cur[f] !== expect[f])) throw new WsConflict("The scores were changed again after your save, so it cannot be undone. Check the current scores.");
+    const before = Object.fromEntries(RISK_SCORES.map((f) => [f, cur[f]]));
+    const changed = RISK_SCORES.filter((f) => next[f] !== undefined && next[f] !== cur[f]);
+    if (!changed.length) invalid("No score changed.");
+    for (const f of changed) cur[f] = next[f];
+    const what = changed.map((f) => `${f}=${cur[f]}`).join(", ");
+    r.reviewed = isoDayOf(t.now); touch(t, r); log(t, r, `${undo ? "Score change undone" : "Scores updated"} (${what})`);
+    const invalidated = await revalidate(t, r);
+    const pendingCancelled = !!r.pendingAcceptance && sRes(r) !== r.pendingAcceptance.score;
+    if (pendingCancelled) await cancelPending(t, r, `residual score changed to ${sRes(r)} before the evidence was verified`);
+    await save(t, rec); await t.audit(undo ? "risk.scored.reverted" : "risk.scored", `${r.id} ${what}`, "Risk");
+    return { before, changed, invalidated: invalidated ?? "", pendingCancelled };
+  });
   const mapC = edit(async (_d, t, rec, b) => {
     const r = rec.data; const cid = str(b.controlId, 40);
     if (!cid || !(await t.get("control", cid))) invalid("Control not found");
@@ -495,7 +520,7 @@ export function riskRoutes(h: WsHelpers) {
   return {
     "GET ws/data/risk": data, "POST ws/risks": create, "POST ws/risks/snapshots": snapshot, "GET ws/risks/snapshots/:id": snapshotGet,
     "POST ws/risks/import": imp, "POST ws/risk-imports/:id/:decision": impDecide,
-    "POST ws/risks/:id/score": scoreR, "POST ws/risks/:id/controls": mapC, "POST ws/risks/:id/controls/:cid/delete": unmapC,
+    "POST ws/risks/:id/score": scoreR, "POST ws/risks/:id/scores": scoresR, "POST ws/risks/:id/controls": mapC, "POST ws/risks/:id/controls/:cid/delete": unmapC,
     "POST ws/risks/:id/actions": addAct, "POST ws/risks/:id/actions/:n/toggle": toggleAct, "POST ws/risks/:id/actions/:n/cancel": cancelAct,
     "POST ws/risks/:id/submit": submit, "POST ws/risks/:id/approve": decideReview(true), "POST ws/risks/:id/request-changes": decideReview(false),
     "POST ws/risks/:id/accept": accept, "POST ws/risks/:id/board-evidence/decision": boardDecide, "POST ws/risks/:id/board-evidence/withdraw": boardWithdraw,

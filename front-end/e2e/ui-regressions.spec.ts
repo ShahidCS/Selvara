@@ -158,6 +158,68 @@ test("A4 (C2-34, C-40): Add risk offers every likelihood and impact score, and s
   await expect(p.getByRole("table", { name: "Risk register" }).getByText("Synthetic test risk for scores")).toBeVisible();
   await s.close();
 });
+/** Opens a risk's details from the register. */
+async function openRisk(p: Page, id: string) {
+  await gotoModule(p, "/ws/risk"); await p.getByRole("tab", { name: /Register/ }).first().click();
+  await p.getByRole("table", { name: "Risk register" }).locator("tbody tr", { hasText: id }).first().click();
+  await expect(p.locator(`#${id}-l`)).toBeVisible();
+}
+test("A6 (C2-35, owner decision): risk scores change only on Save, Save says it makes you the last editor, and Undo restores them", async ({ browser }, ti) => {
+  const s = await openAs(browser, ti, "admin"); const p = s.page;
+  await openRisk(p, "RK-02");
+  const bar = p.getByRole("group", { name: "Unsaved score changes" });
+  // a stray change (an arrow key on a focused select) only changes the draft: nothing is saved, and Discard puts it back
+  await p.locator("#RK-02-l").focus(); await p.keyboard.press("ArrowDown");
+  await expect(bar).toBeVisible();
+  await bar.getByRole("button", { name: "Discard changes" }).click();
+  await expect(bar).toHaveCount(0); await expect(p.locator("#RK-02-l")).toHaveValue("3");
+  // the draft says what changes and the segregation-of-duties effect; the field shows the saved value
+  await p.locator("#RK-02-l").selectOption("5");
+  await expect(bar).toContainText("Inherent: High (12) → Extreme (20)");
+  await expect(bar).toContainText("Saving makes you this risk's last editor, so a different person must then approve it, record its acceptance and close it.");
+  await expect(p.getByText("Saved: 3")).toBeVisible();
+  await bar.getByRole("button", { name: "Save scores" }).click();
+  const toast = p.locator("#toast");
+  await expect(toast).toContainText("Scores saved for RK-02. You are now its last editor.");
+  await expect(bar).toHaveCount(0); await expect(p.locator("#RK-02-l")).toHaveValue("5");
+  await toast.getByRole("button", { name: "Undo" }).click();
+  await expect(toast).toContainText("Score change undone for RK-02");
+  await expect(p.locator("#RK-02-l")).toHaveValue("3");
+  expect(s.errors).toEqual([]);
+  await s.close();
+});
+test("A6: a score change that would withdraw an acceptance is confirmed first, says so, and offers no Undo", async ({ browser }, ti) => {
+  const s = await openAs(browser, ti, "admin"); const p = s.page;
+  await openRisk(p, "RK-11"); // accepted at a Medium residual
+  await p.locator("#RK-11-rl").selectOption("5"); await p.locator("#RK-11-ri").selectOption("5");
+  const bar = p.getByRole("group", { name: "Unsaved score changes" });
+  await expect(bar).toContainText("Saving withdraws the acceptance: the residual rose to Extreme (25), above the accepted band.");
+  await bar.getByRole("button", { name: "Save scores" }).click();
+  const dlg = p.getByRole("dialog", { name: "Save scores and withdraw the acceptance?" });
+  await expect(dlg).toContainText("This cannot be undone.");
+  await expect(dlg.getByRole("button", { name: "Cancel" })).toBeFocused(); // Enter does not withdraw by accident
+  await dlg.getByRole("button", { name: "Cancel" }).click();
+  await expect(bar).toBeVisible(); // still a draft: nothing was saved
+  await bar.getByRole("button", { name: "Save scores" }).click();
+  await p.getByRole("dialog").getByRole("button", { name: "Save and withdraw acceptance" }).click();
+  await expect(p.locator("#toast")).toContainText("Scores saved for RK-11. The acceptance was withdrawn and the risk is Open again.");
+  await expect(p.locator("#toast").getByRole("button", { name: "Undo" })).toHaveCount(0);
+  expect(s.errors).toEqual([]);
+  await s.close();
+});
+test("B3 (B2-14): Acknowledge in My tasks opens the policy text first, as My Work › Policies does", async ({ browser }, ti) => {
+  const s = await openAs(browser, ti, "employee"); const p = s.page;
+  await gotoModule(p, "/ws/work");
+  const row = p.locator("li", { hasText: "Cryptography & Key Management Policy" }).filter({ has: p.getByRole("button", { name: "Acknowledge" }) }).first();
+  await row.getByRole("button", { name: "Acknowledge" }).click();
+  const dlg = p.getByRole("dialog");
+  await expect(dlg.getByRole("document")).toBeVisible(); // the text is shown before anything is recorded
+  await expect(row.getByRole("button", { name: "Acknowledge" })).toBeEnabled(); // nothing recorded yet
+  await dlg.getByRole("button", { name: "Acknowledge" }).click();
+  await expect(p.locator("#toast")).toContainText("Acknowledged Cryptography & Key Management Policy");
+  expect(s.errors).toEqual([]);
+  await s.close();
+});
 test("D1: the Settings menu is a tab row below 1440px and a side menu on wide screens", async ({ browser }, ti) => {
   for (const [w, want] of [[1280, "row"], [1500, "side"]] as const) {
     const s = await openAs(browser, ti, "admin", { width: w, height: 900 });

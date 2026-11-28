@@ -152,6 +152,44 @@ describe("risk register", () => {
     expect((await riskOf(ana.cookie, "RK-01")).invalidatedAcceptance).toBeTruthy();
   });
 
+  it("A6: the scores are saved together with an explicit save, the saver is the last editor, and Undo restores only scores nobody changed since", async () => {
+    const { jordan, casey, ana, owen, priya } = await team();
+    await call("POST", "ws/risks", { title: "Shadow IT tools", ownerId: owen.id, l: 3, i: 3, rl: 2, ri: 3 }, ana.cookie); // residual 6 Medium
+    expect((await call("POST", "ws/risks/RK-01/accept", { by: "CISO", why: "Within appetite", until: day(30) }, jordan.cookie)).status).toBe(200);
+    const six = (r: Record<string, unknown>) => Object.fromEntries(["l", "i", "cl", "ci", "rl", "ri"].map((f) => [f, r[f]]));
+    const start = six(await riskOf(ana.cookie, "RK-01") as unknown as Record<string, unknown>);
+    // several fields in one save: one history line, one audit entry, the acceptance still holds (2x4 = 8 is still Medium)
+    const s1 = await call("POST", "ws/risks/RK-01/scores", { scores: { l: 4, i: 5, rl: 2, ri: 4 } }, casey.cookie);
+    expect(s1.status).toBe(200);
+    expect(body(s1)).toEqual({ ok: true, before: start, changed: ["l", "i", "ri"], invalidated: "", pendingCancelled: false });
+    expect(log("risk.scored").map((x) => x.target)).toEqual(["RK-01 l=4, i=5, ri=4"]);
+    const saved = await riskOf(ana.cookie, "RK-01");
+    expect(saved).toMatchObject({ l: 4, i: 5, ri: 4, status: "Accepted", lastEditedBy: "Casey Morgan" });
+    // checked input: only the six fields, something must change, editors only
+    expect((await call("POST", "ws/risks/RK-01/scores", { scores: { x: 3 } }, casey.cookie)).body).toEqual({ error: "Invalid score field" });
+    expect((await call("POST", "ws/risks/RK-01/scores", { scores: "l=1" }, casey.cookie)).body).toEqual({ error: "Scores are required." });
+    expect((await call("POST", "ws/risks/RK-01/scores", { scores: { l: 4 } }, casey.cookie)).body).toEqual({ error: "No score changed." });
+    expect((await call("POST", "ws/risks/RK-01/scores", { scores: { l: 1 } }, priya.cookie)).status).toBe(403);
+    // Undo with scores that no longer match what the save left is refused, and nothing is overwritten
+    const now = six(await riskOf(ana.cookie, "RK-01") as unknown as Record<string, unknown>);
+    const stale = await call("POST", "ws/risks/RK-01/scores", { scores: start, expect: { ...now, cl: Number(now.cl) === 1 ? 2 : 1 }, undo: true }, casey.cookie);
+    expect(stale.status).toBe(409);
+    expect(stale.body).toEqual({ error: "The scores were changed again after your save, so it cannot be undone. Check the current scores." });
+    expect(six(await riskOf(ana.cookie, "RK-01") as unknown as Record<string, unknown>)).toEqual(now);
+    // Undo with the scores the save left: back to the start, audited as a reversal; undoing is an edit, so the person stays the last editor
+    const u = await call("POST", "ws/risks/RK-01/scores", { scores: start, expect: now, undo: true }, casey.cookie);
+    expect(body(u)).toMatchObject({ ok: true, changed: ["l", "i", "ri"] });
+    expect(six(await riskOf(ana.cookie, "RK-01") as unknown as Record<string, unknown>)).toEqual(start);
+    expect(log("risk.scored.reverted").map((x) => x.target)).toEqual(["RK-01 l=3, i=3, ri=3"]);
+    expect(await riskOf(ana.cookie, "RK-01")).toMatchObject({ lastEditedBy: "Casey Morgan" });
+    // a save that breaks the acceptance (still in place: Undo kept the residual inside its band) withdraws it once and says why
+    expect(body<{ invalidated: string }>(await call("POST", "ws/risks/RK-01/scores", { scores: { rl: 3, ri: 5 } }, casey.cookie)).invalidated).toBe("residual rose to High (15), above the accepted band");
+    expect(await riskOf(ana.cookie, "RK-01")).toMatchObject({ status: "Open", treat: "Mitigate", lastEditedBy: "Casey Morgan" });
+    expect(log("risk.acceptance.invalidated").length).toBe(1);
+    // the last-editor rule is unchanged (owner decision, SOD_MATRIX): the person who saved the scores cannot record the acceptance
+    expect((await call("POST", "ws/risks/RK-01/accept", { by: "CISO", why: "Within appetite", until: day(30) }, casey.cookie)).body).toEqual({ error: "Segregation of duties: you own, edited or submitted this risk, so a different person must record its acceptance." });
+  });
+
   it("Board acceptance above 15: admin records evidence, a second admin or owner verifies; residual changes cancel it", async () => {
     const { jordan, casey, ana, owen } = await team(); const lee = await member("lee@acme.example", "analyst", "Lee Park");
     await call("POST", "ws/risks", { title: "Core banking outage", ownerId: owen.id, l: 5, i: 5, rl: 4, ri: 4 }, ana.cookie); // residual 16

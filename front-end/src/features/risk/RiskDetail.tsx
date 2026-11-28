@@ -9,9 +9,11 @@ import { useLayer } from "@/components/shell/LayerProvider";
 import { DATA } from "@/lib/data";
 import { wsLog } from "@/lib/audit";
 import {
-  ACCEPT_AUTH, Ib, Lb, RISK_PARTIES, expiresSoon, isoInDays, rband, riskAcceptState, riskCanApprove, riskCanEdit, riskCtrl, riskFindR, riskOpen, riskPriority,
-  sCur, sInh, sRes,
+  ACCEPT_AUTH, Ib, Lb, RISK_PARTIES, RISK_SCORE_FIELDS, expiresSoon, isoInDays, rband, riskAcceptState, riskCanApprove, riskCanEdit, riskCtrl, riskFindR, riskOpen, riskPriority,
+  riskScoreEffect, riskScoresOf, sCur, sInh, sRes, type RiskScores,
 } from "@/lib/risk";
+import { askReason } from "@/components/kit/ReasonDialog";
+import { useUnsavedGuard } from "@/hooks/useUnsavedGuard";
 import { bumpData, setModState, useApp, useData } from "@/lib/store";
 import { SOD, hasRole, isMe, sodReason } from "@/lib/sod";
 import { BOARD_BODIES, riskNeedsBoard } from "@/lib/riskBoard";
@@ -109,17 +111,28 @@ function VerifyBox({ r }: { r: any }) {
   );
 }
 
-function ScoreCard({ id, label, lk, ik, fl, fi, canEdit, onSet }: { id: string; label: string; lk: number; ik: number; fl: string; fi: string; canEdit: boolean; onSet: (f: string, v: string) => void }) {
+/* A6 (owner decision): changing a select only changes the draft. Nothing is saved until Save scores, which says that saving makes you the last
+   editor (segregation of duties), and the toast offers Undo. A change that would withdraw an acceptance is confirmed first and cannot be undone. */
+function ScoreCard({ id, label, lk, ik, was, fl, fi, canEdit, onSet }: { id: string; label: string; lk: number; ik: number; was: { lk: number; ik: number }; fl: string; fi: string; canEdit: boolean; onSet: (f: string, v: number) => void }) {
+  const hint = (now: number, then: number) => (now !== then ? <span className="field help" style={{ margin: 0 }}>Saved: {then}</span> : null);
   return (
     <div style={{ border: "1px solid var(--line)", borderRadius: 12, padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}><strong style={{ fontSize: ".8125rem" }}>{label}</strong><BandPill score={lk * ik} /></div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <label className="field" style={{ margin: 0 }}><span className="flab">Likelihood</span><select className="select" id={`${id}-${fl}`} value={lk} disabled={!canEdit} onChange={(e) => onSet(fl, e.target.value)}>{[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n} · {Lb[n - 1]}</option>)}</select></label>
-        <label className="field" style={{ margin: 0 }}><span className="flab">Impact</span><select className="select" id={`${id}-${fi}`} value={ik} disabled={!canEdit} onChange={(e) => onSet(fi, e.target.value)}>{[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n} · {Ib[n - 1]}</option>)}</select></label>
+        <label className="field" style={{ margin: 0 }}><span className="flab">Likelihood</span><select className="select" id={`${id}-${fl}`} value={lk} disabled={!canEdit} onChange={(e) => onSet(fl, Number(e.target.value))}>{[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n} · {Lb[n - 1]}</option>)}</select>{hint(lk, was.lk)}</label>
+        <label className="field" style={{ margin: 0 }}><span className="flab">Impact</span><select className="select" id={`${id}-${fi}`} value={ik} disabled={!canEdit} onChange={(e) => onSet(fi, Number(e.target.value))}>{[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n} · {Ib[n - 1]}</option>)}</select>{hint(ik, was.ik)}</label>
       </div>
     </div>
   );
 }
+const GROUPS = [{ name: "Inherent", l: "l", i: "i" }, { name: "Current", l: "cl", i: "ci" }, { name: "Residual", l: "rl", i: "ri" }] as const;
+/** "Inherent: Extreme (20) → Low (5)" for each group whose score changes. */
+const scoreChanges = (a: RiskScores, b: RiskScores) => GROUPS.filter((g) => a[g.l] !== b[g.l] || a[g.i] !== b[g.i]).map((g) => {
+  const x = a[g.l] * a[g.i], y = b[g.l] * b[g.i];
+  return `${g.name}: ${rband(x).name} (${x}) → ${rband(y).name} (${y})`;
+});
+/** A refusal in the service's own words, shown in the confirm dialog (lib/grcSod uiMessage shows 4xx messages as they are). */
+const refusal = (msg?: string) => Object.assign(new Error(msg || "Something went wrong. Please try again."), { status: 400 });
 
 export default function RiskDetail({ id }: { id: string }) {
   useData();
@@ -128,6 +141,12 @@ export default function RiskDetail({ id }: { id: string }) {
   const openCtrl = useOpenControl();
   const [mapSel, setMapSel] = useState(""); const [revNote, setRevNote] = useState(""); const [closeWhy, setCloseWhy] = useState("");
   const r = riskFindR(id);
+  /* the score draft belongs to one risk: opening another risk starts clean */
+  const [draft, setDraft] = useState<{ id: string; s: Partial<RiskScores> }>({ id, s: {} });
+  const saved = r ? riskScoresOf(r) : null;
+  const next: RiskScores | null = saved ? { ...saved, ...(draft.id === id ? draft.s : {}) } : null;
+  const dirty = !!saved && !!next && RISK_SCORE_FIELDS.some((f) => next[f as keyof RiskScores] !== saved[f as keyof RiskScores]);
+  useUnsavedGuard(dirty, L);
   const closePanel = () => setModState<string | null>(K_SEL, null);
   if (!r) {
     return <section className="card"><div className="c-body" style={{ display: "flex", gap: 12, alignItems: "center", justifyContent: "space-between" }}>
@@ -152,7 +171,46 @@ export default function RiskDetail({ id }: { id: string }) {
     if (!res.ok) { L.toast(res.msg || "Something went wrong. Please try again.", false); return; }
     ok(res); bumpData();
   });
-  const setScore = (field: string, v: string) => run(() => svc.setScore(r.id, field, v), (res) => { wsLog("risk.scored", r.id + " " + field + "=" + res.value, "Risk"); if (res.invalidated) L.toast("Acceptance withdrawn: " + res.invalidated + ". The risk is Open again.", false); });
+  const sv = saved as RiskScores, nx = next as RiskScores;
+  const setScore = (f: string, v: number) => setDraft((d) => ({ id, s: { ...(d.id === id ? d.s : {}), [f]: v } }));
+  const discard = () => setDraft({ id, s: {} });
+  const effect = riskScoreEffect(r, nx);
+  const lockNote = isMe(r.lastEditedBy) ? null : "Saving makes you this risk's last editor, so a different person must then approve it, record its acceptance and close it.";
+  /* Undo puts back the scores from before, only if nobody changed them since (the service checks `expect`). Undo is an edit too: you stay the last editor. */
+  const undoScores = (before: RiskScores, after: RiskScores) => attemptR(L, async () => {
+    const res = await svc.saveScores(r.id, before, { expect: after, undo: true });
+    if (!res.ok) { L.toast(res.msg || "Something went wrong. Please try again.", false); return; }
+    wsLog("risk.scored.reverted", r.id + " " + (res.changed || []).map((f) => f + "=" + (before as any)[f]).join(", "), "Risk"); bumpData();
+    L.toast(res.invalidated ? "Score change undone for " + r.id + ". Acceptance withdrawn: " + res.invalidated + "." : "Score change undone for " + r.id, !res.invalidated);
+  });
+  const sendScores = async () => {
+    const res = await svc.saveScores(r.id, nx);
+    if (!res.ok) throw refusal(res.msg);
+    wsLog("risk.scored", r.id + " " + (res.changed || []).map((f) => f + "=" + (nx as any)[f]).join(", "), "Risk");
+    setDraft({ id, s: {} }); bumpData();
+    return res;
+  };
+  const saveScores = () => {
+    const changes = scoreChanges(sv, nx);
+    if (effect.withdraws || effect.cancelsPending) {
+      askReason(L, { title: `Save scores and ${effect.withdraws ? "withdraw the acceptance" : "cancel the pending acceptance"}?`, label: "", danger: true, focusCancel: true,
+        confirm: effect.withdraws ? "Save and withdraw acceptance" : "Save and cancel acceptance",
+        intro: <>
+          <ul style={{ margin: "0 0 8px", paddingLeft: 18 }}>{changes.map((c) => <li key={c}>{c}</li>)}</ul>
+          {effect.withdraws ? <p style={{ margin: "0 0 8px" }}>The acceptance recorded by {r.acceptance?.by} is withdrawn because the {effect.withdraws}. The risk becomes Open again and a new acceptance has to be recorded.</p> : null}
+          {effect.cancelsPending ? <p style={{ margin: "0 0 8px" }}>The acceptance waiting for Board evidence verification is cancelled, and its request is withdrawn.</p> : null}
+          {lockNote ? <p style={{ margin: "0 0 8px" }}>{lockNote}</p> : null}
+          <p style={{ margin: 0 }}><strong>This cannot be undone.</strong></p>
+        </>,
+        run: async () => { await sendScores(); return "Scores saved for " + r.id + (effect.withdraws ? ". The acceptance was withdrawn and the risk is Open again." : ". The pending acceptance was cancelled."); } });
+      return;
+    }
+    attemptR(L, async () => {
+      const res = await sendScores();
+      const after = { ...nx };
+      L.toast("Scores saved for " + r.id + (lockNote ? ". You are now its last editor." : ""), "ok", { action: { label: "Undo", run: () => undoScores(res.before as RiskScores, after) } });
+    });
+  };
   const doMap = () => { const cid = mapSel; if (!cid) return; run(() => svc.mapControl(r.id, cid), () => { wsLog("risk.control.mapped", r.id + " ← " + cid, "Risk"); L.toast(cid + " mapped"); setMapSel(""); }); };
   const unmap = (cid: string) => run(() => svc.unmapControl(r.id, cid), () => { wsLog("risk.control.unmapped", r.id + " ✕ " + cid, "Risk"); L.toast(cid + " unmapped"); });
   const toggle = (ai: number) => run(() => svc.toggleAction(r.id, ai), (res) => wsLog("risk.action." + (res.done ? "done" : "reopened"), r.id + ": " + res.text, "Risk"));
@@ -240,10 +298,19 @@ export default function RiskDetail({ id }: { id: string }) {
       {wf ? <div>{wf}</div> : null}
       <ExplainCard e={explainRisk(r)} record={{ mod: "risk", id: r.id }} />
       <div className="rgrid3">
-        <ScoreCard id={r.id} label="Inherent (before controls)" lk={r.l} ik={r.i} fl="l" fi="i" canEdit={canEdit} onSet={setScore} />
-        <ScoreCard id={r.id} label="Current (with controls)" lk={r.cl || r.l} ik={r.ci || r.i} fl="cl" fi="ci" canEdit={canEdit} onSet={setScore} />
-        <ScoreCard id={r.id} label="Residual (after treatment)" lk={r.rl} ik={r.ri} fl="rl" fi="ri" canEdit={canEdit} onSet={setScore} />
+        {GROUPS.map((g) => <ScoreCard key={g.name} id={r.id} label={g.name === "Inherent" ? "Inherent (before controls)" : g.name === "Current" ? "Current (with controls)" : "Residual (after treatment)"}
+          lk={nx[g.l]} ik={nx[g.i]} was={{ lk: sv[g.l], ik: sv[g.i] }} fl={g.l} fi={g.i} canEdit={canEdit} onSet={setScore} />)}
       </div>
+      {dirty ? (
+        <div role="group" aria-label="Unsaved score changes" style={{ ...box, borderColor: "var(--accent)" }}>
+          <strong style={{ fontSize: ".8125rem" }}>Unsaved score changes</strong>
+          <ul style={{ margin: 0, paddingLeft: 18, fontSize: ".8125rem" }}>{scoreChanges(sv, nx).map((c) => <li key={c}>{c}</li>)}</ul>
+          {lockNote ? <div style={{ fontSize: ".75rem", color: "var(--ink-2)" }}>{lockNote}</div> : null}
+          {effect.withdraws ? <div style={{ fontSize: ".75rem", color: "var(--warn-ink)", fontWeight: 600 }}>Saving withdraws the acceptance: the {effect.withdraws}.</div> : null}
+          {effect.cancelsPending ? <div style={{ fontSize: ".75rem", color: "var(--warn-ink)", fontWeight: 600 }}>Saving cancels the acceptance waiting for Board evidence verification.</div> : null}
+          <div className="btngrp"><button className="btn btn-primary sm" onClick={saveScores}>Save scores</button><button className="btn btn-ghost sm" onClick={discard}>Discard changes</button></div>
+        </div>
+      ) : null}
       <div className="rgrid2">
         <div style={box}><h3 style={{ margin: 0, fontSize: ".9375rem" }}>Mapped platform controls</h3>
           <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>The owner is alerted when a mapped control fails, because the current score relies on it.</div>
