@@ -1,7 +1,7 @@
 import { Chip, DataTable, Icon, StatusChip, type DTColumn, type DTRowAction } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import type { TableState } from "@/lib/dataTable";
-import { ELEVATE_TEXT, sodMessage } from "@/lib/elevation";
+import { sodMessage } from "@/lib/elevation";
 import { useGo } from "@/lib/route";
 import { getModState, setModState } from "@/lib/store";
 import * as svc from "@/services/customers";
@@ -47,7 +47,7 @@ export function UsersTab({ cid }: { cid: string }) {
 
   // Mutating items are disabled with the exact reason unless elevated; read-only items (activity, MFA module link) are always available.
   const rowActions = (u: User): DTRowAction<User>[] => {
-    const lock = gate.locked ? ELEVATE_TEXT : null; const susp = u.status === "Suspended";
+    const lock = gate.locked ? gate.title ?? null : null; const susp = u.status === "Suspended";
     return [
       { label: "Edit profile", whyNot: lock, run: () => openEditUser(L, u.id, cid) },
       { label: "Change role", whyNot: lock, run: () => openChangeRole(L, u.id, cid) },

@@ -3,7 +3,7 @@ import { Chip, Icon, StatusChip, Switch } from "@/components/ui";
 import { LayerFoot } from "@/components/shell/LayerProvider";
 import { useLayer } from "@/hooks/useLayer";
 import { ELEV_REASON_MIN, sodMessage } from "@/lib/elevation";
-import { useGate } from "@/components/kit/admin/ElevateGate";
+import { READ_ONLY_TEXT, useGate } from "@/components/kit/admin/ElevateGate";
 import { askReason } from "@/components/kit/ReasonDialog";
 import { money, num } from "@/lib/format";
 import { PLANS } from "@/services/billing";
@@ -34,7 +34,7 @@ export function ChangePlanForm({ id, close }: { id: string; close: () => void })
   const L = useLayer(); const gate = useGate(); const c = svc.custInit(svc.findCustomer(id)); const [pick, setPick] = useState<string>(c.plan); const [reason, setReason] = useState("");
   const used = Number(c.usage?.seatsUsed) || 0; const tooSmall = PLANS[pick].seats < used;
   // The same conditions that disable "Apply plan", said in words under the form (a disabled button cannot show its tooltip to keyboard or touch users).
-  const why = gate.locked ? "Elevate to make changes: plan changes need an active elevated session." : tooSmall ? "" : pick === c.plan ? "Choose a different plan to apply." : reason.trim().length < ELEV_REASON_MIN ? `Enter a reason of at least ${ELEV_REASON_MIN} characters.` : "";
+  const why = gate.locked ? (gate.canElevate ? "Elevate to make changes: plan changes need an active elevated session." : `${READ_ONLY_TEXT}: a platform super admin changes plans.`) : tooSmall ? "" : pick === c.plan ? "Choose a different plan to apply." : reason.trim().length < ELEV_REASON_MIN ? `Enter a reason of at least ${ELEV_REASON_MIN} characters.` : "";
   const blocked = tooSmall || !!why;
   const apply = async () => {
     try {
@@ -96,7 +96,7 @@ export function PlanTab({ c }: { c: any }) {
       </div>
       <div><div className="sectitle" style={{ marginTop: 0 }}>Module entitlements</div>
         <p className="field help" style={{ margin: "0 0 8px" }}>Choose which modules this customer can use. Modules in {c.plan} are on by default; others are chargeable add-ons.</p>
-        {gate.locked ? <p className="field help" style={{ margin: "0 0 8px" }}>Elevate to make changes: switches are locked until you have an active elevated session.</p> : null}
+        {gate.locked ? <p className="field help" style={{ margin: "0 0 8px" }}>{gate.canElevate ? "Elevate to make changes: switches are locked until you have an active elevated session." : `${READ_ONLY_TEXT}: a platform super admin changes module entitlements.`}</p> : null}
         <div role="group" aria-label="Module entitlements" style={{ display: "flex", flexDirection: "column" }}>
           {svc.PLAN_MODULES.map((mod, i) => {
             const on = c.modules.includes(mod); const inPlan = p.modules.includes(mod);

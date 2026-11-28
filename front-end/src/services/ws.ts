@@ -11,6 +11,7 @@ import { delegations } from "@/lib/delegation";
 import { setAcks, setTasks } from "@/lib/me";
 import { ACCESS_REQUESTS, ACCESS_REVIEWS, VENDOR_REQS } from "@/lib/requests";
 import { RISK_ENT, RISK_PARTIES, RISK_SNAPSHOTS } from "@/lib/risk";
+import { riskNormRows } from "@/lib/riskData";
 import { sectionsOf } from "@/lib/trustSections";
 import { ANSWER_LIB, INCIDENT, KB_DOCS, SCHED_PACKS, STANDARD_TERMS, TRUST, TRUST_FAQ, TRUST_SUBPROC, TRUST_UPDATES } from "@/lib/trustData";
 import { API_ON, TITLE, allowedSpaces, modAllowed } from "@/lib/rbac";
@@ -93,7 +94,7 @@ const LOADERS: Record<string, (b: any) => void> = {
   },
   /** The risk register, its interested parties and snapshots; enterprise roll-ups are not kept in production yet. */
   risk(b) {
-    DATA.risks = b.risks; fill(RISK_PARTIES, b.parties); fill(RISK_SNAPSHOTS, b.snapshots); fill(RISK_ENT, []);
+    DATA.risks = riskNormRows(b.risks); fill(RISK_PARTIES, b.parties); fill(RISK_SNAPSHOTS, b.snapshots); fill(RISK_ENT, []);
     setApprovals(["risk.board-evidence", "risk.import"], b.approvals);
   },
   issues(b) { DATA.issues = b.issues; setApprovals(["issue.close"], b.approvals); },
@@ -145,7 +146,7 @@ const LOADERS: Record<string, (b: any) => void> = {
   overview(b) {
     if (b.frameworks) LOADERS.frameworks(b.frameworks);
     if (b.controls) DATA.controls = b.controls;
-    if (b.risks) DATA.risks = b.risks;
+    if (b.risks) DATA.risks = riskNormRows(b.risks);
     if (b.issues) DATA.issues = b.issues;
     if (b.vendors) DATA.vendors = b.vendors;
     if (b.audits) DATA.audits = b.audits;

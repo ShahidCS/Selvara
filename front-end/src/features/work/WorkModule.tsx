@@ -2,7 +2,6 @@ import { localGreeting } from "@/lib/greeting";
 import { useEffect, type KeyboardEvent, type ReactNode } from "react";
 import { useRouter } from "next/router";
 import { Icon, KpiStrip, KpiTile, Page, Table, StatusChip, activate , SeverityBars, Empty } from "@/components/ui";
-import { DATA } from "@/lib/data";
 import { useApp, useData, useModState } from "@/lib/store";
 import { useGo } from "@/lib/route";
 import { useLayer } from "@/hooks/useLayer";
@@ -12,7 +11,6 @@ import { API_ON, modAllowed } from "@/lib/rbac";
 import { appStore } from "@/lib/store";
 import { wsMeta } from "@/services/ws";
 import { getMe } from "@/lib/audit";
-import { toAcknowledge } from "@/lib/me";
 import { DELEGATION } from "@/lib/delegation";
 import { hasRole } from "@/lib/sod";
 import AccountSecurity from "./AccountSecurity";
@@ -20,9 +18,9 @@ import { DelegationCard } from "./DelegationCard";
 import MyRemarks from "./MyRemarks";
 import MyTasks, { useTasks } from "./MyTasks";
 import PublishedPolicies from "./PublishedPolicies";
-import { WORK_REVIEWS } from "@/data/workReviews";
+import { approvalsWaiting, assignedIssues, decisionsFor } from "@/lib/approvalsWaiting";
+import { taskSummary } from "@/lib/me";
 
-const REVIEWS = WORK_REVIEWS;
 /** An issue counts as due this week when it is due in 7 days or fewer (and not already overdue). */
 const dueThisWeek = (due: string) => { const m = /^Due (\d+)d/.exec(due); return !!m && Number(m[1]) <= 7; };
 /** The ID column never wraps at the hyphen. */
@@ -108,17 +106,16 @@ export default function WorkModule() {
   );
 }
 
-/** "Good Morning, Priya. You have 3 open tasks · 2 policies to acknowledge" (counts from the same lists as the Tasks and Policies tabs). */
+/** "Good Morning, Priya. You have 9 open tasks, including 5 policies to acknowledge": counted from the "My tasks" list itself, which lists the
+ *  policies to acknowledge too (lib/me.ts), so the greeting and the card always agree. */
 function useGreeting(role: string): string {
   const me = getMe();
   const { tasks } = useTasks(role);
-  const open = tasks.filter((t) => !t.isDone).length;
-  const toAck = toAcknowledge(me.name);
+  const open = tasks.filter((t) => !t.isDone);
   const first = me.name.split(" ")[0];
   // the shell renders only on the client (after hydration), so the local hour is safe to read here
   const greet = localGreeting();
-  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-  return `${greet}, ${first}. You have ${plural(open, "open task", "open tasks")} · ${plural(toAck, "policy", "policies")} to acknowledge`;
+  return `${greet}, ${first}. ${taskSummary(open.length, open.filter((t) => t.kind === "Acknowledge").length)}`;
 }
 
 /** Production: account security lives on Your account (/auth), which re-checks the password before a change. */
@@ -197,29 +194,33 @@ function WorkLive() {
   );
 }
 
+/** Demo: the signed-in person's own lists (lib/approvalsWaiting.ts), the same ones the header pill, the sidebar badge and the bell count. */
 function WorkDemo() {
   useData();
   const go = useGo();
-  const mine = DATA.issues.filter((i) => /Avery/.test(i.owner)).concat(DATA.issues.filter((i) => !/Avery/.test(i.owner)).slice(0, 3));
-  const role = appStore.get().role;
+  const role = useApp((s) => s.role);
+  const mine = assignedIssues(role);
+  const reviews = decisionsFor(role);
+  const canIssues = modAllowed(role, "ws", "issues");
   /* Every tile is counted from the two lists on this page. */
-  const overdue = mine.filter((i) => /Overdue/.test(i.due)).length + REVIEWS.filter((r) => r.overdue).length;
-  const week = mine.filter((i) => dueThisWeek(i.due)).length + REVIEWS.filter((r) => r.week).length;
+  const overdue = mine.filter((i) => /Overdue/.test(i.due)).length + reviews.filter((r) => r.overdue).length;
+  const week = mine.filter((i) => dueThisWeek(i.due)).length + reviews.filter((r) => r.week).length;
   return (
     <>
       <KpiStrip label="Your work summary">
-        <KpiTile label="Assigned to you" value={mine.length + REVIEWS.length} caption={`${mine.length} issues, ${REVIEWS.length} reviews`} />
+        <KpiTile label="Assigned to you" value={mine.length} caption="Open issues you own" />
         <KpiTile label="Overdue" value={overdue} delta={overdue ? { tone: "bad", text: "Past due" } : undefined} caption="Past their due date" />
         <KpiTile label="Due this week" value={week} caption="Due in the next 7 days" />
-        <KpiTile label="Approvals waiting" value={REVIEWS.length} caption="Reviews and approvals below" />
+        <KpiTile label="Approvals waiting" value={approvalsWaiting(role)} caption="Reviews and approvals below" />
       </KpiStrip>
       <div className="split" style={{ gridTemplateColumns: "1fr 1fr" }}>
         <div className="card">
           <div className="c-head"><h2>Issues assigned to you</h2></div>
           <div className="c-body flush scroll" style={{ padding: 0 }}>
             <Table cols={[{ t: "ID" }, { t: "Issue" }, { t: "Severity" }, { t: "Due" }]}>
-              {mine.map((i, k) => (
-                <tr key={i.id + k} className="clickable" {...activate(() => go(`/ws/issues/${encodeURIComponent(i.id)}`))}>
+              {!mine.length ? <tr><td colSpan={4} style={{ color: "var(--muted)" }}>Nothing is assigned to you right now.</td></tr> : null}
+              {mine.map((i) => (
+                <tr key={i.id} className={canIssues ? "clickable" : undefined} {...(canIssues ? activate(() => go(`/ws/issues/${encodeURIComponent(i.id)}`)) : {})}>
                   <td className="strong num" style={ID_CELL}>{i.id}</td><td>{i.title}</td><td><SeverityBars level={i.sev} /></td>
                   <td>{/Overdue/.test(i.due) ? <span style={{ color: "var(--bad-ink)", fontWeight: 500 }}>{i.due}</span> : i.due}</td>
                 </tr>
@@ -231,15 +232,13 @@ function WorkDemo() {
           <div className="c-head"><h2>Reviews &amp; approvals</h2></div>
           <div className="c-body scroll flush" style={{ padding: "6px 14px" }}>
             <div className="feed">
-              {REVIEWS.map((r) => {
-                const open = modAllowed(role, "ws", r.mod);
-                return (
-                  <div key={r.t} className={open ? "feed-item clickable" : "feed-item"} {...(open ? activate(() => go(r.path)) : {})}>
-                    <div className="fi"><div className="ft">{r.t}</div><div className="fm" style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", marginTop: 4 }}><StatusChip s={r.sev} /><span>{r.m}</span></div></div>
-                    {open ? <span className="btn btn-ghost sm" aria-hidden="true">Open</span> : null}
-                  </div>
-                );
-              })}
+              {!reviews.length ? <Empty compact icon="check" title="No decisions are waiting for you" /> : null}
+              {reviews.map((r) => (
+                <div key={r.id} className="feed-item clickable" {...activate(() => go(r.path))}>
+                  <div className="fi"><div className="ft">{r.title}</div><div className="fm" style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", marginTop: 4 }}><StatusChip s={r.sev} /><span>{r.detail}</span></div></div>
+                  <span className="btn btn-ghost sm" aria-hidden="true">Open</span>
+                </div>
+              ))}
             </div>
           </div>
         </div>

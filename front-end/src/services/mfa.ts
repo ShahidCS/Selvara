@@ -72,17 +72,23 @@ export const eligibleAdminApprovers = (subject: string) => eligibleApprovers(["s
 
 /* ---------- demo seed: the one pending request in the seed data gets a real approval record (once) ---------- */
 let seeded = false;
+/** The approval record the demo seed gives a pending seed row. Pure: nothing is stored or logged (ensureSeed stores it). */
+function seedApproval(r: (typeof MFA_REQUESTS)[number], now: number): Approval {
+  const adm = TENANT_ADMINS.find((x) => x.name === r.subject && x.custId === r.custId);
+  return {
+    id: "AP-S" + r.id.replace(/\D/g, ""), kind: KIND_ADMIN, title: `Reset MFA for ${r.subject} (${custName(r.custId)})`, subject: r.subject,
+    requestedBy: r.by, requestedByRole: "Platform Support", needs: 1, approverRoles: ["super"], forbid: [r.subject], approvals: [], status: "Pending",
+    createdAt: now, expiresAt: now + SOD.MFA_RESET_REQUEST_TTL_H * 3600_000, ticket: "SUP-1042", domain: "admin",
+    payload: { mrId: r.id, adminId: adm ? adm.id : "", custId: r.custId, reason: r.reason, reasonText: "Migrated from the pre-contract seed data", approver: "Dana Whitfield", prevMfa: "Enrolled" },
+  };
+}
+/** Pending seed requests not yet in the approvals engine (until the MFA page or a new request stores them), as the records they will get.
+ *  The bell reads these so the named approver hears about the seeded reset before opening MFA Resets. Pure: safe while rendering. */
+export const unseededMfaApprovals = (now = Date.now()): Approval[] => (seeded ? [] : MFA_REQUESTS.filter((r) => r.status === PENDING && !r.approvalId).map((r) => seedApproval(r, now)));
 function ensureSeed() {
   if (seeded) return; seeded = true;
   MFA_REQUESTS.filter((r) => r.status === PENDING && !r.approvalId).forEach((r) => {
-    const adm = TENANT_ADMINS.find((x) => x.name === r.subject && x.custId === r.custId);
-    const now = Date.now();
-    const a: Approval = {
-      id: "AP-S" + r.id.replace(/\D/g, ""), kind: KIND_ADMIN, title: `Reset MFA for ${r.subject} (${custName(r.custId)})`, subject: r.subject,
-      requestedBy: r.by, requestedByRole: "Platform Support", needs: 1, approverRoles: ["super"], forbid: [r.subject], approvals: [], status: "Pending",
-      createdAt: now, expiresAt: now + SOD.MFA_RESET_REQUEST_TTL_H * 3600_000, ticket: "SUP-1042", domain: "admin",
-      payload: { mrId: r.id, adminId: adm ? adm.id : "", custId: r.custId, reason: r.reason, reasonText: "Migrated from the pre-contract seed data", approver: "Dana Whitfield", prevMfa: "Enrolled" },
-    };
+    const a = seedApproval(r, Date.now());
     approvals.set((s) => ({ list: [a, ...s.list] }));
     r.approvalId = a.id; r.ticket = a.ticket; r.approver = "Dana Whitfield"; r.method = "Pre-contract seed (checks not recorded)"; r.expiresAt = a.expiresAt;
     adminLog("approval.mfa-reset-admin.requested", `${a.title} (${a.id}); demo seed with fresh 24 h expiry`, { tenant: r.custId, categories: ["Approval", "Authentication"], actor: r.by });

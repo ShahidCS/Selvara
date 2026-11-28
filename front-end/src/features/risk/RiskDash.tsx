@@ -2,6 +2,7 @@
 import { Chip, DonutChart, KpiStrip, KpiTile, StatusChip, Table, activate, type Segment, Empty } from "@/components/ui";
 import { DATA } from "@/lib/data";
 import { nowStamp } from "@/lib/format";
+import { risksAboveAppetite } from "@/lib/metrics";
 import {
   Ib, Lb, RBANDS, RISK_APPETITE, bandTint, heatEdge, heatFill, heatInk, rband, riskOpen, riskPriority, sCur, sRes,
 } from "@/lib/risk";
@@ -92,7 +93,7 @@ export default function RiskDash() {
   const statusCards = ["Open", "In review", "Accepted", "Closed"].map((s) => (
     <button key={s} className="rstat" onClick={() => riskGoReg({ status: s, rating: "all", cell: null })}><span className="rv">{DATA.risks.filter((r) => r.status === s).length}</span><span className="rl">{s}</span></button>
   ));
-  const aboveApp = open.filter((r) => sCur(r) >= 11).length;
+  const aboveApp = risksAboveAppetite().length; // the same list as the Overview, Reports and the board pack
   const awaiting = DATA.risks.filter((r) => r.review === "Submitted").length;
   const accepted = DATA.risks.filter((r) => r.acceptance).length;
   const unmapped = open.filter((r) => !(r.linked && r.linked.length)).length;

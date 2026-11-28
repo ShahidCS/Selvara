@@ -6,7 +6,7 @@ import { esc } from "@/lib/format";
 import { longDate } from "@/lib/greeting";
 import { getMe } from "@/lib/audit";
 import { fwReadiness } from "@/lib/frameworks";
-import { metrics, riskOpen, sCur } from "@/lib/metrics";
+import { metrics, risksAboveAppetite, sCur } from "@/lib/metrics";
 import { API_ON, modAllowed } from "@/lib/rbac";
 import { appStore } from "@/lib/store";
 import { apiFetch } from "@/services/http";
@@ -65,7 +65,7 @@ export function boardPackHTML(kind: BoardPackKind = "file"): string {
  /* production: a role sees the detail of the modules it may open; for the others the pack gives totals only */
  const role=appStore.get().role; const sees=(m: string)=>!API_ON||modAllowed(role,"ws",m);
  const hidden=(n: number,what: string)=>`<tr><td colspan="5" class="bp-empty">${n} ${what}. Your role does not open this module, so the detail is not included.</td></tr>`;
- const risks=DATA.risks.filter(r=>riskOpen(r)&&sCur(r)>=11).sort((a,b)=>sCur(b)-sCur(a)).slice(0,8);
+ const risks=risksAboveAppetite().slice(0,8);
  const riskRows=!sees("risk")?hidden(M.aboveAppetite,"risks above appetite"):risks.length?risks.map(r=>`<tr><td class="bp-id">${esc(r.id)}</td><td>${esc(r.title)}</td><td>${esc(r.owner)}</td><td>${esc(r.treat)}</td><td class="bp-ctr"><span class="bp-score">${sCur(r)}</span></td></tr>`).join(""):`<tr><td colspan="5" class="bp-empty">No risks currently above appetite.</td></tr>`;
  const issues=DATA.issues.filter(i=>i.status!=='Closed').slice(0,8);
  const issRows=!sees("issues")?hidden(M.openIssues,"open issues"):issues.length?issues.map(i=>`<tr><td class="bp-id">${esc(i.id)}</td><td>${esc(i.title)}</td><td><span class="bp-sev bp-sev-${String(i.sev||'').toLowerCase().replace(/[^a-z]/g,'')}">${esc(i.sev)}</span></td><td>${esc(i.owner)}</td><td>${esc(i.due)}</td></tr>`).join(""):`<tr><td colspan="5" class="bp-empty">No open issues.</td></tr>`;
@@ -87,7 +87,7 @@ export function boardPackHTML(kind: BoardPackKind = "file"): string {
   .bp-cover h1{font-family:inherit;font-size:27px;font-weight:600;letter-spacing:-.02em;line-height:1.15;margin-bottom:8px}
   .bp-cover .bp-sub{font-size:13.5px;opacity:.9}
   .bp-chips{display:flex;gap:8px;margin-top:20px;flex-wrap:wrap}
-  .bp-chip{font-size:11px;font-weight:600;letter-spacing:.03em;text-transform:uppercase;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.28);border-radius:999px;padding:4px 11px}
+  .bp-chip{font-size:12px;font-weight:600;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.28);border-radius:999px;padding:4px 11px}
   .bp-body{padding:34px 44px 40px}
   .bp-section{margin-bottom:26px;break-inside:avoid}
   .bp-h{display:flex;align-items:baseline;gap:9px;border-bottom:1.5px solid var(--t);padding-bottom:7px;margin-bottom:14px}
@@ -97,7 +97,7 @@ export function boardPackHTML(kind: BoardPackKind = "file"): string {
   .bp-kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
   .bp-kpi{border:1px solid var(--line);border-radius:10px;padding:13px 15px;background:var(--line2)}
   .bp-kpi-v{font-family:inherit;font-size:24px;font-weight:600;letter-spacing:-.02em}
-  .bp-kpi-l{font-size:11.5px;color:var(--mut);margin-top:2px}
+  .bp-kpi-l{font-size:12px;color:var(--mut);margin-top:2px}
   .bp-kpi-bad .bp-kpi-v,.bp-kpi-bad .bp-kpi-s{color:var(--bad)}.bp-kpi-warn .bp-kpi-v,.bp-kpi-warn .bp-kpi-s{color:var(--warn)}.bp-kpi-good .bp-kpi-v,.bp-kpi-good .bp-kpi-s{color:var(--ok)}.bp-kpi-accent .bp-kpi-v{color:var(--t-d)}
   .bp-kpi-s{font-size:12px;font-weight:600;margin-top:4px}
   .bp-bar{display:flex;align-items:center;gap:12px;margin-bottom:9px}
@@ -106,7 +106,7 @@ export function boardPackHTML(kind: BoardPackKind = "file"): string {
   .bp-fill{display:block;height:100%;background:var(--t);-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .bp-bar-v{flex:0 0 42px;text-align:right;font-weight:600;font-variant-numeric:tabular-nums;font-size:12.5px}
   table{border-collapse:collapse;width:100%;font-size:12.5px}
-  .bp-table th{text-align:left;font-size:10.5px;font-weight:600;letter-spacing:.03em;text-transform:uppercase;color:var(--mut);padding:7px 9px;border-bottom:1.5px solid var(--line)}
+  .bp-table th{text-align:left;font-size:12px;font-weight:600;color:var(--mut);padding:7px 9px;border-bottom:1.5px solid var(--line)}
   .bp-table td{padding:8px 9px;border-bottom:1px solid var(--line2);vertical-align:top}
   .bp-id{font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
   .bp-ctr{text-align:center}
@@ -114,13 +114,13 @@ export function boardPackHTML(kind: BoardPackKind = "file"): string {
   .bp-empty{color:var(--mut);text-align:center;padding:14px}
   .bp-cov-table{border:1px solid var(--line);border-radius:10px;overflow:hidden}
   .bp-cov-table th,.bp-cov-table td{text-align:center}
-  .bp-covh{font-size:10px!important;padding:8px 4px!important}
-  .bp-rowh{text-align:left!important;font-size:11.5px!important;text-transform:none!important;letter-spacing:0!important;color:var(--ink)!important;font-weight:600;background:var(--line2);white-space:nowrap;padding:8px 10px!important;border-bottom:1px solid #fff}
+  .bp-covh{font-size:12px!important;padding:8px 4px!important}
+  .bp-rowh{text-align:left!important;font-size:12px!important;text-transform:none!important;letter-spacing:0!important;color:var(--ink)!important;font-weight:600;background:var(--line2);white-space:nowrap;padding:8px 10px!important;border-bottom:1px solid #fff}
   .bp-cov{font-weight:700;color:var(--t-d);padding:9px 4px;border:1px solid #fff;font-variant-numeric:tabular-nums;-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .bp-na{background:var(--line2);color:var(--mut);font-weight:500}
-  .bp-sev{font-weight:600;font-size:11.5px}.bp-sev-high{color:var(--bad)}.bp-sev-medium{color:var(--warn)}.bp-sev-low{color:var(--mut)}
-  .bp-note{font-size:11.5px;color:var(--mut);margin-top:8px}
-  .bp-foot{border-top:1px solid var(--line);margin-top:8px;padding-top:14px;font-size:11px;color:var(--mut)}
+  .bp-sev{font-weight:600;font-size:12px}.bp-sev-high{color:var(--bad)}.bp-sev-medium{color:var(--warn)}.bp-sev-low{color:var(--mut)}
+  .bp-note{font-size:12px;color:var(--mut);margin-top:8px}
+  .bp-foot{border-top:1px solid var(--line);margin-top:8px;padding-top:14px;font-size:12px;color:var(--mut)}
   .bp-foot b{color:var(--warn)}
   @media print{html,body{background:#fff}.bp-toolbar{display:none}.bp-sheet{box-shadow:none;border-radius:0;margin:0;max-width:none}.bp-section{break-inside:avoid}.bp-cover{break-after:avoid}@page{size:A4;margin:14mm}}`;
  packCss = css;

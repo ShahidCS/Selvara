@@ -5,6 +5,7 @@ import { decideApproval, handlerFor, hoursLeft, myRequest, settle, sodMessage, w
 import { approvals } from "@/lib/approvals";
 import type { Approval } from "@/lib/approvals";
 import { useElevation } from "@/lib/elevation";
+import { READ_ONLY_TEXT } from "@/components/kit/admin/ElevateGate";
 import { API_ON } from "@/lib/rbac";
 import { SERVER_KINDS } from "@/lib/rulesWs";
 import { wsPost } from "@/services/ws";
@@ -67,7 +68,7 @@ export function PendingApprovals({ kinds, title = "Pending approval", subjectLab
                 <td>{live ? <Chip cls="warn" icon="clock">Pending, expires in {hoursLeft(a)} h</Chip> : <Chip cls={a.status === "Approved" ? "ok" : "neutral"} icon={a.status === "Approved" ? "check" : "x"}>{a.status}</Chip>}</td>
                 <td className="r" style={{ whiteSpace: "nowrap" }}>
                   {live ? (mine ? (
-                    <button className="btn btn-ghost sm" disabled={adminLocked} title={adminLocked ? "Elevate to make changes" : "Withdraw your request (this is not a rejection)"} aria-label={`Withdraw ${a.id}`} onClick={() => withdrawIt(a)}><Icon name="x" />Withdraw</button>
+                    <button className="btn btn-ghost sm" disabled={adminLocked} title={adminLocked ? (elev.canElevate ? "Elevate to make changes" : READ_ONLY_TEXT) : "Withdraw your request (this is not a rejection)"} aria-label={`Withdraw ${a.id}`} onClick={() => withdrawIt(a)}><Icon name="x" />Withdraw</button>
                   ) : (
                     <>
                       <button className="btn btn-ghost sm" disabled={!!why} title={why || undefined} aria-label={`Approve ${a.id}`} onClick={() => decide(a, true)}><Icon name="check" />Approve</button>

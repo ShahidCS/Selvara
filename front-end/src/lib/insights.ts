@@ -3,9 +3,9 @@
    The rules are deliberately plain so that a reviewer can check each suggestion against the record it names. */
 import { getApproval } from "./approvals";
 import { DATA } from "./data";
-import { riskOpen, sCur, sRes } from "./metrics";
+import { RISK_APPETITE, riskOpen, risksAboveAppetite, sCur, sRes, vendorsDue } from "./metrics";
 
-export const APPETITE = 11; // the same threshold as metrics() and lib/risk.ts (RISK_APPETITE)
+export const APPETITE = RISK_APPETITE; // one threshold: lib/riskData.ts
 type Row = Record<string, unknown>;
 const s = (v: unknown) => (v === undefined || v === null ? "" : String(v));
 const n = (v: unknown) => (typeof v === "number" ? v : Number(v) || 0);
@@ -36,10 +36,10 @@ export function postureBrief(can: (mod: string) => boolean): Brief {
   if (late.length) { const hi = late.filter((i) => isHigh(i.sev)).length; causes.push({ label: `${plural(late.length, "issue")} overdue${hi ? `, ${hi} high or critical` : ""}`, count: late.length, weight: late.length * 2 + hi, to: { path: "/ws/issues" } }); }
 
   const risks = can("risk") ? (DATA.risks as Row[]).filter((r) => riskOpen(r as never)) : [];
-  const above = risks.filter((r) => sCur(r as never) >= APPETITE).sort((a, b) => sCur(b as never) - sCur(a as never));
+  const above: Row[] = can("risk") ? risksAboveAppetite() : [];
   if (above.length) causes.push({ label: `${plural(above.length, "risk")} above appetite`, count: above.length, weight: above.length * 2, to: { path: "/ws/risk" } });
 
-  const vendors = can("vendors") ? (DATA.vendors as Row[]).filter((v) => /Overdue/.test(s(v.due)) || v.status === "In review") : [];
+  const vendors: Row[] = can("vendors") ? vendorsDue() : [];
   if (vendors.length) causes.push({ label: `${plural(vendors.length, "vendor review")} overdue or open`, count: vendors.length, weight: vendors.length, to: { path: "/ws/vendors" } });
 
   causes.sort((a, b) => b.weight - a.weight);

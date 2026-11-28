@@ -1,6 +1,7 @@
 import type { AppProps } from "next/app";
 import Head from "next/head";
 import "@/styles/globals.css";
+import "@/styles/elevation-chip.css";
 import { AppShell } from "@/components/shell/AppShell";
 import { useEffect } from "react";
 import { installSubmitGuard } from "@/lib/submitGuard";
