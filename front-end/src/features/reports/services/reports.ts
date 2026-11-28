@@ -14,6 +14,7 @@ import { clampText } from "@/lib/security";
 import { nowStamp } from "@/lib/format";
 import { SCHED_PACKS, SchedPack } from "@/lib/trustData";
 import { API_ON } from "@/lib/rbac";
+import { recipientsBlock } from "@/lib/rulesWs";
 import { apiFetch, viaApi } from "@/services/http";
 import { wsPost } from "@/services/ws";
 
@@ -55,6 +56,7 @@ registerApprovalHandler("report.distribution", {
 export function saveSchedule(rec: SchedPack, reason = "") {
   return viaApi<{ rec: SchedPack; pending: boolean }>(() => {
     assertRole("scheduling a report", "admin", "owner");
+    const noRecip = recipientsBlock(rec.recip); if (noRecip) throw new SodError(noRecip); // a pack scheduled to nobody is refused (same rule as the server)
     const ext = externalRecipients(rec.recip);
     if (!ext.length) { upsert({ ...rec, external: false }); return { rec, pending: false }; }
     if (pendingFor(rec.name)) throw new SodError("A schedule for this pack is already awaiting approval.");

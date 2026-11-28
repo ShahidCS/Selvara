@@ -102,6 +102,11 @@ function AskPage() {
   const [topic, setTopic] = useState(() => (svc.HELP_TOPICS.some((t) => t[0] === params.get("topic")) ? params.get("topic")! : ""));
   const [subject, setSubject] = useState(() => (params.get("subject") ?? "").slice(0, svc.SUBJECT_MAX)); const [body, setBody] = useState("");
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  /** One message per field, shown under it (field order: Topic, Subject, Details); `err` is for the form as a whole. */
+  const [errs, setErrs] = useState<Partial<Record<svc.AskField, string>>>({});
+  const clearErr = (f: svc.AskField) => setErrs((x) => (x[f] ? { ...x, [f]: undefined } : x));
+  const fieldErr = (f: svc.AskField) => (errs[f] ? <FormMessage id={`hq-${f}-err`}>{errs[f]}</FormMessage> : null);
+  const desc = (f: svc.AskField, ...ids: string[]) => [...ids, errs[f] ? `hq-${f}-err` : ""].filter(Boolean).join(" ") || undefined;
   const dirty = !busy && (subject.trim() !== "" || body.trim() !== "");
   const { allowLeave } = useUnsavedGuard(dirty, L);
   const ref = useRef<HTMLSelectElement>(null); useEffect(() => { ref.current?.focus(); }, []);
@@ -110,6 +115,10 @@ function AskPage() {
   if (staff) return <Page title="Ask a question" back={HOME}><Empty icon="message" title="Questions come from company workspaces">Platform staff answer them in the Admin Console, under Customers, Support questions.</Empty></Page>;
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    // every field at once, each under its field; focus goes to the first one to fix
+    const bad = svc.askErrors(subject, body, topic);
+    setErrs(Object.fromEntries(bad.map((x) => [x.field, x.msg])));
+    if (bad.length) { setErr(""); document.getElementById(`hq-${bad[0].field}`)?.focus(); return; }
     const open = (await svc.myQuestions().catch(() => [])).filter((x) => x.status !== "Closed").length;
     const why = svc.askBlock(subject, body, topic, open); if (why) { setErr(why); return; }
     setBusy(true); setErr("");
@@ -121,12 +130,12 @@ function AskPage() {
       <div className="scroll rec-scroll"><form className="rec-form" onSubmit={submit} noValidate>
         <FormSection n={1} title="Your question" note="Only Selvara support staff see it, not your colleagues.">
           <div className="field"><label htmlFor="hq-topic">Topic <span style={{ color: "var(--bad-ink)" }}>*</span></label>
-            <select ref={ref} className="select" id="hq-topic" value={topic} onChange={(e) => setTopic(e.target.value)}><option value="">Choose a topic</option>{svc.HELP_TOPICS.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></div>
+            <select ref={ref} className="select" id="hq-topic" value={topic} onChange={(e) => { setTopic(e.target.value); clearErr("topic"); }} aria-invalid={!!errs.topic || undefined} aria-describedby={desc("topic")}><option value="">Choose a topic</option>{svc.HELP_TOPICS.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select>{fieldErr("topic")}</div>
           <div className="field"><label htmlFor="hq-subject">Subject <span style={{ color: "var(--bad-ink)" }}>*</span></label>
-            <input className="input" id="hq-subject" maxLength={svc.SUBJECT_MAX} value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="e.g. How do I map one control to two frameworks?" aria-describedby="hq-hints" /></div>
+            <input className="input" id="hq-subject" maxLength={svc.SUBJECT_MAX} value={subject} onChange={(e) => { setSubject(e.target.value); clearErr("subject"); }} placeholder="e.g. How do I map one control to two frameworks?" aria-invalid={!!errs.subject || undefined} aria-describedby={desc("subject", "hq-hints")} />{fieldErr("subject")}</div>
           <div id="hq-hints" aria-live="polite">{hints.length ? <div className="help-hints"><span className="cell-sub">These guides may answer it:</span><ArticleList list={hints} /></div> : null}</div>
           <div className="field"><label htmlFor="hq-body">Details <span style={{ color: "var(--bad-ink)" }}>*</span></label>
-            <textarea className="input" id="hq-body" rows={6} maxLength={svc.BODY_MAX} style={{ resize: "vertical" }} value={body} onChange={(e) => setBody(e.target.value)} aria-describedby="hq-note" />
+            <textarea className="input" id="hq-body" rows={6} maxLength={svc.BODY_MAX} style={{ resize: "vertical" }} value={body} onChange={(e) => { setBody(e.target.value); clearErr("body"); }} aria-invalid={!!errs.body || undefined} aria-describedby={desc("body", "hq-note")} />{fieldErr("body")}
             <p className="field help" id="hq-note">Say what you were doing and what you expected. Never include passwords, codes, personal data or customer data. {body.length}/{svc.BODY_MAX}</p></div>
         </FormSection>
         {err ? <FormMessage id="hq-err">{err}</FormMessage> : null}

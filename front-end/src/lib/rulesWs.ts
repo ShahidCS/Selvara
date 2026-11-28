@@ -305,6 +305,9 @@ export const REPORT_CATALOGUE = [
 export const REPORT_INTERNAL_GROUPS = ["board", "exec team", "executive team", "exec", "leadership", "management", "risk committee", "audit committee", "security team", "compliance team", "all staff", "employees", "ciso", "cfo", "ceo"];
 export const REPORT_DIST_TTL_H = 24;
 export const reportRoleBlock = (role: string) => (["admin", "owner"].includes(role) ? null : "Only admin or owner can schedule or generate reports.");
+/** A schedule must name who receives the pack (a group or an address); deny by default. null when it does. */
+export const recipientsBlock = (recip: string): string | null =>
+  String(recip || "").split(/[,;\n]/).some((t) => t.trim() && t.trim() !== "—") ? null : "Add at least one recipient, such as Board or a work email address.";
 /** Recipients outside the company: anything that is not a known internal group or an address on one of the company's own email domains. */
 export function externalRecipientsOf(recip: string, ownDomains: Set<string>): string[] {
   return String(recip || "").split(/[,;\n]/).map((t) => t.trim()).filter((t) => t && t !== "—").filter((t) => {

@@ -1,5 +1,5 @@
-import { SelectList } from "@/components/ui";
-import { useState } from "react";
+import { FormMessage, SelectList } from "@/components/ui";
+import { useRef, useState } from "react";
 import { LayerFoot } from "@/hooks/useLayer";
 import type { LayerApi } from "@/components/shell/LayerProvider";
 import { DATA } from "@/lib/data";
@@ -8,6 +8,7 @@ import { bumpData } from "@/lib/store";
 import { clampText } from "@/lib/security";
 import { REPORT_FREQ, SCHED_PACKS } from "@/lib/trustData";
 import { API_ON } from "@/lib/rbac";
+import { recipientsBlock } from "@/lib/rulesWs";
 import * as svc from "@/features/reports/services/reports";
 import { attempt } from "@/components/kit/sodKit";
 
@@ -17,13 +18,15 @@ export function ScheduleForm({ L, initial }: { L: LayerApi; /** Preselects this 
   const [name, setName] = useState(initial && DATA.reports.some((r) => r.name === initial) ? initial : DATA.reports[0]?.name ?? "");
   const [freq, setFreq] = useState("Monthly");
   const [day, setDay] = useState(""); const [custom, setCustom] = useState(""); const [recip, setRecip] = useState(""); const [reason, setReason] = useState("");
+  const [recipErr, setRecipErr] = useState(""); const recipRef = useRef<HTMLInputElement>(null);
   const ext = svc.externalRecipients(recip);
   const replacesExternal = API_ON && !!SCHED_PACKS.find((p) => p.name === name)?.external && !ext.length;
   const submit = () => attempt(L, async () => {
     // enum checks: pack must be a stored report, frequency one of REPORT_FREQ
     if (!DATA.reports.some((r) => r.name === name) || !REPORT_FREQ.includes(freq)) return;
+    const noRecip = recipientsBlock(recip); if (noRecip) { setRecipErr(noRecip); recipRef.current?.focus(); return; } // the service checks it again
     const detail = freq === "Custom" ? clampText(custom, 120) : freq === "On demand" ? "" : clampText(day, 120);
-    const rec = { name, freq, detail, recip: clampText(recip, 300) || "—", next: freq === "On demand" ? "—" : "Scheduled" };
+    const rec = { name, freq, detail, recip: clampText(recip, 300), next: freq === "On demand" ? "—" : "Scheduled" };
     const out = await svc.saveSchedule(rec, reason);
     if (out.pending) { wsLog("report.schedule_requested", name + " · " + freq + " (external: " + svc.externalRecipients(rec.recip).join(", ") + ")", "System"); L.closeLayer(); L.toast("External distribution needs approval from a different admin"); bumpData(); return; }
     wsLog("report.scheduled", name + " · " + freq + (detail ? " (" + detail + ")" : ""), "System");
@@ -40,7 +43,8 @@ export function ScheduleForm({ L, initial }: { L: LayerApi; /** Preselects this 
             : freq === "On demand" ? null
             : <div className="field" id="rs-day-wrap"><label htmlFor="rs-day">Send on</label><input className="input" id="rs-day" maxLength={120} placeholder="e.g. 1st of month, Monday 09:00" value={day} onChange={(e) => setDay(e.target.value)} /></div>}
         </div>
-        <div className="field"><label htmlFor="rs-recip">Recipients</label><input className="input" id="rs-recip" maxLength={300} placeholder="e.g. Board, Risk Committee, auditor@firm.example" value={recip} onChange={(e) => setRecip(e.target.value)} /></div>
+        <div className="field"><label htmlFor="rs-recip">Recipients <span style={{ color: "var(--bad-ink)" }} aria-hidden="true">*</span></label><input ref={recipRef} className="input" id="rs-recip" maxLength={300} placeholder="e.g. Board, Risk Committee, auditor@firm.example" value={recip} onChange={(e) => { setRecip(e.target.value); setRecipErr(""); }} aria-required="true" aria-invalid={!!recipErr || undefined} aria-describedby={recipErr ? "rs-recip-err" : undefined} />
+          {recipErr ? <FormMessage id="rs-recip-err">{recipErr}</FormMessage> : null}</div>
         <p className="field help">Packs are generated as draft and require review before distribution.</p>
         {ext.length ? <p className="field help" role="status">{API_ON ? `Recipients outside your company (${ext.join(", ")}, unless on your company's email domain) need a different admin's approval before the schedule starts.` : `External recipient${ext.length > 1 ? "s" : ""} (${ext.join(", ")}): this schedule starts only after a different admin approves it.`}</p> : null}
         {replacesExternal ? <div className="field"><label htmlFor="rs-reason">Reason for replacing the external distribution (at least 10 characters)</label><input className="input" id="rs-reason" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} /></div> : null}

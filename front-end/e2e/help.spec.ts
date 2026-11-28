@@ -32,10 +32,14 @@ test("ask selvara support: suggestions while typing, checks before sending, then
   await p.getByLabel(/^Subject/).fill("How do I accept a risk above appetite?");
   await expect(p.locator("#hq-hints")).toContainText("Accept a risk");
   await p.getByRole("button", { name: "Send question" }).click();
-  await expect(p.locator("#hq-err")).toContainText("Write your question.");
+  // every missing field at once, each under its own field, focus on the first (Topic)
+  await expect(p.locator("#hq-topic-err")).toContainText("Choose a topic.");
+  await expect(p.locator("#hq-body-err")).toContainText("Write your question.");
+  await expect(p.locator("#hq-topic")).toBeFocused();
   await p.getByLabel(/^Details/).fill("Our board approved it last week. What do I record?");
+  await expect(p.locator("#hq-body-err")).toHaveCount(0);
   await p.getByRole("button", { name: "Send question" }).click();
-  await expect(p.locator("#hq-err")).toContainText("Choose a topic.");
+  await expect(p.locator("#hq-topic-err")).toContainText("Choose a topic.");
   await p.getByLabel(/^Topic/).selectOption({ label: "Risk" });
   await p.getByRole("button", { name: "Send question" }).click();
   await expect(p).toHaveURL(/\/help\/questions\?q=/);
