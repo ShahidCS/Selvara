@@ -71,6 +71,8 @@ export interface DataTableProps<T> {
   rowLabel?: (row: T) => string;
   /** The row shown in a detail panel beside the table: highlighted and marked aria-current. */
   activeKey?: string;
+  /** C2: the one next step offered when the list itself is empty ("Add vendor"). */
+  emptyAction?: { label: string; run: () => void };
 }
 
 /** A cell with its optional second line (R13); an empty second line is left out. */
@@ -313,8 +315,14 @@ export function DataTable<T>(p: DataTableProps<T>) {
           <tbody>
             {pageRows.length === 0 ? (
               <tr><td colSpan={span} className="dt-empty">{/* H2: "no results" only when a search or filter is on; otherwise there is simply nothing yet */}
-                {filtered ? <span>Nothing matches these filters. <button type="button" className="linkbtn inline" onClick={reset}>Clear filters</button></span>
-                  : tab ? "Nothing in this view." : (p.emptyText || "Nothing here yet.")}</td></tr>
+                {/* C2: no results echo the search and offer to clear it, with a suggestion; an empty list says why and offers one next step */}
+                {(st.q || "").trim() ? (
+                  <span role="status">No results for “{(st.q || "").trim()}”{Object.values(st.filters).some((v) => v && v !== ALL) || tab ? " in this view" : ""}. Check the spelling, or search for a shorter word or an ID.{" "}
+                    <button type="button" className="linkbtn inline" onClick={() => patch({ q: "", page: 1 })}>Clear search</button>
+                    {Object.values(st.filters).some((v) => v && v !== ALL) ? <>{" "}<button type="button" className="linkbtn inline" onClick={reset}>Clear all filters</button></> : null}</span>
+                ) : filtered ? <span role="status">Nothing matches these filters. Try fewer filters. <button type="button" className="linkbtn inline" onClick={reset}>Clear filters</button></span>
+                  : tab ? <span>Nothing is {tab.label.toLowerCase()} right now. <button type="button" className="linkbtn inline" onClick={() => patch({ tab: ALL, page: 1 })}>Show all</button></span>
+                  : <span>{p.emptyText || "Nothing here yet."}{p.emptyAction ? <>{" "}<button type="button" className="linkbtn inline" onClick={p.emptyAction.run}>{p.emptyAction.label}</button></> : null}</span>}</td></tr>
             ) : pageRows.map((r) => {
               const id = p.rowKey(r); const on = selected.includes(id);
               return (

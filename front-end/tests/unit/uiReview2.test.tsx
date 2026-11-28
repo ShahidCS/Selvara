@@ -39,3 +39,52 @@ describe("A1: page loading and failure states", () => {
     expect(s).toContain('role="status"'); expect(s).toContain("taking longer than usual");
   });
 });
+
+describe("A8: keeping work when a session ends", async () => {
+  const mem = new Map<string, string>();
+  (globalThis as unknown as { sessionStorage: Storage }).sessionStorage = {
+    getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => { mem.set(k, v); }, removeItem: (k: string) => { mem.delete(k); },
+    clear: () => mem.clear(), key: () => null, length: 0,
+  } as Storage;
+  const { appStore } = await import("@/lib/store");
+  const S = await import("@/lib/sessionEnd");
+  const me = () => { const p = appStore.get(); return `${(p as { who?: string }).who ?? ""}`; };
+  it("keeps only app pages, never another site", () => {
+    appStore.set({ role: "admin" });
+    for (const bad of ["//evil.example/x", "https://evil.example", "/ws//x", "javascript:alert(1)", "/login?next=//x"]) { mem.clear(); S.keepForResume({ path: bad, who: "a", fields: {} }, "ended"); expect(S.peekResume()).toBeNull(); }
+    S.keepForResume({ path: "/ws/vendors/new", who: "a" }, "ended"); expect(S.peekResume()?.path).toBe("/ws/vendors/new");
+    void me;
+  });
+  it("returns the same person to the page; another person gets nothing and the record is deleted", async () => {
+    appStore.set({ role: "admin", who: null }); mem.clear();
+    const s = { path: "/help/ask", who: "", fields: { "hq-subject": "Draft" } };
+    const { getMe } = await import("@/lib/audit");
+    s.who = `${getMe().name}|admin`;
+    S.keepForResume(s, "demo-limit");
+    expect(S.resumePathFor(() => true)).toBe("/help/ask");
+    appStore.set({ role: "employee" });
+    expect(S.resumePathFor(() => true)).toBeNull();
+    expect(S.peekResume()).toBeNull();
+  });
+  it("a page the role cannot open is not a return target", async () => {
+    appStore.set({ role: "admin" }); mem.clear();
+    const { getMe } = await import("@/lib/audit");
+    S.keepForResume({ path: "/admin/billing", who: `${getMe().name}|admin` }, "ended");
+    expect(S.resumePathFor((p) => !p.startsWith("/admin"))).toBeNull();
+  });
+  it("says why, with the real limits", () => {
+    expect(S.whyText("demo-limit")).toContain("1 hour after you signed in");
+    expect(S.whyText("limit")).toContain("12 hours");
+    expect(S.whyText("revoked:Password changed")).toBe("You were signed out (password changed). Sign in to continue.");
+    expect(S.whyText("ended")).toMatch(/15 minutes without activity for admin roles, 30 minutes for other roles, and after 12 hours at most/);
+  });
+  it("never keeps passwords, codes, secrets or tokens", () => {
+    const fake = { querySelectorAll: () => [
+      { id: "vn-name", value: "Acme", type: "text", closest: () => null, getAttribute: () => null, disabled: false },
+      { id: "pw", value: "hunter2", type: "password", closest: () => null, getAttribute: () => null, disabled: false },
+      { id: "mfa-code", value: "123456", type: "text", closest: () => null, getAttribute: () => null, disabled: false },
+      { id: "api-secret", value: "s3cr3t", type: "text", closest: () => null, getAttribute: () => null, disabled: false },
+    ] } as unknown as ParentNode;
+    expect(S.captureFields(fake)).toEqual({ "vn-name": "Acme" });
+  });
+});

@@ -2,15 +2,25 @@
    empty panel; a module that failed to load says so and offers Retry. */
 import { Icon } from "./Icon";
 
-/** The shape of a page while its module loads: a heading line, a strip of tiles and table rows. A busy live region with a hidden label. */
-export function PageSkeleton({ label = "Loading this page" }: { label?: string }) {
+/** The shape of a page while it loads. A busy live region with a hidden label. `register` (the default): a heading, a strip of tiles and
+ *  table rows. `record` (C2): a heading, the record's main column and its details column. */
+export function PageSkeleton({ label = "Loading this page", kind = "register" }: { label?: string; kind?: "register" | "record" }) {
   return (
     <div className="page page-skeleton" aria-busy="true" aria-live="polite">
       <span className="vh">{label}</span>
       <div className="skel sk-title" />
       <div className="skel sk-sub" />
-      <div className="sk-tiles">{[0, 1, 2, 3].map((i) => <div key={i} className="skel sk-tile" />)}</div>
-      <div className="card sk-card">{[0, 1, 2, 3, 4, 5].map((i) => <div key={i} className="skel sk-row" />)}</div>
+      {kind === "record" ? (
+        <div className="rec-grid">
+          <div className="card sk-card">{[0, 1, 2, 3].map((i) => <div key={i} className="skel sk-row" />)}</div>
+          <div className="rec-side"><div className="card sk-card">{[0, 1, 2, 3, 4].map((i) => <div key={i} className="skel sk-line" />)}</div></div>
+        </div>
+      ) : (
+        <>
+          <div className="sk-tiles">{[0, 1, 2, 3].map((i) => <div key={i} className="skel sk-tile" />)}</div>
+          <div className="card sk-card">{[0, 1, 2, 3, 4, 5].map((i) => <div key={i} className="skel sk-row" />)}</div>
+        </>
+      )}
     </div>
   );
 }

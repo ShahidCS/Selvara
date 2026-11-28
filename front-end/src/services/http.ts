@@ -35,11 +35,17 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   const p = guardedWrite(() => fetchJson<T>(path, init)).finally(() => inFlight.delete(key));
   inFlight.set(key, p); return p;
 }
+/** A8: what the shell does when the server no longer accepts the member session (keeps the page and the open form, then goes to sign-in).
+ *  Not for the sign-in calls themselves (a wrong password is also a 401) or the vendor portal's own visitor session. */
+let sessionEnded: (() => void) | null = null;
+export const onSessionEnded = (fn: (() => void) | null) => { sessionEnded = fn; };
+const MEMBER_401 = (path: string) => !/^\/(auth|vendor-portal|trust)(\/|$)/.test(path);
 async function fetchJson<T>(path: string, init: RequestInit): Promise<T> {
   const res = await netFetch(`${API_BASE}${path}`, {
     ...init, credentials: "include",
     headers: { "Content-Type": "application/json", Accept: "application/json", ...(init.headers || {}) },
   });
+  if (res.status === 401 && MEMBER_401(path)) sessionEnded?.();
   if (!res.ok) { let m = `${res.status} ${res.statusText}`; try { const j = await res.json(); if (j && typeof j.error === "string") m = j.error; } catch { /* no JSON body */ } throw new ApiError(res.status, m); }
   return (res.status === 204 ? undefined : await res.json()) as T;
 }

@@ -1375,7 +1375,10 @@ form:not(.rec-form):not([style*="gap"])>.field+*,form:not(.rec-form):not([style*
   font-size:.8125rem;font-weight:500;padding:10px 16px;border-radius:10px;box-shadow:var(--shadow-lg);z-index:120;opacity:0;
   transition:opacity .2s,transform .2s;pointer-events:none;display:flex;align-items:center;gap:9px;max-width:min(92vw,520px)}
 #toast[data-on]{opacity:1;transform:translateX(-50%) translateY(0)}
-#toast[data-action]{pointer-events:auto}
+#toast[data-action],#toast[data-on]{pointer-events:auto} /* C2: hovering any toast holds it */
+/* C2 (A2-5): the skip link is hidden until focused, then shows at the top left */
+.skip{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.skip:focus,.skip:focus-visible{position:fixed;top:8px;left:8px;width:auto;height:auto;clip:auto;overflow:visible;z-index:300;padding:8px 14px;background:var(--surface);color:var(--ink);border:2px solid var(--ring);border-radius:var(--radius-full);font-weight:500;text-decoration:none}
 
 /* ---------- C1-C4: the card grid (CardGrid in components/ui/Blocks.tsx) ----------
    Up to --cols cards per row, one width, the shared gap for rows and columns. Cards in a row stretch to one height; a short last row grows to

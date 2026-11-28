@@ -230,9 +230,9 @@ export function LayerProvider({ children }: { children: ReactNode }) {
     setToastMsg((p) => ({ msg: String(msg), tone: t, k: (p?.k || 0) + 1, action: opts?.action }));
     setToastOn(true);
     clearTimeout(tRef.current);
-    tRef.current = setTimeout(() => setToastOn(false), opts?.ms ?? (opts?.action ? 7000 : t === "bad" ? 6000 : 2200)); // an error stays long enough to read
+    tRef.current = setTimeout(() => setToastOn(false), opts?.ms ?? 7000); // C2 (A2-7): every toast stays 7 seconds, as the design system says
   }, []);
-  // a toast with an action is hoverable: hovering or focusing it holds it open, leaving gives a short grace period
+  // every toast is hoverable: hovering or focusing it holds it open, leaving gives a short grace period
   const holdToast = () => clearTimeout(tRef.current);
   const releaseToast = () => { clearTimeout(tRef.current); tRef.current = setTimeout(() => setToastOn(false), 2500); };
   const runToastAction = () => { const a = toastMsg?.action; clearTimeout(tRef.current); setToastOn(false); a?.run(); };
@@ -260,8 +260,8 @@ export function LayerProvider({ children }: { children: ReactNode }) {
       </div>
       {/* Styled by #toast in portal.css (no style attribute: it is in every server-rendered page, CSP style-src 'self'). */}
       <div id="toast" role="status" aria-live="polite" data-tone={toastMsg?.tone} data-on={toastOn ? "" : undefined}
-        data-action={toastOn && toastMsg?.action ? "" : undefined} onMouseEnter={toastMsg?.action ? holdToast : undefined} onMouseLeave={toastMsg?.action ? releaseToast : undefined}
-        onFocus={toastMsg?.action ? holdToast : undefined} onBlur={toastMsg?.action ? releaseToast : undefined}>
+        data-action={toastOn && toastMsg?.action ? "" : undefined} onMouseEnter={holdToast} onMouseLeave={releaseToast}
+        onFocus={holdToast} onBlur={releaseToast}>
         {toastMsg?.tone === "ok" ? (
           <svg key={toastMsg.k} className="tcheck" width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true" style={{ color: "var(--ok-ink-inverse)" }}>
             <circle className="tc-ring" cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="2.2" />

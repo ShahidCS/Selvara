@@ -5,7 +5,9 @@ import { EmailField, ErrP, PwField, emailValid } from "./AuthFields";
 import { LENGTH_COPY, checkPassword } from "@/lib/credentials";
 import { nameBlock } from "@/lib/rules";
 import { BrandMark } from "@/components/ui";
-import { landingPath, ROLES } from "@/lib/rbac";
+import { allowedSpaces, landingPath, modAllowed, ROLES } from "@/lib/rbac";
+import { parseRoute } from "@/lib/route";
+import { peekResume, resumePathFor, whyText, type Resume } from "@/lib/sessionEnd";
 import { ChallengeRequired, DEMO_DOMAIN, DEMO_ENABLED, DEMO_RESET_NOTE, RESET_SENT, restoreSession, type SignInStep } from "@/lib/session";
 import { loadPersisted, useApp } from "@/lib/store";
 import * as auth from "@/services/authApi";
@@ -26,6 +28,8 @@ export function LoginPage() {
   const [mode, setMode] = useState<"signin" | "join" | "forgot" | "reset">("signin"); const [token, setToken] = useState("");
   const [hold, setHold] = useState(false); // keep the page while new recovery codes are on screen
   const [invite, setInvite] = useState("");
+  // A8: why the last session ended, and whether a form is waiting to be filled back in (this tab only)
+  const [ended] = useState<Resume | null>(() => (typeof window === "undefined" ? null : peekResume()));
   useEffect(() => {
     loadPersisted(ROLES.map((r) => r.id)); restoreSession();
     // production: the reset email from Supabase opens /login#access_token=…&refresh_token=…&type=recovery; take it out of the address at once
@@ -42,12 +46,20 @@ export function LoginPage() {
       setInvite(inv); setMode("join");
     }
   }, []);
-  useEffect(() => { if (hydrated && signedIn && !hold) router.replace(landingPath(role, "ws")); }, [hydrated, signedIn, hold, role, router]);
+  // after signing in: back to the page the session ended on (the same person only, and a page their role opens), else their start page
+  useEffect(() => {
+    if (!hydrated || !signedIn || hold) return;
+    const opens = (p: string) => { const r = parseRoute(p); return r.space === "auth" || (allowedSpaces(role).includes(r.space) && modAllowed(role, r.space, r.mod)); };
+    router.replace(resumePathFor(opens) ?? landingPath(role, "ws"));
+  }, [hydrated, signedIn, hold, role, router]);
   return (
     <main id="content" style={{ minHeight: "100dvh", display: "grid", placeItems: "center", padding: "24px 16px" }}>
       <div style={{ width: "100%", maxWidth: 420 }}>
         <div className="card auth-card"><div className="c-body" style={{ padding: 24 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 9, marginBottom: 18 }}><BrandMark size={28} className="" /><span style={{ fontWeight: 600, fontSize: "1rem" }}>Selvara</span></div>
+          {mode === "signin" && ended ? (
+            <div className="banner info" role="status" style={{ marginBottom: 14 }}>{whyText(ended.why)}{ended.fields ? " The changes you had not saved are kept, and come back when you return to the page." : ""}</div>
+          ) : null}
           {mode === "signin" ? <SignInForm onJoin={() => setMode("join")} onForgot={() => setMode("forgot")} onHold={setHold} />
             : mode === "join" ? <JoinForm invite={invite} onBack={() => { setInvite(""); setMode("signin"); }} />
             : mode === "forgot" ? <ForgotForm onBack={() => setMode("signin")} onOpen={(t) => { setToken(t); setMode("reset"); }} />

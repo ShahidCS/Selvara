@@ -1,6 +1,7 @@
 import { createElement, useCallback, useEffect, useRef } from "react";
 import Router from "next/router";
 import type { LayerApi } from "@/components/shell/LayerProvider";
+import { draftOpened } from "@/lib/sessionEnd";
 
 /** Protects a form page from losing typed work. While `dirty`, closing the tab asks the browser to confirm, and leaving the page (the back link, the
  *  sidebar, the browser Back button) opens an in-app "Discard unsaved changes?" dialog with Stay and Discard. Call `allowLeave()` just before navigating
@@ -14,6 +15,7 @@ export function useUnsavedGuard(dirty: boolean, L: LayerApi) {
 
   useEffect(() => {
     if (!dirty) return;
+    const releaseDraft = draftOpened(); // A8: if the session ends now, this form's fields are kept for after sign-in
     const ask = (target: string) => {
       L.openModal("Discard unsaved changes?", (close) => createElement("div", null,
         createElement("p", { style: { margin: "0 0 8px" } }, "You have changes that are not saved. If you leave this page they are lost."),
@@ -46,7 +48,7 @@ export function useUnsavedGuard(dirty: boolean, L: LayerApi) {
     window.addEventListener("beforeunload", onUnload);
     return () => {
       inst.push = push; inst.replace = replace; Router.beforePopState(() => true);
-      window.removeEventListener("beforeunload", onUnload);
+      window.removeEventListener("beforeunload", onUnload); releaseDraft();
     };
   }, [dirty, L]);
 

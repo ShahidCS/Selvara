@@ -1,13 +1,16 @@
 import { SETTINGS_KEYS, SettingsFrame } from "./SettingsMenu";
 import { ReactNode, useEffect, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/router";
+import Head from "next/head";
 import { installTabKeys } from "@/lib/tabKeys";
 import { appStore, loadPersisted, persist, setModState, useApp, useData } from "@/lib/store";
-import { restoreSession } from "@/lib/session";
+import { restoreSession, signOut } from "@/lib/session";
+import { acct } from "@/lib/accountSecurity";
+import { clearResume, keepForResume, peekResume, restoreFields, resumeWaitsFor, snapshot } from "@/lib/sessionEnd";
 import { loadWorkspace, wsMeta } from "@/services/ws";
 import { StepUpHost } from "@/components/kit/StepUp";
 import { confirmSession } from "@/services/authApi";
-import { API_MODE } from "@/services/http";
+import { API_MODE, onSessionEnded } from "@/services/http";
 import { getWelcome, welcomeText } from "@/lib/accountSecurity";
 import { brandAttr } from "@/lib/brand";
 import { TEAM_SETTINGS } from "@/services/team";
@@ -17,7 +20,7 @@ import { Sidebar } from "./Sidebar";
 import { Topbar } from "./Topbar";
 import { TabBar } from "./TabBar";
 import { LayerProvider, useLayer } from "./LayerProvider";
-import { Empty, Icon } from "@/components/ui";
+import { Empty, Icon, PageSkeleton } from "@/components/ui";
 import { openShortcuts } from "./Shortcuts";
 import { TourHost, startTour, tourRunning } from "@/components/kit/Tour";
 import { MODULE_TOURS } from "@/data/tours";
@@ -30,6 +33,7 @@ function Frame({ children }: { children: ReactNode }) {
   const router = useRouter(); const go = useGo(); const L = useLayer();
   const s = useApp((x) => x);
   const loadError = useSyncExternalStore(wsMeta.subscribe, () => wsMeta.get().error, () => "");
+  const wsLoading = useSyncExternalStore(wsMeta.subscribe, () => !!wsMeta.get().loading, () => false);
   const route = parseRoute(router.asPath);
   const online = useOnline();
 
@@ -42,9 +46,41 @@ function Frame({ children }: { children: ReactNode }) {
   useEffect(() => { loadPersisted(ROLES.map((r) => r.id)); if (API_MODE === "http") void confirmSession().then(setConfirmed); else restoreSession(); }, []);
   useEffect(() => {
     if (API_MODE === "http") return;
-    const iv = setInterval(() => { if (appStore.get().signedIn) { restoreSession(); if (!appStore.get().signedIn) L.toast("Your session ended. Sign in again.", false); } }, 30_000);
+    // A8: the page and any open form are read BEFORE the check, so they can be kept if the session turns out to have ended; the sign-in page
+    // then says why, and the same person comes back to this page with the form filled in
+    const iv = setInterval(() => {
+      if (!appStore.get().signedIn) return;
+      const before = snapshot(); const cur = acct().current;
+      restoreSession();
+      if (!appStore.get().signedIn) {
+        const ss = acct().sessions.find((x) => x.id === cur);
+        keepForResume(before, ss?.revokedAt ? `revoked:${ss.revokedWhy || ""}` : ss?.expiresAt && ss.expiresAt <= Date.now() ? (ss.demo ? "demo-limit" : "limit") : "ended");
+      }
+    }, 30_000);
     return () => clearInterval(iv);
-  }, [L]);
+  }, []);
+  // production: a 401 from the API means the server ended the session (idle or absolute limit, or ended elsewhere)
+  useEffect(() => {
+    if (API_MODE !== "http") return;
+    onSessionEnded(() => { if (!appStore.get().signedIn) return; keepForResume(snapshot(), "ended"); signOut(false); });
+    return () => onSessionEnded(null);
+  }, []);
+  // after signing in again: the kept form values go back into the same page once its form has rendered
+  const path = router.asPath;
+  useEffect(() => {
+    if (!s.signedIn || !confirmed) return;
+    const here = window.location.pathname + window.location.search;
+    if (!resumeWaitsFor(here)) { if (peekResume()) clearResume(); return; }
+    let tries = 0;
+    const t = window.setInterval(() => {
+      tries += 1;
+      if (!document.querySelector("#content form") && tries < 40) return;
+      window.clearInterval(t);
+      const n = restoreFields(here);
+      if (n) L.toast("Your unsaved changes are back. Check them, then save.", "info", { ms: 7000 });
+    }, 100);
+    return () => window.clearInterval(t);
+  }, [s.signedIn, confirmed, path, L]);
   // signed out: every shell route goes to the sign-in page (DEMO ONLY: the real API must authenticate every request, see lib/session.ts)
   useEffect(() => { if (s.hydrated && !s.signedIn) router.replace("/login"); }, [s.hydrated, s.signedIn, router]);
   // Production: load the company's workspace records once signed in, and again whenever the company or role changes (company switch).
@@ -70,7 +106,7 @@ function Frame({ children }: { children: ReactNode }) {
   // after sign-in: when and where the previous sign-in was, and failed attempts since (shown once; also on the account page)
   useEffect(() => {
     const w = getWelcome(); if (!s.signedIn || !w || w.shown) return;
-    w.shown = true; L.toast(welcomeText(w), !w.failedSince, { ms: 8000 });
+    w.shown = true; L.toast(welcomeText(w), "info", { ms: 8000 }); // A5 (A2-24): the welcome is information, not an error
   }, [s.signedIn, L]);
   // theme -> <html data-theme>
   useEffect(() => { document.documentElement.setAttribute("data-theme", s.theme); }, [s.theme]);
@@ -137,9 +173,13 @@ function Frame({ children }: { children: ReactNode }) {
   const home = landingPath(s.role, route.space);
   const homeLabel = (TITLE[home.split("/")[2] ?? ""] || ["your start page"])[0];
   const allowed = route.space === "auth" || (allowedSpaces(s.role).includes(route.space) && modAllowed(s.role, route.space, route.mod));
+  // C2 (A2-6): every page has its own browser title, so tabs can be told apart and a screen reader announces the change
+  const pageName = !known ? "Page not found" : route.mod === "auth" ? "Your account" : route.mod === "help" ? "Help centre" : (TITLE[route.mod] || [route.mod])[0];
+  const docTitle = `${route.param && known ? `${route.param} – ` : ""}${pageName} – Selvara`;
   return (
     <div id="app" className={`${s.collapsed ? "collapsed" : ""}${s.mobOpen ? " mobonly-open" : ""}`}>
-      <a href="#content" className="vh" style={{ zIndex: 300 }} onClick={(e) => { e.preventDefault(); document.getElementById("content")?.focus(); }}>Skip to content</a>
+      <Head><title>{docTitle}</title></Head>
+      <a href="#content" className="skip" onClick={(e) => { e.preventDefault(); document.getElementById("content")?.focus(); }}>Skip to content</a>
       <Sidebar />
       <Topbar />
       <main id="content" tabIndex={-1}>
@@ -155,7 +195,9 @@ function Frame({ children }: { children: ReactNode }) {
         ) : null}
         {!known ? (
           <div className="page"><Empty icon="alert" title="Page not found" action={<button className="btn btn-primary" onClick={() => go(home)}>Back to {homeLabel}</button>}>That route doesn&apos;t exist or has moved.</Empty></div>
-        ) : !confirmed || (s.hydrated && !allowed) ? null : <PageBoundary resetKey={route.space + "/" + route.mod + "/" + (route.param || "")}>{(route.space === "ws" && SETTINGS_KEYS.includes(route.mod)) || route.mod === "auth" ? <SettingsFrame mod={route.mod}>{children}</SettingsFrame> : children}</PageBoundary>}
+        ) : !confirmed || (s.hydrated && !allowed) ? null
+          : API_MODE === "http" && route.space === "ws" && wsLoading ? <PageSkeleton kind={route.param ? "record" : "register"} label="Loading your records" />
+          : <PageBoundary resetKey={route.space + "/" + route.mod + "/" + (route.param || "")}>{(route.space === "ws" && SETTINGS_KEYS.includes(route.mod)) || route.mod === "auth" ? <SettingsFrame mod={route.mod}>{children}</SettingsFrame> : children}</PageBoundary>}
       </main>
       <TabBar />
       <div id="scrim-sb" onClick={() => appStore.set({ mobOpen: false })} />

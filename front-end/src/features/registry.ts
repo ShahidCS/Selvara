@@ -14,7 +14,9 @@ function ModuleLoading({ error, retry, pastDelay, timedOut }: LoadState) {
   const again = () => (retry ? retry() : window.location.reload());
   if (error) return createElement(PageLoadError, { onRetry: again });
   if (timedOut) return createElement(PageLoadError, { onRetry: again, slow: true });
-  return pastDelay ? createElement(PageSkeleton) : null;
+  // C2: a record page (/ws/<module>/<id>) loads with the record's shape, a register with the register's
+  const record = typeof window !== "undefined" && window.location.pathname.split("/").filter(Boolean).length > 2;
+  return pastDelay ? createElement(PageSkeleton, { kind: record ? "record" : "register" }) : null;
 }
 const lazy = (load: () => Promise<ComponentType<ModuleProps>>): ComponentType<ModuleProps> =>
   dynamic<ModuleProps>(load, { loading: ModuleLoading, delay: 200, timeout: 10_000 } as Parameters<typeof dynamic>[1]);
