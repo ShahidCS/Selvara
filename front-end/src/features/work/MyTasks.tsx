@@ -7,12 +7,13 @@ import { acknowledge } from "@/services/me";
 
 const KIND: Record<MeTask["kind"], string> = { Review: "info", Acknowledge: "neutral", Training: "ok", Reply: "warn" };
 
-/** Open task count shared with the greeting (same rule as the board: done = acknowledged policy or clicked task). */
+/** Open task count shared with the greeting (same rule as the board: done = acknowledged policy or clicked task). The list includes the policies
+ *  the person still has to acknowledge (lib/me.ts tasksFor). */
 export function useTasks(role: string) {
   useData();
   const user = getMe().name;
   const [done, setDone] = useModState<Record<string, boolean>>(`me.done.${role}`, {});
-  const tasks = tasksFor(role).map((t) => ({ ...t, isDone: t.ack ? !!ackOf(user, t.ack) : !!done[t.id] }));
+  const tasks = tasksFor(role, user).map((t) => ({ ...t, isDone: t.ack ? !!ackOf(user, t.ack) : !!done[t.id] }));
   return { tasks, markDone: (id: string) => setDone((d) => ({ ...d, [id]: true })) };
 }
 

@@ -3,8 +3,7 @@
    every route and service still checks the role). Above the breakpoint the bar is not shown (portal.css). */
 import { useSyncExternalStore } from "react";
 import { appStore, useApp, useData } from "@/lib/store";
-import { DATA } from "@/lib/data";
-import { approvalsWaiting } from "@/lib/approvalsWaiting";
+import { countFor } from "@/lib/counts";
 import { TITLE, allowedSpaces, modAllowed } from "@/lib/rbac";
 import { useGo, useRoute } from "@/lib/route";
 import { wsMeta } from "@/services/ws";
@@ -28,11 +27,11 @@ export function TabBar() {
   const route = useRoute(); const go = useGo(); const largeText = useLargeText();
   const space: "ws" | "admin" = route.space === "admin" || (route.space === "auth" && !allowedSpaces(role).includes("ws")) ? "admin" : "ws";
   const keys = PREF[space].filter((k) => TITLE[k] && modAllowed(role, space, k)).slice(0, largeText ? MAX_LARGE_TEXT : MAX);
-  /** A count beside a tab; the link's name says what it counts (never the number alone). */
+  /** A count beside a tab; the link's name says what it counts (never the number alone). The same figures as the sidebar (lib/counts.ts). */
   const badge = (k: string): { n: number; say: string; tone?: "bad" } | null => {
     if (space !== "ws") return null;
-    if (k === "work") { const n = approvalsWaiting(role); return n ? { n, say: `${n} approval${n === 1 ? "" : "s"} waiting` } : null; }
-    if (k === "issues") { const n = DATA.issues.filter((i) => i.status !== "Closed").length; return n ? { n, say: `${n} open`, tone: "bad" } : null; }
+    if (k === "work") { const n = countFor("work", role); return n ? { n, say: `${n} need attention` } : null; }
+    if (k === "issues") { const n = countFor("issues", role); return n ? { n, say: `${n} open`, tone: "bad" } : null; }
     return null;
   };
   if (!keys.length) return null;
