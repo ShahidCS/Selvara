@@ -139,7 +139,9 @@ export function DataTable<T>(p: DataTableProps<T>) {
         // a cell of chips only (a status, or a status and a marker such as "Draft"): the whole group; a chip beside other text: the chip itself
         const root = td.querySelector<HTMLElement>(".cell-main") || td.querySelector<HTMLElement>(".dt-c");
         let rest = root?.textContent || ""; chips.forEach((ch) => { rest = rest.replace(ch.textContent || "", ""); });
-        if (root && !rest.trim()) w = root.scrollWidth; else chips.forEach((ch) => { w = Math.max(w, ch.scrollWidth); });
+        // the chips' own widths plus the gaps between them: never the cell's width, so a wider column cannot make the next measurement wider
+        if (root && !rest.trim()) { const list = [...chips]; w = list.reduce((a, ch, i) => a + ch.scrollWidth + (i ? Math.max(0, ch.getBoundingClientRect().left - list[i - 1].getBoundingClientRect().right) : 0), 0); }
+        else chips.forEach((ch) => { w = Math.max(w, ch.scrollWidth); });
       }
       if (!w) return;
       const cs = getComputedStyle(td); const total = Math.ceil(w + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight)) + 2;
