@@ -1,6 +1,14 @@
 import { ELEV_REASON_MIN, validTicket } from "@/lib/elevation";
 
 export const reasonTicketOk = (reason: string, ticket: string) => reason.trim().length >= ELEV_REASON_MIN && validTicket(ticket.trim());
+/** What is still missing before `action` can be used, and only that ("" when both are fine). The ticket field shows its own format error. */
+export function reasonTicketWhy(reason: string, ticket: string, action: string): string {
+  const rOk = reason.trim().length >= ELEV_REASON_MIN; const t = ticket.trim(); const tOk = validTicket(t);
+  if (rOk && tOk) return "";
+  const r = `a reason of at least ${ELEV_REASON_MIN} characters`;
+  if (!rOk) return !t ? `Enter ${r} and a ticket reference such as FIN-1234.` : tOk ? `Enter ${r}.` : `Enter ${r} and fix the ticket reference.`;
+  return !t ? "Enter a ticket reference such as FIN-1234." : `Fix the ticket reference to enable ${action}.`;
+}
 
 /** Reason (>= 15 chars) and ticket reference (e.g. FIN-1234) inputs recorded in the audit log. `p` keeps ids unique per form. */
 export function ReasonTicket({ p, reason, setReason, ticket, setTicket }: { p: string; reason: string; setReason: (v: string) => void; ticket: string; setTicket: (v: string) => void }) {

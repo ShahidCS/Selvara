@@ -3,9 +3,9 @@ import { useState } from "react";
 import { LayerFoot } from "@/components/shell/LayerProvider";
 import { useLayer } from "@/hooks/useLayer";
 import { SOD } from "@/lib/sod";
-import { ELEV_REASON_MIN, sodMessage } from "@/lib/elevation";
+import { sodMessage } from "@/lib/elevation";
 import { money } from "@/lib/format";
-import { ReasonTicket, reasonTicketOk } from "@/components/kit/admin/ReasonTicket";
+import { ReasonTicket, reasonTicketWhy } from "@/components/kit/admin/ReasonTicket";
 import { useGate } from "@/components/kit/admin/ElevateGate";
 import { PLANS } from "@/services/billing";
 import { PLAN_MODULES, findCustomer } from "@/services/customers";
@@ -82,7 +82,7 @@ export function FinanceForm({ cid, invId, kind: k0, close }: { cid: string; invI
   const kinds = svc.FINANCE_KINDS.filter((x) => (iv.status === "Past due" ? x !== "refund" : iv.status === "Paid" ? x === "credit" || x === "refund" : x === "credit") || x === k0);
   const pick = (x: svc.FinanceKind) => { setKind(x); setAmt(x === "markpaid" || x === "writeoff" ? String(total) : ""); };
   // The reason the submit button is disabled, in words (a disabled button's tooltip is not reachable by keyboard or touch).
-  const why = gate.locked ? "Elevate to make changes: this needs an active elevated session." : !(amount > 0) ? "Enter an amount greater than 0." : !reasonTicketOk(reason, ticket) ? `Enter a reason of at least ${ELEV_REASON_MIN} characters and a ticket reference such as FIN-1234.` : "";
+  const why = gate.locked ? "Elevate to make changes: this needs an active elevated session." : !(amount > 0) ? "Enter an amount greater than 0." : reasonTicketWhy(reason, ticket, second ? "Send for approval" : "Apply");
   const go = async () => {
     try { const r = await svc.financeRequest({ kind, cid, invId, amount, reason, ticket }); close(); L.toast(r.message); }
     catch (e) { L.toast(sodMessage(e, "Could not complete the request"), false); }

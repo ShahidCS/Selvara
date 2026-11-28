@@ -10,12 +10,14 @@ import { SERVER_KINDS } from "@/lib/rulesWs";
 import { wsPost } from "@/services/ws";
 import { useApp, useData } from "@/lib/store";
 
-/** Reason prompt for Approve / Reject (>= 10 characters, enforced again by the service). */
-export function DecisionForm({ title, verb, onSubmit, close }: { title: string; verb: string; onSubmit: (reason: string) => void; close: () => void }) {
+/** Reason prompt for Approve / Reject (>= 10 characters, enforced again by the service). `record` names what is decided, on the first line
+ *  (the dialog title is only the action, "Approve request"). */
+export function DecisionForm({ title, verb, onSubmit, close, record }: { title: string; verb: string; onSubmit: (reason: string) => void; close: () => void; record?: string }) {
   const [reason, setReason] = useState(""); const [err, setErr] = useState(false);
   const go = () => { if (reason.trim().length < 10) { setErr(true); return; } onSubmit(reason.trim()); };
   return (
     <>
+      {record ? <p style={{ margin: "0 0 8px", fontWeight: 600 }}>{record}</p> : null}
       <p style={{ margin: "0 0 8px" }}>{title}</p>
       <div className="field"><label htmlFor="dec-reason">Reason (at least 10 characters)</label><textarea className="input" id="dec-reason" data-focus rows={3} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} aria-invalid={err} aria-describedby={err ? "dec-err" : undefined} /></div>
       <p className="field help" id="dec-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>Give a reason of at least 10 characters.</p>
@@ -32,8 +34,8 @@ export function PendingApprovals({ kinds, title = "Pending approval", subjectLab
   const all = approvals.get().list.filter((a) => kinds.includes(a.kind));
   const pending = all.filter((a) => a.status === "Pending");
   const recent = all.filter((a) => a.status !== "Pending").slice(0, 5);
-  const decide = (a: Approval, ok: boolean) => L.openModal(`${ok ? "Approve" : "Reject"}: ${a.title}`, (close) => (
-    <DecisionForm title={ok ? "Your approval is recorded in the audit log with this reason." : "The request ends as rejected."} verb={ok ? "Approve" : "Reject"} close={close}
+  const decide = (a: Approval, ok: boolean) => L.openModal(ok ? "Approve request" : "Reject request", (close) => (
+    <DecisionForm record={a.title} title={ok ? "Your approval is recorded in the audit log with this reason." : "The request ends as rejected."} verb={ok ? "Approve" : "Reject"} close={close}
       onSubmit={async (reason) => {
         try {
           if (API_ON && SERVER_KINDS.includes(a.kind)) { // production: the server decides and applies it
