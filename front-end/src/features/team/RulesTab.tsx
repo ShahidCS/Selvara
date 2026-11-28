@@ -8,6 +8,8 @@ import * as gov from "./services/governance";
 
 const fmt = (ms: number) => new Date(ms).toISOString().slice(0, 16).replace("T", " ") + " UTC";
 const STATUS: Record<gov.RuleStatus, [string, string]> = { Draft: ["neutral", "dot"], "Pending approval": ["warn", "clock"], Active: ["ok", "check"], Paused: ["neutral", "dot"] };
+/** The first line of a rule's dialogs: which rule, and what it does. */
+const ruleLine = (r: gov.Rule) => <><strong>{r.name}</strong>: when {gov.triggerLabel(r.trigger).toLowerCase()}, {gov.actionLabel(r.action).toLowerCase()}.</>;
 
 /** Automation rules (DRAFT for review): when something happens, do one safe thing. Turning a rule on is four-eyes; pausing is immediate. */
 export function RulesTab({ manage }: { manage: boolean }) {
@@ -39,11 +41,11 @@ export function RulesTab({ manage }: { manage: boolean }) {
                 <td style={{ fontSize: ".75rem" }}>{last ? `${fmt(last.at)}: ${last.acted} of ${last.matched}${last.capped ? " (capped)" : ""}` : "Never"}</td>
                 <td className="r">{manage ? (
                   <div className="btngrp" style={{ justifyContent: "flex-end", flexWrap: "wrap" }}>
-                    <button className="btn btn-ghost sm" aria-label={`Preview: ${r.name}`} onClick={() => L.openModal(`Preview: ${r.name}`, <Preview id={r.id} />)}>Preview</button>
-                    {r.status === "Draft" || r.status === "Paused" ? <button className="btn btn-ghost sm" aria-label={`Turn on: ${r.name}`} onClick={() => L.openModal(`Turn on: ${r.name}`, (close) => <Reason close={close} label="Request approval" run={(why) => { gov.requestEnable(r.id, why); L.toast("A different company admin must approve turning it on"); }} />)}>Turn on</button> : null}
+                    <button className="btn btn-ghost sm" aria-label={`Preview: ${r.name}`} onClick={() => L.openModal("Preview rule", <Preview id={r.id} />)}>Preview</button>
+                    {r.status === "Draft" || r.status === "Paused" ? <button className="btn btn-ghost sm" aria-label={`Turn on: ${r.name}`} onClick={() => L.openModal("Turn on rule", (close) => <Reason close={close} label="Request approval" intro={ruleLine(r)} run={(why) => { gov.requestEnable(r.id, why); L.toast("A different company admin must approve turning it on"); }} />)}>Turn on</button> : null}
                     {r.status === "Active" ? <><button className="btn btn-ghost sm" aria-label={`Run now: ${r.name}`} onClick={() => act1(() => { const x = gov.runRule(r.id); L.toast(`${x.acted} action${x.acted === 1 ? "" : "s"} taken`); }, "Rule ran")}><Icon name="play" />Run now</button>
                       <button className="btn btn-ghost sm" aria-label={`Pause: ${r.name}`} onClick={() => act1(() => gov.pauseRule(r.id), "Rule paused")}>Pause</button></> : null}
-                    {r.status !== "Active" && r.status !== "Pending approval" ? <button className="btn btn-ghost sm" aria-label={`Delete rule: ${r.name}`} title="Delete rule" onClick={() => askReason(L, { title: `Delete rule: ${r.name}?`, label: "", danger: true, confirm: "Delete rule", intro: "The rule is removed and will not run again.", run: async () => { gov.deleteRule(r.id); return "Rule deleted"; } })}><Icon name="trash" /></button> : null}
+                    {r.status !== "Active" && r.status !== "Pending approval" ? <button className="btn btn-ghost sm" aria-label={`Delete rule: ${r.name}`} title="Delete rule" onClick={() => askReason(L, { title: "Delete rule?", label: "", danger: true, confirm: "Delete rule", intro: <><strong>{r.name}</strong> is removed and will not run again.</>, run: async () => { gov.deleteRule(r.id); return "Rule deleted"; } })}><Icon name="trash" /></button> : null}
                   </div>
                 ) : null}</td>
               </tr>
@@ -56,9 +58,10 @@ export function RulesTab({ manage }: { manage: boolean }) {
 }
 
 function Preview({ id }: { id: string }) {
-  const p = gov.previewRule(id);
+  const p = gov.previewRule(id); const r = gov.RULES.find((x) => x.id === id);
   return (
     <>
+      {r ? <p style={{ margin: "0 0 8px" }}>{ruleLine(r)}</p> : null}
       <p style={{ margin: "0 0 8px", fontSize: ".8125rem" }}>{p.matches.length ? `It would act on ${p.matches.length} record${p.matches.length === 1 ? "" : "s"} now${p.capped ? `, ${gov.RULE_LIMITS.MAX_ACTIONS_PER_RUN} per run` : ""}. Nothing is changed by a preview.` : "Nothing matches now."}</p>
       <ul style={{ margin: 0, paddingLeft: 18, fontSize: ".8125rem", maxHeight: 240, overflow: "auto" }}>{p.matches.map((m) => <li key={m.id}>{m.id}: {m.title} ({m.owner})</li>)}</ul>
     </>
@@ -67,7 +70,7 @@ function Preview({ id }: { id: string }) {
 
 /** A reason (at least 10 characters), then the action. Errors stay in the dialog, under the field they are about: `onExtraErr` takes a message about
  *  the `extra` field (returns true when it shows it there); anything else is about the reason. */
-export function Reason({ close, label, run, danger, extra, onExtraErr }: { close: () => void; label: string; run: (why: string) => void; danger?: boolean; extra?: React.ReactNode; onExtraErr?: (msg: string) => boolean }) {
+export function Reason({ close, label, run, danger, intro, extra, onExtraErr }: { close: () => void; label: string; run: (why: string) => void; danger?: boolean; /** The first line: which record this is about. */ intro?: React.ReactNode; extra?: React.ReactNode; onExtraErr?: (msg: string) => boolean }) {
   const [why, setWhy] = useState(""); const [err, setErr] = useState("");
   const go = () => {
     setErr("");
@@ -75,6 +78,7 @@ export function Reason({ close, label, run, danger, extra, onExtraErr }: { close
   };
   return (
     <>
+      {intro ? <p style={{ margin: "0 0 10px" }}>{intro}</p> : null}
       {extra}
       <div className="field"><label htmlFor="gv-why">Reason (at least 10 characters)</label><textarea className="input" id="gv-why" data-focus rows={3} maxLength={300} style={{ resize: "vertical" }} value={why} onChange={(e) => { setWhy(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "gv-err" : undefined} /></div>
       <p className="field help" id="gv-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>

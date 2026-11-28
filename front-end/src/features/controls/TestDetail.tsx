@@ -28,7 +28,7 @@ export function TestDetail({ id }: { id: string }) {
 
   return (
     <Page title={t.name} sub={`${t.id}, ${t.source}`} back={back} acts={<>
-      {API_ON ? <button className="btn btn-primary" {...dis(runWhy)} onClick={() => L.openModal(`Record a result, ${t.id}`, (close) => <ResultForm id={t.id} close={close} />)}><Icon name="check" />Record result</button> : null}
+      {API_ON ? <button className="btn btn-primary" {...dis(runWhy)} onClick={() => L.openModal("Record a result", (close) => <ResultForm id={t.id} close={close} />)}><Icon name="check" />Record result</button> : null}
       <button className="btn btn-secondary" {...dis(runWhy)} onClick={run}><Icon name="refresh" />Run now</button>
       <button className="btn btn-ghost" {...dis(manageWhy)} onClick={off}><Icon name="x" />Deactivate</button>
     </>}>
@@ -60,7 +60,7 @@ export function TestDetail({ id }: { id: string }) {
 
 /** Production: a person records what a manual check found, with a note; linked controls follow the result. */
 function ResultForm({ id, close }: { id: string; close: () => void }) {
-  const L = useLayer();
+  const L = useLayer(); const t = DATA.tests.find((x) => x.id === id);
   const [result, setResult] = useState<string>("Pass"); const [note, setNote] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const save = async () => {
     if (busy) return; setBusy(true);
@@ -68,6 +68,7 @@ function ResultForm({ id, close }: { id: string; close: () => void }) {
   };
   return (
     <>
+      {t ? <p style={{ margin: "0 0 10px" }}><strong>{t.name}</strong> ({t.id}){t.result ? `, latest result ${t.result}` : ""}.</p> : null}
       <div className="field"><Segmented<string> label="Result" value={result} onChange={setResult} options={TEST_RESULTS.map((r) => ({ value: r, label: r }))} /></div>
       <div className="field"><label htmlFor="tr-note">What you checked (at least 10 characters)</label><textarea className="input" id="tr-note" data-focus rows={3} maxLength={500} style={{ resize: "vertical" }} value={note} onChange={(e) => { setNote(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby="tr-err" /></div>
       <p className="field help" id="tr-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>

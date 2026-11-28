@@ -1,5 +1,5 @@
 /* The short dialogs of an issue (add task, link, delete, closure notes). The record itself is a page (IssueDetail) and create and edit are form pages (IssueFormPage). */
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Icon, SelectList } from "@/components/ui";
 import { LayerFoot } from "@/components/shell/LayerProvider";
 import type { LayerApi } from "@/components/shell/LayerProvider";
@@ -71,7 +71,7 @@ export function openDelete(L: LayerApi, id: string, done: () => void) {
 }
 
 /* ---------------- closure of High/Critical: propose, then a different person verifies ---------------- */
-function NoteForm({ L, confirm, label, help, run }: { L: LayerApi; confirm: string; label: string; help: string; run: (note: string) => Promise<string> }) {
+function NoteForm({ L, confirm, label, help, intro, run }: { L: LayerApi; confirm: string; label: string; help: string; /** The first line: which issue this is. */ intro?: ReactNode; run: (note: string) => Promise<string> }) {
   const [note, setNote] = useState(""); const [err, setErr] = useState("");
   const submit = () => attempt(L, async () => {
     const n = clampText(note, 500);
@@ -81,6 +81,7 @@ function NoteForm({ L, confirm, label, help, run }: { L: LayerApi; confirm: stri
   return (
     <>
       <div>
+        {intro ? <p style={{ margin: "0 0 6px" }}>{intro}</p> : null}
         <p style={{ margin: "0 0 8px" }}>{help}</p>
         <div className="field"><label htmlFor="ic-note">{label} <Req /></label><textarea className="input" id="ic-note" data-focus rows={3} maxLength={500} style={{ resize: "vertical" }} value={note} onChange={(e) => setNote(e.target.value)} aria-invalid={!!err} /></div>
         <p className="field help" role="alert" style={errStyle(!!err)}>{err}</p>
@@ -89,7 +90,9 @@ function NoteForm({ L, confirm, label, help, run }: { L: LayerApi; confirm: stri
     </>
   );
 }
-export const openProposeClosure = (L: LayerApi, id: string) => L.openModal("Propose closure, " + id,
-  <NoteForm L={L} confirm="Send for verification" label="What was done to fix it" help="A different person (not the assignee or owner) must verify the fix before this issue closes." run={async (n) => { await svc.proposeClosure(id, n); return "Closure sent for verification"; }} />);
-export const openDecideClosure = (L: LayerApi, id: string, d: "verify" | "reject") => L.openModal(d === "verify" ? "Verify and close, " + id : "Reject closure, " + id,
-  <NoteForm L={L} confirm={d === "verify" ? "Verify and close" : "Reject"} label="Verification note" help={d === "verify" ? "State what you checked to confirm the fix works." : "Say what is still missing."} run={async (n) => { const ok = await svc.decideClosure(id, d, n); return ok ? "Verified: issue closed" : "Closure rejected"; }} />);
+/** The issue a closure dialog is about: its title, ID and severity. */
+const issueLine = (id: string) => { const i = svc.issFind(id); return i ? <><strong>{String(i.title)}</strong> ({id}), {String(i.sev).toLowerCase()} severity.</> : null; };
+export const openProposeClosure = (L: LayerApi, id: string) => L.openModal("Propose closure",
+  <NoteForm L={L} intro={issueLine(id)} confirm="Send for verification" label="What was done to fix it" help="A different person (not the assignee or owner) must verify the fix before this issue closes." run={async (n) => { await svc.proposeClosure(id, n); return "Closure sent for verification"; }} />);
+export const openDecideClosure = (L: LayerApi, id: string, d: "verify" | "reject") => L.openModal(d === "verify" ? "Verify and close" : "Reject closure",
+  <NoteForm L={L} intro={issueLine(id)} confirm={d === "verify" ? "Verify and close" : "Reject"} label="Verification note" help={d === "verify" ? "State what you checked to confirm the fix works." : "Say what is still missing."} run={async (n) => { const ok = await svc.decideClosure(id, d, n); return ok ? "Verified: issue closed" : "Closure rejected"; }} />);

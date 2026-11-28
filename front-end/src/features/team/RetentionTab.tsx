@@ -24,9 +24,9 @@ export function RetentionTab({ manage }: { manage: boolean }) {
               <td>{t.hold ? <Chip cls="warn" icon="alert">{t.hold.releaseApproval ? "Legal hold (release requested)" : "Legal hold"}</Chip> : <Chip cls="neutral" icon="dot">{prev.due ? `${prev.due} past retention` : "Nothing due"}</Chip>}</td>
               <td className="r">{manage ? (
                 <div className="btngrp" style={{ justifyContent: "flex-end", flexWrap: "wrap" }}>
-                  <button className="btn btn-ghost sm" aria-label={`Change retention: ${t.label}`} onClick={() => L.openModal(`Change retention: ${t.label}`, (close) => <ChangeForm id={t.id} close={close} />)}>Change</button>
-                  {t.hold ? (t.hold.releaseApproval ? null : <button className="btn btn-ghost sm" aria-label={`Release legal hold: ${t.label}`} onClick={() => L.openModal(`Release legal hold: ${t.label}`, (close) => <Reason close={close} label="Request release" run={(why) => { gov.requestRelease(t.id, why); L.toast("A different company admin must approve releasing the hold"); }} />)}>Release hold</button>)
-                    : <button className="btn btn-ghost sm" aria-label={`Place legal hold: ${t.label}`} onClick={() => L.openModal(`Place legal hold: ${t.label}`, (close) => <Reason close={close} label="Place hold" danger run={(why) => { gov.placeHold(t.id, why); L.toast("Legal hold placed: nothing of this kind will be deleted"); }} />)}>Legal hold</button>}
+                  <button className="btn btn-ghost sm" aria-label={`Change retention: ${t.label}`} onClick={() => L.openModal("Change retention", (close) => <ChangeForm id={t.id} close={close} />)}>Change</button>
+                  {t.hold ? (t.hold.releaseApproval ? null : <button className="btn btn-ghost sm" aria-label={`Release legal hold: ${t.label}`} onClick={() => L.openModal("Release legal hold", (close) => <Reason close={close} label="Request release" intro={<><strong>{t.label}</strong>, on legal hold{t.hold ? ` placed by ${t.hold.by}` : ""}.</>} run={(why) => { gov.requestRelease(t.id, why); L.toast("A different company admin must approve releasing the hold"); }} />)}>Release hold</button>)
+                    : <button className="btn btn-ghost sm" aria-label={`Place legal hold: ${t.label}`} onClick={() => L.openModal("Place legal hold", (close) => <Reason close={close} label="Place hold" danger intro={<><strong>{t.label}</strong>, kept for {years(t.months)}.</>} run={(why) => { gov.placeHold(t.id, why); L.toast("Legal hold placed: nothing of this kind will be deleted"); }} />)}>Legal hold</button>}
                 </div>
               ) : null}</td>
             </tr>
@@ -42,7 +42,7 @@ function ChangeForm({ id, close }: { id: string; close: () => void }) {
   const [months, setMonths] = useState(String(t.months)); const [mErr, setMErr] = useState("");
   // a refusal about the period ("… months") sits under the period, which alone is marked invalid and gets focus; anything else is about the reason
   const onExtraErr = (m: string) => { if (!/months/i.test(m)) return false; setMErr(m); document.getElementById("rt-m")?.focus(); return true; };
-  return <Reason close={close} label="Save" onExtraErr={onExtraErr} extra={
+  return <Reason close={close} label="Save" intro={<><strong>{t.label}</strong>, kept for {years(t.months)}.</>} onExtraErr={onExtraErr} extra={
     <div className="field"><label htmlFor="rt-m">Keep for (months, at least {t.floor})</label><input className="input num" id="rt-m" type="number" min={t.floor} max={240} value={months} onChange={(e) => { setMonths(e.target.value); setMErr(""); }} aria-invalid={!!mErr || undefined} aria-describedby={mErr ? "rt-m-err" : undefined} />
       {mErr ? <FormMessage id="rt-m-err">{mErr}</FormMessage> : null}</div>
   } run={(why) => { setMErr(""); const r = gov.setRetention(id, Number(months), why); L.toast(r.pending ? "A shorter period needs a different company admin to approve" : "Retention updated"); }} />;

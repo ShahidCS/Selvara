@@ -31,7 +31,7 @@ export default function CommitmentsModule() {
     { key: "name", header: "Commitment", value: (c) => c.name, locked: true, render: (c) => <span className="strong">{c.name}</span> },
     { key: "detail", header: "Detail", value: (c) => c.detail, render: (c) => c.detail },
     { key: "status", header: "Status", value: (c) => c.status, render: (c) => <StatusChip s={c.status} /> },
-    ...(API_ON ? [{ key: "act", header: "", value: () => "", render: (c: Commitment) => (c.status === "Review" && can ? <button className="btn btn-ghost sm" aria-label={"Mark " + c.name + " reviewed"} onClick={() => askReason(L, { title: "Mark reviewed: " + c.name, label: "What did you check?", confirm: "Mark reviewed",
+    ...(API_ON ? [{ key: "act", header: "", value: () => "", render: (c: Commitment) => (c.status === "Review" && can ? <button className="btn btn-ghost sm" aria-label={"Mark " + c.name + " reviewed"} onClick={() => askReason(L, { title: "Review commitment", intro: <><strong>{c.name}</strong> needs review.</>, label: "What did you check?", confirm: "Mark reviewed",
       run: async (note) => { await svc.reviewCommitment(c.id, note); return c.name + " reviewed"; } })}>Mark reviewed</button> : c.reviewedBy ? <span className="sub">by {c.reviewedBy}</span> : null) }] as DTColumn<Commitment>[] : []),
   ];
   const closeIncident = () => API_ON ? askReason(L, { title: "Close incident", label: "Outcome", max: 500, confirm: "Close incident", intro: "Record what happened and whether customers were notified.",

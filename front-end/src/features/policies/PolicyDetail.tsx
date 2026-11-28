@@ -57,8 +57,8 @@ export function PolicyDetail({ id }: { id: string }) {
               <div style={{ fontWeight: 600 }}><Icon name="alert" /> Emergency change v{x.ver}: retrospective approval {st === "Overdue" ? "OVERDUE" : "required"} by {x.dueBy}</div>
               <div style={{ fontSize: ".78125rem", color: "var(--muted)", margin: "3px 0 8px" }}>Published by {x.by} on {x.at} ({x.id}). Reason: {x.reason}. A different admin/owner must approve within {svc.EMERGENCY_DAYS} business days.</div>
               <div className="btngrp">
-                {btn("Approve retrospectively", "check", why, () => reasonModal(L, "Retrospective approval, " + x.id, { label: "Approval reason", min: 10, confirm: "Approve", run: async (r) => { await svc.decideException(id, x.id, "approve", r); return "Emergency change approved retrospectively"; } }), "btn-primary")}
-                {btn("Reject", "x", why, () => reasonModal(L, "Reject emergency change, " + x.id, { label: "Reason", min: 10, confirm: "Reject", danger: true, run: async (r) => { await svc.decideException(id, x.id, "reject", r); return "Emergency change rejected"; } }))}
+                {btn("Approve retrospectively", "check", why, () => reasonModal(L, "Approve emergency change", { intro: <>Emergency change <strong>{x.id}</strong> published v{x.ver} on {x.at}.</>, label: "Approval reason", min: 10, confirm: "Approve", run: async (r) => { await svc.decideException(id, x.id, "approve", r); return "Emergency change approved retrospectively"; } }), "btn-primary")}
+                {btn("Reject", "x", why, () => reasonModal(L, "Reject emergency change", { intro: <>Emergency change <strong>{x.id}</strong> published v{x.ver} on {x.at}.</>, label: "Reason", min: 10, confirm: "Reject", danger: true, run: async (r) => { await svc.decideException(id, x.id, "reject", r); return "Emergency change rejected"; } }))}
               </div>
               <Why t={why} />
             </div></div>
@@ -98,7 +98,7 @@ export function PolicyDetail({ id }: { id: string }) {
                       { label: "Request changes", icon: "back", why: apprWhy, run: () => reasonModal(L, "Request changes", { label: "Remarks for the author", min: 10, confirm: "Return to draft", danger: true, run: async (r) => { await svc.returnToDraft(id, r); return "Returned to draft"; } }) },
                       ...(work?.status === "In review" ? [{ label: "Withdraw", icon: "back", why: svc.isPolicyOwner(p) ? null : "Only the policy owner can withdraw.", run: () => reasonModal(L, "Withdraw from review", { label: "Reason", min: 10, confirm: "Withdraw", run: async (r) => { await svc.returnToDraft(id, r); return "Withdrawn to draft"; } }) }] : []),
                       { label: "Emergency publish", icon: "alert", why: emWhy, cls: "btn-danger", run: () => reasonModal(L, "Emergency change", { label: "Emergency justification", min: 20, confirm: "Publish now (creates exception)", danger: true, run: async (r) => { const x = await svc.emergencyPublish(id, r); return `Published. Retrospective approval due by ${x.dueBy}`; } }) },
-                      { label: "Reassign owner", icon: "user", why: svc.whyCannotReassign(p), run: () => L.openModal("Reassign owner, " + p.id, <ReassignForm id={id} L={L} />) },
+                      { label: "Reassign owner", icon: "user", why: svc.whyCannotReassign(p), run: () => L.openModal("Reassign owner", <ReassignForm id={id} L={L} />) },
                     ];
                     const avail = acts.filter((x) => !x.why), blocked = acts.filter((x) => x.why);
                     const next = avail.find((x) => x.cls === "btn-primary");

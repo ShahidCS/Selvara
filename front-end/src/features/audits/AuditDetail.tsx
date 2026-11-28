@@ -82,8 +82,8 @@ export function AuditDetail({ id }: { id: string }) {
     const r = await svc.promoteFinding(id, fid);
     if (r) { L.toast("Issue " + r.iid + " created from finding"); bumpData(); }
   });
-  const addPbc = () => L.openModal("Add request, " + a.name, (close) => <AddPbcForm L={{ ...L, closeLayer: close }} id={id} onAdded={() => setTab("pbc")} />);
-  const report = () => L.openModal("Audit report, " + a.name, <AuditReportBody id={id} />,
+  const addPbc = () => L.openModal("Add request", (close) => <AddPbcForm L={{ ...L, closeLayer: close }} id={id} onAdded={() => setTab("pbc")} />);
+  const report = () => L.openModal("View audit report", <AuditReportBody id={id} />,
     <>
       <button className="btn btn-primary" onClick={() => attempt(L, async () => {
         const txt = await svc.exportReport(id);
