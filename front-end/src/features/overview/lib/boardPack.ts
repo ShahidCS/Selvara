@@ -6,7 +6,7 @@ import { esc } from "@/lib/format";
 import { longDate } from "@/lib/greeting";
 import { getMe } from "@/lib/audit";
 import { fwReadiness } from "@/lib/frameworks";
-import { metrics, riskOpen, sCur } from "@/lib/metrics";
+import { metrics, risksAboveAppetite, sCur } from "@/lib/metrics";
 import { API_ON, modAllowed } from "@/lib/rbac";
 import { appStore } from "@/lib/store";
 import { apiFetch } from "@/services/http";
@@ -44,7 +44,7 @@ export function boardPackHTML(kind: BoardPackKind = "file"): string {
  /* production: a role sees the detail of the modules it may open; for the others the pack gives totals only */
  const role=appStore.get().role; const sees=(m: string)=>!API_ON||modAllowed(role,"ws",m);
  const hidden=(n: number,what: string)=>`<tr><td colspan="5" class="bp-empty">${n} ${what}. Your role does not open this module, so the detail is not included.</td></tr>`;
- const risks=DATA.risks.filter(r=>riskOpen(r)&&sCur(r)>=11).sort((a,b)=>sCur(b)-sCur(a)).slice(0,8);
+ const risks=risksAboveAppetite().slice(0,8);
  const riskRows=!sees("risk")?hidden(M.aboveAppetite,"risks above appetite"):risks.length?risks.map(r=>`<tr><td class="bp-id">${esc(r.id)}</td><td>${esc(r.title)}</td><td>${esc(r.owner)}</td><td>${esc(r.treat)}</td><td class="bp-ctr"><span class="bp-score">${sCur(r)}</span></td></tr>`).join(""):`<tr><td colspan="5" class="bp-empty">No risks currently above appetite.</td></tr>`;
  const issues=DATA.issues.filter(i=>i.status!=='Closed').slice(0,8);
  const issRows=!sees("issues")?hidden(M.openIssues,"open issues"):issues.length?issues.map(i=>`<tr><td class="bp-id">${esc(i.id)}</td><td>${esc(i.title)}</td><td><span class="bp-sev bp-sev-${String(i.sev||'').toLowerCase().replace(/[^a-z]/g,'')}">${esc(i.sev)}</span></td><td>${esc(i.owner)}</td><td>${esc(i.due)}</td></tr>`).join(""):`<tr><td colspan="5" class="bp-empty">No open issues.</td></tr>`;

@@ -1,11 +1,10 @@
 /* R8: the single most urgent item, chosen by rules (no AI): an audit due in the next 60 days, else the oldest overdue High or Critical
    issue, else the next open audit. Only modules the role can open are considered. Hidden when nothing qualifies. */
 import { DATA } from "@/lib/data";
+import { auditsByDate } from "@/lib/metrics";
 import { Person, SeverityBars } from "@/components/ui";
 import { useGo } from "@/lib/route";
 
-const DAY = 86_400_000;
-const daysTo = (s: string) => { const t = Date.parse(s); return Number.isNaN(t) ? null : Math.round((t - Date.now()) / DAY); };
 const overdueDays = (due: string) => { const m = /Overdue (\d+)d/.exec(due || ""); return m ? Number(m[1]) : 0; };
 const AUDIT_STAGES = ["Planned", "Fieldwork", "Reporting", "Complete"];
 const ISSUE_STAGES = ["Open", "In progress", "Closed"];
@@ -17,8 +16,8 @@ type Focus =
   | { kind: "issue"; i: Row; overdue: number };
 
 export function pickFocus(can: (mod: string) => boolean): Focus | null {
-  const audits = can("audits") ? (DATA.audits as Row[]).filter((a) => a.stage !== "Complete") : [];
-  const withDays = audits.map((a) => ({ a, days: daysTo(str(a.period)) })).sort((x, y) => (x.days ?? 1e9) - (y.days ?? 1e9));
+  // the same dated list as the Overview's "next in N days" caption (lib/metrics.ts)
+  const withDays: { a: Row; days: number | null }[] = can("audits") ? auditsByDate() : [];
   const pbc = (a: Row) => { const l = (Array.isArray(a.pbc) ? a.pbc : []) as Row[]; return { answered: l.filter((p) => /Provided|Accepted|Answered|Closed/i.test(str(p.status))).length, total: l.length }; };
   const soon = withDays.find((x) => x.days !== null && x.days <= 60);
   if (soon) return { kind: "audit", a: soon.a, days: soon.days, ...pbc(soon.a) };
