@@ -1,5 +1,6 @@
 import { articleById } from "@/data/helpArticles";
 import { hasTour, startTour } from "@/components/kit/Tour";
+import { ElevationChip } from "@/components/kit/admin/ElevationChip";
 import { AiMark, Icon } from "@/components/ui";
 import { approvalsWaiting } from "@/lib/approvalsWaiting";
 import { appStore, persist, setModState, useApp, useData, useModVersion } from "@/lib/store";
@@ -120,6 +121,7 @@ export function Topbar() {
       <div role="search" aria-label="Site" style={{ display: "contents" }}>
       <button className="top-search" onClick={L.openPalette} aria-label="Jump to a module (Command or Ctrl K)" title="Jump to a module (⌘K)"><Icon name="search" /><span className="ph">Jump to module…</span><span className="kbd">⌘K</span></button>
       </div>
+      {space === "admin" ? <ElevationChip /> : null}
       {canAsk ? <button className="icon-btn ask-ai" aria-label="Ask AI (Command or Ctrl J)" title="Ask AI (⌘J)" onClick={() => { setModState("assistant.from", window.location.pathname); go("/ws/assistant"); }}><AiMark size={20} /></button> : null}
       {API_ON ? null : <button className="icon-btn nbell" aria-label={unread ? `Notifications, ${unread > 9 ? "9+" : unread} unread` : "Notifications"} title="Notifications" aria-haspopup="dialog" onClick={openNotifications}>
         <Icon name="bell" />{unread ? <span className="nbadge" aria-hidden="true">{unread > 9 ? "9+" : unread}</span> : null}
