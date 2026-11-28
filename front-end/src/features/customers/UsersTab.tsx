@@ -6,7 +6,7 @@ import { useGo } from "@/lib/route";
 import { getModState, setModState } from "@/lib/store";
 import * as svc from "@/services/customers";
 import { useGate } from "@/components/kit/admin/ElevateGate";
-import { openActivity, openAddUser, openChangeRole, openEditUser, openRemoveUser } from "./UserForms";
+import { openActivity, openAddUser, openChangeRole, openEditUser, openRemoveUser, openSuspendUser } from "./UserForms";
 
 type User = svc.TenantUser;
 
@@ -32,7 +32,6 @@ export function UsersTab({ cid }: { cid: string }) {
       else if (kind === "resend") L.toast("Invite resent to " + u.email);
       else if (kind === "verify") L.toast("Verification email sent to " + u.email);
       else if (kind === "logout") L.toast("All sessions revoked for " + u.name);
-      else if (kind === "suspend") L.toast(u.name + " suspended");
       else if (kind === "activate") L.toast(u.name + " reactivated");
     } catch (x) { L.toast(sodMessage(x, "That action could not be completed"), false); }
   };
@@ -58,7 +57,7 @@ export function UsersTab({ cid }: { cid: string }) {
       { label: "Resend email verification", whyNot: lock, run: () => act("verify", u.id) },
       { label: "Force sign-out", whyNot: lock, run: () => act("logout", u.id) },
       { label: "View activity", run: () => openActivity(L, u.id) },
-      { label: susp ? "Reactivate user" : "Suspend user", whyNot: lock, run: () => act(susp ? "activate" : "suspend", u.id) },
+      { label: susp ? "Reactivate user" : "Suspend user", whyNot: lock, run: () => (susp ? act("activate", u.id) : openSuspendUser(L, u.id, cid)) },
       { label: "Remove user", whyNot: lock, run: () => openRemoveUser(L, u.id, cid) },
     ];
   };
