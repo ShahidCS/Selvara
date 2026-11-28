@@ -4,7 +4,7 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
-Second UI review (v0.4): the owner's approved decisions (docs/architecture/UI_REVIEW_2.md, D1 tabs, D2 wrap, D3 one tier). One part of A6 waits for the owner's answer: where the My Work Training and Reply tasks open.
+Second UI review (v0.4): the owner's approved decisions (docs/architecture/UI_REVIEW_2.md, D1 tabs, D2 wrap, D3 one tier), including the owner's answers on A6 (risk scores, My Work task buttons).
 
 ### Added
 - A page skeleton while a module loads, "This page didn't load" with Retry when it fails or crashes, and an offline banner (A1).
@@ -26,6 +26,7 @@ Second UI review (v0.4): the owner's approved decisions (docs/architecture/UI_RE
 ### Fixed
 - Add risk could not set a score: the dropdown ignored option components (A4, C2-34).
 - Acknowledge in My Work › My tasks recorded the acknowledgement without showing the policy; it now opens the policy text first, as My Work › Policies does (B3, B2-14).
+- My Work › My tasks buttons completed the task instead of opening it. "Open review" now opens the policy page and the task stays open until the policy is approved or returned, as production lists it; nothing completes on a click. The demo's Training and Reply tasks are removed, since neither has a page in the product (owner decision on A6, B2-13).
 - Forms accepted empty or invalid input (blank or negative prices, frameworks with no requirements, schedules with no recipients); an empty sign-in code counted as a failed attempt (A5).
 
 ## [0.4.2] - 2026-11-28

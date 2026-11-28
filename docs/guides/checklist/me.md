@@ -8,7 +8,7 @@ Source: board `member-workspace` (template.html, script1.js) and `docs/architect
 |---|---|---|---|---|
 | Greeting "Good Morning, {first name}" (from the local hour; "Hello" before 05:00) + "N open tasks · M policies to acknowledge" | 4.1 | `MeModule.tsx` | Done | First name of the current persona (`getMe()`); counts are live |
 | "Member access." banner (verbatim copy) | 4.1 | `MeModule.tsx` | Done | `.banner.info` |
-| My tasks (Review / Acknowledge / Training / Reply, due, overdue red, action button, "Completed"/"Done") | 4.G1 | `me/MyTasks.tsx`, `lib/me.ts`, `data/meSeed.json` | Done | Acknowledge tasks complete when the policy is acknowledged; others are marked done in `useModState`. Training is a toast stub (4.G5) |
+| My tasks (Review / Acknowledge, due, overdue red, action button, "Completed"/"Done") | 4.G1 | `work/MyTasks.tsx`, `lib/me.ts`, `data/meSeed.json` | Done | A6 (owner decision): every button opens the task. Acknowledge opens the policy text and completes when the acknowledgement is recorded; Review opens the policy page and the task drops off when the policy leaves review. Nothing completes on a click. The Training and Reply tasks were removed (no page in the product). |
 | My remarks (policy, section, text, "Owner to review by", Open/Overdue) | 4.G2 | `me/MyRemarks.tsx` | Done (read-only) | No way to add a remark here, as in the board |
 | Published policies (read only, version, owner, approved date, "Acknowledged <date>" / "Not acknowledged", "Read & acknowledge" -> "Done") | 4.G3 | `me/PublishedPolicies.tsx`, `services/me.ts` | Done | Derived from `DATA.policies` with status Active; approval dates in `meSeed.json` |
 | Toast "Acknowledged X — recorded with timestamp in the audit log" + `wsLog("policy.acknowledged")` | 4.G3 | `PublishedPolicies.tsx`, `MyTasks.tsx` | Done | Log text `Name vX`, category Policy |
@@ -26,11 +26,11 @@ Per-user acknowledgements: `lib/me.ts` (`ACKS`, in memory, keyed by persona name
 3. Tasks and remarks are seeded for `employee` only; `owner` and `analyst` see empty states. What should those roles see?
 4. Closing the recovery-code modal (Escape) after codes were generated, without "Done", leaves the demo count at 8; in a real API the old codes are already invalidated at generation time.
 5. "Change password" and "Add a passkey" go to the `/auth` gallery, which is a demo, not a real flow.
-6. Training has no content or completion model (4.G5); it is a toast stub.
-7. "Review" and "Reply" task buttons do not open the policy; they only toast and mark done (board behaviour).
+6. Training has no content or completion model (4.G5). The demo task was removed (A6); a later feature would take assignments and completion from a training platform.
+7. Resolved (A6): "Open review" opens the policy page; the Reply task was removed (a later feature would show replies on policy remarks).
 
 ## Security notes
-**In the UI only (not a trust boundary):** deny-by-default module gate (employee, owner, analyst per `ROLE_MODS`) with a denied state; acknowledge only works on Active (published) policies; all text rendered as React text, no HTML from strings; no secrets or PII in storage (acks are in memory only, task completion in module state); audit entries never contain codes.
+**In the UI only (not a trust boundary):** deny-by-default module gate (employee, owner, analyst per `ROLE_MODS`) with a denied state; acknowledge only works on Active (published) policies; all text rendered as React text, no HTML from strings; no secrets or PII in storage (acks are in memory only); audit entries never contain codes.
 
 **Recovery codes:** generated with `crypto.getRandomValues` (`randInt`, rejection sampling), 10 x `XXXX-XXXX` from a 32-char unambiguous alphabet, held only in the modal's component state (discarded on close), never persisted, logged or sent, with a visible "demo only, synthetic" notice.
 
