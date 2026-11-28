@@ -60,7 +60,7 @@ function IssuesList() {
         <KpiTile label="In progress" value={live.filter((i: Issue) => i.status === "In progress").length} caption="Being worked on" />
       </KpiStrip>
       <div className="card" data-tour="issues-table">
-        <div className="c-head"><h3>Remediation</h3></div>
+        <div className="c-head"><h2>Remediation</h2></div>
         <div className={`c-body ${view === "table" ? "flush" : ""} scroll`} style={view === "table" ? { padding: 0 } : undefined} id="issBody">
           {view === "table" ? (
             <DataTable<Issue> id="issues" label="Issues" rows={DATA.issues} rowKey={(i) => i.id} columns={cols}

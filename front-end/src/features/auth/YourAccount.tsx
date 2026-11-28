@@ -34,7 +34,7 @@ export function YourAccount() {
         </div>
       ) : null}
       <CardGrid cols={2} label="Your account">
-      <section className="card" aria-labelledby="ya-last"><div className="c-head"><h3 id="ya-last">Sign-in history</h3></div>
+      <section className="card" aria-labelledby="ya-last"><div className="c-head"><h2 id="ya-last">Sign-in history</h2></div>
         <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: ".8125rem" }}>
           <div><b>{view.person}</b> · <span className="num">{view.email}</span>{view.demo ? <> <Chip cls="warn" icon="alert">Demo account</Chip></> : null}</div>
           <div>This sign-in: {view.thisSignIn ? `${utc(view.thisSignIn.at)} from ${view.thisSignIn.ip} (${view.thisSignIn.device})` : "not recorded"}</div>
@@ -43,7 +43,7 @@ export function YourAccount() {
         </div>
       </section>
 
-      <section className="card" aria-labelledby="ya-mfa"><div className="c-head"><h3 id="ya-mfa">Two-step verification</h3>{view.authenticators.length ? <div className="r"><span className="tag num">{view.authenticators.length} of {view.authenticatorsMax}</span></div> : null}</div>
+      <section className="card" aria-labelledby="ya-mfa"><div className="c-head"><h2 id="ya-mfa">Two-step verification</h2>{view.authenticators.length ? <div className="r"><span className="tag num">{view.authenticators.length} of {view.authenticatorsMax}</span></div> : null}</div>
         <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 10, fontSize: ".8125rem" }}>
           {view.demo ? <p style={{ margin: 0 }}>Demo accounts have no authenticator: the second step shows its code on screen.</p> : <>
             {view.passkeyRequired ? <p style={{ margin: 0 }}>Your passkey is your second step. You can also add an authenticator app: its code is then asked for after the passkey, as an extra step.</p> : null}
@@ -73,7 +73,7 @@ export function YourAccount() {
         </div>
       </section>
 
-      <section className="card" aria-labelledby="ya-sess"><div className="c-head"><h3 id="ya-sess">Active sessions</h3><div className="r"><span className="tag num">{view.sessions.length}</span></div></div>
+      <section className="card" aria-labelledby="ya-sess"><div className="c-head"><h2 id="ya-sess">Active sessions</h2><div className="r"><span className="tag num">{view.sessions.length}</span></div></div>
         <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <ul style={{ listStyle: "none", margin: 0, padding: 0 }} aria-label="Active sessions">
             {view.sessions.map((x) => (
@@ -93,7 +93,7 @@ export function YourAccount() {
 
       <GuidedTours />
 
-      <section className="card span-all" aria-labelledby="ya-act"><div className="c-head"><h3 id="ya-act">Security activity</h3></div>
+      <section className="card span-all" aria-labelledby="ya-act"><div className="c-head"><h2 id="ya-act">Security activity</h2></div>
         <div className="c-body">
           {view.notices.length ? (
             <ul style={{ listStyle: "none", margin: 0, padding: 0 }} aria-label="Security activity">
@@ -114,7 +114,7 @@ function GuidedTours() {
   const pick = async (f: TourFreq) => { await setTourFreq(f); L.toast(`Guided tours: ${TOUR_FREQ_LABEL[f]}`); };
   const again = async () => { await resetTourProgress(); L.toast("Every tour will start again the next time you open its page"); };
   return (
-    <section className="card" id="tours" aria-labelledby="ya-tours"><div className="c-head"><h3 id="ya-tours">Guided tours</h3></div>
+    <section className="card" id="tours" aria-labelledby="ya-tours"><div className="c-head"><h2 id="ya-tours">Guided tours</h2></div>
       <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         <p className="field help" style={{ margin: 0 }}>A short walkthrough of a page, in bubbles you move through with Next or skip. Choose when a page&apos;s tour starts by itself. You can always play it again from Help (the question mark at the top), Take the tour of this page.</p>
         <Segmented<TourFreq> label="Start tours" value={prefs.freq} onChange={(f) => void pick(f)} options={(["first", "updates", "off"] as const).map((f) => ({ value: f, label: TOUR_FREQ_LABEL[f] }))} />
@@ -134,7 +134,7 @@ function ChangePassword() {
     setBusy(false);
   };
   return (
-    <section className="card" aria-labelledby="ya-pw"><div className="c-head"><h3 id="ya-pw">Change password</h3></div>
+    <section className="card" aria-labelledby="ya-pw"><div className="c-head"><h2 id="ya-pw">Change password</h2></div>
       <div className="c-body">
         <form onSubmit={submit} noValidate>
           <PwField id="ya-cur" label="Current password" ac="current-password" value={cur} onChange={setCur} />
@@ -183,7 +183,7 @@ function Passkeys({ view }: { view: auth.AccountView }) {
   const add = () => L.openModal("Add a passkey", (close) => <ConfirmThen close={close} label="Add a passkey" run={async () => { await auth.addPasskey(); L.toast("Passkey added"); }} />);
   const remove = (id: string, label: string) => L.openModal(`Remove passkey: ${label}`, (close) => <ConfirmThen close={close} label="Remove passkey" danger run={async () => { await auth.removePasskey(id); L.toast("Passkey removed"); }} />);
   return (
-    <section className="card" aria-labelledby="ya-pk"><div className="c-head"><h3 id="ya-pk">Passkeys</h3>{view.passkeyRequired ? <div className="r"><span className="tag">required for your role</span></div> : null}</div>
+    <section className="card" aria-labelledby="ya-pk"><div className="c-head"><h2 id="ya-pk">Passkeys</h2>{view.passkeyRequired ? <div className="r"><span className="tag">required for your role</span></div> : null}</div>
       <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: ".8125rem" }}>
         {view.passkeys.length ? (
           <ul style={{ listStyle: "none", margin: 0, padding: 0 }} aria-label="Passkeys">

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Chip, Empty, Table } from "@/components/ui";
+import { Chip, Empty, Table, Skeleton } from "@/components/ui";
 import { apiMessage, utcMin } from "@/components/kit/serverRequests";
 import { useData } from "@/lib/store";
 import { apiFetch } from "@/services/http";
@@ -20,11 +20,11 @@ export function CspReports() {
   const total = rows?.reduce((a, r) => a + r.hits, 0) ?? 0;
   return (
     <section className="card" aria-labelledby="csp-h" data-tour="security-csp">
-      <div className="c-head"><h3 id="csp-h">Blocked by the content security policy</h3><div className="r"><span className="tag">{rows ? `${total} in 30 days` : "…"}</span></div></div>
+      <div className="c-head"><h2 id="csp-h">Blocked by the content security policy</h2><div className="r"><span className="tag">{rows ? `${total} in 30 days` : "…"}</span></div></div>
       <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         <p className="field help" style={{ margin: 0 }}>Browsers report what the site&apos;s security policy stopped: a script or style that is not part of Selvara. A new entry can mean an injection attempt or a release that needs fixing. Kept for 30 days, without people, addresses or page content.</p>
         {err ? <p role="alert" style={{ margin: 0, color: "var(--bad-ink)" }}>{err}</p>
-          : !rows ? <p style={{ margin: 0, color: "var(--muted)" }}>Loading…</p>
+          : !rows ? <Skeleton />
           : !rows.length ? <Empty compact icon="shieldcheck" title="Nothing blocked">No browser has reported a blocked script or style in the last 30 days.</Empty>
           : (
             <div style={{ margin: "0 -16px" }}>

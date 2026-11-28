@@ -61,7 +61,7 @@ export function IssueDetail({ id }: { id: string }) {
 
         <div className="rec-grid">
           <div className="rec-main">
-            <div className="card"><div className="c-head"><h3>Progress</h3><span className="sub">{i.status}</span></div>
+            <div className="card"><div className="c-head"><h2>Progress</h2><span className="sub">{i.status}</span></div>
               <div className="c-body">
                 <Stepper label="Issue progress" steps={STEPS} current={step} overdue={/Overdue/.test(i.due) && i.status !== "Closed"} />
                 {/* the current status is a state, not a button; only the other statuses are offered as moves */}
@@ -78,13 +78,13 @@ export function IssueDetail({ id }: { id: string }) {
                 {writeWhy ? <p className="field help" style={{ margin: "8px 0 0" }} role="note">{writeWhy}</p> : null}
               </div></div>
 
-            <div className="card"><div className="c-head"><h3>Root cause &amp; corrective action</h3></div><div className="c-body">
+            <div className="card"><div className="c-head"><h2>Root cause &amp; corrective action</h2></div><div className="c-body">
               <div className="field"><label htmlFor={`rc-${id}`}>Root cause</label><textarea className="input" id={`rc-${id}`} rows={3} maxLength={2000} style={{ resize: "vertical" }} placeholder="Why did this happen?" value={rc} onChange={(e) => setRc(e.target.value)} /></div>
               <div className="field"><label htmlFor={`ca-${id}`}>Corrective action</label><textarea className="input" id={`ca-${id}`} rows={3} maxLength={2000} style={{ resize: "vertical" }} placeholder="What will prevent recurrence?" value={ca} onChange={(e) => setCa(e.target.value)} /></div>
               <button className="btn btn-secondary sm" {...dis(writeWhy)} onClick={saveRca}><Icon name="check" />Save root cause</button>
             </div></div>
 
-            <div className="card"><div className="c-head"><h3>Tasks</h3><span className="sub">{doneTasks} of {i.tasks.length} done</span></div><div className="c-body">
+            <div className="card"><div className="c-head"><h2>Tasks</h2><span className="sub">{doneTasks} of {i.tasks.length} done</span></div><div className="c-body">
               {i.tasks.length ? i.tasks.map((t: any, ti: number) => (
                 <label key={ti} className="listrow" style={{ border: "1px solid var(--line)", borderRadius: 8, marginBottom: 6, cursor: "pointer", display: "flex", alignItems: "center", gap: 8, padding: "8px 10px" }}>
                   <input type="checkbox" checked={!!t.done} disabled={!!writeWhy} onChange={() => toggle(ti)} />
@@ -97,12 +97,12 @@ export function IssueDetail({ id }: { id: string }) {
 
           <aside className="rec-side">
             <ExplainCard e={explainIssue(i)} record={{ mod: "issues", id: i.id }} />
-            <div className="card"><div className="c-head"><h3>Details</h3></div><div className="c-body">
+            <div className="card"><div className="c-head"><h2>Details</h2></div><div className="c-body">
               <dl className="meta-grid"><dt>Severity</dt><dd><StatusChip s={i.sev} /></dd><dt>Owner</dt><dd>{i.owner}</dd><dt>Due</dt><dd><DueText due={i.due} />{i.dueDate ? <span style={{ color: "var(--muted)" }}> ({i.dueDate})</span> : null}</dd><dt>Status</dt><dd><StatusChip s={i.status} /></dd>
                 {delWhy && !writeWhy ? <><dt>Delete</dt><dd style={{ color: "var(--muted)" }}>{delWhy}</dd></> : null}
                 {i.verification ? <><dt>Verified closure</dt><dd>{i.verification.by} on {i.verification.at}: {i.verification.note} (proposed by {i.verification.proposedBy})</dd></> : null}</dl>
             </div></div>
-            <div className="card"><div className="c-head"><h3>Linked controls &amp; risks</h3></div><div className="c-body">
+            <div className="card"><div className="c-head"><h2>Linked controls &amp; risks</h2></div><div className="c-body">
               <div className="btngrp" style={{ marginBottom: 8 }}>
                 {i.linkedControls.length + i.linkedRisks.length === 0 ? <span style={{ color: "var(--muted)", fontSize: ".8125rem" }}>Nothing linked</span> : null}
                 {i.linkedControls.map((c: string) => <button key={"c" + c} className="fchip" onClick={() => go(`/ws/controls/${encodeURIComponent(c)}`)}><Icon name="controls" />{c}</button>)}

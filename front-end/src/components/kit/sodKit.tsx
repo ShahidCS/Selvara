@@ -62,7 +62,7 @@ export function ApprovalsPanel({ prefix, title = "Pending approvals" }: { prefix
   const open = (a: Approval, d: Decision) => L.openModal(`${VERB[d]} request`, () => <DecideForm a={a} decision={d} />);
   return (
     <div className="card" style={{ marginBottom: 12, borderColor: "color-mix(in srgb,var(--accent) 30%,var(--line))" }}>
-      <div className="c-head"><h3>{title}</h3>{pending.length ? <span className="tag" style={{ marginLeft: 6 }}>{pending.length}</span> : null}</div>
+      <div className="c-head"><h2>{title}</h2>{pending.length ? <span className="tag" style={{ marginLeft: 6 }}>{pending.length}</span> : null}</div>
       <div className="c-body" style={{ padding: "4px 14px 10px" }}>
         {rows.map((a) => {
           const why = whyCannotApprove(a); const mine = isSamePerson(me, a.requestedBy); const isPending = a.status === "Pending";
@@ -70,7 +70,7 @@ export function ApprovalsPanel({ prefix, title = "Pending approvals" }: { prefix
             <div key={a.id} style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", padding: "9px 0", borderTop: "1px solid var(--line)" }}>
               <div style={{ flex: "1 1 260px", minWidth: 0 }}>
                 <div style={{ fontWeight: 600, fontSize: ".8125rem", overflowWrap: "anywhere" }}>{a.title}</div>
-                <div style={{ fontSize: ".71875rem", color: "var(--muted)" }}>{a.id} · requested by {a.requestedBy} · {a.approvals.length}/{a.needs} approval{a.needs > 1 ? "s" : ""}{a.approvals.length ? " (" + a.approvals.map((x) => x.by).join(", ") + ")" : ""}{a.decidedReason ? " · " + a.decidedReason : ""}</div>
+                <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{a.id} · requested by {a.requestedBy} · {a.approvals.length}/{a.needs} approval{a.needs > 1 ? "s" : ""}{a.approvals.length ? " (" + a.approvals.map((x) => x.by).join(", ") + ")" : ""}{a.decidedReason ? " · " + a.decidedReason : ""}</div>
                 {isPending && why ? <div className="field help" style={{ margin: "3px 0 0" }}>{why}</div> : null}
               </div>
               {statusChip(a.status)}

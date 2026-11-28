@@ -46,19 +46,19 @@ export function ControlDetail({ id }: { id: string }) {
       <div className="scroll rec-scroll">
         <div className="rec-grid">
           <div className="rec-main">
-            <div className="card"><div className="c-head"><h3>Status</h3><StatusChip s={c.status} /></div><div className="c-body">
+            <div className="card"><div className="c-head"><h2>Status</h2><StatusChip s={c.status} /></div><div className="c-body">
               <p className="field help" style={{ marginTop: 0 }}>{c.status === "Pass" ? "All mapped tests pass and current evidence is attached." : c.status === "Needs evidence" ? "The control is implemented but current evidence has not been attached for this period." : "A mapped test is failing. Remediation is tracked as an open issue in the register."}</p>
               {tests.length ? <p className="field help">Status follows {tests.length} automated test{tests.length > 1 ? "s" : ""} and cannot be overridden manually. To accept a known gap, request an exception with a compensating control (approved by a different person).</p>
                 : <div className="btngrp"><button className="btn btn-ghost sm" {...dis(statusWhy)} onClick={() => openStatusModal(L, id, refresh)}><Icon name="edit" />Change status (owner)</button></div>}
               {!tests.length && statusWhy ? <p className="field help" style={{ margin: "6px 0 0" }}>{statusWhy}</p> : null}
             </div></div>
 
-            <div className="card" data-tour="control-mappings"><div className="c-head"><h3>Requirements satisfied</h3><span className="sub">{reqN}</span></div><div className="c-body">
+            <div className="card" data-tour="control-mappings"><div className="c-head"><h2>Requirements satisfied</h2><span className="sub">{reqN}</span></div><div className="c-body">
               {keys.length ? <RequirementsSatisfied c={c} /> : <Empty compact icon="controls" title="No mappings">Map this control to a framework requirement to count it there.</Empty>}
               <div style={{ marginTop: 10 }}><button className="btn btn-ghost sm" {...dis(mapWhy)} onClick={() => openMappingModal(L, id)}><Icon name="plus" />Add mapping</button></div>
             </div></div>
 
-            <div className="card"><div className="c-head"><h3>Exceptions &amp; waivers</h3></div><div className="c-body">
+            <div className="card"><div className="c-head"><h2>Exceptions &amp; waivers</h2></div><div className="c-body">
               {excs.length ? excs.map((x) => {
                 const st = svc.exceptionState(x); const dw = svc.whyCannotDecideException(c, x);
                 return (
@@ -79,7 +79,7 @@ export function ControlDetail({ id }: { id: string }) {
               <button className="btn btn-ghost sm" {...dis(excWhy)} onClick={() => go(`/ws/controls/${encodeURIComponent(id)}/exception`)}><Icon name="plus" />Request exception</button>
             </div></div>
 
-            <div className="card"><div className="c-head"><h3>Linked tests</h3><span className="sub">{tests.length}</span></div><div className="c-body">
+            <div className="card"><div className="c-head"><h2>Linked tests</h2><span className="sub">{tests.length}</span></div><div className="c-body">
               {tests.length ? tests.map((t) => (
                 <div key={t.id} className="listrow" role="button" tabIndex={0} style={{ border: "1px solid var(--line)", borderRadius: 8, marginBottom: 6, cursor: "pointer" }}
                   onClick={() => { setModState("controls.view", "tests"); go(`/ws/controls/test/${encodeURIComponent(t.id)}`); }}
@@ -91,11 +91,11 @@ export function ControlDetail({ id }: { id: string }) {
           </div>
 
           <aside className="rec-side">
-            <div className="card"><div className="c-head"><h3>Details</h3></div><div className="c-body">
+            <div className="card"><div className="c-head"><h2>Details</h2></div><div className="c-body">
               <dl className="meta-grid"><dt>Domain</dt><dd>{c.domain}</dd><dt>Owner</dt><dd>{c.owner}</dd><dt>Frameworks mapped</dt><dd>{keys.length}</dd><dt>Tests</dt><dd>{tests.length}</dd></dl>
             </div></div>
 
-            <div className="card"><div className="c-head"><h3>Owner attestation</h3></div><div className="c-body">
+            <div className="card"><div className="c-head"><h2>Owner attestation</h2></div><div className="c-body">
               {att ? (
                 <div className="card" style={{ boxShadow: "none", background: "var(--accent-weak)", borderColor: "transparent" }}><div className="c-body" style={{ padding: 11 }}>
                   <div style={{ fontWeight: 500 }}><Icon name="check" /> Attested by {att.by}</div>

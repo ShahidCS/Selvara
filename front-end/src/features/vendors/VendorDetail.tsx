@@ -61,7 +61,7 @@ export function VendorDetail({ id }: { id: string }) {
   const gateWhy = !can ? "Read-only: only admin or owner can decide the procurement gate." : gatePend ? (API_ON ? "Awaiting a second approver (Critical tier)." : "Awaiting two approvers (Critical tier).") : sodReason("you requested or added this vendor, so another admin or owner must approve its gate", personOnly(v.requestedBy), personOnly(v.addedBy));
   const manageTitle = can ? undefined : "Only admin or owner can do this";
   const openFindings = v.findings.filter((f: any) => f.status !== "Closed").length;
-  const head = (title: string, extra?: ReactNode) => <div className="c-head" style={{ flexWrap: "wrap" }}><h3>{title}</h3>{extra}</div>;
+  const head = (title: string, extra?: ReactNode) => <div className="c-head" style={{ flexWrap: "wrap" }}><h2>{title}</h2>{extra}</div>;
   const gateVal = v.gate === "Approved" || v.gate === "Blocked" ? v.gate : "Pending";
 
   return (
@@ -95,7 +95,7 @@ export function VendorDetail({ id }: { id: string }) {
                 {pendingOf(v.waiverPending) ? <p className="field help" style={{ padding: "10px 14px 0" }}>A waiver is awaiting approval by someone other than the requester.</p> : null}
                 {v.certs.length ? (
                   <Table cols={[{ t: "Type" }, { t: "Expires" }, { t: "Status" }]}>
-                    {v.certs.map((c: any, i: number) => <tr key={i}><td className="strong">{c.type}{c.waiver ? <div style={{ fontSize: ".71875rem", color: "var(--muted)" }}>Waiver {c.waiver.approvalId}, approved by {c.waiver.approvedBy}: {c.waiver.reason}</div> : null}</td><td>{c.expires}</td><td>{(() => { const [cl, ic] = CERT_CHIP[c.status] || ["bad", "alert"]; return <Chip cls={cl} icon={ic}>{c.status || "Expired"}</Chip>; })()}</td></tr>)}
+                    {v.certs.map((c: any, i: number) => <tr key={i}><td className="strong">{c.type}{c.waiver ? <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>Waiver {c.waiver.approvalId}, approved by {c.waiver.approvedBy}: {c.waiver.reason}</div> : null}</td><td>{c.expires}</td><td>{(() => { const [cl, ic] = CERT_CHIP[c.status] || ["bad", "alert"]; return <Chip cls={cl} icon={ic}>{c.status || "Expired"}</Chip>; })()}</td></tr>)}
                   </Table>
                 ) : <Empty icon="evidence" title="No certificates">No certificates are on file for this vendor.</Empty>}
               </div></div>
@@ -170,7 +170,7 @@ function VendorLogo({ id, name, logo, can }: { id: string; name: string; logo?: 
   };
   const pick = async (f?: File) => { if (!f) return; try { await save(await makeLogo(f)); } catch (e) { setErr(e instanceof Error ? e.message : "The image could not be read."); } };
   return (
-    <div className="card"><div className="c-head"><h3>Logo</h3></div><div className="c-body" style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+    <div className="card"><div className="c-head"><h2>Logo</h2></div><div className="c-body" style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
       <VendorTile name={name} logo={logo} size={56} />
       <div style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
         <span className="cell-sub">{logo ? "Shown in lists and on this page." : "A letter tile is shown until you add a logo."}</span>

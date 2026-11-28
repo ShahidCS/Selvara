@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Chip, Icon, Table, Empty } from "@/components/ui";
+import { Chip, Icon, Table, Empty, Skeleton } from "@/components/ui";
 import { ELEVATE_TEXT, type ElevationState } from "@/components/kit/admin/ServerElevation";
 import { apiMessage, utcMin } from "@/components/kit/serverRequests";
 import { LayerFoot } from "@/components/shell/LayerProvider";
@@ -25,11 +25,11 @@ export function ApiErasures({ s }: { s: ElevationState }) {
   };
   return (
     <section className="card" aria-labelledby="era-h">
-      <div className="c-head"><h3 id="era-h">Account erasure</h3>
+      <div className="c-head"><h2 id="era-h">Account erasure</h2>
         <div className="r">{s.canElevate ? <button className="btn btn-secondary sm" disabled={!!lock} title={lock} onClick={() => L.openModal("Ask to erase an account", (close) => <Ask close={close} />)}><Icon name="plus" />Ask to erase</button> : null}</div></div>
       <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         <p className="field help" style={{ margin: 0 }}>Erasure on request (GDPR Art. 17). A second super admin approves in Platform requests; the account is then blocked at once and erased after 14 days, unless cancelled. Erasing removes the sign-in account&apos;s data, credentials and sessions, replaces the person&apos;s name with a pseudonym in audit entries and workspace records, and removes their email and client addresses. Audit entries written before migration 0014 are kept, restricted, until their retention ends.</p>
-        {err ? <p role="alert" style={{ margin: 0, color: "var(--bad-ink)" }}>{err}</p> : !rows ? <p style={{ margin: 0, color: "var(--muted)" }}>Loading…</p> : !rows.length ? <Empty compact icon="shieldcheck" title="No erasures" /> : (
+        {err ? <p role="alert" style={{ margin: 0, color: "var(--bad-ink)" }}>{err}</p> : !rows ? <Skeleton /> : !rows.length ? <Empty compact icon="shieldcheck" title="No erasures" /> : (
           <div style={{ margin: "0 -16px" }}>
             <Table cols={[{ t: "Person" }, { t: "Status" }, { t: "Erased after" }, { t: "Ticket" }, { t: "" }]}>
               {rows.map((x) => (

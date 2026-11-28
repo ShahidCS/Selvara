@@ -1,6 +1,6 @@
 /* Risk register tab (source renderRiskReg, lines 2559-2603). */
 import { riskNextStep } from "@/lib/insights";
-import { Empty, StatusChip, Table, activate } from "@/components/ui";
+import { DataTable, StatusChip, type DTColumn } from "@/components/ui";
 import { DATA } from "@/lib/data";
 import { Ib, Lb, RBANDS, RISK_STATUSES, riskOpen, riskPriority, riskRatingOf, sCur, sInh, sRes } from "@/lib/risk";
 import { useModState } from "@/lib/store";
@@ -20,6 +20,22 @@ function Sel({ id, val, opts, label, set }: { id: keyof RiskFilter; val: string;
       </select></label>
   );
 }
+
+type Risk = (typeof DATA.risks)[number];
+const COLS: DTColumn<Risk>[] = [
+  { key: "id", header: "ID", nowrap: true, locked: true, width: 90, value: (r) => r.id, render: (r) => <span className="strong num">{r.id}</span> },
+  { key: "title", header: "Risk", locked: true, value: (r) => r.title, render: (r) => <span className="strong">{r.title}</span>,
+    sub: (r) => <>{r.cat}{r.parent ? ", parent " + r.parent.id : ""}{r.imported ? <>, <span style={{ color: "var(--accent-ink)", fontWeight: 600 }}>imported</span></> : null}</> },
+  { key: "team", header: "Team", width: 130, value: (r) => r.team, render: (r) => r.team },
+  { key: "jur", header: "Jurisdiction", width: 120, value: (r) => r.jur, render: (r) => r.jur },
+  { key: "inh", header: "Inherent", width: 110, value: (r) => sInh(r), render: (r) => <ScoreBars score={sInh(r)} /> },
+  { key: "cur", header: "Current", width: 110, value: (r) => sCur(r), render: (r) => <ScoreBars score={sCur(r)} /> },
+  { key: "res", header: "Residual", width: 110, value: (r) => sRes(r), render: (r) => <ScoreBars score={sRes(r)} /> },
+  { key: "prio", header: "Priority", width: 90, value: (r) => riskPriority(r), render: (r) => <span className="tag">{riskPriority(r)}</span> },
+  { key: "treat", header: "Treatment", width: 110, value: (r) => r.treat, render: (r) => r.treat },
+  { key: "status", header: "Status", value: (r) => r.status, render: (r) => <StatusChip s={r.status} /> },
+  { key: "next", header: "Suggested next step", width: 200, value: (r) => riskNextStep(r) || "", render: (r) => riskNextStep(r) || <span style={{ color: "var(--faint)" }}>None</span> },
+];
 
 export default function RiskRegister() {
   const [rfRaw, setRf] = useModState<RiskFilter>(K_RF, RF_INIT);
@@ -63,26 +79,17 @@ export default function RiskRegister() {
           <Sel id="jur" val={RF.jur} opts={jurs} label="Jurisdiction" set={(v) => patch({ jur: v })} />
           <button className={`fchip ${RF.mine ? "on" : ""}`} aria-pressed={RF.mine} onClick={() => patch({ mine: !RF.mine })}>Only mine</button>
         </div>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
-          <span style={{ fontSize: ".8125rem", color: "var(--ink-2)" }}><span className="strong">{list.length}</span> of {DATA.risks.length} risks</span>
-          {RF.cell ? <button className="fchip on" onClick={() => patch({ cell: null })}>{cellLabel} ×</button> : null}
-          {hasFilter ? <button className="btn btn-ghost sm" onClick={riskClearFilters}>Clear filters</button> : null}
-        </div>
+        {RF.cell || hasFilter ? (
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+            {RF.cell ? <button className="fchip on" onClick={() => patch({ cell: null })}>{cellLabel} ×</button> : null}
+            {hasFilter ? <button className="btn btn-ghost sm" onClick={riskClearFilters}>Clear filters</button> : null}
+          </div>
+        ) : null}
+        {/* A3 (C-41): the shared table (sort, pages, columns, export). The filters above stay, because the risk dashboard's click-throughs set them. */}
         <div className="c-body flush" data-tour="risk-table" style={{ padding: 0 }}>
-          {list.length ? (
-            <Table cols={[{ t: "ID" }, { t: "Risk" }, { t: "Team" }, { t: "Jurisdiction" }, { t: "Inherent" }, { t: "Current" }, { t: "Residual" }, { t: "Priority" }, { t: "Treatment" }, { t: "Status" }, { t: "Suggested next step" }]} minw={1140}>
-              {list.map((r) => (
-                <tr key={r.id} className={`clickable ${sel === r.id ? "sel" : ""}`} aria-selected={sel === r.id} {...activate(() => riskOpenDetail(r.id))}>
-                  <td className="strong num" style={{ whiteSpace: "nowrap" }}>{r.id}</td>
-                  <td><div className="strong">{r.title}</div><div style={{ fontSize: ".71875rem", color: "var(--muted)" }}>{r.cat}{r.parent ? " · " + r.parent.id : ""}{r.imported ? <> · <span style={{ color: "var(--accent-ink)", fontWeight: 600 }}>Imported</span></> : null}</div></td>
-                  <td style={{ fontSize: ".75rem" }}>{r.team}</td><td style={{ fontSize: ".75rem" }}>{r.jur}</td>
-                  <td><ScoreBars score={sInh(r)} /></td><td><ScoreBars score={sCur(r)} /></td><td><ScoreBars score={sRes(r)} /></td>
-                  <td><span className="tag">{riskPriority(r)}</span></td><td style={{ fontSize: ".75rem" }}>{r.treat}</td><td><StatusChip s={r.status} /></td>
-                  <td style={{ fontSize: ".75rem" }}>{riskNextStep(r) || <span style={{ color: "var(--faint)" }}>None</span>}</td>
-                </tr>
-              ))}
-            </Table>
-          ) : <Empty icon="search" title="No risks match this view" />}
+          <DataTable<Risk> id="risk-register" label="Risk register" rows={list} rowKey={(r) => r.id} rowLabel={(r) => `${r.id} ${r.title}`} columns={COLS}
+            onOpen={(r) => riskOpenDetail(r.id)} activeKey={sel || undefined} exportName="risk-register" sizes={[25, 50, 100]}
+            emptyText={hasFilter ? "No risks match this view. Clear the filters to see every risk." : "No risks yet."} />
         </div>
       </div></section>
       <div id="riskDetail">{sel ? <RiskDetail id={sel} /> : null}</div>

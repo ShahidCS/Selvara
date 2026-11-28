@@ -51,7 +51,7 @@ export function PendingApprovals({ kinds, title = "Pending approval", subjectLab
   if (!pending.length && !recent.length) return null;
   return (
     <div className="card" style={pending.length ? { borderLeft: "3px solid var(--warn-ink)" } : undefined}>
-      <div className="c-head"><h3>{title}</h3><div className="r"><span className={`chip ${pending.length ? "warn" : "neutral"}`}><Icon name="alert" />{pending.length} awaiting approval</span></div></div>
+      <div className="c-head"><h2>{title}</h2><div className="r"><span className={`chip ${pending.length ? "warn" : "neutral"}`}><Icon name="alert" />{pending.length} awaiting approval</span></div></div>
       <div className="c-body flush" style={{ padding: 0 }}>
         <Table cols={[{ t: "Request" }, { t: subjectLabel }, { t: "Details" }, { t: "Requested by" }, { t: "Approvals" }, { t: "Status" }, { t: "" }]}>
           {pending.concat(recent).map((a) => {
@@ -62,8 +62,8 @@ export function PendingApprovals({ kinds, title = "Pending approval", subjectLab
               <tr key={a.id}>
                 <td className="strong num" style={{ whiteSpace: "nowrap" }}>{a.id}</td><td>{a.subject || "—"}</td>
                 <td style={{ fontSize: ".75rem" }}>{handlerFor(a.kind)?.describe(a) || a.title}</td>
-                <td style={{ fontSize: ".75rem" }}>{a.requestedBy}<div style={{ fontSize: ".6875rem", color: "var(--muted)" }}>{new Date(a.createdAt).toISOString().slice(0, 16).replace("T", " ")} UTC</div></td>
-                <td style={{ fontSize: ".75rem" }}>{a.approvals.length}/{a.needs}{named ? <div style={{ fontSize: ".6875rem", color: "var(--muted)" }}>Named: {named}</div> : null}</td>
+                <td style={{ fontSize: ".75rem" }}>{a.requestedBy}<div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{new Date(a.createdAt).toISOString().slice(0, 16).replace("T", " ")} UTC</div></td>
+                <td style={{ fontSize: ".75rem" }}>{a.approvals.length}/{a.needs}{named ? <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>Named: {named}</div> : null}</td>
                 <td>{live ? <Chip cls="warn" icon="clock">Pending, expires in {hoursLeft(a)} h</Chip> : <Chip cls={a.status === "Approved" ? "ok" : "neutral"} icon={a.status === "Approved" ? "check" : "x"}>{a.status}</Chip>}</td>
                 <td className="r" style={{ whiteSpace: "nowrap" }}>
                   {live ? (mine ? (

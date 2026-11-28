@@ -57,7 +57,7 @@ export default function TrustPublic({ L, manage, back }: { L: LayerApi; manage: 
       <div className="scroll" style={{ overflow: "auto" }}><div style={{ maxWidth: 860, margin: "0 auto" }}>
         {manage ? <p className="field help" style={{ margin: "0 0 14px" }}>Preview: this is the page your customers see.</p> : null}
         <div className="split" style={{ gridTemplateColumns: show.controls ? "1fr 1fr" : "1fr", marginBottom: 14 }}>
-          <div className="card" data-tour="trust-pub-access"><div className="c-head"><h3>Your access</h3></div><div className="c-body">
+          <div className="card" data-tour="trust-pub-access"><div className="c-head"><h2>Your access</h2></div><div className="c-body">
             <p className="field help" style={{ margin: "0 0 10px" }}>{acct ? `Shared with you: ${acct.access.join(", ") || "no documents yet"}. Your NDA: ${acct.nda}.`
               : "You are viewing the public page. Request documents under NDA; once a request is approved, you accept the NDA yourself to open them."}</p>
             {API_ON && pub?.myRequests.length ? <p className="field help" style={{ margin: "0 0 10px" }}>Your requests: {pub.myRequests.map((r) => `${r.resource} (${r.status})`).join(", ")}</p> : null}
@@ -66,14 +66,14 @@ export default function TrustPublic({ L, manage, back }: { L: LayerApi; manage: 
               {API_ON && pub?.subscribed ? <span className="sub">Subscribed to updates</span> : <button className="btn btn-secondary sm" onClick={() => L.openModal("Subscribe to updates", <SubscribeForm L={L} />)}><Icon name="bell" />Subscribe to updates</button>}
             </div>
           </div></div>
-          {show.controls ? <div className="card" data-tour="trust-pub-controls"><div className="c-head"><h3>Live control status</h3></div><div className="c-body" style={{ padding: 0 }}>
+          {show.controls ? <div className="card" data-tour="trust-pub-controls"><div className="c-head"><h2>Live control status</h2></div><div className="c-body" style={{ padding: 0 }}>
             <Table cols={[{ t: "Category" }, { t: "Status" }]}>
               {!ctrls.length ? <tr><td colSpan={2} style={{ color: "var(--muted)" }}>No controls published yet.</td></tr> : null}
               {ctrls.map((c) => <tr key={c[0]}><td className="strong">{c[0]}</td><td><StatusChip s={c[1] === "Pass" ? "Pass" : "In review"} /></td></tr>)}
             </Table>
           </div></div> : null}
         </div>
-        {show.documents ? <div className="card" data-tour="trust-pub-docs" style={{ marginBottom: 14 }}><div className="c-head"><h3>Documents</h3></div><div className="c-body" style={{ padding: 0 }}>
+        {show.documents ? <div className="card" data-tour="trust-pub-docs" style={{ marginBottom: 14 }}><div className="c-head"><h2>Documents</h2></div><div className="c-body" style={{ padding: 0 }}>
           <Table cols={[{ t: "Document" }, { t: "Access" }, { t: "" }]}>
             {!docs.length && !ndaCount ? <tr><td colSpan={3} style={{ color: "var(--muted)" }}>No documents published yet.</td></tr> : null}
             {docs.map((t) => (
@@ -95,22 +95,22 @@ export default function TrustPublic({ L, manage, back }: { L: LayerApi; manage: 
           </Table>
         </div></div> : null}
         {show.subprocessors || show.updates ? <div className="split" style={{ gridTemplateColumns: show.subprocessors && show.updates ? "1fr 1fr" : "1fr", marginBottom: 14 }}>
-          {show.subprocessors ? <div className="card"><div className="c-head"><h3>Sub-processors</h3></div><div className="c-body" style={{ padding: 0 }}>
+          {show.subprocessors ? <div className="card"><div className="c-head"><h2>Sub-processors</h2></div><div className="c-body" style={{ padding: 0 }}>
             <Table cols={[{ t: "Provider" }, { t: "Purpose" }, { t: "Region" }]}>
               {!TRUST_SUBPROC.length ? <tr><td colSpan={3} style={{ color: "var(--muted)" }}>None listed.</td></tr> : null}
               {TRUST_SUBPROC.map((s) => <tr key={s.name}><td className="strong">{s.name}</td><td>{s.purpose}</td><td>{s.region}</td></tr>)}
             </Table>
           </div></div> : null}
-          {show.updates ? <div className="card"><div className="c-head"><h3>Updates</h3></div><div className="c-body"><div className="feed">
+          {show.updates ? <div className="card"><div className="c-head"><h2>Updates</h2></div><div className="c-body"><div className="feed">
             {!TRUST_UPDATES.length ? <Empty compact icon="bell" title="No updates yet" /> : null}
             {TRUST_UPDATES.map((u, i) => <div className="feed-item" key={i}><span className="dot" style={{ marginTop: 5, background: "var(--accent)" }}></span><div className="fi"><div className="ft">{u.title}</div><div className="fm">{u.at}</div></div></div>)}
           </div></div></div> : null}
         </div> : null}
-        {show.faq ? <div className="card" style={{ marginBottom: 14 }}><div className="c-head"><h3>Frequently asked questions</h3></div><div className="c-body">
+        {show.faq ? <div className="card" style={{ marginBottom: 14 }}><div className="c-head"><h2>Frequently asked questions</h2></div><div className="c-body">
           {!TRUST_FAQ.length ? <Empty compact icon="message" title="No answers published yet" /> : null}
           {TRUST_FAQ.map((f, i) => <details key={i} style={{ marginBottom: 8 }}><summary style={{ cursor: "pointer", fontWeight: 500 }}>{f.q}</summary><p className="field help" style={{ margin: "6px 0 0" }}>{f.a}</p></details>)}
         </div></div> : null}
-        <div className="card" data-tour="trust-pub-ask"><div className="c-head"><h3>Ask a question</h3></div><div className="c-body">
+        <div className="card" data-tour="trust-pub-ask"><div className="c-head"><h2>Ask a question</h2></div><div className="c-body">
           {TRUST.chatbot ? <p className="field help" style={{ margin: "0 0 8px" }}>Answered instantly from our published FAQ and verified answer library. Anything it can’t answer is sent to the security team.</p> : null}
           <div className="field"><label htmlFor="tq">Your question</label><textarea className="input" id="tq" rows={2} maxLength={1000} style={{ resize: "vertical" }} placeholder="Ask about our security posture…" value={q} onChange={(e) => { setQ(e.target.value); setQErr(""); }} aria-invalid={!!qErr} aria-describedby={qErr ? "tq-err" : undefined} />{qErr ? <FormMessage id="tq-err">{qErr}</FormMessage> : null}</div>
           <button className="btn btn-primary sm" onClick={ask}><Icon name="assistant" />{TRUST.chatbot ? "Ask the assistant" : "Ask"}</button>
@@ -118,7 +118,7 @@ export default function TrustPublic({ L, manage, back }: { L: LayerApi; manage: 
             {shown ? (shown.ans ? (
               <AIPanel source="Trust Center assistant" meta="From published material" label="Assistant answer">
                 <p style={{ margin: "6px 0 0", fontSize: ".84375rem" }}>{shown.reply}</p>
-                <p style={{ margin: "6px 0 0", fontSize: ".71875rem", color: "var(--muted)" }}>For anything binding, request documents under NDA.</p>
+                <p style={{ margin: "6px 0 0", fontSize: ".75rem", color: "var(--muted)" }}>For anything binding, request documents under NDA.</p>
               </AIPanel>
             ) : (
               <div className="card" style={{ boxShadow: "none", background: "var(--surface-2)" }}><div className="c-body" style={{ padding: "12px 14px" }}>

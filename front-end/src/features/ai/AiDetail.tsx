@@ -172,7 +172,7 @@ export function AiDetail({ id }: { id: string }) {
             return (
               <div key={s.id ?? si} style={{ border: "1px solid var(--line)", borderRadius: 10, padding: "11px 13px" }}>
                 <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 5 }}>
-                  <Chip cls={sevc}>{s.sev}</Chip><span style={{ fontSize: ".71875rem", color: "var(--muted)" }}>{s.at} · {s.source}{s.count > 1 ? ` · ${s.count} times` : ""}</span>
+                  <Chip cls={sevc}>{s.sev}</Chip><span style={{ fontSize: ".75rem", color: "var(--muted)" }}>{s.at} · {s.source}{s.count > 1 ? ` · ${s.count} times` : ""}</span>
                   {done ? <Chip cls={s.status === "Dismissed" ? "neutral" : "ok"} icon={s.status === "Dismissed" ? "x" : "check"}>{s.status}</Chip> : null}
                 </div>
                 <div style={{ fontSize: ".8125rem", color: "var(--ink)" }}>{s.text}</div>
@@ -183,7 +183,7 @@ export function AiDetail({ id }: { id: string }) {
                     <button className="btn btn-secondary sm" onClick={() => act(() => svc.signalRaiseIssue(id, si), (r) => { aiLog("ai.signal.issue_raised", a.name); bumpData(); L.toast("Issue " + r.ref + " raised from signal"); })}><Icon name="flag" />Raise issue</button>
                     <button className="btn btn-ghost sm" onClick={() => API_ON ? withReason("Dismiss signal", "Why no action is needed", "Dismiss", (reason) => svc.signalDismiss(id, si, reason), "Signal dismissed") : act(() => svc.signalDismiss(id, si), () => { aiLog("ai.signal.dismissed", a.name); bumpData(); L.toast("Signal dismissed"); })}>Dismiss</button>
                   </div>
-                ) : (done && (s.ref || s.reason) ? <div style={{ fontSize: ".71875rem", color: "var(--muted)", marginTop: 6 }}>{s.ref ? `→ ${s.ref}` : `Dismissed${s.by ? ` by ${s.by}` : ""}: ${s.reason}`}</div> : null)}
+                ) : (done && (s.ref || s.reason) ? <div style={{ fontSize: ".75rem", color: "var(--muted)", marginTop: 6 }}>{s.ref ? `→ ${s.ref}` : `Dismissed${s.by ? ` by ${s.by}` : ""}: ${s.reason}`}</div> : null)}
               </div>
             );
           })}

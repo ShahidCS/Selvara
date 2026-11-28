@@ -1,5 +1,5 @@
 import { Fragment, useState } from "react";
-import { Chip, DonutChart, Empty, Icon, KpiStrip, KpiTile, Page, ReqStatusPill, StatusChip, Table, type Segment } from "@/components/ui";
+import { Chip, DonutChart, Empty, Icon, KpiStrip, KpiTile, Page, ReqStatusPill, StatusChip, Table, type Segment, Facts } from "@/components/ui";
 import { ANNEXA, DATA, FRAMEWORK_REQS, annexCovered, controlsForFw } from "@/lib/data";
 import { useModState, setModState } from "@/lib/store";
 import {
@@ -48,13 +48,13 @@ export function FwDetail({ fwId }: { fwId: string }) {
   const viewInControls = () => { setModState("controls.fw", f.id); setModState("controls.status", "All"); setModState("controls.q", ""); setModState("controls.page", 1); go("/ws/controls"); };
 
   return (
-    <Page title={f.name} sub={`${f.kind} · ${f.region || "-"}${f.audit ? " · " + f.audit : ""}`} back={back} acts={<>
+    <Page title={f.name} sub={<Facts items={[["Type", f.kind], ["Region", f.region || "Not set"], ["Audit", f.audit]]} />} back={back} acts={<>
       <Chip cls={fwSnoozed(f.id) ? "neutral" : "ok"}>{fwSnoozed(f.id) ? "Snoozed" : "Active"}</Chip>
       {cat ? <button className="btn btn-secondary" onClick={gapExport}><Icon name="download" />Export gap assessment</button> : null}
       <button className="btn btn-secondary" onClick={viewInControls}>View in controls</button>
     </>}>
       <div className="scroll rec-scroll" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-      <section className="card" aria-labelledby="fwSrcH"><div className="c-head"><h3 id="fwSrcH">Source</h3></div><div className="c-body stack">
+      <section className="card" aria-labelledby="fwSrcH"><div className="c-head"><h2 id="fwSrcH">Source</h2></div><div className="c-body stack">
         <dl className="meta-grid lstart">
           {f.title ? <><dt>Full name</dt><dd>{f.title}</dd></> : null}
           <dt>Publisher</dt><dd>{f.publisher || "Not recorded"}</dd>
@@ -70,15 +70,15 @@ export function FwDetail({ fwId }: { fwId: string }) {
         <KpiTile label="Next audit" value={auditDate(f.audit) ?? "Not set"} caption={f.audit || "No audit milestone recorded"} />
       </KpiStrip>
       {sc ? (
-        <section className="card"><div className="c-head"><h3>Requirement status</h3></div><div className="c-body" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 24, alignItems: "center" }}>
-          <DonutChart title="Requirements by status" segments={REQ_ST.map((k) => ({ label: k, value: sc.cnt[k], tone: REQ_TONE[k] }))} center={ok ? p + "%" : "—"} centerSub={ok ? "ready" : NOT_ASSESSED.toLowerCase()} />
+        <section className="card"><div className="c-head"><h2>Requirement status</h2></div><div className="c-body" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 24, alignItems: "center" }}>
+          <DonutChart title="Requirements by status" segments={REQ_ST.map((k) => ({ label: k, value: sc.cnt[k], tone: REQ_TONE[k], hatch: k === "Not applicable" }))} center={ok ? p + "%" : "—"} centerSub={ok ? "ready" : NOT_ASSESSED.toLowerCase()} />
           <p className="field help" style={{ margin: 0 }}>Each requirement is scored from the status of its mapped controls. Readiness counts met requirements out of those that apply, so &ldquo;Not applicable&rdquo; is left out of the percentage.</p>
         </div></section>
       ) : null}
 
       {cat && cat.r && cat.r.length ? (
         <div className="fwsplit">
-          <section className="card"><div className="c-head"><h3>Groups</h3><div className="r"><span className="tag">{cat.g.length}</span></div></div>
+          <section className="card"><div className="c-head"><h2>Groups</h2><div className="r"><span className="tag">{cat.g.length}</span></div></div>
             <div className="c-body flush scroll" id="fwGroups" style={{ maxHeight: 520 }}>
               <button type="button" className={`fwgrp ${grp ? "" : "on"}`} aria-pressed={!grp} onClick={() => { setGrp(null); setLimit(REQ_PAGE); }}>
                 <span className="gl"><span>All groups</span><span className="gr">{cat.r.length}</span></span>
@@ -107,7 +107,7 @@ export function FwDetail({ fwId }: { fwId: string }) {
 function AnnexCard() {
   const covered = annexCovered();
   return (
-    <section className="card"><div className="c-head"><h3>ISO/IEC 27001:2022 Annex A catalogue</h3><div className="r"><span className="tag">{ANNEXA.length}</span></div></div>
+    <section className="card"><div className="c-head"><h2>ISO/IEC 27001:2022 Annex A catalogue</h2><div className="r"><span className="tag">{ANNEXA.length}</span></div></div>
       <div className="c-body">
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>{["Organizational", "People", "Physical", "Technological"].map((th) => <span key={th} className="tag">{th}: {ANNEXA.filter((a) => a.theme === th).length}</span>)}</div>
         <div className="scroll" style={{ maxHeight: 260, border: "1px solid var(--line)", borderRadius: 8 }}>
@@ -131,7 +131,7 @@ function ReqPane({ fwId, reqF, setReqF, rq, setRq, grp, setGrp, limit, setLimit 
   const list = reqF === "all" ? base : base.filter((r) => reqStatus(fwId, r[0]) === reqF);
   const page = list.slice(0, limit);
   return (
-    <section className="card"><div className="c-head"><h3>Requirements</h3><div className="r" id="fwReqCount"><span className="tag">{list.length}{list.length !== cat.r.length ? " of " + cat.r.length : ""}</span></div></div>
+    <section className="card"><div className="c-head"><h2>Requirements</h2><div className="r" id="fwReqCount"><span className="tag">{list.length}{list.length !== cat.r.length ? " of " + cat.r.length : ""}</span></div></div>
       <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 10, minHeight: 0 }}>
         <div id="fwChips" className="tabs" role="tablist" aria-label="Requirement status">
           {chips.map((c) => <button key={c[0]} type="button" className="tab" role="tab" aria-selected={reqF === c[0]} onClick={() => { setReqF(c[0]); setLimit(REQ_PAGE); }}>{c[1]} <span className="tag">{c[2]}</span></button>)}

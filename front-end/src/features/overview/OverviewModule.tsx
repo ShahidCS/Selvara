@@ -121,7 +121,7 @@ function PostureOverview() {
       <PostureBrief can={can} />
       <CardGrid cols={3} capped tour="overview-panels">
         <div className="card">
-          <div className="c-head"><h3>Risk posture</h3>{can("risk") ? <div className="r"><button className="btn btn-ghost sm" onClick={() => go("/ws/risk")}>Risk register</button></div> : null}</div>
+          <div className="c-head"><h2>Risk posture</h2>{can("risk") ? <div className="r"><button className="btn btn-ghost sm" onClick={() => go("/ws/risk")}>Risk register</button></div> : null}</div>
           <div className="c-body scroll">
             <div className="c-toolbar"><Segmented label="Trend period" value={per} options={PERIODS} onChange={setPeriod} /></div>
             {API_ON ? <p className="field help" style={{ margin: 0 }}>{M.openRisks} open risk{M.openRisks === 1 ? "" : "s"}, {M.aboveAppetite} above appetite. The trend for {periodRange(per)} appears here once daily figures have been recorded.</p>
@@ -131,13 +131,13 @@ function PostureOverview() {
           </div>
         </div>
         <div className="card">
-          <div className="c-head"><h3>Framework readiness</h3>{can("frameworks") ? <div className="r"><button className="btn btn-ghost sm" onClick={() => go("/ws/frameworks")}>View all</button></div> : null}</div>
+          <div className="c-head"><h2>Framework readiness</h2>{can("frameworks") ? <div className="r"><button className="btn btn-ghost sm" onClick={() => go("/ws/frameworks")}>View all</button></div> : null}</div>
           <div className="c-body scroll">
             <HBarList title="Lowest readiness first" rows={fwRank} max={100} />
           </div>
         </div>
         <div className="card" data-tour="overview-attention">
-          <div className="c-head"><h3>Needs attention</h3>{can("issues") ? <div className="r"><button className="btn btn-ghost sm" onClick={() => go("/ws/issues")}>All issues</button></div> : null}</div>
+          <div className="c-head"><h2>Needs attention</h2>{can("issues") ? <div className="r"><button className="btn btn-ghost sm" onClick={() => go("/ws/issues")}>All issues</button></div> : null}</div>
           <div className="c-body scroll flush" style={{ padding: "6px 14px" }}>
             <div className="sectitle" style={{ marginTop: 8 }}>Overdue</div>
             <div className="feed">
@@ -167,10 +167,10 @@ function PostureOverview() {
       </CardGrid>
       <ComplianceCalendar can={can} />
       <div className="card" data-tour="overview-coverage" style={{ flex: "0 0 auto" }}>
-        <div className="c-head"><h3>Control coverage</h3><div className="r" style={{ fontSize: ".75rem", color: "var(--muted)" }}>Implemented %, framework × category</div></div>
+        <div className="c-head"><h2>Control coverage</h2><div className="r" style={{ fontSize: ".75rem", color: "var(--muted)" }}>Implemented %, framework × category</div></div>
         <div className="c-body">
           <CoverageHeatmap />
-          <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center", marginTop: 12, fontSize: ".71875rem", color: "var(--muted)" }}>
+          <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center", marginTop: 12, fontSize: ".75rem", color: "var(--muted)" }}>
             <span>Each cell: controls passing ÷ controls mapped to that framework in that category. &quot;—&quot; means no mapped controls.</span>
             <span style={{ display: "flex", gap: 10, marginLeft: "auto", alignItems: "center" }}>
               <span style={{ display: "inline-flex", gap: 5, alignItems: "center" }}><span style={{ width: 12, height: 12, borderRadius: 3, background: "color-mix(in srgb,var(--accent) 12%,var(--surface))", border: "1px solid color-mix(in srgb,var(--accent) 24%,var(--surface))" }} />lower</span>

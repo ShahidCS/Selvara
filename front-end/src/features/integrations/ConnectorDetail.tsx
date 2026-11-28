@@ -21,19 +21,19 @@ export function ConnectorDetail({ name }: { name: string }) {
       <div className="scroll rec-scroll">
         <div className="rec-grid">
           <div className="rec-main">
-            <div className="card"><div className="c-head"><h3>Status</h3></div><div className="c-body">
+            <div className="card"><div className="c-head"><h2>Status</h2></div><div className="c-body">
               <dl className="meta-grid lstart">
                 <dt>Connection</dt><dd>{r.status === "Connected" ? <HealthChip h={r.health} /> : <Chip cls="neutral" icon="x">Not connected</Chip>}</dd>
                 <dt>Last sync</dt><dd>{r.lastSync}</dd>
                 <dt>Records pulled</dt><dd className="num">{r.records}</dd>
               </dl>
             </div></div>
-            <div className="card"><div className="c-head"><h3>Data use</h3></div><div className="c-body">
+            <div className="card"><div className="c-head"><h2>Data use</h2></div><div className="c-body">
               <p className="field help" style={{ margin: 0 }}>Data is pulled read-only to evaluate controls and tests. Selvara does not write back except to approved remediation ticketing connectors. Synthetic sample for the prototype.</p>
             </div></div>
           </div>
           <aside className="rec-side">
-            <div className="card"><div className="c-head"><h3>Details</h3></div><div className="c-body">
+            <div className="card"><div className="c-head"><h2>Details</h2></div><div className="c-body">
               <dl className="meta-grid"><dt>Category</dt><dd>{r.cat}</dd><dt>Type</dt><dd>{r.type}</dd><dt>Access scope</dt><dd>{r.scope}</dd></dl>
             </div></div>
           </aside>

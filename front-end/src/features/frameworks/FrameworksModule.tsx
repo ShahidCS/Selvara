@@ -1,7 +1,7 @@
-import { Chip, DataTable, Icon, KpiStrip, KpiTile, Page, type DTColumn } from "@/components/ui";
+import { Chip, DataTable, Icon, KpiStrip, KpiTile, Page, type DTColumn, RowActions, Facts } from "@/components/ui";
 import { DATA, FRAMEWORK_REQS } from "@/lib/data";
 import { setModState, useApp, useData } from "@/lib/store";
-import { useFwEdits, REQ_PAGE, fwAssessed, fwCanAdmin, fwLegend, fwReadiness, fwScopeIn, fwScore, fwSnoozed, NOT_ASSESSED } from "@/lib/frameworks";
+import { useFwEdits, REQ_PAGE, fwAssessed, fwCanAdmin, fwLegend, fwLegendParts, fwReadiness, fwScopeIn, fwScore, fwSnoozed, NOT_ASSESSED } from "@/lib/frameworks";
 import { useGo, useRoute } from "@/lib/route";
 import { uiMessage } from "@/lib/grcSod";
 import { useLayer } from "@/hooks/useLayer";
@@ -70,7 +70,7 @@ function FrameworksList() {
         <div className="fw-name" style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}><span className="strong">{f.name}</span><Chip cls={f.kind === "Regulation" ? "info" : "neutral"}>{f.kind}</Chip>
           {f.reqEdition ? <Chip cls="warn" icon="alert" title={`Requirements reflect an earlier edition: ${f.reqEdition}`}>Earlier edition</Chip> : null}</div>
         {f.title ? <div className="fw-full">{f.title}</div> : null}
-        {f.publisher || f.version ? <div className="fw-src">{[f.publisher, f.version].filter(Boolean).join(" · ")}</div> : null}
+        {f.publisher || f.version ? <Facts className="fw-src" items={[["Publisher", f.publisher], ["Version", f.version]]} /> : null}
         <div style={{ fontSize: ".75rem", color: "var(--muted)", marginTop: 2 }}>{cat ? cat.r.length + " requirements, " : ""}{f.mapped} mapped controls{f.audit ? ", " + f.audit : ""}</div>
       </>);
     } },
@@ -79,19 +79,20 @@ function FrameworksList() {
       const p = pctOf(f);
       return (<div>
         <div style={{ display: "flex", gap: 10, alignItems: "center" }}><FwSegsBar fwId={f.id} />{fwAssessed(f.id) ? <span className="num" style={{ fontSize: ".8125rem", fontWeight: 600, color: readinessTone(p), width: 38, textAlign: "right" }}>{p}%</span> : <span className="num" title={NOT_ASSESSED} aria-label={NOT_ASSESSED} style={{ fontSize: ".8125rem", color: "var(--muted)", width: 38, textAlign: "right" }}>—</span>}</div>
-        <div style={{ fontSize: ".71875rem", color: "var(--muted)", marginTop: 3 }}>{fwLegend(f.id)}</div>
+        {fwLegendParts(f.id).length ? <Facts className="fw-legend" items={fwLegendParts(f.id)} /> : <div style={{ fontSize: ".75rem", color: "var(--muted)", marginTop: 3 }}>{fwLegend(f.id)}</div>}
       </div>);
     } },
     { key: "status", header: "Status", width: 100, value: (f) => (fwSnoozed(f.id) ? "Snoozed" : "Active"), render: (f) => { const sn = fwSnoozed(f.id); return <Chip cls={sn ? "neutral" : "ok"} icon={sn ? "clock" : "check"}>{sn ? "Snoozed" : "Active"}</Chip>; } },
     { key: "scope", header: "Scope", width: 120, value: (f) => (fwScopeIn(f.id) ? "In scope" : "Out of scope"), render: (f) => { const on = fwScopeIn(f.id); return <Chip cls={on ? "ok" : "neutral"} icon={on ? "check" : "dot"}>{on ? "In scope" : "Out of scope"}</Chip>; } },
     // I5: every row action in the labelled Actions column, in the same order on every row
-    { key: "act", header: "Actions", align: "end", locked: true, width: admin ? 250 : 100, render: (f) => {
+    // A3: two or more actions fold into "More actions"
+    { key: "act", header: "Actions", align: "end", locked: true, render: (f) => {
       const sn = fwSnoozed(f.id); const on = fwScopeIn(f.id);
-      return (<div className="row-acts">
-        {admin ? <button className="btn btn-ghost sm" aria-label={`${f.name}: ${sn ? "snoozed. Resume" : "active. Snooze"}`} onClick={() => toggleSnooze(f)}>{sn ? "Resume" : "Snooze"}</button> : null}
-        {admin ? <button className="btn btn-ghost sm" aria-label={`${f.name}: ${on ? "in scope. Take out of scope" : "out of scope. Bring into scope"}`} data-tour="frameworks-scope" aria-pressed={on} onClick={() => toggleScope(f)}>{on ? "Take out" : "Bring in"}</button> : null}
-        <button className="btn btn-ghost sm" aria-label={`Details for ${f.name}`} onClick={() => open(f.id)}>Details</button>
-      </div>);
+      return <RowActions of={f.name} tour="frameworks-scope" actions={[
+        admin && { label: sn ? "Resume" : "Snooze", icon: sn ? "play" : "pause", name: `${f.name}: ${sn ? "snoozed. Resume" : "active. Snooze"}`, run: () => toggleSnooze(f) },
+        admin && { label: on ? "Take out of scope" : "Bring into scope", icon: on ? "x" : "plus", name: `${f.name}: ${on ? "in scope. Take out of scope" : "out of scope. Bring into scope"}`, run: () => toggleScope(f) },
+        { label: "Details", icon: "ext", name: `Details for ${f.name}`, run: () => open(f.id) },
+      ]} />;
     } },
   ];
 

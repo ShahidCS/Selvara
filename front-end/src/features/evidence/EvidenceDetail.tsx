@@ -63,7 +63,7 @@ export function EvidenceDetail({ id }: { id: string }) {
 
         <div className="rec-grid">
           <div className="rec-main">
-            <div className="card"><div className="c-head"><h3>Review</h3><ReviewChip status={rv.status} /></div><div className="c-body">
+            <div className="card"><div className="c-head"><h2>Review</h2><ReviewChip status={rv.status} /></div><div className="c-body">
               <p className="field help" style={{ marginTop: 0 }}>{rv.status}{rv.by ? ` by ${rv.by} on ${rv.at}` : ""}{rv.note ? `: ${rv.note}` : ""}. A reviewer who did not collect, version or attach to this evidence accepts or rejects it.</p>
               <div className="btngrp" style={{ marginTop: 12 }}>
                 {btn("Accept", "check", reviewWhy, () => review("Accepted"), "btn-primary")}
@@ -72,7 +72,7 @@ export function EvidenceDetail({ id }: { id: string }) {
               {reviewWhy ? <p className="field help" style={{ margin: "6px 0 0" }}>{reviewWhy}</p> : null}
             </div></div>
 
-            <div className="card"><div className="c-head"><h3>Attachments</h3><span className="sub">{e.attachments.length}</span>
+            <div className="card"><div className="c-head"><h2>Attachments</h2><span className="sub">{e.attachments.length}</span>
               <button className="btn btn-ghost sm" style={{ marginLeft: "auto" }} disabled={!!writeWhy} title={writeWhy || undefined} onClick={() => L.openModal("Attach file", (close) => <AttachFile id={id} close={close} />)}><Icon name="plus" />Attach file</button></div>
               <div className="c-body flush" style={{ padding: 0 }}>
                 {e.attachments.length ? (
@@ -84,7 +84,7 @@ export function EvidenceDetail({ id }: { id: string }) {
                 ) : <Empty icon="evidence" title="No files attached">Attach the file this evidence refers to.</Empty>}
               </div></div>
 
-            <div className="card"><div className="c-head"><h3>Version history</h3>
+            <div className="card"><div className="c-head"><h2>Version history</h2>
               <button className="btn btn-ghost sm" style={{ marginLeft: "auto" }} disabled={!!writeWhy} title={writeWhy || undefined} onClick={() => L.openModal("New version", (close) => <NewVersion id={id} close={close} />)}><Icon name="plus" />New version</button></div>
               <div className="c-body flush" style={{ padding: 0 }}>
                 <Table cols={[{ t: "Version" }, { t: "Date" }, { t: "By" }, { t: "Note" }]}>
@@ -96,10 +96,10 @@ export function EvidenceDetail({ id }: { id: string }) {
           </div>
 
           <aside className="rec-side">
-            <div className="card"><div className="c-head"><h3>Details</h3></div><div className="c-body">
+            <div className="card"><div className="c-head"><h2>Details</h2></div><div className="c-body">
               <dl className="meta-grid"><dt>Type</dt><dd>{e.type}</dd><dt>Current version</dt><dd>v{e.ver}</dd><dt>Updated</dt><dd>{e.updated}</dd><dt>Collected by</dt><dd>{e.by}</dd><dt>ID</dt><dd className="num">{e.id}</dd></dl>
             </div></div>
-            <div className="card"><div className="c-head"><h3>Notes</h3></div><div className="c-body"><p className="field help" style={{ margin: 0 }}>{e.note || "No notes."}</p></div></div>
+            <div className="card"><div className="c-head"><h2>Notes</h2></div><div className="c-body"><p className="field help" style={{ margin: 0 }}>{e.note || "No notes."}</p></div></div>
           </aside>
         </div>
       </div>

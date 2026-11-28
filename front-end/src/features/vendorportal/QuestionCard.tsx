@@ -21,7 +21,7 @@ export default function QuestionCard({ q, value, note, file, prefilled, needsEvi
       <div style={{ display: "flex", flexWrap: "wrap", gap: "10px 16px", alignItems: "flex-start" }}>
         <div style={{ flex: "999 1 380px", minWidth: 0 }}>
           <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{q.domain} · {q.id}</div>
-          <div style={{ fontSize: ".875rem", fontWeight: 600 }}>{q.text} {q.critical ? <span className="chip warn" style={{ height: "1.25rem", fontSize: ".6875rem" }}><Icon name="evidence" />Evidence required</span> : null}</div>
+          <div style={{ fontSize: ".875rem", fontWeight: 600 }}>{q.text} {q.critical ? <span className="chip warn" style={{ height: "1.25rem", fontSize: ".75rem" }}><Icon name="evidence" />Evidence required</span> : null}</div>
           {needsEvidence ? <div style={{ fontSize: ".75rem", fontWeight: 600, color: "var(--warn-ink)", marginTop: 4, display: "flex", gap: 6, alignItems: "center" }}><Icon name="alert" style={{ width: 14, height: 14 }} />Attach evidence for this &quot;Yes&quot; answer before you submit.</div> : null}
           {prefilled ? <div style={{ fontSize: ".75rem", fontWeight: 600, color: "var(--info-ink)", marginTop: 2 }}>Prefilled from your upload, please check</div> : null}
         </div>

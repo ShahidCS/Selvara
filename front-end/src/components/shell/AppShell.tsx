@@ -23,12 +23,15 @@ import { TourHost, startTour, tourRunning } from "@/components/kit/Tour";
 import { MODULE_TOURS } from "@/data/tours";
 import { loadTourPrefs, resetTourPrefs, shouldAutoStart, useTourPrefs } from "@/lib/tours";
 import { useLargeText } from "@/hooks/useLargeText";
+import { useOnline } from "@/hooks/useOnline";
+import { PageBoundary } from "./PageBoundary";
 
 function Frame({ children }: { children: ReactNode }) {
   const router = useRouter(); const go = useGo(); const L = useLayer();
   const s = useApp((x) => x);
   const loadError = useSyncExternalStore(wsMeta.subscribe, () => wsMeta.get().error, () => "");
   const route = parseRoute(router.asPath);
+  const online = useOnline();
 
   // hydrate persisted role/theme/collapsed once on the client
   // mock mode: the browser restores and checks the session (expiry, ended elsewhere); production: the server confirms its HttpOnly session cookie
@@ -145,9 +148,14 @@ function Frame({ children }: { children: ReactNode }) {
           <div className="banner warn load-error" role="alert"><Icon name="alert" aria-hidden="true" /><span>{loadError}</span>
             <button className="btn btn-secondary sm" onClick={() => window.location.reload()}>Reload</button></div>
         ) : null}
+        {/* A1: offline, what is on screen stays; the banner says what still works */}
+        {!online ? (
+          <div className="banner warn offline" role="status"><Icon name="alert" aria-hidden="true" />
+            <span>{API_MODE === "http" ? "You’re offline. What’s on screen stays; saving and opening other pages resume when you reconnect." : "You’re offline. You can keep working on what’s on screen; pages you haven’t opened yet load when you reconnect."}</span></div>
+        ) : null}
         {!known ? (
           <div className="page"><Empty icon="alert" title="Page not found" action={<button className="btn btn-primary" onClick={() => go(home)}>Back to {homeLabel}</button>}>That route doesn&apos;t exist or has moved.</Empty></div>
-        ) : !confirmed || (s.hydrated && !allowed) ? null : (route.space === "ws" && SETTINGS_KEYS.includes(route.mod)) || route.mod === "auth" ? <SettingsFrame mod={route.mod}>{children}</SettingsFrame> : children}
+        ) : !confirmed || (s.hydrated && !allowed) ? null : <PageBoundary resetKey={route.space + "/" + route.mod + "/" + (route.param || "")}>{(route.space === "ws" && SETTINGS_KEYS.includes(route.mod)) || route.mod === "auth" ? <SettingsFrame mod={route.mod}>{children}</SettingsFrame> : children}</PageBoundary>}
       </main>
       <TabBar />
       <div id="scrim-sb" onClick={() => appStore.set({ mobOpen: false })} />

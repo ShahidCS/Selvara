@@ -57,7 +57,7 @@
     ]
    },
    {
-    "g": "Internal Risk",
+    "g": "Internal risk",
     "items": [
      [
       "people",
@@ -82,7 +82,7 @@
     ]
    },
    {
-    "g": "External Risk",
+    "g": "External risk",
     "items": [
      [
       "vendors",
@@ -92,7 +92,7 @@
     ]
    },
    {
-    "g": "Customer Trust",
+    "g": "Customer trust",
     "items": [
      [
       "trust",
@@ -154,7 +154,7 @@
   ],
   "admin": [
    {
-    "g": "Customers & Platform",
+    "g": "Customers & platform",
     "items": [
      [
       "customers",
@@ -174,7 +174,7 @@
     ]
    },
    {
-    "g": "Platform Security",
+    "g": "Platform security",
     "items": [
      [
       "mfa",

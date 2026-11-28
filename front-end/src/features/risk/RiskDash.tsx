@@ -146,7 +146,7 @@ export default function RiskDash() {
             {plan.map((x) => (
               <tr key={x.r.id} className="clickable" {...activate(() => riskOpenDetail(x.r.id))}>
                 <td><span className="strong num">{x.r.id}</span> {x.r.title}</td><td>{x.r.treat}</td><td>{x.r.owner}</td><td>{riskPriority(x.r)}</td><td><ScoreChip score={sCur(x.r)} /></td>
-                <td style={{ whiteSpace: "nowrap" }}>{x.due ? <>{x.due}{x.fromActions ? <> <span style={{ fontSize: ".6875rem", color: "var(--muted)" }}>(from actions)</span></> : null}</> : "—"}</td>
+                <td style={{ whiteSpace: "nowrap" }}>{x.due ? <>{x.due}{x.fromActions ? <> <span style={{ fontSize: ".75rem", color: "var(--muted)" }}>(from actions)</span></> : null}</> : "—"}</td>
                 <td>{x.overdue ? <Chip cls="bad" icon="alert">Overdue</Chip> : <StatusChip s="In progress" />}</td>
               </tr>
             ))}

@@ -1,4 +1,4 @@
-import { Chip, Empty } from "@/components/ui";
+import { Chip, Empty, Facts } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { getMe, wsLog } from "@/lib/audit";
 import { bumpData, useData } from "@/lib/store";
@@ -19,7 +19,7 @@ export default function PublishedPolicies() {
   };
   return (
     <section id="library" className="card" aria-labelledby="me-pub-h">
-      <div className="c-head"><h3 id="me-pub-h">Published policies</h3><span className="sub r">Read only · approved versions</span></div>
+      <div className="c-head"><h2 id="me-pub-h">Published policies</h2><span className="sub r">Read only · approved versions</span></div>
       <div className="c-body">
         {pubs.length === 0 ? <Empty compact icon="policies" title="No policies are published yet" /> : (
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 10 }}>
@@ -28,7 +28,7 @@ export default function PublishedPolicies() {
               return (
                 <div key={p.id} style={{ border: "1px solid var(--line)", borderRadius: 10, padding: "12px 14px", display: "flex", flexDirection: "column", gap: 6 }}>
                   <div style={{ fontWeight: 600 }}>{p.name}</div>
-                  <div className="sub" style={{ fontSize: ".75rem" }}>v{p.ver} · Owner {p.owner} · Approved {approvedOn(p.id)}</div>
+                  <Facts items={[["Version", p.ver], ["Owner", p.owner], ["Approved", approvedOn(p.id)]]} />
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                     <Chip cls={a ? "ok" : "warn"}>{a ? `Acknowledged ${a.at}` : "Not acknowledged"}</Chip>
                     <button className={`btn sm ${a ? "btn-secondary" : "btn-primary"}`} disabled={!!a} onClick={() => ack(p.id, p.name)} aria-label={a ? `${p.name}: done` : `Read & acknowledge ${p.name}`}>{a ? "Done" : "Read & acknowledge"}</button>

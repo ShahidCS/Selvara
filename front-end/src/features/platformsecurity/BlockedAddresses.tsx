@@ -18,7 +18,7 @@ export function BlockedAddresses() {
   const isSuper = hasRole(role, "super");
   return (
     <section className="card" aria-labelledby="ipb-h" data-tour="security-blocks">
-      <div className="c-head"><h3 id="ipb-h">Blocked sign-in addresses</h3><div className="r"><span className="tag">{list.length} blocked</span></div></div>
+      <div className="c-head"><h2 id="ipb-h">Blocked sign-in addresses</h2><div className="r"><span className="tag">{list.length} blocked</span></div></div>
       <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         <p className="field help" style={{ margin: 0 }}>
           {IP_POLICY.THRESHOLD} failed sign-ins from one address within {IP_POLICY.WINDOW_MS / 60_000} minutes, across any accounts, block it. Each repeat within {IP_POLICY.RESET_MS / 86_400_000} days lasts longer: {LEVEL_LABEL.join(", ")}, and 24-hour blocks repeat while failures continue. No block is permanent. Every block ends on its own; only an elevated platform super admin can lift one early.

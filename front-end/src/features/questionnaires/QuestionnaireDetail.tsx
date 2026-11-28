@@ -50,7 +50,7 @@ export function QuestionnaireDetail({ id }: { id: string }) {
       <div className="scroll rec-scroll">
         <div className="rec-grid" style={{ gridTemplateColumns: "minmax(0,1fr)", maxWidth: 860 }}>
           <div className="rec-main">
-            <div className="card"><div className="c-head"><h3>Completion</h3></div><div className="c-body">
+            <div className="card"><div className="c-head"><h2>Completion</h2></div><div className="c-body">
               <div style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap" }}>
                 <Ring pct={pct} size={76} color="var(--accent)" />
                 <dl className="meta-grid lstart" style={{ flex: "1 1 220px" }}><dt>Answered</dt><dd>{a} of {b}</dd><dt>Remaining</dt><dd>{b - a}</dd><dt>Due</dt><dd><DueCell q={q} /></dd></dl>

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { DataTable, Empty, Icon, KpiStrip, KpiTile, Page, StatusChip, type DTColumn } from "@/components/ui";
+import { DataTable, Empty, Icon, KpiStrip, KpiTile, Page, StatusChip, type DTColumn, RowActions } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { useApp, useData, useModState } from "@/lib/store";
 import { pendingAdminApprovals } from "@/lib/adminApprovals";
@@ -38,14 +38,13 @@ function DemoRates() {
     ) },
     { key: "act", header: "Actions", locked: true, align: "end", render: (r) => {
       const why = gate.title || (pending.has(r.code) ? "A request is already pending" : undefined);
-      return (
-        <span style={{ whiteSpace: "nowrap" }}>
-          {r.status === "Held" ? <>
-            <button className="btn btn-ghost sm" aria-label={`Release ${r.country} rate, needs approval`} disabled={gate.locked || pending.has(r.code)} title={why} onClick={() => decide(r, true)}><Icon name="check" />Release</button>
-            <button className="btn btn-ghost sm" aria-label={`Reject ${r.country} rate, needs approval`} disabled={gate.locked || pending.has(r.code)} title={why} onClick={() => decide(r, false)}><Icon name="x" />Reject</button></>
-            : <button className="btn btn-ghost sm" aria-label={`Edit ${r.country}`} disabled={gate.locked || pending.has(r.code)} title={why} onClick={() => L.openDrawer("Edit " + r.country, "Currency, exchange rate and tax", (close) => <RateEditForm code={r.code} close={close} />)}><Icon name="edit" />Edit</button>}
-        </span>
-      );
+      const off = gate.locked || pending.has(r.code) ? why || "Not available" : null;
+      return r.status === "Held" ? (
+        <RowActions of={`${r.country} rate`} actions={[
+          { label: "Release", icon: "check", name: `Release ${r.country} rate, needs approval`, whyNot: off, run: () => decide(r, true) },
+          { label: "Reject", icon: "x", name: `Reject ${r.country} rate, needs approval`, whyNot: off, run: () => decide(r, false) },
+        ]} />
+      ) : <button className="btn btn-ghost sm" aria-label={`Edit ${r.country}`} disabled={gate.locked || pending.has(r.code)} title={why} onClick={() => L.openDrawer("Edit " + r.country, "Currency, exchange rate and tax", (close) => <RateEditForm code={r.code} close={close} />)}><Icon name="edit" />Edit</button>;
     } },
   ];
   // Roles that can never elevate (support) see no action column: the page banner already says the page is read-only for them.

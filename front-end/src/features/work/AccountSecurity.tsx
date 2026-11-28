@@ -15,7 +15,7 @@ export default function AccountSecurity() {
   const alerts = me ? noticesFor(me.email).length : 0;
   return (
     <section id="security" className="card" aria-labelledby="me-sec-h">
-      <div className="c-head"><h3 id="me-sec-h">My account security</h3></div>
+      <div className="c-head"><h2 id="me-sec-h">My account security</h2></div>
       <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10 }}>
           <div style={cell}><div style={lbl}>Multi-factor authentication</div><div style={{ fontWeight: 600 }}>{SECURITY.mfaMethod} · enforced</div></div>

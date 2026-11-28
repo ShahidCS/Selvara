@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type KeyboardEvent as RKeyboardEvent, type PointerEvent as RPointerEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as RKeyboardEvent, type PointerEvent as RPointerEvent, type ReactNode } from "react";
 import { ACTIONS_W, CHECKBOX_W, COLUMN_WIDTHS, COL_DEFAULT, COL_MAX, COL_MIN, saveSessionWidth, sessionWidths } from "@/lib/columnWidths";
 import { useLayer } from "@/hooks/useLayer";
-import { useModState } from "@/lib/store";
+import { useData, useModState } from "@/lib/store";
+import { useLargeText } from "@/hooks/useLargeText";
 import { downloadText } from "@/lib/format";
 import {
   ALL, nextSort, pageInfo, pageWindow, queryRows, selectionState, toCsv, toggleAll, toggleOne, type TableState,
@@ -30,6 +31,8 @@ export interface DTColumn<T> {
   sub?: (row: T) => ReactNode;
   /** I2: default width in px; otherwise COLUMN_WIDTHS[key] (lib/columnWidths.ts); otherwise an equal share of what is left. */
   width?: number;
+  /** A3: this column takes the room the others leave (the title or control statement). Defaults to the `title` or `name` column. */
+  grow?: boolean;
 }
 export interface DTTab<T> { key: string; label: string; match: (row: T) => boolean }
 export interface DTFilter<T> {
@@ -66,6 +69,8 @@ export interface DataTableProps<T> {
   emptyText?: string;
   /** Human name of a row for the "Select …" and "Actions for …" labels (a person's name rather than a user id). Defaults to `rowKey`. */
   rowLabel?: (row: T) => string;
+  /** The row shown in a detail panel beside the table: highlighted and marked aria-current. */
+  activeKey?: string;
 }
 
 /** A cell with its optional second line (R13); an empty second line is left out. */
@@ -104,6 +109,7 @@ export function DataTable<T>(p: DataTableProps<T>) {
   const patch = (x: Partial<TableState>) => setSt({ ...st, ...x });
 
   const cols = p.columns.filter((c) => !st.hidden.includes(c.key) && !(c.emptyWhen && p.rows.length > 0 && p.rows.every(c.emptyWhen)));
+  const measureKey = JSON.stringify([st.tab, st.q, st.filters, st.sort, st.page, st.size, p.rows.length, cols.map((c) => c.key)]);
   const tab = p.tabs?.find((t) => t.key === st.tab) || null;
   // I2, I3: fixed column widths (session overrides, then the column's own, then the shared defaults); the rest share what is left
   const [colW, setColW] = useState<Record<string, number>>({});
@@ -116,15 +122,59 @@ export function DataTable<T>(p: DataTableProps<T>) {
     const el = wrapRef.current; if (!el || typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(() => setWrapW(el.clientWidth)); ro.observe(el); return () => ro.disconnect();
   }, []);
+  // A3: what must show whole, measured from the rendered rows at the current text size: a column holding status chips is at least as wide
+  // as its widest chip, and the Actions column is exactly as wide as its buttons (one action inline, two or more in a "More actions" menu).
+  const tblRef = useRef<HTMLTableElement>(null); const [need, setNeed] = useState<Record<string, number>>({});
+  const dataV = useData(); const largeText = useLargeText(); // re-measure when records change or the text size does
+  useLayoutEffect(() => {
+    const t = tblRef.current; if (!t) return;
+    const next: Record<string, number> = {}; let seenAct = false;
+    t.querySelectorAll<HTMLElement>("tbody td[data-k]").forEach((td) => {
+      const k = td.dataset.k as string; let w = 0;
+      if (k === "act") { const a = td.querySelector<HTMLElement>(".dt-c-act"); w = a && a.childNodes.length ? a.scrollWidth : 0; seenAct = true; }
+      else {
+        const chips = td.querySelectorAll<HTMLElement>(".chip"); if (!chips.length) return;
+        // a cell of chips only (a status, or a status and a marker such as "Draft"): the whole group; a chip beside other text: the chip itself
+        const root = td.querySelector<HTMLElement>(".cell-main") || td.querySelector<HTMLElement>(".dt-c");
+        let rest = root?.textContent || ""; chips.forEach((ch) => { rest = rest.replace(ch.textContent || "", ""); });
+        if (root && !rest.trim()) w = root.scrollWidth; else chips.forEach((ch) => { w = Math.max(w, ch.scrollWidth); });
+      }
+      if (!w) return;
+      const cs = getComputedStyle(td); const total = Math.ceil(w + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight)) + 2;
+      if (total > (next[k] || 0)) next[k] = total;
+    });
+    if (seenAct) next.act = Math.max(next.act || 0, ACTIONS_W); // at least the width of its "Actions" header, also when no row has an action
+    const keys = Object.keys(next);
+    if (keys.length !== Object.keys(need).length || keys.some((k) => next[k] !== need[k])) setNeed(next); // eslint-disable-line react-hooks/set-state-in-effect -- a layout measurement, set only when it changed (no loop: the measured sizes do not depend on the column widths)
+  }, [need, measureKey, wrapW, largeText, dataV]);
   // When the default widths do not fit, they shrink together (to 70% at most); only a table that still does not fit scrolls. A column the
-  // person resized keeps exactly their width. Depends only on the container and the configuration, so paging and sorting never move it.
+  // person resized keeps exactly their width; the Actions column is as wide as its buttons; a chip column never shrinks below its widest
+  // chip (A3). Spare room goes to the title column.
   const fixedW = (p.bulk?.length || p.exportName ? CHECKBOX_W : 0) + (p.rowActions ? ACTIONS_W : 0); // the checkbox column shows when rows can be selected
-  // the Actions column keeps its width: its buttons are never squeezed or clipped
-  const keeps = (c: DTColumn<T>) => c.key === "act" || colW[c.key] !== undefined;
-  const keptW = fixedW + cols.filter(keeps).reduce((a, c) => a + (colW[c.key] ?? baseOf(c)), 0);
-  const scalable = cols.filter((c) => !keeps(c)).reduce((a, c) => a + baseOf(c), 0);
-  const scale = wrapW && scalable && scalable + keptW > wrapW ? Math.max(0.7, (wrapW - keptW) / scalable) : 1;
-  const widthOf = (c: DTColumn<T>) => colW[c.key] ?? (keeps(c) ? baseOf(c) : Math.floor(baseOf(c) * scale));
+  const fixedOf = (c: DTColumn<T>): number | null => colW[c.key] ?? (c.key === "act" ? (need.act ?? baseOf(c)) : null);
+  const minOf = (c: DTColumn<T>) => need[c.key] ?? 0;
+  const growKey = (cols.find((c) => c.grow) || cols.find((c) => (c.key === "title" || c.key === "name") && c.grow !== false))?.key;
+  const grows = (c: DTColumn<T>) => c.key === growKey && fixedOf(c) === null;
+  const flex = cols.filter((c) => fixedOf(c) === null);
+  const keptW = fixedW + cols.reduce((a, c) => a + (fixedOf(c) ?? 0), 0);
+  // The other text columns shrink first (to 70% at most), then the title column (A3: the title keeps the room the others leave). A chip
+  // column whose share would cut its chip is pinned at its chip width and the rest share what is left.
+  const pinned = new Set<string>(); let scale = 1, growScale = 1;
+  for (let i = 0; i < 4; i++) {
+    const free = flex.filter((c) => !pinned.has(c.key) && !grows(c));
+    const pinW = flex.filter((c) => pinned.has(c.key)).reduce((a, c) => a + minOf(c), 0);
+    const growBase = flex.filter(grows).reduce((a, c) => a + baseOf(c), 0);
+    const scalable = free.reduce((a, c) => a + baseOf(c), 0);
+    const room = wrapW - keptW - pinW;
+    scale = wrapW && scalable && scalable + growBase > room ? Math.max(0.7, (room - growBase) / scalable) : 1;
+    growScale = wrapW && growBase && scalable * scale + growBase > room ? Math.max(0.7, (room - scalable * scale) / growBase) : 1;
+    const more = free.filter((c) => Math.floor(baseOf(c) * scale) < minOf(c));
+    if (!more.length) break; more.forEach((c) => pinned.add(c.key));
+  }
+  const own = (c: DTColumn<T>) => fixedOf(c) ?? (pinned.has(c.key) ? minOf(c) : Math.max(minOf(c), Math.floor(baseOf(c) * (grows(c) ? growScale : scale))));
+  const sumW = fixedW + cols.reduce((a, c) => a + own(c), 0);
+  const spare = growKey && colW[growKey] === undefined && wrapW > sumW ? wrapW - sumW : 0;
+  const widthOf = (c: DTColumn<T>) => own(c) + (c.key === growKey ? spare : 0);
   const resizeTo = (key: string, px: number, save: boolean) => {
     const w = Math.round(Math.min(COL_MAX, Math.max(COL_MIN, px)));
     setColW((m) => ({ ...m, [key]: w })); if (save) saveSessionWidth(p.id, key, w);
@@ -233,7 +283,7 @@ export function DataTable<T>(p: DataTableProps<T>) {
       </div>
 
       <div className="tbl-wrap" ref={wrapRef}>
-        <table className="tbl dt-fixed" aria-label={p.label} style={{ width: Math.max(wrapW, fixedW + cols.reduce((a, c) => a + widthOf(c), 0)) || undefined }}>
+        <table ref={tblRef} className="tbl dt-fixed" aria-label={p.label} style={{ width: Math.max(wrapW, fixedW + cols.reduce((a, c) => a + widthOf(c), 0)) || undefined }}>
           <colgroup>
             {selectable ? <col style={{ width: CHECKBOX_W }} /> : null}
             {cols.map((c) => <col key={c.key} style={{ width: widthOf(c) }} />)}
@@ -242,7 +292,7 @@ export function DataTable<T>(p: DataTableProps<T>) {
           <thead>
             <tr>
               {selectable ? (
-                <th scope="col" className="dt-cb"><input ref={headCb} type="checkbox" aria-label="Select all rows" checked={sel === "all"} onChange={() => patch({ selected: toggleAll(pageIds, selected) })} /></th>
+                <th scope="col" className="dt-cb"><label className="dt-cb-hit"><input ref={headCb} type="checkbox" aria-label="Select all rows" checked={sel === "all"} onChange={() => patch({ selected: toggleAll(pageIds, selected) })} /></label></th>
               ) : null}
               {cols.map((c) => {
                 const s = st.sort && st.sort.key === c.key ? st.sort.dir : null;
@@ -252,7 +302,7 @@ export function DataTable<T>(p: DataTableProps<T>) {
                       <button className="th-sort" onClick={() => patch({ sort: nextSort(st.sort, c.key), page: 1 })}>
                         {c.header}<Icon name="chevd" className={`th-car${s ? " on" : ""}${s === "asc" ? " up" : ""}`} />
                       </button>
-                    ) : c.hideHeader ? <span className="vh">{c.header}</span> : c.header}
+                    ) : c.hideHeader ? <span className="vh">{c.header}</span> : c.header || <span className="vh">{c.key === "act" ? "Actions" : c.key}</span>}
                     <ColResizer header={c.header} width={widthOf(c)} onResize={(px, save) => resizeTo(c.key, px, save)} />
                   </th>
                 );
@@ -268,10 +318,10 @@ export function DataTable<T>(p: DataTableProps<T>) {
             ) : pageRows.map((r) => {
               const id = p.rowKey(r); const on = selected.includes(id);
               return (
-                <tr key={id} className={`${p.onOpen ? "clickable" : ""}${on ? " sel" : ""}`}
+                <tr key={id} className={`${p.onOpen ? "clickable" : ""}${on ? " sel" : ""}${p.activeKey === id ? " cur" : ""}`} aria-current={p.activeKey === id ? "true" : undefined}
                   tabIndex={p.onOpen ? 0 : undefined} onClick={(e) => onRowClick(e, r)} onKeyDown={(e) => onRowKey(e, r)}>
-                  {selectable ? <td className="dt-cb"><input type="checkbox" aria-label={`Select ${nameOf(r)}`} checked={on} onChange={() => patch({ selected: toggleOne(id, selected) })} /></td> : null}
-                  {cols.map((c) => { const t = c.value ? String(c.value(r)) : undefined; return <td key={c.key} className={[c.align === "end" ? "r" : "", c.nowrap ? "nw" : ""].filter(Boolean).join(" ") || undefined}><div className={c.key === "act" ? "dt-c dt-c-act" : "dt-c"} title={c.key === "act" ? undefined : t}>{subOf(c, r)}</div></td>; })}
+                  {selectable ? <td className="dt-cb"><label className="dt-cb-hit"><input type="checkbox" aria-label={`Select ${nameOf(r)}`} checked={on} onChange={() => patch({ selected: toggleOne(id, selected) })} /></label></td> : null}
+                  {cols.map((c) => { const t = c.value ? String(c.value(r)) : undefined; return <td key={c.key} data-k={c.key} className={[c.align === "end" ? "r" : "", c.nowrap ? "nw" : ""].filter(Boolean).join(" ") || undefined}><div className={c.key === "act" ? "dt-c dt-c-act" : "dt-c"} title={c.key === "act" ? undefined : t}>{subOf(c, r)}</div></td>; })}
                   {p.rowActions ? <td className="r dt-act"><button className="icon-btn" aria-label={`Actions for ${nameOf(r)}`} aria-haspopup="menu" onClick={(e) => rowMenu(e, r)}><Icon name="more" /></button></td> : null}
                 </tr>
               );
@@ -327,4 +377,25 @@ function ColResizer({ header, width, onResize }: { header: string; width: number
   };
   return <span className="col-rs" role="separator" aria-orientation="vertical" aria-label={`Resize column ${header}`} aria-valuenow={Math.round(width)} aria-valuemin={COL_MIN} aria-valuemax={COL_MAX} tabIndex={0}
     onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { start.current = null; }} onKeyDown={key} onClick={(e) => e.stopPropagation()} />;
+}
+
+/** A3: the actions of one table row. One action shows as a button; two or more fold into a "More actions" menu, so the Actions column stays
+ *  narrow and the row's status and title keep their room. An unavailable action stays in the list, disabled, with its reason. */
+export interface RowAction { label: string; run: () => void; icon?: string; /** The button's or item's accessible name when the label alone is not enough ("Revoke key Build bot"). */ name?: string; whyNot?: string | null; primary?: boolean }
+export function RowActions({ of, actions, tour }: { /** The row's name, for "More actions for …". */ of: string; actions: (RowAction | null | false | undefined)[]; /** A guided-tour anchor on the button. */ tour?: string }) {
+  const L = useLayer();
+  const list = actions.filter(Boolean) as RowAction[];
+  if (!list.length) return null;
+  if (list.length === 1) {
+    const a = list[0];
+    return <button type="button" className={`btn ${a.primary ? "btn-primary" : "btn-ghost"} sm`} data-tour={tour} aria-label={a.name} disabled={!!a.whyNot} title={a.whyNot || undefined} onClick={a.run}>{a.icon ? <Icon name={a.icon} /> : null}{a.label}</button>;
+  }
+  const open = (ev: React.MouseEvent) => L.popover(ev, (close) => (
+    <>{list.map((a) => (
+      <button key={a.label} type="button" role="menuitem" aria-label={a.name} disabled={!!a.whyNot} title={a.whyNot || undefined} onClick={() => { close(); a.run(); }}>
+        <Icon name={a.icon || "blank"} />{a.label}{a.whyNot ? <span className="vh">, unavailable: {a.whyNot}</span> : null}
+      </button>
+    ))}</>
+  ), { label: `More actions for ${of}`, role: "menu" });
+  return <button type="button" className="icon-btn" data-tour={tour} aria-label={`More actions for ${of}`} aria-haspopup="menu" title="More actions" onClick={open}><Icon name="more" /></button>;
 }

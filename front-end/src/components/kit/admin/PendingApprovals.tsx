@@ -40,7 +40,7 @@ export function PendingApprovals({ prefix, title, run, withdraw }: {
   const open = (a: Approval, ok: boolean) => L.openModal((ok ? "Approve" : "Reject") + " " + a.id, (close) => <DecideForm a={a} ok={ok} run={run} close={close} />);
   return (
     <div className="card" style={{ flex: "0 0 auto", marginBottom: 14 }} aria-label={title}>
-      <div className="c-head"><h3>{title} ({list.length})</h3></div>
+      <div className="c-head"><h2>{title} ({list.length})</h2></div>
       <div className="c-body flush" style={{ padding: 0 }}>
         <Table cols={[{ t: "Request" }, { t: "Requested by" }, { t: "Ticket" }, { t: "Expires" }, { t: "" }]}>
           {list.map((a) => {

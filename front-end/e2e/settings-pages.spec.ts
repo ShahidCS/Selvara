@@ -14,7 +14,7 @@ test("integrations: KPI strip, connector table, a connector is a page", async ({
   await expect(p).toHaveURL(/\/ws\/integrations$/);
   await table.locator("tbody tr").first().locator("td").nth(1).click();
   await expect(p).toHaveURL(/\/ws\/integrations\/[^/]+$/);
-  await expect(p.getByRole("heading", { level: 3, name: "Data use" })).toBeVisible();
+  await expect(p.getByRole("heading", { level: 2, name: "Data use" })).toBeVisible();
   await p.getByRole("link", { name: "Integrations" }).first().click();
   await expect(p).toHaveURL(/\/ws\/integrations$/);
   await nextPush(p, "/ws/integrations/Nope");

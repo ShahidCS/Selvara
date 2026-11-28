@@ -5,7 +5,7 @@ import { AiWording, type AiRecordRef } from "./AiWording";
 export function ExplainCard({ e, record }: { e: { happened: string; why: string; next: string; facts: string[] }; record: AiRecordRef }) {
   return (
     <section className="card why-card" aria-labelledby={`why-${record.id}`} data-tour="record-explain">
-      <div className="c-head"><h3 id={`why-${record.id}`}>Summary</h3><span className="cell-sub">Computed from this record</span></div>
+      <div className="c-head"><h2 id={`why-${record.id}`}>Summary</h2><span className="cell-sub">Computed from this record</span></div>
       <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
         <dl>
           <div><dt>What happened</dt><dd>{e.happened}</dd></div>

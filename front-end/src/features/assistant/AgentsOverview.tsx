@@ -70,8 +70,8 @@ export function AgentLists() {
     : <p className="cell-sub" style={{ margin: 0 }}>{empty}</p>;
   return (
     <div className="agent-lists">
-      <section className="card" aria-labelledby="al-own"><div className="c-head"><h3 id="al-own"><Icon name="play" />Runs on its own</h3><span className="cell-sub">Applies changes within scope; each one is logged</span></div><div className="c-body">{list(own, "No agent acts on its own.")}</div></section>
-      <section className="card" aria-labelledby="al-ask"><div className="c-head"><h3 id="al-ask"><Icon name="user" />Asks you first</h3><span className="cell-sub">Every change waits for a person to approve it</span></div><div className="c-body">{list(ask, "No active agent suggests changes.")}</div></section>
+      <section className="card" aria-labelledby="al-own"><div className="c-head"><h2 id="al-own"><Icon name="play" />Runs on its own</h2><span className="cell-sub">Applies changes within scope; each one is logged</span></div><div className="c-body">{list(own, "No agent acts on its own.")}</div></section>
+      <section className="card" aria-labelledby="al-ask"><div className="c-head"><h2 id="al-ask"><Icon name="user" />Asks you first</h2><span className="cell-sub">Every change waits for a person to approve it</span></div><div className="c-body">{list(ask, "No active agent suggests changes.")}</div></section>
     </div>
   );
 }

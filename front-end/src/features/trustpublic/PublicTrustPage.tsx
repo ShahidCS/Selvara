@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Head from "next/head";
 import Link from "next/link";
-import { Chip, Icon, StatusChip, Empty } from "@/components/ui";
+import { Chip, Icon, StatusChip, Empty, Skeleton } from "@/components/ui";
 import { ApiError, apiFetch, API_MODE } from "@/services/http";
 import { NDA_DOCS, ndaCountText } from "@/lib/trustSections";
 
@@ -36,7 +36,7 @@ export default function PublicTrustPage({ code }: { code: string }) {
   const act = async (fn: () => Promise<unknown>, done: string) => { try { await fn(); say(done); await reload(); } catch (e) { say(msg(e), false); } };
   const open = async (d: Doc) => { try { const r = await apiFetch<{ url: string }>(`${base}/documents/${encodeURIComponent(d.id)}/link`); window.open(r.url, "_blank", "noopener"); } catch (e) { say(msg(e), false); } };
   if (API_MODE !== "http") return <Shell title="Trust Center"><Card title="Public Trust Center"><p style={{ margin: 0 }}>This page is part of the production build. In this demonstration, preview the public page from Trust Center in the workspace.</p><p style={{ margin: 0, display: "flex", gap: 8, flexWrap: "wrap" }}><Link className="btn btn-primary sm" href="/ws/trust">Open Trust Center in the workspace</Link><Link className="btn btn-secondary sm" href="/login">Sign in</Link></p></Card></Shell>;
-  if (state === "loading") return <Shell title="Trust Center"><p style={{ color: "var(--muted)" }}>Loading…</p></Shell>;
+  if (state === "loading") return <Shell title="Trust Center"><Skeleton /></Shell>;
   if (state === "missing" || !v) return <Shell title="Trust Center"><Card title="This Trust Center is not public">Check the address, or ask your contact at the company for their Trust Center link.</Card></Shell>;
   const asked = !!v.visitor?.requests.some((r) => r.resource === NDA_DOCS && r.status === "Pending");
   const sendRequest = async (reason: string) => { try { const r = await post<{ queued: boolean; why?: string }>(`${base}/requests`, { reason }); say(r.queued ? "Request sent. You get an email when it is decided." : r.why ?? "Your request was not queued.", r.queued); await reload(); } catch (e) { say(msg(e), false); } };

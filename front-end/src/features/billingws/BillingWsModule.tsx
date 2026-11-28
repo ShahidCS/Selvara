@@ -61,7 +61,7 @@ function BillingOverview() {
             <KpiTile label="Invoices" value={s.invoices.length} caption={unpaid ? `${unpaid} not paid` : "All paid"} />
           </KpiStrip>
           <div className="panels" style={{ gridTemplateColumns: "1.4fr 1fr", gridAutoRows: "min-content", alignItems: "stretch" }}>
-            <div className="card"><div className="c-head"><h3>Usage this period</h3></div><div className="c-body">
+            <div className="card"><div className="c-head"><h2>Usage this period</h2></div><div className="c-body">
               <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
                 {s.usage.map((u) => {
                   const p = Math.min(100, Math.round(u.used / u.limit * 100));
@@ -78,7 +78,7 @@ function BillingOverview() {
               </div>
               <p className="field help" style={{ marginTop: 14 }}>Overage beyond plan limits is billed at the rates in your contract. Synthetic sample for the prototype.</p>
             </div></div>
-            <div className="card" data-tour="billingws-subscription"><div className="c-head"><h3>Subscription</h3></div><div className="c-body">
+            <div className="card" data-tour="billingws-subscription"><div className="c-head"><h2>Subscription</h2></div><div className="c-body">
               <dl className="meta-grid"><dt>Plan</dt><dd className="strong">{s.plan}</dd><dt>Billing cycle</dt><dd>{s.cycle}</dd><dt>Renews</dt><dd>{s.nextInvoice}</dd></dl>
               <div className="hr" /><div className="sectitle">Payment method</div>
               <dl className="meta-grid"><dt>Card</dt><dd>{s.payment.brand} ···· {s.payment.last4}</dd><dt>Expires</dt><dd>{s.payment.exp}</dd><dt>Billed to</dt><dd>{s.payment.name}</dd></dl>
@@ -86,7 +86,7 @@ function BillingOverview() {
             </div></div>
           </div>
           <div className="card" data-tour="billingws-invoices">
-            <div className="c-head"><h3>Invoices</h3><span className="tag" style={{ marginLeft: "auto" }}>{s.invoices.length}</span></div>
+            <div className="c-head"><h2>Invoices</h2><span className="tag" style={{ marginLeft: "auto" }}>{s.invoices.length}</span></div>
             <div className="c-body flush scroll" style={{ padding: 0 }}>
               <DataTable<Invoice> id="invoices" label="Invoices" rows={s.invoices} rowKey={(iv) => iv.id} columns={invCols} searchText={(iv) => `${iv.id} ${iv.period}`}
                 tabs={Array.from(new Set(s.invoices.map((iv) => iv.status))).map((st) => ({ key: st, label: st, match: (iv: Invoice) => iv.status === st }))} exportName="invoices" />

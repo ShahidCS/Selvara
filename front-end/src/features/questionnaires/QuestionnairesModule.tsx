@@ -59,7 +59,7 @@ function QuestionnairesList() {
     { key: "uses", header: "Uses", value: (a) => a.uses, align: "end", render: (a) => <span className="num">{a.uses}</span> },
     { key: "act", header: "Actions", align: "end", locked: true, render: (a) => {
       const i = ANSWER_LIB.indexOf(a);
-      if (a.verified) return <span style={{ fontSize: ".71875rem", color: "var(--muted)" }}>{a.verifiedBy ? "by " + a.verifiedBy : ""}</span>;
+      if (a.verified) return <span style={{ fontSize: ".75rem", color: "var(--muted)" }}>{a.verifiedBy ? "by " + a.verifiedBy : ""}</span>;
       const why = svc.verifyBlockReason(a);
       return (<><button className="btn btn-ghost sm" disabled={!!why} aria-describedby={why ? "vf-" + i : undefined} aria-label={`Verify answer: ${a.q}`} onClick={() => verify(i)}><Icon name="check" />Verify</button><WhyNot id={"vf-" + i} text={why} /></>);
     } },

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Chip, DataTable, Icon, KpiStrip, KpiTile, Page, StatusChip, type DTColumn, SelectList } from "@/components/ui";
+import { Chip, DataTable, Icon, KpiStrip, KpiTile, Page, StatusChip, type DTColumn, SelectList, Skeleton } from "@/components/ui";
 import { LayerFoot } from "@/components/shell/LayerProvider";
 import { ReasonTicket, reasonTicketOk } from "@/components/kit/admin/ReasonTicket";
 import { ELEVATE_TEXT, ServerElevationBanner, useServerElevation } from "@/components/kit/admin/ServerElevation";
@@ -60,7 +60,7 @@ export function ApiRates() {
       <div className="card" data-tour="rates-table" style={{ marginTop: 12 }}>
         <div className="c-head"><div className="seg" role="tablist" aria-label="Rates views">{[["rates", "Rates and tax"], ["requests", "Requests"]].map((x) => <button key={x[0]} role="tab" aria-selected={view === x[0]} onClick={() => setView(x[0])}>{x[1]}</button>)}</div></div>
         <div className="c-body flush scroll" style={{ padding: view === "rates" ? 0 : undefined }}>
-          {err ? <p role="alert" style={{ padding: 12, color: "var(--bad-ink)" }}>{err}</p> : !d ? <p style={{ padding: 12, color: "var(--muted)" }}>Loading…</p>
+          {err ? <p role="alert" style={{ padding: 12, color: "var(--bad-ink)" }}>{err}</p> : !d ? <Skeleton />
             : view === "requests" ? <div style={{ padding: 16 }}><RatesRequests /></div>
             : <DataTable<Rate> id="rates-api" label="Exchange rates and tax" rows={d.rates} rowKey={(r) => r.code} columns={cols} searchText={(r) => `${r.country} ${r.currency} ${r.code}`}
               rowActions={s.loaded && !s.canElevate ? undefined : (r) => r.status === "Held" ? [

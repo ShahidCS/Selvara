@@ -126,7 +126,7 @@ function YourAccountLink() {
   const go = useGo();
   return (
     <section className="card" aria-labelledby="work-sec-h">
-      <div className="c-head"><h3 id="work-sec-h">My account security</h3></div>
+      <div className="c-head"><h2 id="work-sec-h">My account security</h2></div>
       <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
         <p className="field help" style={{ margin: 0 }}>Your sign-in history, two-step verification, sessions, password and recovery codes are on Your account.</p>
         <div><button className="btn btn-secondary sm" onClick={() => go("/auth")}>Open Your account</button></div>
@@ -159,7 +159,7 @@ function WorkLive() {
       </KpiStrip>
       <div className="split" style={{ gridTemplateColumns: "1fr 1fr" }}>
         <div className="card">
-          <div className="c-head"><h3>Assigned to you</h3></div>
+          <div className="c-head"><h2>Assigned to you</h2></div>
           <div className="c-body flush scroll" style={{ padding: 0 }}>
             <Table cols={[{ t: "ID" }, { t: "Item" }, { t: "Severity" }, { t: "Due" }]}>
               {!w || (!w.issues.length && !w.actions.length) ? <tr><td colSpan={4} style={{ color: "var(--muted)" }}>Nothing is assigned to you right now.</td></tr> : null}
@@ -171,7 +171,7 @@ function WorkLive() {
               ))}
               {(w?.actions ?? []).map((a, n) => (
                 <tr key={a.riskId + n} className={canRisk ? "clickable" : undefined} {...(canRisk ? activate(() => go("/ws/risk")) : {})}>
-                  <td className="strong num" style={ID_CELL}>{a.riskId}</td><td>{a.text}<div style={{ fontSize: ".6875rem", color: "var(--muted)" }}>Treatment action{a.risk ? " · " + a.risk : ""}</div></td><td>—</td>
+                  <td className="strong num" style={ID_CELL}>{a.riskId}</td><td>{a.text}<div style={{ fontSize: ".75rem", color: "var(--muted)" }}>Treatment action{a.risk ? " · " + a.risk : ""}</div></td><td>—</td>
                   <td>{a.due || "—"}</td>
                 </tr>
               ))}
@@ -179,7 +179,7 @@ function WorkLive() {
           </div>
         </div>
         <div className="card">
-          <div className="c-head"><h3>Reviews &amp; approvals</h3></div>
+          <div className="c-head"><h2>Reviews &amp; approvals</h2></div>
           <div className="c-body scroll flush" style={{ padding: "6px 14px" }}>
             <div className="feed">
               {!w?.reviews.length ? <Empty compact icon="check" title="No decisions are waiting for you" /> : null}
@@ -215,7 +215,7 @@ function WorkDemo() {
       </KpiStrip>
       <div className="split" style={{ gridTemplateColumns: "1fr 1fr" }}>
         <div className="card">
-          <div className="c-head"><h3>Issues assigned to you</h3></div>
+          <div className="c-head"><h2>Issues assigned to you</h2></div>
           <div className="c-body flush scroll" style={{ padding: 0 }}>
             <Table cols={[{ t: "ID" }, { t: "Issue" }, { t: "Severity" }, { t: "Due" }]}>
               {mine.map((i, k) => (
@@ -228,7 +228,7 @@ function WorkDemo() {
           </div>
         </div>
         <div className="card">
-          <div className="c-head"><h3>Reviews &amp; approvals</h3></div>
+          <div className="c-head"><h2>Reviews &amp; approvals</h2></div>
           <div className="c-body scroll flush" style={{ padding: "6px 14px" }}>
             <div className="feed">
               {REVIEWS.map((r) => {

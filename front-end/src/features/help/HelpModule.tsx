@@ -3,7 +3,7 @@
    answer questions in the Admin Console (Customers, Support questions), not here. */
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Empty, FormActions, FormMessage, FormSection, Icon, Page, StatusChip } from "@/components/ui";
+import { Empty, FormActions, FormMessage, FormSection, Icon, Page, StatusChip, Skeleton } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { useUnsavedGuard } from "@/hooks/useUnsavedGuard";
 import { HELP_ARTICLES, articleById, searchArticles, type HelpArticle } from "@/data/helpArticles";
@@ -87,7 +87,7 @@ function ArticlePage({ a }: { a: HelpArticle }) {
             {a.open && !(staff && a.open.href.startsWith("/ws/")) ? <p><button className="btn btn-secondary" onClick={() => go(a.open!.href)}>{a.open.label}<Icon name="chevron" /></button></p> : null}
           </div></article>
           <aside className="rec-side">
-            {related.length ? <div className="card"><div className="c-head"><h3>Related guides</h3></div><div className="c-body"><ArticleList list={related} /></div></div> : null}
+            {related.length ? <div className="card"><div className="c-head"><h2>Related guides</h2></div><div className="c-body"><ArticleList list={related} /></div></div> : null}
             {staff ? null : <div className="panel-soft"><span className="strong">Still stuck?</span><span className="cell-sub">Ask Selvara support and get an answer under My questions.</span><button className="btn btn-secondary sm" style={{ alignSelf: "flex-start" }} onClick={() => go(`/help/ask?topic=${a.topic}`)}>Ask a question</button></div>}
           </aside>
         </div>
@@ -147,7 +147,7 @@ function MyQuestions() {
     <Page title="My questions" sub="Your questions to Selvara support and the answers. Only you and support staff see them." back={HOME} acts={<button className="btn btn-primary" onClick={() => go("/help/ask")}><Icon name="plus" />Ask a question</button>}>
       <div className="scroll" style={{ overflow: "auto", display: "flex", flexDirection: "column", gap: 12 }}>
         {err ? <p className="advisory" role="alert"><Icon name="alert" /><span>{err}</span></p> : null}
-        {!list ? (err ? null : <p className="cell-sub">Loading…</p>) : !list.length ? <Empty icon="message" title="No questions yet">When you ask Selvara support a question, it appears here with the answer.</Empty>
+        {!list ? (err ? null : <Skeleton />) : !list.length ? <Empty icon="message" title="No questions yet">When you ask Selvara support a question, it appears here with the answer.</Empty>
           : list.map((q) => <QuestionCard key={q.id} q={q} open={q.id === focus || list.length === 1} onChange={refresh} L={L} />)}
       </div>
     </Page>

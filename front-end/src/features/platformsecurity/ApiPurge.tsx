@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Chip, Empty, Icon, Table } from "@/components/ui";
+import { Chip, Empty, Icon, Table, Skeleton } from "@/components/ui";
 import { ELEVATE_TEXT, type ElevationState } from "@/components/kit/admin/ServerElevation";
 import { apiMessage, utcMin } from "@/components/kit/serverRequests";
 import { LayerFoot } from "@/components/shell/LayerProvider";
@@ -27,13 +27,13 @@ export function ApiPurge({ s }: { s: ElevationState }) {
   const on = p?.settings?.deletion === "on"; const early = !p?.open;
   return (
     <section className="card" aria-labelledby="purge-h">
-      <div className="c-head"><h3 id="purge-h">Retention purge</h3>
+      <div className="c-head"><h2 id="purge-h">Retention purge</h2>
         <div className="r">{s.canElevate && p ? (on
           ? <button className="btn btn-secondary sm" disabled={!!lock} title={lock} onClick={() => L.openModal("Switch deletion off", (close) => <Off close={close} />)}><Icon name="pause" />Switch deletion off</button>
           : <button className="btn btn-secondary sm" disabled={!!lock || early || p.pending} title={lock ?? (p.pending ? "A request is waiting for approval" : early ? "The first 30 days are report-only" : undefined)} onClick={() => L.openModal("Switch deletion on", (close) => <On close={close} />)}><Icon name="play" />Switch deletion on</button>) : null}</div></div>
       <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         <p className="field help" style={{ margin: 0 }}>Runs every day. It deletes company records past their retention period (Team &amp; Rules, Retention) and never touches a kind of record under a legal hold. For its first 30 days it only reports; after that, deleting needs a second super admin to approve. Audit log entries are counted, never deleted.</p>
-        {err ? <p role="alert" style={{ margin: 0, color: "var(--bad-ink)" }}>{err}</p> : !p ? <p style={{ margin: 0, color: "var(--muted)" }}>Loading…</p> : (
+        {err ? <p role="alert" style={{ margin: 0, color: "var(--bad-ink)" }}>{err}</p> : !p ? <Skeleton /> : (
           <>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
               {on ? <Chip cls="warn" icon="trash">Deleting</Chip> : <Chip cls="ok" icon="eye">Report only</Chip>}
@@ -71,7 +71,7 @@ function Run({ id }: { id: string }) {
   const [r, setR] = useState<Report | null>(null); const [err, setErr] = useState("");
   useEffect(() => { let on = true; apiFetch<Report>(`/admin/purge/runs/${encodeURIComponent(id)}`).then((x) => { if (on) setR(x); }, (e) => { if (on) setErr(apiMessage(e, "Could not load the run")); }); return () => { on = false; }; }, [id]);
   if (err) return <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p>;
-  if (!r) return <p style={{ color: "var(--muted)" }}>Loading…</p>;
+  if (!r) return <Skeleton />;
   const rows = r.companies.flatMap((c) => Object.entries(c.kinds).filter(([, k]) => k.due > 0 || k.held).map(([kind, k]) => ({ c, kind, k })));
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>

@@ -49,7 +49,7 @@ function TeamTabs() {
     run: async () => { const a = await svc.removeApprover(i); if (a === null) throw new Error("Approver not found"); return "Approver removed"; } });
   const memberCols: DTColumn<Member>[] = [
     { key: "name", header: "Member", value: (p) => p.name, locked: true, render: (p) => <span className="person"><Avatar name={p.name} /><span className="strong">{p.name}</span></span> },
-    { key: "title", header: "Job title", value: (p) => p.role, render: (p) => p.role },
+    { key: "title", header: "Job title", grow: false, value: (p) => p.role, render: (p) => p.role },
     { key: "role", header: "Workspace role", value: (p) => memberRole(p), render: (p) => memberRole(p) },
     { key: "mfa", header: "MFA", value: (p) => (p.mfa ? "Enrolled" : "No MFA"), render: (p) => (p.mfa ? <Chip cls="ok" icon="check">Enrolled</Chip> : <Chip cls="neutral" icon="dot">No MFA</Chip>) },
     { key: "status", header: "Status", value: () => "Active", render: () => <StatusChip s="Active" /> },
@@ -70,7 +70,7 @@ function TeamTabs() {
               <PendingApprovals kinds={svc.KINDS} title="Pending approvals (privileged roles and invitations)" subjectLabel="Subject" />
               {svc.INVITATIONS.length ? (
                 <div className="card" style={{ boxShadow: "none" }}>
-                  <div className="c-head"><h3>Invitations</h3><div className="r"><span className="tag">links expire after {SOD.INVITE_TTL_H} h</span></div></div>
+                  <div className="c-head"><h2>Invitations</h2><div className="r"><span className="tag">links expire after {SOD.INVITE_TTL_H} h</span></div></div>
                   <div className="c-body flush" style={{ padding: 0 }}>
                     <Table cols={[{ t: "Email" }, { t: "Role" }, { t: "Invited by" }, { t: "Expires" }, { t: "Status" }, { t: "" }]}>
                       {svc.INVITATIONS.map((v) => (

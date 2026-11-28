@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Chip, DataTable, Empty, Icon, Page, StatusChip, type DTColumn, SelectList } from "@/components/ui";
+import { Chip, DataTable, Empty, Icon, Page, StatusChip, type DTColumn, SelectList, Skeleton } from "@/components/ui";
 import { LayerFoot } from "@/components/shell/LayerProvider";
 import { ServerElevationBanner, useServerElevation, ELEVATE_TEXT } from "@/components/kit/admin/ServerElevation";
 import { apiMessage, RequestsTable, utcMin } from "@/components/kit/serverRequests";
@@ -41,7 +41,7 @@ export function ApiMfa() {
       <div className="card" data-tour="mfa-admins">
         <div className="c-head"><div className="seg" role="tablist" aria-label="MFA reset views" data-tour="mfa-views">{[["admins", "Company admins"], ["requests", "Requests"], ["history", "History"]].map((x) => <button key={x[0]} role="tab" aria-selected={view === x[0]} onClick={() => setView(x[0])}>{x[1]}</button>)}</div></div>
         <div className="c-body scroll">
-          {err ? <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p> : !d ? <p style={{ color: "var(--muted)" }}>Loading…</p>
+          {err ? <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p> : !d ? <Skeleton />
             : view === "requests" ? <MfaRequests />
             : view === "history" ? (history.length ? <History rows={history} /> : <Empty icon="check" title="No resets yet">Decided, withdrawn and expired requests are listed here.</Empty>)
             : d.admins.length ? (

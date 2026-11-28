@@ -38,7 +38,7 @@ export function AccessReviews({ canAct }: { canAct: boolean }) {
                 {rv.accounts.map((a: { user: string; system: string; level: string; decision: string; revoked?: boolean }, ai: number) => (
                   <tr key={a.user + a.system + ai}>
                     <td className="strong">{a.user}</td><td>{a.system}</td><td>{a.level}</td>
-                    <td>{a.decision ? <>{a.decision === "Keep" ? <Chip cls="ok" icon="check">Kept</Chip> : <Chip cls="bad" icon="x">{a.revoked ? "Revoked" : "To revoke"}</Chip>}{a.decision !== "Keep" && !a.revoked && rv.status === "Open" ? <span style={{ fontSize: ".6875rem", color: "var(--muted)", marginLeft: 6 }}>applied when the review completes</span> : null}</> : canAct ? (() => {
+                    <td>{a.decision ? <>{a.decision === "Keep" ? <Chip cls="ok" icon="check">Kept</Chip> : <Chip cls="bad" icon="x">{a.revoked ? "Revoked" : "To revoke"}</Chip>}{a.decision !== "Keep" && !a.revoked && rv.status === "Open" ? <span style={{ fontSize: ".75rem", color: "var(--muted)", marginLeft: 6 }}>applied when the review completes</span> : null}</> : canAct ? (() => {
                       const own = sodReason("you cannot decide on your own access", a.user);
                       return own ? <span style={{ fontSize: ".75rem", color: "var(--muted)", display: "inline-flex", gap: 5, alignItems: "center" }}><Icon name="alert" />You cannot decide on your own access</span> : (
                         <div className="btngrp">

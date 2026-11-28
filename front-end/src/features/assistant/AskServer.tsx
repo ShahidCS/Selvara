@@ -81,7 +81,7 @@ export function AskServer({ scrollRef }: { scrollRef: React.RefObject<HTMLDivEle
       {turns.length ? turns.map((m, i) => m.role === "user" ? (
         <div key={i} style={{ alignSelf: "flex-end", maxWidth: "85%" }}>
           <div style={{ background: "var(--accent-weak)", color: "var(--ink)", padding: "9px 13px", borderRadius: "13px 13px 3px 13px", fontSize: ".84375rem", lineHeight: 1.5, overflowWrap: "anywhere" }}>{m.text}</div>
-          <div style={{ fontSize: ".71875rem", color: "var(--muted)", textAlign: "right", marginTop: 3 }}>{m.notSent ? "Not sent" : m.records?.length ? `Sent with ${m.records.length} record${m.records.length === 1 ? "" : "s"}: ${m.records.join(", ")}` : "No records sent"}</div>
+          <div style={{ fontSize: ".75rem", color: "var(--muted)", textAlign: "right", marginTop: 3 }}>{m.notSent ? "Not sent" : m.records?.length ? `Sent with ${m.records.length} record${m.records.length === 1 ? "" : "s"}: ${m.records.join(", ")}` : "No records sent"}</div>
         </div>
       ) : m.blocked ? (
         <div key={i} role="alert" className="card" style={{ alignSelf: "flex-start", maxWidth: "94%", boxShadow: "none", background: "var(--bad-bg)", borderColor: "transparent" }}>

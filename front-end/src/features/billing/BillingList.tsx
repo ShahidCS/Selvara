@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useEffect, useRef, useState } from "react";
-import { Empty, Icon, KpiStrip, KpiTile, StatusChip, Table } from "@/components/ui";
+import { DataTable, Empty, Icon, KpiStrip, KpiTile, StatusChip, Table } from "@/components/ui";
 import { BalanceFigure } from "./BillingDetail";
 import { money } from "@/lib/format";
 import { custList } from "@/lib/platform";
@@ -9,19 +9,15 @@ import { useModState } from "@/lib/store";
 import { findCustomer } from "@/services/customers";
 import * as svc from "@/features/billing/services/billing-admin";
 
-const PER = 6;
 /** Prototype: billRows / billTable / billSelect / billDetail (side panel, 420 ms simulated load). */
 export function BillingList() {
   const go = useGo();
-  const [q, setQ] = useModState("billing.q", ""); const [pageN, setPage] = useModState("billing.page", 1); const [sel, setSel] = useModState("billing.sel", "");
+  const [sel, setSel] = useModState("billing.sel", "");
   const [loading, setLoading] = useState(false); const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
   const list = custList();
   const mrr = list.reduce((a, c) => a + (c.mrr || 0), 0);
   const active = list.filter((c) => c.status === "Active").length, pastdue = list.filter((c) => c.status === "Past due").length, trials = list.filter((c) => c.status === "Trial").length;
-  const all = list.filter((c) => !q || `${c.name} ${c.id} ${c.plan}`.toLowerCase().includes(q.toLowerCase()));
-  const tot = all.length, pages = Math.max(1, Math.ceil(tot / PER)), page = Math.min(pageN, pages);
-  const rows = all.slice((page - 1) * PER, page * PER);
   const select = (id: string) => {
     setSel(id); if (timer.current) clearTimeout(timer.current);
     if (id) { setLoading(true); timer.current = setTimeout(() => setLoading(false), 420); } else setLoading(false);
@@ -39,31 +35,21 @@ export function BillingList() {
       </KpiStrip>
       <div className="split" style={{ gridTemplateColumns: "minmax(0, 1.6fr) minmax(0, 1fr)" }}>
         <div className="card" data-tour="billing-table">
-          <div className="c-head" style={{ flexWrap: "wrap", gap: 8 }}><h3>Customers</h3>
-            <div className="field" style={{ marginLeft: "auto" }}><input className="input" id="billQ" aria-label="Search customers" placeholder="Search customers…" maxLength={100} style={{ width: 200, height: "2rem" }} value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} /></div></div>
-          <div className="c-body flush scroll" style={{ padding: 0 }} id="billTable">
-            {rows.length ? (
-              <Table cols={[{ t: "Customer" }, { t: "Plan" }, { t: "Balance", r: true }, { t: "Last invoice" }, { t: "Payment" }]}>
-                {rows.map((x) => {
-                  const li = x.invoices[0];
-                  return (
-                    <tr key={x.id} className="clickable" role="button" tabIndex={0} aria-pressed={sel === x.id} onClick={() => select(x.id)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(x.id); } }}
-                      style={sel === x.id ? { background: "var(--accent-weak)", boxShadow: "inset 3px 0 0 var(--accent)" } : undefined}>
-                      <td className="strong">{x.name}</td><td>{x.plan}</td><td className="r num" style={{ whiteSpace: "nowrap" }}>{x.balance ? money(x.balance, x.currency) : money(0, x.currency)}</td><td style={{ whiteSpace: "nowrap" }}>{li ? li.date : "-"}</td>
-                      <td style={{ whiteSpace: "nowrap" }}><StatusChip s={pill(x, "Paid")} /></td>
-                    </tr>
-                  );
-                })}
-              </Table>
-            ) : <Empty icon="search" title="No customers match">No results for &quot;{q}&quot;.</Empty>}
+          <div className="c-head"><h2>Customers</h2></div>
+          {/* A3 (E2-27): the shared table, so the Payment status is never cut and the list sorts, filters by status and pages like every register */}
+          <div className="c-body" id="billTable">
+            <DataTable<any> id="billing-customers" label="Customers" rows={list} rowKey={(x) => x.id} rowLabel={(x) => x.name} columns={[
+              { key: "title", header: "Customer", locked: true, value: (x) => x.name, render: (x) => <span className="strong">{x.name}</span> },
+              { key: "plan", header: "Plan", width: 110, value: (x) => x.plan, render: (x) => x.plan },
+              { key: "balance", header: "Balance", align: "end", nowrap: true, width: 120, value: (x) => x.balance || 0, render: (x) => <span className="num">{money(x.balance || 0, x.currency)}</span> },
+              { key: "last", header: "Last invoice", nowrap: true, width: 120, value: (x) => x.invoices[0]?.date || "", render: (x) => x.invoices[0]?.date || "—" },
+              { key: "status", header: "Payment", value: (x) => pill(x, "Paid"), render: (x) => <StatusChip s={pill(x, "Paid")} /> },
+            ]} tabs={["Active", "Past due", "Trial"].map((t) => ({ key: t, label: t, match: (x: any) => x.status === t }))}
+              searchText={(x) => `${x.name} ${x.id} ${x.plan}`} onOpen={(x) => select(x.id)} activeKey={sel || undefined} sizes={[6, 12, 25]} emptyText="No customers yet." />
           </div>
-          {rows.length ? (
-            <div className="pager" id="billPager"><span>{tot} customer{tot !== 1 ? "s" : ""}</span>
-              <div className="r"><button className="btn btn-secondary sm" disabled={page <= 1} onClick={() => setPage(page - 1)}><Icon name="chevl" />Prev</button><span>{page} / {pages}</span><button className="btn btn-secondary sm" disabled={page >= pages} onClick={() => setPage(page + 1)}>Next<Icon name="chevron" /></button></div></div>
-          ) : <div className="pager" id="billPager" />}
         </div>
         <div className="card">
-          <div className="c-head" style={{ flexWrap: "wrap", gap: 8 }}><h3>Billing details</h3>
+          <div className="c-head" style={{ flexWrap: "wrap", gap: 8 }}><h2>Billing details</h2>
             <div style={{ marginLeft: "auto", minWidth: 200 }}><label className="vh" htmlFor="billSel">Invoice customer</label>
               <select className="select" id="billSel" value={sel} onChange={(e) => select(e.target.value)}><option value="">Select a customer…</option>{list.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div></div>
           <div className="c-body scroll" id="billDetail" aria-live="polite">

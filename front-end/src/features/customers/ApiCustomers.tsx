@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { DataTable, Icon, Page, StatusChip, type DTColumn } from "@/components/ui";
+import { DataTable, Page, StatusChip, type DTColumn, RowActions } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { ELEVATE_TEXT, ServerElevationBanner, useServerElevation, type ElevationState } from "@/components/kit/admin/ServerElevation";
 import { apiMessage, notSentText, RequestsTable } from "@/components/kit/serverRequests";
@@ -54,11 +54,11 @@ function Companies({ s }: { s: ElevationState }) {
     { key: "admins", header: "Admins", value: (c) => c.admins, render: (c) => <span className="num">{c.admins}</span> },
     { key: "inv", header: "Open invitations", value: (c) => c.pendingInvites, render: (c) => <span className="num">{c.pendingInvites}</span> },
     { key: "act", header: "Actions", render: (c) => (
-      <div className="btngrp" style={{ justifyContent: "flex-end", flexWrap: "nowrap" }}>
-        {c.admins === 0 && c.pendingInvites > 0 ? <button className="btn btn-ghost sm" disabled={s.locked} title={gate} aria-label={`Email the first admin invitation: ${c.name}`} onClick={() => link(c)}><Icon name="user" />Email first admin</button> : null}
-        {c.status === "Active" ? <button className="btn btn-ghost sm" disabled={s.locked} title={gate} aria-label={`Suspend: ${c.name}`} onClick={() => L.openModal(`Suspend ${c.name}`, (close) => <StatusForm c={c} action="suspend" close={close} />)}><Icon name="x" />Suspend</button>
-          : c.status === "Suspended" ? <button className="btn btn-ghost sm" disabled={s.locked} title={gate} aria-label={`Reactivate: ${c.name}`} onClick={() => L.openModal(`Reactivate ${c.name}`, (close) => <StatusForm c={c} action="reactivate" close={close} />)}><Icon name="check" />Reactivate</button> : null}
-      </div>) },
+      <RowActions of={c.name} actions={[
+        c.admins === 0 && c.pendingInvites > 0 && { label: "Email first admin", icon: "user", name: `Email the first admin invitation: ${c.name}`, whyNot: s.locked ? gate || "Not available" : null, run: () => link(c) },
+        c.status === "Active" && { label: "Suspend", icon: "x", name: `Suspend: ${c.name}`, whyNot: s.locked ? gate || "Not available" : null, run: () => L.openModal(`Suspend ${c.name}`, (close) => <StatusForm c={c} action="suspend" close={close} />) },
+        c.status === "Suspended" && { label: "Reactivate", icon: "check", name: `Reactivate: ${c.name}`, whyNot: s.locked ? gate || "Not available" : null, run: () => L.openModal(`Reactivate ${c.name}`, (close) => <StatusForm c={c} action="reactivate" close={close} />) },
+      ]} />) },
   ];
   return (
     <>

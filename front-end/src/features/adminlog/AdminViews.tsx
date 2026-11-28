@@ -28,7 +28,7 @@ export function AdminChainView({ ok, onVerify, can }: { ok: boolean; onVerify: (
         {ADMIN_AUDIT.map((l, i) => ({ l, i })).reverse().map(({ l, i }) => (
           <tr key={l.seq}>
             <td className="num" style={{ color: "var(--muted)" }}>{l.seq}</td><td className="num" style={{ color: "var(--muted)", whiteSpace: "nowrap" }}>{l.at}</td><td className="num">{l.action}</td>
-            <td className="num" style={{ color: "var(--muted)", fontSize: ".6875rem" }}>{l.prev}</td><td className="num" style={{ fontSize: ".6875rem" }}>{l.hash}</td>
+            <td className="num" style={{ color: "var(--muted)", fontSize: ".75rem" }}>{l.prev}</td><td className="num" style={{ fontSize: ".75rem" }}>{l.hash}</td>
             <td>{linkOk(l, i) ? <Chip cls="ok" icon="check">Sealed</Chip> : <Chip cls="bad" icon="x">Broken</Chip>}</td>
           </tr>
         ))}
@@ -51,7 +51,7 @@ export function AdminExportsView({ onGenerate, can }: { onGenerate: () => void; 
       {ex.length ? (
         <Table cols={[{ t: "Package" }, { t: "Generated (UTC)" }, { t: "By" }, { t: "Entries" }, { t: "Package hash (demo)" }]}>
           {ex.slice().reverse().map((e) => (
-            <tr key={e.id}><td className="strong num">{e.id}</td><td className="num" style={{ color: "var(--muted)" }}>{e.at}</td><td>{e.by}</td><td className="num">{e.entries}</td><td className="num" style={{ fontSize: ".6875rem", color: "var(--muted)" }}>{e.sha}</td></tr>
+            <tr key={e.id}><td className="strong num">{e.id}</td><td className="num" style={{ color: "var(--muted)" }}>{e.at}</td><td>{e.by}</td><td className="num">{e.entries}</td><td className="num" style={{ fontSize: ".75rem", color: "var(--muted)" }}>{e.sha}</td></tr>
           ))}
         </Table>
       ) : <Empty icon="download" title="No packages yet">Generate a package to seal the current log and RoPA register for an auditor.</Empty>}

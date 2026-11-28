@@ -20,7 +20,28 @@ export function covCell(fwId: string, cats: string[]): { pct: number; n: number;
   const pass = inCat.filter((c) => c.status === "Pass").length;
   return { pct: Math.round((pass / inCat.length) * 100), n: inCat.length, pass };
 }
-function _covShade(pct: number) {const f=[237,246,245],t=[138,199,193];const r=f.map((x,i)=>Math.round(x+(t[i]-x)*(Math.max(0,Math.min(100,pct))/100)));return "#"+r.map(x=>x.toString(16).padStart(2,"0")).join("");}
+/* B2 (B2-12): the pack is built from the portal's own tokens: the workspace colour preset (the --c-brand-* ramp), the status inks with a
+   word for every status, and the type family. The raw ramps do not change with the light or dark theme, so the printed pack always uses
+   the light values. Every value is checked before it goes into the stylesheet. */
+type PackTokens = Record<"b50" | "b100" | "b200" | "b500" | "b700" | "ink" | "mut" | "faint" | "line" | "line2" | "canvas" | "ok" | "warn" | "bad" | "mark", string> & { font: string };
+const TOKEN_DEFAULTS: PackTokens = { b50: "#f4f0ff", b100: "#e7deff", b200: "#cfbeff", b500: "#6c3bff", b700: "#4418c4", ink: "#111113", mut: "#55565c", faint: "#909097",
+  line: "#e9e9e6", line2: "#f6f6f4", canvas: "#f1f1ef", ok: "#0e7a42", warn: "#8a5000", bad: "#c22427", mark: "#e8653f",
+  font: '"Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif' };
+const TOKEN_VARS: Record<keyof PackTokens, string> = { b50: "--c-brand-50", b100: "--c-brand-100", b200: "--c-brand-200", b500: "--c-brand-500", b700: "--c-brand-700",
+  ink: "--c-ink", mut: "--c-neutral-700", faint: "--c-neutral-500", line: "--border-default", line2: "--bg-subtle", canvas: "--c-neutral-50", ok: "--c-success-700",
+  warn: "--c-warning-800", bad: "--c-danger-700", mark: "--brand-mark", font: "--font" };
+export function packTokens(): PackTokens {
+  const t = { ...TOKEN_DEFAULTS };
+  if (typeof document === "undefined") return t;
+  const cs = getComputedStyle(document.documentElement);
+  (Object.keys(TOKEN_VARS) as (keyof PackTokens)[]).forEach((k) => {
+    const v = cs.getPropertyValue(TOKEN_VARS[k]).trim();
+    if (k === "font" ? /^[\w\s,"'-]{1,200}$/.test(v) : /^#[0-9a-f]{6}$/i.test(v)) t[k] = v;
+  });
+  return t;
+}
+const hexRgb = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+function _covShade(pct: number, T: PackTokens = packTokens()) {const f=hexRgb(T.b50),t=hexRgb(T.b200);const r=f.map((x,i)=>Math.round(x+(t[i]-x)*(Math.max(0,Math.min(100,pct))/100)));return "#"+r.map(x=>x.toString(16).padStart(2,"0")).join("");}
 /** Production: the export is recorded in the company's log before the pack opens. The demonstration has nothing to record. */
 export async function exportedBoardPack(): Promise<boolean> {
   if (!API_ON) return true;
@@ -35,12 +56,12 @@ let packCss = "";
 export function boardPackHTML(kind: BoardPackKind = "file"): string {
   const tab = kind === "tab";
   const ME = getMe();
- const M=metrics();const now=new Date();
+ const M=metrics();const now=new Date();const T=packTokens();
  const dateStr=longDate(now);
  const fwRows=[...DATA.frameworks].map(f=>({f,r:fwReadiness(f.id)})).sort((a,b)=>b.r-a.r);
  const fwBars=fwRows.map(({f,r})=>`<div class="bp-bar"><span class="bp-bar-l">${esc(f.name)}</span><span class="bp-track"><span class="bp-fill" ${tab?`data-w="${r}"`:`style="width:${r}%"`}></span></span><span class="bp-bar-v">${r}%</span></div>`).join("");
  const covHead=`<tr><th class="bp-rowh"></th>${COV_CATS.map(c=>`<th class="bp-covh">${esc(c[0])}</th>`).join("")}</tr>`;
- const covBody=COV_FW.map(([fid,fn])=>`<tr><th class="bp-rowh">${esc(fn)}</th>${COV_CATS.map(([,cats])=>{const r=covCell(fid,cats);return r?`<td class="bp-cov" ${tab?`data-bg="${_covShade(r.pct)}"`:`style="background:${_covShade(r.pct)}"`}>${r.pct}%</td>`:'<td class="bp-cov bp-na">—</td>';}).join("")}</tr>`).join("");
+ const covBody=COV_FW.map(([fid,fn])=>`<tr><th class="bp-rowh">${esc(fn)}</th>${COV_CATS.map(([,cats])=>{const r=covCell(fid,cats);return r?`<td class="bp-cov" ${tab?`data-bg="${_covShade(r.pct,T)}"`:`style="background:${_covShade(r.pct,T)}"`}>${r.pct}%</td>`:'<td class="bp-cov bp-na">—</td>';}).join("")}</tr>`).join("");
  /* production: a role sees the detail of the modules it may open; for the others the pack gives totals only */
  const role=appStore.get().role; const sees=(m: string)=>!API_ON||modAllowed(role,"ws",m);
  const hidden=(n: number,what: string)=>`<tr><td colspan="5" class="bp-empty">${n} ${what}. Your role does not open this module, so the detail is not included.</td></tr>`;
@@ -50,33 +71,35 @@ export function boardPackHTML(kind: BoardPackKind = "file"): string {
  const issRows=!sees("issues")?hidden(M.openIssues,"open issues"):issues.length?issues.map(i=>`<tr><td class="bp-id">${esc(i.id)}</td><td>${esc(i.title)}</td><td><span class="bp-sev bp-sev-${String(i.sev||'').toLowerCase().replace(/[^a-z]/g,'')}">${esc(i.sev)}</span></td><td>${esc(i.owner)}</td><td>${esc(i.due)}</td></tr>`).join(""):`<tr><td colspan="5" class="bp-empty">No open issues.</td></tr>`;
  const audits=DATA.audits.filter(a=>a.stage!=='Complete');
  const audRows=!sees("audits")?hidden(audits.length,"audits in progress"):audits.length?audits.map(a=>`<tr><td>${esc(a.name)}</td><td>${esc(a.fw)}</td><td>${esc(a.auditor)}</td><td>${esc(a.stage)}</td><td class="bp-ctr">${a.progress}%</td></tr>`).join(""):`<tr><td colspan="5" class="bp-empty">No audits in progress.</td></tr>`;
- const kpi=(v: any,l: any,tone?: string)=>`<div class="bp-kpi${tone?' bp-kpi-'+tone:''}"><div class="bp-kpi-v">${v}</div><div class="bp-kpi-l">${l}</div></div>`;
+ const WORD: Record<string,string>={bad:"Needs action",warn:"Watch",good:"On track"};
+ const kpi=(v: any,l: any,tone?: string)=>`<div class="bp-kpi${tone?' bp-kpi-'+tone:''}"><div class="bp-kpi-v">${v}</div><div class="bp-kpi-l">${l}</div>${tone&&WORD[tone]?`<div class="bp-kpi-s">${WORD[tone]}</div>`:""}</div>`;
  const css=`*{box-sizing:border-box;margin:0;padding:0}
-  :root{--t:#0E7C78;--t-d:#0A4A47;--ink:#15181C;--mut:#5B636D;--line:#E5E8EC;--line2:#EEF1F4}
-  html,body{background:#EBEEF1;color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter",system-ui,"Segoe UI",Roboto,Arial,sans-serif;font-size:13px;line-height:1.5;-webkit-font-smoothing:antialiased}
+  :root{--t:${T.b500};--t-d:${T.b700};--t-w:${T.b50};--ink:${T.ink};--mut:${T.mut};--line:${T.line};--line2:${T.line2};--ok:${T.ok};--warn:${T.warn};--bad:${T.bad}}
+  html,body{background:${T.canvas};color:var(--ink);font-family:${T.font};font-size:13px;line-height:1.5;-webkit-font-smoothing:antialiased}
   .bp-toolbar{position:fixed;top:16px;right:16px;display:flex;gap:8px;z-index:50}
   .bp-btn{font:inherit;font-weight:600;font-size:12.5px;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:8px;padding:9px 14px;cursor:pointer;box-shadow:0 2px 8px rgba(16,24,40,.12)}
   .bp-btn.pri{background:var(--t);border-color:var(--t);color:#fff}
   .bp-sheet{max-width:860px;margin:22px auto;background:#fff;border-radius:14px;overflow:hidden;box-shadow:0 10px 40px rgba(16,24,40,.14)}
-  .bp-cover{background:linear-gradient(135deg,#0E7C78,#0A605D);color:#fff;padding:40px 44px 34px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .bp-cover{background:var(--t-d);color:#fff;padding:40px 44px 34px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .bp-brand{display:flex;align-items:center;gap:11px;margin-bottom:26px}
   .bp-brand svg{width:30px;height:30px;flex:0 0 auto}
   .bp-brand b{font-size:17px;font-weight:600;letter-spacing:-.01em}
-  .bp-cover h1{font-family:-apple-system,"SF Pro Display","Inter",sans-serif;font-size:27px;font-weight:600;letter-spacing:-.02em;line-height:1.15;margin-bottom:8px}
+  .bp-cover h1{font-family:inherit;font-size:27px;font-weight:600;letter-spacing:-.02em;line-height:1.15;margin-bottom:8px}
   .bp-cover .bp-sub{font-size:13.5px;opacity:.9}
   .bp-chips{display:flex;gap:8px;margin-top:20px;flex-wrap:wrap}
   .bp-chip{font-size:11px;font-weight:600;letter-spacing:.03em;text-transform:uppercase;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.28);border-radius:999px;padding:4px 11px}
   .bp-body{padding:34px 44px 40px}
   .bp-section{margin-bottom:26px;break-inside:avoid}
   .bp-h{display:flex;align-items:baseline;gap:9px;border-bottom:1.5px solid var(--t);padding-bottom:7px;margin-bottom:14px}
-  .bp-h .n{font-family:-apple-system,"SF Pro Display",sans-serif;font-size:13px;font-weight:700;color:var(--t)}
-  .bp-h h2{font-family:-apple-system,"SF Pro Display",sans-serif;font-size:16px;font-weight:600;letter-spacing:-.01em}
+  .bp-h .n{font-family:inherit;font-size:13px;font-weight:700;color:var(--t)}
+  .bp-h h2{font-family:inherit;font-size:16px;font-weight:600;letter-spacing:-.01em}
   .bp-lede{color:var(--mut);font-size:13px;margin-bottom:14px}
   .bp-kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
   .bp-kpi{border:1px solid var(--line);border-radius:10px;padding:13px 15px;background:var(--line2)}
-  .bp-kpi-v{font-family:-apple-system,"SF Pro Display",sans-serif;font-size:24px;font-weight:600;letter-spacing:-.02em}
+  .bp-kpi-v{font-family:inherit;font-size:24px;font-weight:600;letter-spacing:-.02em}
   .bp-kpi-l{font-size:11.5px;color:var(--mut);margin-top:2px}
-  .bp-kpi-bad .bp-kpi-v{color:#B12318}.bp-kpi-warn .bp-kpi-v{color:#8A5600}.bp-kpi-good .bp-kpi-v{color:#167139}.bp-kpi-accent .bp-kpi-v{color:var(--t)}
+  .bp-kpi-bad .bp-kpi-v,.bp-kpi-bad .bp-kpi-s{color:var(--bad)}.bp-kpi-warn .bp-kpi-v,.bp-kpi-warn .bp-kpi-s{color:var(--warn)}.bp-kpi-good .bp-kpi-v,.bp-kpi-good .bp-kpi-s{color:var(--ok)}.bp-kpi-accent .bp-kpi-v{color:var(--t-d)}
+  .bp-kpi-s{font-size:12px;font-weight:600;margin-top:4px}
   .bp-bar{display:flex;align-items:center;gap:12px;margin-bottom:9px}
   .bp-bar-l{flex:0 0 200px;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .bp-track{flex:1 1 auto;height:8px;background:var(--line2);border-radius:999px;overflow:hidden}
@@ -87,21 +110,21 @@ export function boardPackHTML(kind: BoardPackKind = "file"): string {
   .bp-table td{padding:8px 9px;border-bottom:1px solid var(--line2);vertical-align:top}
   .bp-id{font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
   .bp-ctr{text-align:center}
-  .bp-score{display:inline-block;min-width:26px;text-align:center;font-weight:700;color:#B12318}
+  .bp-score{display:inline-block;min-width:26px;text-align:center;font-weight:700;color:var(--bad)}
   .bp-empty{color:var(--mut);text-align:center;padding:14px}
   .bp-cov-table{border:1px solid var(--line);border-radius:10px;overflow:hidden}
   .bp-cov-table th,.bp-cov-table td{text-align:center}
   .bp-covh{font-size:10px!important;padding:8px 4px!important}
   .bp-rowh{text-align:left!important;font-size:11.5px!important;text-transform:none!important;letter-spacing:0!important;color:var(--ink)!important;font-weight:600;background:var(--line2);white-space:nowrap;padding:8px 10px!important;border-bottom:1px solid #fff}
   .bp-cov{font-weight:700;color:var(--t-d);padding:9px 4px;border:1px solid #fff;font-variant-numeric:tabular-nums;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-  .bp-na{background:#F2F4F6;color:#AEB5BD;font-weight:500}
-  .bp-sev{font-weight:600;font-size:11.5px}.bp-sev-high{color:#B12318}.bp-sev-medium{color:#8A5600}.bp-sev-low{color:var(--mut)}
+  .bp-na{background:var(--line2);color:var(--mut);font-weight:500}
+  .bp-sev{font-weight:600;font-size:11.5px}.bp-sev-high{color:var(--bad)}.bp-sev-medium{color:var(--warn)}.bp-sev-low{color:var(--mut)}
   .bp-note{font-size:11.5px;color:var(--mut);margin-top:8px}
   .bp-foot{border-top:1px solid var(--line);margin-top:8px;padding-top:14px;font-size:11px;color:var(--mut)}
-  .bp-foot b{color:#8A5600}
+  .bp-foot b{color:var(--warn)}
   @media print{html,body{background:#fff}.bp-toolbar{display:none}.bp-sheet{box-shadow:none;border-radius:0;margin:0;max-width:none}.bp-section{break-inside:avoid}.bp-cover{break-after:avoid}@page{size:A4;margin:14mm}}`;
  packCss = css;
- const mark=`<svg viewBox="0 0 30 30" fill="none" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="6" stroke="#fff" stroke-width="2.4"/><rect x="14" y="14" width="13" height="13" rx="4" fill="#E8653F"/></svg>`;
+ const mark=`<svg viewBox="0 0 30 30" fill="none" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="6" stroke="#fff" stroke-width="2.4"/><rect x="14" y="14" width="13" height="13" rx="4" fill="${T.mark}"/></svg>`;
  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Selvara — Board &amp; Executive Security Pack</title>${tab?"":`<style>${css}</style>`}</head><body>
   <div class="bp-toolbar"><button class="bp-btn pri"${tab?"":` onclick="window.print()"`}>Print / Save as PDF</button></div>
   <div class="bp-sheet">

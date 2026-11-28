@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { DataTable, Empty, Icon, Segmented, StatusChip, type DTColumn } from "@/components/ui";
+import { DataTable, Empty, Icon, Segmented, StatusChip, type DTColumn, Skeleton } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { apiMessage, utcMin } from "@/components/kit/serverRequests";
 import { LOCKOUT } from "@/lib/accountSecurity";
@@ -20,7 +20,7 @@ export function ApiSupportSessions() {
   useEffect(() => { let on = true; svc.getPlatformSupport().then((x) => { if (on) { setData(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load support access")); }); return () => { on = false; }; }, [v]);
   const end = async () => { try { await svc.closeSession(); bumpData(); L.toast("Support session ended"); } catch (x) { L.toast(apiMessage(x, "Could not end the session"), false); } };
   if (err) return <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p>;
-  if (!data) return <p style={{ color: "var(--muted)" }}>Loading…</p>;
+  if (!data) return <Skeleton />;
   if (data.session) return <Session s={data.session} end={end} />;
   const cols: DTColumn<svc.LiveGrant>[] = [
     { key: "name", header: "Company", value: (g) => g.name, locked: true, render: (g) => <span className="strong">{g.name}</span> },
@@ -75,7 +75,7 @@ function Session({ s, end }: { s: svc.SupportSession; end: () => void }) {
         <button className="btn btn-secondary sm" onClick={end}>End session</button>
       </div>
       <div className="seg" role="tablist" style={{ marginBottom: 12 }}>{PARTS.map((x) => <button key={x[0]} role="tab" aria-selected={what === x[0]} onClick={() => setPart(x[0])}>{x[1]}</button>)}</div>
-      {err ? <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p> : !view ? <p style={{ color: "var(--muted)" }}>Loading…</p> : <Part v={view} />}
+      {err ? <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p> : !view ? <Skeleton /> : <Part v={view} />}
     </>
   );
 }
