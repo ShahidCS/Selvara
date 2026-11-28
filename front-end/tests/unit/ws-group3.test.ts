@@ -309,6 +309,8 @@ describe("reports", () => {
     const e = body<{ content: string }>(await call("POST", "ws/reports/generate", { name: "Executive security posture" }, owen.cookie));
     expect(e.content).toMatch(/1 open, 1 above appetite/);
     expect((await call("POST", "ws/reports/generate", { name: "Something else" }, owen.cookie)).status).toBe(400);
+    // a pack scheduled to nobody is refused
+    for (const recip of ["", "  ", "—", " , ;"]) expect((await call("POST", "ws/reports/schedules", { name: "Risk register export", freq: "Monthly", detail: "1st", recip }, owen.cookie)).body).toEqual({ error: "Add at least one recipient, such as Board or a work email address." });
     expect((await call("POST", "ws/reports/schedules", { name: "Risk register export", freq: "Monthly", detail: "1st", recip: "Board, jordan@acme.example" }, owen.cookie)).body).toMatchObject({ pending: false });
     const ext = body<{ pending: boolean }>(await call("POST", "ws/reports/schedules", { name: "Executive security posture", freq: "Quarterly", recip: "auditor@firm.example, someone@gmail.com" }, owen.cookie));
     expect(ext.pending).toBe(true);

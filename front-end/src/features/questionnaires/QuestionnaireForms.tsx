@@ -60,10 +60,18 @@ export function AddAnswerPage() {
   const dirty = !busy && (q !== "" || a !== "");
   const { allowLeave } = useUnsavedGuard(dirty, L);
   const ref = useRef<HTMLInputElement>(null); useEffect(() => { ref.current?.focus(); }, []);
+  /** Which field the message is about: it sits under that field, which alone is marked invalid and gets focus. */
+  const [errField, setErrField] = useState<"" | "q" | "a">("");
+  useEffect(() => { if (errField) document.getElementById("qa-" + errField)?.focus(); }, [errField, err]);
+  const errMsg = (f: string) => (err && errField === f ? <FormMessage id="qa-err">{err}</FormMessage> : null);
+  const inv = (f: string) => ({ "aria-invalid": !!err && errField === f, "aria-describedby": err && errField === f ? "qa-err" : undefined });
+  const fieldErr = (f: "q" | "a", m: string) => { setErrField(f); setErr(m); };
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const qq = clampText(q, 300), aa = clampText(a, 2000);
-    if (!qq || !aa) { setErr("Question and answer are required."); return; }
+    if (!qq) { fieldErr("q", "Question is required."); return; }
+    if (!aa) { fieldErr("a", "Answer is required."); return; }
+    setErrField("");
     setBusy(true);
     try {
       await svc.addAnswer(qq, aa);
@@ -75,10 +83,10 @@ export function AddAnswerPage() {
     <Page title="Add answer" sub="A new answer is unverified until a different admin or owner verifies it; verified answers feed the public Trust Center chatbot." back={back}>
       <div className="scroll rec-scroll"><form className="rec-form" onSubmit={submit} noValidate>
         <FormSection n={1} title="Question and answer">
-          <div className="field"><label htmlFor="qa-q">Question <Req /></label><input ref={ref} className="input" id="qa-q" maxLength={300} placeholder="e.g. Do you run background checks?" value={q} onChange={(e) => setQ(e.target.value)} aria-invalid={!!err} aria-describedby={err ? "qa-err" : undefined} /></div>
-          <div className="field"><label htmlFor="qa-a">Answer <Req /></label><textarea className="input" id="qa-a" rows={5} maxLength={2000} style={{ resize: "vertical" }} value={a} onChange={(e) => setA(e.target.value)} /></div>
+          <div className="field"><label htmlFor="qa-q">Question <Req /></label><input ref={ref} className="input" id="qa-q" maxLength={300} placeholder="e.g. Do you run background checks?" value={q} onChange={(e) => { setQ(e.target.value); setErr(""); }} {...inv("q")} />{errMsg("q")}</div>
+          <div className="field"><label htmlFor="qa-a">Answer <Req /></label><textarea className="input" id="qa-a" rows={5} maxLength={2000} style={{ resize: "vertical" }} value={a} onChange={(e) => { setA(e.target.value); setErr(""); }} {...inv("a")} />{errMsg("a")}</div>
         </FormSection>
-        {err ? <FormMessage id="qa-err">{err}</FormMessage> : null}
+        {err && !errField ? <FormMessage id="qa-err">{err}</FormMessage> : null}
         <FormActions><button type="button" className="btn btn-secondary" onClick={() => go(LIST)}>Cancel</button><button type="submit" className="btn btn-primary" disabled={busy}>Add to library</button></FormActions>
       </form></div>
     </Page>

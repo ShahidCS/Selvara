@@ -65,10 +65,14 @@ function Preview({ id }: { id: string }) {
   );
 }
 
-/** A reason (at least 10 characters), then the action. Errors stay in the dialog. */
-export function Reason({ close, label, run, danger, extra }: { close: () => void; label: string; run: (why: string) => void; danger?: boolean; extra?: React.ReactNode }) {
+/** A reason (at least 10 characters), then the action. Errors stay in the dialog, under the field they are about: `onExtraErr` takes a message about
+ *  the `extra` field (returns true when it shows it there); anything else is about the reason. */
+export function Reason({ close, label, run, danger, extra, onExtraErr }: { close: () => void; label: string; run: (why: string) => void; danger?: boolean; extra?: React.ReactNode; onExtraErr?: (msg: string) => boolean }) {
   const [why, setWhy] = useState(""); const [err, setErr] = useState("");
-  const go = () => { setErr(""); try { run(why); close(); } catch (x) { setErr(sodMessage(x, "Could not do that")); } };
+  const go = () => {
+    setErr("");
+    try { run(why); close(); } catch (x) { const m = sodMessage(x, "Could not do that"); if (onExtraErr?.(m)) return; setErr(m); document.getElementById("gv-why")?.focus(); }
+  };
   return (
     <>
       {extra}

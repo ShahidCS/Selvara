@@ -40,24 +40,74 @@ const post = <T,>(path: string, body: unknown) => apiFetch<T>(path, { method: "P
 export const rateForCurrency = (cur: string) => RATES.find((r: any) => r.currency === cur);
 
 export interface PricingInput { plans: Record<string, number>; modules: Record<string, number>; usage: Record<string, number> }
-/** Prototype: billingSavePricing. Integers for plan/module prices, 2 decimals for usage prices; non-numeric -> 0 (source). Out of range is rejected (added). */
-export function parsePricing(raw: { plans: Record<string, string>; modules: Record<string, string>; usage: Record<string, string> }): PricingInput | string {
+export type PriceGroup = keyof PricingInput;
+/** A refusal about one price: its group and key, so the form shows the message under that field. */
+export interface PricingError { group: PriceGroup; key: string; msg: string }
+/** " for Starter", " for Third-Party Risk", " per screening": the field a message is about, in its own words. */
+const priceOf = (g: PriceGroup, k: string) => {
+  if (g !== "usage") return " for " + k;
+  const label = USAGE_KEYS.find((x) => x[0] === k)?.[1] ?? k; return " " + label.charAt(0).toLowerCase() + label.slice(1);
+};
+/** Deny by default: a price is a number from 0 to its maximum; plan and module prices are whole dollars. null when it is valid. */
+export function priceError(g: PriceGroup, k: string, n: unknown): string | null {
+  const max = g === "usage" ? MAX_UNIT_PRICE : MAX_PRICE; const of = priceOf(g, k);
+  if (typeof n !== "number" || !Number.isFinite(n) || n < 0) return `Enter a price of 0 or more${of}.`;
+  if (g !== "usage" && !Number.isInteger(n)) return `Enter a whole number of dollars${of}.`;
+  if (n > max) return `Enter a price of ${max.toLocaleString("en-US")} or less${of}.`;
+  return null;
+}
+/** Every price in form order: plans, then modules, then usage. */
+const priceKeys = (): [PriceGroup, string][] => [
+  ...Object.keys(PLANS).map((k): [PriceGroup, string] => ["plans", k]), ...PLAN_MODULES.map((k): [PriceGroup, string] => ["modules", k]), ...USAGE_KEYS.map(([k]): [PriceGroup, string] => ["usage", k]),
+];
+/** The first invalid price in form order, or null. */
+function pricingError(v: PricingInput): PricingError | null {
+  for (const [g, k] of priceKeys()) { const msg = priceError(g, k, v?.[g]?.[k]); if (msg) return { group: g, key: k, msg }; }
+  return null;
+}
+/** Prototype: billingSavePricing. A blank, negative, non-numeric or out-of-range value is refused and names its field (the source saved it as 0).
+ *  Plan and module prices are whole dollars; usage prices are rounded to cents. */
+export function parsePricing(raw: { plans: Record<string, string>; modules: Record<string, string>; usage: Record<string, string> }): PricingInput | PricingError {
+  const num = (s: unknown) => { const t = String(s ?? "").trim(); return /^\d+(\.\d+)?$/.test(t) ? Number(t) : NaN; };
   const out: PricingInput = { plans: {}, modules: {}, usage: {} };
-  for (const k of Object.keys(PLANS)) { const v = Math.max(0, parseInt(raw.plans[k], 10) || 0); if (v > MAX_PRICE) return `Prices cannot exceed ${MAX_PRICE.toLocaleString("en-US")}.`; out.plans[k] = v; }
-  for (const k of PLAN_MODULES) { const v = Math.max(0, parseInt(raw.modules[k], 10) || 0); if (v > MAX_PRICE) return `Prices cannot exceed ${MAX_PRICE.toLocaleString("en-US")}.`; out.modules[k] = v; }
-  for (const [k] of USAGE_KEYS) { const f = Math.max(0, parseFloat(raw.usage[k]) || 0); if (!Number.isFinite(f) || f > MAX_UNIT_PRICE) return `Usage prices cannot exceed ${MAX_UNIT_PRICE.toLocaleString("en-US")}.`; out.usage[k] = Math.round(f * 100) / 100; }
+  for (const [g, k] of priceKeys()) {
+    const n = num(raw[g]?.[k]); const msg = priceError(g, k, n); if (msg) return { group: g, key: k, msg };
+    out[g][k] = g === "usage" ? Math.round(n * 100) / 100 : n;
+  }
   return out;
 }
-export function savePricing(v: PricingInput) {
-  return viaApi<void>(() => {
-    guard("pricing changes");
-    const ok = (n: unknown, max: number) => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= max;
-    if (!Object.keys(PLANS).every((k) => ok(v.plans[k], MAX_PRICE)) || !PLAN_MODULES.every((k) => ok(v.modules[k], MAX_PRICE)) || !USAGE_KEYS.every(([k]) => ok(v.usage[k], MAX_UNIT_PRICE))) throw new ApiError(400, "Invalid pricing");
-    Object.keys(PLANS).forEach((pn) => { PLANS[pn].price = v.plans[pn]; });
-    PLAN_MODULES.forEach((m) => { MODULE_PRICING[m] = v.modules[m]; });
-    USAGE_KEYS.forEach(([k]) => { USAGE_PRICING[k] = v.usage[k]; });
-    audit("pricing.updated", "Plan, module and usage pricing");
-  }, () => post<void>("/billing/pricing", v));
+export const isPricingError = (v: PricingInput | PricingError): v is PricingError => "msg" in v;
+/** What would change, as "Professional $1,650.00 → $1,500.00"; empty when nothing changes. */
+function pricingDiff(v: PricingInput): string[] {
+  const now: PricingInput = { plans: Object.fromEntries(Object.keys(PLANS).map((k) => [k, PLANS[k].price])), modules: { ...MODULE_PRICING }, usage: { ...USAGE_PRICING } };
+  const name = (g: PriceGroup, k: string) => (g === "usage" ? USAGE_KEYS.find((x) => x[0] === k)?.[1] ?? k : k);
+  return priceKeys().filter(([g, k]) => Number(now[g][k] ?? 0) !== v[g][k]).map(([g, k]) => `${name(g, k)} ${money(Number(now[g][k] ?? 0), "USD")} → ${money(v[g][k], "USD")}`);
+}
+interface PricingPayload extends PricingInput { reason: string; ticket: string; summary: string }
+export type PricingOutcome = { outcome: "pending"; approval: Approval; message: string };
+const PRICING_KIND = "billing.pricing";
+/** A price-list change is four-eyes, as in production (server/admin8.ts, "billing.pricing"): an elevated super admin requests it with a reason and a
+ *  ticket; nothing changes until a DIFFERENT elevated super admin approves it in the Billing page's pending approvals (decideFinance). */
+export function savePricing(v: PricingInput, reasonRaw: string, ticketRaw: string) {
+  return viaApi<PricingOutcome>(() => {
+    guard("pricing changes", "super");
+    const bad = pricingError(v); if (bad) throw new SodError(bad.msg);
+    const reason = clampText(reasonRaw, 300); if (reason.length < ELEV_REASON_MIN) throw new SodError(`Enter a reason of at least ${ELEV_REASON_MIN} characters.`);
+    const ticket = String(ticketRaw || "").trim(); if (!validTicket(ticket)) throw new SodError("Enter a ticket reference such as FIN-1234.");
+    const diff = pricingDiff(v); if (!diff.length) throw new SodError("Change at least one price before sending it for approval.");
+    const summary = diff.join("; ");
+    const payload: PricingPayload = { plans: { ...v.plans }, modules: { ...v.modules }, usage: { ...v.usage }, reason, ticket, summary };
+    const approval = createAdminApproval({ kind: PRICING_KIND, title: `Price change: ${clampText(summary, 200)} (${ticket})`, subject: "price-list", payload: { ...payload }, ticket });
+    return { outcome: "pending" as const, approval, message: "Pricing change sent for approval by a second super admin" };
+  }, () => post<PricingOutcome>("/billing/pricing", { ...v, reason: reasonRaw, ticket: ticketRaw }));
+}
+/** Applies an approved price-list change (checked again first) and records initiator, approver, reason and ticket. */
+function applyPricing(p: PricingPayload, approver: string, initiator: string) {
+  const bad = pricingError(p); if (bad) throw new SodError(bad.msg);
+  Object.keys(PLANS).forEach((pn) => { PLANS[pn].price = p.plans[pn]; });
+  PLAN_MODULES.forEach((m) => { MODULE_PRICING[m] = p.modules[m]; });
+  USAGE_KEYS.forEach(([k]) => { USAGE_PRICING[k] = p.usage[k]; });
+  adminLog("pricing.updated", "Plan, module and usage pricing", { after: `${p.summary}; reason: ${p.reason}; ticket ${p.ticket}; initiator ${initiator}; second approver ${approver}`, categories: ["Billing"] });
 }
 
 /** Prototype: invoiceAction (looked up by invoice id instead of array index). "Mark paid" is no longer a plain action: it is a manual override and goes
@@ -135,11 +185,14 @@ export function financeRequest(i: FinanceInput) {
   }, () => post<FinanceOutcome>(`/billing/${encodeURIComponent(i.cid)}/invoices/${encodeURIComponent(i.invId)}/${i.kind}`, i));
 }
 const PREFIX = "billing.";
-/** Approve or reject a pending finance request (different elevated super admin; reason >= 10 chars). Approval applies the change. */
+/** Approve or reject a pending finance or price-list request (different elevated super admin; reason >= 10 chars). Approval applies the change. */
 export function decideFinance(id: string, ok: boolean, reason: string) {
   return viaApi<Approval>(() => decideAdminApproval(PREFIX, id, ok, reason,
-    (a) => { const p = a.payload as unknown as FinancePayload; financeTarget(p.kind, p.cid, p.invId, p.amount); },
-    (a) => applyFinance(a.payload as unknown as FinancePayload, getActor().name, a.requestedBy)),
+    (a) => {
+      if (a.kind === PRICING_KIND) { const bad = pricingError(a.payload as unknown as PricingPayload); if (bad) throw new SodError(bad.msg); return; }
+      const p = a.payload as unknown as FinancePayload; financeTarget(p.kind, p.cid, p.invId, p.amount);
+    },
+    (a) => (a.kind === PRICING_KIND ? applyPricing(a.payload as unknown as PricingPayload, getActor().name, a.requestedBy) : applyFinance(a.payload as unknown as FinancePayload, getActor().name, a.requestedBy))),
   () => post<Approval>(`/billing/approvals/${encodeURIComponent(id)}/${ok ? "approve" : "reject"}`, { reason }));
 }
 export function withdrawFinance(id: string) {
