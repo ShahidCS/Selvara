@@ -3,6 +3,7 @@
    The real service keeps all of this server-side; nothing here is a control on its own. Rules: docs/security/SOD_MATRIX.md section 12. */
 import { secureHex, randInt } from "./security";
 import { bumpData } from "./store";
+import { localWhen } from "./format";
 import type { StoredPasskey } from "./webauthn";
 
 const MIN = 60_000;
@@ -153,10 +154,10 @@ export interface Welcome { previous: { at: number; ip: string; device: string } 
 let welcome: Welcome | null = null;
 export const setWelcome = (w: Welcome | null) => { welcome = w; bumpData(); };
 export const getWelcome = () => welcome;
-/** The one-line summary shown after sign-in. */
+/** The one-line summary shown after sign-in, in the person's own time zone. */
 export function welcomeText(w: Welcome): string {
-  const when = w.previous ? `Last sign-in ${new Date(w.previous.at).toISOString().slice(0, 16).replace("T", " ")} UTC from ${w.previous.ip} (${w.previous.device}).` : "This is your first sign-in on record.";
-  return w.failedSince ? `${when} ${w.failedSince} failed sign-in attempt${w.failedSince === 1 ? "" : "s"} since then.` : when;
+  const when = w.previous ? `Welcome back. Last sign-in ${localWhen(w.previous.at)} from ${w.previous.ip} (${w.previous.device}).` : "Welcome. This is your first sign-in on record.";
+  return w.failedSince ? `${when} ${w.failedSince} failed attempt${w.failedSince === 1 ? "" : "s"} before this sign-in.` : when;
 }
 
 /* ---------- second step of sign-in ---------- */

@@ -108,7 +108,7 @@ describe("last sign-in and alerts", () => {
     for (let i = 0; i < 3; i++) await expect(attempt(JORDAN, "nope")).rejects.toThrow();
     const r = await attempt(JORDAN, DEMO);
     expect(r.previous).not.toBeNull(); expect(r.failedSince).toBe(3);
-    expect(welcomeText({ previous: r.previous, failedSince: 3 })).toMatch(/Last sign-in .* UTC from .*3 failed sign-in attempts since then/);
+    expect(welcomeText({ previous: r.previous, failedSince: 3 })).toMatch(/^Welcome back\. Last sign-in .* from .*3 failed attempts before this sign-in\.$/);
     expect(noticesFor(JORDAN).some((n) => n.text.startsWith("Signed in after 3 failed attempts"))).toBe(true);
   });
   it("tells the owner when attempts on their account come from a blocked address", async () => {

@@ -12,7 +12,7 @@ export default function Clarification({ a, base, refId, ver, onSend, onToast, bu
   return (
     <>
       <section role="status" style={{ background: "var(--warn-bg)", color: "var(--warn-ink)", border: "1px solid var(--line)", borderRadius: 12, padding: "16px 18px", display: "flex", flexDirection: "column", gap: 4 }}>
-        <div style={{ fontWeight: 600, fontSize: "1rem" }}>Clarification requested on {cqs.length} answers</div>
+        <div style={{ fontWeight: 600, fontSize: "1rem" }}>{INVITE.customerName} requested clarification on {cqs.length} answers</div>
         <div style={{ fontSize: ".8125rem" }}>Response {refId} version {ver}. Only these answers can be changed; all other answers stay locked. Please reply by {INVITE.clarifyBy}. Your previous version is kept on record.</div>
       </section>
       {cqs.map((q) => (

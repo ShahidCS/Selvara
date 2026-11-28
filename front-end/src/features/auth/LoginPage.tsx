@@ -113,7 +113,7 @@ function SignInForm({ onJoin, onForgot, onHold }: { onJoin: () => void; onForgot
         <EmailField ref={emRef} id="li-email" label="Work email" value={em} onChange={setEm} forced={forced} onTouch={() => setForced(false)} />
         <PwField ref={pwRef} id="li-pw" label="Password" ac="current-password" value={pw} onChange={setPw} invalid={!!err} describedBy={err ? "li-err" : undefined} />
         <ErrP id="li-err" msg={err} />
-        <button type="submit" className="btn btn-primary" style={{ ...full, marginTop: 10 }} disabled={busy}>Sign in</button>
+        <button type="submit" className="btn btn-primary" style={{ ...full, marginTop: 10 }} disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
       </form>
       <div style={{ textAlign: "center", marginTop: 12, fontSize: ".8125rem" }}><button type="button" className="linkbtn" onClick={onForgot}>Forgot password?</button></div>
       <p style={{ textAlign: "center", marginTop: 10, fontSize: ".8125rem" }}>New to your company&apos;s workspace? <button type="button" className="linkbtn inline" onClick={onJoin}>Request to join</button></p>
@@ -195,7 +195,7 @@ function CodeStep({ step, onHold, onCodes, onRestart }: { step: Exclude<SignInSt
           <input ref={ref} className="input num" id="mf-code" inputMode={recovery ? "text" : "numeric"} autoComplete="one-time-code" maxLength={recovery ? 12 : 6} value={code}
             onChange={(e) => setCode(recovery ? e.target.value.toUpperCase().slice(0, 12) : codeInput(e.target.value))} aria-invalid={!!err} aria-describedby={err ? "mf-err" : undefined} /></div>
         <ErrP id="mf-err" msg={err} />
-        <button type="submit" className="btn btn-primary" style={{ ...full, marginTop: 10 }} disabled={busy}>Verify</button>
+        <button type="submit" className="btn btn-primary" style={{ ...full, marginTop: 10 }} disabled={busy}>{busy ? "Checking…" : "Verify"}</button>
       </form>
       {step.step === "mfa" && step.method === "totp" ? <div style={{ textAlign: "center", marginTop: 12, fontSize: ".8125rem" }}><button type="button" className="linkbtn" onClick={() => { setRecovery((r) => !r); setCode(""); setErr(""); }}>{recovery ? "Use your authenticator app" : "Use a recovery code instead"}</button></div> : null}
       <div style={{ textAlign: "center", marginTop: 8, fontSize: ".8125rem" }}><button type="button" className="linkbtn" onClick={onRestart}>Start again</button></div>

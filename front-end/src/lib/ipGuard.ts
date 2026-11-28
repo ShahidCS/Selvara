@@ -72,11 +72,11 @@ const rec = (ip: string, create = false): IpRecord | undefined => {
 };
 export const ipRecords = (): IpRecord[] => load();
 export const isBlocked = (r: IpRecord, now = Date.now()) => r.until > now;
-/** Null when the address may try; otherwise the message to show. Same wording for every account. */
+/** Null when the address may try; otherwise the message to show, with the time in the person's own time zone. Same wording for every account. */
 export function ipBlockMessage(ip: string, now = Date.now()): string | null {
   if (isTrusted(ip)) return null;
   const r = rec(ip); if (!r || !isBlocked(r, now)) return null;
-  return `Too many failed sign-in attempts from your network. Try again after ${new Date(r.until).toISOString().slice(11, 16)} UTC.`;
+  return `Too many failed sign-in attempts from your network. Try again after ${new Date(r.until).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}.`;
 }
 /** Counts a failed sign-in; blocks the address at the threshold, one level longer than its last block within the reset period. */
 export function recordIpFailure(ip: string, now = Date.now()): IpRecord {

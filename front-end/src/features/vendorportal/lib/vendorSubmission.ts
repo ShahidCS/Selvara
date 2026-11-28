@@ -104,11 +104,14 @@ export function clarReadiness(ids: string[], ans: Answers, notes: Record<string,
   return { missing, ready, note: ready ? `Ready to send. This creates version ${ver + 1}; version ${ver} is kept.` : `${plural(missing, "answer still needs", "answers still need")} a new clarification and, for "Yes", new evidence.` };
 }
 
-/** Why validateUpload refused a file, in the board's wording. */
+/** The file types a rule accepts, for people: "PDF, DOCX, XLSX, PNG or JPG". */
+export const allowedTypes = (rule: UploadRule) => { const t = rule.exts.map((x) => x.toUpperCase()); return t.length > 1 ? `${t.slice(0, -1).join(", ")} or ${t[t.length - 1]}` : t.join(""); };
+export const maxMb = (rule: UploadRule) => Math.round(rule.maxBytes / 1024 / 1024);
+/** Why validateUpload refused a file and how to fix it, the sentence after "<name> can't be attached." */
 export function blockReason(file: { name: string; size: number }, rule: UploadRule): string {
   const ext = (file.name.split(".").pop() || "").toLowerCase();
-  if (!rule.exts.includes(ext)) return "file type not allowed";
-  if (file.size > rule.maxBytes) return `larger than ${Math.round(rule.maxBytes / 1024 / 1024)} MB`;
-  return "file is empty";
+  if (!rule.exts.includes(ext)) return `Use ${allowedTypes(rule)}.`;
+  if (file.size > rule.maxBytes) return `It is larger than ${maxMb(rule)} MB. Use a smaller file.`;
+  return "The file is empty. Choose another file.";
 }
 export const displayName = (n: string) => safeFileName(n, "file");

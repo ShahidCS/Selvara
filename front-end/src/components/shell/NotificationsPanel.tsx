@@ -11,7 +11,10 @@ import type { LayerApi } from "./LayerProvider";
 type Tab = "all" | "approval" | "alert";
 const TABS: [Tab, string][] = [["all", "All"], ["approval", "Approvals"], ["alert", "Alerts"]];
 const TONE: Record<Notif["tone"], string> = { bad: "bad", warn: "warn", info: "info" };
-const TONE_LABEL: Record<Notif["tone"], string> = { bad: "Critical", warn: "Needs attention", info: "Awaiting decision" };
+const TONE_LABEL: Record<Notif["tone"], string> = { bad: "Action needed", warn: "Needs attention", info: "Awaiting decision" };
+/** The chip says what is true of the item (failing, overdue, past due), never a severity the record does not have. Keyed on the id prefix from `lib/notifications.ts`. */
+const STATE_LABEL: [string, string][] = [["ctl:", "Failing"], ["iss:", "Overdue"], ["ven:", "Overdue"], ["bil:", "Past due"]];
+const chipLabel = (n: Notif) => (n.tone === "bad" && STATE_LABEL.find(([p]) => n.id.startsWith(p))?.[1]) || TONE_LABEL[n.tone];
 
 const REASON_MIN = 10;
 /** Approve or Reject an item from the panel. It calls the same decision function as the module's own panel, so the reason (at least 10 characters), the
@@ -129,7 +132,7 @@ export function NotificationsBody({ space, go, close, L }: { space: "ws" | "admi
                   <span className="nt-txt">
                     <span className="nt-t">{n.title}</span>
                     <span className="nt-d">{n.detail}</span>
-                    <span className={`chip ${TONE[n.tone]}`}><Icon name={n.tone === "info" ? "clock" : "alert"} />{TONE_LABEL[n.tone]}</span>
+                    <span className={`chip ${TONE[n.tone]}`}><Icon name={n.tone === "info" ? "clock" : "alert"} />{chipLabel(n)}</span>
                   </span>
                   {read.has(n.id) ? null : <><span className="nt-dot" aria-hidden="true" /><span className="vh">Unread</span></>}
                   <span className="nt-go"><span className="nt-go-t">Review</span><Icon name="chevron" /></span>
