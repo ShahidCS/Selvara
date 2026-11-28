@@ -22,6 +22,8 @@ import { openShortcuts } from "./Shortcuts";
 const helpCrumb = (p: string) => (p === "ask" ? "Ask a question" : p === "questions" ? "My questions" : articleById(p)?.title ?? p);
 const SUB_LABEL: Record<string, string> = { edit: "Edit", exception: "Request exception", new: "New", reassess: "Reassess", waiver: "Waiver", import: "Import", answer: "Add answer" };
 const THEME_NAME: Record<string, string> = { auto: "Auto (follows your device)", light: "Light", dark: "Dark" };
+/** The approvals pill has its own icon (UI review v0.4 B2), not the AI mark, in the 28px slot the pill's padding is drawn around. */
+const APPR_ICON = { width: 28, height: 28, display: "inline-grid", placeItems: "center", flex: "0 0 auto" } as const;
 
 export function Topbar() {
   const route = useRoute(); const go = useGo(); const L = useLayer(); const router = useRouter();
@@ -126,7 +128,7 @@ export function Topbar() {
       {API_ON ? null : <button className="icon-btn nbell" aria-label={unread ? `Notifications, ${unread > 9 ? "9+" : unread} unread` : "Notifications"} title="Notifications" aria-haspopup="dialog" onClick={openNotifications}>
         <Icon name="bell" />{unread ? <span className="nbadge" aria-hidden="true">{unread > 9 ? "9+" : unread}</span> : null}
       </button>}
-      {waiting && route.space === "ws" ? <button className="appr-pill" onClick={() => go("/ws/work?tab=tasks")} aria-label={`${waiting} approval${waiting === 1 ? "" : "s"} waiting for you`}><AiMark size={28} /><span className="appr-t">{waiting} approval{waiting === 1 ? "" : "s"} waiting</span></button> : null}
+      {waiting && route.space === "ws" ? <button className="appr-pill" onClick={() => go("/ws/work?tab=tasks")} aria-label={`${waiting} approval${waiting === 1 ? "" : "s"} waiting for you`}><span aria-hidden="true" style={APPR_ICON}><Icon name="check" width={18} height={18} /></span><span className="appr-t">{waiting} approval{waiting === 1 ? "" : "s"} waiting</span></button> : null}
       <button className="icon-btn" aria-label="Help" title="Help" aria-haspopup="menu" onClick={helpMenu}><Icon name="help" /></button>
       <div className="top-div" aria-hidden="true" />
       <button className="top-user" aria-haspopup="menu" aria-expanded="false" onClick={roleMenu}>
