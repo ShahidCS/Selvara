@@ -43,10 +43,8 @@ export function settle(): void {
 }
 
 const namedApprover = (a: Approval): string => String(a.payload.approver || "");
-/** Reason the signed-in person cannot approve/reject (null = may). Adds the named-approver and elevation rules. */
-export function whyCannotDecide(a: Approval): string | null {
-  const base = whyCannotApprove(a); if (base) return base;
-  if (a.domain === "admin" && !elevationActive()) return "Elevate to make changes";
+/** The named-approver rule on its own (null = passes). */
+function namedApproverBlock(a: Approval): string | null {
   const named = namedApprover(a);
   if (named && !actsAs(named, a)) {
     // two-approver requests: the named person (or their delegate) must approve; the other eligible person is the additional one
@@ -54,6 +52,16 @@ export function whyCannotDecide(a: Approval): string | null {
   }
   return null;
 }
+/** Reason the signed-in person cannot approve/reject (null = may). Adds the named-approver and elevation rules. */
+export function whyCannotDecide(a: Approval): string | null {
+  const base = whyCannotApprove(a); if (base) return base;
+  if (a.domain === "admin" && !elevationActive()) return "Elevate to make changes";
+  return namedApproverBlock(a);
+}
+/** Whether the signed-in person is someone who may decide this request: the same rules as whyCannotDecide (role, never their own request or one
+ *  about them, the named approver), leaving aside an elevation they can still start. For notifications and counts only; deciding checks again.
+ *  Pure: no expiry sweep and no audit entry, so it is safe while rendering. */
+export const mayDecide = (a: Approval): boolean => !whyCannotApprove(a) && !namedApproverBlock(a);
 export const myRequest = (a: Approval) => isSamePerson(getActor().name, a.requestedBy);
 
 export function decideApproval(id: string, ok: boolean, reason: string): Approval {

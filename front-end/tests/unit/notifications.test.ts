@@ -24,9 +24,10 @@ describe("notifications", () => {
       }
   });
 
-  it("platform approvals are MFA reset requests", () => {
-    const asSuper = notificationsFor("super", "admin");
-    expect(asSuper.filter((n) => n.kind === "approval").every((n) => n.id.startsWith("mfa:"))).toBe(true);
+  it("platform approvals are four-eyes requests the person can decide, each opening the page that decides it", () => {
+    const asSuper = notificationsFor("super", "admin").filter((n) => n.kind === "approval");
+    expect(asSuper.length).toBeGreaterThan(0); // the seeded MFA reset names Dana Whitfield (super) as its approver
+    for (const n of asSuper) { expect(n.id.startsWith("ap:")).toBe(true); expect(n.path).toMatch(/^\/admin\/(billing|rates|mfa)\b/); expect(n.status).toBe("Awaiting decision"); }
   });
 
   it("read state supports mark, undo and a per-role unread count", () => {
