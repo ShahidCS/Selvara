@@ -4,6 +4,9 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Fixed
+- Dialogs and drawers: one frame after opening, a dialog moved focus to its first field even when focus was already in another field. Text typed into that other field during that frame went to the first field instead. This made the end-to-end test "data retention: shorter needs approval…" fail intermittently (staging deploy run for `bd9f4c1`): the test's "24" went into Reason, "Keep for" stayed at 84 months, and Save closed the dialog as a no-op instead of refusing a value below the 60-month minimum. A field that already has focus now keeps it. File: `front-end/src/components/shell/LayerProvider.tsx` (`useDialog`). Tests: `e2e/governance.spec.ts` (the retention test now checks the field value and that the dialog stays open, so a recurrence says why; a new test makes the timing deterministic and fails without the fix).
+
 ## [0.4.5] - 2026-11-29
 
 Sign-out fix and deploy tooling hardening: Sign out opens the sign-in page again without a manual refresh, three High advisories in the deploy tooling are fixed by an owner-approved override, and the accepted-risk baseline is cleaned up (pull requests #154 and #155; the sign-out fix ships in the same pull request as this version bump).

@@ -228,6 +228,7 @@ Components and props:
 - **Stepper:** `futureLabel` (default "Projected"; a wizard passes "Next"); pass `current={steps.length}` when everything is done. On a narrow container it becomes a vertical list.
 - **DataTable:** `DTColumn.nowrap` keeps IDs and short statuses on one line (set it on every ID column); `rowLabel` names rows in "Select …" and "Actions for …" when the key is not human (a user id); "Clear filters" appears only for a search or filter chip; the pager hides when there are no rows; the count says "1 row".
 - **Popovers:** focus moves to the first item and back to the trigger; arrow keys, Home and End move between items; Tab closes; a popover near the bottom of the window opens upwards.
+- **Dialogs and drawers:** one frame after opening, focus moves to the `[data-focus]` field (or the first focusable element), unless focus is already inside: a field someone has already clicked or typed into keeps it. Tab is trapped inside, and focus returns to the trigger on close.
 - **Page:** `status` renders a status chip beside the title (record pages). `Ring` takes a `label` (for example "74/100"). `FormMessage` errors carry an alert icon.
 - **Icons:** `dot` is a solid circle, `alert` the circled exclamation, `excl` the bare mark for a dot that is already a circle, `blank` an empty slot for an unchecked menu option, plus `copy`, `print` and `unlock`.
 - **Tables:** the right-edge scroll shadow on `.tbl-wrap` and `.tabs` shows only while there is more to scroll. `.tbl td.num` cells never wrap.

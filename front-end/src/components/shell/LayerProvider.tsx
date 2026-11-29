@@ -54,7 +54,8 @@ export function LayerFoot({ children }: { children: ReactNode }) {
 const run = (c: Content | undefined, close: () => void) => (typeof c === "function" ? c(close) : c);
 const FOCUSABLE = 'a[href],button:not([disabled]),textarea,input:not([disabled]),select,[tabindex]:not([tabindex="-1"])';
 
-/** Mounts content, flips the `.on` class on the next frame so the CSS transition runs, traps focus and restores it on close. */
+/** Mounts content, flips the `.on` class on the next frame so the CSS transition runs, moves focus in (unless it is already inside), traps
+ *  focus and restores it on close. */
 function useDialog(active: boolean) {
   const ref = useRef<HTMLDivElement>(null);
   const [on, setOn] = useState(false);
@@ -64,6 +65,9 @@ function useDialog(active: boolean) {
     const id = requestAnimationFrame(() => {
       setOn(true);
       const el = ref.current; if (!el) return;
+      // a field already chosen keeps focus: the dialog is usable before this frame (it is only transparent), and moving focus now would send
+      // what is being typed into [data-focus] instead (the governance.spec.ts retention flake: "24" went into Reason, "Keep for" stayed 84)
+      if (el.contains(document.activeElement)) return;
       const f = (el.querySelector("[data-focus]") as HTMLElement) || (el.querySelector(FOCUSABLE) as HTMLElement) || el;
       f.focus?.();
     });
