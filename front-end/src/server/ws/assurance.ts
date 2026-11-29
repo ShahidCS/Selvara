@@ -277,6 +277,8 @@ export function assuranceRoutes(h: WsHelpers) {
         refuse(manageControlsBlock(me.role));
         const o = await memberRef(d, me, { id: r.body.ownerId }, false);
         if (o.id === x.ownerId) return ok();
+        // As for policies: an admin cannot take a control over and then attest it or set its status alone (SOD_MATRIX section 3, Control).
+        if (o.id === me.id) refuse("Segregation of duties: you cannot make yourself the owner of a control. Ask another admin or owner to assign it to you.");
         const from = x.owner; x.owner = o.name; x.ownerId = o.id;
         await t.update("control", id, x, rec.version); await t.audit("control.owner.changed", `${id}: ${from} → ${o.name}`);
         return ok();
@@ -332,11 +334,16 @@ export function assuranceRoutes(h: WsHelpers) {
         rec.data.last = stamp(t.now); await t.update("test", id, rec.data, rec.version); await t.audit("test.run", rec.data.name);
         await followTests(t, rec.data.controls); return ok(true);
       }
+      // The controls this test covers that the caller owns: the owner of a control neither tests it nor removes its tests.
+      const ownedBy = async () => { const out: string[] = []; for (const cid of rec.data.controls) { const cr = await t.get<Control>("control", cid); if (cr?.data.ownerId === c.actor.id) out.push(cid); } return out; };
       if (action === "result") { // a manual test: a person records what they found
         refuse(runTestsBlock(c.actor.role));
         if (isAutomated(id)) refuse("This test is recorded by its integration. Sync it in Integrations instead.");
         const result = str(r.body.result, 20); if (!(TEST_RESULTS as readonly string[]).includes(result)) invalid("Choose Pass, Fail or Needs data.");
         const note = txt(r.body.note, 500); const bad = textBlock(note, 10, "A note on what was checked"); if (bad) invalid(bad);
+        // The result moves the status of the controls it covers: the owner of any of them does not test their own control.
+        const owned = await ownedBy();
+        if (owned.length) refuse(`Segregation of duties: you own ${owned.join(", ")}, which this test covers, so someone else must record its result.`);
         rec.data.result = result; rec.data.note = note; rec.data.last = stamp(t.now);
         await t.update("test", id, rec.data, rec.version); await t.audit("test.result.recorded", `${id} ${rec.data.name}: ${result} by ${c.actor.name}: ${note}`);
         await followTests(t, rec.data.controls); return ok(true);
@@ -344,6 +351,8 @@ export function assuranceRoutes(h: WsHelpers) {
       if (action === "deactivate") {
         refuse(manageControlsBlock(c.actor.role));
         if (isAutomated(id)) refuse("This test belongs to an integration. Disconnect the integration, or unlink the test from controls in Integrations.");
+        const owned = await ownedBy(); // without its tests, the owner would set the control's status alone
+        if (owned.length) refuse(`Segregation of duties: you own ${owned.join(", ")}, which this test covers, so someone else must deactivate it.`);
         await t.remove("test", id, rec.version); await t.audit("test.deactivated", id);
         await followTests(t, rec.data.controls); return ok(true);
       }

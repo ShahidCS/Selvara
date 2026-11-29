@@ -79,7 +79,7 @@ stateDiagram-v2
     s7 --> s8 : Approve (reason of at least 10 characters) (a different Company Admin or Owner, not the requester and n…)
     s7 --> s9 : Reject (reason) or Withdraw (requester), Expired after 14 d… (approver as above / the requester / System)
     s8 --> s10 : Expiry day ends (recorded once when the data is next read) (System)
-    s11 --> s12 : Record result (manual tests only, note of at least 10 chara… (Company Admin, Owner or Risk Analyst)
+    s11 --> s12 : Record result (manual tests only, note of at least 10 chara… (Company Admin, Owner or Risk Analyst who does not own a con…)
     s13 --> s14 : Not refreshed for 3 days (on the next read) (System)
 ```
 
@@ -91,14 +91,14 @@ stateDiagram-v2
 | Exception Pending | Exception Active | Approve (reason of at least 10 characters) | a different Company Admin or Owner, not the requester and not the control owner |
 | Exception Pending | Exception Rejected | Reject (reason) or Withdraw (requester); Expired after 14 days | approver as above / the requester / System |
 | Exception Active | Exception Expired | Expiry day ends (recorded once when the data is next read) | System |
-| Test Needs data | Test Pass / Fail | Record result (manual tests only, note of at least 10 characters) | Company Admin, Owner or Risk Analyst |
+| Test Needs data | Test Pass / Fail | Record result (manual tests only, note of at least 10 characters) | Company Admin, Owner or Risk Analyst who does not own a control the test covers |
 | Automated test Pass | Needs data | Not refreshed for 3 days (on the next read) | System |
 
 ## 4. Step-by-step workflow
 
 1. **Company Admin or Owner** adopts controls from the library (up to 200 at once, one owner) or creates a custom control → status Needs evidence → audited
 2. **Company Admin or Owner** maps the control to framework requirements → readiness counts it
-3. **Company Admin or Owner** builds a manual test linked to a control; **Risk Analyst, Admin or Owner** records its result with a note → the control's status follows its tests → `control.failed` webhook on Fail
+3. **Company Admin or Owner** builds a manual test linked to a control; **Risk Analyst, Admin or Owner** who does not own a control the test covers records its result with a note → the control's status follows its tests → `control.failed` webhook on Fail
 4. For a control without tests, **its owner** (admin or owner role) changes the status with a reason and records an attestation statement
 5. **Company Admin or Owner** requests an exception (reason, compensating control, expiry up to 12 months) → **a different admin or owner**, neither the requester nor the control owner, approves or rejects with a reason within 14 days
 6. **Risk Analyst, Admin or Owner** asks the owner for evidence → in-app notice to the owner (nothing else is tracked)
@@ -123,9 +123,9 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Download / export | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ⚠️ | ❌ | ❌ | External Auditor: Statement of Applicability, matrix and workpaper built from the controls shared with them. |
 | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Soft delete | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Tests only: deactivating a manual test (kept as removed). Controls cannot be deleted; integration tests go when the integration is disconnected. · Control, Policy & Risk Owner: Same as admin. |
+| Soft delete | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Tests only: deactivating a manual test (kept as removed), not by the owner of a control the test covers. Controls cannot be deleted; integration tests go when the integration is disconnected. · Control, Policy & Risk Owner: Same as admin. |
 | Hard delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Change owner | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: To any active member, including themselves. · Control, Policy & Risk Owner: To any active member, including themselves. |
+| Change owner | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: To any other active member; never to themselves (another admin or owner assigns it to them). · Control, Policy & Risk Owner: As Company Admin. |
 | Bulk import | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Adopt up to 200 controls from the shared library at once (no file import). · Control, Policy & Risk Owner: Same as admin. |
 | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Attest control * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only when they are the control's named owner. · Control, Policy & Risk Owner: Only when they are the control's named owner. |
@@ -134,15 +134,15 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Withdraw exception request * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the requester, while pending. · Control, Policy & Risk Owner: Only the requester, while pending. |
 | Map control to a framework requirement * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
 | Run test / Sync all tests * | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | Company Admin: Re-stamps the last-run time and re-derives status; no test is executed. · Control, Policy & Risk Owner: Same as admin. · Risk Analyst: Same as admin. |
-| Record manual test result * | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: Manual tests only; note of at least 10 characters. · Control, Policy & Risk Owner: Manual tests only. · Risk Analyst: Manual tests only. |
+| Record manual test result * | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: Manual tests only; note of at least 10 characters; not by the owner of a control the test covers. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
 | Request evidence from the control owner * | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | — |
 
 ## 6. Approval and segregation of duties
 
 - Exceptions: one approver (admin or owner) who is neither the requester nor the control owner (current owner, and the owner at request time through the request's forbid list); checked by decideExceptionBlock, approvalBlock and the database trigger on approval votes. Reason of at least 10 characters; one pending request per control; the requester may withdraw.
 - Attestation and manual status: only the named control owner (compared by user id) holding the admin or owner role; no second person reviews either, and nothing is locked afterwards.
-- Test results: any admin, owner or analyst, including the owner of the control the test supports; no independence check between tester and control owner.
-- Ownership: any admin or owner can reassign any control to any active member, including themselves, alone (gap).
+- Test results: any admin, owner or analyst who does not own a control the test covers (the owner never tests their own control, nor deactivates its tests).
+- Ownership: any admin or owner can reassign any control to any other active member, alone; never to themselves (another admin or owner assigns it to them). Creating or adopting controls can still name the creator as owner (GAP-091).
 
 ## 7. Delete and retention
 
@@ -182,7 +182,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 |---|---|
 | Owner leaves the company | Offboarding (People) transfers every control the person owns to the admin or owner chosen as successor (counted in person.offboarded, no per-control entry). Until then nobody else can attest or change the status; any admin or owner can also reassign it (control.owner.changed). |
 | Role downgraded mid-workflow | The role is checked on every request. A control owner demoted to employee loses the module; one demoted to analyst keeps the module but can no longer attest or change status (admin or owner role required) until the control is reassigned. A pending exception re-checks the approver's role at decision time. |
-| Record reassigned | The new owner takes over attestation and manual status at once; the existing attestation keeps the previous person's name. Both the owner at request time and the current owner are excluded from approving a pending exception. A control can be given to any active member, including roles that can never attest (employee, auditor, vendor contact). |
+| Record reassigned | The new owner takes over attestation and manual status at once; the existing attestation keeps the previous person's name. Both the owner at request time and the current owner are excluded from approving a pending exception. A control can be given to any active member except the person assigning it, including roles that can never attest (employee, auditor, vendor contact). |
 | Plan limit reached | No plan limit is checked. Adoption takes at most 200 library controls per request; reads list at most 5,000 records of a kind. |
 | File upload rejected | No uploads in this module (files belong to Evidence). |
 
@@ -198,7 +198,7 @@ Only the control's named owner (by user id) who also holds the admin or owner ro
 
 **Who marks a control effective (or the equivalent attestation)?**
 
-'Effective' is status Pass. It is set either by the linked tests (a Pass recorded by an admin, owner or analyst, or an integration sync) or, without tests, by the control owner's manual status change. Attestation is a separate statement made only by the control owner holding the admin or owner role. Neither needs a second person or any evidence; an owner can also reassign a control to themselves first (gap).
+'Effective' is status Pass. It is set either by the linked tests (a Pass recorded by an admin, owner or analyst, or an integration sync) or, without tests, by the control owner's manual status change. Attestation is a separate statement made only by the control owner holding the admin or owner role. Neither needs a second person or any evidence. No one can reassign a control to themselves, and the owner of a control does not record its manual test results; an admin or owner who creates or adopts a control naming themselves owner can still set it Pass alone (GAP-091).
 
 **How are testing frequency and overdue status set?**
 
@@ -206,7 +206,7 @@ Not implemented. Manual tests are created with cadence 'On demand' and no route 
 
 **Who runs or records tests?**
 
-Company Admin, Owner or Risk Analyst. 'Run now' and 'Sync all tests' do not execute anything: they re-stamp the last-run time and re-derive control status from existing results. 'Record result' (manual tests only) sets Pass, Fail or Needs data with a note of at least 10 characters. Integration tests are recorded only by their integration's sync. Creating and deactivating tests: admin or owner.
+Company Admin, Owner or Risk Analyst. 'Run now' and 'Sync all tests' do not execute anything: they re-stamp the last-run time and re-derive control status from existing results. 'Record result' (manual tests only) sets Pass, Fail or Needs data with a note of at least 10 characters; the owner of a control the test covers cannot record it. Integration tests are recorded only by their integration's sync. Creating and deactivating tests: admin or owner.
 
 ## In the demonstration build
 
@@ -224,8 +224,9 @@ From the [gap report](../../rbac-gap-report.md):
 
 | ID | Risk | Status | Finding |
 |---|---|---|---|
-| GAP-005 | Medium | Open | One person can take ownership of a control and declare it Pass |
+| GAP-005 | Medium | Fixed in #PR (not yet released) | One person can take ownership of a control and declare it Pass |
 | GAP-006 | Low | Open | 'Run now' and 'Sync all tests' make tests look freshly run |
 | GAP-007 | Low | Open | Record result and Deactivate are offered on integration tests |
 | GAP-008 | Low | Open | Export records ignore an auditor's scope |
 | GAP-009 | Low | Open | Control page says evidence is attached, but controls and evidence are not linked |
+| GAP-091 | Low | Open | A control's creator can name themselves owner and declare it Pass alone |

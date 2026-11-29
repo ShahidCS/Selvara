@@ -22,7 +22,7 @@ export function AccessReviews({ canAct }: { canAct: boolean }) {
       L.toast("Review completed, " + r.revoked + " of " + r.revocations + " revocation(s) applied"); bumpData();
     } catch (e) { L.toast(sodMessage(e, "Could not complete the review"), false); }
   };
-  const block = (rv: { accounts: { level: string }[] }) => (svc.reviewHasPrivileged(rv) ? sodReason("a review with privileged accounts must be completed by someone other than its creator", svc.reviewCreator(rv)) : null);
+  const block = (rv: { accounts: { level: string; system: string }[] }) => (svc.reviewHasPrivileged(rv) ? sodReason("a review with privileged accounts must be completed by someone other than its creator", svc.reviewCreator(rv)) : null);
   return (
     <div style={{ padding: 12 }}>
       {ACCESS_REVIEWS.map((rv, i) => {

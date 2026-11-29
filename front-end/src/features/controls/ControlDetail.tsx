@@ -124,7 +124,7 @@ function OwnerForm({ id, current, close, intro }: { id: string; current: string;
   return (
     <>
       <p style={{ margin: "0 0 10px" }}>{intro}</p>
-      <MemberSelect id="co-owner" value={owner} onChange={(v) => { setOwner(v); setErr(""); }} help="The owner attests to the control and changes its status when no test applies." />
+      <MemberSelect id="co-owner" value={owner} onChange={(v) => { setOwner(v); setErr(""); }} help="The owner attests to the control and changes its status when no test applies. You cannot make yourself the owner: another admin or owner assigns it to you." />
       <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
       <div className="btngrp" style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
         <button className="btn btn-secondary" onClick={close}>Cancel</button>

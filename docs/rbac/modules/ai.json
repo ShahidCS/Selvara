@@ -117,11 +117,11 @@
     "Guardrail changes and archiving are requested by one admin or owner and applied when a second (not the system owner) approves within 24 h"
   ],
   "sod": [
-    "Classification: confirmer is not the drafter and not the system owner.",
-    "Impact assessment: approver/returner is not the submitter, the author or the system owner.",
-    "Review completion: not the registrant and not the system owner.",
+    "Classification: confirmer is not the drafter, not the system owner and not anyone who owned the system while the draft was open.",
+    "Impact assessment: approver/returner is not the submitter, the author, the system owner or anyone who owned the system while the assessment was open.",
+    "Review completion: not the registrant, not the system owner and not anyone who owned the system during that review.",
     "Guardrail change and archive: four-eyes; approver is not the requester and not the system owner (database trigger also refuses the requester and forbidden people).",
-    "The system owner can be changed by any admin or owner at once, without approval (see gap)."
+    "The system owner can be changed by any admin or owner at once, without approval; the outgoing owner stays excluded from every decision that was open on the system when ownership moved."
   ],
   "deletion": [
     "No delete route. Archiving (four-eyes) makes a system read-only; there is no restore.",
@@ -192,7 +192,7 @@
     },
     {
       "case": "Record reassigned",
-      "behaviour": "Owner changes immediately; classification, assessment and review checks use the current owner, so a former owner who reassigns the system is no longer excluded (see gap)."
+      "behaviour": "Owner changes immediately. Whoever owned the system while a classification draft, an impact assessment or a review was open stays excluded from deciding it, so reassigning the system does not let its former owner decide."
     },
     {
       "case": "Plan limit reached",
@@ -214,7 +214,7 @@
     },
     {
       "q": "What approvals exist?",
-      "a": "Classification confirmation (another admin or owner, not drafter or system owner); impact assessment approval or return (not submitter, author or system owner); review completion (not registrant or system owner, with confirmed class, approved assessment for High-risk or High tier, not Prohibited, bias not failing); guardrail change and archive (four-eyes, 24 h, not requester or system owner, reason of 10+ characters)."
+      "a": "Classification confirmation (another admin or owner, not drafter or system owner); impact assessment approval or return (not submitter, author or system owner); review completion (not registrant or system owner; for all three, not anyone who owned the system while it was open, with confirmed class, approved assessment for High-risk or High tier, not Prohibited, bias not failing); guardrail change and archive (four-eyes, 24 h, not requester or system owner, reason of 10+ characters)."
     }
   ],
   "demoDifferences": [
@@ -694,7 +694,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Direct, no approval; any active member; ai.owner.assigned is logged.",
+        "admin": "Direct, no approval; any active member; ai.owner.assigned is logged. The outgoing owner stays excluded from the decisions open at that moment (classification draft, impact assessment, review).",
         "owner": "As Company Admin."
       },
       "sources": [
@@ -702,6 +702,11 @@
           "file": "front-end/src/server/ws/ai.ts",
           "find": "\"POST ws/ai/systems/:id/owner\": owner",
           "what": "owner route"
+        },
+        {
+          "file": "front-end/src/server/ws/ai.ts",
+          "find": "if (a.euState.state === \"Draft\") a.euState.formerOwnerIds = withId(a.euState.formerOwnerIds, a.ownerId);",
+          "what": "the outgoing owner is kept on the open decisions"
         }
       ]
     },
@@ -879,21 +884,32 @@
       "id": "GAP-043",
       "title": "System-owner exclusion can be removed by reassigning ownership",
       "category": "Missing segregation of duties",
-      "description": "Confirming a classification, approving an impact assessment and completing a review exclude the current system owner. Any admin or owner can reassign ownership at once without approval, so an owner who is an admin or owner can move ownership away and then decide. Both steps are logged.",
+      "description": "Before this fix: Confirming a classification, approving an impact assessment and completing a review exclude the current system owner. Any admin or owner can reassign ownership at once without approval, so an owner who is an admin or owner can move ownership away and then decide. Both steps are logged.",
       "evidence": [
         {
           "file": "front-end/src/server/ws/ai.ts",
-          "find": "const o = await memberRef(d, me, { id: b.ownerId, name: b.owner }, false);",
-          "what": "direct owner change"
+          "find": "if (a.euState.state === \"Draft\") a.euState.formerOwnerIds = withId(a.euState.formerOwnerIds, a.ownerId);",
+          "what": "an owner change keeps the outgoing owner on each open decision"
         },
         {
           "file": "front-end/src/server/ws/ai.ts",
-          "find": "if (me.id === a.euState.draftById || me.id === a.ownerId) refuse(",
-          "what": "checks the current owner only"
+          "find": "if (a.euState.formerOwnerIds?.includes(me.id)) refuse(",
+          "what": "a former owner cannot confirm the classification"
+        },
+        {
+          "file": "front-end/src/server/ws/ai.ts",
+          "find": "if (f.formerOwnerIds?.includes(me.id)) refuse(",
+          "what": "nor approve or return the impact assessment"
+        },
+        {
+          "file": "front-end/src/server/ws/ai.ts",
+          "find": "if (a.formerOwnerIds?.includes(me.id)) refuse(",
+          "what": "nor complete the review"
         }
       ],
       "risk": "M",
-      "recommendation": "Record the owner at draft or submission time and exclude it, or put owner changes through a second person."
+      "recommendation": "Record the owner at draft or submission time and exclude it, or put owner changes through a second person.",
+      "fixed": "#PR (not yet released)"
     },
     {
       "id": "GAP-044",

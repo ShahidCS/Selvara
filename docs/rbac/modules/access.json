@@ -32,7 +32,7 @@
         "level",
         "status",
         "granted date",
-        "source (request id or 'recorded by ...: reason')"
+        "source (request id, or 'recorded by ...: reason' for non-privileged access found elsewhere)"
       ],
       "ownedBy": "the beneficiary (no owner field)"
     },
@@ -73,6 +73,12 @@
       "to": "Request Pending",
       "action": "Request access",
       "by": "Employee or Risk Analyst (self), Company Admin or Owner (anyone)"
+    },
+    {
+      "from": "(none)",
+      "to": "Awaiting second approver",
+      "action": "Record existing privileged access (Admin level or a privileged system)",
+      "by": "Company Admin or Owner, not for themselves; it counts as the first approval"
     },
     {
       "from": "Request Pending",
@@ -121,7 +127,7 @@
     "No one decides a request they raised or one for their own access (server and database trigger).",
     "Privileged access needs two different approvers; the second cannot be the first approver, requester or beneficiary.",
     "Reviewers never decide their own account; a review with privileged accounts is completed by someone other than its creator.",
-    "Recording existing access and revoking a grant: admin or owner, never for themselves, with a reason; recording has no second approver (see gap)."
+    "Recording existing access and revoking a grant: admin or owner, never for themselves, with a reason. Recorded privileged access (Admin level or a privileged system) becomes an access request whose first approval is the recorder's: a different admin or owner (not the recorder, not the person) gives the second approval before the grant exists."
   ],
   "deletion": [
     "Revoking a grant (directly or by a completed review) soft-removes it (deleted_ms, audit entry, manual follow-up in the source system).",
@@ -156,7 +162,7 @@
       "fields": "actor, time, user, system, approvers, reason, request id"
     },
     {
-      "event": "access.granted, access.revoked, access.revoke.unmatched",
+      "event": "access.granted, access.recorded.requested, access.revoked, access.revoke.unmatched",
       "when": "grant changes",
       "fields": "actor, time, user, system, level, source or reason"
     },
@@ -727,7 +733,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "For another member or contractor only (not themselves); any level including Admin; reason of 10+ characters; no second approver.",
+        "admin": "For another member or contractor only (not themselves), with a reason of 10+ characters. Read or Write on an ordinary system is recorded at once; Admin level or a privileged system becomes an access request awaiting a second admin or owner (not the recorder, not the person), and needs one to exist. A rejected or expired recording leaves the access out of the inventory: remove it in the source system, or record it again.",
         "owner": "As Company Admin."
       },
       "sources": [
@@ -738,8 +744,13 @@
         },
         {
           "file": "front-end/src/server/ws/access.ts",
-          "find": "if (who.id === c.actor.id) refuse(\"Segregation of duties: you cannot record access for yourself.\");",
+          "find": "if (who.id === me.id) refuse(\"Segregation of duties: you cannot record access for yourself.\");",
           "what": "not self"
+        },
+        {
+          "file": "front-end/src/server/ws/access.ts",
+          "find": "if (!privilegedRequest({ system, level }, (await t.list<Grant>(\"grant\")).map((x) => x.data))) {",
+          "what": "privileged access goes to a second approver"
         }
       ],
       "extra": true
@@ -814,7 +825,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Every item decided. The creator cannot complete a review that contains an Admin-level account; Read or Write accounts on privileged systems do not count for this check (GAP-089). Revocations apply on completion.",
+        "admin": "Every item decided. The creator cannot complete a review that contains a privileged account (Admin level, or any level on a privileged system: the same test as the review's privileged scope). Revocations apply on completion.",
         "owner": "As Company Admin."
       },
       "sources": [
@@ -863,12 +874,17 @@
       "id": "GAP-040",
       "title": "Privileged access can be recorded by one person",
       "category": "Missing segregation of duties",
-      "description": "'Record existing access' lets one admin or owner add a grant at any level, including Admin, for another person with only a reason. A privileged access request needs two approvers, so the inventory can show privileged access that no second person approved.",
+      "description": "Before this fix: 'Record existing access' lets one admin or owner add a grant at any level, including Admin, for another person with only a reason. A privileged access request needs two approvers, so the inventory can show privileged access that no second person approved.",
       "evidence": [
         {
           "file": "front-end/src/server/ws/access.ts",
-          "find": "recorded by ${c.actor.name}: ${reason}",
-          "what": "grant added directly"
+          "find": "if (!privilegedRequest({ system, level }, (await t.list<Grant>(\"grant\")).map((x) => x.data))) {",
+          "what": "only non-privileged access is recorded at once"
+        },
+        {
+          "file": "front-end/src/server/ws/access.ts",
+          "find": "existing access recorded by ${me.name}: ${reason}; privileged, second approver required",
+          "what": "privileged access becomes a request awaiting a second approver"
         },
         {
           "file": "docs/security/SOD_MATRIX.md",
@@ -877,7 +893,8 @@
         }
       ],
       "risk": "M",
-      "recommendation": "Send privileged recordings through the access-request second approval, or flag them for the next review."
+      "recommendation": "Send privileged recordings through the access-request second approval, or flag them for the next review.",
+      "fixed": "#PR (not yet released)"
     },
     {
       "id": "GAP-041",
@@ -917,7 +934,7 @@
         },
         {
           "file": "front-end/src/server/ws/access.ts",
-          "find": "if (who.id === c.actor.id) refuse(\"Segregation of duties: you cannot record access for yourself.\");",
+          "find": "if (who.id === me.id) refuse(\"Segregation of duties: you cannot record access for yourself.\");",
           "what": "server refuses self"
         }
       ],
@@ -928,7 +945,7 @@
       "id": "GAP-089",
       "title": "Access reviews of privileged systems can be completed by their creator",
       "category": "Missing segregation of duties",
-      "description": "A \"Privileged accounts only\" review includes accounts on privileged systems at any level, but the rule that someone other than the creator must complete it applies only when the review contains an Admin-level account. A review of Read or Write access to privileged systems can therefore be created, decided (except the creator's own account) and completed by one person.",
+      "description": "Before this fix: A \"Privileged accounts only\" review includes accounts on privileged systems at any level, but the rule that someone other than the creator must complete it applies only when the review contains an Admin-level account. A review of Read or Write access to privileged systems can therefore be created, decided (except the creator's own account) and completed by one person.",
       "evidence": [
         {
           "file": "front-end/src/server/ws/access.ts",
@@ -937,8 +954,8 @@
         },
         {
           "file": "front-end/src/server/ws/access.ts",
-          "find": "v.accounts.some((a) => isPrivilegedLevel(a.level)) && v.createdById === c.actor.id",
-          "what": "the completion check looks at the account level only"
+          "find": "v.accounts.some((a) => isPrivilegedLevel(a.level) || isPrivilegedSystem(a.system)) && v.createdById === c.actor.id",
+          "what": "completion now uses the same privileged test as the scope"
         },
         {
           "file": "docs/security/SOD_MATRIX.md",
@@ -947,7 +964,8 @@
         }
       ],
       "risk": "M",
-      "recommendation": "Use the same privileged test for completion as for the review's scope (Admin-level account or privileged system)."
+      "recommendation": "Use the same privileged test for completion as for the review's scope (Admin-level account or privileged system).",
+      "fixed": "#PR (not yet released)"
     }
   ]
 }

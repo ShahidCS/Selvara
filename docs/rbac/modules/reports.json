@@ -110,7 +110,7 @@
   "sod": [
     "External distribution needs a different Company Admin (approver role admin only; Owners cannot approve); the requester cannot approve (server rule and database vote trigger); one pending request per pack; reason of 10+ characters to approve or reject; request expires after 24 h; only the requester withdraws.",
     "Internal-only schedules, generation and removal are single-person actions by an Admin or Owner (removing or replacing an external schedule needs a reason).",
-    "Weakness: \"internal\" includes any email domain of any active member, including External Auditors and Vendor Contacts (see gap)."
+    "\"Internal\" means a known internal group or an email domain of an active member with an internal role (Company Admin, Owner, Risk Analyst, Employee); an External Auditor's or Vendor Contact's domain is external, and public mail providers never count."
   ],
   "deletion": [
     "Removing a schedule marks it removed (deleted_ms) and keeps it; there is no restore route. Generated packs are not stored."
@@ -202,7 +202,7 @@
   ],
   "demoDifferences": [
     "Demo generation writes a placeholder text file; production builds the real pack.",
-    "Demo internal-domain check uses the demo tenant's users; production uses active members' email domains on the server.",
+    "Demo internal-domain check uses the demo tenant's users with internal roles; production uses the email domains of active members with internal roles on the server.",
     "Demo approvals run in the browser engine."
   ],
   "actions": [
@@ -265,7 +265,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "A schedule; with any external recipient it becomes a four-eyes request instead of a schedule."
+        "admin": "A schedule; with any external recipient (outside the email domains of the company's own people: auditors' and vendors' domains count as external) it becomes a four-eyes request instead of a schedule."
       },
       "sources": [
         {
@@ -669,26 +669,47 @@
       "id": "GAP-003",
       "title": "External recipients at an auditor's or vendor's domain skip the four-eyes check",
       "category": "Missing segregation of duties",
-      "description": "A recipient counts as internal when its email domain is the domain of any active member of the company, and members include External Auditors and Vendor Contacts. An Owner or Admin can therefore schedule a pack to anyone at an audit firm's or vendor's domain without a second admin's approval. Delivery is not built yet, so nothing is sent today, but the control is weaker than SOD_MATRIX (\"Schedule external distribution: different admin\") and the reports checklist (validate against the tenant's directory) describe.",
+      "description": "Before this fix: A recipient counts as internal when its email domain is the domain of any active member of the company, and members include External Auditors and Vendor Contacts. An Owner or Admin can therefore schedule a pack to anyone at an audit firm's or vendor's domain without a second admin's approval. Delivery is not built yet, so nothing is sent today, but the control is weaker than SOD_MATRIX (\"Schedule external distribution: different admin\") and the reports checklist (validate against the tenant's directory) describe.",
       "evidence": [
         {
           "file": "front-end/src/server/ws/reports.ts",
-          "find": "const ms = await d.dir.members(a.tenantId, a.id, \"Active\");",
-          "what": "all active members, any role"
+          "find": "const INTERNAL_ROLES = new Set([\"admin\", \"owner\", \"analyst\", \"employee\"]);",
+          "what": "only the company's own people define its domains"
+        },
+        {
+          "file": "front-end/src/server/ws/reports.ts",
+          "find": "const ms = (await d.dir.members(a.tenantId, a.id, \"Active\")).filter((m) => INTERNAL_ROLES.has(m.role));",
+          "what": "auditors and vendor contacts are left out"
         },
         {
           "file": "front-end/src/server/ws/reports.ts",
           "find": "const ext = externalRecipientsOf(recip, await ownDomains(d, c.actor));",
-          "what": "their domains count as own"
-        },
-        {
-          "file": "front-end/src/server/directory.ts",
-          "find": "where m.tenant_id = $1 and ($2::text is null or m.status = $2) order by p.person limit",
-          "what": "no role filter"
+          "what": "any other domain needs a second admin"
         }
       ],
       "risk": "M",
-      "recommendation": "Derive own domains from verified company domains (or from members with internal roles only), and treat auditor and vendor domains as external."
+      "recommendation": "Derive own domains from verified company domains (or from members with internal roles only), and treat auditor and vendor domains as external.",
+      "fixed": "#PR (not yet released)"
+    },
+    {
+      "id": "GAP-092",
+      "title": "One admin can make an outside domain internal by changing a member's role",
+      "category": "Missing segregation of duties",
+      "description": "Since the fix for GAP-003, the company's own email domains come from members with internal roles. A change between roles that are not admin or owner applies at once, so one admin can change an External Auditor or Vendor Contact to Employee (or invite an outside address as an Employee), schedule a pack to that domain without a second admin, and change the role back. Each step is audited (member.role.changed, report.scheduled), and the schedule's external flag is set when it is saved and not re-checked. Delivery is not built yet, so nothing is sent today.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/reports.ts",
+          "find": "const ms = (await d.dir.members(a.tenantId, a.id, \"Active\")).filter((m) => INTERNAL_ROLES.has(m.role));",
+          "what": "internal domains follow members' current roles"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "if (!isPrivilegedRole(to) && !isPrivilegedRole(m.role)) {",
+          "what": "a change between non-privileged roles applies at once"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Derive the company's own domains from verified company domains set by a second admin, and re-check a schedule's recipients when it is sent."
     }
   ]
 }

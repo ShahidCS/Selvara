@@ -53,7 +53,7 @@ Files: `features/issues/services/issues.ts`, `issues/IssueLayers.tsx`, `IssuesMo
 Prototype had no gate and one-click close; replaced by the matrix. The model has a single `owner` field, so assignee and owner are the same person (an optional `assignee` is honoured if present).
 
 ### Security notes
-Verifier independence, severity-change rights and delete rules must be enforced by the API with user ids; the approval record must be immutable. Severity downgrade to dodge verification is limited to admin/owner and logged with before/after values.
+Verifier independence, severity-change rights and delete rules must be enforced by the API with user ids; the approval record must be immutable. A High or Critical issue is never lowered, open or closed, so verification cannot be dodged by lowering it on a closed issue and reopening it; reopening clears the earlier verification (GAP-027).
 
 ### Open questions
 1. Should verification also be required when a Medium issue is edited up to High and closed in the same session? Not needed today because a severity edit is admin/owner-only and logged.

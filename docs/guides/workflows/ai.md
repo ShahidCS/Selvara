@@ -114,7 +114,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Soft delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Company Admin: Archive is the end state; only discovered (shadow) AI entries are dismissed (see extra action). |
 | Hard delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Change owner | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Direct, no approval; any active member; ai.owner.assigned is logged. · Control, Policy & Risk Owner: As Company Admin. |
+| Change owner | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Direct, no approval; any active member; ai.owner.assigned is logged. The outgoing owner stays excluded from the decisions open at that moment (classification draft, impact assessment, review). · Control, Policy & Risk Owner: As Company Admin. |
 | Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Draft EU AI Act classification * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: A proposal only; the class, tier and guardrail in force change when someone else confirms. |
@@ -125,11 +125,11 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 
 ## 6. Approval and segregation of duties
 
-- Classification: confirmer is not the drafter and not the system owner.
-- Impact assessment: approver/returner is not the submitter, the author or the system owner.
-- Review completion: not the registrant and not the system owner.
+- Classification: confirmer is not the drafter, not the system owner and not anyone who owned the system while the draft was open.
+- Impact assessment: approver/returner is not the submitter, the author, the system owner or anyone who owned the system while the assessment was open.
+- Review completion: not the registrant, not the system owner and not anyone who owned the system during that review.
 - Guardrail change and archive: four-eyes; approver is not the requester and not the system owner (database trigger also refuses the requester and forbidden people).
-- The system owner can be changed by any admin or owner at once, without approval (see gap).
+- The system owner can be changed by any admin or owner at once, without approval; the outgoing owner stays excluded from every decision that was open on the system when ownership moved.
 
 ## 7. Delete and retention
 
@@ -164,7 +164,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 |---|---|
 | Owner leaves the company | Offboarding does not move AI systems; the departed owner stays until an admin or owner reassigns it. Signals raised meanwhile create risks or issues owned by the removed person. |
 | Role downgraded mid-workflow | Roles are read at every request; a person who loses admin/owner loses the whole module at once, even for systems they own. Pending four-eyes requests keep their forbid list from request time. |
-| Record reassigned | Owner changes immediately; classification, assessment and review checks use the current owner, so a former owner who reassigns the system is no longer excluded (see gap). |
+| Record reassigned | Owner changes immediately. Whoever owned the system while a classification draft, an impact assessment or a review was open stays excluded from deciding it, so reassigning the system does not let its former owner decide. |
 | Plan limit reached | No plan limit in code; 200 signals per system, 30 oversight measures, 20 assessment versions kept. |
 | File upload rejected | No uploads in this module; evidence is a link to an existing evidence record. |
 
@@ -180,7 +180,7 @@ Not confirmed. manageBlock allows the system owner (by member id), but every AI 
 
 **What approvals exist?**
 
-Classification confirmation (another admin or owner, not drafter or system owner); impact assessment approval or return (not submitter, author or system owner); review completion (not registrant or system owner, with confirmed class, approved assessment for High-risk or High tier, not Prohibited, bias not failing); guardrail change and archive (four-eyes, 24 h, not requester or system owner, reason of 10+ characters).
+Classification confirmation (another admin or owner, not drafter or system owner); impact assessment approval or return (not submitter, author or system owner); review completion (not registrant or system owner; for all three, not anyone who owned the system while it was open, with confirmed class, approved assessment for High-risk or High tier, not Prohibited, bias not failing); guardrail change and archive (four-eyes, 24 h, not requester or system owner, reason of 10+ characters).
 
 ## In the demonstration build
 
@@ -196,7 +196,7 @@ From the [gap report](../../rbac-gap-report.md):
 
 | ID | Risk | Status | Finding |
 |---|---|---|---|
-| GAP-043 | Medium | Open | System-owner exclusion can be removed by reassigning ownership |
+| GAP-043 | Medium | Fixed in #PR (not yet released) | System-owner exclusion can be removed by reassigning ownership |
 | GAP-044 | Low | Open | Reclassification after approval keeps the system Approved |
 | GAP-045 | Low | Open | System-owner rule is unreachable and owners need not hold a usable role |
 | GAP-046 | Low | Open | AI inventory export is not audit-logged |

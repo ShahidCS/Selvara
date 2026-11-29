@@ -72,7 +72,7 @@ The company's policy register with a versioned lifecycle: the policy owner draft
 | Approved | Immutable, with an effective date (today to 90 days ahead); becomes 1.0 if it was 0.x; waits for publication. |
 | Published (policy Active) | The live version members acknowledge; next review = effective date + cycle. |
 | Superseded | A previously published version, kept in the history. |
-| Emergency exception Pending / Approved / Rejected | Retrospective approval of an emergency publication (shown OVERDUE after 5 business days). |
+| Emergency exception Pending / Approved / Rejected / Expired | Retrospective approval of an emergency publication, due within 5 business days (the request expires at the end of the due day). Rejected or Expired: the emergency version is withdrawn and never made live again; the latest earlier version that was properly approved is live again or, with none, the change returns to draft. |
 
 ```mermaid
 stateDiagram-v2
@@ -82,12 +82,15 @@ stateDiagram-v2
     state "Approved" as s2
     state "Published (policy Active)" as s3
     state "Superseded" as s4
-    state "Emergency exception Pending / Approved / Rejected" as s5
+    state "Emergency exception Pending / Approved / Rejected / Expired" as s5
     state "Published" as s6
     state "Draft (new version)" as s7
     state "Draft / In review" as s8
     state "Exception Pending" as s9
     state "Exception Approved / Rejected" as s10
+    state "Exception Expired" as s11
+    state "Published (emergency version)" as s12
+    state "Superseded (withdrawn), or Draft when it replaced nothing" as s13
     [*] --> s0 : Create (Company Admin or Owner (becomes the policy owner))
     s6 --> s7 : Edit (change reason of at least 10 characters) (the policy owner (admin or owner role))
     s0 --> s1 : Submit for review, naming an approver (the policy owner)
@@ -96,6 +99,8 @@ stateDiagram-v2
     s2 --> s6 : Publish (on or after the effective date), the previous vers… (the named approver or a live delegate)
     s8 --> s6 : Emergency publish (justification of at least 20 characters)… (Company Admin)
     s9 --> s10 : Retrospective decision with a reason (a different Company Admin or Owner, not the publisher or an…)
+    s9 --> s11 : No decision by the end of the 5th business day (System (checked whenever policies are read or changed))
+    s12 --> s13 : Retrospective approval rejected or not given in time, the l… (the admin or owner who rejects it, or System)
 ```
 
 | From | To | Action | Who can do it |
@@ -108,6 +113,8 @@ stateDiagram-v2
 | Approved | Published | Publish (on or after the effective date); the previous version becomes Superseded | the named approver or a live delegate |
 | Draft / In review | Published | Emergency publish (justification of at least 20 characters); creates a pending exception | Company Admin |
 | Exception Pending | Exception Approved / Rejected | Retrospective decision with a reason | a different Company Admin or Owner, not the publisher or an author/editor |
+| Exception Pending | Exception Expired | No decision by the end of the 5th business day | System (checked whenever policies are read or changed) |
+| Published (emergency version) | Superseded (withdrawn), or Draft when it replaced nothing | Retrospective approval rejected or not given in time; the latest earlier approved version is Published again | the admin or owner who rejects it, or System |
 
 ## 4. Step-by-step workflow
 
@@ -115,7 +122,7 @@ stateDiagram-v2
 2. **The policy owner** submits it, naming an approver (an admin or owner who is not an editor, not the owner and not themselves) → in-app notice to the approver
 3. **The named approver** (or their live delegate) approves with a reason and an effective date → content locked → on or after the effective date publishes it → the previous version is superseded; next review = effective date + review cycle → `policy.published` webhook
 4. **Admins, owners and employees (Policies) and risk analysts (My Work)** read and acknowledge the live version once per version; **admins and owners** see the counts and send a reminder (at most once a day per policy) to members who have not acknowledged
-5. **Company Admin** may emergency-publish a draft; **a different admin or owner** approves or rejects it retrospectively (5 business days shown as the deadline)
+5. **Company Admin** may emergency-publish a draft; **a different admin or owner** approves or rejects it retrospectively within 5 business days → a rejected or lapsed change stops being the live version
 
 ## 5. Permissions
 
@@ -130,7 +137,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Edit after approval | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the policy owner, only as a new draft version of the published one (change reason of at least 10 characters); an Approved version is locked. · Control, Policy & Risk Owner: Same as admin. |
 | Assign / reassign | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Naming or renaming the approver: only the policy owner, version in review; the approver must be an admin or owner who is not an editor, the owner or themselves. · Control, Policy & Risk Owner: Same as admin. |
 | Submit for review | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the policy owner, with a draft; names an eligible approver. · Control, Policy & Risk Owner: Same as admin. |
-| Approve | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the named approver or their live delegate, version in review, not an author or editor; reason of at least 10 characters and an effective date. · Control, Policy & Risk Owner: Same as admin. |
+| Approve | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the named approver or their live delegate, version in review, not an author or editor and never the policy owner; reason of at least 10 characters and an effective date. · Control, Policy & Risk Owner: Same as admin. |
 | Reject / return | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: The named approver or delegate (changes requested, not an author or editor) or the policy owner (withdraw); version in review; reason of at least 10 characters. · Control, Policy & Risk Owner: Same as admin. |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
@@ -139,12 +146,12 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Soft delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Hard delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Change owner | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Change owner: to another admin or owner, not themselves, not the named approver of a version in review; reason of at least 10 characters. Offboarding the current owner also moves the policy, to any admin or owner the offboarder picks, without these checks. · Control, Policy & Risk Owner: Not through Change owner (Company Admin only). An Owner who offboards a policy's owner moves the leaver's policies to an admin or owner they pick, themselves included; a second approver is needed only when the leaver is privileged. |
+| Change owner | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Change owner: to another admin or owner, not themselves, not the named approver of a version in review; reason of at least 10 characters. An approved version that names the successor as its approver returns to draft. Offboarding the current owner moves the policy to the admin or owner the offboarder picks, with the same return to draft. · Control, Policy & Risk Owner: Not through Change owner (Company Admin only). An Owner who offboards a policy's owner moves the leaver's policies to an admin or owner they pick, themselves included (the leaver is normally privileged, so a second approver confirms it); a version naming the successor as approver returns to draft. |
 | Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Publish * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the named approver or their live delegate, approved version, effective date reached, not an author or editor. · Control, Policy & Risk Owner: Same as admin. |
+| Publish * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the named approver or their live delegate, approved version, effective date reached, not an author or editor and never the policy owner. · Control, Policy & Risk Owner: Same as admin. |
 | Emergency publish * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Any company admin (not only the owner), draft or in-review version, justification of at least 20 characters; creates a retrospective approval request. |
-| Retrospective approval of an emergency change * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not the admin who published it and not an author or editor of the version; reason of at least 10 characters. · Control, Policy & Risk Owner: Same as admin. |
+| Retrospective approval of an emergency change * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not the admin who published it and not an author or editor of the version; reason of at least 10 characters; by the end of the 5th business day (the request expires then). A rejection takes the emergency version out of force. · Control, Policy & Risk Owner: Same as admin. |
 | Acknowledge * | ❌ | ❌ | ✅ | ✅ | ⚠️ | ✅ | ❌ | ❌ | ❌ | Company Admin: Published version only. · Control, Policy & Risk Owner: Published version only. · Risk Analyst: Through My Work only (no Policies module); published version only. · Employee: Published version only. |
 | View acknowledgement status * | ❌ | ❌ | ✅ | ✅ | ⚠️ | ✅ | ⚠️ | ❌ | ❌ | Company Admin: Counts only (acknowledged / active members); no list of who has or has not. · Control, Policy & Risk Owner: Counts only. · Risk Analyst: Their own acknowledgements in My Work only. · Employee: Counts and their own acknowledgements. · External Auditor: Counts for shared policies. |
 | Send acknowledgement reminder * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Published policy only, at most once per 24 hours per policy. · Control, Policy & Risk Owner: Same as admin. |
@@ -152,10 +159,10 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 
 ## 6. Approval and segregation of duties
 
-- Approver: not the author or any editor of the version, not the policy owner, not the submitter (checked when named); approve and publish only by the named approver or a live delegate; a delegate is refused if they are the owner or the submitter, and keeps their own exclusions.
+- Approver: not the author or any editor of the version, not the policy owner, not the submitter (checked when named); approve and publish only by the named approver or a live delegate; a delegate is refused if they are the owner or the submitter, and keeps their own exclusions. The policy owner never approves or publishes their own policy, however they became the owner.
 - Approved versions are locked; a published policy changes only through a new draft version that is reviewed again.
-- Ownership reassignment: company admin only, reason of at least 10 characters, never to themselves, never to the named approver of the version in review. Offboarding transfers ownership without these checks (gap).
-- Emergency change: one admin publishes immediately; retrospective approval by one different admin or owner (not the publisher, not an author or editor), also enforced by the database vote guard. A rejection does not unpublish (gap).
+- Ownership reassignment: company admin only, reason of at least 10 characters, never to themselves, never to the named approver of the version in review; an approved version that names the successor as its approver returns to draft. Offboarding moves the leaver's policies to the admin or owner chosen as successor, with the same return to draft.
+- Emergency change: one admin publishes immediately; retrospective approval by one different admin or owner (not the publisher, not an author or editor), also enforced by the database vote guard, within 5 business days. A rejection, or no decision by the deadline (the request expires then), takes the emergency version out of force.
 - Return to draft needs a reason and notifies the owner when the approver asked for changes.
 
 ## 7. Delete and retention
@@ -172,7 +179,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Changes requested by the approver | the policy owner | in-app |
 | Ownership reassigned | the new owner | in-app |
 | Remind outstanding (at most once per 24 hours per policy) | every active member who has not acknowledged the live version (all roles) | in-app |
-| Emergency change rejected | the policy owner | in-app |
+| Emergency change rejected, or not approved by the deadline | the policy owner | in-app |
 | Published or emergency published | the company's webhook subscribers (policy.published); members are not notified | webhook (company-configured) |
 
 ## 9. Audit log events
@@ -184,7 +191,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | policy.created / policy.draft.created / policy.draft.saved | Create, new draft from the live version, draft saved | actor name and user id, time, target '&lt;id&gt; v&lt;n&gt;', IP &lt;IP&gt;; company hash-chained log (category Policy) |
 | policy.submitted / policy.approver.named / policy.returned | Review steps | actor, time, target with version and approver or reason, IP &lt;IP&gt; |
 | policy.approved / policy.published | Approval and publication | actor, time, target with version, on-behalf-of delegator, effective date, superseded version, IP &lt;IP&gt; |
-| policy.emergency.published / policy.exception.approved / policy.exception.rejected (+ approval.policy.emergency.*) | Emergency change and its retrospective decision | actor, time, target with version, exception and request ids, due date, 'after the 5 business day deadline' when late, IP &lt;IP&gt; |
+| policy.emergency.published / policy.exception.approved / policy.exception.rejected / policy.exception.expired (+ approval.policy.emergency.*) | Emergency change, its retrospective decision, and its lapse at the deadline | actor (System for a lapse), time, target with version, exception and request ids, due date, and what was taken out of force, IP &lt;IP&gt; |
 | policy.owner.reassigned | Ownership reassigned | actor, time, target '&lt;id&gt;: &lt;from&gt; → &lt;to&gt;: &lt;reason&gt;', IP &lt;IP&gt; |
 | policy.control.mapped / policy.acceptance.reminded / policy.acknowledged | Control mapped, reminder sent, acknowledgement | actor, time, target with policy, version and count or person, IP &lt;IP&gt; |
 
@@ -192,9 +199,9 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 
 | Case | What happens |
 |---|---|
-| Owner leaves the company | Offboarding transfers their policies to the admin or owner chosen as successor (no check against the named approver of a pending version, gap); otherwise a company admin reassigns ownership with a reason. Pending versions stay as they are. |
+| Owner leaves the company | Offboarding transfers their policies to the admin or owner chosen as successor; a version in review or approved that names the successor as its approver returns to draft (the approver is never the owner). Otherwise a company admin reassigns ownership with a reason. |
 | Role downgraded mid-workflow | Checked on every request. A named approver demoted to employee can no longer approve or publish (role check) but can still return the version to draft; demoted to analyst they lose the module. An Approved version whose approver can no longer act cannot be published, withdrawn or re-assigned, so the policy is blocked (gap). |
-| Record reassigned | The new owner edits, submits and names approvers at once; the old owner loses these rights. Reassigning to the named approver of the in-review version is refused (except through offboarding). |
+| Record reassigned | The new owner edits, submits and names approvers at once; the old owner loses these rights. Reassigning to the named approver of the in-review version is refused; through offboarding the version returns to draft instead. An approved version whose approver becomes the owner returns to draft, by either route. |
 | Plan limit reached | No plan limit applies. Policy text is at most 8,000 characters; reminders at most once per 24 hours per policy. |
 | File upload rejected | No uploads in this module. |
 
@@ -224,7 +231,6 @@ The public demonstration runs on synthetic data in the browser. Where it differs
 - Demonstration 'Remind outstanding' sends nothing; production sends in-app notices, once a day per policy.
 - The demonstration excludes only the author and editors as approver; production also excludes the owner and the submitter.
 - The demonstration compares people by name; production by user id. Dates come from the browser there and from the server (UTC) here.
-- In the demonstration an emergency change on a 0.x draft keeps the draft number; production records 1.0.
 
 ## Known gaps
 
@@ -232,8 +238,8 @@ From the [gap report](../../rbac-gap-report.md):
 
 | ID | Risk | Status | Finding |
 |---|---|---|---|
-| GAP-016 | Medium | Open | Offboarding can make the named approver the policy owner |
-| GAP-017 | Medium | Open | Emergency publication stays live when retrospective approval is rejected or never given |
+| GAP-016 | Medium | Fixed in #PR (not yet released) | Offboarding can make the named approver the policy owner |
+| GAP-017 | Medium | Fixed in #PR (not yet released) | Emergency publication stays live when retrospective approval is rejected or never given |
 | GAP-018 | Low | Open | Acknowledgement count and reminders include people who cannot acknowledge |
 | GAP-019 | Low | Open | Readers receive approval and draft details through the change log |
 | GAP-020 | Low | Open | An approved but unpublished version can block the policy |

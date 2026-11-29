@@ -101,7 +101,14 @@ export function assignOwner(id: string, owner: string, ownerId = "") {
   return viaApi<Res>(() => {
     const g = gate(id, "Only the AI system owner or an admin can change this"); if (isFail(g)) return g;
     if (!peopleNames().includes(owner)) return fail("Choose an owner from the list");
-    g.a.owner = owner; return { ok: true };
+    const a = g.a; const from = a.owner as string; const add = (l: string[] | undefined) => [...new Set([...(l || []), from])];
+    // The outgoing owner stays excluded from the decisions still open on the system (as the server does): moving ownership away is no way round it.
+    if (from && from !== owner) {
+      if (a.status === "In review") a.formerOwners = add(a.formerOwners);
+      if (a.euState?.state === "Draft") a.euState.formerOwners = add(a.euState.formerOwners);
+      if (["Draft", "Submitted", "Changes requested"].includes(a.fria?.review)) a.fria.formerOwners = add(a.fria.formerOwners);
+    }
+    a.owner = owner; return { ok: true };
   }, () => post<Res>(`/ai/systems/${enc(id)}/owner`, { owner, ownerId }));
 }
 /** Prototype: aiEvidence. The source only stamps a file name; there is no upload. */
@@ -121,9 +128,10 @@ export function toggleReview(id: string, reason = "") {
     if (a.status === "In review") {
       assertRole("completing the review (approval)", "admin", "owner");
       assertNotSelf("you registered or own this AI system, so a different admin or owner must complete its review", a.registeredBy, a.owner);
-      a.status = "Approved"; a.lastReview = todayGB(); a.reviewedBy = getActor().name; return { ok: true, name: a.name as string, completed: true };
+      assertNotSelf("you owned this AI system during this review, so a different admin or owner must complete it", ...(a.formerOwners || []));
+      a.status = "Approved"; a.lastReview = todayGB(); a.reviewedBy = getActor().name; delete a.formerOwners; return { ok: true, name: a.name as string, completed: true };
     }
-    a.status = "In review"; return { ok: true, name: a.name as string, completed: false };
+    a.status = "In review"; delete a.formerOwners; return { ok: true, name: a.name as string, completed: false };
   }, () => post<Res<{ name: string; completed: boolean }>>(`/ai/systems/${enc(id)}/review`, { reason }));
 }
 /** Prototype: aiArchive. Archiving is an approval: requested here, applied when a second admin/owner (not the requester, not the system owner) approves. */
@@ -165,7 +173,7 @@ export function saveEuDraft(id: string, q: EuAnswers) {
     // A draft only PROPOSES the class: the tier and guardrail it implies are applied when a second person confirms (an approved/confirmed state is never silently overwritten).
     a.euClass = cls; a.euRationale = rat;
     a.euDraft = { tier: (cls === "High-risk" || cls === "Prohibited") ? "High" : cls === "Limited risk" ? "Medium" : "Low", guardrail: cls === "Prohibited" ? "Blocked" : cls === "High-risk" ? "Restricted" : cls === "Limited risk" ? "Standard" : "Controlled" };
-    a.euState = { state: "Draft", draftBy: getActor().name, by: "", at: "" };
+    a.euState = { state: "Draft", draftBy: getActor().name, by: "", at: "", formerOwners: a.euState?.state === "Draft" ? a.euState.formerOwners || [] : [] };
     return { ok: true };
   }, () => post<Res>(`/ai/systems/${enc(id)}/eu-classification`, q));
 }
@@ -177,6 +185,7 @@ export function confirmEu(id: string) {
     const st = a.euState || {}; const me = getActor();
     if (st.state !== "Draft") return fail("There is no draft classification to confirm");
     assertNotSelf("a different person than the drafter or the system owner must confirm this classification", st.draftBy, a.owner);
+    assertNotSelf("you owned this AI system while this classification was a draft, so a different person must confirm it", ...(st.formerOwners || []));
     if (a.euDraft) { a.tier = a.euDraft.tier; a.guardrail = a.euDraft.guardrail; delete a.euDraft; }
     a.euState = { state: "Confirmed", draftBy: st.draftBy || a.owner, by: me.name + " (" + (me.base === "owner" ? "Owner" : "Admin") + ")", at: todayGB() };
     return { ok: true };
@@ -191,7 +200,8 @@ export function saveFria(id: string, input: { status: string; summary: string })
     if (prev.review === "Submitted") return fail("This assessment is awaiting approval and cannot be edited");
     // Immutable approvals: an approved assessment is kept as a version and the edit starts a new draft that needs approval again.
     if (prev.review === "Approved") { a.friaVersions = [...(a.friaVersions || []), { ...prev }]; }
-    a.fria = { status: st, date: st === "Complete" ? todayGB() : (prev.date || ""), by: getActor().name, summary: clampText(input.summary, 2000), review: "Draft", submittedBy: "", approvedBy: "", version: (prev.review === "Approved" ? (prev.version || 1) + 1 : (prev.version || 1)) };
+    a.fria = { status: st, date: st === "Complete" ? todayGB() : (prev.date || ""), by: getActor().name, summary: clampText(input.summary, 2000), review: "Draft", submittedBy: "", approvedBy: "", version: (prev.review === "Approved" ? (prev.version || 1) + 1 : (prev.version || 1)),
+      formerOwners: ["Draft", "Submitted", "Changes requested"].includes(prev.review) ? prev.formerOwners || [] : [] };
     return { ok: true };
   }, () => post<Res>(`/ai/systems/${enc(id)}/impact-assessment`, input));
 }
@@ -211,6 +221,7 @@ export function approveFria(id: string) {
     const f = a.fria || {};
     if (f.review !== "Submitted") return fail("Nothing is awaiting approval");
     assertNotSelf("a different person than the submitter, the author or the system owner must approve this impact assessment", ...aiForbidden(a, f.submittedBy, f.by));
+    assertNotSelf("you owned this AI system while this impact assessment was open, so a different person must approve it", ...(f.formerOwners || []));
     f.review = "Approved"; f.status = "Complete"; f.approvedBy = getActor().name; f.date = f.date || todayGB();
     a.evidence = "D-07 AI system impact assessment " + nowStamp().slice(0, 10) + ".pdf";
     return { ok: true };
@@ -223,6 +234,7 @@ export function returnFria(id: string, reason = "") {
     const f = a.fria || {};
     if (f.review !== "Submitted") return fail("Nothing is awaiting review");
     assertNotSelf("a different person than the submitter or the system owner must review this", ...aiForbidden(a, f.submittedBy));
+    assertNotSelf("you owned this AI system while this impact assessment was open, so a different person must review it", ...(f.formerOwners || []));
     f.review = "Changes requested"; return { ok: true };
   }, () => post<Res>(`/ai/systems/${enc(id)}/impact-assessment/return`, { reason }));
 }

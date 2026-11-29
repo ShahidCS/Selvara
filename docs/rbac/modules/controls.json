@@ -113,7 +113,7 @@
       "from": "Test Needs data",
       "to": "Test Pass / Fail",
       "action": "Record result (manual tests only, note of at least 10 characters)",
-      "by": "Company Admin, Owner or Risk Analyst"
+      "by": "Company Admin, Owner or Risk Analyst who does not own a control the test covers"
     },
     {
       "from": "Automated test Pass",
@@ -125,7 +125,7 @@
   "steps": [
     "**Company Admin or Owner** adopts controls from the library (up to 200 at once, one owner) or creates a custom control → status Needs evidence → audited",
     "**Company Admin or Owner** maps the control to framework requirements → readiness counts it",
-    "**Company Admin or Owner** builds a manual test linked to a control; **Risk Analyst, Admin or Owner** records its result with a note → the control's status follows its tests → `control.failed` webhook on Fail",
+    "**Company Admin or Owner** builds a manual test linked to a control; **Risk Analyst, Admin or Owner** who does not own a control the test covers records its result with a note → the control's status follows its tests → `control.failed` webhook on Fail",
     "For a control without tests, **its owner** (admin or owner role) changes the status with a reason and records an attestation statement",
     "**Company Admin or Owner** requests an exception (reason, compensating control, expiry up to 12 months) → **a different admin or owner**, neither the requester nor the control owner, approves or rejects with a reason within 14 days",
     "**Risk Analyst, Admin or Owner** asks the owner for evidence → in-app notice to the owner (nothing else is tracked)"
@@ -133,8 +133,8 @@
   "sod": [
     "Exceptions: one approver (admin or owner) who is neither the requester nor the control owner (current owner, and the owner at request time through the request's forbid list); checked by decideExceptionBlock, approvalBlock and the database trigger on approval votes. Reason of at least 10 characters; one pending request per control; the requester may withdraw.",
     "Attestation and manual status: only the named control owner (compared by user id) holding the admin or owner role; no second person reviews either, and nothing is locked afterwards.",
-    "Test results: any admin, owner or analyst, including the owner of the control the test supports; no independence check between tester and control owner.",
-    "Ownership: any admin or owner can reassign any control to any active member, including themselves, alone (gap)."
+    "Test results: any admin, owner or analyst who does not own a control the test covers (the owner never tests their own control, nor deactivates its tests).",
+    "Ownership: any admin or owner can reassign any control to any other active member, alone; never to themselves (another admin or owner assigns it to them). Creating or adopting controls can still name the creator as owner (GAP-091)."
   ],
   "deletion": [
     "Controls cannot be deleted, archived or retired (no route).",
@@ -222,7 +222,7 @@
     },
     {
       "case": "Record reassigned",
-      "behaviour": "The new owner takes over attestation and manual status at once; the existing attestation keeps the previous person's name. Both the owner at request time and the current owner are excluded from approving a pending exception. A control can be given to any active member, including roles that can never attest (employee, auditor, vendor contact)."
+      "behaviour": "The new owner takes over attestation and manual status at once; the existing attestation keeps the previous person's name. Both the owner at request time and the current owner are excluded from approving a pending exception. A control can be given to any active member except the person assigning it, including roles that can never attest (employee, auditor, vendor contact)."
     },
     {
       "case": "Plan limit reached",
@@ -244,7 +244,7 @@
     },
     {
       "q": "Who marks a control effective (or the equivalent attestation)?",
-      "a": "'Effective' is status Pass. It is set either by the linked tests (a Pass recorded by an admin, owner or analyst, or an integration sync) or, without tests, by the control owner's manual status change. Attestation is a separate statement made only by the control owner holding the admin or owner role. Neither needs a second person or any evidence; an owner can also reassign a control to themselves first (gap)."
+      "a": "'Effective' is status Pass. It is set either by the linked tests (a Pass recorded by an admin, owner or analyst, or an integration sync) or, without tests, by the control owner's manual status change. Attestation is a separate statement made only by the control owner holding the admin or owner role. Neither needs a second person or any evidence. No one can reassign a control to themselves, and the owner of a control does not record its manual test results; an admin or owner who creates or adopts a control naming themselves owner can still set it Pass alone (GAP-091)."
     },
     {
       "q": "How are testing frequency and overdue status set?",
@@ -252,7 +252,7 @@
     },
     {
       "q": "Who runs or records tests?",
-      "a": "Company Admin, Owner or Risk Analyst. 'Run now' and 'Sync all tests' do not execute anything: they re-stamp the last-run time and re-derive control status from existing results. 'Record result' (manual tests only) sets Pass, Fail or Needs data with a note of at least 10 characters. Integration tests are recorded only by their integration's sync. Creating and deactivating tests: admin or owner."
+      "a": "Company Admin, Owner or Risk Analyst. 'Run now' and 'Sync all tests' do not execute anything: they re-stamp the last-run time and re-derive control status from existing results. 'Record result' (manual tests only) sets Pass, Fail or Needs data with a note of at least 10 characters; the owner of a control the test covers cannot record it. Integration tests are recorded only by their integration's sync. Creating and deactivating tests: admin or owner."
     }
   ],
   "demoDifferences": [
@@ -676,7 +676,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Tests only: deactivating a manual test (kept as removed). Controls cannot be deleted; integration tests go when the integration is disconnected.",
+        "admin": "Tests only: deactivating a manual test (kept as removed), not by the owner of a control the test covers. Controls cannot be deleted; integration tests go when the integration is disconnected.",
         "owner": "Same as admin."
       },
       "sources": [
@@ -694,6 +694,11 @@
           "file": "front-end/src/server/ws/assurance.ts",
           "find": "refuse(\"This test belongs to an integration. Disconnect the integration, or unlink the test from controls in Integrations.\");",
           "what": "integration tests refused"
+        },
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "so someone else must deactivate it.",
+          "what": "not the owner of a covered control"
         }
       ]
     },
@@ -738,14 +743,19 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "To any active member, including themselves.",
-        "owner": "To any active member, including themselves."
+        "admin": "To any other active member; never to themselves (another admin or owner assigns it to them).",
+        "owner": "As Company Admin."
       },
       "sources": [
         {
           "file": "front-end/src/server/ws/assurance.ts",
           "find": "if (action === \"owner\") {",
           "what": "owner change"
+        },
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "if (o.id === me.id) refuse(\"Segregation of duties: you cannot make yourself the owner of a control. Ask another admin or owner to assign it to you.\");",
+          "what": "not to oneself"
         },
         {
           "file": "front-end/src/server/ws/assurance.ts",
@@ -1019,9 +1029,9 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Manual tests only; note of at least 10 characters.",
-        "owner": "Manual tests only.",
-        "analyst": "Manual tests only."
+        "admin": "Manual tests only; note of at least 10 characters; not by the owner of a control the test covers.",
+        "owner": "As Company Admin.",
+        "analyst": "As Company Admin."
       },
       "sources": [
         {
@@ -1033,6 +1043,11 @@
           "file": "front-end/src/server/ws/assurance.ts",
           "find": "refuse(\"This test is recorded by its integration. Sync it in Integrations instead.\");",
           "what": "integration tests refused"
+        },
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "if (owned.length) refuse(`Segregation of duties: you own ${owned.join(\", \")}, which this test covers, so someone else must record its result.`);",
+          "what": "not the owner of a covered control"
         },
         {
           "file": "front-end/src/lib/rulesWs.ts",
@@ -1076,31 +1091,27 @@
       "id": "GAP-005",
       "title": "One person can take ownership of a control and declare it Pass",
       "category": "Missing segregation of duties",
-      "description": "Any Company Admin or Owner can reassign any control to themselves (no self check, unlike policy reassignment) and then, as owner, set its status to Pass with a reason or record an attestation; for a control with a manual test, any admin, owner or analyst (including the control owner) can record a Pass result. No second person or evidence is involved. SOD_MATRIX section 1 says the owner of a record never confirms it, while its Control row lets the owner attest and change status.",
+      "description": "Before this fix: Any Company Admin or Owner can reassign any control to themselves (no self check, unlike policy reassignment) and then, as owner, set its status to Pass with a reason or record an attestation; for a control with a manual test, any admin, owner or analyst (including the control owner) can record a Pass result. No second person or evidence is involved. SOD_MATRIX section 1 says the owner of a record never confirms it, while its Control row lets the owner attest and change status.",
       "evidence": [
         {
           "file": "front-end/src/server/ws/assurance.ts",
-          "find": "if (action === \"owner\") {",
-          "what": "owner change with only the admin/owner role check"
-        },
-        {
-          "file": "front-end/src/lib/rulesWs.ts",
-          "find": "export function setStatusBlock(role: string, isOwner: boolean, owner: string, linkedTests: number): string | null {",
-          "what": "the owner sets the status alone"
+          "find": "if (o.id === me.id) refuse(\"Segregation of duties: you cannot make yourself the owner of a control. Ask another admin or owner to assign it to you.\");",
+          "what": "no one takes a control over themselves"
         },
         {
           "file": "front-end/src/server/ws/assurance.ts",
-          "find": "if (action === \"result\") { // a manual test: a person records what they found",
-          "what": "no check that the tester is not the control owner"
+          "find": "if (owned.length) refuse(`Segregation of duties: you own ${owned.join(\", \")}, which this test covers, so someone else must record its result.`);",
+          "what": "the owner of a covered control does not record a manual test result"
         },
         {
           "file": "docs/security/SOD_MATRIX.md",
           "find": "| Control | Attest / change status / accept exception | control owner |",
-          "what": "the documented rule"
+          "what": "the documented owner rule (attestation and manual status stay with the owner)"
         }
       ],
       "risk": "M",
-      "recommendation": "Refuse self-reassignment of controls, and require an independent reviewer (not the owner) to confirm a manual Pass or a manual test result, or at least for attestation."
+      "recommendation": "Refuse self-reassignment of controls, and require an independent reviewer (not the owner) to confirm a manual Pass or a manual test result, or at least for attestation.",
+      "fixed": "#PR (not yet released)"
     },
     {
       "id": "GAP-006",
@@ -1181,6 +1192,31 @@
       ],
       "risk": "L",
       "recommendation": "Link evidence to controls (and requests), or change the wording."
+    },
+    {
+      "id": "GAP-091",
+      "title": "A control's creator can name themselves owner and declare it Pass alone",
+      "category": "Missing segregation of duties",
+      "description": "Since the fix for GAP-005, no one can take an existing control over by reassignment, test a control they own or deactivate its tests. Other routes still give a person a control they then declare Pass alone: creating a custom control or adopting library controls can name the acting admin or owner as the owner, and offboarding a non-privileged control owner (one admin, at once) can transfer their controls to the offboarding admin. The owner of a control without tests sets its status to Pass (with a reason) and attests it alone, as SOD_MATRIX's Control row allows; nothing independent confirms a manual Pass.",
+      "evidence": [
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export function setStatusBlock(role: string, isOwner: boolean, owner: string, linkedTests: number): string | null {",
+          "what": "the owner sets a manual status alone"
+        },
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "const owner = await memberRef(d, c.actor, { id: r.body.ownerId });",
+          "what": "adoption takes any member as owner, the actor included"
+        },
+        {
+          "file": "front-end/src/server/ws/people.ts",
+          "find": "const to = pickOne(members.filter((m) => [\"admin\", \"owner\"].includes(m.role) && m.id !== pid)",
+          "what": "offboarding can transfer owned controls to the offboarding admin"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Require a second person (or accepted evidence) for a manual Pass, or a linked test recorded by someone else; or name someone other than the creator as owner when controls are created or adopted."
     }
   ]
 }

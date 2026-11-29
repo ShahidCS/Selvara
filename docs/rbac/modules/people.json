@@ -584,7 +584,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Offboarding: not themselves; password re-confirmed; owned controls and policies go to another admin or owner; never the last admin; a privileged person needs a second admin or owner. Membership ends (row kept), grants and contractor record are soft-removed.",
+        "admin": "Offboarding: not themselves; password re-confirmed; owned controls and policies go to another admin or owner (a policy version naming them as approver returns to draft); never the last admin; a privileged person needs a second admin or owner. Membership ends (row kept), grants and contractor record are soft-removed.",
         "owner": "As Company Admin."
       },
       "sources": [
@@ -741,7 +741,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Immediate for a non-privileged person; a privileged person (admin/owner role or Admin-level grant) needs a second admin or owner within 72 h.",
+        "admin": "Immediate for a non-privileged person; a privileged person (admin/owner role or Admin-level grant) needs a second admin or owner within 72 h. The leaver's pending access requests are denied and any second approval still waiting on them is closed, so it cannot grant access later.",
         "owner": "As Company Admin."
       },
       "sources": [
@@ -754,6 +754,11 @@
           "file": "front-end/src/server/ws/people.ts",
           "find": "The last remaining admin cannot be offboarded.",
           "what": "last admin protected"
+        },
+        {
+          "file": "front-end/src/server/ws/people.ts",
+          "find": "if (a?.status === \"Pending\") await t.setApproval(a.id, \"Rejected\", \"Offboarding\");",
+          "what": "pending second approvals closed"
         }
       ],
       "extra": true

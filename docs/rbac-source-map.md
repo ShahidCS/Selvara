@@ -76,14 +76,14 @@ Workspace › Overview · `/ws/work`, `/ws/me (redirects to /ws/work?tab=policie
 
 | Action | Evidence |
 |---|---|
-| View (list) | [src/server/ws/insight.ts:86](../front-end/src/server/ws/insight.ts#L86) work route (module work)<br>[src/server/ws/insight.ts:31](../front-end/src/server/ws/insight.ts#L31) own issues only<br>[src/server/ws/insight.ts:44](../front-end/src/server/ws/insight.ts#L44) only decisions they may take<br>[src/server/ws/policies.ts:278](../front-end/src/server/ws/policies.ts#L278) personal data route (module me) |
+| View (list) | [src/server/ws/insight.ts:86](../front-end/src/server/ws/insight.ts#L86) work route (module work)<br>[src/server/ws/insight.ts:31](../front-end/src/server/ws/insight.ts#L31) own issues only<br>[src/server/ws/insight.ts:44](../front-end/src/server/ws/insight.ts#L44) only decisions they may take<br>[src/server/ws/policies.ts:336](../front-end/src/server/ws/policies.ts#L336) personal data route (module me) |
 | View (detail) | Not implemented: no route or function for this action. |
 | Create | [src/server/ws/insight.ts:109](../front-end/src/server/ws/insight.ts#L109) vendor request route (module work)<br>[src/server/ws/insight.ts:96](../front-end/src/server/ws/insight.ts#L96) 20 waiting per person<br>[src/server/ws/insight.ts:95](../front-end/src/server/ws/insight.ts#L95) one per vendor name |
 | Edit | Not implemented: no route or function for this action. |
 | Edit after approval | Not implemented: no route or function for this action. |
 | Assign / reassign | Not implemented: no route or function for this action. |
 | Submit for review | Not implemented: no route or function for this action. |
-| Approve | [src/lib/rules.ts:33](../front-end/src/lib/rules.ts#L33) shared approval rule<br>[src/server/ws/insight.ts:43](../front-end/src/server/ws/insight.ts#L43) kinds listed in My Work<br>[src/server/ws/issues.ts:118](../front-end/src/server/ws/issues.ts#L118) analysts may verify issue closures<br>[src/server/ws/foureyes.ts:50](../front-end/src/server/ws/foureyes.ts#L50) module decision route (example) |
+| Approve | [src/lib/rules.ts:33](../front-end/src/lib/rules.ts#L33) shared approval rule<br>[src/server/ws/insight.ts:43](../front-end/src/server/ws/insight.ts#L43) kinds listed in My Work<br>[src/server/ws/issues.ts:122](../front-end/src/server/ws/issues.ts#L122) analysts may verify issue closures<br>[src/server/ws/foureyes.ts:50](../front-end/src/server/ws/foureyes.ts#L50) module decision route (example) |
 | Reject / return | [src/lib/rules.ts:29](../front-end/src/lib/rules.ts#L29) same checks for reject |
 | Comment | Not implemented: no route or function for this action. |
 | Upload attachment | Not implemented: no route or function for this action. |
@@ -95,7 +95,7 @@ Workspace › Overview · `/ws/work`, `/ws/me (redirects to /ws/work?tab=policie
 | Change owner | Not implemented: no route or function for this action. |
 | Bulk import | Not implemented: no route or function for this action. |
 | Bulk edit | Not implemented: no route or function for this action. |
-| Acknowledge a published policy * | [src/server/ws/policies.ts:57](../front-end/src/server/ws/policies.ts#L57) live version only<br>[src/server/ws/policies.ts:133](../front-end/src/server/ws/policies.ts#L133) auditors refused |
+| Acknowledge a published policy * | [src/server/ws/policies.ts:65](../front-end/src/server/ws/policies.ts#L65) live version only<br>[src/server/ws/policies.ts:187](../front-end/src/server/ws/policies.ts#L187) auditors refused |
 | Delegate my approvals (named-approver slot) * | [src/server/ws/delegation.ts:66](../front-end/src/server/ws/delegation.ts#L66) create route (module me)<br>[src/lib/rulesWs.ts:191](../front-end/src/lib/rulesWs.ts#L191) delegator role<br>[src/lib/rulesWs.ts:192](../front-end/src/lib/rulesWs.ts#L192) delegate role<br>[src/lib/rulesWs.ts:189](../front-end/src/lib/rulesWs.ts#L189) 14-day maximum<br>[src/server/ws/delegation.ts:27](../front-end/src/server/ws/delegation.ts#L27) never for requests the delegator raised or is excluded from |
 | End a delegation * | [src/server/ws/delegation.ts:66](../front-end/src/server/ws/delegation.ts#L66) revoke route<br>[src/server/ws/delegation.ts:60](../front-end/src/server/ws/delegation.ts#L60) delegator or any company admin |
 
@@ -105,26 +105,26 @@ Workspace › Overview · `/ws/reports`
 
 | Action | Evidence |
 |---|---|
-| View (list) | [src/server/ws/reports.ts:152](../front-end/src/server/ws/reports.ts#L152) list route (module reports)<br>[src/data/roles.json:124](../front-end/src/data/roles.json#L124) reports: admin (*) and owner |
+| View (list) | [src/server/ws/reports.ts:155](../front-end/src/server/ws/reports.ts#L155) list route (module reports)<br>[src/data/roles.json:124](../front-end/src/data/roles.json#L124) reports: admin (*) and owner |
 | View (detail) | Not implemented: no route or function for this action. |
-| Create | [src/server/ws/reports.ts:152](../front-end/src/server/ws/reports.ts#L152) schedule route<br>[src/lib/rulesWs.ts:315](../front-end/src/lib/rulesWs.ts#L315) admin or owner |
-| Edit | [src/server/ws/reports.ts:152](../front-end/src/server/ws/reports.ts#L152) upsert by pack name |
-| Edit after approval | [src/server/ws/reports.ts:97](../front-end/src/server/ws/reports.ts#L97) reason to replace an external schedule |
+| Create | [src/server/ws/reports.ts:155](../front-end/src/server/ws/reports.ts#L155) schedule route<br>[src/lib/rulesWs.ts:315](../front-end/src/lib/rulesWs.ts#L315) admin or owner |
+| Edit | [src/server/ws/reports.ts:155](../front-end/src/server/ws/reports.ts#L155) upsert by pack name |
+| Edit after approval | [src/server/ws/reports.ts:100](../front-end/src/server/ws/reports.ts#L100) reason to replace an external schedule |
 | Assign / reassign | Not implemented: no route or function for this action. |
-| Submit for review | [src/server/ws/reports.ts:106](../front-end/src/server/ws/reports.ts#L106) four-eyes request, admin approvers |
-| Approve | [src/server/ws/reports.ts:152](../front-end/src/server/ws/reports.ts#L152) decision route<br>[src/server/ws/reports.ts:140](../front-end/src/server/ws/reports.ts#L140) vote recorded (database refuses the requester) |
-| Reject / return | [src/server/ws/reports.ts:137](../front-end/src/server/ws/reports.ts#L137) rejection logged |
+| Submit for review | [src/server/ws/reports.ts:109](../front-end/src/server/ws/reports.ts#L109) four-eyes request, admin approvers |
+| Approve | [src/server/ws/reports.ts:155](../front-end/src/server/ws/reports.ts#L155) decision route<br>[src/server/ws/reports.ts:143](../front-end/src/server/ws/reports.ts#L143) vote recorded (database refuses the requester) |
+| Reject / return | [src/server/ws/reports.ts:140](../front-end/src/server/ws/reports.ts#L140) rejection logged |
 | Comment | Not implemented: no route or function for this action. |
 | Upload attachment | Not implemented: no route or function for this action. |
-| Download / export | [src/server/ws/reports.ts:152](../front-end/src/server/ws/reports.ts#L152) generate route |
+| Download / export | [src/server/ws/reports.ts:155](../front-end/src/server/ws/reports.ts#L155) generate route |
 | Archive | Not implemented: no route or function for this action. |
 | Restore | Not implemented: no route or function for this action. |
-| Soft delete | [src/server/ws/reports.ts:152](../front-end/src/server/ws/reports.ts#L152) remove route<br>[src/server/ws/reports.ts:116](../front-end/src/server/ws/reports.ts#L116) reason for external schedules<br>[src/server/ws/store.ts:91](../front-end/src/server/ws/store.ts#L91) soft delete |
+| Soft delete | [src/server/ws/reports.ts:155](../front-end/src/server/ws/reports.ts#L155) remove route<br>[src/server/ws/reports.ts:119](../front-end/src/server/ws/reports.ts#L119) reason for external schedules<br>[src/server/ws/store.ts:91](../front-end/src/server/ws/store.ts#L91) soft delete |
 | Hard delete | Not implemented: no route or function for this action. |
 | Change owner | Not implemented: no route or function for this action. |
 | Bulk import | Not implemented: no route or function for this action. |
 | Bulk edit | Not implemented: no route or function for this action. |
-| Withdraw distribution request * | [src/server/ws/reports.ts:130](../front-end/src/server/ws/reports.ts#L130) requester only |
+| Withdraw distribution request * | [src/server/ws/reports.ts:133](../front-end/src/server/ws/reports.ts#L133) requester only |
 | Send scheduled pack by email * | [src/server/ws/reports.ts:22](../front-end/src/server/ws/reports.ts#L22) no delivery |
 
 ## Frameworks
@@ -133,29 +133,29 @@ Workspace › Assurance · `/ws/frameworks`
 
 | Action | Evidence |
 |---|---|
-| View (list) | [src/server/ws/assurance.ts:364](../front-end/src/server/ws/assurance.ts#L364) the only read route of the module<br>[src/server/ws/assurance.ts:109](../front-end/src/server/ws/assurance.ts#L109) an auditor sees only the frameworks of their live engagements<br>[src/server/ws/common.ts:37](../front-end/src/server/ws/common.ts#L37) wsRoute: the role must list the module in ROLE_MODS (deny by default)<br>[src/server/ws/common.ts:36](../front-end/src/server/ws/common.ts#L36) platform staff (super, support) are refused on every workspace route |
-| View (detail) | [src/server/ws/assurance.ts:364](../front-end/src/server/ws/assurance.ts#L364) the only read route of the module<br>[src/server/ws/assurance.ts:132](../front-end/src/server/ws/assurance.ts#L132) for an auditor, every framework route answers 404 outside their scope (the data route filters the same way) |
-| Create | [src/server/ws/assurance.ts:364](../front-end/src/server/ws/assurance.ts#L364) add a custom framework<br>[src/lib/rulesWs.ts:39](../front-end/src/lib/rulesWs.ts#L39) framework administration: admin or owner (super is never reached: platform staff are refused first)<br>[src/lib/rulesWs.ts:47](../front-end/src/lib/rulesWs.ts#L47) short name, unique id, 1 to 300 requirements |
-| Edit | [src/server/ws/assurance.ts:364](../front-end/src/server/ws/assurance.ts#L364) scope and snooze<br>[src/server/ws/assurance.ts:365](../front-end/src/server/ws/assurance.ts#L365) requirement not applicable / applicable again<br>[src/server/ws/assurance.ts:365](../front-end/src/server/ws/assurance.ts#L365) map or unmap a control on a requirement<br>[src/lib/rulesWs.ts:39](../front-end/src/lib/rulesWs.ts#L39) framework administration: admin or owner (super is never reached: platform staff are refused first) |
-| Edit after approval | [src/server/ws/assurance.ts:364](../front-end/src/server/ws/assurance.ts#L364) the full route list: no delete, archive, rename or approval route. Frameworks have no approval state. |
-| Assign / reassign | [src/server/ws/assurance.ts:364](../front-end/src/server/ws/assurance.ts#L364) the full route list: no delete, archive, rename or approval route. Frameworks have no owner or assignee. |
-| Submit for review | [src/server/ws/assurance.ts:364](../front-end/src/server/ws/assurance.ts#L364) the full route list: no delete, archive, rename or approval route. No review workflow. |
-| Approve | [src/server/ws/assurance.ts:364](../front-end/src/server/ws/assurance.ts#L364) the full route list: no delete, archive, rename or approval route. No review workflow. |
-| Reject / return | [src/server/ws/assurance.ts:364](../front-end/src/server/ws/assurance.ts#L364) the full route list: no delete, archive, rename or approval route. No review workflow. |
-| Comment | [src/server/ws/assurance.ts:364](../front-end/src/server/ws/assurance.ts#L364) the full route list: no delete, archive, rename or approval route. No comments. |
-| Upload attachment | [src/server/ws/assurance.ts:364](../front-end/src/server/ws/assurance.ts#L364) the full route list: no delete, archive, rename or approval route. No files in this module. |
+| View (list) | [src/server/ws/assurance.ts:373](../front-end/src/server/ws/assurance.ts#L373) the only read route of the module<br>[src/server/ws/assurance.ts:109](../front-end/src/server/ws/assurance.ts#L109) an auditor sees only the frameworks of their live engagements<br>[src/server/ws/common.ts:37](../front-end/src/server/ws/common.ts#L37) wsRoute: the role must list the module in ROLE_MODS (deny by default)<br>[src/server/ws/common.ts:36](../front-end/src/server/ws/common.ts#L36) platform staff (super, support) are refused on every workspace route |
+| View (detail) | [src/server/ws/assurance.ts:373](../front-end/src/server/ws/assurance.ts#L373) the only read route of the module<br>[src/server/ws/assurance.ts:132](../front-end/src/server/ws/assurance.ts#L132) for an auditor, every framework route answers 404 outside their scope (the data route filters the same way) |
+| Create | [src/server/ws/assurance.ts:373](../front-end/src/server/ws/assurance.ts#L373) add a custom framework<br>[src/lib/rulesWs.ts:39](../front-end/src/lib/rulesWs.ts#L39) framework administration: admin or owner (super is never reached: platform staff are refused first)<br>[src/lib/rulesWs.ts:47](../front-end/src/lib/rulesWs.ts#L47) short name, unique id, 1 to 300 requirements |
+| Edit | [src/server/ws/assurance.ts:373](../front-end/src/server/ws/assurance.ts#L373) scope and snooze<br>[src/server/ws/assurance.ts:374](../front-end/src/server/ws/assurance.ts#L374) requirement not applicable / applicable again<br>[src/server/ws/assurance.ts:374](../front-end/src/server/ws/assurance.ts#L374) map or unmap a control on a requirement<br>[src/lib/rulesWs.ts:39](../front-end/src/lib/rulesWs.ts#L39) framework administration: admin or owner (super is never reached: platform staff are refused first) |
+| Edit after approval | [src/server/ws/assurance.ts:373](../front-end/src/server/ws/assurance.ts#L373) the full route list: no delete, archive, rename or approval route. Frameworks have no approval state. |
+| Assign / reassign | [src/server/ws/assurance.ts:373](../front-end/src/server/ws/assurance.ts#L373) the full route list: no delete, archive, rename or approval route. Frameworks have no owner or assignee. |
+| Submit for review | [src/server/ws/assurance.ts:373](../front-end/src/server/ws/assurance.ts#L373) the full route list: no delete, archive, rename or approval route. No review workflow. |
+| Approve | [src/server/ws/assurance.ts:373](../front-end/src/server/ws/assurance.ts#L373) the full route list: no delete, archive, rename or approval route. No review workflow. |
+| Reject / return | [src/server/ws/assurance.ts:373](../front-end/src/server/ws/assurance.ts#L373) the full route list: no delete, archive, rename or approval route. No review workflow. |
+| Comment | [src/server/ws/assurance.ts:373](../front-end/src/server/ws/assurance.ts#L373) the full route list: no delete, archive, rename or approval route. No comments. |
+| Upload attachment | [src/server/ws/assurance.ts:373](../front-end/src/server/ws/assurance.ts#L373) the full route list: no delete, archive, rename or approval route. No files in this module. |
 | Download / export | [src/server/ws/routes.ts:28](../front-end/src/server/ws/routes.ts#L28) the gap-assessment export is recorded for any role that may open Frameworks<br>[src/features/frameworks/FwDetail.tsx:45](../front-end/src/features/frameworks/FwDetail.tsx#L45) the CSV is built in the browser, then recorded<br>[src/features/frameworks/FrameworksModule.tsx:114](../front-end/src/features/frameworks/FrameworksModule.tsx#L114) the register's Export selected CSV (browser only, not recorded) |
-| Archive | [src/server/ws/assurance.ts:364](../front-end/src/server/ws/assurance.ts#L364) the full route list: no delete, archive, rename or approval route. Not implemented (snooze and scope are separate flags, not archiving). |
-| Restore | [src/server/ws/assurance.ts:364](../front-end/src/server/ws/assurance.ts#L364) the full route list: no delete, archive, rename or approval route. Nothing is archived or deleted. |
-| Soft delete | [src/server/ws/assurance.ts:364](../front-end/src/server/ws/assurance.ts#L364) the full route list: no delete, archive, rename or approval route. No delete route. |
-| Hard delete | [src/server/ws/assurance.ts:364](../front-end/src/server/ws/assurance.ts#L364) the full route list: no delete, archive, rename or approval route. No delete route. |
-| Change owner | [src/server/ws/assurance.ts:364](../front-end/src/server/ws/assurance.ts#L364) the full route list: no delete, archive, rename or approval route. Frameworks have no owner. |
-| Bulk import | [src/server/ws/assurance.ts:364](../front-end/src/server/ws/assurance.ts#L364) the full route list: no delete, archive, rename or approval route. No import; adding one framework accepts up to 300 requirement lines (see Create). |
-| Bulk edit | [src/server/ws/assurance.ts:364](../front-end/src/server/ws/assurance.ts#L364) the full route list: no delete, archive, rename or approval route. No bulk change. |
-| Bring into / take out of scope * | [src/server/ws/assurance.ts:364](../front-end/src/server/ws/assurance.ts#L364) scope and snooze<br>[src/server/ws/assurance.ts:138](../front-end/src/server/ws/assurance.ts#L138) sets the flag<br>[src/lib/rulesWs.ts:39](../front-end/src/lib/rulesWs.ts#L39) framework administration: admin or owner (super is never reached: platform staff are refused first) |
-| Snooze / resume * | [src/server/ws/assurance.ts:364](../front-end/src/server/ws/assurance.ts#L364) scope and snooze<br>[src/server/ws/assurance.ts:140](../front-end/src/server/ws/assurance.ts#L140) audited |
-| Mark requirement not applicable / applicable again * | [src/server/ws/assurance.ts:365](../front-end/src/server/ws/assurance.ts#L365) requirement not applicable / applicable again<br>[src/lib/rulesWs.ts:41](../front-end/src/lib/rulesWs.ts#L41) a justification of at least 15 characters |
-| Map / unmap a control on a requirement * | [src/server/ws/assurance.ts:365](../front-end/src/server/ws/assurance.ts#L365) map or unmap a control on a requirement<br>[src/server/ws/assurance.ts:57](../front-end/src/server/ws/assurance.ts#L57) both sides kept in step |
+| Archive | [src/server/ws/assurance.ts:373](../front-end/src/server/ws/assurance.ts#L373) the full route list: no delete, archive, rename or approval route. Not implemented (snooze and scope are separate flags, not archiving). |
+| Restore | [src/server/ws/assurance.ts:373](../front-end/src/server/ws/assurance.ts#L373) the full route list: no delete, archive, rename or approval route. Nothing is archived or deleted. |
+| Soft delete | [src/server/ws/assurance.ts:373](../front-end/src/server/ws/assurance.ts#L373) the full route list: no delete, archive, rename or approval route. No delete route. |
+| Hard delete | [src/server/ws/assurance.ts:373](../front-end/src/server/ws/assurance.ts#L373) the full route list: no delete, archive, rename or approval route. No delete route. |
+| Change owner | [src/server/ws/assurance.ts:373](../front-end/src/server/ws/assurance.ts#L373) the full route list: no delete, archive, rename or approval route. Frameworks have no owner. |
+| Bulk import | [src/server/ws/assurance.ts:373](../front-end/src/server/ws/assurance.ts#L373) the full route list: no delete, archive, rename or approval route. No import; adding one framework accepts up to 300 requirement lines (see Create). |
+| Bulk edit | [src/server/ws/assurance.ts:373](../front-end/src/server/ws/assurance.ts#L373) the full route list: no delete, archive, rename or approval route. No bulk change. |
+| Bring into / take out of scope * | [src/server/ws/assurance.ts:373](../front-end/src/server/ws/assurance.ts#L373) scope and snooze<br>[src/server/ws/assurance.ts:138](../front-end/src/server/ws/assurance.ts#L138) sets the flag<br>[src/lib/rulesWs.ts:39](../front-end/src/lib/rulesWs.ts#L39) framework administration: admin or owner (super is never reached: platform staff are refused first) |
+| Snooze / resume * | [src/server/ws/assurance.ts:373](../front-end/src/server/ws/assurance.ts#L373) scope and snooze<br>[src/server/ws/assurance.ts:140](../front-end/src/server/ws/assurance.ts#L140) audited |
+| Mark requirement not applicable / applicable again * | [src/server/ws/assurance.ts:374](../front-end/src/server/ws/assurance.ts#L374) requirement not applicable / applicable again<br>[src/lib/rulesWs.ts:41](../front-end/src/lib/rulesWs.ts#L41) a justification of at least 15 characters |
+| Map / unmap a control on a requirement * | [src/server/ws/assurance.ts:374](../front-end/src/server/ws/assurance.ts#L374) map or unmap a control on a requirement<br>[src/server/ws/assurance.ts:57](../front-end/src/server/ws/assurance.ts#L57) both sides kept in step |
 
 ## Controls & Tests
 
@@ -163,32 +163,32 @@ Workspace › Assurance · `/ws/controls`
 
 | Action | Evidence |
 |---|---|
-| View (list) | [src/server/ws/assurance.ts:366](../front-end/src/server/ws/assurance.ts#L366) the read route (controls, tests, exception requests, members, library)<br>[src/server/ws/assurance.ts:99](../front-end/src/server/ws/assurance.ts#L99) an auditor sees only controls shared with their live engagements, and tests supporting them<br>[src/server/ws/common.ts:37](../front-end/src/server/ws/common.ts#L37) wsRoute: the role must list the module in ROLE_MODS (deny by default)<br>[src/server/ws/common.ts:36](../front-end/src/server/ws/common.ts#L36) platform staff (super, support) are refused on every workspace route |
-| View (detail) | [src/server/ws/assurance.ts:366](../front-end/src/server/ws/assurance.ts#L366) the read route (controls, tests, exception requests, members, library)<br>[src/server/ws/assurance.ts:228](../front-end/src/server/ws/assurance.ts#L228) outside an auditor's scope a control does not exist (404) |
-| Create | [src/server/ws/assurance.ts:366](../front-end/src/server/ws/assurance.ts#L366) custom control<br>[src/server/ws/assurance.ts:368](../front-end/src/server/ws/assurance.ts#L368) manual test<br>[src/lib/rulesWs.ts:58](../front-end/src/lib/rulesWs.ts#L58) changing controls: admin or owner |
-| Edit | [src/server/ws/assurance.ts:258](../front-end/src/server/ws/assurance.ts#L258) add a framework mapping (admin or owner)<br>[src/server/ws/assurance.ts:366](../front-end/src/server/ws/assurance.ts#L366) the full controls route list: no delete, archive, edit-details or comment route<br>[src/lib/rulesWs.ts:58](../front-end/src/lib/rulesWs.ts#L58) changing controls: admin or owner |
-| Edit after approval | [src/server/ws/assurance.ts:366](../front-end/src/server/ws/assurance.ts#L366) the full controls route list: no delete, archive, edit-details or comment route. Controls have no approval state (exceptions are separate records). |
+| View (list) | [src/server/ws/assurance.ts:375](../front-end/src/server/ws/assurance.ts#L375) the read route (controls, tests, exception requests, members, library)<br>[src/server/ws/assurance.ts:99](../front-end/src/server/ws/assurance.ts#L99) an auditor sees only controls shared with their live engagements, and tests supporting them<br>[src/server/ws/common.ts:37](../front-end/src/server/ws/common.ts#L37) wsRoute: the role must list the module in ROLE_MODS (deny by default)<br>[src/server/ws/common.ts:36](../front-end/src/server/ws/common.ts#L36) platform staff (super, support) are refused on every workspace route |
+| View (detail) | [src/server/ws/assurance.ts:375](../front-end/src/server/ws/assurance.ts#L375) the read route (controls, tests, exception requests, members, library)<br>[src/server/ws/assurance.ts:228](../front-end/src/server/ws/assurance.ts#L228) outside an auditor's scope a control does not exist (404) |
+| Create | [src/server/ws/assurance.ts:375](../front-end/src/server/ws/assurance.ts#L375) custom control<br>[src/server/ws/assurance.ts:377](../front-end/src/server/ws/assurance.ts#L377) manual test<br>[src/lib/rulesWs.ts:58](../front-end/src/lib/rulesWs.ts#L58) changing controls: admin or owner |
+| Edit | [src/server/ws/assurance.ts:258](../front-end/src/server/ws/assurance.ts#L258) add a framework mapping (admin or owner)<br>[src/server/ws/assurance.ts:375](../front-end/src/server/ws/assurance.ts#L375) the full controls route list: no delete, archive, edit-details or comment route<br>[src/lib/rulesWs.ts:58](../front-end/src/lib/rulesWs.ts#L58) changing controls: admin or owner |
+| Edit after approval | [src/server/ws/assurance.ts:375](../front-end/src/server/ws/assurance.ts#L375) the full controls route list: no delete, archive, edit-details or comment route. Controls have no approval state (exceptions are separate records). |
 | Assign / reassign | [src/server/ws/assurance.ts:276](../front-end/src/server/ws/assurance.ts#L276) the owner is the only assignment<br>[src/lib/rulesWs.ts:58](../front-end/src/lib/rulesWs.ts#L58) changing controls: admin or owner |
-| Submit for review | [src/server/ws/assurance.ts:366](../front-end/src/server/ws/assurance.ts#L366) the full controls route list: no delete, archive, edit-details or comment route. No review workflow for controls. |
-| Approve | [src/server/ws/assurance.ts:367](../front-end/src/server/ws/assurance.ts#L367) approve, reject or withdraw an exception request<br>[src/lib/rulesWs.ts:88](../front-end/src/lib/rulesWs.ts#L88) admin or owner, pending, neither requester nor control owner<br>[src/server/ws/assurance.ts:253](../front-end/src/server/ws/assurance.ts#L253) request: admin or owner, owner forbidden, 14 days<br>[supabase/migrations/0003_tenancy_foundation.sql:110](../supabase/migrations/0003_tenancy_foundation.sql#L110) the database refuses a vote by the requester or a forbidden person |
-| Reject / return | [src/server/ws/assurance.ts:367](../front-end/src/server/ws/assurance.ts#L367) approve, reject or withdraw an exception request<br>[src/lib/rulesWs.ts:88](../front-end/src/lib/rulesWs.ts#L88) admin or owner, pending, neither requester nor control owner |
-| Comment | [src/server/ws/assurance.ts:366](../front-end/src/server/ws/assurance.ts#L366) the full controls route list: no delete, archive, edit-details or comment route. No comments. |
-| Upload attachment | [src/server/ws/assurance.ts:366](../front-end/src/server/ws/assurance.ts#L366) the full controls route list: no delete, archive, edit-details or comment route. Controls hold no files; evidence is a separate register. |
+| Submit for review | [src/server/ws/assurance.ts:375](../front-end/src/server/ws/assurance.ts#L375) the full controls route list: no delete, archive, edit-details or comment route. No review workflow for controls. |
+| Approve | [src/server/ws/assurance.ts:376](../front-end/src/server/ws/assurance.ts#L376) approve, reject or withdraw an exception request<br>[src/lib/rulesWs.ts:88](../front-end/src/lib/rulesWs.ts#L88) admin or owner, pending, neither requester nor control owner<br>[src/server/ws/assurance.ts:253](../front-end/src/server/ws/assurance.ts#L253) request: admin or owner, owner forbidden, 14 days<br>[supabase/migrations/0003_tenancy_foundation.sql:110](../supabase/migrations/0003_tenancy_foundation.sql#L110) the database refuses a vote by the requester or a forbidden person |
+| Reject / return | [src/server/ws/assurance.ts:376](../front-end/src/server/ws/assurance.ts#L376) approve, reject or withdraw an exception request<br>[src/lib/rulesWs.ts:88](../front-end/src/lib/rulesWs.ts#L88) admin or owner, pending, neither requester nor control owner |
+| Comment | [src/server/ws/assurance.ts:375](../front-end/src/server/ws/assurance.ts#L375) the full controls route list: no delete, archive, edit-details or comment route. No comments. |
+| Upload attachment | [src/server/ws/assurance.ts:375](../front-end/src/server/ws/assurance.ts#L375) the full controls route list: no delete, archive, edit-details or comment route. Controls hold no files; evidence is a separate register. |
 | Download / export | [src/server/ws/routes.ts:28](../front-end/src/server/ws/routes.ts#L28) export kinds recorded for any role that may open Controls<br>[src/features/controls/services/controls.ts:22](../front-end/src/features/controls/services/controls.ts#L22) built in the browser from loaded data, then recorded |
-| Archive | [src/server/ws/assurance.ts:366](../front-end/src/server/ws/assurance.ts#L366) the full controls route list: no delete, archive, edit-details or comment route. No archive or retire. |
+| Archive | [src/server/ws/assurance.ts:375](../front-end/src/server/ws/assurance.ts#L375) the full controls route list: no delete, archive, edit-details or comment route. No archive or retire. |
 | Restore | [supabase/migrations/0008_workspace_records.sql:56](../supabase/migrations/0008_workspace_records.sql#L56) a removed test can never be brought back. No restore. |
-| Soft delete | [src/server/ws/assurance.ts:344](../front-end/src/server/ws/assurance.ts#L344) deactivate a test<br>[src/server/ws/assurance.ts:347](../front-end/src/server/ws/assurance.ts#L347) row kept with deleted_ms<br>[src/server/ws/assurance.ts:346](../front-end/src/server/ws/assurance.ts#L346) integration tests refused |
-| Hard delete | [src/server/ws/assurance.ts:366](../front-end/src/server/ws/assurance.ts#L366) the full controls route list: no delete, archive, edit-details or comment route. Nothing is hard-deleted.<br>[supabase/migrations/0008_workspace_records.sql:64](../supabase/migrations/0008_workspace_records.sql#L64) the application cannot delete rows |
-| Change owner | [src/server/ws/assurance.ts:276](../front-end/src/server/ws/assurance.ts#L276) owner change<br>[src/server/ws/assurance.ts:281](../front-end/src/server/ws/assurance.ts#L281) audited<br>[src/lib/rulesWs.ts:58](../front-end/src/lib/rulesWs.ts#L58) changing controls: admin or owner |
-| Bulk import | [src/server/ws/assurance.ts:366](../front-end/src/server/ws/assurance.ts#L366) adopt from the library<br>[src/server/ws/assurance.ts:208](../front-end/src/server/ws/assurance.ts#L208) up to 200 at once |
-| Bulk edit | [src/server/ws/assurance.ts:366](../front-end/src/server/ws/assurance.ts#L366) the full controls route list: no delete, archive, edit-details or comment route. No bulk change (Sync all tests is listed below). |
+| Soft delete | [src/server/ws/assurance.ts:351](../front-end/src/server/ws/assurance.ts#L351) deactivate a test<br>[src/server/ws/assurance.ts:356](../front-end/src/server/ws/assurance.ts#L356) row kept with deleted_ms<br>[src/server/ws/assurance.ts:353](../front-end/src/server/ws/assurance.ts#L353) integration tests refused<br>[src/server/ws/assurance.ts:355](../front-end/src/server/ws/assurance.ts#L355) not the owner of a covered control |
+| Hard delete | [src/server/ws/assurance.ts:375](../front-end/src/server/ws/assurance.ts#L375) the full controls route list: no delete, archive, edit-details or comment route. Nothing is hard-deleted.<br>[supabase/migrations/0008_workspace_records.sql:64](../supabase/migrations/0008_workspace_records.sql#L64) the application cannot delete rows |
+| Change owner | [src/server/ws/assurance.ts:276](../front-end/src/server/ws/assurance.ts#L276) owner change<br>[src/server/ws/assurance.ts:281](../front-end/src/server/ws/assurance.ts#L281) not to oneself<br>[src/server/ws/assurance.ts:283](../front-end/src/server/ws/assurance.ts#L283) audited<br>[src/lib/rulesWs.ts:58](../front-end/src/lib/rulesWs.ts#L58) changing controls: admin or owner |
+| Bulk import | [src/server/ws/assurance.ts:375](../front-end/src/server/ws/assurance.ts#L375) adopt from the library<br>[src/server/ws/assurance.ts:208](../front-end/src/server/ws/assurance.ts#L208) up to 200 at once |
+| Bulk edit | [src/server/ws/assurance.ts:375](../front-end/src/server/ws/assurance.ts#L375) the full controls route list: no delete, archive, edit-details or comment route. No bulk change (Sync all tests is listed below). |
 | Attest control * | [src/server/ws/assurance.ts:232](../front-end/src/server/ws/assurance.ts#L232) owner check by user id<br>[src/lib/rulesWs.ts:61](../front-end/src/lib/rulesWs.ts#L61) admin or owner role, and the named control owner |
 | Change control status (manual) * | [src/server/ws/assurance.ts:240](../front-end/src/server/ws/assurance.ts#L240) status change<br>[src/lib/rulesWs.ts:64](../front-end/src/lib/rulesWs.ts#L64) no linked tests; admin or owner role; the named owner |
 | Request exception * | [src/server/ws/assurance.ts:247](../front-end/src/server/ws/assurance.ts#L247) request<br>[src/lib/rulesWs.ts:68](../front-end/src/lib/rulesWs.ts#L68) admin or owner |
-| Withdraw exception request * | [src/server/ws/assurance.ts:367](../front-end/src/server/ws/assurance.ts#L367) approve, reject or withdraw an exception request<br>[src/server/ws/assurance.ts:295](../front-end/src/server/ws/assurance.ts#L295) requester only |
-| Map control to a framework requirement * | [src/server/ws/assurance.ts:258](../front-end/src/server/ws/assurance.ts#L258) from the control<br>[src/server/ws/assurance.ts:365](../front-end/src/server/ws/assurance.ts#L365) map or unmap a control on a requirement<br>[src/lib/rulesWs.ts:58](../front-end/src/lib/rulesWs.ts#L58) changing controls: admin or owner |
-| Run test / Sync all tests * | [src/server/ws/assurance.ts:330](../front-end/src/server/ws/assurance.ts#L330) run one<br>[src/server/ws/assurance.ts:368](../front-end/src/server/ws/assurance.ts#L368) sync all<br>[src/lib/rulesWs.ts:59](../front-end/src/lib/rulesWs.ts#L59) running tests: admin, owner or analyst |
-| Record manual test result * | [src/server/ws/assurance.ts:335](../front-end/src/server/ws/assurance.ts#L335) record a result<br>[src/server/ws/assurance.ts:337](../front-end/src/server/ws/assurance.ts#L337) integration tests refused<br>[src/lib/rulesWs.ts:59](../front-end/src/lib/rulesWs.ts#L59) running tests: admin, owner or analyst |
+| Withdraw exception request * | [src/server/ws/assurance.ts:376](../front-end/src/server/ws/assurance.ts#L376) approve, reject or withdraw an exception request<br>[src/server/ws/assurance.ts:297](../front-end/src/server/ws/assurance.ts#L297) requester only |
+| Map control to a framework requirement * | [src/server/ws/assurance.ts:258](../front-end/src/server/ws/assurance.ts#L258) from the control<br>[src/server/ws/assurance.ts:374](../front-end/src/server/ws/assurance.ts#L374) map or unmap a control on a requirement<br>[src/lib/rulesWs.ts:58](../front-end/src/lib/rulesWs.ts#L58) changing controls: admin or owner |
+| Run test / Sync all tests * | [src/server/ws/assurance.ts:332](../front-end/src/server/ws/assurance.ts#L332) run one<br>[src/server/ws/assurance.ts:377](../front-end/src/server/ws/assurance.ts#L377) sync all<br>[src/lib/rulesWs.ts:59](../front-end/src/lib/rulesWs.ts#L59) running tests: admin, owner or analyst |
+| Record manual test result * | [src/server/ws/assurance.ts:339](../front-end/src/server/ws/assurance.ts#L339) record a result<br>[src/server/ws/assurance.ts:341](../front-end/src/server/ws/assurance.ts#L341) integration tests refused<br>[src/server/ws/assurance.ts:346](../front-end/src/server/ws/assurance.ts#L346) not the owner of a covered control<br>[src/lib/rulesWs.ts:59](../front-end/src/lib/rulesWs.ts#L59) running tests: admin, owner or analyst |
 | Request evidence from the control owner * | [src/server/ws/assurance.ts:270](../front-end/src/server/ws/assurance.ts#L270) in-app notice to the owner<br>[src/lib/rulesWs.ts:59](../front-end/src/lib/rulesWs.ts#L59) running tests: admin, owner or analyst |
 
 ## Evidence
@@ -208,7 +208,7 @@ Workspace › Assurance · `/ws/evidence`
 | Reject / return | [src/server/ws/evidence.ts:96](../front-end/src/server/ws/evidence.ts#L96) reviewer: writer role, not a contributor, not already accepted<br>[src/server/ws/evidence.ts:203](../front-end/src/server/ws/evidence.ts#L203) decide a deletion request |
 | Comment | [src/server/ws/evidence.ts:202](../front-end/src/server/ws/evidence.ts#L202) full route list: no assignment, archive, restore, comment or import route. No comments (the review note is part of the decision). |
 | Upload attachment | [src/server/ws/evidence.ts:202](../front-end/src/server/ws/evidence.ts#L202) upload<br>[src/server/ws/files.ts:47](../front-end/src/server/ws/files.ts#L47) type, size, content and active-content checks<br>[src/lib/rulesWs.ts:125](../front-end/src/lib/rulesWs.ts#L125) at most 20 files |
-| Download / export | [src/server/ws/evidence.ts:189](../front-end/src/server/ws/evidence.ts#L189) audited, no role check beyond the module and scope<br>[src/server/ws/evidence.ts:197](../front-end/src/server/ws/evidence.ts#L197) 60-second signed link<br>[src/features/evidence/EvidenceModule.tsx:52](../front-end/src/features/evidence/EvidenceModule.tsx#L52) register CSV export in the browser (not recorded)<br>[src/server/ws/apikeys.ts:285](../front-end/src/server/ws/apikeys.ts#L285) admins' read API keys also read the register (attachments as a count) |
+| Download / export | [src/server/ws/evidence.ts:189](../front-end/src/server/ws/evidence.ts#L189) audited, no role check beyond the module and scope<br>[src/server/ws/evidence.ts:197](../front-end/src/server/ws/evidence.ts#L197) 60-second signed link<br>[src/features/evidence/EvidenceModule.tsx:52](../front-end/src/features/evidence/EvidenceModule.tsx#L52) register CSV export in the browser (not recorded)<br>[src/server/ws/apikeys.ts:287](../front-end/src/server/ws/apikeys.ts#L287) admins' read API keys also read the register (attachments as a count) |
 | Archive | [src/server/ws/evidence.ts:202](../front-end/src/server/ws/evidence.ts#L202) full route list: no assignment, archive, restore, comment or import route. No archive. |
 | Restore | [supabase/migrations/0008_workspace_records.sql:56](../supabase/migrations/0008_workspace_records.sql#L56) a removed item can never be changed again. No restore. |
 | Soft delete | [src/server/ws/evidence.ts:110](../front-end/src/server/ws/evidence.ts#L110) request<br>[src/lib/rulesWs.ts:113](../front-end/src/lib/rulesWs.ts#L113) admin only, one pending<br>[src/server/ws/evidence.ts:203](../front-end/src/server/ws/evidence.ts#L203) decide a deletion request<br>[src/server/ws/evidence.ts:149](../front-end/src/server/ws/evidence.ts#L149) tombstone<br>[src/server/ws/evidence.ts:150](../front-end/src/server/ws/evidence.ts#L150) row kept with deleted_ms<br>[supabase/migrations/0003_tenancy_foundation.sql:110](../supabase/migrations/0003_tenancy_foundation.sql#L110) the database refuses a vote by the requester or a forbidden person |
@@ -227,32 +227,32 @@ Workspace › Assurance · `/ws/policies`
 
 | Action | Evidence |
 |---|---|
-| View (list) | [src/server/ws/policies.ts:279](../front-end/src/server/ws/policies.ts#L279) the Policies read route<br>[src/server/ws/policies.ts:72](../front-end/src/server/ws/policies.ts#L72) non-managers get draft bodies, notes and approval reasons blanked<br>[src/server/ws/policies.ts:87](../front-end/src/server/ws/policies.ts#L87) auditor scope<br>[src/server/ws/policies.ts:278](../front-end/src/server/ws/policies.ts#L278) My Work: published policies, own acknowledgements, tasks (any role with 'me')<br>[src/server/ws/common.ts:37](../front-end/src/server/ws/common.ts#L37) wsRoute: the role must list the module in ROLE_MODS (deny by default)<br>[src/server/ws/common.ts:36](../front-end/src/server/ws/common.ts#L36) platform staff (super, support) are refused on every workspace route |
-| View (detail) | [src/server/ws/policies.ts:279](../front-end/src/server/ws/policies.ts#L279) the Policies read route<br>[src/server/ws/policies.ts:80](../front-end/src/server/ws/policies.ts#L80) outside an auditor's scope a policy does not exist<br>[src/server/ws/policies.ts:278](../front-end/src/server/ws/policies.ts#L278) My Work: published policies, own acknowledgements, tasks (any role with 'me') |
-| Create | [src/server/ws/policies.ts:99](../front-end/src/server/ws/policies.ts#L99) admin or owner |
-| Edit | [src/server/ws/policies.ts:113](../front-end/src/server/ws/policies.ts#L113) edit<br>[src/lib/rulesWs.ts:132](../front-end/src/lib/rulesWs.ts#L132) admin or owner role, the policy owner, draft only |
-| Edit after approval | [src/server/ws/policies.ts:119](../front-end/src/server/ws/policies.ts#L119) editing a published policy starts a new draft version<br>[src/lib/rulesWs.ts:135](../front-end/src/lib/rulesWs.ts#L135) approved versions are locked |
-| Assign / reassign | [src/server/ws/policies.ts:141](../front-end/src/server/ws/policies.ts#L141) rename the approver: the policy owner, version in review<br>[src/server/ws/policies.ts:142](../front-end/src/server/ws/policies.ts#L142) approver must not be an editor, the owner or the person naming them |
-| Submit for review | [src/server/ws/policies.ts:140](../front-end/src/server/ws/policies.ts#L140) owner, draft<br>[src/server/ws/policies.ts:142](../front-end/src/server/ws/policies.ts#L142) approver must not be an editor, the owner or the person naming them |
-| Approve | [src/server/ws/policies.ts:165](../front-end/src/server/ws/policies.ts#L165) approve<br>[src/server/ws/policies.ts:67](../front-end/src/server/ws/policies.ts#L67) named approver or a live delegate, never the owner or submitter by delegation<br>[src/server/ws/delegation.ts:23](../front-end/src/server/ws/delegation.ts#L23) delegation of the approver slot |
-| Reject / return | [src/server/ws/policies.ts:151](../front-end/src/server/ws/policies.ts#L151) return to draft<br>[src/server/ws/policies.ts:154](../front-end/src/server/ws/policies.ts#L154) who may return |
-| Comment | [src/server/ws/policies.ts:279](../front-end/src/server/ws/policies.ts#L279) full route list: no delete, archive, comment or import route. No comments. |
-| Upload attachment | [src/server/ws/policies.ts:279](../front-end/src/server/ws/policies.ts#L279) full route list: no delete, archive, comment or import route. Policies hold no files. |
-| Download / export | [src/features/policies/PoliciesModule.tsx:60](../front-end/src/features/policies/PoliciesModule.tsx#L60) register CSV built in the browser (not recorded)<br>[src/components/ui/DataTable.tsx:243](../front-end/src/components/ui/DataTable.tsx#L243) no server call |
-| Archive | [src/server/ws/policies.ts:279](../front-end/src/server/ws/policies.ts#L279) full route list: no delete, archive, comment or import route. No archive or retire. |
-| Restore | [src/server/ws/policies.ts:279](../front-end/src/server/ws/policies.ts#L279) full route list: no delete, archive, comment or import route. Nothing is archived or deleted. |
-| Soft delete | [src/server/ws/policies.ts:279](../front-end/src/server/ws/policies.ts#L279) full route list: no delete, archive, comment or import route. No delete route. |
-| Hard delete | [src/server/ws/policies.ts:279](../front-end/src/server/ws/policies.ts#L279) full route list: no delete, archive, comment or import route. No delete route (only the retention purge removes old superseded versions). |
-| Change owner | [src/server/ws/policies.ts:202](../front-end/src/server/ws/policies.ts#L202) admin only<br>[src/server/ws/policies.ts:205](../front-end/src/server/ws/policies.ts#L205) never to themselves<br>[src/server/ws/people.ts:121](../front-end/src/server/ws/people.ts#L121) offboarding moves the leaver's controls and policies to an admin or owner the offboarder picks |
-| Bulk import | [src/server/ws/policies.ts:279](../front-end/src/server/ws/policies.ts#L279) full route list: no delete, archive, comment or import route. No import. |
-| Bulk edit | [src/server/ws/policies.ts:279](../front-end/src/server/ws/policies.ts#L279) full route list: no delete, archive, comment or import route. No bulk change. |
-| Publish * | [src/server/ws/policies.ts:176](../front-end/src/server/ws/policies.ts#L176) publish<br>[src/server/ws/policies.ts:67](../front-end/src/server/ws/policies.ts#L67) named approver or a live delegate, never the owner or submitter by delegation |
-| Emergency publish * | [src/server/ws/policies.ts:185](../front-end/src/server/ws/policies.ts#L185) admin, draft or in review |
-| Retrospective approval of an emergency change * | [src/server/ws/policies.ts:280](../front-end/src/server/ws/policies.ts#L280) decide<br>[src/server/ws/policies.ts:244](../front-end/src/server/ws/policies.ts#L244) not the publisher or an author/editor<br>[supabase/migrations/0003_tenancy_foundation.sql:110](../supabase/migrations/0003_tenancy_foundation.sql#L110) the database refuses a vote by the requester or a forbidden person |
-| Acknowledge * | [src/server/ws/policies.ts:56](../front-end/src/server/ws/policies.ts#L56) published version only, once per version<br>[src/server/ws/policies.ts:133](../front-end/src/server/ws/policies.ts#L133) auditors refused<br>[src/server/ws/policies.ts:278](../front-end/src/server/ws/policies.ts#L278) My Work route<br>[src/services/me.ts:17](../front-end/src/services/me.ts#L17) used by roles without Policies |
-| View acknowledgement status * | [src/server/ws/policies.ts:89](../front-end/src/server/ws/policies.ts#L89) counts only<br>[src/server/ws/policies.ts:94](../front-end/src/server/ws/policies.ts#L94) own acknowledgements only |
-| Send acknowledgement reminder * | [src/server/ws/policies.ts:221](../front-end/src/server/ws/policies.ts#L221) admin or owner<br>[src/server/ws/policies.ts:223](../front-end/src/server/ws/policies.ts#L223) once per 24 hours |
-| Map control to policy * | [src/server/ws/policies.ts:214](../front-end/src/server/ws/policies.ts#L214) admin or owner |
+| View (list) | [src/server/ws/policies.ts:337](../front-end/src/server/ws/policies.ts#L337) the Policies read route<br>[src/server/ws/policies.ts:125](../front-end/src/server/ws/policies.ts#L125) non-managers get draft bodies, notes and approval reasons blanked<br>[src/server/ws/policies.ts:140](../front-end/src/server/ws/policies.ts#L140) auditor scope<br>[src/server/ws/policies.ts:336](../front-end/src/server/ws/policies.ts#L336) My Work: published policies, own acknowledgements, tasks (any role with 'me')<br>[src/server/ws/common.ts:37](../front-end/src/server/ws/common.ts#L37) wsRoute: the role must list the module in ROLE_MODS (deny by default)<br>[src/server/ws/common.ts:36](../front-end/src/server/ws/common.ts#L36) platform staff (super, support) are refused on every workspace route |
+| View (detail) | [src/server/ws/policies.ts:337](../front-end/src/server/ws/policies.ts#L337) the Policies read route<br>[src/server/ws/policies.ts:133](../front-end/src/server/ws/policies.ts#L133) outside an auditor's scope a policy does not exist<br>[src/server/ws/policies.ts:336](../front-end/src/server/ws/policies.ts#L336) My Work: published policies, own acknowledgements, tasks (any role with 'me') |
+| Create | [src/server/ws/policies.ts:152](../front-end/src/server/ws/policies.ts#L152) admin or owner |
+| Edit | [src/server/ws/policies.ts:167](../front-end/src/server/ws/policies.ts#L167) edit<br>[src/lib/rulesWs.ts:132](../front-end/src/lib/rulesWs.ts#L132) admin or owner role, the policy owner, draft only |
+| Edit after approval | [src/server/ws/policies.ts:173](../front-end/src/server/ws/policies.ts#L173) editing a published policy starts a new draft version<br>[src/lib/rulesWs.ts:135](../front-end/src/lib/rulesWs.ts#L135) approved versions are locked |
+| Assign / reassign | [src/server/ws/policies.ts:196](../front-end/src/server/ws/policies.ts#L196) rename the approver: the policy owner, version in review<br>[src/server/ws/policies.ts:197](../front-end/src/server/ws/policies.ts#L197) approver must not be an editor, the owner or the person naming them |
+| Submit for review | [src/server/ws/policies.ts:195](../front-end/src/server/ws/policies.ts#L195) owner, draft<br>[src/server/ws/policies.ts:197](../front-end/src/server/ws/policies.ts#L197) approver must not be an editor, the owner or the person naming them |
+| Approve | [src/server/ws/policies.ts:220](../front-end/src/server/ws/policies.ts#L220) approve: the named approver, not an editor, not the owner<br>[src/server/ws/policies.ts:75](../front-end/src/server/ws/policies.ts#L75) named approver or a live delegate, never the owner or submitter by delegation<br>[src/server/ws/delegation.ts:23](../front-end/src/server/ws/delegation.ts#L23) delegation of the approver slot |
+| Reject / return | [src/server/ws/policies.ts:206](../front-end/src/server/ws/policies.ts#L206) return to draft<br>[src/server/ws/policies.ts:209](../front-end/src/server/ws/policies.ts#L209) who may return |
+| Comment | [src/server/ws/policies.ts:337](../front-end/src/server/ws/policies.ts#L337) full route list: no delete, archive, comment or import route. No comments. |
+| Upload attachment | [src/server/ws/policies.ts:337](../front-end/src/server/ws/policies.ts#L337) full route list: no delete, archive, comment or import route. Policies hold no files. |
+| Download / export | [src/features/policies/PoliciesModule.tsx:63](../front-end/src/features/policies/PoliciesModule.tsx#L63) register CSV built in the browser (not recorded)<br>[src/components/ui/DataTable.tsx:243](../front-end/src/components/ui/DataTable.tsx#L243) no server call |
+| Archive | [src/server/ws/policies.ts:337](../front-end/src/server/ws/policies.ts#L337) full route list: no delete, archive, comment or import route. No archive or retire. |
+| Restore | [src/server/ws/policies.ts:337](../front-end/src/server/ws/policies.ts#L337) full route list: no delete, archive, comment or import route. Nothing is archived or deleted. |
+| Soft delete | [src/server/ws/policies.ts:337](../front-end/src/server/ws/policies.ts#L337) full route list: no delete, archive, comment or import route. No delete route. |
+| Hard delete | [src/server/ws/policies.ts:337](../front-end/src/server/ws/policies.ts#L337) full route list: no delete, archive, comment or import route. No delete route (only the retention purge removes old superseded versions). |
+| Change owner | [src/server/ws/policies.ts:258](../front-end/src/server/ws/policies.ts#L258) admin only<br>[src/server/ws/policies.ts:261](../front-end/src/server/ws/policies.ts#L261) never to themselves<br>[src/server/ws/policies.ts:263](../front-end/src/server/ws/policies.ts#L263) an approved version naming the successor returns to draft<br>[src/server/ws/people.ts:56](../front-end/src/server/ws/people.ts#L56) offboarding moves the leaver's policies; a version naming the successor as approver returns to draft |
+| Bulk import | [src/server/ws/policies.ts:337](../front-end/src/server/ws/policies.ts#L337) full route list: no delete, archive, comment or import route. No import. |
+| Bulk edit | [src/server/ws/policies.ts:337](../front-end/src/server/ws/policies.ts#L337) full route list: no delete, archive, comment or import route. No bulk change. |
+| Publish * | [src/server/ws/policies.ts:231](../front-end/src/server/ws/policies.ts#L231) publish<br>[src/server/ws/policies.ts:231](../front-end/src/server/ws/policies.ts#L231) never the policy owner<br>[src/server/ws/policies.ts:75](../front-end/src/server/ws/policies.ts#L75) named approver or a live delegate, never the owner or submitter by delegation |
+| Emergency publish * | [src/server/ws/policies.ts:240](../front-end/src/server/ws/policies.ts#L240) admin, draft or in review |
+| Retrospective approval of an emergency change * | [src/server/ws/policies.ts:338](../front-end/src/server/ws/policies.ts#L338) decide<br>[src/server/ws/policies.ts:300](../front-end/src/server/ws/policies.ts#L300) not the publisher or an author/editor<br>[supabase/migrations/0003_tenancy_foundation.sql:110](../supabase/migrations/0003_tenancy_foundation.sql#L110) the database refuses a vote by the requester or a forbidden person |
+| Acknowledge * | [src/server/ws/policies.ts:64](../front-end/src/server/ws/policies.ts#L64) published version only, once per version<br>[src/server/ws/policies.ts:187](../front-end/src/server/ws/policies.ts#L187) auditors refused<br>[src/server/ws/policies.ts:336](../front-end/src/server/ws/policies.ts#L336) My Work route<br>[src/services/me.ts:17](../front-end/src/services/me.ts#L17) used by roles without Policies |
+| View acknowledgement status * | [src/server/ws/policies.ts:142](../front-end/src/server/ws/policies.ts#L142) counts only<br>[src/server/ws/policies.ts:147](../front-end/src/server/ws/policies.ts#L147) own acknowledgements only |
+| Send acknowledgement reminder * | [src/server/ws/policies.ts:276](../front-end/src/server/ws/policies.ts#L276) admin or owner<br>[src/server/ws/policies.ts:278](../front-end/src/server/ws/policies.ts#L278) once per 24 hours |
+| Map control to policy * | [src/server/ws/policies.ts:269](../front-end/src/server/ws/policies.ts#L269) admin or owner |
 
 ## Audits
 
@@ -296,29 +296,29 @@ Workspace › Assurance · `/ws/issues`
 
 | Action | Evidence |
 |---|---|
-| View (list) | [src/server/ws/issues.ts:59](../front-end/src/server/ws/issues.ts#L59) list route, module issues<br>[src/server/ws/common.ts:37](../front-end/src/server/ws/common.ts#L37) module gate from ROLE_MODS (deny by default)<br>[src/data/roles.json:124](../front-end/src/data/roles.json#L124) ROLE_MODS: risk opens for admin (all), owner and analyst; issues for admin, owner, analyst; people and ai for admin and owner; access for admin, owner and employee<br>[src/server/ws/common.ts:36](../front-end/src/server/ws/common.ts#L36) every workspace route refuses platform sessions |
-| View (detail) | [src/server/ws/issues.ts:183](../front-end/src/server/ws/issues.ts#L183) the list carries every field; no separate detail route |
-| Create | [src/server/ws/issues.ts:183](../front-end/src/server/ws/issues.ts#L183) create route<br>[src/lib/rulesWs.ts:290](../front-end/src/lib/rulesWs.ts#L290) writing roles |
-| Edit | [src/server/ws/issues.ts:82](../front-end/src/server/ws/issues.ts#L82) core fields<br>[src/lib/rulesWs.ts:291](../front-end/src/lib/rulesWs.ts#L291) core fields: admin or owner |
-| Edit after approval | [src/server/ws/issues.ts:72](../front-end/src/server/ws/issues.ts#L72) update has no status check |
-| Assign / reassign | [src/server/ws/issues.ts:68](../front-end/src/server/ws/issues.ts#L68) owner at creation<br>[src/server/ws/issues.ts:85](../front-end/src/server/ws/issues.ts#L85) blocked while pending |
-| Submit for review | [src/server/ws/issues.ts:184](../front-end/src/server/ws/issues.ts#L184) propose route<br>[src/server/ws/issues.ts:115](../front-end/src/server/ws/issues.ts#L115) High/Critical only |
-| Approve | [src/server/ws/issues.ts:127](../front-end/src/server/ws/issues.ts#L127) verifier exclusions<br>[src/server/ws/issues.ts:118](../front-end/src/server/ws/issues.ts#L118) request: verifier roles, owner forbidden<br>[supabase/migrations/0003_tenancy_foundation.sql:118](../supabase/migrations/0003_tenancy_foundation.sql#L118) database refuses a vote by the requester or a forbidden person |
-| Reject / return | [src/server/ws/issues.ts:184](../front-end/src/server/ws/issues.ts#L184) decision route |
-| Comment | [src/server/ws/issues.ts:183](../front-end/src/server/ws/issues.ts#L183) route table: no comment route |
-| Upload attachment | [src/server/ws/issues.ts:183](../front-end/src/server/ws/issues.ts#L183) route table: no upload route |
+| View (list) | [src/server/ws/issues.ts:60](../front-end/src/server/ws/issues.ts#L60) list route, module issues<br>[src/server/ws/common.ts:37](../front-end/src/server/ws/common.ts#L37) module gate from ROLE_MODS (deny by default)<br>[src/data/roles.json:124](../front-end/src/data/roles.json#L124) ROLE_MODS: risk opens for admin (all), owner and analyst; issues for admin, owner, analyst; people and ai for admin and owner; access for admin, owner and employee<br>[src/server/ws/common.ts:36](../front-end/src/server/ws/common.ts#L36) every workspace route refuses platform sessions |
+| View (detail) | [src/server/ws/issues.ts:187](../front-end/src/server/ws/issues.ts#L187) the list carries every field; no separate detail route |
+| Create | [src/server/ws/issues.ts:187](../front-end/src/server/ws/issues.ts#L187) create route<br>[src/lib/rulesWs.ts:290](../front-end/src/lib/rulesWs.ts#L290) writing roles |
+| Edit | [src/server/ws/issues.ts:83](../front-end/src/server/ws/issues.ts#L83) core fields<br>[src/lib/rulesWs.ts:291](../front-end/src/lib/rulesWs.ts#L291) core fields: admin or owner<br>[src/server/ws/issues.ts:90](../front-end/src/server/ws/issues.ts#L90) High/Critical keeps its severity |
+| Edit after approval | [src/server/ws/issues.ts:73](../front-end/src/server/ws/issues.ts#L73) update has no status check |
+| Assign / reassign | [src/server/ws/issues.ts:69](../front-end/src/server/ws/issues.ts#L69) owner at creation<br>[src/server/ws/issues.ts:86](../front-end/src/server/ws/issues.ts#L86) blocked while pending |
+| Submit for review | [src/server/ws/issues.ts:188](../front-end/src/server/ws/issues.ts#L188) propose route<br>[src/server/ws/issues.ts:119](../front-end/src/server/ws/issues.ts#L119) High/Critical only |
+| Approve | [src/server/ws/issues.ts:131](../front-end/src/server/ws/issues.ts#L131) verifier exclusions<br>[src/server/ws/issues.ts:122](../front-end/src/server/ws/issues.ts#L122) request: verifier roles, owner forbidden<br>[supabase/migrations/0003_tenancy_foundation.sql:118](../supabase/migrations/0003_tenancy_foundation.sql#L118) database refuses a vote by the requester or a forbidden person |
+| Reject / return | [src/server/ws/issues.ts:188](../front-end/src/server/ws/issues.ts#L188) decision route |
+| Comment | [src/server/ws/issues.ts:187](../front-end/src/server/ws/issues.ts#L187) route table: no comment route |
+| Upload attachment | [src/server/ws/issues.ts:187](../front-end/src/server/ws/issues.ts#L187) route table: no upload route |
 | Download / export | [src/features/issues/IssuesModule.tsx:69](../front-end/src/features/issues/IssuesModule.tsx#L69) table export<br>[src/components/ui/DataTable.tsx:243](../front-end/src/components/ui/DataTable.tsx#L243) 'Export selected' builds a CSV in the browser from loaded rows; no server call, no audit entry |
-| Archive | [src/server/ws/issues.ts:183](../front-end/src/server/ws/issues.ts#L183) route table: no archive route |
-| Restore | [src/server/ws/issues.ts:183](../front-end/src/server/ws/issues.ts#L183) route table: no restore route |
-| Soft delete | [src/server/ws/issues.ts:183](../front-end/src/server/ws/issues.ts#L183) delete route<br>[src/lib/rulesWs.ts:298](../front-end/src/lib/rulesWs.ts#L298) delete rule<br>[src/server/ws/store.ts:29](../front-end/src/server/ws/store.ts#L29) removal sets deleted_ms; the row stays |
+| Archive | [src/server/ws/issues.ts:187](../front-end/src/server/ws/issues.ts#L187) route table: no archive route |
+| Restore | [src/server/ws/issues.ts:187](../front-end/src/server/ws/issues.ts#L187) route table: no restore route |
+| Soft delete | [src/server/ws/issues.ts:187](../front-end/src/server/ws/issues.ts#L187) delete route<br>[src/lib/rulesWs.ts:298](../front-end/src/lib/rulesWs.ts#L298) delete rule<br>[src/server/ws/store.ts:29](../front-end/src/server/ws/store.ts#L29) removal sets deleted_ms; the row stays |
 | Hard delete | [supabase/migrations/0017_retention_purge.sql:105](../supabase/migrations/0017_retention_purge.sql#L105) retention purge of closed or removed issues<br>[supabase/migrations/0008_workspace_records.sql:66](../supabase/migrations/0008_workspace_records.sql#L66) the application role has no DELETE on workspace records |
-| Change owner | [src/server/ws/issues.ts:84](../front-end/src/server/ws/issues.ts#L84) core change: admin or owner |
-| Bulk import | [src/server/ws/issues.ts:183](../front-end/src/server/ws/issues.ts#L183) route table: no import route |
-| Bulk edit | [src/server/ws/issues.ts:183](../front-end/src/server/ws/issues.ts#L183) route table: no bulk route |
-| Close (Medium or Low) * | [src/server/ws/issues.ts:104](../front-end/src/server/ws/issues.ts#L104) High/Critical cannot be closed directly<br>[src/server/ws/issues.ts:108](../front-end/src/server/ws/issues.ts#L108) creator-closer is logged, not blocked |
-| Reopen a closed issue * | [src/server/ws/issues.ts:105](../front-end/src/server/ws/issues.ts#L105) admin or owner |
-| Withdraw a closure proposal * | [src/server/ws/issues.ts:146](../front-end/src/server/ws/issues.ts#L146) proposer only |
-| Record root cause, tasks and links * | [src/server/ws/issues.ts:185](../front-end/src/server/ws/issues.ts#L185) writing roles |
+| Change owner | [src/server/ws/issues.ts:85](../front-end/src/server/ws/issues.ts#L85) core change: admin or owner |
+| Bulk import | [src/server/ws/issues.ts:187](../front-end/src/server/ws/issues.ts#L187) route table: no import route |
+| Bulk edit | [src/server/ws/issues.ts:187](../front-end/src/server/ws/issues.ts#L187) route table: no bulk route |
+| Close (Medium or Low) * | [src/server/ws/issues.ts:105](../front-end/src/server/ws/issues.ts#L105) High/Critical cannot be closed directly<br>[src/server/ws/issues.ts:112](../front-end/src/server/ws/issues.ts#L112) creator-closer is logged, not blocked |
+| Reopen a closed issue * | [src/server/ws/issues.ts:106](../front-end/src/server/ws/issues.ts#L106) admin or owner<br>[src/server/ws/issues.ts:110](../front-end/src/server/ws/issues.ts#L110) verification cleared on reopen |
+| Withdraw a closure proposal * | [src/server/ws/issues.ts:150](../front-end/src/server/ws/issues.ts#L150) proposer only |
+| Record root cause, tasks and links * | [src/server/ws/issues.ts:189](../front-end/src/server/ws/issues.ts#L189) writing roles |
 
 ## Risk Register
 
@@ -363,27 +363,27 @@ Workspace › Internal risk · `/ws/people`
 
 | Action | Evidence |
 |---|---|
-| View (list) | [src/server/ws/people.ts:81](../front-end/src/server/ws/people.ts#L81) list route, module people<br>[src/server/ws/common.ts:37](../front-end/src/server/ws/common.ts#L37) module gate from ROLE_MODS (deny by default)<br>[src/data/roles.json:124](../front-end/src/data/roles.json#L124) ROLE_MODS: risk opens for admin (all), owner and analyst; issues for admin, owner, analyst; people and ai for admin and owner; access for admin, owner and employee<br>[src/server/ws/common.ts:36](../front-end/src/server/ws/common.ts#L36) every workspace route refuses platform sessions |
-| View (detail) | [src/server/ws/people.ts:40](../front-end/src/server/ws/people.ts#L40) person built from the same workforce list |
-| Create | [src/server/ws/people.ts:86](../front-end/src/server/ws/people.ts#L86) admin or owner |
-| Edit | [src/server/ws/people.ts:144](../front-end/src/server/ws/people.ts#L144) route table: no edit route |
+| View (list) | [src/server/ws/people.ts:86](../front-end/src/server/ws/people.ts#L86) list route, module people<br>[src/server/ws/common.ts:37](../front-end/src/server/ws/common.ts#L37) module gate from ROLE_MODS (deny by default)<br>[src/data/roles.json:124](../front-end/src/data/roles.json#L124) ROLE_MODS: risk opens for admin (all), owner and analyst; issues for admin, owner, analyst; people and ai for admin and owner; access for admin, owner and employee<br>[src/server/ws/common.ts:36](../front-end/src/server/ws/common.ts#L36) every workspace route refuses platform sessions |
+| View (detail) | [src/server/ws/people.ts:41](../front-end/src/server/ws/people.ts#L41) person built from the same workforce list |
+| Create | [src/server/ws/people.ts:91](../front-end/src/server/ws/people.ts#L91) admin or owner |
+| Edit | [src/server/ws/people.ts:149](../front-end/src/server/ws/people.ts#L149) route table: no edit route |
 | Edit after approval | [src/lib/rules.ts:29](../front-end/src/lib/rules.ts#L29) only Pending requests can be decided |
-| Assign / reassign | [src/server/ws/people.ts:144](../front-end/src/server/ws/people.ts#L144) route table: no assignment |
-| Submit for review | [src/server/ws/people.ts:97](../front-end/src/server/ws/people.ts#L97) MFA reset: admin only<br>[src/server/ws/people.ts:134](../front-end/src/server/ws/people.ts#L134) privileged offboarding request |
-| Approve | [src/server/ws/flow.ts:86](../front-end/src/server/ws/flow.ts#L86) decision route<br>[src/server/ws/flow.ts:45](../front-end/src/server/ws/flow.ts#L45) step-up on approval<br>[src/server/ws/flow.ts:49](../front-end/src/server/ws/flow.ts#L49) named approver rule<br>[supabase/migrations/0003_tenancy_foundation.sql:118](../supabase/migrations/0003_tenancy_foundation.sql#L118) database refuses a vote by the requester or a forbidden person |
+| Assign / reassign | [src/server/ws/people.ts:149](../front-end/src/server/ws/people.ts#L149) route table: no assignment |
+| Submit for review | [src/server/ws/people.ts:102](../front-end/src/server/ws/people.ts#L102) MFA reset: admin only<br>[src/server/ws/people.ts:139](../front-end/src/server/ws/people.ts#L139) privileged offboarding request |
+| Approve | [src/server/ws/flow.ts:87](../front-end/src/server/ws/flow.ts#L87) decision route<br>[src/server/ws/flow.ts:45](../front-end/src/server/ws/flow.ts#L45) step-up on approval<br>[src/server/ws/flow.ts:49](../front-end/src/server/ws/flow.ts#L49) named approver rule<br>[supabase/migrations/0003_tenancy_foundation.sql:118](../supabase/migrations/0003_tenancy_foundation.sql#L118) database refuses a vote by the requester or a forbidden person |
 | Reject / return | [src/server/ws/flow.ts:27](../front-end/src/server/ws/flow.ts#L27) module check for the kind |
-| Comment | [src/server/ws/people.ts:144](../front-end/src/server/ws/people.ts#L144) route table: no comment route |
-| Upload attachment | [src/server/ws/people.ts:144](../front-end/src/server/ws/people.ts#L144) route table: no upload route |
+| Comment | [src/server/ws/people.ts:149](../front-end/src/server/ws/people.ts#L149) route table: no comment route |
+| Upload attachment | [src/server/ws/people.ts:149](../front-end/src/server/ws/people.ts#L149) route table: no upload route |
 | Download / export | [src/features/people/PeopleModule.tsx:65](../front-end/src/features/people/PeopleModule.tsx#L65) table export<br>[src/components/ui/DataTable.tsx:243](../front-end/src/components/ui/DataTable.tsx#L243) 'Export selected' builds a CSV in the browser from loaded rows; no server call, no audit entry |
-| Archive | [src/server/ws/people.ts:144](../front-end/src/server/ws/people.ts#L144) route table: no archive route |
-| Restore | [src/server/ws/people.ts:144](../front-end/src/server/ws/people.ts#L144) route table: no restore route |
-| Soft delete | [src/server/ws/people.ts:122](../front-end/src/server/ws/people.ts#L122) admin or owner<br>[src/server/ws/people.ts:123](../front-end/src/server/ws/people.ts#L123) not self<br>[src/server/ws/store.ts:29](../front-end/src/server/ws/store.ts#L29) removal sets deleted_ms; the row stays |
-| Hard delete | [src/server/ws/people.ts:144](../front-end/src/server/ws/people.ts#L144) route table: no hard delete |
-| Change owner | [src/server/ws/people.ts:144](../front-end/src/server/ws/people.ts#L144) route table |
-| Bulk import | [src/server/ws/people.ts:144](../front-end/src/server/ws/people.ts#L144) route table: no import |
-| Bulk edit | [src/server/ws/people.ts:144](../front-end/src/server/ws/people.ts#L144) route table: no bulk route |
-| Request member MFA reset * | [src/server/ws/people.ts:106](../front-end/src/server/ws/people.ts#L106) not self<br>[src/server/ws/people.ts:109](../front-end/src/server/ws/people.ts#L109) two approvers for privileged |
-| Offboard * | [src/server/ws/people.ts:134](../front-end/src/server/ws/people.ts#L134) second approver for privileged<br>[src/server/ws/people.ts:129](../front-end/src/server/ws/people.ts#L129) last admin protected |
+| Archive | [src/server/ws/people.ts:149](../front-end/src/server/ws/people.ts#L149) route table: no archive route |
+| Restore | [src/server/ws/people.ts:149](../front-end/src/server/ws/people.ts#L149) route table: no restore route |
+| Soft delete | [src/server/ws/people.ts:127](../front-end/src/server/ws/people.ts#L127) admin or owner<br>[src/server/ws/people.ts:128](../front-end/src/server/ws/people.ts#L128) not self<br>[src/server/ws/store.ts:29](../front-end/src/server/ws/store.ts#L29) removal sets deleted_ms; the row stays |
+| Hard delete | [src/server/ws/people.ts:149](../front-end/src/server/ws/people.ts#L149) route table: no hard delete |
+| Change owner | [src/server/ws/people.ts:149](../front-end/src/server/ws/people.ts#L149) route table |
+| Bulk import | [src/server/ws/people.ts:149](../front-end/src/server/ws/people.ts#L149) route table: no import |
+| Bulk edit | [src/server/ws/people.ts:149](../front-end/src/server/ws/people.ts#L149) route table: no bulk route |
+| Request member MFA reset * | [src/server/ws/people.ts:111](../front-end/src/server/ws/people.ts#L111) not self<br>[src/server/ws/people.ts:114](../front-end/src/server/ws/people.ts#L114) two approvers for privileged |
+| Offboard * | [src/server/ws/people.ts:139](../front-end/src/server/ws/people.ts#L139) second approver for privileged<br>[src/server/ws/people.ts:134](../front-end/src/server/ws/people.ts#L134) last admin protected<br>[src/server/ws/people.ts:50](../front-end/src/server/ws/people.ts#L50) pending second approvals closed |
 | Withdraw own MFA reset or offboarding request * | [src/server/ws/flow.ts:37](../front-end/src/server/ws/flow.ts#L37) requester only |
 
 ## Access
@@ -393,28 +393,28 @@ Workspace › Internal risk · `/ws/access`
 | Action | Evidence |
 |---|---|
 | View (list) | [src/server/ws/access.ts:52](../front-end/src/server/ws/access.ts#L52) non-deciders see their own grants<br>[src/server/ws/common.ts:37](../front-end/src/server/ws/common.ts#L37) module gate from ROLE_MODS (deny by default)<br>[src/data/roles.json:124](../front-end/src/data/roles.json#L124) ROLE_MODS: risk opens for admin (all), owner and analyst; issues for admin, owner, analyst; people and ai for admin and owner; access for admin, owner and employee<br>[src/server/ws/common.ts:36](../front-end/src/server/ws/common.ts#L36) every workspace route refuses platform sessions |
-| View (detail) | [src/server/ws/access.ts:172](../front-end/src/server/ws/access.ts#L172) one read route; no detail route |
+| View (detail) | [src/server/ws/access.ts:188](../front-end/src/server/ws/access.ts#L188) one read route; no detail route |
 | Create | [src/server/ws/access.ts:44](../front-end/src/server/ws/access.ts#L44) request open to Access or My Work roles<br>[src/lib/rulesWs.ts:218](../front-end/src/lib/rulesWs.ts#L218) self-only for non-admin/owner; reason for Admin level |
-| Edit | [src/server/ws/access.ts:172](../front-end/src/server/ws/access.ts#L172) route table: no edit route |
-| Edit after approval | [src/server/ws/access.ts:146](../front-end/src/server/ws/access.ts#L146) decided items locked |
-| Assign / reassign | [src/server/ws/access.ts:172](../front-end/src/server/ws/access.ts#L172) route table: no assignment of requests or reviews |
+| Edit | [src/server/ws/access.ts:188](../front-end/src/server/ws/access.ts#L188) route table: no edit route |
+| Edit after approval | [src/server/ws/access.ts:162](../front-end/src/server/ws/access.ts#L162) decided items locked |
+| Assign / reassign | [src/server/ws/access.ts:188](../front-end/src/server/ws/access.ts#L188) route table: no assignment of requests or reviews |
 | Submit for review | [src/server/ws/access.ts:57](../front-end/src/server/ws/access.ts#L57) request route |
 | Approve | [src/server/ws/access.ts:80](../front-end/src/server/ws/access.ts#L80) first decision rules<br>[src/server/ws/flow.ts:43](../front-end/src/server/ws/flow.ts#L43) second approver differs from the first<br>[supabase/migrations/0003_tenancy_foundation.sql:118](../supabase/migrations/0003_tenancy_foundation.sql#L118) database refuses a vote by the requester or a forbidden person |
 | Reject / return | [src/server/ws/access.ts:82](../front-end/src/server/ws/access.ts#L82) deny at the first stage<br>[src/lib/rulesWs.ts:225](../front-end/src/lib/rulesWs.ts#L225) decider rules |
-| Comment | [src/server/ws/access.ts:172](../front-end/src/server/ws/access.ts#L172) route table: no comment route |
-| Upload attachment | [src/server/ws/access.ts:172](../front-end/src/server/ws/access.ts#L172) route table: no upload route |
+| Comment | [src/server/ws/access.ts:188](../front-end/src/server/ws/access.ts#L188) route table: no comment route |
+| Upload attachment | [src/server/ws/access.ts:188](../front-end/src/server/ws/access.ts#L188) route table: no upload route |
 | Download / export | [src/features/access/GrantsTable.tsx:30](../front-end/src/features/access/GrantsTable.tsx#L30) table export<br>[src/components/ui/DataTable.tsx:243](../front-end/src/components/ui/DataTable.tsx#L243) 'Export selected' builds a CSV in the browser from loaded rows; no server call, no audit entry |
-| Archive | [src/server/ws/access.ts:172](../front-end/src/server/ws/access.ts#L172) route table: no archive route |
-| Restore | [src/server/ws/access.ts:172](../front-end/src/server/ws/access.ts#L172) route table: no restore route |
-| Soft delete | [src/server/ws/access.ts:116](../front-end/src/server/ws/access.ts#L116) admin or owner<br>[src/server/ws/access.ts:120](../front-end/src/server/ws/access.ts#L120) not own access<br>[src/server/ws/store.ts:29](../front-end/src/server/ws/store.ts#L29) removal sets deleted_ms; the row stays |
+| Archive | [src/server/ws/access.ts:188](../front-end/src/server/ws/access.ts#L188) route table: no archive route |
+| Restore | [src/server/ws/access.ts:188](../front-end/src/server/ws/access.ts#L188) route table: no restore route |
+| Soft delete | [src/server/ws/access.ts:132](../front-end/src/server/ws/access.ts#L132) admin or owner<br>[src/server/ws/access.ts:136](../front-end/src/server/ws/access.ts#L136) not own access<br>[src/server/ws/store.ts:29](../front-end/src/server/ws/store.ts#L29) removal sets deleted_ms; the row stays |
 | Hard delete | [supabase/migrations/0017_retention_purge.sql:106](../supabase/migrations/0017_retention_purge.sql#L106) retention purge of completed reviews<br>[supabase/migrations/0008_workspace_records.sql:66](../supabase/migrations/0008_workspace_records.sql#L66) the application role has no DELETE on workspace records |
-| Change owner | [src/server/ws/access.ts:172](../front-end/src/server/ws/access.ts#L172) route table: records have no owner to change |
-| Bulk import | [src/server/ws/access.ts:172](../front-end/src/server/ws/access.ts#L172) route table: no import |
-| Bulk edit | [src/server/ws/access.ts:172](../front-end/src/server/ws/access.ts#L172) route table: no bulk route |
-| Record existing access * | [src/server/ws/access.ts:105](../front-end/src/server/ws/access.ts#L105) admin or owner<br>[src/server/ws/access.ts:111](../front-end/src/server/ws/access.ts#L111) not self |
-| Start access review * | [src/server/ws/access.ts:127](../front-end/src/server/ws/access.ts#L127) admin or owner |
-| Decide a review item (Keep or Revoke) * | [src/server/ws/access.ts:141](../front-end/src/server/ws/access.ts#L141) admin or owner<br>[src/server/ws/access.ts:147](../front-end/src/server/ws/access.ts#L147) not own account |
-| Complete access review * | [src/server/ws/access.ts:155](../front-end/src/server/ws/access.ts#L155) admin or owner<br>[src/server/ws/access.ts:159](../front-end/src/server/ws/access.ts#L159) creator rule |
+| Change owner | [src/server/ws/access.ts:188](../front-end/src/server/ws/access.ts#L188) route table: records have no owner to change |
+| Bulk import | [src/server/ws/access.ts:188](../front-end/src/server/ws/access.ts#L188) route table: no import |
+| Bulk edit | [src/server/ws/access.ts:188](../front-end/src/server/ws/access.ts#L188) route table: no bulk route |
+| Record existing access * | [src/server/ws/access.ts:107](../front-end/src/server/ws/access.ts#L107) admin or owner<br>[src/server/ws/access.ts:114](../front-end/src/server/ws/access.ts#L114) not self<br>[src/server/ws/access.ts:115](../front-end/src/server/ws/access.ts#L115) privileged access goes to a second approver |
+| Start access review * | [src/server/ws/access.ts:143](../front-end/src/server/ws/access.ts#L143) admin or owner |
+| Decide a review item (Keep or Revoke) * | [src/server/ws/access.ts:157](../front-end/src/server/ws/access.ts#L157) admin or owner<br>[src/server/ws/access.ts:163](../front-end/src/server/ws/access.ts#L163) not own account |
+| Complete access review * | [src/server/ws/access.ts:171](../front-end/src/server/ws/access.ts#L171) admin or owner<br>[src/server/ws/access.ts:175](../front-end/src/server/ws/access.ts#L175) creator rule |
 | Withdraw a second-approval request * | [src/server/ws/flow.ts:37](../front-end/src/server/ws/flow.ts#L37) requester only |
 
 ## AI Governance
@@ -423,30 +423,30 @@ Workspace › Internal risk · `/ws/ai`
 
 | Action | Evidence |
 |---|---|
-| View (list) | [src/server/ws/ai.ts:140](../front-end/src/server/ws/ai.ts#L140) list route, module ai<br>[src/server/ws/common.ts:37](../front-end/src/server/ws/common.ts#L37) module gate from ROLE_MODS (deny by default)<br>[src/data/roles.json:124](../front-end/src/data/roles.json#L124) ROLE_MODS: risk opens for admin (all), owner and analyst; issues for admin, owner, analyst; people and ai for admin and owner; access for admin, owner and employee<br>[src/server/ws/common.ts:36](../front-end/src/server/ws/common.ts#L36) every workspace route refuses platform sessions |
-| View (detail) | [src/server/ws/ai.ts:309](../front-end/src/server/ws/ai.ts#L309) one read route; detail derived from it |
-| Create | [src/server/ws/ai.ts:147](../front-end/src/server/ws/ai.ts#L147) admin or owner<br>[src/server/ws/ai.ts:98](../front-end/src/server/ws/ai.ts#L98) automatic registration |
-| Edit | [src/server/ws/ai.ts:83](../front-end/src/server/ws/ai.ts#L83) admin, owner or system owner<br>[src/server/ws/ai.ts:134](../front-end/src/server/ws/ai.ts#L134) archived read-only |
-| Edit after approval | [src/server/ws/ai.ts:250](../front-end/src/server/ws/ai.ts#L250) assessment versioning |
-| Assign / reassign | [src/server/ws/ai.ts:310](../front-end/src/server/ws/ai.ts#L310) owner route<br>[src/server/ws/ai.ts:184](../front-end/src/server/ws/ai.ts#L184) any active member |
-| Submit for review | [src/server/ws/ai.ts:254](../front-end/src/server/ws/ai.ts#L254) assessment submit |
-| Approve | [src/server/ws/ai.ts:237](../front-end/src/server/ws/ai.ts#L237) classification confirmer<br>[src/server/ws/ai.ts:265](../front-end/src/server/ws/ai.ts#L265) assessment approver<br>[src/server/ws/ai.ts:198](../front-end/src/server/ws/ai.ts#L198) review completer<br>[src/server/ws/foureyes.ts:50](../front-end/src/server/ws/foureyes.ts#L50) guardrail and archive decisions<br>[supabase/migrations/0003_tenancy_foundation.sql:118](../supabase/migrations/0003_tenancy_foundation.sql#L118) database refuses a vote by the requester or a forbidden person |
-| Reject / return | [src/server/ws/ai.ts:314](../front-end/src/server/ws/ai.ts#L314) return route<br>[src/server/ws/foureyes.ts:35](../front-end/src/server/ws/foureyes.ts#L35) reason on four-eyes decisions |
-| Comment | [src/server/ws/ai.ts:309](../front-end/src/server/ws/ai.ts#L309) route table: no comment route |
-| Upload attachment | [src/server/ws/ai.ts:310](../front-end/src/server/ws/ai.ts#L310) link only |
+| View (list) | [src/server/ws/ai.ts:149](../front-end/src/server/ws/ai.ts#L149) list route, module ai<br>[src/server/ws/common.ts:37](../front-end/src/server/ws/common.ts#L37) module gate from ROLE_MODS (deny by default)<br>[src/data/roles.json:124](../front-end/src/data/roles.json#L124) ROLE_MODS: risk opens for admin (all), owner and analyst; issues for admin, owner, analyst; people and ai for admin and owner; access for admin, owner and employee<br>[src/server/ws/common.ts:36](../front-end/src/server/ws/common.ts#L36) every workspace route refuses platform sessions |
+| View (detail) | [src/server/ws/ai.ts:326](../front-end/src/server/ws/ai.ts#L326) one read route; detail derived from it |
+| Create | [src/server/ws/ai.ts:156](../front-end/src/server/ws/ai.ts#L156) admin or owner<br>[src/server/ws/ai.ts:107](../front-end/src/server/ws/ai.ts#L107) automatic registration |
+| Edit | [src/server/ws/ai.ts:89](../front-end/src/server/ws/ai.ts#L89) admin, owner or system owner<br>[src/server/ws/ai.ts:143](../front-end/src/server/ws/ai.ts#L143) archived read-only |
+| Edit after approval | [src/server/ws/ai.ts:265](../front-end/src/server/ws/ai.ts#L265) assessment versioning |
+| Assign / reassign | [src/server/ws/ai.ts:327](../front-end/src/server/ws/ai.ts#L327) owner route<br>[src/server/ws/ai.ts:193](../front-end/src/server/ws/ai.ts#L193) any active member |
+| Submit for review | [src/server/ws/ai.ts:270](../front-end/src/server/ws/ai.ts#L270) assessment submit |
+| Approve | [src/server/ws/ai.ts:251](../front-end/src/server/ws/ai.ts#L251) classification confirmer<br>[src/server/ws/ai.ts:281](../front-end/src/server/ws/ai.ts#L281) assessment approver<br>[src/server/ws/ai.ts:210](../front-end/src/server/ws/ai.ts#L210) review completer<br>[src/server/ws/foureyes.ts:50](../front-end/src/server/ws/foureyes.ts#L50) guardrail and archive decisions<br>[supabase/migrations/0003_tenancy_foundation.sql:118](../supabase/migrations/0003_tenancy_foundation.sql#L118) database refuses a vote by the requester or a forbidden person |
+| Reject / return | [src/server/ws/ai.ts:331](../front-end/src/server/ws/ai.ts#L331) return route<br>[src/server/ws/foureyes.ts:35](../front-end/src/server/ws/foureyes.ts#L35) reason on four-eyes decisions |
+| Comment | [src/server/ws/ai.ts:326](../front-end/src/server/ws/ai.ts#L326) route table: no comment route |
+| Upload attachment | [src/server/ws/ai.ts:327](../front-end/src/server/ws/ai.ts#L327) link only |
 | Download / export | [src/features/ai/AiModule.tsx:81](../front-end/src/features/ai/AiModule.tsx#L81) table export<br>[src/components/ui/DataTable.tsx:243](../front-end/src/components/ui/DataTable.tsx#L243) 'Export selected' builds a CSV in the browser from loaded rows; no server call, no audit entry |
-| Archive | [src/server/ws/ai.ts:214](../front-end/src/server/ws/ai.ts#L214) archive request<br>[src/server/ws/ai.ts:121](../front-end/src/server/ws/ai.ts#L121) applied on approval |
-| Restore | [src/server/ws/ai.ts:309](../front-end/src/server/ws/ai.ts#L309) route table: no unarchive route |
-| Soft delete | [src/server/ws/ai.ts:309](../front-end/src/server/ws/ai.ts#L309) route table: no delete route |
-| Hard delete | [src/server/ws/ai.ts:309](../front-end/src/server/ws/ai.ts#L309) route table: no delete route<br>[supabase/migrations/0008_workspace_records.sql:66](../supabase/migrations/0008_workspace_records.sql#L66) the application role has no DELETE on workspace records |
-| Change owner | [src/server/ws/ai.ts:310](../front-end/src/server/ws/ai.ts#L310) owner route |
-| Bulk import | [src/server/ws/ai.ts:309](../front-end/src/server/ws/ai.ts#L309) route table: no import |
-| Bulk edit | [src/server/ws/ai.ts:309](../front-end/src/server/ws/ai.ts#L309) route table: no bulk route |
-| Draft EU AI Act classification * | [src/server/ws/ai.ts:312](../front-end/src/server/ws/ai.ts#L312) draft route |
-| Request guardrail change * | [src/server/ws/ai.ts:224](../front-end/src/server/ws/ai.ts#L224) guardrail request |
-| Triage a signal (raise risk or issue, dismiss) * | [src/server/ws/ai.ts:316](../front-end/src/server/ws/ai.ts#L316) signal route |
-| Dismiss discovered AI * | [src/server/ws/ai.ts:167](../front-end/src/server/ws/ai.ts#L167) admin or owner |
-| Log bias test or oversight measures * | [src/server/ws/ai.ts:277](../front-end/src/server/ws/ai.ts#L277) bias test route |
+| Archive | [src/server/ws/ai.ts:227](../front-end/src/server/ws/ai.ts#L227) archive request<br>[src/server/ws/ai.ts:130](../front-end/src/server/ws/ai.ts#L130) applied on approval |
+| Restore | [src/server/ws/ai.ts:326](../front-end/src/server/ws/ai.ts#L326) route table: no unarchive route |
+| Soft delete | [src/server/ws/ai.ts:326](../front-end/src/server/ws/ai.ts#L326) route table: no delete route |
+| Hard delete | [src/server/ws/ai.ts:326](../front-end/src/server/ws/ai.ts#L326) route table: no delete route<br>[supabase/migrations/0008_workspace_records.sql:66](../supabase/migrations/0008_workspace_records.sql#L66) the application role has no DELETE on workspace records |
+| Change owner | [src/server/ws/ai.ts:327](../front-end/src/server/ws/ai.ts#L327) owner route<br>[src/server/ws/ai.ts:196](../front-end/src/server/ws/ai.ts#L196) the outgoing owner is kept on the open decisions |
+| Bulk import | [src/server/ws/ai.ts:326](../front-end/src/server/ws/ai.ts#L326) route table: no import |
+| Bulk edit | [src/server/ws/ai.ts:326](../front-end/src/server/ws/ai.ts#L326) route table: no bulk route |
+| Draft EU AI Act classification * | [src/server/ws/ai.ts:329](../front-end/src/server/ws/ai.ts#L329) draft route |
+| Request guardrail change * | [src/server/ws/ai.ts:237](../front-end/src/server/ws/ai.ts#L237) guardrail request |
+| Triage a signal (raise risk or issue, dismiss) * | [src/server/ws/ai.ts:333](../front-end/src/server/ws/ai.ts#L333) signal route |
+| Dismiss discovered AI * | [src/server/ws/ai.ts:176](../front-end/src/server/ws/ai.ts#L176) admin or owner |
+| Log bias test or oversight measures * | [src/server/ws/ai.ts:294](../front-end/src/server/ws/ai.ts#L294) bias test route |
 
 ## Third Parties
 
@@ -673,7 +673,7 @@ Workspace › Settings · `/ws/team`
 | Release a legal hold * | [src/server/core.ts:672](../front-end/src/server/core.ts#L672) the placer cannot approve the release<br>[src/server/core.ts:658](../front-end/src/server/core.ts#L658) hold and release route |
 | Give a support access grant * | [src/server/support.ts:227](../front-end/src/server/support.ts#L227) company admin only<br>[src/lib/rules.ts:103](../front-end/src/lib/rules.ts#L103) one live grant, at most 8 hours, reason<br>[supabase/migrations/0007_support_access.sql:24](../supabase/migrations/0007_support_access.sql#L24) database caps a grant at 8 hours |
 | Revoke a support access grant * | [src/server/support.ts:234](../front-end/src/server/support.ts#L234) any company admin revokes a live grant<br>[supabase/migrations/0007_support_access.sql:84](../supabase/migrations/0007_support_access.sql#L84) revoking ends open support sessions |
-| Remove a member (People › Offboard) * | [src/server/ws/people.ts:121](../front-end/src/server/ws/people.ts#L121) offboarding route for admin and owner<br>[src/server/ws/people.ts:123](../front-end/src/server/ws/people.ts#L123) no self-offboarding<br>[src/server/directory.ts:300](../front-end/src/server/directory.ts#L300) last admin refused, membership kept as Removed |
+| Remove a member (People › Offboard) * | [src/server/ws/people.ts:126](../front-end/src/server/ws/people.ts#L126) offboarding route for admin and owner<br>[src/server/ws/people.ts:128](../front-end/src/server/ws/people.ts#L128) no self-offboarding<br>[src/server/directory.ts:300](../front-end/src/server/directory.ts#L300) last admin refused, membership kept as Removed |
 
 ## Integrations
 
@@ -712,13 +712,13 @@ Workspace › Settings · `/ws/api`, `/api/v1/:collection`, `/api/v1/events`
 
 | Action | Evidence |
 |---|---|
-| View (list) | [src/server/ws/apikeys.ts:87](../front-end/src/server/ws/apikeys.ts#L87) module gate (ROLE_MODS: admin only)<br>[src/server/ws/apikeys.ts:86](../front-end/src/server/ws/apikeys.ts#L86) every module route refuses anyone but a company admin<br>[src/server/ws/apikeys.ts:91](../front-end/src/server/ws/apikeys.ts#L91) data route (keys, webhooks, tests, events, approvals) |
-| View (detail) | [src/server/ws/apikeys.ts:87](../front-end/src/server/ws/apikeys.ts#L87) module gate (ROLE_MODS: admin only) |
-| Create | [src/server/ws/apikeys.ts:111](../front-end/src/server/ws/apikeys.ts#L111) key route<br>[src/server/ws/apikeys.ts:117](../front-end/src/server/ws/apikeys.ts#L117) read keys issued at once<br>[src/server/ws/apikeys.ts:124](../front-end/src/server/ws/apikeys.ts#L124) write keys become an api.key request<br>[src/server/ws/apikeys.ts:150](../front-end/src/server/ws/apikeys.ts#L150) webhooks always become an api.webhook request<br>[src/server/ws/apikeys.ts:197](../front-end/src/server/ws/apikeys.ts#L197) custom tests |
-| Edit | [src/server/ws/apikeys.ts:181](../front-end/src/server/ws/apikeys.ts#L181) pause or resume<br>[src/server/ws/apikeys.ts:175](../front-end/src/server/ws/apikeys.ts#L175) only approved webhooks |
-| Edit after approval | [src/server/ws/apikeys.ts:181](../front-end/src/server/ws/apikeys.ts#L181) the only change after approval is pause or resume |
+| View (list) | [src/server/ws/apikeys.ts:88](../front-end/src/server/ws/apikeys.ts#L88) module gate (ROLE_MODS: admin only)<br>[src/server/ws/apikeys.ts:87](../front-end/src/server/ws/apikeys.ts#L87) every module route refuses anyone but a company admin<br>[src/server/ws/apikeys.ts:92](../front-end/src/server/ws/apikeys.ts#L92) data route (keys, webhooks, tests, events, approvals) |
+| View (detail) | [src/server/ws/apikeys.ts:88](../front-end/src/server/ws/apikeys.ts#L88) module gate (ROLE_MODS: admin only) |
+| Create | [src/server/ws/apikeys.ts:112](../front-end/src/server/ws/apikeys.ts#L112) key route<br>[src/server/ws/apikeys.ts:118](../front-end/src/server/ws/apikeys.ts#L118) read keys issued at once<br>[src/server/ws/apikeys.ts:125](../front-end/src/server/ws/apikeys.ts#L125) write keys become an api.key request<br>[src/server/ws/apikeys.ts:151](../front-end/src/server/ws/apikeys.ts#L151) webhooks always become an api.webhook request<br>[src/server/ws/apikeys.ts:198](../front-end/src/server/ws/apikeys.ts#L198) custom tests |
+| Edit | [src/server/ws/apikeys.ts:182](../front-end/src/server/ws/apikeys.ts#L182) pause or resume<br>[src/server/ws/apikeys.ts:176](../front-end/src/server/ws/apikeys.ts#L176) only approved webhooks |
+| Edit after approval | [src/server/ws/apikeys.ts:182](../front-end/src/server/ws/apikeys.ts#L182) the only change after approval is pause or resume |
 | Assign / reassign | Not implemented: no route or function for this action. |
-| Submit for review | [src/server/ws/apikeys.ts:68](../front-end/src/server/ws/apikeys.ts#L68) key approval<br>[src/server/ws/apikeys.ts:75](../front-end/src/server/ws/apikeys.ts#L75) webhook approval |
+| Submit for review | [src/server/ws/apikeys.ts:69](../front-end/src/server/ws/apikeys.ts#L69) key approval<br>[src/server/ws/apikeys.ts:76](../front-end/src/server/ws/apikeys.ts#L76) webhook approval |
 | Approve | [src/server/ws/foureyes.ts:20](../front-end/src/server/ws/foureyes.ts#L20) shared decision route<br>[src/server/ws/foureyes.ts:27](../front-end/src/server/ws/foureyes.ts#L27) decider must open the API module (admin)<br>[supabase/migrations/0003_tenancy_foundation.sql:110](../supabase/migrations/0003_tenancy_foundation.sql#L110) database refuses the requester |
 | Reject / return | [src/server/ws/foureyes.ts:20](../front-end/src/server/ws/foureyes.ts#L20) reject through the same route |
 | Comment | Not implemented: no route or function for this action. |
@@ -726,19 +726,19 @@ Workspace › Settings · `/ws/api`, `/api/v1/:collection`, `/api/v1/events`
 | Download / export | [src/features/api/ApiModule.tsx:30](../front-end/src/features/api/ApiModule.tsx#L30) production module UI (admin) |
 | Archive | Not implemented: no route or function for this action. |
 | Restore | Not implemented: no route or function for this action. |
-| Soft delete | [src/server/ws/apikeys.ts:188](../front-end/src/server/ws/apikeys.ts#L188) delete webhook (soft, withdraws pending approval)<br>[src/server/ws/apikeys.ts:192](../front-end/src/server/ws/apikeys.ts#L192) soft delete in the record store<br>[src/server/ws/apikeys.ts:212](../front-end/src/server/ws/apikeys.ts#L212) delete custom test<br>[src/server/ws/apikeys.ts:145](../front-end/src/server/ws/apikeys.ts#L145) revoke keeps the key row, erases the hash |
+| Soft delete | [src/server/ws/apikeys.ts:189](../front-end/src/server/ws/apikeys.ts#L189) delete webhook (soft, withdraws pending approval)<br>[src/server/ws/apikeys.ts:193](../front-end/src/server/ws/apikeys.ts#L193) soft delete in the record store<br>[src/server/ws/apikeys.ts:213](../front-end/src/server/ws/apikeys.ts#L213) delete custom test<br>[src/server/ws/apikeys.ts:146](../front-end/src/server/ws/apikeys.ts#L146) revoke keeps the key row, erases the hash |
 | Hard delete | Not implemented: no route or function for this action. |
 | Change owner | Not implemented: no route or function for this action. |
 | Bulk import | Not implemented: no route or function for this action. |
 | Bulk edit | Not implemented: no route or function for this action. |
-| Reveal an approved key once * | [src/server/ws/apikeys.ts:130](../front-end/src/server/ws/apikeys.ts#L130) reveal route<br>[src/server/ws/apikeys.ts:133](../front-end/src/server/ws/apikeys.ts#L133) requester only |
-| Show a webhook signing secret once * | [src/server/ws/apikeys.ts:164](../front-end/src/server/ws/apikeys.ts#L164) secret route<br>[src/server/ws/apikeys.ts:167](../front-end/src/server/ws/apikeys.ts#L167) requester only<br>[src/server/ws/webhooks.ts:37](../front-end/src/server/ws/webhooks.ts#L37) secret sealed at rest |
-| Revoke an API key * | [src/server/ws/apikeys.ts:140](../front-end/src/server/ws/apikeys.ts#L140) any admin revokes any key; audited api.key.revoked |
-| Send a test event to a webhook * | [src/server/ws/apikeys.ts:173](../front-end/src/server/ws/apikeys.ts#L173) test route |
-| Run a custom test or push a test event * | [src/server/ws/apikeys.ts:208](../front-end/src/server/ws/apikeys.ts#L208) run now<br>[src/server/ws/apikeys.ts:217](../front-end/src/server/ws/apikeys.ts#L217) push test event |
-| Call the company API with a key (/api/v1) * | [src/server/ws/apikeys.ts:236](../front-end/src/server/ws/apikeys.ts#L236) key check: hash, status, expiry, scope, creator still admin<br>[src/server/ws/apikeys.ts:247](../front-end/src/server/ws/apikeys.ts#L247) key stops with its creator<br>[src/server/ws/apikeys.ts:244](../front-end/src/server/ws/apikeys.ts#L244) write needs Read/Write<br>[src/server/core.ts:810](../front-end/src/server/core.ts#L810) company API uses the key, never the cookie |
+| Reveal an approved key once * | [src/server/ws/apikeys.ts:131](../front-end/src/server/ws/apikeys.ts#L131) reveal route<br>[src/server/ws/apikeys.ts:134](../front-end/src/server/ws/apikeys.ts#L134) requester only |
+| Show a webhook signing secret once * | [src/server/ws/apikeys.ts:165](../front-end/src/server/ws/apikeys.ts#L165) secret route<br>[src/server/ws/apikeys.ts:168](../front-end/src/server/ws/apikeys.ts#L168) requester only<br>[src/server/ws/webhooks.ts:37](../front-end/src/server/ws/webhooks.ts#L37) secret sealed at rest |
+| Revoke an API key * | [src/server/ws/apikeys.ts:141](../front-end/src/server/ws/apikeys.ts#L141) any admin revokes any key; audited api.key.revoked |
+| Send a test event to a webhook * | [src/server/ws/apikeys.ts:174](../front-end/src/server/ws/apikeys.ts#L174) test route |
+| Run a custom test or push a test event * | [src/server/ws/apikeys.ts:209](../front-end/src/server/ws/apikeys.ts#L209) run now<br>[src/server/ws/apikeys.ts:218](../front-end/src/server/ws/apikeys.ts#L218) push test event |
+| Call the company API with a key (/api/v1) * | [src/server/ws/apikeys.ts:237](../front-end/src/server/ws/apikeys.ts#L237) key check: hash, status, expiry, scope, creator still admin<br>[src/server/ws/apikeys.ts:248](../front-end/src/server/ws/apikeys.ts#L248) key stops with its creator<br>[src/server/ws/apikeys.ts:245](../front-end/src/server/ws/apikeys.ts#L245) write needs Read/Write<br>[src/server/core.ts:810](../front-end/src/server/core.ts#L810) company API uses the key, never the cookie |
 | Withdraw own key or webhook request * | [src/server/ws/foureyes.ts:29](../front-end/src/server/ws/foureyes.ts#L29) withdraw rule |
-| Rotate a key or signing secret * | [src/server/ws/apikeys.ts:168](../front-end/src/server/ws/apikeys.ts#L168) no rotation: delete and add again |
+| Rotate a key or signing secret * | [src/server/ws/apikeys.ts:169](../front-end/src/server/ws/apikeys.ts#L169) no rotation: delete and add again |
 
 ## AI Assistant
 

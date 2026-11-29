@@ -17,7 +17,10 @@ export function RecordGrantForm({ close }: { close: () => void }) {
   const userId = who || myMemberId(ms);
   const save = async () => {
     if (busy) return; setBusy(true);
-    try { await wsPost("/ws/access/grants", { userId, system, level, reason }); close(); L.toast("Access recorded"); } catch (e) { setErr(uiMessage(e)); setBusy(false); }
+    try {
+      const r = await wsPost<{ pending?: boolean } | undefined>("/ws/access/grants", { userId, system, level, reason }); close();
+      L.toast(r?.pending ? "Privileged access: sent to a second admin or owner to approve (Requests)" : "Access recorded");
+    } catch (e) { setErr(uiMessage(e)); setBusy(false); }
   };
   return (
     <>

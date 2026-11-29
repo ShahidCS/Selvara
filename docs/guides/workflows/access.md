@@ -33,7 +33,7 @@ The company's access inventory (grants: who has which level on which system), ac
 - level
 - status
 - granted date
-- source (request id or 'recorded by ...: reason')
+- source (request id, or 'recorded by ...: reason' for non-privileged access found elsewhere)
 
 **Access review** (owned by the creator)
 
@@ -60,17 +60,18 @@ stateDiagram-v2
     state "Request awaiting second approver" as s1
     state "Request Approved / Denied / Expired" as s2
     state "Review Open / Complete" as s3
-    state "Approved (grant added) or Denied" as s4
-    state "Awaiting second approver" as s5
+    state "Awaiting second approver" as s4
+    state "Approved (grant added) or Denied" as s5
     state "Approved or Denied" as s6
     state "Expired" as s7
     state "Review Open" as s8
     state "Review Complete" as s9
     [*] --> s0 : Request access (Employee or Risk Analyst (self), Company Admin or Owner (an…)
-    s0 --> s4 : Decide (non-privileged) (Company Admin or Owner, not requester or beneficiary)
-    s0 --> s5 : First approval (privileged) (Company Admin or Owner, not requester or beneficiary)
-    s5 --> s6 : Second decision (a different Company Admin or Owner (not first approver, req…)
-    s5 --> s7 : Expiry (72 h) or withdrawal by the first approver (system or first approver)
+    [*] --> s4 : Record existing privileged access (Admin level or a privile… (Company Admin or Owner, not for themselves, it counts as th…)
+    s0 --> s5 : Decide (non-privileged) (Company Admin or Owner, not requester or beneficiary)
+    s0 --> s4 : First approval (privileged) (Company Admin or Owner, not requester or beneficiary)
+    s4 --> s6 : Second decision (a different Company Admin or Owner (not first approver, req…)
+    s4 --> s7 : Expiry (72 h) or withdrawal by the first approver (system or first approver)
     [*] --> s8 : Start review (Company Admin or Owner)
     s8 --> s9 : Complete (all items decided) (Company Admin or Owner (not the creator when privileged acc…)
 ```
@@ -78,6 +79,7 @@ stateDiagram-v2
 | From | To | Action | Who can do it |
 |---|---|---|---|
 | (none) | Request Pending | Request access | Employee or Risk Analyst (self), Company Admin or Owner (anyone) |
+| (none) | Awaiting second approver | Record existing privileged access (Admin level or a privileged system) | Company Admin or Owner, not for themselves; it counts as the first approval |
 | Request Pending | Approved (grant added) or Denied | Decide (non-privileged) | Company Admin or Owner, not requester or beneficiary |
 | Request Pending | Awaiting second approver | First approval (privileged) | Company Admin or Owner, not requester or beneficiary |
 | Awaiting second approver | Approved or Denied | Second decision | a different Company Admin or Owner (not first approver, requester or beneficiary) |
@@ -117,10 +119,10 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Change owner | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Record existing access * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: For another member or contractor only (not themselves); any level including Admin; reason of 10+ characters; no second approver. · Control, Policy & Risk Owner: As Company Admin. |
+| Record existing access * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: For another member or contractor only (not themselves), with a reason of 10+ characters. Read or Write on an ordinary system is recorded at once; Admin level or a privileged system becomes an access request awaiting a second admin or owner (not the recorder, not the person), and needs one to exist. A rejected or expired recording leaves the access out of the inventory: remove it in the source system, or record it again. · Control, Policy & Risk Owner: As Company Admin. |
 | Start access review * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Scope all accounts or privileged only; freezes the current grants; refused when the scope is empty. |
 | Decide a review item (Keep or Revoke) * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not their own account; open review; each item decided once. · Control, Policy & Risk Owner: As Company Admin. |
-| Complete access review * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Every item decided. The creator cannot complete a review that contains an Admin-level account; Read or Write accounts on privileged systems do not count for this check (GAP-089). Revocations apply on completion. · Control, Policy & Risk Owner: As Company Admin. |
+| Complete access review * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Every item decided. The creator cannot complete a review that contains a privileged account (Admin level, or any level on a privileged system: the same test as the review's privileged scope). Revocations apply on completion. · Control, Policy & Risk Owner: As Company Admin. |
 | Withdraw a second-approval request * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the first approver (who raised the second-approval request), while pending; the access request then shows Expired. · Control, Policy & Risk Owner: As Company Admin. |
 
 ## 6. Approval and segregation of duties
@@ -128,7 +130,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 - No one decides a request they raised or one for their own access (server and database trigger).
 - Privileged access needs two different approvers; the second cannot be the first approver, requester or beneficiary.
 - Reviewers never decide their own account; a review with privileged accounts is completed by someone other than its creator.
-- Recording existing access and revoking a grant: admin or owner, never for themselves, with a reason; recording has no second approver (see gap).
+- Recording existing access and revoking a grant: admin or owner, never for themselves, with a reason. Recorded privileged access (Admin level or a privileged system) becomes an access request whose first approval is the recorder's: a different admin or owner (not the recorder, not the person) gives the second approval before the grant exists.
 
 ## 7. Delete and retention
 
@@ -151,7 +153,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 |---|---|---|
 | access.requested | request raised | actor, time, system, level, beneficiary, IP &lt;IP&gt; |
 | access.request.approved / denied / approval.first / withdrawn / expired, approval.access-request.* | decisions | actor, time, user, system, approvers, reason, request id |
-| access.granted, access.revoked, access.revoke.unmatched | grant changes | actor, time, user, system, level, source or reason |
+| access.granted, access.recorded.requested, access.revoked, access.revoke.unmatched | grant changes | actor, time, user, system, level, source or reason |
 | access.review.created / decision / completed | reviews | actor, time, review id, scope, account, decision, counts |
 
 ## 10. Edge cases
@@ -192,7 +194,7 @@ From the [gap report](../../rbac-gap-report.md):
 
 | ID | Risk | Status | Finding |
 |---|---|---|---|
-| GAP-040 | Medium | Open | Privileged access can be recorded by one person |
+| GAP-040 | Medium | Fixed in #PR (not yet released) | Privileged access can be recorded by one person |
 | GAP-041 | Medium | Open | Access inventory export is not audit-logged |
 | GAP-042 | Low | Open | UI offers recording and revoking one's own access |
-| GAP-089 | Medium | Open | Access reviews of privileged systems can be completed by their creator |
+| GAP-089 | Medium | Fixed in #PR (not yet released) | Access reviews of privileged systems can be completed by their creator |

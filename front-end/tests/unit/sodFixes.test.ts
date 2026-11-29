@@ -6,6 +6,12 @@ import { memberRole } from "@/lib/teamRoles";
 import { changeMemberRole } from "@/services/team";
 import { evInit, removeAttachment, requestDelete, whyCannotRemoveFile } from "@/features/evidence/services/evidence";
 import { placeHold } from "@/features/team/services/governance";
+import { assignOwner, confirmEu, saveEuDraft, toggleReview } from "@/features/ai/services/ai";
+import { aiFind } from "@/features/ai/lib/ai";
+import { setIssueStatus, updateIssue } from "@/features/issues/services/issues";
+import { createPolicy, decideException, emergencyPublish, lapseEmergencies, liveVersion, polInit, savePolicy } from "@/features/policies/services/policies";
+import { externalRecipients } from "@/features/reports/services/reports";
+import { reviewHasPrivileged } from "@/services/access";
 
 /* The demonstration build follows the same two rules as the server (tests/unit/server.test.ts and ws-group1.test.ts): taking away admin or
    owner needs a second admin, and accepted evidence keeps its files, with a legal hold stopping every deletion of evidence. Synthetic data. */
@@ -36,5 +42,48 @@ describe("demonstration: accepted evidence and legal holds", () => {
     await expect(removeAttachment(e.id, 0)).rejects.toThrow(/^Control evidence is under a legal hold/);
     await expect(requestDelete(e.id, "Superseded by a newer screenshot")).rejects.toThrow(/^Control evidence is under a legal hold/);
     expect(e.attachments).toHaveLength(1);
+  });
+});
+
+/* The segregation-of-duties batch (docs/rbac-gap-report.md): the demonstration follows the server (tests/unit/ws-sod-batch.test.ts). */
+describe("demonstration: segregation-of-duties batch", () => {
+  it("GAP-043: an AI system owner who hands ownership away cannot confirm the open draft or complete the review", async () => {
+    const a = aiFind("AI-02"); a.status = "In review";
+    appStore.set({ role: "admin2" }); expect(await assignOwner("AI-02", "Jordan Avery")).toMatchObject({ ok: true });
+    await saveEuDraft("AI-02", { prohibited: false, high: false, transparency: true, area: "", role: "Deployer" }); // drafted by Casey Morgan
+    appStore.set({ role: "admin" }); expect(await assignOwner("AI-02", "Owen Hart")).toMatchObject({ ok: true });
+    await expect(confirmEu("AI-02")).rejects.toThrow(/you owned this AI system while this classification was a draft/);
+    await expect(toggleReview("AI-02")).rejects.toThrow(/you owned this AI system during this review/);
+    appStore.set({ role: "owner2" }); expect(await confirmEu("AI-02")).toMatchObject({ ok: true });
+  });
+  it("GAP-027: a closed High issue keeps its severity, and reopening it clears the verification", async () => {
+    appStore.set({ role: "admin" });
+    const i = DATA.issues.find((x) => x.id === "R-014")!; i.status = "Closed"; i.verification = { by: "Casey Morgan", at: "2026-01-01", note: "Port closed", approvalId: "A-1", proposedBy: "Jordan Avery" };
+    await expect(updateIssue("R-014", { title: i.title, sev: "Low", owner: i.owner, due: i.due })).rejects.toThrow(/keeps its severity, open or closed/);
+    await setIssueStatus("R-014", "Open");
+    expect(i.verification).toBeUndefined();
+  });
+  it("GAP-017: a rejected emergency change gives the live version back; one not approved in time goes back to draft", async () => {
+    appStore.set({ role: "admin" });
+    const p = polInit(DATA.policies.find((x) => x.id === "P-001")!); const base = liveVersion(p)!;
+    await savePolicy("P-001", { name: p.name, body: "Emergency text.", cycle: 12, note: "Contain the incident" });
+    await emergencyPublish("P-001", "Active ransomware incident, contain now");
+    expect(liveVersion(p)!.ver).not.toBe(base.ver);
+    appStore.set({ role: "admin2" }); await decideException("P-001", "PX-1", "reject", "No incident record supports this");
+    expect(liveVersion(p)!.ver).toBe(base.ver);
+    expect(p.versions.at(-1)).toMatchObject({ status: "Superseded", withdrawn: "rejected" });
+    appStore.set({ role: "admin" });
+    const { id } = await createPolicy({ name: "Remote work policy", body: "Work remotely.", cycle: 12 }) as { id: string };
+    await emergencyPublish(id, "Office closed by a flood, work remotely");
+    const q = DATA.policies.find((x) => x.id === id)!; q.exceptions[0].dueBy = "2000-01-03";
+    lapseEmergencies();
+    expect(q.exceptions[0].status).toBe("Expired");
+    expect(q.versions.map((v: { status: string }) => v.status)).toEqual(["Draft"]);
+  });
+  it("GAP-003: an auditor's domain is outside the company; GAP-089: privileged systems make a review privileged at any level", () => {
+    appStore.set({ role: "admin" });
+    expect(externalRecipients("partner@audit.example, jordan@northwind.example, Board")).toEqual(["partner@audit.example"]);
+    expect(reviewHasPrivileged({ accounts: [{ level: "Read", system: "Production database" }] })).toBe(true);
+    expect(reviewHasPrivileged({ accounts: [{ level: "Read", system: "HR System" }] })).toBe(false);
   });
 });

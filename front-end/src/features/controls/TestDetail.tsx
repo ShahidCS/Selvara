@@ -69,6 +69,7 @@ function ResultForm({ id, close }: { id: string; close: () => void }) {
   return (
     <>
       {t ? <p style={{ margin: "0 0 10px" }}><strong>{t.name}</strong> ({t.id}){t.result ? `, latest result ${t.result}` : ""}.</p> : null}
+      <p className="field help" style={{ marginTop: 0 }}>The owner of a control this test covers cannot record its result: someone else tests it.</p>
       <div className="field"><Segmented<string> label="Result" value={result} onChange={setResult} options={TEST_RESULTS.map((r) => ({ value: r, label: r }))} /></div>
       <div className="field"><label htmlFor="tr-note">What you checked (at least 10 characters)</label><textarea className="input" id="tr-note" data-focus rows={3} maxLength={500} style={{ resize: "vertical" }} value={note} onChange={(e) => { setNote(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby="tr-err" /></div>
       <p className="field help" id="tr-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>

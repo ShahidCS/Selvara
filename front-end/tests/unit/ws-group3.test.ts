@@ -321,7 +321,7 @@ describe("review findings (group 3 cross-check)", () => {
     expect((await call("POST", "ws/issues", { title: "x", ownerId: vendor.id }, ana.cookie)).body).toEqual({ error: "Choose a member whose role can work on this." });
     expect((await call("POST", "ws/risks", { title: "x", ownerId: vendor.id }, ana.cookie)).status).toBe(400);
     const id = body<{ id: string }>(await call("POST", "ws/issues", { title: "Open admin port", sev: "High", ownerId: ana.id }, jordan.cookie)).id;
-    expect((await call("POST", `ws/issues/${id}`, { title: "Open admin port", sev: "Low", ownerId: ana.id }, jordan.cookie)).body).toEqual({ error: "An open High or Critical issue keeps its severity until a different person verifies the fix." });
+    expect((await call("POST", `ws/issues/${id}`, { title: "Open admin port", sev: "Low", ownerId: ana.id }, jordan.cookie)).body).toEqual({ error: "A High or Critical issue keeps its severity, open or closed: its closure always needs a different person to verify the fix." });
     expect((await call("POST", `ws/issues/${id}`, { title: "Open admin port", sev: "Critical", ownerId: priya.id }, jordan.cookie)).status).toBe(200);
     expect(store.notices.some((n) => n.userId === priya.id && /assigned you issue/.test(n.text))).toBe(true);
     // residual 12 (High): an analyst may not record its acceptance; an owner may

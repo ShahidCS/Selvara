@@ -65,6 +65,7 @@ export function flowRoutes(h: WsHelpers) {
       const by = [...a.votes.map((v) => v.byName), me.name].join(", ");
       if (a.kind === "access-request") {
         const rq = (await t.get<AccessRequest>("access-request", String(a.payload.reqId))) ?? missing("Request");
+        if (rq.data.status !== "Pending") invalid(`This access request is already ${rq.data.status.toLowerCase()}.`); // e.g. denied by offboarding
         rq.data.status = "Approved"; rq.data.decidedBy = `${me.name}, ${a.payload.firstApprover}`; rq.data.decisionReason = reason; await t.update("access-request", rq.id, rq.data, rq.version);
         await grantFor(t, rq.data, `request ${rq.id}`);
         await t.audit("access.request.approved", `${rq.data.user} → ${rq.data.system}; two approvers: ${me.name}, ${a.payload.firstApprover}`, "Access");

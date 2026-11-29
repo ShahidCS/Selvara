@@ -1,5 +1,6 @@
 import { inAuditorScope } from "@/services/audits";
 import { API_ON } from "@/lib/rbac";
+import { useEffect } from "react";
 import { Chip, Empty, Icon, Page, Ring, Stepper, StatusChip, Table, Timeline, type TimelineItem } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { wsLog } from "@/lib/audit";
@@ -21,6 +22,7 @@ const tone = (what: string): TimelineItem["tone"] => (/publish|approv/i.test(wha
  *  Every action is the same service call as before; the short decision dialogs (reason, named approver, successor, control) remain dialogs. */
 export function PolicyDetail({ id }: { id: string }) {
   useData(); useApp((s) => s.role);
+  useEffect(() => { if (!API_ON) svc.lapseEmergencies(); }, []); // the demonstration's deadline check (the server does it before it answers)
   const L = useLayer(); const go = useGo();
   const back = { href: "/ws/policies", label: "Policies" };
   const p = svc.findPolicy(id);
@@ -64,7 +66,7 @@ export function PolicyDetail({ id }: { id: string }) {
             </div></div>
           );
         })}
-        {(p.exceptions as svc.PolicyException[]).filter((x) => x.status === "Rejected").map((x) => <p key={x.id} className="field help" style={{ color: "var(--bad-ink)" }}>Retrospective approval of v{x.ver} ({x.id}) was rejected by {x.decidedBy}. Publish a corrective revision.</p>)}
+        {(p.exceptions as svc.PolicyException[]).filter((x) => x.status === "Rejected" || x.status === "Expired").map((x) => <p key={x.id} className="field help" style={{ color: "var(--bad-ink)" }}><Icon name="alert" /> {x.status === "Rejected" ? `Retrospective approval of emergency change v${x.ver} (${x.id}) was rejected by ${x.decidedBy}` : `Emergency change v${x.ver} (${x.id}) was not approved within ${svc.EMERGENCY_DAYS} business days`}, so it does not stay in force (see the version history).</p>)}
 
         <div className="rec-grid">
           <div className="rec-main">
@@ -126,7 +128,7 @@ export function PolicyDetail({ id }: { id: string }) {
             <div className="card"><div className="c-head"><h2>Version history</h2><span className="sub">Immutable once approved</span></div><div className="c-body flush" style={{ padding: 0 }}>
               <Table cols={[{ t: "Version" }, { t: "State" }, { t: "Author / last editor" }, { t: "Approved by" }, { t: "Effective" }, { t: "Why" }]}>
                 {p.versions.slice().reverse().map((v: svc.PolicyVersion, i: number) => (
-                  <tr key={i}><td className="strong num">v{v.ver}</td><td><Chip cls={VER_TONE[v.status]} icon={VER_ICON[v.status]}>{v.status}</Chip>{v.emergency ? <> <Chip cls="bad" icon="alert">Emergency</Chip></> : null}</td>
+                  <tr key={i}><td className="strong num">v{v.ver}</td><td><Chip cls={VER_TONE[v.status]} icon={VER_ICON[v.status]}>{v.status}</Chip>{v.emergency ? <> <Chip cls="bad" icon="alert">Emergency</Chip></> : null}{v.withdrawn ? <> <Chip cls="bad" icon="x">{v.withdrawn === "rejected" ? "Rejected" : "Not approved in time"}</Chip></> : null}</td>
                     <td>{v.author}{!samePerson(v.author, v.lastEditor) ? ` / ${v.lastEditor}` : ""}</td><td>{v.approvedBy ? `${v.approvedBy}${v.approvedOnBehalfOf ? ` for ${v.approvedOnBehalfOf} (delegation)` : ""} on ${v.approvedAt}` : v.approver ? `Awaiting ${v.approver}` : "—"}</td><td>{v.effective || "—"}</td><td style={{ whiteSpace: "normal", minWidth: 200 }}>{v.note}</td></tr>
                 ))}
               </Table>
