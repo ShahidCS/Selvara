@@ -44,7 +44,7 @@ function DemoMfa() {
                     <td>{cn(a.custId)}</td><td>{a.role}</td>
                     <td style={{ whiteSpace: "nowrap" }}>{a.mfa === "Enrolled" ? <StatusChip s="Enrolled" /> : a.mfa === "Reset pending" ? <Chip cls="warn" icon="clock">Reset pending</Chip> : <Chip cls="neutral" icon="dot">Not enrolled</Chip>}</td>
                     <td>{a.last}</td>
-                    <td className="r"><button className="btn btn-ghost sm" disabled={a.mfa === "Reset pending" || !can || (needsElev && !elev.active)} title={needsElev && !elev.active ? lock : undefined} aria-label={`Reset MFA for ${a.name}`} onClick={() => L.openModal("Reset MFA, " + a.name, (close) => <ResetRequestForm adminId={a.id} close={close} />)}><Icon name="refresh" />Reset MFA</button></td>
+                    <td className="r"><button className="btn btn-ghost sm" disabled={a.mfa === "Reset pending" || !can || (needsElev && !elev.active)} title={needsElev && !elev.active ? lock : undefined} aria-label={`Reset MFA for ${a.name}`} onClick={() => L.openModal("Reset MFA", (close) => <><p style={{ margin: "0 0 10px" }}><strong>{a.name}</strong>, customer admin at {cn(a.custId)}.</p><ResetRequestForm adminId={a.id} close={close} /></>)}><Icon name="refresh" />Reset MFA</button></td>
                   </tr>
                 ))}
               </Table>

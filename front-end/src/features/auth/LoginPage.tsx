@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { ENROLL, INVITE, JOIN, SIGN_IN } from "./authCopy";
 import { DemoCodeNotice } from "@/components/kit/DemoCodeNotice";
 import { useRouter } from "next/router";
 import { EmailField, ErrP, PwField, emailValid } from "./AuthFields";
@@ -121,16 +122,16 @@ function SignInForm({ onJoin, onForgot, onHold }: { onJoin: () => void; onForgot
   );
   return (
     <>
-      <h1 className="auth-h" style={{ fontSize: "1.25rem" }}>Sign in</h1>
-      <p className="sub" style={{ margin: "0 0 16px" }}>Use your work account.</p>
+      <h1 className="auth-h" style={{ fontSize: "1.25rem" }}>{SIGN_IN.h}</h1>
+      <p className="sub" style={{ margin: "0 0 16px" }}>{SIGN_IN.sub}</p>
       <form onSubmit={submit} noValidate>
         <EmailField ref={emRef} id="li-email" label="Work email" value={em} onChange={setEm} forced={forced} onTouch={() => setForced(false)} />
         <PwField ref={pwRef} id="li-pw" label="Password" ac="current-password" value={pw} onChange={setPw} invalid={!!err} describedBy={err ? "li-err" : undefined} />
         <ErrP id="li-err" msg={err} />
         <button type="submit" className="btn btn-primary" style={{ ...full, marginTop: 10 }} disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
       </form>
-      <div style={{ textAlign: "center", marginTop: 12, fontSize: ".8125rem" }}><button type="button" className="linkbtn" onClick={onForgot}>Forgot password?</button></div>
-      <p style={{ textAlign: "center", marginTop: 10, fontSize: ".8125rem" }}>New to your company&apos;s workspace? <button type="button" className="linkbtn inline" onClick={onJoin}>Request to join</button></p>
+      <div style={{ textAlign: "center", marginTop: 12, fontSize: ".8125rem" }}><button type="button" className="linkbtn" onClick={onForgot}>{SIGN_IN.forgot}</button></div>
+      <p style={{ textAlign: "center", marginTop: 10, fontSize: ".8125rem" }}>{SIGN_IN.joinLead} <button type="button" className="linkbtn inline" onClick={onJoin}>{SIGN_IN.join}</button></p>
     </>
   );
 }
@@ -194,13 +195,13 @@ function CodeStep({ step, onHold, onCodes, onRestart }: { step: Exclude<SignInSt
       onHold(false); const m = msg(x, "Could not verify the code."); setErr(m); setCode(""); if (/Start again|expired|Too many/.test(m)) { setBusy(false); setTimeout(onRestart, 1500); return; } ref.current?.focus(); }
     setBusy(false);
   };
-  const title = step.step === "enroll" ? "Set up your authenticator" : "Two-step verification";
+  const title = step.step === "enroll" ? ENROLL.h : "Two-step verification";
   return (
     <>
       <h1 className="auth-h" style={{ fontSize: "1.25rem" }}>{title}</h1>
       {step.step === "enroll" ? (
         <>
-          <p className="sub" style={{ margin: "0 0 10px" }}>Your account needs a second step at every sign-in. Add Selvara to an authenticator app by scanning the QR code or entering the key, then type the 6-digit code it shows.</p>
+          <p className="sub" style={{ margin: "0 0 10px" }}>{ENROLL.sub}</p>
           <div style={{ margin: "0 0 12px" }}><AuthenticatorSetup secret={step.secret} uri={step.uri} /></div>
         </>
       ) : step.method === "demo" ? (
@@ -349,8 +350,8 @@ function JoinForm({ onBack, invite = "" }: { onBack: () => void; invite?: string
   );
   return (
     <>
-      <h1 className="auth-h" style={{ fontSize: "1.25rem" }}>{invite ? "Accept your invitation" : "Request to join"}</h1>
-      <p className="sub" style={{ margin: "0 0 16px" }}>{invite ? "Use the email address the invitation was sent to. If you already have a Selvara account, enter its current password." : "A company admin approves every new account. You join as an Employee."}</p>
+      <h1 className="auth-h" style={{ fontSize: "1.25rem" }}>{invite ? INVITE.h : JOIN.h}</h1>
+      <p className="sub" style={{ margin: "0 0 16px" }}>{invite ? INVITE.sub : JOIN.sub}</p>
       <form onSubmit={submit} noValidate>
         <div className="field"><label htmlFor="jn-name">Full name</label><input ref={nameRef} className="input" id="jn-name" autoComplete="name" maxLength={80} value={name} onChange={(e) => { setName(e.target.value); setNameErr(""); }}
           aria-invalid={nameErr ? true : undefined} aria-describedby={nameErr ? "jn-name-err" : undefined} />
@@ -365,7 +366,7 @@ function JoinForm({ onBack, invite = "" }: { onBack: () => void; invite?: string
         <ErrP id="jn-pw-err" msg={pwErr} mt={2} />
         <p className="field help" id="jn-help" style={{ marginTop: 4 }}>Use {LENGTH_COPY}. Common and breached passwords are refused.</p>
         <ErrP id="jn-err" msg={err} />
-        <button type="submit" className="btn btn-primary" style={{ ...full, marginTop: 10 }} disabled={busy}>{invite ? "Join" : "Send request"}</button>
+        <button type="submit" className="btn btn-primary" style={{ ...full, marginTop: 10 }} disabled={busy}>{invite ? INVITE.submit : JOIN.submit}</button>
       </form>
       <p style={{ textAlign: "center", marginTop: 14, fontSize: ".8125rem" }}>Already have an account? <button type="button" className="linkbtn inline" onClick={onBack}>Sign in</button></p>
     </>

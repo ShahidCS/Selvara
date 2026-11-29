@@ -56,7 +56,7 @@ function TeamTabs() {
     { key: "status", header: "Status", value: () => "Active", render: () => <StatusChip s="Active" /> },
     { key: "act", header: "Actions", align: "end", locked: true, render: (p) => (manage ? (sodReason("nobody changes their own role", p.name)
       ? <span style={{ color: "var(--muted)", fontSize: ".75rem", whiteSpace: "nowrap" }}>You<span className="vh">: another admin changes your role</span></span>
-      : <button className="btn btn-ghost sm" aria-label={`Change role of ${p.name}`} onClick={() => L.openModal("Change role, " + p.name, (close) => <ChangeRoleForm personId={p.id} close={close} />)}><Icon name="access" />Role</button>) : null) },
+      : <button className="btn btn-ghost sm" aria-label={`Change role of ${p.name}`} onClick={() => L.openModal("Change role", (close) => <ChangeRoleForm personId={p.id} close={close} />)}><Icon name="access" />Role</button>) : null) },
   ];
   const spaces: [string, string][] = [["ws", "Company"], ["admin", "Admin Console"]];
   return (
@@ -66,7 +66,8 @@ function TeamTabs() {
         <div className={`c-body ${flush ? "flush" : ""} scroll`} style={flush ? { padding: 0 } : undefined} id="teamBody" data-tour="team-body">
           {view === "members" ? (
             <>
-            <div className="empty:hidden" data-tour="team-approvals" style={{ padding: 12, display: "flex", flexDirection: "column", gap: 12 }}>
+            {/* D2-42: layout in classes, so `empty:hidden` wins when nothing is pending (an inline display:flex left an empty 24px band) */}
+            <div className="flex flex-col gap-3 p-3 empty:hidden" data-tour="team-approvals">
               <JoinRequests manage={manage} />
               <PendingApprovals kinds={svc.KINDS} title="Pending approvals (privileged roles and invitations)" subjectLabel="Subject" />
               {svc.INVITATIONS.length ? (

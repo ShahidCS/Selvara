@@ -19,8 +19,9 @@ export const FieldErr = ({ id, t }: { id: string; t: string }) => (t ? <p classN
 const stack = { display: "flex", flexDirection: "column", gap: 12 } as const;
 
 /* ---- generic confirm-with-reason modal ---- */
-function ReasonForm({ L, label, min, confirm, extra, run, danger }: {
-  L: LayerApi; label: string; min: number; confirm: string; /** Destructive or exceptional decision: the confirm button is red. */ danger?: boolean; extra?: (set: (k: string, v: string) => void, v: Record<string, string>) => ReactNode;
+function ReasonForm({ L, label, min, confirm, intro, extra, run, danger }: {
+  L: LayerApi; label: string; min: number; confirm: string; /** Destructive or exceptional decision: the confirm button is red. */ danger?: boolean;
+  /** The first line: which record the decision is about. */ intro?: ReactNode; extra?: (set: (k: string, v: string) => void, v: Record<string, string>) => ReactNode;
   run: (reason: string, v: Record<string, string>) => Promise<string>;
 }) {
   const [reason, setReason] = useState(""); const [v, setV] = useState<Record<string, string>>({}); const [err, setErr] = useState("");
@@ -32,6 +33,7 @@ function ReasonForm({ L, label, min, confirm, extra, run, danger }: {
   return (
     <>
       <div style={stack}>
+        {intro ? <p style={{ margin: 0 }}>{intro}</p> : null}
         {extra ? extra((k, x) => setV((o) => ({ ...o, [k]: x })), v) : null}
         <div className="field"><label htmlFor="pol-reason">{label} <Req /></label><textarea className="input" id="pol-reason" data-focus rows={3} maxLength={500} style={{ resize: "vertical" }} value={reason} onChange={(e) => { setReason(e.target.value); if (err) setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "pol-reason-err" : undefined} />
           <FieldErr id="pol-reason-err" t={err} /></div>
@@ -78,6 +80,7 @@ export function ReassignForm({ id, L }: { id: string; L: LayerApi }) {
   return (
     <>
       <div style={stack}>
+        {p ? <p style={{ margin: 0 }}><strong>{p.name}</strong> is owned by {p.owner}.</p> : null}
         <div className="field"><label htmlFor="pol-succ">Successor <Req /></label><SelectList className="select" id="pol-succ" data-focus value={name} onChange={(e) => setName(e.target.value)}>{opts.map((o) => <option key={o.name} value={o.name}>{o.name} ({o.roleName})</option>)}</SelectList></div>
         <div className="field"><label htmlFor="pol-rs">Reason (role change, leaver, restructure) <Req /></label><textarea className="input" id="pol-rs" rows={2} maxLength={500} style={{ resize: "vertical" }} value={reason} onChange={(e) => { setReason(e.target.value); if (err) setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "pol-rs-err" : "pol-rs-help"} />
           <FieldErr id="pol-rs-err" t={err} /></div>
@@ -90,7 +93,8 @@ export function ReassignForm({ id, L }: { id: string; L: LayerApi }) {
 
 /* ---- map control ---- */
 function MapControlForm({ id, L }: { id: string; L: LayerApi }) {
-  const mapped: string[] = svc.findPolicy(id)?.mappedControls || [];
+  const p = svc.findPolicy(id);
+  const mapped: string[] = p?.mappedControls || [];
   const ctrls: { id: string; title?: string }[] = DATA.controls.filter((c) => !mapped.includes(c.id)); // already-mapped controls are not offered again
   const ids = ctrls.map((c) => c.id);
   const [v, setV] = useState(ids[0] || "");
@@ -100,10 +104,11 @@ function MapControlForm({ id, L }: { id: string; L: LayerApi }) {
   };
   return (
     <>
+      {p ? <p style={{ margin: "0 0 10px" }}><strong>{p.name}</strong> has {mapped.length} mapped control{mapped.length === 1 ? "" : "s"}.</p> : null}
       {ctrls.length ? <div className="field"><label htmlFor="pm-ctrl">Control</label><SelectList className="select" id="pm-ctrl" data-focus value={v} onChange={(e) => setV(e.target.value)}>{ctrls.map((c) => <option key={c.id} value={c.id}>{c.title ? `${c.id} · ${c.title}` : c.id}</option>)}</SelectList></div>
         : <p style={{ margin: 0 }}>Every control is already mapped to this policy.</p>}
       <LayerFoot><button className="btn btn-secondary" onClick={L.closeLayer}>Cancel</button><button className="btn btn-primary" disabled={!ctrls.length} onClick={submit}>Map</button></LayerFoot>
     </>
   );
 }
-export const openMapControl = (L: LayerApi, id: string) => L.openModal("Map control, " + id, <MapControlForm id={id} L={L} />);
+export const openMapControl = (L: LayerApi, id: string) => L.openModal("Map control", <MapControlForm id={id} L={L} />);

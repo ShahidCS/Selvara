@@ -51,7 +51,7 @@ function Members() {
     { key: "role", header: "Workspace role", value: (m) => roleName(m.role), render: (m) => roleName(m.role) },
     { key: "status", header: "Status", value: (m) => m.status, render: (m) => (m.status === "Pending" ? <Chip cls="warn" icon="clock">Pending</Chip> : <StatusChip s={m.status} />) },
     { key: "since", header: "Since", value: (m) => m.since, render: (m) => <span className="num">{utc(m.since)}</span> },
-    { key: "act", header: "Actions", render: (m) => (m.status === "Active" && !m.me ? <button className="btn btn-ghost sm" aria-label={`Change role: ${m.name}`} onClick={() => L.openModal(`Change role, ${m.name}`, (close) => <RoleForm m={m} close={close} />)}><Icon name="edit" />Change role</button> : null) },
+    { key: "act", header: "Actions", render: (m) => (m.status === "Active" && !m.me ? <button className="btn btn-ghost sm" aria-label={`Change role: ${m.name}`} onClick={() => L.openModal("Change role", (close) => <RoleForm m={m} close={close} />)}><Icon name="edit" />Change role</button> : null) },
   ];
   return (
     <>
@@ -77,6 +77,7 @@ function RoleForm({ m, close }: { m: svc.MemberRow; close: () => void }) {
   };
   return (
     <>
+      <p style={{ margin: "0 0 10px" }}><strong>{m.name}</strong> has the {roleName(m.role)} role.</p>
       <div className="field"><label htmlFor="rf-role">Workspace role</label>
         {/* G1: the shared listbox opens under the field, never over the dialog. G3: every role a member can hold is listed; one that cannot be
             assigned here (a Trust Center visitor joins by request, not by role change) shows why. */}

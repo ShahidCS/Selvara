@@ -51,8 +51,10 @@ function AssignForm({ id }: { id: string }) {
   const init = () => { const last = String(a?.owner || "").split(" ").pop() as string; const m = DATA.people.filter((p) => p.name.includes(last)); return (m.length ? m[m.length - 1] : DATA.people[0])?.name || ""; };
   const [o, setO] = useState(init); const members = useMembers(); const [oid, setOid] = useState(() => members.find((m) => m.name !== a?.owner)?.id ?? "");
   if (!a) return <NotFound />;
+  const head = <p style={{ margin: "0 0 10px" }}><strong>{a.name}</strong>{a.owner ? ` is owned by ${a.owner}.` : " has no owner yet."}</p>;
   if (API_ON) return (
     <>
+      {head}
       <MemberSelect id="aO" value={oid} onChange={setOid} />
       <Foot L={L} label="Save" onSave={() => act(() => svc.assignOwner(id, "", oid), () => { L.closeLayer(); bumpData(); L.toast("Owner assigned"); })} />
     </>
@@ -60,12 +62,13 @@ function AssignForm({ id }: { id: string }) {
   const save = () => act(() => svc.assignOwner(id, o), () => { aiLog("ai.owner.assigned", a.name); L.closeLayer(); bumpData(); L.toast("Owner assigned"); });
   return (
     <>
+      {head}
       <div className="field"><label htmlFor="aO">Owner</label><SelectList className="select" id="aO" data-focus value={o} onChange={(e) => setO(e.target.value)}>{DATA.people.map((p) => <option key={p.id || p.name}>{p.name}</option>)}</SelectList></div>
       <Foot L={L} label="Save" onSave={save} />
     </>
   );
 }
-export function openAssign(L: LayerApi, id: string) { const a = aiFind(id); L.openModal(a ? "Assign owner, " + a.name : "AI system", () => <AssignForm id={id} />); }
+export function openAssign(L: LayerApi, id: string) { const a = aiFind(id); L.openModal(a ? "Assign owner" : "AI system", () => <AssignForm id={id} />); }
 
 /* ---------- guardrail ---------- */
 function GuardForm({ id, reopen }: { id: string; reopen: Reopen }) {
@@ -77,6 +80,7 @@ function GuardForm({ id, reopen }: { id: string; reopen: Reopen }) {
   return (
     <>
       <div>
+        <p style={{ margin: "0 0 10px" }}><strong>{a.name}</strong>{a.guardrail ? ` is on the ${a.guardrail} guardrail tier.` : "."}</p>
         <div className="field"><label htmlFor="aG">Guardrail tier</label><SelectList className="select" id="aG" data-focus value={AI_GUARDRAILS.some((x) => x[0] === g) ? g : AI_GUARDRAILS[0][0]} onChange={(e) => setG(e.target.value)}>{AI_GUARDRAILS.map((x) => <option key={x[0]}>{x[0]}</option>)}</SelectList></div>
         <div id="aGrule" className="field help" style={{ marginTop: 4 }}>{rule}</div>
         <p className="field help" style={{ marginTop: 8 }}>A guardrail change takes effect only after a second admin or owner (not you, not the system owner) approves it.</p>
@@ -87,7 +91,7 @@ function GuardForm({ id, reopen }: { id: string; reopen: Reopen }) {
 }
 export function openGuard(L: LayerApi, id: string, reopen?: Reopen) {
   const a = aiFind(id); if (!a) return;
-  L.openModal("Guardrail tier — " + a.name, () => <GuardForm id={id} reopen={reopen} />);
+  L.openModal("Request guardrail change", () => <GuardForm id={id} reopen={reopen} />);
 }
 
 /* ---------- EU AI Act classification ---------- */
@@ -103,6 +107,7 @@ function EuForm({ id, reopen }: { id: string; reopen: Reopen }) {
     <>
       <div>
         <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        <p style={{ margin: 0 }}>For <strong>{a.name}</strong>.</p>
         <p className="field help" style={{ margin: 0 }}>Answer for this system. The result is a draft legal determination for a second person to confirm.</p>
         <div className="field"><label htmlFor="eqP">1. Does it use a prohibited practice? {hint("(Art. 5 — social scoring, manipulation, untargeted scraping, real-time remote biometric ID in public)")}</label><SelectList className="select" id="eqP" value={P} onChange={(e) => setP(e.target.value)}><option value="no">No</option><option value="yes">Yes</option></SelectList></div>
         <div className="field"><label htmlFor="eqH">2. Is it used in a high-risk area? {hint("(Annex III)")}</label><SelectList className="select" id="eqH" value={H} onChange={(e) => setH(e.target.value)}><option value="no">No</option><option value="yes">Yes</option></SelectList></div>
@@ -120,7 +125,7 @@ function EuForm({ id, reopen }: { id: string; reopen: Reopen }) {
 export function openEuClassify(L: LayerApi, id: string, reopen?: Reopen) {
   const a = aiFind(id); if (!a) return;
   aiInit(a);
-  L.openModal("EU AI Act classification — " + a.name, () => <EuForm id={id} reopen={reopen} />);
+  L.openModal("Classify under the EU AI Act", () => <EuForm id={id} reopen={reopen} />);
 }
 
 /* ---------- impact assessment ---------- */
@@ -132,6 +137,7 @@ function FriaForm({ id, reopen }: { id: string; reopen: Reopen }) {
   return (
     <>
       <div>
+        <p style={{ margin: "0 0 10px" }}>For <strong>{a.name}</strong>.</p>
         <div className="field" style={{ marginBottom: 12 }}><label htmlFor="aFs">Status</label><SelectList className="select" id="aFs" value={AI_FRIA_STATUSES.includes(st) ? st : AI_FRIA_STATUSES[0]} onChange={(e) => setSt(e.target.value)}>{AI_FRIA_STATUSES.map((s) => <option key={s}>{s}</option>)}</SelectList></div>
         <div className="field"><label htmlFor="aFsum">Summary of findings</label><textarea className="input" id="aFsum" rows={3} maxLength={2000} style={{ resize: "vertical" }} value={sum} onChange={(e) => setSum(e.target.value)} /></div>
         <p className="field help">Draft — needs human review before reliance.</p>
@@ -143,7 +149,7 @@ function FriaForm({ id, reopen }: { id: string; reopen: Reopen }) {
 export function openFria(L: LayerApi, id: string, reopen?: Reopen) {
   const a = aiFind(id); if (!a) return;
   aiInit(a);
-  L.openModal("Record impact assessment — " + a.name, () => <FriaForm id={id} reopen={reopen} />);
+  L.openModal("Record impact assessment", () => <FriaForm id={id} reopen={reopen} />);
 }
 
 /* ---------- bias test ---------- */
@@ -155,6 +161,7 @@ function BiasForm({ id, reopen }: { id: string; reopen: Reopen }) {
   return (
     <>
       <div>
+        <p style={{ margin: "0 0 10px" }}>For <strong>{a.name}</strong>.</p>
         <div className="field" style={{ marginBottom: 12 }}><label htmlFor="aBs">Result</label><SelectList className="select" id="aBs" value={AI_BIAS_STATUSES.includes(st) ? st : AI_BIAS_STATUSES[0]} onChange={(e) => setSt(e.target.value)}>{AI_BIAS_STATUSES.map((s) => <option key={s}>{s}</option>)}</SelectList></div>
         <div className="field"><label htmlFor="aBn">Notes</label><textarea className="input" id="aBn" rows={3} maxLength={2000} style={{ resize: "vertical" }} value={n} onChange={(e) => setN(e.target.value)} /></div>
       </div>
@@ -165,7 +172,7 @@ function BiasForm({ id, reopen }: { id: string; reopen: Reopen }) {
 export function openBias(L: LayerApi, id: string, reopen?: Reopen) {
   const a = aiFind(id); if (!a) return;
   aiInit(a);
-  L.openModal("Log bias / validation test — " + a.name, () => <BiasForm id={id} reopen={reopen} />);
+  L.openModal("Log bias / validation test", () => <BiasForm id={id} reopen={reopen} />);
 }
 
 /* ---------- oversight ---------- */
@@ -176,6 +183,7 @@ function OversightForm({ id, reopen }: { id: string; reopen: Reopen }) {
   const save = () => act(() => svc.saveOversight(id, t), () => { aiLog("ai.oversight.updated", a.name); L.closeLayer(); reopen?.(); bumpData(); L.toast("Oversight measures updated"); });
   return (
     <>
+      <p style={{ margin: "0 0 10px" }}>For <strong>{a.name}</strong>.</p>
       <div className="field"><label htmlFor="aOv">One measure per line</label><textarea className="input" id="aOv" rows={5} maxLength={9030} aria-describedby="aOv-h" style={{ resize: "vertical" }} value={t} onChange={(e) => setT(e.target.value)} />
         <p className="field help" id="aOv-h">Up to 30 measures, each up to 300 characters.</p></div>
       <Foot L={L} label="Save" onSave={save} />
@@ -185,5 +193,5 @@ function OversightForm({ id, reopen }: { id: string; reopen: Reopen }) {
 export function openOversight(L: LayerApi, id: string, reopen?: Reopen) {
   const a = aiFind(id); if (!a) return;
   aiInit(a);
-  L.openModal("Human oversight measures — " + a.name, () => <OversightForm id={id} reopen={reopen} />);
+  L.openModal("Edit oversight measures", () => <OversightForm id={id} reopen={reopen} />);
 }

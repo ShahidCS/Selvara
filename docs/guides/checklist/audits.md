@@ -14,7 +14,7 @@ Source: `Assurance-GRC-Portal.html` lines 2286-2368 (`REND.audits`, `auditDetail
 | Detail header (Back, name, sub, stage chip) | 2316 | AuditDetail | done | |
 | Unknown id -> not found | 2312 | `AuditNotFound` | done | same copy as source `renderNotFound` ("Page not found") |
 | Tabs Overview / Requests (PBC) / Control testing / Findings (+count tag); tab persisted (`AUDT`) | 2317-2319 | AuditDetail, `useModState("audits.tab")` | done | |
-| Page actions: Generate report; Advance stage (hidden when Complete) | 2321 | AuditDetail | done | |
+| Page actions: Generate report; "Move to <next stage>", or "Complete engagement" at the last stage (hidden when Complete) | 2321 | AuditDetail | done | the button names the next stage (A6, UI review v0.4) |
 | Overview KPIs, meta grid | 2324-2331 | AuditDetail | done | |
 | Auditor access & populations panel + chips | 2332-2337 | AuditDetail | done | |
 | Manage buttons gated by `auditCanManage` (not auditor AND super/admin/owner/analyst); read-only note otherwise | 2290, 2335-2337 | `auditCanManage`, AuditDetail | done | handlers re-check the gate (extra defence, same visible behaviour) |
@@ -25,12 +25,12 @@ Source: `Assurance-GRC-Portal.html` lines 2286-2368 (`REND.audits`, `auditDetail
 | Control testing tab (Exception shown as Fail), empty state | 2342-2343 | AuditDetail | done | |
 | Findings tab: table, linked-issue link, "Create issue" (hidden if linked or Closed), empty state | 2344-2345 | AuditDetail | done | link goes to `/ws/issues` (source does not deep-link) |
 | Finding -> issue | 2353 | `svc.promoteFinding` | done | `R-(60+n)`, owner = lead minus "Internal/External, " prefix, due `Due 14d`; wsLog `audit.finding.promoted` |
-| Advance stage (progress 0/40/85/100) | 2347 | `svc.advanceStage` | done | |
+| Move to the next stage (progress 0/40/85/100) | 2347 | `svc.advanceStage`, `svc.revertStage` | done | A6: the toast offers Undo, which only the person who moved the stage can use (server `POST ws/audits/:id/stage/undo`); completing locks the engagement, so it is confirmed first and asks for a reason when findings or requests are still open |
 | Audit report summary modal + Export (`<id>-report.txt`) | 2360-2367 | AuditModals `AuditReportBody`, AuditDetail | done | text/plain via `downloadText`; name via `safeFileName`; see Open questions (adminLog) |
 
 ## Open questions
 1. **`adminLog('audit.report.generated', name, {categories:['Audit'], basis:'Legal obligation'})`**: the source writes the report export to the *admin* hash chain (`ADMIN_AUDIT`). That chain is not yet in React (AdminLog is Phase 4; no `adminLog` lib exists). I log `wsLog("audit.report.generated", ...)` to the workspace chain instead. Wire the admin-chain call (with the same categories/basis) when the lib lands (marked by a comment in `AuditDetail.tsx`).
-2. **No role gate on most mutations.** In the source only the auditor-access/freeze/end buttons are gated. "Advance stage", "Add request", PBC "Advance", "Create issue" and "New audit" are available to every role that can reach the module, including `auditor`, although the auditor intro text says they "cannot change the organisation's own records". Ported as-is (no invented policy); decide the intended rule.
+2. **Role gate on audit changes: resolved.** Production: the server lets only admin and owner manage an engagement (create, move the stage and undo it, auditor access, populations, requests, findings to issues; `manageBlock` in `server/ws/audits.ts`), and only the engagement's external auditor raises information requests and drafts findings. The demonstration gates the same buttons with `svc.whyCannotManage` and shows the reason on the disabled button.
 3. "Information requests" (auditor) only shows a toast; no real screen exists.
 4. Linked-issue link opens the Issues list, not the issue.
 5. The audits tab (`AUDT`) is global, not per audit (kept).

@@ -40,7 +40,7 @@ export function ApiErasures({ s }: { s: ElevationState }) {
                   <td className="num">{x.ticket}</td>
                   <td className="r">{s.canElevate && x.status === "Scheduled" ? (
                     <div className="btngrp" style={{ justifyContent: "flex-end" }}>
-                      <button className="btn btn-ghost sm" disabled={!!lock} title={lock} aria-label={`Cancel erasure: ${x.person}`} onClick={() => L.openModal(`Cancel the erasure of ${x.person}`, (close) => <Cancel x={x} close={close} />)}><Icon name="x" />Cancel</button>
+                      <button className="btn btn-ghost sm" disabled={!!lock} title={lock} aria-label={`Cancel erasure: ${x.person}`} onClick={() => L.openModal("Cancel the erasure", (close) => <><p style={{ margin: "0 0 10px" }}>The erasure of <strong>{x.person}</strong>&apos;s account.</p><Cancel x={x} close={close} /></>)}><Icon name="x" />Cancel</button>
                       {x.due ? <button className="btn btn-danger sm" disabled={!!lock} title={lock} aria-label={`Erase now: ${x.person}`} onClick={() => confirmErase(x)}><Icon name="trash" />Erase now</button> : null}
                     </div>
                   ) : null}</td>

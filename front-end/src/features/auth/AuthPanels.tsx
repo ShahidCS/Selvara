@@ -5,6 +5,7 @@ import { POLICY, RESET_ACK, SCORE_LABELS, SESSION_COPY, THROTTLED_MSG, type PwCo
 import { generateRecoveryCodes } from "@/lib/me";
 import * as svc from "@/services/auth";
 import { pwState, pwSubmitError, type AuthView } from "./authLogic";
+import { ENROLL, INVITE, JOIN, SIGN_IN } from "./authCopy";
 
 const INVITED_EMAIL = "invited@company.example";
 
@@ -38,15 +39,15 @@ export function SignIn({ api }: { api: PanelApi }) {
   };
   return (
     <>
-      <Head h="Sign in" sub="Use your work account." />
+      <Head h={SIGN_IN.h} sub={SIGN_IN.sub} />
       <form onSubmit={submit} noValidate>
         <EmailField ref={emRef} id="au-email" label="Work email" value={em} onChange={setEm} forced={forced} onTouch={() => setForced(false)} />
         <PwField ref={pwRef} id="au-pw" label="Password" ac="current-password" value={pw} onChange={setPw} invalid={!!err && !pw} describedBy={err ? "au-err" : undefined} />
         <ErrP id="au-err" msg={err} />
         <button type="submit" className="btn btn-primary" style={{ ...full, marginTop: 10 }}>Sign in</button>
-        <button type="button" className="btn btn-secondary" style={{ ...full, marginTop: 8 }} onClick={() => api.toast("Passkey challenge started")}><Icon name="shieldcheck" />Sign in with a passkey</button>
         <p className="field help" style={{ marginTop: 10 }}>After {POLICY.lockoutAttempts} failed attempts sign-in slows down. The message is the same whether or not the account exists.</p>
-        <div style={{ textAlign: "center", marginTop: 12, fontSize: ".8125rem" }}><button type="button" className="linkbtn" onClick={() => api.go("reset")}>Forgot password?</button></div>
+        <div style={{ textAlign: "center", marginTop: 12, fontSize: ".8125rem" }}><button type="button" className="linkbtn" onClick={() => api.go("reset")}>{SIGN_IN.forgot}</button></div>
+        <p style={{ textAlign: "center", marginTop: 10, fontSize: ".8125rem" }}>{SIGN_IN.joinLead} <button type="button" className="linkbtn inline" onClick={() => api.toast(JOIN.h + ": " + JOIN.sub)}>{SIGN_IN.join}</button></p>
       </form>
     </>
   );
@@ -81,11 +82,11 @@ export function Create({ api }: { api: PanelApi }) {
   const [name, setName] = useState("");
   return (
     <>
-      <Head h="Create your account" sub="You were invited to a customer workspace." />
+      <Head h={INVITE.h} sub={INVITE.sub} />
       <form onSubmit={(e) => { e.preventDefault(); api.go("password"); }} noValidate>
         <div className="field"><label htmlFor="ac-name">Full name</label><input className="input" id="ac-name" autoComplete="name" maxLength={100} placeholder="Dana Fischer" value={name} onChange={(e) => setName(e.target.value)} /></div>
         <div className="field"><label htmlFor="ac-email">Work email</label><input className="input" id="ac-email" type="email" autoComplete="username" value="invited@company.example" readOnly aria-readonly="true" /></div>
-        <button type="submit" className="btn btn-primary" style={{ ...full, marginTop: 10 }}>Continue</button>
+        <button type="submit" className="btn btn-primary" style={{ ...full, marginTop: 10 }}>{INVITE.submit}</button>
       </form>
     </>
   );
@@ -187,25 +188,18 @@ export function Reset({ api }: { api: PanelApi }) {
   );
 }
 
-const METHODS: [string, string, string][] = [["passkey", "shieldcheck", "Passkey / security key (recommended)"], ["totp", "access", "Authenticator app (TOTP)"]];
-/** MFA enrollment. The QR block is a static placeholder pattern: no secret, no real enrolment. SMS and voice are not offered (SIM-swap / interception risk). */
-export function Mfa({ api, method, pick }: { api: PanelApi; method: string | null; pick: (m: string) => void }) {
+/** MFA enrollment, as the real sign-in offers it (A2-30): an authenticator app. Platform super admins add a passkey instead. The QR block is a
+ *  static placeholder pattern: no secret, no real enrolment. SMS and voice are not offered (SIM-swap / interception risk). */
+export function Mfa({ api }: { api: PanelApi; method?: string | null; pick?: (m: string) => void }) {
   const [codes, setCodes] = useState<string[] | null>(null);
   useEffect(() => () => setCodes(null), []);
   const finish = (msg: string) => { api.toast(msg); setCodes(generateRecoveryCodes(POLICY.recoveryCodes)); };
   if (codes) return <RecoveryCodes api={api} codes={codes} done={() => { setCodes(null); api.toast("Recovery codes saved. They will not be shown again."); }} />;
   return (
     <>
-      <Head h="Set up multi-factor authentication" sub="MFA is required for every account. A passkey or security key is recommended; an authenticator app also works." />
-      <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 12 }}>
-        {METHODS.map((m) => <button key={m[0]} type="button" className={`btn btn-secondary auth-method${method === m[0] ? " sel" : ""}`} style={{ justifyContent: "flex-start" }} aria-pressed={method === m[0]} onClick={() => pick(m[0])}><Icon name={m[1]} />{m[2]}</button>)}
-      </div>
-      {method === "totp" ? <Totp onDone={() => finish("MFA enrolled")} /> : method === "passkey" ? (
-        <>
-          <p className="field help" style={{ margin: "0 0 12px" }}>Your browser or device will prompt you to create a passkey. Nothing to type.</p>
-          <button type="button" className="btn btn-primary" style={full} onClick={() => finish("Passkey registered")}>Register passkey</button>
-        </>
-      ) : <p className="field help" style={{ margin: 0 }}>Choose a method above to continue. MFA is required for every account.</p>}
+      <Head h={ENROLL.h} sub={ENROLL.sub} />
+      <Totp onDone={() => finish("Authenticator added")} />
+      <p className="field help" style={{ margin: "12px 0 0" }}>Platform super admins add a passkey instead of an authenticator app.</p>
     </>
   );
 }

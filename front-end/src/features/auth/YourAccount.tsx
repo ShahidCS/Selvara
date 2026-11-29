@@ -183,7 +183,7 @@ function CodesFlow({ close }: { close: () => void }) {
 function Passkeys({ view }: { view: auth.AccountView }) {
   const L = useLayer();
   const add = () => L.openModal("Add a passkey", (close) => <ConfirmThen close={close} label="Add a passkey" run={async () => { await auth.addPasskey(); L.toast("Passkey added"); }} />);
-  const remove = (id: string, label: string) => L.openModal(`Remove passkey: ${label}`, (close) => <ConfirmThen close={close} label="Remove passkey" danger run={async () => { await auth.removePasskey(id); L.toast("Passkey removed"); }} />);
+  const remove = (id: string, label: string) => L.openModal("Remove passkey", (close) => <><p style={{ margin: "0 0 10px" }}>Passkey <strong>{label}</strong> no longer signs you in once it is removed.</p><ConfirmThen close={close} label="Remove passkey" danger run={async () => { await auth.removePasskey(id); L.toast("Passkey removed"); }} /></>);
   return (
     <section className="card" aria-labelledby="ya-pk"><div className="c-head"><h2 id="ya-pk">Passkeys</h2>{view.passkeyRequired ? <div className="r">{view.passkeys.length ? <span className="tag">Required for your role</span> : <Chip cls="warn" icon="alert">Required, none added</Chip>}</div> : null}</div>
       <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: ".8125rem" }}>

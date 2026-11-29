@@ -8,7 +8,6 @@ import { useData } from "@/lib/store";
 import { getElevation, type ServerElevation } from "@/services/platform";
 
 export const ELEVATE_TEXT = "Elevate to make changes";
-const hm = (ms: number) => new Date(ms).toISOString().slice(11, 16) + " UTC";
 
 export interface ElevationState { el: ServerElevation | null; canElevate: boolean; loaded: boolean; locked: boolean; reload: () => void }
 export function useServerElevation(): ElevationState {
@@ -26,11 +25,8 @@ export function useServerElevation(): ElevationState {
 export function ServerElevationBanner({ s }: { s: ElevationState }) {
   const go = useGo();
   if (!s.loaded) return null;
-  if (s.el) return (
-    <div className="banner info" role="status" style={{ flex: "0 0 auto", marginBottom: 12, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-      <Icon name="shieldcheck" /><span style={{ flex: "1 1 260px" }}><b>Elevated</b> until {hm(s.el.expiresAt)} (ticket {s.el.ticket}). Every change is recorded in the platform audit log.</span>
-    </div>
-  );
+  // while elevated, the top bar's chip shows the session (ticket, time left, End), as in the demonstration build (A7), so no banner here
+  if (s.el) return null;
   return (
     <div className="banner info" role="status" style={{ flex: "0 0 auto", marginBottom: 12, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
       <Icon name="shieldcheck" />

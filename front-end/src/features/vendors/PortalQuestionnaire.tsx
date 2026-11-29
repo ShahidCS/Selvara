@@ -57,7 +57,7 @@ export function PortalAnswers({ q, can }: { q: WsVendorQ; can: boolean }) {
         <span>Vendor portal, due {p.due}{p.version ? `, version ${p.version}` : ""}.</span>
         {q.status !== "Submitted" ? (p.linkLive ? <Chip cls="info" icon="clock">Link active</Chip> : <Chip cls="bad" icon="alert">Link ended</Chip>) : null}
         {q.status !== "Submitted" && can ? <button className="btn btn-ghost sm" onClick={relink}><Icon name="ext" />Send a new link</button> : null}
-        {q.status === "Submitted" && can ? <button className="btn btn-ghost sm" onClick={() => L.openModal(`Ask for clarification: ${q.vendor}`, (close) => <Clarify q={q} close={close} />)}><Icon name="refresh" />Ask for clarification</button> : null}
+        {q.status === "Submitted" && can ? <button className="btn btn-ghost sm" onClick={() => L.openModal("Ask for clarification", (close) => <Clarify q={q} close={close} />)}><Icon name="refresh" />Ask for clarification</button> : null}
       </div>
       {q.status === "Sent" && !p.version ? <p className="field help" style={{ margin: 0 }}>{`Waiting for the answers: ${QS.length - p.readiness.unanswered} of ${QS.length} answered so far.`}</p> : (
         <div className="tbl-wrap"><table className="tbl"><thead><tr><th scope="col">Question</th><th scope="col">Answer</th><th scope="col">Evidence</th></tr></thead><tbody>
@@ -83,6 +83,7 @@ function Clarify({ q, close }: { q: WsVendorQ; close: () => void }) {
   };
   return (
     <>
+      <p style={{ margin: "0 0 10px" }}><strong>{q.vendor}</strong> submitted their answers{q.portal?.version ? ` (version ${q.portal.version})` : ""}.</p>
       <fieldset style={{ border: 0, padding: 0, margin: 0 }}><legend className="sectitle" style={{ marginTop: 0 }}>Questions to reopen</legend>
         {QS.map((x) => <label key={x.id} style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: ".78125rem", marginBottom: 4 }}><input type="checkbox" checked={ids.includes(x.id)} onChange={(e) => { setIds(e.target.checked ? [...ids, x.id] : ids.filter((y) => y !== x.id)); setErr(""); }} /><span><b>{x.id}</b> {x.text}</span></label>)}
       </fieldset>

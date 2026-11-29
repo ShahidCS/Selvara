@@ -17,7 +17,8 @@ test("new agents start at suggests only; lowering is immediate; raising shows th
   await expect(table.getByRole("button", { name: "Raise autonomy: Evidence chaser" })).toBeVisible();
 
   await table.getByRole("button", { name: "Raise autonomy: Questionnaire drafter" }).click();
-  const dlg = p.getByRole("dialog", { name: /Raise autonomy: Questionnaire drafter/ });
+  const dlg = p.getByRole("dialog", { name: "Raise autonomy" });
+  await expect(dlg).toContainText("Questionnaire drafter");
   await expect(dlg).toContainText("1 of 3 needed");
   await expect(dlg).toContainText("It needs 3 approved suggestions");
   await expect(dlg.getByRole("button", { name: "Request approval" })).toBeDisabled();
@@ -39,7 +40,8 @@ test("a small team turns the track record off; raising still needs approval; rej
   await p.getByRole("tab", { name: "Custom agents" }).click(); await p.getByRole("radio", { name: "Table" }).click();
   const table = p.getByRole("table", { name: "Agents", exact: true });
   await table.getByRole("button", { name: "Raise autonomy: Questionnaire drafter" }).click();
-  const dlg = p.getByRole("dialog", { name: /Raise autonomy: Questionnaire drafter/ });
+  const dlg = p.getByRole("dialog", { name: "Raise autonomy" });
+  await expect(dlg).toContainText("Questionnaire drafter");
   await expect(dlg).toContainText("Not required in this workspace");
   await dlg.getByLabel(/^Reason/).fill("Small team, reviewed its drafts by hand");
   await dlg.getByRole("button", { name: "Request approval" }).click();
@@ -48,7 +50,8 @@ test("a small team turns the track record off; raising still needs approval; rej
   await p.getByRole("tab", { name: "Run log" }).click();
   const runs = p.getByRole("table", { name: "Agent runs", exact: true });
   await runs.getByRole("button", { name: "Reject applied change: Posted weekly risk summary" }).click();
-  const rj = p.getByRole("dialog", { name: /Reject applied change: Risk summariser/ });
+  const rj = p.getByRole("dialog", { name: "Reject applied change" });
+  await expect(rj).toContainText("Risk summariser");
   await rj.getByLabel(/^Reason/).fill("Summary used last week's scores");
   await rj.getByRole("button", { name: "Confirm rejection" }).click();
   await expect(p.getByText("Risk summariser now suggests only")).toBeVisible();
@@ -63,7 +66,8 @@ test("agents acting before the ladder show a transition deadline and can be rece
   const table = p.getByRole("table", { name: "Agents", exact: true });
   await expect(table.getByRole("row", { name: /Evidence chaser/ })).toContainText(/Recertify by \d{4}-\d{2}-\d{2}/);
   await table.getByRole("button", { name: "Recertify: Evidence chaser" }).click();
-  const dlg = p.getByRole("dialog", { name: /Recertify: Evidence chaser/ });
+  const dlg = p.getByRole("dialog", { name: "Recertify agent" });
+  await expect(dlg).toContainText("Evidence chaser");
   await expect(dlg).toContainText("Two (it runs as a service account)");
   await p.waitForTimeout(600);
   const r = await new AxeBuilder({ page: p }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();

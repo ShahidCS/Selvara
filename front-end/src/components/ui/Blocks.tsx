@@ -28,6 +28,7 @@ export interface Col { t: string; r?: boolean }
 /** Generic table. `rows` are <tr> elements. Wraps in a horizontally scrolling container with an edge-shadow affordance. */
 export function Table({ cols, children, minw, label }: { cols: Col[]; children: ReactNode; minw?: number; /** B4: names the scrolling region ("Rate limits, scrollable"), so two tables on a page are told apart. */ label?: string }) {
   const mw = minw || (cols.length > 4 ? cols.length * 118 : 0);
+  const last = cols[cols.length - 1]; const actsLast = !!last && (!last.t || last.t === "Actions");
   // a region that scrolls must be reachable by keyboard (WCAG 2.1.1); one that fits is not an extra tab stop
   const ref = useRef<HTMLDivElement>(null); const [scrolls, setScrolls] = useState(false);
   useEffect(() => {
@@ -40,7 +41,9 @@ export function Table({ cols, children, minw, label }: { cols: Col[]; children: 
   }, []);
   return (
     <div ref={ref} className="tbl-wrap" tabIndex={scrolls ? 0 : undefined} role={scrolls ? "region" : undefined} aria-label={scrolls ? `${label || "Table"}, scrollable` : undefined} style={mw ? ({ ["--tmw" as string]: `${mw}px` } as React.CSSProperties) : undefined}>
-      <table className="tbl">
+      {/* F-32: when the table scrolls sideways (phones), an Actions column at the end sticks to the right edge, so Approve, Reject or Reset MFA
+          stay in view instead of off-screen. The table keeps its table semantics (no card layout). */}
+      <table className={`tbl${scrolls && actsLast ? " act-sticky" : ""}`}>
         <thead><tr>{cols.map((c, i) => <th key={i} scope="col" className={c.r ? "r" : ""}>{c.t || <span className="vh">Actions</span>}</th>)}</tr></thead>
         <tbody>{children}</tbody>
       </table>

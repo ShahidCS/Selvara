@@ -82,7 +82,8 @@ test("a new person asks to join, a company admin approves, and they sign in as a
   const card = p.getByRole("region", { name: "Requests to join" });
   await expect(card).toContainText("alex.kim@company.example");
   await card.getByRole("button", { name: "Approve: Alex Kim" }).click();
-  const dlg = p.getByRole("dialog", { name: /Approve request to join, Alex Kim/ });
+  const dlg = p.getByRole("dialog", { name: "Approve request to join" });
+  await expect(dlg).toContainText("Alex Kim");
   await dlg.getByLabel(/^Reason/).fill("Joined the risk team this week");
   await dlg.getByRole("button", { name: "Approve", exact: true }).click();
   await expect(p.getByText("Alex Kim can now sign in as an Employee")).toBeVisible();

@@ -1,7 +1,7 @@
 import { SelectList } from "@/components/ui";
 import { API_ON } from "@/lib/rbac";
 import { MemberSelect, myMemberId, useMembers } from "@/components/kit/MemberSelect";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { LayerFoot } from "@/components/shell/LayerProvider";
 import type { LayerApi } from "@/components/shell/LayerProvider";
 import { bumpData } from "@/lib/store";
@@ -27,9 +27,11 @@ export function AddPbcForm({ L, id, onAdded }: { L: LayerApi; id: string; onAdde
     await svc.addPbc(id, { item: it, owner: clampText(owner, 80), ownerId: API_ON ? ownerId || myMemberId(members) : undefined });
     wsLog("audit.pbc.added", a.name + ": " + it, "Audit"); L.closeLayer(); L.toast("Request added"); onAdded(); bumpData();
   });
+  const au = svc.findAudit(id);
   return (
     <>
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        {au ? <p style={{ margin: 0 }}>For <strong>{au.name}</strong>.</p> : null}
         <div className="field"><label htmlFor="pbc-item">Request <Req /></label><input className="input" id="pbc-item" data-focus placeholder="e.g. Access review export" maxLength={300} value={item} onChange={(e) => setItem(e.target.value)} aria-invalid={err} aria-describedby={err ? "pbc-err" : undefined} /></div>
         {API_ON ? <MemberSelect id="pbc-owner" value={ownerId || myMemberId(members)} onChange={setOwnerId} help="The owner is told and provides it." />
           : <div className="field"><label htmlFor="pbc-owner">Owner</label><input className="input" id="pbc-owner" placeholder="e.g. O. Hart" maxLength={80} value={owner} onChange={(e) => setOwner(e.target.value)} /></div>}
@@ -47,6 +49,7 @@ export function AuditReportBody({ id }: { id: string }) {
   const open = a.findings.filter(svc.isOpenFinding).length;
   return (
     <div style={{ fontSize: ".8125rem", lineHeight: 1.6 }}>
+      <p style={{ margin: "0 0 10px" }}>For <strong>{a.name}</strong>.</p>
       <div className="sectitle" style={{ marginTop: 0 }}>Summary</div>
       <dl className="meta-grid">
         <dt>Framework</dt><dd>{a.fw}</dd><dt>Auditor</dt><dd>{a.auditor}</dd><dt>Stage</dt><dd>{a.stage}</dd><dt>Scope</dt><dd>{a.scope}</dd>
@@ -60,8 +63,8 @@ export function AuditReportBody({ id }: { id: string }) {
 }
 
 /** Shared small form: one text field + optional severity. Used for information requests, drafted findings and responses. */
-function TextForm({ L, label, confirm, help, min, sevs, recLabel, run }: {
-  L: LayerApi; label: string; confirm: string; help?: string; min: number; sevs?: string[]; recLabel?: string;
+function TextForm({ L, label, confirm, intro, help, min, sevs, recLabel, run }: {
+  L: LayerApi; label: string; confirm: string; /** The first line: which record this is about. */ intro?: ReactNode; help?: string; min: number; sevs?: string[]; recLabel?: string;
   run: (v: { text: string; sev: string; rec: string }) => Promise<string>;
 }) {
   const [text, setText] = useState(""); const [sev, setSev] = useState(sevs ? sevs[1] || sevs[0] : ""); const [rec, setRec] = useState(""); const [err, setErr] = useState("");
@@ -73,6 +76,7 @@ function TextForm({ L, label, confirm, help, min, sevs, recLabel, run }: {
   return (
     <>
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        {intro ? <p style={{ margin: 0 }}>{intro}</p> : null}
         {help ? <p style={{ margin: "0 0 8px" }}>{help}</p> : null}
         <div className="field"><label htmlFor="at-text">{label} <Req /></label><textarea className="input" id="at-text" data-focus rows={3} maxLength={500} style={{ resize: "vertical" }} value={text} onChange={(e) => setText(e.target.value)} aria-invalid={!!err} /></div>
         {sevs ? <div className="field"><label htmlFor="at-sev">Severity</label><SelectList className="select" id="at-sev" value={sev} onChange={(e) => setSev(e.target.value)}>{sevs.map((x) => <option key={x}>{x}</option>)}</SelectList></div> : null}
@@ -83,13 +87,13 @@ function TextForm({ L, label, confirm, help, min, sevs, recLabel, run }: {
     </>
   );
 }
-export const openRaiseIr = (L: LayerApi, id: string, name: string) => L.openModal("Raise information request, " + name,
-  <TextForm L={L} label="What do you need?" confirm="Raise request" min={5} help="Management responds to information requests. You cannot change the organisation's own records." run={async (v) => { await svc.raiseInformationRequest(id, v.text); return "Information request raised"; }} />);
-export const openRespondIr = (L: LayerApi, id: string, rid: string) => L.openModal("Respond, " + rid,
-  <TextForm L={L} label="Response" confirm="Send response" min={5} run={async (v) => { await svc.respondInformationRequest(id, rid, v.text); return "Response sent"; }} />);
-export const openDraftFinding = (L: LayerApi, id: string, name: string) => L.openModal("Draft finding, " + name,
-  <TextForm L={L} label="Finding" confirm="Save draft" min={10} sevs={svc.FINDING_SEVS} recLabel="Recommendation" help="A draft is not an issue. Management accepts it into an issue or declines it with a reason." run={async (v) => { await svc.draftFinding(id, { title: v.text, sev: v.sev, rec: v.rec }); return "Finding drafted for management"; }} />);
-export const openRejectFinding = (L: LayerApi, id: string, fid: string) => L.openModal("Decline finding, " + fid,
-  <TextForm L={L} label="Reason" confirm="Decline finding" min={10} run={async (v) => { await svc.rejectFinding(id, fid, v.text); return "Draft finding declined"; }} />);
+export const openRaiseIr = (L: LayerApi, id: string, name: string) => L.openModal("Raise information request",
+  <TextForm L={L} intro={<>For <strong>{name}</strong>.</>} label="What do you need?" confirm="Raise request" min={5} help="Management responds to information requests. You cannot change the organisation's own records." run={async (v) => { await svc.raiseInformationRequest(id, v.text); return "Information request raised"; }} />);
+export const openRespondIr = (L: LayerApi, id: string, rid: string) => { const r = svc.findAudit(id)?.irs.find((x: any) => x.id === rid); L.openModal("Respond to information request",
+  <TextForm L={L} intro={r ? <><strong>{r.item}</strong> ({rid}), raised by {r.by}.</> : <strong>{rid}</strong>} label="Response" confirm="Send response" min={5} run={async (v) => { await svc.respondInformationRequest(id, rid, v.text); return "Response sent"; }} />); };
+export const openDraftFinding = (L: LayerApi, id: string, name: string) => L.openModal("Draft finding",
+  <TextForm L={L} intro={<>For <strong>{name}</strong>.</>} label="Finding" confirm="Save draft" min={10} sevs={svc.FINDING_SEVS} recLabel="Recommendation" help="A draft is not an issue. Management accepts it into an issue or declines it with a reason." run={async (v) => { await svc.draftFinding(id, { title: v.text, sev: v.sev, rec: v.rec }); return "Finding drafted for management"; }} />);
+export const openRejectFinding = (L: LayerApi, id: string, fid: string) => { const f = svc.findAudit(id)?.findings.find((x: any) => x.id === fid); L.openModal("Decline finding",
+  <TextForm L={L} intro={f ? <><strong>{f.title}</strong> ({fid}), drafted by {f.draftedBy}.</> : <strong>{fid}</strong>} label="Reason" confirm="Decline finding" min={10} run={async (v) => { await svc.rejectFinding(id, fid, v.text); return "Draft finding declined"; }} />); };
 export const openEndAccess = (L: LayerApi, id: string, needReason: boolean) => L.openModal("Complete & end auditor access",
   <TextForm L={L} label={needReason ? "Reason for closing with open findings or outstanding requests" : "Closing note (optional)"} confirm="Complete engagement" min={needReason ? 10 : 0} help={API_ON ? "Completes the engagement, locks it and ends the auditor's access to it. Recorded in the audit log." : "Completes the engagement, locks it and revokes the external auditor's read access. Recorded in the audit log."} run={async (v) => { await svc.endAuditorAccess(id, v.text); return "Auditor access ended; audit completed"; }} />);

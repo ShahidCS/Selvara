@@ -53,7 +53,7 @@ export function ApiPurge({ s }: { s: ElevationState }) {
                       <td>{x.mode === "delete" ? <Chip cls="warn" icon="trash">Delete</Chip> : <Chip cls="" icon="eye">Report</Chip>}</td>
                       <td className="num r">{x.due}</td>
                       <td className="num r">{x.deleted}{x.files ? <div className="field help" style={{ margin: 0 }}>{x.files} file(s)</div> : null}</td>
-                      <td className="r"><button className="btn btn-ghost sm" aria-label={`View run ${utcMin(x.at)}`} onClick={() => L.openModal(`Purge run ${utcMin(x.at)}`, () => <Run id={x.id} />)}><Icon name="eye" />View</button></td>
+                      <td className="r"><button className="btn btn-ghost sm" aria-label={`View run ${utcMin(x.at)}`} onClick={() => L.openModal("View purge run", () => <><p style={{ margin: "0 0 10px" }}>Run at <strong>{utcMin(x.at)}</strong>.</p><Run id={x.id} /></>)}><Icon name="eye" />View</button></td>
                     </tr>
                   ))}
                 </Table>

@@ -30,7 +30,7 @@ export function RequestsTable({ id, load, decide, note }: { id: string; load: ()
   useEffect(() => { let on = true; load().then((x) => { if (on) { setRows(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load the requests")); }); return () => { on = false; }; }, [v, load]);
   const withdraw = async (a: ApprovalItem) => { try { await decide(a.id, "withdraw"); bumpData(); L.toast("Request withdrawn"); } catch (x) { L.toast(apiMessage(x, "Could not withdraw the request"), false); } };
   const chip = (s: ApprovalItem["status"]) => (s === "Pending" ? <Chip cls="warn" icon="clock">Pending</Chip> : <StatusChip s={s} />);
-  const open = (a: ApprovalItem, d: "approve" | "reject") => L.openModal(`${d === "approve" ? "Approve" : "Reject"}: ${a.title}`, (close) => <DecideRequest a={a} decision={d} decide={decide} close={close} />);
+  const open = (a: ApprovalItem, d: "approve" | "reject") => L.openModal(d === "approve" ? "Approve request" : "Reject request", (close) => <DecideRequest a={a} decision={d} decide={decide} close={close} />);
   const cols: DTColumn<ApprovalItem>[] = [
     { key: "title", header: "Request", value: (a) => a.title, locked: true, render: (a) => <span className="strong">{a.title}</span> },
     { key: "by", header: "Requested by", value: (a) => a.requestedBy, render: (a) => a.requestedBy },
@@ -68,6 +68,7 @@ function DecideRequest({ a, decision, decide, close }: { a: ApprovalItem; decisi
   };
   return (
     <>
+      <p style={{ margin: "0 0 6px" }}><strong>{a.title}</strong></p>
       <p className="field help" style={{ marginTop: 0 }}>Requested by {a.requestedBy} on {utcMin(a.createdAt)}.</p>
       <div className="field"><label htmlFor="dr-reason">Reason (at least {REASON_MIN} characters)</label><textarea className="input" id="dr-reason" data-focus rows={3} maxLength={300} style={{ resize: "vertical" }} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "dr-err" : undefined} /></div>
       <p className="field help" id="dr-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>

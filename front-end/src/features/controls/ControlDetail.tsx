@@ -5,7 +5,7 @@ import { RecordHistory } from "@/components/kit/RecordHistory";
 import { bumpData, setModState, useApp, useData } from "@/lib/store";
 import { iAm, uiMessage } from "@/lib/grcSod";
 import { API_ON } from "@/lib/rbac";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { MemberSelect } from "@/components/kit/MemberSelect";
 import { useGo } from "@/lib/route";
 import { Empty, Icon, Page, StatusChip } from "@/components/ui";
@@ -40,7 +40,7 @@ export function ControlDetail({ id }: { id: string }) {
       {c.custom ? <span className="tag">Custom</span> : null}
       <button className="btn btn-secondary" {...dis(ticketWhy)} onClick={() => ctrlJira(L, id)}><Icon name="ext" />Create Tasklane ticket</button>
       <button className="btn btn-secondary" onClick={() => ctrlWorkpaper(L, id)}><Icon name="download" />Export workpaper</button>
-      {API_ON ? <button className="btn btn-secondary" {...dis(mapWhy)} onClick={() => L.openModal(`Change owner, ${c.id}`, (close) => <OwnerForm id={c.id} current={c.ownerId} close={close} />)}><Icon name="user" />Change owner</button> : null}
+      {API_ON ? <button className="btn btn-secondary" {...dis(mapWhy)} onClick={() => L.openModal("Change owner", (close) => <OwnerForm id={c.id} current={c.ownerId} close={close} intro={<><strong>{c.title}</strong> ({c.id}) is owned by {c.owner}.</>} />)}><Icon name="user" />Change owner</button> : null}
       <button className="btn btn-primary" {...dis(askWhy)} onClick={askEvidence}>Request evidence</button>
     </>}>
       <div className="scroll rec-scroll">
@@ -68,8 +68,8 @@ export function ControlDetail({ id }: { id: string }) {
                     <div style={{ fontSize: ".78125rem", color: "var(--muted)" }}>Compensating control: {x.compensating}</div>
                     {st === "Pending" ? (
                       <div className="btngrp" style={{ marginTop: 6 }}>
-                        <button className="btn btn-primary btn-decide sm" {...dis(dw)} onClick={() => openReasonModal(L, "Approve exception " + x.id, "Approval reason", "Approve", async (r) => { await svc.decideException(id, x.id, "approve", r); return "Exception approved"; }, refresh)}><Icon name="check" />Approve</button>
-                        <button className="btn btn-secondary sm" {...dis(dw)} onClick={() => openReasonModal(L, "Reject exception " + x.id, "Reason", "Reject", async (r) => { await svc.decideException(id, x.id, "reject", r); return "Exception rejected"; }, refresh)}><Icon name="x" />Reject</button>
+                        <button className="btn btn-primary btn-decide sm" {...dis(dw)} onClick={() => openReasonModal(L, "Approve exception", "Approval reason", "Approve", async (r) => { await svc.decideException(id, x.id, "approve", r); return "Exception approved"; }, refresh, <>Exception <strong>{x.id}</strong>, requested by {x.requestedBy}.</>)}><Icon name="check" />Approve</button>
+                        <button className="btn btn-secondary sm" {...dis(dw)} onClick={() => openReasonModal(L, "Reject exception", "Reason", "Reject", async (r) => { await svc.decideException(id, x.id, "reject", r); return "Exception rejected"; }, refresh, <>Exception <strong>{x.id}</strong>, requested by {x.requestedBy}.</>)}><Icon name="x" />Reject</button>
                       </div>) : null}
                     {st === "Pending" && dw ? <p className="field help" style={{ margin: "6px 0 0" }}>{dw}</p> : null}
                     {API_ON && st === "Pending" && iAm(x.requestedBy) ? <button className="btn btn-ghost sm" style={{ marginTop: 6 }} onClick={() => svc.withdrawException(id, x.id).then(() => L.toast("Exception request withdrawn")).catch((e) => L.toast(uiMessage(e), false))}><Icon name="x" />Withdraw request</button> : null}
@@ -115,7 +115,7 @@ export function ControlDetail({ id }: { id: string }) {
 }
 
 /** Production: hands a control to another member (admin or owner; the server checks it and records the change). */
-function OwnerForm({ id, current, close }: { id: string; current: string; close: () => void }) {
+function OwnerForm({ id, current, close, intro }: { id: string; current: string; close: () => void; /** The first line: which control. */ intro: ReactNode }) {
   const L = useLayer(); const [owner, setOwner] = useState(current); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const save = async () => {
     if (busy) return; setBusy(true);
@@ -123,6 +123,7 @@ function OwnerForm({ id, current, close }: { id: string; current: string; close:
   };
   return (
     <>
+      <p style={{ margin: "0 0 10px" }}>{intro}</p>
       <MemberSelect id="co-owner" value={owner} onChange={(v) => { setOwner(v); setErr(""); }} help="The owner attests to the control and changes its status when no test applies." />
       <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
       <div className="btngrp" style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>

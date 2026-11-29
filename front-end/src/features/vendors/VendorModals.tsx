@@ -72,6 +72,7 @@ function TierForm({ id }: { id: string }) {
   return (
     <>
       <div>
+        <p style={{ margin: "0 0 10px" }}><strong>{v.name}</strong> is {v.tier ? `in the ${v.tier} tier` : "not tiered yet"}.</p>
         <div className="field"><label htmlFor="vt-tier">Tier</label><SelectList className="select" id="vt-tier" data-focus value={VENDOR_TIERS.includes(t) ? t : VENDOR_TIERS[0]} onChange={(e) => setT(e.target.value)}>{VENDOR_TIERS.map((x) => <option key={x}>{x}</option>)}</SelectList></div>
         <p className="field help">Tier drives the reassessment cadence and the depth of due diligence required. A tier change is applied only after a different admin or owner approves it.</p>
       </div>
@@ -79,4 +80,4 @@ function TierForm({ id }: { id: string }) {
     </>
   );
 }
-export function openChangeTier(L: LayerApi, id: string) { const v = vFind(id); L.openModal(v ? "Change tier, " + v.name : "Vendor", () => <TierForm id={id} />); }
+export function openChangeTier(L: LayerApi, id: string) { const v = vFind(id); L.openModal(v ? "Change tier" : "Vendor", () => <TierForm id={id} />); }

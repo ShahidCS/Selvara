@@ -31,8 +31,8 @@ export function AgentsTab({ manage }: { manage: boolean }) {
     wsLog("assistant.agent.paused", r.agent.name, "System"); bumpData();
   });
   const lower = (a: Agent) => attempt(L, async () => { const r = await svc.lowerAutonomy(a.id); if (!r) return fail("Agent not found"); L.toast(`${r.name} now ${r.autonomy.toLowerCase()}`); bumpData(); });
-  const raise = (a: Agent) => L.openModal(`Raise autonomy: ${a.name}`, () => <RaiseForm id={a.id} />);
-  const recert = (a: Agent) => L.openModal(`Recertify: ${a.name}`, () => <RecertForm id={a.id} />);
+  const raise = (a: Agent) => L.openModal("Raise autonomy", () => <RaiseForm id={a.id} />);
+  const recert = (a: Agent) => L.openModal("Recertify agent", () => <RecertForm id={a.id} />);
   useEffect(() => { if (svc.sweepCertifications().length) bumpData(); }, []);
   const [view, setView] = useModState<"cards" | "table">("assistant.agentsView", "cards");
   const del = (a0: Agent) => askReason(L, { title: `Delete ${a0.name}?`, label: "", danger: true, confirm: "Delete agent",
@@ -127,6 +127,7 @@ function RecertForm({ id }: { id: string }) {
     <>
       <div>
         <dl className="meta-grid lstart">
+          <dt>Agent</dt><dd>{a.name}</dd>
           <dt>Acts as</dt><dd>{a.autonomy}, runs as {a.runsAs}</dd>
           <dt>Certified</dt><dd>{st === "transition" ? `Never: acting before the ladder, transition ends ${certDate(a.certifiedUntil as number)}` : a.certifiedUntil ? `Until ${certDate(a.certifiedUntil)}${a.certifiedBy ? `, by ${a.certifiedBy}` : ""}` : "No"}</dd>
           <dt>Renewal</dt><dd>{CERT.VALID_DAYS} days from approval</dd>
@@ -158,6 +159,7 @@ function RaiseForm({ id }: { id: string }) {
     <>
       <div>
         <dl className="meta-grid lstart">
+          <dt>Agent</dt><dd>{a.name}</dd>
           <dt>Now</dt><dd>{a.autonomy}: {RUNG_HELP[a.autonomy as Rung] ?? ""}</dd>
           <dt>Raise to</dt><dd>{to ? `${to}: ${RUNG_HELP[to]}` : "Already at the highest level"}</dd>
           {n ? <><dt>Approved suggestions</dt><dd>{t.approved} of {n} needed</dd>
@@ -227,7 +229,7 @@ function DecideRunForm({ id, decision }: { id: string; decision: "Approved & app
 export function RunLogTab({ manage }: { manage: boolean }) {
   const L = useLayer();
   const waiting = svc.ASST.runs.filter((r) => r.decision === "Waiting").length;
-  const flag = (r: Run) => L.openModal(`Reject applied change: ${r.agent}`, () => <RejectAppliedForm id={r.id} />);
+  const flag = (r: Run) => L.openModal("Reject applied change", () => <RejectAppliedForm id={r.id} />);
   const open = (id: string, decision: "Approved & applied" | "Rejected") => L.openModal(decision === "Rejected" ? "Reject proposed change" : "Approve proposed change", () => <DecideRunForm id={id} decision={decision} />);
   const cols: DTColumn<Run>[] = [
     { key: "when", header: "When", value: (r) => r.when, render: (r) => <span style={{ color: "var(--muted)", whiteSpace: "nowrap" }}>{r.when}</span> },

@@ -31,9 +31,9 @@ export function ApiRetention() {
               {t.hold ? <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>by {t.hold.by}: {t.hold.reason}</div> : null}</td>
             <td className="r">
               <div className="btngrp" style={{ justifyContent: "flex-end", flexWrap: "wrap" }}>
-                <button className="btn btn-ghost sm" aria-label={`Change retention: ${t.label}`} onClick={() => L.openModal(`Change retention: ${t.label}`, (close) => <Change t={t} close={close} />)}><Icon name="edit" />Change</button>
-                {t.hold ? (t.releaseRequested ? null : <button className="btn btn-ghost sm" aria-label={`Release legal hold: ${t.label}`} onClick={() => L.openModal(`Release legal hold: ${t.label}`, (close) => <Hold t={t} action="release" close={close} />)}><Icon name="unlock" />Release hold</button>)
-                  : <button className="btn btn-ghost sm" aria-label={`Place legal hold: ${t.label}`} onClick={() => L.openModal(`Place legal hold: ${t.label}`, (close) => <Hold t={t} action="hold" close={close} />)}><Icon name="pause" />Legal hold</button>}
+                <button className="btn btn-ghost sm" aria-label={`Change retention: ${t.label}`} onClick={() => L.openModal("Change retention", (close) => <Change t={t} close={close} />)}><Icon name="edit" />Change</button>
+                {t.hold ? (t.releaseRequested ? null : <button className="btn btn-ghost sm" aria-label={`Release legal hold: ${t.label}`} onClick={() => L.openModal("Release legal hold", (close) => <Hold t={t} action="release" close={close} />)}><Icon name="unlock" />Release hold</button>)
+                  : <button className="btn btn-ghost sm" aria-label={`Place legal hold: ${t.label}`} onClick={() => L.openModal("Place legal hold", (close) => <Hold t={t} action="hold" close={close} />)}><Icon name="pause" />Legal hold</button>}
               </div>
             </td>
           </tr>
@@ -54,6 +54,7 @@ function Change({ t, close }: { t: svc.RetentionView; close: () => void }) {
   };
   return (
     <>
+      <p style={{ margin: "0 0 10px" }}><strong>{t.label}</strong>, kept for {span(t.months)}.</p>
       <div className="field"><label htmlFor="rt-m">Keep for (months, at least {t.floor})</label><input className="input num" id="rt-m" data-focus type="number" min={t.floor} max={MAX_RETENTION_MONTHS} value={months} onChange={(e) => { setMonths(e.target.value); setErr(""); }} /></div>
       <div className="field"><label htmlFor="rt-why">Reason (at least {MIN_REASON} characters)</label><textarea className="input" id="rt-why" rows={3} maxLength={300} style={{ resize: "vertical" }} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "rt-err" : undefined} /></div>
       <p className="field help" id="rt-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
@@ -72,6 +73,7 @@ function Hold({ t, action, close }: { t: svc.RetentionView; action: "hold" | "re
   };
   return (
     <>
+      <p style={{ margin: "0 0 10px" }}><strong>{t.label}</strong>, {action === "release" && t.hold ? `on legal hold placed by ${t.hold.by}` : `kept for ${span(t.months)}`}.</p>
       <div className="field"><label htmlFor="rh-why">Reason (at least {MIN_REASON} characters)</label><textarea className="input" id="rh-why" data-focus rows={3} maxLength={300} style={{ resize: "vertical" }} placeholder={action === "hold" ? "For example: litigation notice, regulator inquiry" : "Why the hold is no longer needed"} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "rh-err" : undefined} /></div>
       <p className="field help" id="rh-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
       <p className="field help">{action === "hold" ? "Takes effect at once. Releasing it later needs a company admin other than you." : "A company admin other than you and the one who placed it must approve. Until then the hold stays."}</p>
