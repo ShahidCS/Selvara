@@ -32,12 +32,13 @@ export function ApproverForm({ close }: { close: () => void }) {
   );
 }
 
-/** Grant / change a member's workspace role (privileged roles need a second admin). */
+/** Grant / change a member's workspace role (giving or taking away a privileged role needs a second admin). */
 export function ChangeRoleForm({ personId, close }: { personId: string; close: () => void }) {
   const L = useLayer();
   const p = DATA.people.find((x) => x.id === personId);
   const [role, setRole] = useState(p ? memberRole(p) : svc.USER_ROLES[0]);
   if (!p) return <p>Person not found.</p>;
+  const needsSecond = role !== memberRole(p) && (svc.isPrivilegedRole(role) || svc.isPrivilegedRole(memberRole(p))); // same rule as the role change
   const submit = async () => {
     try { const r = await svc.changeMemberRole(personId, role); close(); L.toast(r.pending ? "Role change for " + r.name + " sent for second admin approval" : r.name + " is now " + role); bumpData(); }
     catch (e) { L.toast(sodMessage(e, "Could not change the role"), false); }
@@ -48,8 +49,8 @@ export function ChangeRoleForm({ personId, close }: { personId: string; close: (
       <div className="field"><label htmlFor="cr-role">New role</label>
         <Listbox id="cr-role" label="New role" value={role} onChange={setRole}
           options={[...svc.USER_ROLES.map((r) => ({ value: r as string, label: r as string })), ...((svc.USER_ROLES as readonly string[]).includes(memberRole(p)) ? [] : [{ value: memberRole(p), label: memberRole(p), disabled: "Current role. It cannot be given by a role change." }])]} /></div>
-      {svc.isPrivilegedRole(role) ? <p className="field help" role="status">Granting a privileged role needs approval from a different admin. You cannot change your own role.</p> : null}
-      <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" onClick={submit}>{svc.isPrivilegedRole(role) ? "Request role change" : "Change role"}</button></LayerFoot>
+      {needsSecond ? <p className="field help" role="status">Giving or taking away a privileged role needs approval from a different admin. You cannot change your own role.</p> : null}
+      <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" onClick={submit}>{needsSecond ? "Request role change" : "Change role"}</button></LayerFoot>
     </>
   );
 }

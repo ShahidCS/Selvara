@@ -688,7 +688,9 @@ async function inviteOut(d: Deps, r: Req, c: { p: Profile; company: Company }, e
 }
 const outcome = (o: Outcome): Res => ("error" in o ? err(o.code, o.error) : ok({ status: o.status }));
 const logFor = (d: Deps, r: Req, c: Ctx): Log => (action, target) => entry(d, r, actorOf(c.p, c.a), action, target);
-/** Grants or changes a member's role. Employee-level roles change at once; admin and owner need a second admin (SOD_MATRIX section 3, Team). */
+/** Grants or changes a member's role. A change between employee-level roles applies at once; any change that gives or takes away admin or
+ *  owner needs a second admin (SOD_MATRIX section 3, Team): otherwise one admin could demote the others alone, and a demoted person is no
+ *  longer privileged when offboarded. */
 const roleChange = admin(async (d, r, c) => {
   const { p: me, company } = c; const id = s(r.path[2], 100); const to = s(r.body.role, 20);
   if (!UUID_RE.test(id)) return err(404, "Member not found.");
@@ -698,12 +700,12 @@ const roleChange = admin(async (d, r, c) => {
   const why = roleChangeBlock({ self: id === me.id, from: m.role, to, valid: isAssignableRole(to), fromIsAdmin: m.role === "admin", toIsAdmin: to === "admin", admins: admins.length,
     pending: await d.dir.pendingApproval(company.id, me.id, "team-role", id, d.now()) });
   if (why) return err(id === me.id ? 403 : isAssignableRole(to) ? 409 : 400, why);
-  if (!isPrivilegedRole(to)) {
+  if (!isPrivilegedRole(to) && !isPrivilegedRole(m.role)) {
     const done = await d.dir.setRole(company.id, me.id, id, m.role, to, d.now(), entry(d, r, actorOf(me, c.a), "member.role.changed", `${who.person}: ${m.role} → ${to}`));
     return done ? ok({ pending: false }) : err(409, "The member's role changed meanwhile, or no admin would remain. Reload and try again.");
   }
   const none = secondAdminBlock(admins.filter((x) => x !== me.id && x !== id).length); if (none) return err(409, none);
-  const title = `Grant ${to} to ${who.person}`;
+  const title = isPrivilegedRole(to) ? `Grant ${to} to ${who.person}` : `Change ${who.person} from ${m.role} to ${to}`;
   const ap = await d.dir.requestApproval(company.id, me.id, { kind: "team-role", title, subject: id, payload: { userId: id, name: who.person, from: m.role, to }, needs: 1, approverRoles: ["admin"], forbid: [id], ttlMs: ROLE_REQUEST_TTL_H * HOUR },
     d.now(), entry(d, r, actorOf(me, c.a), "approval.team-role.requested", title));
   return { status: 202, body: { pending: true, id: ap } };

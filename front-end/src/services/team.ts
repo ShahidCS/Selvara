@@ -143,7 +143,8 @@ export function revokeInvitation(id: string) {
   }, () => post<void>(`/team/invitations/${encodeURIComponent(id)}/revoke`, {}));
 }
 
-/** Grant/change a member's workspace role. Nobody changes their own; the last admin cannot be demoted; granting a privileged role needs a second admin. */
+/** Grant/change a member's workspace role. Nobody changes their own; the last admin cannot be demoted; any change that gives or takes away a
+ *  privileged role (admin, owner) needs a second admin, so one admin cannot demote the others alone. */
 export function changeMemberRole(personId: string, role: string) {
   return viaApi<{ name: string; pending: boolean }>(() => {
     settle();
@@ -151,11 +152,11 @@ export function changeMemberRole(personId: string, role: string) {
     const p = DATA.people.find((x) => x.id === personId); if (!p) throw new SodError("Person not found.");
     const from = memberRole(p);
     const why = roleChangeBlock({ self: isSamePerson(getActor().name, p.name), from, to: role, valid: USER_ROLES.includes(role), fromIsAdmin: from === ADMIN_ROLE, toIsAdmin: role === ADMIN_ROLE, admins: adminCount(),
-      pending: isPrivilegedRoleName(role) && approvals.get().list.some((a) => a.status === "Pending" && a.kind === "team-role" && isSamePerson(a.subject, p.name)) });
+      pending: approvals.get().list.some((a) => a.status === "Pending" && a.kind === "team-role" && isSamePerson(a.subject, p.name)) });
     if (why) throw new SodError(why);
-    if (isPrivilegedRoleName(role)) {
+    if (isPrivilegedRoleName(role) || isPrivilegedRoleName(from)) {
       const none = secondAdminBlock(eligibleApprovers(["admin"], p.name).length); if (none) throw new SodError(none);
-      const ap = requestApproval({ kind: "team-role", title: `Grant ${role} to ${p.name}`, subject: p.name, needs: 1, approverRoles: ["admin"], forbid: [p.name], ttlHours: 72, domain: "ws", payload: { personId: p.id, role, from } });
+      const ap = requestApproval({ kind: "team-role", title: isPrivilegedRoleName(role) ? `Grant ${role} to ${p.name}` : `Change ${p.name} from ${from} to ${role}`, subject: p.name, needs: 1, approverRoles: ["admin"], forbid: [p.name], ttlHours: 72, domain: "ws", payload: { personId: p.id, role, from } });
       wsLog("member.role.requested", `${p.name}: ${from} → ${role}; second admin approval required (${ap.id})`, "Access");
       return { name: p.name as string, pending: true };
     }

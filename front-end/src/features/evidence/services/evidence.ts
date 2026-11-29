@@ -10,7 +10,8 @@ import { guard, reasonText, selfReason } from "@/lib/grcSod";
 import { viaApi } from "@/services/http";
 import { wsPatch, wsPost, wsUpload } from "@/services/ws";
 import { inAuditorScope } from "@/services/audits";
-import { evidenceDecideDeleteBlock, evidenceRequestDeleteBlock, evidenceReviewBlock, evidenceWriteBlock } from "@/lib/rulesWs";
+import { EVIDENCE_HOLD_BLOCK, evidenceDecideDeleteBlock, evidenceFileRemoveBlock, evidenceRequestDeleteBlock, evidenceReviewBlock, evidenceWriteBlock } from "@/lib/rulesWs";
+import { legalHoldOn } from "@/lib/legalHold";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const EVIDENCE_TYPES = ["Screenshot", "PDF", "Report", "Record", "CSV"];
@@ -53,7 +54,11 @@ export function pendingDelete(e: any) {
   return a && a.status === "Pending" ? a : undefined;
 }
 export function whyCannotRequestDelete(e: any): string | null {
-  return evidenceRequestDeleteBlock(getActor().base, !!pendingDelete(e));
+  return evidenceRequestDeleteBlock(getActor().base, !!pendingDelete(e)) || (legalHoldOn("evidence") ? EVIDENCE_HOLD_BLOCK : null);
+}
+/** Removing one file: accepted evidence keeps its files, and nothing is removed under a legal hold (the server reads the hold itself). */
+export function whyCannotRemoveFile(e: any): string | null {
+  return evidenceFileRemoveBlock(getActor().base, e?.review?.status ?? "", legalHoldOn("evidence"));
 }
 export function whyCannotDecideDelete(e: any): string | null {
   const a = pendingDelete(e);
@@ -119,6 +124,7 @@ export function decideDelete(id: string, decision: "approve" | "reject", reason:
     const e = need(id); guard(whyCannotDecideDelete(e)); const a = pendingDelete(e)!;
     const me = getActor().name;
     if (decision === "reject") { engineReject(a.id, reason); wsLog("evidence.delete.rejected", `${e.id} (${a.id}) by ${me}`, "Control"); return false; }
+    if (legalHoldOn("evidence")) throw new SodError(EVIDENCE_HOLD_BLOCK);
     engineApprove(a.id, reason);
     EVIDENCE_TOMBSTONES.push({ id: e.id, name: e.name, at: today(), requestedBy: a.requestedBy, approvedBy: me, reason: e.deleteRequest.reason });
     DATA.evidence = DATA.evidence.filter((x) => x.id !== id);
@@ -143,7 +149,7 @@ export function addAttachment(id: string, name: string) {
 }
 export function removeAttachment(id: string, index: number) {
   return viaApi(() => {
-    const e = need(id); guard(whyCannotWrite());
+    const e = need(id); guard(whyCannotRemoveFile(e));
     const f = e.attachments[index];
     e.attachments.splice(index, 1);
     touch(e, "attachment removed");

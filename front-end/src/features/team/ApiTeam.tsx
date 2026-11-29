@@ -68,11 +68,12 @@ function Members() {
 function RoleForm({ m, close }: { m: svc.MemberRow; close: () => void }) {
   const L = useLayer();
   const [role, setRole] = useState(m.role); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const needsSecond = role !== m.role && (isPrivilegedRole(role) || isPrivilegedRole(m.role)); // same rule as the server's role change
   const go = async () => {
     if (busy) return; setBusy(true);
     try {
       const r = await svc.changeRole(m.id, role); close(); bumpData();
-      L.toast(r.pending ? `Request sent: a second admin approves ${roleName(role)} for ${m.name} (Requests)` : `${m.name} is now ${roleName(role)}`);
+      L.toast(r.pending ? `Request sent: a second admin approves the change to ${roleName(role)} for ${m.name} (Requests)` : `${m.name} is now ${roleName(role)}`);
     } catch (e) { setErr(why(e, "Could not change the role")); setBusy(false); }
   };
   return (
@@ -84,11 +85,11 @@ function RoleForm({ m, close }: { m: svc.MemberRow; close: () => void }) {
         <Listbox id="rf-role" label="Workspace role" value={role} onChange={(v) => { setRole(v); setErr(""); }} invalid={!!err} describedBy="rf-help rf-err"
           options={[...ASSIGNABLE_ROLES.map((r) => ({ value: r as string, label: roleName(r) })),
             ...(isAssignableRole(m.role) ? [] : [{ value: m.role, label: roleName(m.role), disabled: "Current role. It cannot be given by a role change: the person joins this way through a Trust Center request." }])]} /></div>
-      <p className="field help" id="rf-help">{isPrivilegedRole(role) ? "Admin and owner roles need a second admin's approval. The change applies when they approve." : "Applies at once. Recorded in the audit log with your name."}</p>
+      <p className="field help" id="rf-help">{needsSecond ? "Giving or taking away the admin or owner role needs a second admin's approval. The change applies when they approve." : "Applies at once. Recorded in the audit log with your name."}</p>
       <p className="field help" id="rf-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
       <LayerFoot>
         <button className="btn btn-secondary" onClick={close}>Cancel</button>
-        <button className="btn btn-primary" disabled={busy || role === m.role} onClick={go}>{isPrivilegedRole(role) ? "Request change" : "Change role"}</button>
+        <button className="btn btn-primary" disabled={busy || role === m.role} onClick={go}>{needsSecond ? "Request change" : "Change role"}</button>
       </LayerFoot>
     </>
   );
