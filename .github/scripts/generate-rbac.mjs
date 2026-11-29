@@ -6,14 +6,18 @@
 //   docs/rbac-matrix.md             the same matrix as one table
 //   docs/rbac-source-map.md         where each rule is enforced: file and line, resolved from the cited text
 //   docs/rbac-gap-report.md         findings (mismatches, missing checks, segregation-of-duties holes, logging gaps)
+//   docs/guides/workflows/*.md      the user guide: one page per module (template sections, state diagram, permission table) and an index
+//   README.md                       only the blocks between <!-- generated:module-index --> and <!-- generated:module-access --> markers
 // Every piece of evidence cites a file and an exact text in it; the line number is found at generation time, so a cited text that
 // no longer exists fails the check instead of pointing at the wrong line. Deterministic (no timestamps). Run from the repository root.
 //   node .github/scripts/generate-rbac.mjs            write the files
 //   node .github/scripts/generate-rbac.mjs --check    exit 1 if a module file is invalid, a cited text is missing, or an output is out of date
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 
 const DATA = "docs/rbac/modules";
 const OUT = { csv: "docs/rbac-matrix.csv", matrix: "docs/rbac-matrix.md", sources: "docs/rbac-source-map.md", gaps: "docs/rbac-gap-report.md" };
+/** One user-guide page per module, and their index (the README's module workflows section links here). */
+const WORKFLOWS = "docs/guides/workflows";
 
 /** The 9 role columns, always in this order. */
 export const ROLES = [
@@ -59,6 +63,10 @@ export function validate(mods) {
     if (`${DATA}/${m.slug}.json` !== m.file) errs.push(`${m.file}: the file name must be the slug (${m.slug}.json)`);
     if (!ORDER.includes(m.slug)) errs.push(`${m.slug}: not in ORDER`);
     for (const k of ["name", "area", "purpose"]) if (!m[k]) errs.push(`${m.slug}: missing ${k}`);
+    for (const k of ["objects", "states", "steps", "sod", "deletion", "notifications", "auditEvents", "edgeCases", "specific"]) if (!Array.isArray(m[k]) || !m[k].length) errs.push(`${m.slug}: ${k} must be a non-empty list`);
+    if (!Array.isArray(m.transitions)) errs.push(`${m.slug}: transitions must be a list (empty when the module has no lifecycle)`);
+    if ((m.edgeCases || []).length < 5) errs.push(`${m.slug}: edgeCases needs the five standard cases`);
+    for (const t of m.transitions || []) if (!t.from || !t.to || !t.action || !t.by) errs.push(`${m.slug}: a transition needs from, to, action and by`);
     const acts = m.actions || [];
     STANDARD.forEach((a, i) => { if (acts[i]?.action !== a) errs.push(`${m.slug}: action ${i + 1} must be "${a}" (found "${acts[i]?.action}")`); });
     acts.slice(STANDARD.length).forEach((a) => { if (!a.extra) errs.push(`${m.slug}: "${a.action}" is not a standard action, so it needs "extra": true`); });
@@ -92,7 +100,9 @@ export function validate(mods) {
   return errs;
 }
 
-const cell = (s) => String(s ?? "").replace(/\s+/g, " ").replace(/\|/g, "\\|").trim();
+/** Text for Markdown: outside \`code\`, < and > are escaped (GitHub would otherwise read "<kind>" as a tag and hide it). */
+const md = (t) => String(t ?? "").split(/(`[^`]*`)/).map((x) => (x.startsWith("`") ? x : x.replace(/</g, "&lt;").replace(/>/g, "&gt;"))).join("");
+const cell = (s) => md(String(s ?? "").replace(/\s+/g, " ").replace(/\|/g, "\\|").trim());
 const roleName = (k) => ROLES.find(([r]) => r === k)[1];
 const conditions = (a) => ROLES.filter(([k]) => a.notes?.[k]).map(([k, n]) => `${n}: ${a.notes[k]}`).join(" · ");
 /** A link from a file in docs/ to the cited line. */
@@ -160,13 +170,79 @@ export function renderGaps(mods) {
   return parts.join("\n") + "\n";
 }
 
+/* ---------- the user guide: one page per module ---------- */
+/** Prose for the user guide: the product name becomes the {{PRODUCT_NAME}} placeholder (code in `backticks` is left alone). */
+const guide = (t) => md(String(t ?? "")).split(/(`[^`]*`)/).map((x) => (x.startsWith("`") ? x : x.replace(/\bSelvara\b/g, "{{PRODUCT_NAME}}"))).join("");
+const gcell = (t) => guide(String(t ?? "").replace(/\s+/g, " ").replace(/\|/g, "\\|").trim());
+/** Mermaid labels: no characters that end a statement or open markup. */
+const mlabel = (t, max = 0) => { let x = String(t ?? "").replace(/\s+/g, " ").replace(/[:;#]/g, ",").replace(/"/g, "'").replace(/[{}<>[\]]/g, "").replace(/\bSelvara\b/g, "PRODUCT_NAME").trim(); if (max && x.length > max) x = x.slice(0, max - 1).trimEnd() + "…"; return x; };
+const START = /^\(?(none|new|start|nothing|no record|\[\*\])\)?$/i;
+/** stateDiagram-v2 for a module: every named state, and every transition with who may trigger it. An endpoint written as "A or B" becomes
+ *  one edge from each named state; any other endpoint that is not a state is shown as its own node. */
+export function stateDiagram(m) {
+  const names = (m.states || []).map((x) => x.name); const ids = new Map();
+  const id = (n) => { if (START.test(n.trim())) return "[*]"; const key = n.trim().toLowerCase(); if (!ids.has(key)) ids.set(key, { id: `s${ids.size}`, name: n.trim() }); return ids.get(key).id; };
+  names.forEach(id);
+  const ends = (n) => { const parts = String(n).split(/\s+or\s+|\s*,\s*/).map((x) => x.trim()).filter(Boolean); const known = (x) => names.some((y) => y.toLowerCase() === x.toLowerCase());
+    return parts.length > 1 && parts.every(known) ? parts : [String(n)]; };
+  const lines = ["stateDiagram-v2", "    direction LR"];
+  const edges = [];
+  for (const t of m.transitions || []) for (const f of ends(t.from)) for (const to of ends(t.to)) edges.push(`    ${id(f)} --> ${id(to)} : ${mlabel(t.action, 60)} (${mlabel(t.by, 60)})`);
+  for (const { id: i, name } of ids.values()) lines.push(`    state "${mlabel(name)}" as ${i}`);
+  return [...lines, ...edges].join("\n");
+}
+const who = (m) => ROLES.filter(([k]) => ["Y", "C"].includes(m.actions[0]?.cells?.[k])).map(([, n]) => n);
+export function renderWorkflow(m) {
+  const P = [];
+  P.push(`# ${guide(m.name)}\n\n> Part of the {{PRODUCT_NAME}} user guide ([all modules](README.md)). Generated by \`.github/scripts/generate-rbac.mjs\` from \`docs/rbac/modules/${m.slug}.json\`; the permission table is the module's rows of the [access-control matrix](../../rbac-matrix.md). Do not edit by hand.\n> Draft for review: this describes the code as built and requires technical, security and management review before it is relied on.\n`);
+  P.push(`**Where:** ${guide(m.area)}${(m.routes || []).length ? ` · ${m.routes.map((r) => `\`${r}\``).join(", ")}` : ""}  \n**Who can open it:** ${who(m).length ? who(m).map(guide).join(", ") : "nobody (not implemented)"}${who(m).some((n) => ["C"].includes(m.actions[0].cells[ROLES.find(([, x]) => x === n)[0]])) ? " (some with conditions, see the permissions)" : ""}.\n`);
+  P.push(`## 1. Purpose\n\n${guide(m.purpose)}\n`);
+  P.push(`## 2. Key objects and fields\n\n${m.objects.map((o) => `**${guide(o.name)}**${o.ownedBy ? ` (owned by ${guide(o.ownedBy)})` : ""}\n\n${(o.fields || []).map((f) => `- ${guide(f)}`).join("\n")}`).join("\n\n")}\n`);
+  P.push(`## 3. Lifecycle states\n\n| State | Meaning |\n|---|---|\n${m.states.map((x) => `| ${gcell(x.name)} | ${gcell(x.meaning)} |`).join("\n")}\n\n${m.transitions.length ? `\`\`\`mermaid\n${stateDiagram(m)}\n\`\`\`\n\n| From | To | Action | Who can do it |\n|---|---|---|---|\n${m.transitions.map((t) => `| ${gcell(t.from)} | ${gcell(t.to)} | ${gcell(t.action)} | ${gcell(t.by)} |`).join("\n")}` : "Records here have no lifecycle of their own: nothing moves between states."}\n`);
+  P.push(`## 4. Step-by-step workflow\n\n${m.steps.map((x, i) => `${i + 1}. ${guide(x)}`).join("\n")}\n`);
+  P.push(`## 5. Permissions\n\n${LEGEND} The rule behind each row, with the file and line, is in the [source map](../../rbac-source-map.md#${anchor(m.name)}). Actions marked * are specific to this module.\n\n${permissionTable(m).split("\n").map((l, i) => (i < 2 ? l : l.replace(/\bSelvara\b/g, "{{PRODUCT_NAME}}"))).join("\n")}\n`);
+  P.push(`## 6. Approval and segregation of duties\n\n${m.sod.map((x) => `- ${guide(x)}`).join("\n")}\n`);
+  P.push(`## 7. Delete and retention\n\n${m.deletion.map((x) => `- ${guide(x)}`).join("\n")}\n`);
+  P.push(`## 8. Notifications\n\n| Trigger | Who receives it | Channel |\n|---|---|---|\n${m.notifications.map((x) => `| ${gcell(x.trigger)} | ${gcell(x.recipients)} | ${gcell(x.channel)} |`).join("\n")}\n`);
+  P.push(`## 9. Audit log events\n\nEvery entry is written to the company's (or, in the Admin Console, the platform's) hash-chained audit log with the actor, the time and the target; the fields below are what each event adds.\n\n| Event | When | Fields captured |\n|---|---|---|\n${m.auditEvents.map((x) => `| ${gcell(x.event)} | ${gcell(x.when)} | ${gcell(x.fields)} |`).join("\n")}\n`);
+  P.push(`## 10. Edge cases\n\n| Case | What happens |\n|---|---|\n${m.edgeCases.map((x) => `| ${gcell(x.case)} | ${gcell(x.behaviour)} |`).join("\n")}\n`);
+  P.push(`## Questions this module must answer\n\n${m.specific.map((x) => `**${guide(x.q)}**\n\n${guide(x.a)}`).join("\n\n")}\n`);
+  if ((m.demoDifferences || []).length) P.push(`## In the demonstration build\n\nThe public demonstration runs on synthetic data in the browser. Where it differs from production:\n\n${m.demoDifferences.map((x) => `- ${guide(x)}`).join("\n")}\n`);
+  const gaps = (m.gaps || []).filter((g) => !g.withheld);
+  P.push(`## Known gaps\n\n${gaps.length ? `From the [gap report](../../rbac-gap-report.md):\n\n| ID | Risk | Status | Finding |\n|---|---|---|---|\n${gaps.map((g) => `| ${g.id} | ${RISK[g.risk]} | ${g.fixed ? `Fixed in ${gcell(g.fixed)}` : "Open"} | ${gcell(g.title)} |`).join("\n")}` : "None recorded in the [gap report](../../rbac-gap-report.md)."}\n`);
+  return P.join("\n");
+}
+export function renderWorkflowIndex(mods) {
+  const areas = [...new Set(mods.map((m) => m.area))];
+  const first = (t) => { const x = String(t).split(/(?<=\.)\s/)[0]; return x.length > 220 ? x.slice(0, 219) + "…" : x; };
+  return `# Module workflows\n\n> Part of the {{PRODUCT_NAME}} user guide (see the [README](../../../README.md#5-module-workflows)). Generated by \`.github/scripts/generate-rbac.mjs\` from \`docs/rbac/modules/*.json\`. Do not edit by hand.\n> Draft for review: this describes the code as built and requires technical, security and management review before it is relied on.\n\nEach page stands on its own and follows the same template: purpose, key objects, lifecycle states (with a state diagram), the step-by-step workflow, the permission table for the 9 roles in the code, approval and segregation-of-duties rules, delete and retention rules, notifications, audit log events, edge cases, the module's own questions, and its known gaps. The permission tables are the rows of the [access-control matrix](../../rbac-matrix.md).\n\n${areas.map((a) => `## ${guide(a)}\n\n| Module | Route | What it is for |\n|---|---|---|\n${mods.filter((m) => m.area === a).map((m) => `| [${gcell(m.name)}](${m.slug}.md) | ${(m.routes || []).map((r) => `\`${r}\``).join(", ") || "—"} | ${gcell(first(m.purpose))} |`).join("\n")}`).join("\n\n")}\n`;
+}
+
+/* ---------- README: two generated blocks between markers (the rest of the README is written by hand) ---------- */
+const README = "README.md";
+const block = (text, name, body) => {
+  const open = `<!-- generated:${name} -->`, close = `<!-- /generated:${name} -->`;
+  const i = text.indexOf(open), j = text.indexOf(close);
+  if (i < 0 || j < i) throw new Error(`README.md is missing the ${open} ... ${close} markers`);
+  return text.slice(0, i + open.length) + `\n${body}\n` + text.slice(j);
+};
+export function renderReadme(mods) {
+  const text = readFileSync(README, "utf8");
+  const access = `| Module | ${ROLES.map(([k]) => SHORT[k]).join(" | ")} |\n|---|${ROLES.map(() => "---").join("|")}|\n${mods.map((m) => `| [${gcell(m.name)}](docs/guides/workflows/${m.slug}.md) | ${ROLES.map(([k]) => SYMBOL[m.actions[0].cells[k]]).join(" | ")} |`).join("\n")}`;
+  const areas = [...new Set(mods.map((m) => m.area))];
+  const index = areas.map((a) => `- **${guide(a)}:** ${mods.filter((m) => m.area === a).map((m) => `[${guide(m.name)}](docs/guides/workflows/${m.slug}.md)`).join(" · ")}`).join("\n");
+  return block(block(text, "module-access", access), "module-index", index);
+}
+
 export const anchor = (s) => s.toLowerCase().replace(/[^\w\- ]/g, "").trim().replace(/ /g, "-");
 
 function main() {
   const mods = loadModules();
   const errs = validate(mods);
   if (errs.length) { console.error(`Access-control data has ${errs.length} problem(s):\n` + errs.map((e) => "  " + e).join("\n")); process.exit(1); }
-  const outputs = { [OUT.csv]: renderCsv(mods), [OUT.matrix]: renderMatrix(mods), [OUT.sources]: renderSources(mods), [OUT.gaps]: renderGaps(mods) };
+  const outputs = { [OUT.csv]: renderCsv(mods), [OUT.matrix]: renderMatrix(mods), [OUT.sources]: renderSources(mods), [OUT.gaps]: renderGaps(mods), [README]: renderReadme(mods),
+    [`${WORKFLOWS}/README.md`]: renderWorkflowIndex(mods), ...Object.fromEntries(mods.map((m) => [`${WORKFLOWS}/${m.slug}.md`, renderWorkflow(m)])) };
+  mkdirSync(WORKFLOWS, { recursive: true });
   if (process.argv.includes("--check")) {
     const stale = Object.entries(outputs).filter(([f, t]) => !existsSync(f) || readFileSync(f, "utf8") !== t).map(([f]) => f);
     if (stale.length) { console.error(`Out of date (run node .github/scripts/generate-rbac.mjs): ${stale.join(", ")}`); process.exit(1); }
