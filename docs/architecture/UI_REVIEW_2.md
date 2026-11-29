@@ -20,6 +20,8 @@ All 21 items were approved: D1 a tab row below 1440px, D2 the badge under the la
 | A8 | The sign-in message states the real limits (demo 1 hour after sign-in; production 15 or 30 minutes idle, 12 hours at most), not "60 minutes of inactivity". |
 | C4 | The top bar's icon buttons stay 36px below 360px and with large text, where six 44px buttons do not fit. |
 
+Small fixes found after v0.4.3 are released in v0.4.4 (pull request #152; see CHANGELOG [0.4.4]): three regressions that came back (B2-3, D2-42, A2-30), the Trust Center preview address (D2-23), the Actions column of kit tables on phones (F-32), the remaining dialog titles (E2-10), and two production-only fixes (webhook secret focus, the elevated-session chip from A7).
+
 ## How it was reviewed
 - **Build and roles.** The running demonstration build (synthetic data), as every persona that uses each screen: company admin, owner, analyst, employee, auditor, vendor, Trust Center visitor, platform super admin (two, for four-eyes) and platform support.
 - **Sizes and themes.** 1280x900 in light and dark, and 390x844. Each screen was also checked at the browser's 200% text size, on a throttled network, offline, and with the session expiring mid-form.

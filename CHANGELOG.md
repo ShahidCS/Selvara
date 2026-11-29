@@ -4,7 +4,11 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
-Small fixes found during the second UI review.
+## [0.4.4] - 2026-11-29
+
+Small fixes found during the second UI review (pull request #152).
+
+**Deploy notes (production):** no migration (the schema stays at 17), no new secret or setting, and no server route added or changed. Behaviour people will notice: the Trust Center preview opens at `/ws/trust/preview`, and in the Admin Console the elevated-session chip in the top bar replaces the "Elevated until" banner. Merge this version bump before pushing the signed tag `v0.4.4`: the release workflow refuses a tag whose commit is not versioned 0.4.4.
 
 ### Fixed
 - Overview: the three dashboard panels show all their content; "Audits in motion" and the Low severity row were hidden in an inner scroll box (B2-3, regression).
