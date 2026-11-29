@@ -689,7 +689,7 @@
       ],
       "risk": "M",
       "recommendation": "Derive own domains from verified company domains (or from members with internal roles only), and treat auditor and vendor domains as external.",
-      "fixed": "#PR (not yet released)"
+      "fixed": "#162 (not yet released)"
     },
     {
       "id": "GAP-092",

@@ -909,7 +909,7 @@
       ],
       "risk": "M",
       "recommendation": "Record the owner at draft or submission time and exclude it, or put owner changes through a second person.",
-      "fixed": "#PR (not yet released)"
+      "fixed": "#162 (not yet released)"
     },
     {
       "id": "GAP-044",

@@ -180,5 +180,5 @@ From the [gap report](../../rbac-gap-report.md):
 
 | ID | Risk | Status | Finding |
 |---|---|---|---|
-| GAP-003 | Medium | Fixed in #PR (not yet released) | External recipients at an auditor's or vendor's domain skip the four-eyes check |
+| GAP-003 | Medium | Fixed in #162 (not yet released) | External recipients at an auditor's or vendor's domain skip the four-eyes check |
 | GAP-092 | Low | Open | One admin can make an outside domain internal by changing a member's role |

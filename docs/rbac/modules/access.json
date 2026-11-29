@@ -894,7 +894,7 @@
       ],
       "risk": "M",
       "recommendation": "Send privileged recordings through the access-request second approval, or flag them for the next review.",
-      "fixed": "#PR (not yet released)"
+      "fixed": "#162 (not yet released)"
     },
     {
       "id": "GAP-041",
@@ -965,7 +965,7 @@
       ],
       "risk": "M",
       "recommendation": "Use the same privileged test for completion as for the review's scope (Admin-level account or privileged system).",
-      "fixed": "#PR (not yet released)"
+      "fixed": "#162 (not yet released)"
     }
   ]
 }
