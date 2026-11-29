@@ -41,10 +41,14 @@ test("data retention: shorter needs approval and never goes below the minimum; a
   expect(await axe(p)).toEqual([]);
   await p.getByRole("button", { name: "Change retention: Audit logs" }).click();
   await p.getByLabel(/^Keep for/).fill("24");
+  // if this fails, the typed period went elsewhere (focus moved while typing) and Save would quietly keep 84 months and close the dialog
+  await expect(p.getByLabel(/^Keep for/), "the period typed is in the field").toHaveValue("24");
   await p.getByLabel(/^Reason/).fill("Testing the minimum rule");
   await p.getByRole("dialog").getByRole("button", { name: "Save" }).click();
+  await expect(p.getByRole("dialog"), "a refused change keeps the dialog open").toBeVisible();
   await expect(p.getByRole("dialog").getByRole("alert")).toContainText("at least 60 months");
   await p.getByLabel(/^Keep for/).fill("72");
+  await expect(p.getByLabel(/^Keep for/), "the period typed is in the field").toHaveValue("72");
   await p.getByRole("dialog").getByRole("button", { name: "Save" }).click();
   await expect(p.getByText("A shorter period needs a different company admin to approve")).toBeVisible();
   await expect(p.getByRole("row", { name: /Audit logs/ }).last()).toContainText("6 years awaiting approval");
@@ -52,6 +56,30 @@ test("data retention: shorter needs approval and never goes below the minimum; a
   await p.getByLabel(/^Reason/).fill("Regulator inquiry REF-1234 opened");
   await p.getByRole("dialog").getByRole("button", { name: "Place hold" }).click();
   await expect(p.getByRole("row", { name: /Control evidence/ }).last()).toContainText("Legal hold");
+  await s.close();
+});
+
+/* The cause of the retention flake, made deterministic. fill() focuses a field and then types into whatever is focused, in two steps; the
+   dialog moves focus to its first field (Reason) one frame after opening. On a slow runner that frame fell between the two steps, so "24"
+   went into Reason. Here "Keep for" is focused before the frame runs, which must not take focus away from it. */
+test("a dialog's opening focus does not take focus from a field already chosen", async ({ browser }, ti) => {
+  const s = await openAs(browser, ti, "admin"); const p = s.page;
+  await gotoModule(p, "/ws/team");
+  await p.getByRole("tab", { name: "Data retention" }).click();
+  // open the dialog and focus "Keep for" in the same task: the dialog's opening frame cannot have run yet
+  const before = await p.getByRole("button", { name: "Change retention: Audit logs" }).evaluate((b) => new Promise<boolean>((done) => {
+    const pick = () => { const f = document.getElementById("rt-m") as HTMLInputElement | null; if (!f) return false; f.focus(); f.select(); return true; };
+    const mo = new MutationObserver(() => { if (pick()) { mo.disconnect(); done(!document.querySelector(".modal.on")); } });
+    mo.observe(document.body, { childList: true, subtree: true });
+    (b as HTMLButtonElement).click();
+  }));
+  expect(before, "Keep for was focused before the dialog's opening frame").toBe(true);
+  const dlg = p.getByRole("dialog");
+  await expect(dlg).toHaveClass(/\bon\b/); // the opening frame has run
+  await expect(dlg.getByLabel(/^Keep for/)).toBeFocused();
+  await p.keyboard.insertText("24");
+  await expect(dlg.getByLabel(/^Keep for/)).toHaveValue("24");
+  await expect(dlg.getByLabel(/^Reason/)).toHaveValue("");
   await s.close();
 });
 
