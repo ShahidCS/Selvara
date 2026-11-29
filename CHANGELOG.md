@@ -4,28 +4,34 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [0.4.6] - 2026-11-29
+
+Two segregation-of-duties fixes (pull request #158), the sign-out fix and the deploy tooling hardening prepared for 0.4.5 (pull requests #154, #155, #156), and the dialog focus fix (pull request #157). 0.4.5 was never tagged, so everything in it ships here.
+
+**Deploy notes (production):** no migration (the schema stays at 17), no new secret or setting, and no server route added. Behaviour people will notice:
+- Team & Rules: taking away the admin or owner role is now a request a second admin approves, like granting it. In a company with exactly two admins, neither can demote the other without a third admin.
+- Evidence: a file cannot be removed from accepted evidence (attach a corrected file, or request deletion); while a legal hold covers evidence, nothing of it can be deleted.
+- Sign out shows "Signing out…" and opens the sign-in page within 2.5 seconds, even when the server is slow.
+- This is the first production release built with the new deploy tooling lockfile (the `minimatch` override); staging has deployed with it since `f62b0ff`.
+
+Merge this version bump before pushing the signed tag `v0.4.6`: the release workflow refuses a tag whose commit is not versioned 0.4.6.
+
 ### Security
 - Team & Rules: taking away the admin or owner role now needs a second admin's approval, as granting it always has (`docs/security/SOD_MATRIX.md`, Team). Before, one admin could change another admin's or owner's role at once. In a company with only two admins, neither can now demote the other without a third admin to approve. Server `roleChange` (`front-end/src/server/core.ts`), the demonstration build and both role dialogs. Tests: `tests/unit/server.test.ts`, `tests/unit/sodFixes.test.ts`.
 - Evidence: accepted evidence keeps its files. A single file can be removed only before the evidence is accepted; after that, attach a corrected file (the evidence goes back to review) or request deletion (a second admin approves). A legal hold on control evidence (Team & Rules › Data retention) now also stops deletion requests, their approval and file removal, not only the retention purge. Shared rule `evidenceFileRemoveBlock` and `EVIDENCE_HOLD_BLOCK` (`front-end/src/lib/rulesWs.ts`), the server (`front-end/src/server/ws/evidence.ts`) and the demonstration build. Tests: `tests/unit/ws-group1.test.ts`, `tests/unit/sodFixes.test.ts`.
-
-### Fixed
-- Dialogs and drawers: one frame after opening, a dialog moved focus to its first field even when focus was already in another field. Text typed into that other field during that frame went to the first field instead. This made the end-to-end test "data retention: shorter needs approval…" fail intermittently (staging deploy run for `bd9f4c1`): the test's "24" went into Reason, "Keep for" stayed at 84 months, and Save closed the dialog as a no-op instead of refusing a value below the 60-month minimum. A field that already has focus now keeps it. File: `front-end/src/components/shell/LayerProvider.tsx` (`useDialog`). Tests: `e2e/governance.spec.ts` (the retention test now checks the field value and that the dialog stays open, so a recurrence says why; a new test makes the timing deterministic and fails without the fix).
-
-## [0.4.5] - 2026-11-29
-
-Sign-out fix and deploy tooling hardening: Sign out opens the sign-in page again without a manual refresh, three High advisories in the deploy tooling are fixed by an owner-approved override, and the accepted-risk baseline is cleaned up (pull requests #154 and #155; the sign-out fix ships in the same pull request as this version bump).
-
-**Deploy notes (production):** no migration (the schema stays at 17), no new secret or setting, and no server route added or changed. Behaviour people will notice: Sign out shows "Signing out…" and opens the sign-in page within 2.5 seconds, even when the server is slow. This is the first production release built with the new deploy tooling lockfile (the `minimatch` override); staging has already deployed with it (`f62b0ff`). Merge this version bump before pushing the signed tag `v0.4.5`: the release workflow refuses a tag whose commit is not versioned 0.4.5.
+- Deploy tooling: an owner-approved same-major override pins `minimatch` 10.2.6 (with `brace-expansion` 5.0.12) under `@vercel/python-analysis` in `.github/vercel-cli`, replacing the vulnerable 10.1.1. Both versions were already in the tree, so nothing new is installed. This clears three High advisories (GHSA-3ppc-4f35-3m26, GHSA-7r86-cg39-jmmj, GHSA-23c5-xmqv-rm74) and their baseline entries; seven High remain accepted, none Critical (EX-04). Verified locally: the CLI installs from the lockfile and starts, and the credential-free `vercel build` completes with the shipped-artefact check passing.
 
 ### Fixed
 - Sign out (production): the page stayed where it was after Sign out, and showed the sign-in page only after a manual refresh. It waited for the server's answer with no time limit, and that answer can be slow: the server ends the session, writes the audit entry and ends any elevation or support session, and the browser holds a reply that clears site data until it has done so. Now the page says "Signing out…", waits at most 2.5 seconds, then opens the sign-in page; the request still finishes in the background (`keepalive`), and a new sign-in waits for it so its late reply cannot end the new session. Files: `front-end/src/services/authApi.ts` (`SIGN_OUT_WAIT_MS`), `front-end/src/components/shell/Topbar.tsx`. Tests: `tests/unit/authProduction.test.ts` (quick and slow server). Checked in a browser against a production build with the API mocked: a 12-second answer opens the sign-in page after 2.5 seconds, a normal one at once.
+- Dialogs and drawers: one frame after opening, a dialog moved focus to its first field even when focus was already in another field. Text typed into that other field during that frame went to the first field instead. This made the end-to-end test "data retention: shorter needs approval…" fail intermittently (staging deploy run for `bd9f4c1`): the test's "24" went into Reason, "Keep for" stayed at 84 months, and Save closed the dialog as a no-op instead of refusing a value below the 60-month minimum. A field that already has focus now keeps it. File: `front-end/src/components/shell/LayerProvider.tsx` (`useDialog`). Tests: `e2e/governance.spec.ts` (the retention test now checks the field value and that the dialog stays open, so a recurrence says why; a new test makes the timing deterministic and fails without the fix).
 
 ### Changed
 - Deploy tooling baseline (`.github/vercel-cli/audit-baseline.json`, EX-04): the `picomatch` entry is removed because `npm audit` no longer reports it, and the reason on the three `minimatch` entries is corrected. It said no same-major fix exists; 10.2.3 and later fix all three, so a same-major override can clear them once the owner approves it. No review date changed.
 - README: the Production row says v0.4.4 is deployed.
 
-### Security
-- Deploy tooling: an owner-approved same-major override pins `minimatch` 10.2.6 (with `brace-expansion` 5.0.12) under `@vercel/python-analysis` in `.github/vercel-cli`, replacing the vulnerable 10.1.1. Both versions were already in the tree, so nothing new is installed. This clears three High advisories (GHSA-3ppc-4f35-3m26, GHSA-7r86-cg39-jmmj, GHSA-23c5-xmqv-rm74) and their baseline entries; seven High remain accepted, none Critical (EX-04). Verified locally: the CLI installs from the lockfile and starts, and the credential-free `vercel build` completes with the shipped-artefact check passing.
+## [0.4.5] - not released
+
+Prepared in pull request #156 but never tagged: everything in it ships in [0.4.6].
 
 ## [0.4.4] - 2026-11-29
 
