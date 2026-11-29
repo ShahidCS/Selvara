@@ -1,0 +1,969 @@
+{
+  "slug": "ai",
+  "name": "AI Governance",
+  "area": "Workspace › Internal risk",
+  "routes": [
+    "/ws/ai"
+  ],
+  "purpose": "The register of AI systems the company uses, with their EU AI Act classification, impact assessment (FRIA), bias tests, human oversight, guardrail tier, signals and archive. Classifications, assessments, guardrail changes and archiving each need a second person.",
+  "objects": [
+    {
+      "name": "AI system",
+      "fields": [
+        "id (AI-nn)",
+        "name (120)",
+        "purpose, basis, surface, model, provider, data reached, autonomy, users",
+        "owner and ownerId (any active member)",
+        "status (In review, Approved, Archived)",
+        "tier",
+        "guardrail (Controlled, Standard, Restricted, Blocked)",
+        "EU class, rationale, draft, drafter, confirmer",
+        "impact assessment and versions (status, summary, author, submitter, approver)",
+        "bias test",
+        "oversight measures (30)",
+        "signals (200)",
+        "evidence link",
+        "registered by",
+        "last and next review"
+      ],
+      "ownedBy": "the system owner (ownerId); the registrant is recorded"
+    },
+    {
+      "name": "Discovered (shadow) AI",
+      "fields": [
+        "name",
+        "where found"
+      ],
+      "ownedBy": "none (from integrations; empty until one is connected)"
+    }
+  ],
+  "states": [
+    {
+      "name": "In review (Validation)",
+      "meaning": "Registered or under periodic review; not approved for use."
+    },
+    {
+      "name": "Approved (Monitoring)",
+      "meaning": "Review completed; next review in 12 months; still editable."
+    },
+    {
+      "name": "Archived (Retired)",
+      "meaning": "Read-only after a four-eyes approval; no restore."
+    },
+    {
+      "name": "Classification Not classified / Draft / Confirmed",
+      "meaning": "A draft is a proposal; the class in force changes only on confirmation by another person."
+    },
+    {
+      "name": "Impact assessment None / Draft / Submitted / Changes requested / Approved",
+      "meaning": "Approved assessments are versioned, never edited in place."
+    }
+  ],
+  "transitions": [
+    {
+      "from": "(none)",
+      "to": "In review",
+      "action": "Register",
+      "by": "Company Admin or Owner (or System for the AI Assistant)"
+    },
+    {
+      "from": "In review",
+      "to": "Approved",
+      "action": "Complete review",
+      "by": "Company Admin or Owner who neither registered nor owns it"
+    },
+    {
+      "from": "Approved",
+      "to": "In review",
+      "action": "Start review (reason)",
+      "by": "Company Admin or Owner"
+    },
+    {
+      "from": "In review or Approved",
+      "to": "Archived",
+      "action": "Archive (four-eyes)",
+      "by": "requested by an admin or owner; approved by a different admin or owner who is not the system owner"
+    },
+    {
+      "from": "Not classified or Confirmed",
+      "to": "Draft",
+      "action": "Draft classification",
+      "by": "Company Admin or Owner"
+    },
+    {
+      "from": "Draft",
+      "to": "Confirmed",
+      "action": "Confirm",
+      "by": "Company Admin or Owner other than the drafter and the system owner"
+    },
+    {
+      "from": "Draft or Changes requested",
+      "to": "Submitted",
+      "action": "Submit impact assessment",
+      "by": "Company Admin or Owner"
+    },
+    {
+      "from": "Submitted",
+      "to": "Approved or Changes requested",
+      "action": "Approve or return",
+      "by": "Company Admin or Owner other than submitter, author and system owner"
+    }
+  ],
+  "steps": [
+    "**Company Admin** registers a system and names its owner → logged, owner told",
+    "**Owner (role)** drafts the EU AI Act classification → **a different Company Admin or Owner** (not the system owner) confirms it, which may tighten the guardrail",
+    "**Company Admin** records and submits the impact assessment → **another admin or owner** (not submitter, author or system owner) approves or returns it",
+    "**A Company Admin or Owner** who neither registered nor owns the system completes the review → Approved, next review in 12 months",
+    "Guardrail changes and archiving are requested by one admin or owner and applied when a second (not the system owner) approves within 24 h"
+  ],
+  "sod": [
+    "Classification: confirmer is not the drafter and not the system owner.",
+    "Impact assessment: approver/returner is not the submitter, the author or the system owner.",
+    "Review completion: not the registrant and not the system owner.",
+    "Guardrail change and archive: four-eyes; approver is not the requester and not the system owner (database trigger also refuses the requester and forbidden people).",
+    "The system owner can be changed by any admin or owner at once, without approval (see gap)."
+  ],
+  "deletion": [
+    "No delete route. Archiving (four-eyes) makes a system read-only; there is no restore.",
+    "Dismissed discovered-AI entries are soft-removed and remembered."
+  ],
+  "notifications": [
+    {
+      "trigger": "System registered or owner reassigned to someone other than the actor",
+      "recipients": "the new owner",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "Impact assessment approved or returned",
+      "recipients": "the submitter",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "Guardrail or archive request approved or rejected",
+      "recipients": "the requester",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "Signal raised as a risk or issue",
+      "recipients": "the system owner (as risk or issue owner) when not the actor",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "Guardrail or archive requested",
+      "recipients": "no notice (listed in the module's approvals and the bell)",
+      "channel": "none"
+    }
+  ],
+  "auditEvents": [
+    {
+      "event": "ai.registered, ai.updated, ai.owner.assigned, ai.evidence.attached",
+      "when": "register and edit",
+      "fields": "actor, time, system id and name, from and to owner, IP <IP>; category AI governance"
+    },
+    {
+      "event": "ai.euact.drafted / confirmed",
+      "when": "classification",
+      "fields": "actor, time, from and to class, tier, guardrail tightened"
+    },
+    {
+      "event": "ai.impact_assessment.recorded / submitted / approved / returned",
+      "when": "assessment",
+      "fields": "actor, time, version, status, reason"
+    },
+    {
+      "event": "ai.guardrail.change_requested / approved, ai.archive.requested / approved, approval.ai.*, ai.guardrail.applied, ai.archive.applied",
+      "when": "four-eyes",
+      "fields": "actor, time, from and to, approvers, requester, reason"
+    },
+    {
+      "event": "ai.review.started / completed, ai.bias_test.logged, ai.oversight.updated, ai.signal.risk_raised / issue_raised / dismissed, ai.shadow.registered / dismissed",
+      "when": "lifecycle and triage",
+      "fields": "actor, time, system, reason or reference"
+    }
+  ],
+  "edgeCases": [
+    {
+      "case": "Owner leaves the company",
+      "behaviour": "Offboarding does not move AI systems; the departed owner stays until an admin or owner reassigns it. Signals raised meanwhile create risks or issues owned by the removed person."
+    },
+    {
+      "case": "Role downgraded mid-workflow",
+      "behaviour": "Roles are read at every request; a person who loses admin/owner loses the whole module at once, even for systems they own. Pending four-eyes requests keep their forbid list from request time."
+    },
+    {
+      "case": "Record reassigned",
+      "behaviour": "Owner changes immediately; classification, assessment and review checks use the current owner, so a former owner who reassigns the system is no longer excluded (see gap)."
+    },
+    {
+      "case": "Plan limit reached",
+      "behaviour": "No plan limit in code; 200 signals per system, 30 oversight measures, 20 assessment versions kept."
+    },
+    {
+      "case": "File upload rejected",
+      "behaviour": "No uploads in this module; evidence is a link to an existing evidence record."
+    }
+  ],
+  "specific": [
+    {
+      "q": "Who registers an AI system?",
+      "a": "Company Admin and Control/Policy/Risk Owner (role). The AI Assistant registers itself as System when a company turns AI on. Registering never approves: it starts In review."
+    },
+    {
+      "q": "Can a system owner change it without the admin/owner role?",
+      "a": "Not confirmed. manageBlock allows the system owner (by member id), but every AI route first requires a role whose ROLE_MODS include 'ai' (only Company Admin and Owner), so an analyst, employee or other member who owns a system cannot open or change it. The exception is unreachable."
+    },
+    {
+      "q": "What approvals exist?",
+      "a": "Classification confirmation (another admin or owner, not drafter or system owner); impact assessment approval or return (not submitter, author or system owner); review completion (not registrant or system owner, with confirmed class, approved assessment for High-risk or High tier, not Prohibited, bias not failing); guardrail change and archive (four-eyes, 24 h, not requester or system owner, reason of 10+ characters)."
+    }
+  ],
+  "demoDifferences": [
+    "Demo lets a Risk Analyst register and dismiss (the button allows analyst when not in production), although analysts cannot open the module.",
+    "Demo writes AI decisions with names; production compares user ids and writes the company audit log (category AI governance).",
+    "Demo shows invented signals and discovered AI; production starts empty (signals from the AI Assistant's PII blocker only)."
+  ],
+  "actions": [
+    {
+      "action": "View (list)",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Platform staff are refused by every workspace route (wsRoute: platform sessions have no company). A support session reads only a company's members, sign-in setting and audit log, never this module.",
+        "support": "Same as Platform Super Admin: no workspace module access; a support session does not open this module.",
+        "analyst": "Not in the module (ROLE_MODS), even when they are an AI system's owner.",
+        "employee": "Not in the module, even when they are an AI system's owner."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/ai.ts",
+          "find": "const data = wsRoute(h, \"ai\", async (d, _r, c) => ok(await tx(d, c, async (t) => {",
+          "what": "list route, module ai"
+        },
+        {
+          "file": "front-end/src/server/ws/common.ts",
+          "find": "if (mod && !modAllowed(c.a.role, mod)) return err(403, \"Not permitted.\");",
+          "what": "module gate from ROLE_MODS (deny by default)"
+        },
+        {
+          "file": "front-end/src/data/roles.json",
+          "find": "\"ROLE_MODS\"",
+          "what": "ROLE_MODS: risk opens for admin (all), owner and analyst; issues for admin, owner, analyst; people and ai for admin and owner; access for admin, owner and employee"
+        },
+        {
+          "file": "front-end/src/server/ws/common.ts",
+          "find": "if (c.a.platform || !c.a.company) return err(403, \"Not permitted.\");",
+          "what": "every workspace route refuses platform sessions"
+        }
+      ]
+    },
+    {
+      "action": "View (detail)",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/ai.ts",
+          "find": "\"GET ws/data/ai\": data, \"POST ws/ai/systems\": register, \"POST ws/ai/shadow/:id/dismiss\": dismissShadow,",
+          "what": "one read route; detail derived from it"
+        }
+      ]
+    },
+    {
+      "action": "Create",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Register a system (owner: any active member; default themselves); starts In review with no class. The AI Assistant registers itself (System) when AI is turned on."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/ai.ts",
+          "find": "refuse(decideBlock(c.actor, \"registering an AI system\"));",
+          "what": "admin or owner"
+        },
+        {
+          "file": "front-end/src/server/ws/ai.ts",
+          "find": "export async function ensureAssistantSystem(",
+          "what": "automatic registration"
+        }
+      ]
+    },
+    {
+      "action": "Edit",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Name, purpose, basis, evidence link, bias test, oversight; not when archived. The code also lets the AI system's owner (by member id) change it, but only admins and owners can open the module, so that exception never applies.",
+        "owner": "As Company Admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/ai.ts",
+          "find": "const manageBlock = (me: Actor, a: AiSystem) =>",
+          "what": "admin, owner or system owner"
+        },
+        {
+          "file": "front-end/src/server/ws/ai.ts",
+          "find": "if (!opts.archived && rec.data.status === \"Archived\") invalid(\"This AI system is archived and read-only.\");",
+          "what": "archived read-only"
+        }
+      ]
+    },
+    {
+      "action": "Edit after approval",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "An Approved system is edited directly (no re-review); an approved impact assessment is kept as a version and a new draft starts; a new classification draft can be confirmed.",
+        "owner": "As Company Admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/ai.ts",
+          "find": "if (prev.review === \"Approved\") a.friaVersions = [...a.friaVersions, { ...prev }].slice(-20);",
+          "what": "assessment versioning"
+        }
+      ]
+    },
+    {
+      "action": "Assign / reassign",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "To any active member (no role check); the new owner is told; no approval.",
+        "owner": "As Company Admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/ai.ts",
+          "find": "\"POST ws/ai/systems/:id/owner\": owner",
+          "what": "owner route"
+        },
+        {
+          "file": "front-end/src/server/ws/ai.ts",
+          "find": "const o = await memberRef(d, me, { id: b.ownerId, name: b.owner }, false);",
+          "what": "any active member"
+        }
+      ]
+    },
+    {
+      "action": "Submit for review",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Submit a recorded impact assessment (with a summary) that is not already submitted or approved; or start a new review of an Approved system with a reason of 10+ characters.",
+        "owner": "As Company Admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/ai.ts",
+          "find": "const friaSubmit = edit(async (_d, t, rec, _b, _p, me) => {",
+          "what": "assessment submit"
+        }
+      ]
+    },
+    {
+      "action": "Approve",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Confirm a classification (not the drafter, not the system owner); approve an impact assessment (not submitter, author or system owner); complete a review (not the registrant or system owner; class confirmed; approved assessment for High-risk or High tier; not Prohibited; bias not failing); approve a guardrail change or archiving (not the requester or system owner; reason; 24 h).",
+        "owner": "As Company Admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/ai.ts",
+          "find": "if (me.id === a.euState.draftById || me.id === a.ownerId) refuse(",
+          "what": "classification confirmer"
+        },
+        {
+          "file": "front-end/src/server/ws/ai.ts",
+          "find": "if ([f.submittedById, f.byId, a.ownerId].includes(me.id)) refuse(",
+          "what": "assessment approver"
+        },
+        {
+          "file": "front-end/src/server/ws/ai.ts",
+          "find": "if (me.id === a.registeredById || me.id === a.ownerId) refuse(",
+          "what": "review completer"
+        },
+        {
+          "file": "front-end/src/server/ws/foureyes.ts",
+          "find": "\"POST ws/four-eyes/:id/:decision\": decide",
+          "what": "guardrail and archive decisions"
+        },
+        {
+          "file": "supabase/migrations/0003_tenancy_foundation.sql",
+          "find": "create trigger approval_vote_guard",
+          "what": "database refuses a vote by the requester or a forbidden person"
+        }
+      ]
+    },
+    {
+      "action": "Reject / return",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Return an impact assessment (same people rules, reason of 10+ characters, submitter told); reject a guardrail or archive request (not requester or system owner, reason).",
+        "owner": "As Company Admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/ai.ts",
+          "find": "\"POST ws/ai/systems/:id/impact-assessment/return\": friaDecide(false)",
+          "what": "return route"
+        },
+        {
+          "file": "front-end/src/server/ws/foureyes.ts",
+          "find": "const reason = txt(r.body.reason, 300); const bad = reasonBlock(reason); if (bad) invalid(bad);",
+          "what": "reason on four-eyes decisions"
+        }
+      ]
+    },
+    {
+      "action": "Comment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/ai.ts",
+          "find": "\"GET ws/data/ai\": data, \"POST ws/ai/systems\": register, \"POST ws/ai/shadow/:id/dismiss\": dismissShadow,",
+          "what": "route table: no comment route"
+        }
+      ]
+    },
+    {
+      "action": "Upload attachment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {
+        "admin": "Evidence is linked to an existing evidence record, not uploaded here."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/ai.ts",
+          "find": "\"POST ws/ai/systems/:id/evidence\": evidence",
+          "what": "link only"
+        }
+      ]
+    },
+    {
+      "action": "Download / export",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "'Export selected' of the inventory built in the browser; not audit-logged.",
+        "owner": "As Company Admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/features/ai/AiModule.tsx",
+          "find": "exportName=\"ai-inventory\"",
+          "what": "table export"
+        },
+        {
+          "file": "front-end/src/components/ui/DataTable.tsx",
+          "find": "const exportSelected = () => {",
+          "what": "'Export selected' builds a CSV in the browser from loaded rows; no server call, no audit entry"
+        }
+      ]
+    },
+    {
+      "action": "Archive",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Request archiving; it applies only when a different admin or owner (not the system owner) approves within 24 h; then read-only.",
+        "owner": "As Company Admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/ai.ts",
+          "find": "kind: \"ai.archive\", title:",
+          "what": "archive request"
+        },
+        {
+          "file": "front-end/src/server/ws/ai.ts",
+          "find": "registerFourEyes(\"ai.archive\"",
+          "what": "applied on approval"
+        }
+      ]
+    },
+    {
+      "action": "Restore",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/ai.ts",
+          "find": "\"GET ws/data/ai\": data, \"POST ws/ai/systems\": register, \"POST ws/ai/shadow/:id/dismiss\": dismissShadow,",
+          "what": "route table: no unarchive route"
+        }
+      ]
+    },
+    {
+      "action": "Soft delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {
+        "admin": "Archive is the end state; only discovered (shadow) AI entries are dismissed (see extra action)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/ai.ts",
+          "find": "\"GET ws/data/ai\": data, \"POST ws/ai/systems\": register, \"POST ws/ai/shadow/:id/dismiss\": dismissShadow,",
+          "what": "route table: no delete route"
+        }
+      ]
+    },
+    {
+      "action": "Hard delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/ai.ts",
+          "find": "\"GET ws/data/ai\": data, \"POST ws/ai/systems\": register, \"POST ws/ai/shadow/:id/dismiss\": dismissShadow,",
+          "what": "route table: no delete route"
+        },
+        {
+          "file": "supabase/migrations/0008_workspace_records.sql",
+          "find": "grant select, insert, update on public.ws_records, public.ws_counters to selvara_app;",
+          "what": "the application role has no DELETE on workspace records"
+        }
+      ]
+    },
+    {
+      "action": "Change owner",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Direct, no approval; any active member; ai.owner.assigned is logged.",
+        "owner": "As Company Admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/ai.ts",
+          "find": "\"POST ws/ai/systems/:id/owner\": owner",
+          "what": "owner route"
+        }
+      ]
+    },
+    {
+      "action": "Bulk import",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/ai.ts",
+          "find": "\"GET ws/data/ai\": data, \"POST ws/ai/systems\": register, \"POST ws/ai/shadow/:id/dismiss\": dismissShadow,",
+          "what": "route table: no import"
+        }
+      ]
+    },
+    {
+      "action": "Bulk edit",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/ai.ts",
+          "find": "\"GET ws/data/ai\": data, \"POST ws/ai/systems\": register, \"POST ws/ai/shadow/:id/dismiss\": dismissShadow,",
+          "what": "route table: no bulk route"
+        }
+      ]
+    },
+    {
+      "action": "Draft EU AI Act classification",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "A proposal only; the class, tier and guardrail in force change when someone else confirms."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/ai.ts",
+          "find": "\"POST ws/ai/systems/:id/eu-classification\": euDraft",
+          "what": "draft route"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Request guardrail change",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Must meet the class minimum (Prohibited: Blocked; High-risk: Restricted); one pending at a time; applied when a second admin or owner approves.",
+        "owner": "As Company Admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/ai.ts",
+          "find": "kind: \"ai.guardrail\", title:",
+          "what": "guardrail request"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Triage a signal (raise risk or issue, dismiss)",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "The risk or issue is owned by the AI system's owner; dismissing needs a reason of 10+ characters."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/ai.ts",
+          "find": "\"POST ws/ai/systems/:id/signals/:sid/:action\": signal",
+          "what": "signal route"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Dismiss discovered AI",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Reason of 10+ characters; remembered so a sync does not bring it back."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/ai.ts",
+          "find": "refuse(decideBlock(c.actor, \"dismissing discovered AI\"));",
+          "what": "admin or owner"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Log bias test or oversight measures",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/ai.ts",
+          "find": "const bias = edit(async (_d, t, rec, b, _p, me) => {",
+          "what": "bias test route"
+        }
+      ],
+      "extra": true
+    }
+  ],
+  "gaps": [
+    {
+      "id": "GAP-043",
+      "title": "System-owner exclusion can be removed by reassigning ownership",
+      "category": "Missing segregation of duties",
+      "description": "Confirming a classification, approving an impact assessment and completing a review exclude the current system owner. Any admin or owner can reassign ownership at once without approval, so an owner who is an admin or owner can move ownership away and then decide. Both steps are logged.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/ai.ts",
+          "find": "const o = await memberRef(d, me, { id: b.ownerId, name: b.owner }, false);",
+          "what": "direct owner change"
+        },
+        {
+          "file": "front-end/src/server/ws/ai.ts",
+          "find": "if (me.id === a.euState.draftById || me.id === a.ownerId) refuse(",
+          "what": "checks the current owner only"
+        }
+      ],
+      "risk": "M",
+      "recommendation": "Record the owner at draft or submission time and exclude it, or put owner changes through a second person."
+    },
+    {
+      "id": "GAP-044",
+      "title": "Reclassification after approval keeps the system Approved",
+      "category": "Missing server check",
+      "description": "Confirming a new class (High-risk or Prohibited) on an Approved system tightens the guardrail but leaves status Approved, even without an approved impact assessment, which review completion would have required.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/ai.ts",
+          "find": "const euConfirm = edit(async (_d, t, rec, b, _p, me) => {",
+          "what": "confirm does not touch status"
+        },
+        {
+          "file": "front-end/src/server/ws/ai.ts",
+          "find": "if ((a.euClass === \"High-risk\" || a.tier === \"High\") && a.fria.review !== \"Approved\") invalid(",
+          "what": "gate applies only when completing a review"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Return the system to In review when a confirmed class raises its obligations."
+    },
+    {
+      "id": "GAP-045",
+      "title": "System-owner rule is unreachable and owners need not hold a usable role",
+      "category": "UI/API mismatch",
+      "description": "The screen says the AI system owner can change a system and triage signals, but only admins and owners can open the module. Owners can be any active member (including roles that cannot open AI, Risk or Issues), and signals raise risks or issues owned by that person without the usual owner role check.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/ai.ts",
+          "find": "const manageBlock = (me: Actor, a: AiSystem) =>",
+          "what": "owner exception in code"
+        },
+        {
+          "file": "front-end/src/server/ws/common.ts",
+          "find": "if (mod && !modAllowed(c.a.role, mod)) return err(403, \"Not permitted.\");",
+          "what": "module gate from ROLE_MODS (deny by default)"
+        },
+        {
+          "file": "front-end/src/features/ai/AiModule.tsx",
+          "find": "Only the AI system owner, an admin or an owner can change a system or triage its signals.",
+          "what": "UI promise"
+        },
+        {
+          "file": "front-end/src/server/ws/ai.ts",
+          "find": "const owner = { id: a.ownerId || me.id, name: a.owner || me.name };",
+          "what": "signal owner taken as-is"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Either open a narrow owner path or limit owners to roles that can act, and fix the copy."
+    },
+    {
+      "id": "GAP-046",
+      "title": "AI inventory export is not audit-logged",
+      "category": "Not audit-logged",
+      "description": "'Export selected' produces a CSV of the AI inventory in the browser without an audit entry.",
+      "evidence": [
+        {
+          "file": "front-end/src/features/ai/AiModule.tsx",
+          "find": "exportName=\"ai-inventory\"",
+          "what": "table export"
+        },
+        {
+          "file": "front-end/src/components/ui/DataTable.tsx",
+          "find": "const exportSelected = () => {",
+          "what": "'Export selected' builds a CSV in the browser from loaded rows; no server call, no audit entry"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Record exports through POST ws/exports."
+    }
+  ]
+}

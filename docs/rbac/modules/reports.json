@@ -1,0 +1,694 @@
+{
+  "slug": "reports",
+  "name": "Reports",
+  "area": "Workspace › Overview",
+  "routes": [
+    "/ws/reports"
+  ],
+  "purpose": "Generates draft report packs from the company's records on demand (executive posture, ISO 27001 SoA, risk register, access recertification, vendor risk) and keeps distribution schedules. A schedule to internal recipients saves at once; any external recipient needs a different Company Admin's approval first. Email delivery is not built yet, so nothing is sent.",
+  "objects": [
+    {
+      "name": "Report pack (generated)",
+      "fields": [
+        "name (one of 5 catalogue packs)",
+        "file (CSV or text, marked DRAFT)"
+      ],
+      "ownedBy": "not stored"
+    },
+    {
+      "name": "Schedule",
+      "fields": [
+        "id SP-n",
+        "name (catalogue pack)",
+        "freq (Weekly … On demand, Custom)",
+        "detail",
+        "recip (free text, required)",
+        "next (\"Not sent until email is set up\")",
+        "external",
+        "approvedBy / approvalId",
+        "by / byId",
+        "at"
+      ],
+      "ownedBy": "whoever saved it last (by/byId); one schedule per pack"
+    },
+    {
+      "name": "Distribution request (approval report.distribution)",
+      "fields": [
+        "title",
+        "payload {name, rec, external[]}",
+        "needs 1",
+        "approverRoles [admin]",
+        "requested_by",
+        "expires 24 h",
+        "status"
+      ],
+      "ownedBy": "the requester"
+    }
+  ],
+  "states": [
+    {
+      "name": "Internal schedule",
+      "meaning": "Saved at once; no external recipient."
+    },
+    {
+      "name": "Pending external request",
+      "meaning": "A schedule with an external recipient waits for a different admin; nothing is saved until approved; expires after 24 h."
+    },
+    {
+      "name": "Approved external schedule",
+      "meaning": "Created or replaced when approved; shows who approved."
+    },
+    {
+      "name": "Removed",
+      "meaning": "Row kept with deleted_ms (no restore route)."
+    }
+  ],
+  "transitions": [
+    {
+      "from": "—",
+      "to": "Internal schedule",
+      "action": "Save schedule (internal recipients)",
+      "by": "Company Admin or Owner"
+    },
+    {
+      "from": "—",
+      "to": "Pending external request",
+      "action": "Save schedule (any external recipient)",
+      "by": "Company Admin or Owner"
+    },
+    {
+      "from": "Pending external request",
+      "to": "Approved external schedule",
+      "action": "Approve (reason 10+)",
+      "by": "a different Company Admin"
+    },
+    {
+      "from": "Pending external request",
+      "to": "Rejected / Withdrawn / Expired",
+      "action": "Reject (different admin) / Withdraw (requester) / 24 h",
+      "by": "Company Admin / requester / System"
+    },
+    {
+      "from": "Approved external schedule",
+      "to": "Internal schedule",
+      "action": "Replace with internal recipients (reason 10+)",
+      "by": "Company Admin or Owner"
+    },
+    {
+      "from": "Any schedule",
+      "to": "Removed",
+      "action": "Remove (reason 10+ if external)",
+      "by": "Company Admin or Owner"
+    }
+  ],
+  "steps": [
+    "**Company Admin or Owner** generates a pack → the server builds it from the company's records (draft) → `report.generated`.",
+    "**Company Admin or Owner** saves a schedule → the server checks the pack, frequency and recipients → internal recipients: saved and `report.scheduled`; any external recipient: a four-eyes request (24 h) and `report.schedule_requested`.",
+    "**A different Company Admin** approves with a reason → the schedule is created or replaced, the requester is notified → `approval.report.distribution.approved`, `report.scheduled`, `report.distribution.applied`.",
+    "**Company Admin or Owner** removes a schedule (reason if external) → row marked removed → `report.unscheduled`."
+  ],
+  "sod": [
+    "External distribution needs a different Company Admin (approver role admin only; Owners cannot approve); the requester cannot approve (server rule and database vote trigger); one pending request per pack; reason of 10+ characters to approve or reject; request expires after 24 h; only the requester withdraws.",
+    "Internal-only schedules, generation and removal are single-person actions by an Admin or Owner (removing or replacing an external schedule needs a reason).",
+    "Weakness: \"internal\" includes any email domain of any active member, including External Auditors and Vendor Contacts (see gap)."
+  ],
+  "deletion": [
+    "Removing a schedule marks it removed (deleted_ms) and keeps it; there is no restore route. Generated packs are not stored."
+  ],
+  "notifications": [
+    {
+      "trigger": "External distribution approved",
+      "recipients": "the requester",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "External distribution rejected, withdrawn or expired",
+      "recipients": "—",
+      "channel": "none"
+    },
+    {
+      "trigger": "Scheduled pack due",
+      "recipients": "the schedule's recipients",
+      "channel": "none (email delivery not implemented)"
+    }
+  ],
+  "auditEvents": [
+    {
+      "event": "report.generated",
+      "when": "pack generated",
+      "fields": "actor, time, pack name, category System, <IP>"
+    },
+    {
+      "event": "report.scheduled",
+      "when": "schedule saved or applied after approval",
+      "fields": "actor, time, pack, frequency, replacement reason, approver and requester"
+    },
+    {
+      "event": "report.schedule_requested / approval.report.distribution.requested",
+      "when": "external schedule requested",
+      "fields": "actor, time, pack, frequency, external recipients"
+    },
+    {
+      "event": "approval.report.distribution.approved / .rejected / .withdrawn / .expired",
+      "when": "decision on the request",
+      "fields": "actor (or System), time, request id, reason"
+    },
+    {
+      "event": "report.distribution.applied",
+      "when": "approved schedule applied",
+      "fields": "actor, time, request"
+    },
+    {
+      "event": "report.unscheduled",
+      "when": "schedule removed",
+      "fields": "actor, time, pack, reason"
+    }
+  ],
+  "edgeCases": [
+    {
+      "case": "Owner leaves the company",
+      "behaviour": "Schedules keep the saver's name; any Admin or Owner can replace or remove them. A pending external request stays until a different admin decides it or it expires after 24 h (only the requester can withdraw)."
+    },
+    {
+      "case": "Role downgraded mid-workflow",
+      "behaviour": "An Admin or Owner downgraded loses the module at the next request; their pending request can still be decided by another admin."
+    },
+    {
+      "case": "Record reassigned",
+      "behaviour": "Not applicable (schedules have no owner field to reassign)."
+    },
+    {
+      "case": "Plan limit reached",
+      "behaviour": "No plan limit. One schedule per pack; one pending external request per pack."
+    },
+    {
+      "case": "File upload rejected",
+      "behaviour": "No uploads in this module."
+    }
+  ],
+  "specific": [
+    {
+      "q": "Who can generate and schedule reports?",
+      "a": "Company Admins and Owners only (reportRoleBlock); other roles cannot open Reports. Packs are generated on the server from the company's records and marked draft."
+    },
+    {
+      "q": "Who approves external distribution?",
+      "a": "A different Company Admin (not the requester), with a reason of 10+ characters, within 24 hours. Owners can request but not approve."
+    },
+    {
+      "q": "Is anything actually sent?",
+      "a": "No: email delivery is not implemented; schedules show \"Not sent until email is set up\"."
+    }
+  ],
+  "demoDifferences": [
+    "Demo generation writes a placeholder text file; production builds the real pack.",
+    "Demo internal-domain check uses the demo tenant's users; production uses active members' email domains on the server.",
+    "Demo approvals run in the browser engine."
+  ],
+  "actions": [
+    {
+      "action": "View (list)",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "analyst": "Reports is not in ROLE_MODS for this role."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/reports.ts",
+          "find": "\"GET ws/data/reports\": data",
+          "what": "list route (module reports)"
+        },
+        {
+          "file": "front-end/src/data/roles.json",
+          "find": "\"ROLE_MODS\": {",
+          "what": "reports: admin (*) and owner"
+        }
+      ]
+    },
+    {
+      "action": "View (detail)",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Create",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "A schedule; with any external recipient it becomes a four-eyes request instead of a schedule."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/reports.ts",
+          "find": "\"POST ws/reports/schedules\": schedule",
+          "what": "schedule route"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const reportRoleBlock = ",
+          "what": "admin or owner"
+        }
+      ]
+    },
+    {
+      "action": "Edit",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Saving the same pack again replaces its schedule (external recipients → new request)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/reports.ts",
+          "find": "\"POST ws/reports/schedules\": schedule",
+          "what": "upsert by pack name"
+        }
+      ]
+    },
+    {
+      "action": "Edit after approval",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "An approved external schedule changes only by a new request (external) or by replacing it with internal recipients and a reason of 10+ characters.",
+        "owner": "As admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/reports.ts",
+          "find": "if (existing?.data.external) { const bad = reasonBlock(why);",
+          "what": "reason to replace an external schedule"
+        }
+      ]
+    },
+    {
+      "action": "Assign / reassign",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Submit for review",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Automatic when any recipient is external; one pending request per pack; expires after 24 h.",
+        "owner": "As admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/reports.ts",
+          "find": "payload: { name, rec, external: ext }, needs: 1, approverRoles: [\"admin\"], forbid: [], ttlMs: REPORT_DIST_TTL_H * 3600_000",
+          "what": "four-eyes request, admin approvers"
+        }
+      ]
+    },
+    {
+      "action": "Approve",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Not their own request (server rule and database trigger); pending and not expired; reason of 10+ characters.",
+        "owner": "Approver role is admin only."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/reports.ts",
+          "find": "\"POST ws/report-approvals/:id/:decision\": decide",
+          "what": "decision route"
+        },
+        {
+          "file": "front-end/src/server/ws/reports.ts",
+          "find": "await t.vote(a.id, reason); await t.setApproval(a.id, \"Approved\", reason);",
+          "what": "vote recorded (database refuses the requester)"
+        }
+      ]
+    },
+    {
+      "action": "Reject / return",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Same checks as Approve; reason of 10+ characters; the requester is not notified.",
+        "owner": "Approver role is admin only."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/reports.ts",
+          "find": "\"approval.report.distribution.rejected\"",
+          "what": "rejection logged"
+        }
+      ]
+    },
+    {
+      "action": "Comment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Upload attachment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Download / export",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Generate a catalogue pack (CSV or text, draft)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/reports.ts",
+          "find": "\"POST ws/reports/generate\": gen",
+          "what": "generate route"
+        }
+      ]
+    },
+    {
+      "action": "Archive",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Restore",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Soft delete",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Remove a schedule (row kept with deleted_ms, no restore); a schedule that sends outside the company needs a reason of 10+ characters.",
+        "owner": "As admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/reports.ts",
+          "find": "\"POST ws/reports/schedules/:id/delete\": remove",
+          "what": "remove route"
+        },
+        {
+          "file": "front-end/src/server/ws/reports.ts",
+          "find": "if (rec.data.external) { const bad = reasonBlock(why);",
+          "what": "reason for external schedules"
+        },
+        {
+          "file": "front-end/src/server/ws/store.ts",
+          "find": "update ws_records set deleted_ms = $4",
+          "what": "soft delete"
+        }
+      ]
+    },
+    {
+      "action": "Hard delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Change owner",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Bulk import",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Bulk edit",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Withdraw distribution request",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Only the requester, while pending.",
+        "owner": "As admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/reports.ts",
+          "find": "if (a.requestedBy !== me.id) refuse(\"Only the requester can withdraw a request.\");",
+          "what": "requester only"
+        }
+      ]
+    },
+    {
+      "action": "Send scheduled pack by email",
+      "extra": true,
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {
+        "admin": "Delivery is not implemented."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/reports.ts",
+          "find": "const NOT_SENT = \"Not sent until email is set up\";",
+          "what": "no delivery"
+        }
+      ]
+    }
+  ],
+  "gaps": [
+    {
+      "id": "GAP-003",
+      "title": "External recipients at an auditor's or vendor's domain skip the four-eyes check",
+      "category": "Missing segregation of duties",
+      "description": "A recipient counts as internal when its email domain is the domain of any active member of the company, and members include External Auditors and Vendor Contacts. An Owner or Admin can therefore schedule a pack to anyone at an audit firm's or vendor's domain without a second admin's approval. Delivery is not built yet, so nothing is sent today, but the control is weaker than SOD_MATRIX (\"Schedule external distribution: different admin\") and the reports checklist (validate against the tenant's directory) describe.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/reports.ts",
+          "find": "const ms = await d.dir.members(a.tenantId, a.id, \"Active\");",
+          "what": "all active members, any role"
+        },
+        {
+          "file": "front-end/src/server/ws/reports.ts",
+          "find": "const ext = externalRecipientsOf(recip, await ownDomains(d, c.actor));",
+          "what": "their domains count as own"
+        },
+        {
+          "file": "front-end/src/server/directory.ts",
+          "find": "where m.tenant_id = $1 and ($2::text is null or m.status = $2) order by p.person limit",
+          "what": "no role filter"
+        }
+      ],
+      "risk": "M",
+      "recommendation": "Derive own domains from verified company domains (or from members with internal roles only), and treat auditor and vendor domains as external."
+    }
+  ]
+}

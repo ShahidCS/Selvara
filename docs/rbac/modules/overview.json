@@ -1,0 +1,470 @@
+{
+  "slug": "overview",
+  "name": "Overview",
+  "area": "Workspace › Overview",
+  "routes": [
+    "/ws/overview"
+  ],
+  "purpose": "The company's security posture at a glance (compliance, risks, failing controls, issues, audits, vendor reviews, coverage heat map) and the Board & executive pack. Detail appears only for modules the role can open; other modules come as figures only. An External Auditor sees their own live engagements instead.",
+  "objects": [
+    {
+      "name": "Posture figures (computed)",
+      "fields": [
+        "risks, issues, frameworks, vendors, audits, controls: figures only (no titles, owners or text) for modules the role cannot open"
+      ],
+      "ownedBy": "none (computed on each request)"
+    },
+    {
+      "name": "Board & executive pack (generated in the browser)",
+      "fields": [
+        "printable HTML built from what the person can see"
+      ],
+      "ownedBy": "none (not stored)"
+    }
+  ],
+  "states": [
+    {
+      "name": "No lifecycle",
+      "meaning": "A read-only dashboard computed on each request; nothing is stored."
+    }
+  ],
+  "transitions": [],
+  "steps": [
+    "**Any member with Overview** opens it → the server sends figures-only data for each module the role cannot open (the role's own modules supply full detail) → the page shows KPIs and lists only items whose module the role can open.",
+    "**External Auditor** opens it → the server returns no company figures → the page lists their engagements with live access.",
+    "**Company Admin, Owner, Risk Analyst or Employee** exports the board pack → the server records `overview.boardpack.exported` → the browser builds the printable pack from what it holds."
+  ],
+  "sod": [
+    "Not applicable: no approvals or changes."
+  ],
+  "deletion": [
+    "Not applicable: nothing is stored."
+  ],
+  "notifications": [
+    {
+      "trigger": "None",
+      "recipients": "—",
+      "channel": "none"
+    }
+  ],
+  "auditEvents": [
+    {
+      "event": "overview.boardpack.exported",
+      "when": "board pack exported",
+      "fields": "actor, time, target \"Board & executive pack\", category System, <IP> (the pack's content is not recorded)"
+    }
+  ],
+  "edgeCases": [
+    {
+      "case": "Owner leaves the company",
+      "behaviour": "Not applicable: figures are recomputed from current records."
+    },
+    {
+      "case": "Role downgraded mid-workflow",
+      "behaviour": "On the next request the role's modules decide what comes with detail; a downgraded person sees only figures for modules they can no longer open."
+    },
+    {
+      "case": "Record reassigned",
+      "behaviour": "Not applicable."
+    },
+    {
+      "case": "Plan limit reached",
+      "behaviour": "No plan limit."
+    },
+    {
+      "case": "File upload rejected",
+      "behaviour": "No uploads in this module."
+    }
+  ],
+  "specific": [
+    {
+      "q": "What does each role see?",
+      "a": "Company Admin and Owner: full posture (all six source modules are theirs). Risk Analyst: full detail for risks, issues and controls; frameworks, vendors and audits as figures only. Employee: figures only for risks, issues, frameworks, vendors, audits and controls. External Auditor: no company figures, only their live engagements. Vendor Contact, Viewer, Super Admin and Support: no access."
+    },
+    {
+      "q": "Who can export the board pack?",
+      "a": "Company Admin, Owner, Risk Analyst and Employee from the page. The server also accepts the export record from an External Auditor, whose Overview offers no button. The pack is built in the browser from data the server already limited for that role; the server records only that an export happened."
+    }
+  ],
+  "demoDifferences": [
+    "The demonstration shows month-on-month deltas and a demo trend series; production shows current figures only (no stored history).",
+    "The demonstration does not record the board pack export on a server."
+  ],
+  "actions": [
+    {
+      "action": "View (list)",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "C",
+        "employee": "C",
+        "auditor": "C",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "analyst": "Frameworks, vendors and audits as figures only (no titles, owners or text).",
+        "employee": "Risks, issues, frameworks, vendors, audits and controls as figures only.",
+        "auditor": "No company figures (the route returns nothing); the page lists their engagements with live access from the Audits data.",
+        "vendor": "Overview is not in ROLE_MODS for this role.",
+        "viewer": "Overview is not in ROLE_MODS for this role."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/insight.ts",
+          "find": "\"GET ws/data/overview\": overviewData",
+          "what": "overview route (module overview)"
+        },
+        {
+          "file": "front-end/src/server/ws/insight.ts",
+          "find": "c.actor.role === \"auditor\" ? {} : await tx(d, c, (t) => overview(t, c.actor.role))",
+          "what": "auditors get no figures"
+        },
+        {
+          "file": "front-end/src/server/ws/insight.ts",
+          "find": "if (!modAllowed(role, \"risk\")) out.risks =",
+          "what": "figures only for modules the role cannot open"
+        },
+        {
+          "file": "front-end/src/features/overview/OverviewModule.tsx",
+          "find": "return baseRole(role) === \"auditor\" ? <AuditorOverview /> : <PostureOverview />;",
+          "what": "auditor sees engagements"
+        }
+      ]
+    },
+    {
+      "action": "View (detail)",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {
+        "admin": "No records of its own; each item opens its module."
+      },
+      "sources": []
+    },
+    {
+      "action": "Create",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Edit",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Edit after approval",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Assign / reassign",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Submit for review",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Approve",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Reject / return",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Comment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Upload attachment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Download / export",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "C",
+        "employee": "C",
+        "auditor": "C",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "analyst": "Board pack built in the browser from what the role may see (figures only for modules it cannot open).",
+        "employee": "As analyst: figures only for every source module.",
+        "auditor": "The server accepts the export record, but the auditor's Overview has no export button and holds no company figures (see gap)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/insight.ts",
+          "find": "\"POST ws/overview/board-pack\": boardPack",
+          "what": "export record route"
+        },
+        {
+          "file": "front-end/src/server/ws/insight.ts",
+          "find": "refuse(roleBlock(c.actor.role, \"exporting the board pack\", \"admin\", \"owner\", \"analyst\", \"auditor\", \"employee\"));",
+          "what": "roles allowed"
+        },
+        {
+          "file": "front-end/src/features/overview/lib/boardPack.ts",
+          "find": "apiFetch(\"/ws/overview/board-pack\"",
+          "what": "browser records, then builds the pack"
+        }
+      ]
+    },
+    {
+      "action": "Archive",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Restore",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Soft delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Hard delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Change owner",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Bulk import",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Bulk edit",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    }
+  ],
+  "gaps": [
+    {
+      "id": "GAP-001",
+      "title": "Server accepts a board-pack export from auditors, whose screen has none",
+      "category": "UI/API mismatch",
+      "description": "The board-pack export record route allows the External Auditor role, but the auditor's Overview shows only their engagements with no export button, and the server sends an auditor no company figures. An auditor can create \"overview.boardpack.exported\" entries for a pack the product never offers them.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/insight.ts",
+          "find": "refuse(roleBlock(c.actor.role, \"exporting the board pack\", \"admin\", \"owner\", \"analyst\", \"auditor\", \"employee\"));",
+          "what": "auditor allowed by the server"
+        },
+        {
+          "file": "front-end/src/features/overview/OverviewModule.tsx",
+          "find": "return baseRole(role) === \"auditor\" ? <AuditorOverview /> : <PostureOverview />;",
+          "what": "auditor view has no export"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Remove \"auditor\" from the board-pack roles, or offer an auditor-scoped pack deliberately."
+    }
+  ]
+}

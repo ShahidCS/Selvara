@@ -1,0 +1,1243 @@
+{
+  "slug": "trust",
+  "name": "Trust Center (admin)",
+  "area": "Workspace › Customer trust",
+  "routes": [
+    "/ws/trust",
+    "/ws/trust/preview"
+  ],
+  "purpose": "Administration of the company's Trust Center: documents and their files, which page sections outsiders see, access requests for documents under NDA, customer accounts and their viewers, the domain blocklist, the chatbot, the anonymous public page switch and a preview. Members with the Viewer or Vendor role open the same address and see the member page: published sections, public documents and the documents under NDA granted to them.",
+  "objects": [
+    {
+      "name": "Resource (document)",
+      "fields": [
+        "id TRS-n",
+        "name (required, unique, 160)",
+        "access (Public, On request NDA)",
+        "file (private path, name, size, type)",
+        "editedBy/editedById (last change)",
+        "approvedBy (publication)",
+        "date"
+      ],
+      "ownedBy": "no owner; the last editor (editedById) cannot approve its publication"
+    },
+    {
+      "name": "Access request",
+      "fields": [
+        "id TR-n",
+        "requester address and member id (none for a public visitor)",
+        "company label (from the email domain)",
+        "resource \"Documents under NDA\"",
+        "reason (10+ characters)",
+        "status (Pending, Approved, Denied)",
+        "decided by, note, date",
+        "granted document ids"
+      ],
+      "ownedBy": "the requester (whoId or address)"
+    },
+    {
+      "name": "Customer account",
+      "fields": [
+        "id TA-n",
+        "company label",
+        "email domain",
+        "people (key: u:<member id> or e:<keyed hash of the address>; email; own NDA acceptance)",
+        "access (document ids, for the whole account)",
+        "status (Active, Revoked)",
+        "revoke reason"
+      ],
+      "ownedBy": "the company; one account per email domain"
+    },
+    {
+      "name": "Trust settings",
+      "fields": [
+        "chatbot on/off",
+        "blocked domains (by, at)",
+        "who unblocked each domain",
+        "public page (on, code, since, approved by)",
+        "sections (FAQ, sub-processors, updates, live control status, documents)"
+      ],
+      "ownedBy": "the company"
+    },
+    {
+      "name": "Chat, subscription, activity and history entries",
+      "fields": [
+        "question, answer, who",
+        "subscriber",
+        "viewer activity",
+        "public-page change history"
+      ],
+      "ownedBy": "the company"
+    }
+  ],
+  "states": [
+    {
+      "name": "On request, NDA",
+      "meaning": "A new or private document: listed to outsiders only as a count until granted to them."
+    },
+    {
+      "name": "Public",
+      "meaning": "Listed and openable by everyone who sees the page; reached only through a four-eyes approval."
+    },
+    {
+      "name": "Request Pending / Approved / Denied",
+      "meaning": "An access request and its decision."
+    },
+    {
+      "name": "Account Active / Revoked",
+      "meaning": "Revoked clears its people and access; a new approval starts it again from nothing."
+    },
+    {
+      "name": "Public page Off / On",
+      "meaning": "On only after a second admin or owner approves; off at once."
+    }
+  ],
+  "transitions": [
+    {
+      "from": "On request, NDA",
+      "to": "Public",
+      "action": "Request to make public (four-eyes trust.publish)",
+      "by": "requested by an Admin or Owner, approved by a different Admin or Owner who is not the document's last editor"
+    },
+    {
+      "from": "Public",
+      "to": "On request, NDA",
+      "action": "Make private, or attach a new file",
+      "by": "any Admin or Owner, immediate"
+    },
+    {
+      "from": "Request Pending",
+      "to": "Approved",
+      "action": "Approve (choose documents under NDA)",
+      "by": "an Admin or Owner who is not the requester, not the person who unblocked the domain; never for a blocked domain or a member's address from the public page"
+    },
+    {
+      "from": "Request Pending",
+      "to": "Denied",
+      "action": "Deny (optional note)",
+      "by": "any Admin or Owner"
+    },
+    {
+      "from": "Account Active",
+      "to": "Revoked",
+      "action": "Revoke (reason)",
+      "by": "any Admin or Owner"
+    },
+    {
+      "from": "Account Revoked",
+      "to": "Active (empty)",
+      "action": "Approve a new request from that domain",
+      "by": "an Admin or Owner"
+    },
+    {
+      "from": "Public page Off",
+      "to": "On",
+      "action": "Ask to turn on (four-eyes trust.public-page)",
+      "by": "a second Admin or Owner approves"
+    },
+    {
+      "from": "Live control status hidden",
+      "to": "shown",
+      "action": "Show (four-eyes trust.section-controls)",
+      "by": "a second Admin or Owner approves; every other section change is immediate"
+    }
+  ],
+  "steps": [
+    "**Admin or Owner** publishes a document (name; On request, NDA at once, or Public through a four-eyes request) and attaches its file (checked, stored privately).",
+    "To make a document public, an **Admin or Owner** requests it → a different **Admin or Owner** who did not last edit it approves with a reason within 24 h → Public; subscribers of the public page are emailed.",
+    "**Admin or Owner** chooses which sections outsiders see (immediate; showing the live control status needs a second Admin or Owner) and asks to turn the anonymous page on (a second Admin or Owner approves).",
+    "A **Viewer or Vendor** member, or a verified visitor of the public page, asks for \"Documents under NDA\" with a reason → an **Admin or Owner** who is not the requester chooses which documents under NDA to grant and approves, or denies → the requester is told (in-app for members, email for visitors).",
+    "The requester accepts the NDA for themselves → opens the granted documents through 60-second links (audited).",
+    "**Admin or Owner** revokes an account with a reason, blocks or unblocks domains, switches the chatbot, reads the chat log, viewer activity and history."
+  ],
+  "sod": [
+    "Making a document public (trust.publish): approved by an Admin or Owner who is not the requester and not the document's last editor (checked again when applied), reason of 10+ characters, 24 hours. A new file on a public document sends it back to On request, NDA until approved again. Making private is immediate (safe direction).",
+    "Turning the anonymous page on (trust.public-page) and showing the live control status (trust.section-controls): a second Admin or Owner, not the requester, 24 hours. Turning off and hiding are immediate.",
+    "Approving access: an Admin or Owner who is not the requester (member id, or their own address for a public request), never for an address of any company member through the public page, never by the person who unblocked the requester's domain, never for a blocked domain (the refusal is audited). One approver. The approver must choose at least one document under NDA; approval never marks an NDA signed.",
+    "Denying access, revoking an account, blocking a domain, switching the chatbot and publishing as On request, NDA: one Admin or Owner, immediate. Unblocking needs a reason of 10+ characters.",
+    "Each viewer accepts the NDA for themselves; it never covers a colleague."
+  ],
+  "deletion": [
+    "No delete route for documents, requests, accounts, chats or history; records stay in ws_records (no DELETE grant, migration 0008).",
+    "Attaching a new file to a document permanently removes the previous file from storage; the record keeps only the new file (no file history).",
+    "Revoking an account keeps the account but clears its people and document access; it cannot be restored except by approving a new request, which starts from no access.",
+    "Unblocking removes the domain from the blocklist (the unblocker is kept). A public subscriber who unsubscribes leaves a record without the address."
+  ],
+  "notifications": [
+    {
+      "trigger": "An access request from a member is approved or denied",
+      "recipients": "the requesting member",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "An access request from a public visitor is approved or denied",
+      "recipients": "the visitor's address",
+      "channel": "email"
+    },
+    {
+      "trigger": "A document's publication is approved and committed",
+      "recipients": "verified subscribers of the public page (while the page is on)",
+      "channel": "email (outbox, each with an unsubscribe link)"
+    },
+    {
+      "trigger": "A four-eyes request (publish, public page, control status) is approved or rejected",
+      "recipients": "its requester",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "A new access request or a four-eyes request arrives",
+      "recipients": "admins and owners",
+      "channel": "none (pending list, approvals panel and the bell's approvals list)"
+    },
+    {
+      "trigger": "A member subscribes to updates in the workspace",
+      "recipients": "that member",
+      "channel": "none (recorded, never sent; see gaps)"
+    }
+  ],
+  "auditEvents": [
+    {
+      "event": "trust.resource.published / trust.resource.publish_requested / trust.visibility.publish_requested / trust.visibility.changed / trust.resource.file",
+      "when": "documents",
+      "fields": "actor, time, document name, from → to, approver and requester, file name, IP <IP>"
+    },
+    {
+      "event": "trust.document.viewed",
+      "when": "a document link is issued",
+      "fields": "actor, time, document, IP <IP>"
+    },
+    {
+      "event": "trust.access.requested / trust.access.approved / trust.access.denied / trust.access.approve.denied",
+      "when": "access requests",
+      "fields": "actor, time, request id, company label, documents granted, note, IP <IP>"
+    },
+    {
+      "event": "trust.account.revoked / trust.account.access.dropped",
+      "when": "accounts",
+      "fields": "actor (System for a dropped legacy name), time, company, reason, IP <IP>"
+    },
+    {
+      "event": "trust.domain.blocked / trust.domain.unblocked",
+      "when": "blocklist",
+      "fields": "actor, time, domain, reason, IP <IP>"
+    },
+    {
+      "event": "trust.public_page.requested / .enabled / .disabled, trust.section.requested / .changed, trust.chatbot.enabled / .disabled",
+      "when": "page settings",
+      "fields": "actor, time, page address or section, approver, IP <IP>"
+    },
+    {
+      "event": "trust.nda.accepted / trust.subscribed / trust.question.asked",
+      "when": "member actions",
+      "fields": "actor, time, company or first 60 characters of the question, IP <IP>"
+    },
+    {
+      "event": "approval.trust.<kind>.* and trust.<kind>.applied, file.refused",
+      "when": "four-eyes steps and refused uploads",
+      "fields": "actor, time, title, request id, reason or threat, IP <IP>"
+    }
+  ],
+  "edgeCases": [
+    {
+      "case": "Owner leaves the company",
+      "behaviour": "Documents have no owner; the last editor's id stays and keeps them excluded from approving publication. A member who leaves keeps their key (u:<user id>) on any customer account, so if they ever join again their old document access and NDA come back. Pending access requests from a leaver stay pending until someone decides them. Offboarding changes nothing in this module."
+    },
+    {
+      "case": "Role downgraded mid-workflow",
+      "behaviour": "The role is read on every request. An Admin or Owner moved to Employee, Risk Analyst or External Auditor loses the module; moved to Vendor they see only the member page. Four-eyes requests they raised stay decidable by others; approver roles are checked at decision time."
+    },
+    {
+      "case": "Record reassigned",
+      "behaviour": "Not implemented: no owner or assignee on documents, requests or accounts."
+    },
+    {
+      "case": "Plan limit reached",
+      "behaviour": "No plan limit. Fixed limits: 3 access requests an hour and one pending per member, 200 pending requests overall, 20 chatbot questions an hour per member, up to 50 documents granted per approval, document names unique; file storage must be configured for files."
+    },
+    {
+      "case": "File upload rejected",
+      "behaviour": "Document files are checked (allowed type, at most 4 MB, content matches the extension, active content scan). Active content: 422, audited as file.refused and logged as a security event; other problems: 400. A file cannot be changed while the document's publication awaits approval (400)."
+    }
+  ],
+  "specific": [
+    {
+      "q": "Who publishes content, and does publishing need a second person?",
+      "a": "Company Admins and Owners. A document published as \"On request, NDA\" is listed at once (outsiders see only a count). Making a document Public needs a second Admin or Owner who is not the requester and not the document's last editor (four-eyes trust.publish, 24 h); a new file on a public document sends it back to NDA until approved again; making private is immediate. Sections: hiding or showing FAQ, sub-processors, updates and documents is immediate by one person; showing the live control status needs a second Admin or Owner. Turning the anonymous public page on needs a second Admin or Owner; off is immediate. FAQ and chatbot answers come only from library answers verified by an Admin or Owner who did not write or edit them (Questionnaires)."
+    },
+    {
+      "q": "Gated document access requests: who can ask and how?",
+      "a": "Members with the Viewer or Vendor role on the member page (and Admins or Owners through the preview, since these routes have no role check) ask for \"Documents under NDA\" with a reason of 10+ characters, at most 3 an hour, one pending at a time, 200 pending overall. Verified visitors of the public page ask the same way (3 an hour per address, one pending, 10 pending per email domain). A request never names a document under NDA."
+    },
+    {
+      "q": "Who approves NDA or access, and what must they choose?",
+      "a": "One Company Admin or Owner who is not the requester, not the person who unblocked the requester's domain, never for a blocked domain and never for a public-page request from any member's address. They must choose at least one document under NDA (up to 50) to grant. Approving does not sign the NDA: each viewer accepts it for themselves before opening the documents. Access is held per customer account (one per email domain), so the chosen documents are added to the account and an approved person also gets everything the account already holds (see gaps)."
+    },
+    {
+      "q": "What can the public see without verifying?",
+      "a": "Only when the anonymous page is on (Public Trust Center module): the company name and the sections the company publishes (verified FAQ answers, approved sub-processors, recent public documents, the live control status by domain if a second admin approved it, documents: public ones named and openable, ones under NDA only counted) and the chatbot."
+    },
+    {
+      "q": "What can a verified visitor do?",
+      "a": "Request documents under NDA, accept the NDA for themselves once on an account, open the documents granted to their account after accepting, subscribe to update emails, see their own requests, sign out (Public Trust Center module)."
+    },
+    {
+      "q": "Customer viewer accounts?",
+      "a": "Created automatically when the first request from an email domain is approved: one account per domain, holding document ids and its people (members by user id, visitors by a keyed hash of the address), each with their own NDA acceptance. Admins and Owners see them with their viewers and NDA state, and can revoke an account with a reason (people and access cleared at once). The Viewer company role exists in the database but cannot be given in-app (invitations and role changes accept only admin, owner, analyst, employee, auditor, vendor; join requests are Employee), so customers normally use the public page as verified visitors."
+    }
+  ],
+  "demoDifferences": [
+    "The demonstration's approve check compares the approver's name with the request (production compares user ids and addresses on the server).",
+    "The demonstration's member page uses a fixed company name and fixed control statuses; production builds the page from the company's records.",
+    "In the demonstration documents open as toasts; production issues 60-second links to stored files."
+  ],
+  "actions": [
+    {
+      "action": "View (list)",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "C",
+        "viewer": "C"
+      },
+      "notes": {
+        "super": "Platform staff never open a company's workspace modules (wsRoute refuses a platform session); a support session reads only the company's members, sign-in setting and audit log (support.ts).",
+        "support": "Platform staff never open a company's workspace modules (wsRoute refuses a platform session); a support session reads only the company's members, sign-in setting and audit log (support.ts).",
+        "admin": "Everything: documents, requests, decisions, accounts, blocklist, chats, activity, history, approvals; plus a preview of what someone without access sees.",
+        "owner": "Everything: documents, requests, decisions, accounts, blocklist, chats, activity, history, approvals; plus a preview of what someone without access sees.",
+        "vendor": "Viewer and Vendor roles see the member page of the Trust Center (not the administration). The Viewer role cannot be given in-app (not an assignable role; invitations, role changes and join requests never produce it). They get only the published sections, public documents, documents under NDA by name once granted to their account (otherwise a count), and their own requests.",
+        "viewer": "Viewer and Vendor roles see the member page of the Trust Center (not the administration). The Viewer role cannot be given in-app (not an assignable role; invitations, role changes and join requests never produce it). They get only the published sections, public documents, documents under NDA by name once granted to their account (otherwise a count), and their own requests.",
+        "analyst": "Trust is not in their ROLE_MODS.",
+        "employee": "Trust is not in their ROLE_MODS.",
+        "auditor": "Trust is not in their ROLE_MODS."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "\"GET ws/data/trust\": data",
+          "what": "data route, module trust"
+        },
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "if (trustManageBlock(c.actor.role)) { const seen = new Set((pub.documents ?? []).map((x) => x.id));",
+          "what": "outside administration: only what the page shows them"
+        },
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "const preview = !trustManageBlock(a.role);",
+          "what": "admins see the preview, not their own access"
+        },
+        {
+          "file": "front-end/src/data/roles.json",
+          "find": "\"viewer\": {\n   \"ws\": [\n    \"trust\"",
+          "what": "Viewer: Trust only"
+        }
+      ]
+    },
+    {
+      "action": "View (detail)",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "C",
+        "viewer": "C"
+      },
+      "notes": {
+        "admin": "Any document's details and file name.",
+        "owner": "Any document's details and file name.",
+        "vendor": "Only documents the page shows them (documents section published; NDA ones once granted).",
+        "viewer": "Only documents the page shows them (documents section published; NDA ones once granted)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "if (trustManageBlock(c.actor.role)) { const seen = new Set((pub.documents ?? []).map((x) => x.id));",
+          "what": "outside administration: only what the page shows them"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const trustManageBlock = (role: string) => roleBlock(role, \"Trust Center administration\", \"admin\", \"owner\");",
+          "what": "administration needs admin or owner"
+        }
+      ]
+    },
+    {
+      "action": "Create",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Publish a document (unique name): On request, NDA at once; Public only through four-eyes.",
+        "owner": "Publish a document (unique name): On request, NDA at once; Public only through four-eyes."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "\"POST ws/trust/resources\": publish",
+          "what": "publish route"
+        },
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "payload: { resourceId: id, mode: \"new\" }, needs: 1, approverRoles: [\"admin\", \"owner\"], forbid: [me.id]",
+          "what": "Public needs a second person"
+        }
+      ]
+    },
+    {
+      "action": "Edit",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Attach or replace a document's file (not while its publication awaits approval), sections, chatbot, blocklist. Document names cannot be changed.",
+        "owner": "Attach or replace a document's file (not while its publication awaits approval), sections, chatbot, blocklist. Document names cannot be changed."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "\"POST ws/trust/resources/:id/file\": upload",
+          "what": "file route"
+        },
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "invalid(\"Publishing is awaiting approval. Withdraw it before changing the file.\")",
+          "what": "no change while pending"
+        }
+      ]
+    },
+    {
+      "action": "Edit after approval",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "A public document's new file sends it back to On request, NDA until a new publication approval; making it private is immediate.",
+        "owner": "A public document's new file sends it back to On request, NDA until a new publication approval; making it private is immediate."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "const wasPublic = x.access === \"Public\"; if (wasPublic) { x.access = \"On request, NDA\"; delete x.approvedBy; }",
+          "what": "re-approval after a change"
+        }
+      ]
+    },
+    {
+      "action": "Assign / reassign",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "\"POST ws/trust/requests/:id/approve\": approve, \"POST ws/trust/requests/:id/deny\": deny, \"POST ws/trust/accounts/:id/revoke\": revoke,",
+          "what": "the module's route table: no delete, archive, restore, comment or bulk routes"
+        }
+      ]
+    },
+    {
+      "action": "Submit for review",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Request to make a document public (not while one is pending), to turn the public page on, or to show the live control status (one pending each).",
+        "owner": "Request to make a document public (not while one is pending), to turn the public page on, or to show the live control status (one pending each)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "\"POST ws/trust/resources/:id/visibility\": visibility",
+          "what": "visibility route"
+        },
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "kind: \"trust.public-page\", title:",
+          "what": "public page request"
+        },
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "kind: \"trust.section-controls\", title: \"Show the live control status on the Trust Center\"",
+          "what": "control status request"
+        }
+      ]
+    },
+    {
+      "action": "Approve",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Four-eyes: not the requester, not the document's last editor; reason of 10+ characters; within 24 h. Access requests: not the requester (or their own address), not a member's address from the public page, not the domain's unblocker, never a blocked domain; choose at least one document under NDA. Approving an access request adds the chosen documents to the requester's whole email-domain account: everyone on it receives them and the requester receives the account's earlier grants; each person must still accept the NDA (GAP-061).",
+        "owner": "Four-eyes: not the requester, not the document's last editor; reason of 10+ characters; within 24 h. Access requests: not the requester (or their own address), not a member's address from the public page, not the domain's unblocker, never a blocked domain; choose at least one document under NDA. Approving an access request adds the chosen documents to the requester's whole email-domain account: everyone on it receives them and the requester receives the account's earlier grants; each person must still accept the NDA (GAP-061)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "\"POST ws/trust/requests/:id/approve\": approve",
+          "what": "approve route"
+        },
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "if (q.whoId === me.id) refuse(\"Segregation of duties: you raised this request, so another admin or owner must approve it.\");",
+          "what": "not the requester"
+        },
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "refuse(\"Segregation of duties: you unblocked this domain, so another admin or owner must approve its requests.\")",
+          "what": "not the unblocker"
+        },
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "t.audit(\"trust.access.approve.denied\"",
+          "what": "blocked domain refused and audited"
+        },
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "refuse(\"Segregation of duties: you edited this document, so a different admin or owner must approve publishing it.\")",
+          "what": "last editor never approves publication"
+        },
+        {
+          "file": "front-end/src/server/ws/foureyes.ts",
+          "find": "\"POST ws/four-eyes/:id/:decision\": decide",
+          "what": "four-eyes decisions"
+        }
+      ]
+    },
+    {
+      "action": "Reject / return",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Deny an access request (any Admin or Owner, optional note) or reject a four-eyes request (not its requester or a forbidden person; reason of 10+ characters).",
+        "owner": "Deny an access request (any Admin or Owner, optional note) or reject a four-eyes request (not its requester or a forbidden person; reason of 10+ characters)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "\"POST ws/trust/requests/:id/deny\": deny",
+          "what": "deny route"
+        },
+        {
+          "file": "front-end/src/server/ws/foureyes.ts",
+          "find": "await t.setApproval(a.id, \"Rejected\", reason);",
+          "what": "four-eyes rejection"
+        }
+      ]
+    },
+    {
+      "action": "Comment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "\"POST ws/trust/requests/:id/approve\": approve, \"POST ws/trust/requests/:id/deny\": deny, \"POST ws/trust/accounts/:id/revoke\": revoke,",
+          "what": "the module's route table: no delete, archive, restore, comment or bulk routes"
+        }
+      ]
+    },
+    {
+      "action": "Upload attachment",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "A document's file: storage configured; type, 4 MB, content and active content checked; replaces (and deletes) the previous file.",
+        "owner": "A document's file: storage configured; type, 4 MB, content and active content checked; replaces (and deletes) the previous file."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "\"POST ws/trust/resources/:id/file\": upload",
+          "what": "upload route"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const trustManageBlock = (role: string) => roleBlock(role, \"Trust Center administration\", \"admin\", \"owner\");",
+          "what": "administration needs admin or owner"
+        },
+        {
+          "file": "front-end/src/server/ws/files.ts",
+          "find": "export function checkFile(name: unknown, bytes: Uint8Array)",
+          "what": "file checks"
+        }
+      ]
+    },
+    {
+      "action": "Download / export",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "C",
+        "viewer": "C"
+      },
+      "notes": {
+        "admin": "Any document that has a file (60-second link, audited).",
+        "owner": "Any document that has a file (60-second link, audited).",
+        "vendor": "Public documents while the documents section is published; documents under NDA only once granted to their account and after accepting the NDA themselves.",
+        "viewer": "Public documents while the documents section is published; documents under NDA only once granted to their account and after accepting the NDA themselves."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "\"GET ws/trust/resources/:id/link\": link",
+          "what": "link route"
+        },
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "if (!mine || !mine.acct.access.includes(x.id)) missing(\"Resource\");",
+          "what": "NDA documents only when granted"
+        },
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "if (!mine!.person.nda) refuse(\"Accept the NDA first.\");",
+          "what": "NDA first"
+        }
+      ]
+    },
+    {
+      "action": "Archive",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "\"POST ws/trust/requests/:id/approve\": approve, \"POST ws/trust/requests/:id/deny\": deny, \"POST ws/trust/accounts/:id/revoke\": revoke,",
+          "what": "the module's route table: no delete, archive, restore, comment or bulk routes"
+        }
+      ]
+    },
+    {
+      "action": "Restore",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {
+        "admin": "A revoked account comes back only by approving a new request, starting with no access."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "\"POST ws/trust/requests/:id/approve\": approve, \"POST ws/trust/requests/:id/deny\": deny, \"POST ws/trust/accounts/:id/revoke\": revoke,",
+          "what": "the module's route table: no delete, archive, restore, comment or bulk routes"
+        }
+      ]
+    },
+    {
+      "action": "Soft delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "\"POST ws/trust/requests/:id/approve\": approve, \"POST ws/trust/requests/:id/deny\": deny, \"POST ws/trust/accounts/:id/revoke\": revoke,",
+          "what": "the module's route table: no delete, archive, restore, comment or bulk routes"
+        },
+        {
+          "file": "supabase/migrations/0008_workspace_records.sql",
+          "find": "grant select, insert, update on public.ws_records, public.ws_counters to selvara_app;",
+          "what": "no DELETE grant on workspace records"
+        }
+      ]
+    },
+    {
+      "action": "Hard delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {
+        "admin": "No route; but attaching a new file deletes the previous file from storage."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "\"POST ws/trust/requests/:id/approve\": approve, \"POST ws/trust/requests/:id/deny\": deny, \"POST ws/trust/accounts/:id/revoke\": revoke,",
+          "what": "the module's route table: no delete, archive, restore, comment or bulk routes"
+        },
+        {
+          "file": "supabase/migrations/0008_workspace_records.sql",
+          "find": "grant select, insert, update on public.ws_records, public.ws_counters to selvara_app;",
+          "what": "no DELETE grant on workspace records"
+        }
+      ]
+    },
+    {
+      "action": "Change owner",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "\"POST ws/trust/requests/:id/approve\": approve, \"POST ws/trust/requests/:id/deny\": deny, \"POST ws/trust/accounts/:id/revoke\": revoke,",
+          "what": "the module's route table: no delete, archive, restore, comment or bulk routes"
+        }
+      ]
+    },
+    {
+      "action": "Bulk import",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "\"POST ws/trust/requests/:id/approve\": approve, \"POST ws/trust/requests/:id/deny\": deny, \"POST ws/trust/accounts/:id/revoke\": revoke,",
+          "what": "the module's route table: no delete, archive, restore, comment or bulk routes"
+        }
+      ]
+    },
+    {
+      "action": "Bulk edit",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "\"POST ws/trust/requests/:id/approve\": approve, \"POST ws/trust/requests/:id/deny\": deny, \"POST ws/trust/accounts/:id/revoke\": revoke,",
+          "what": "the module's route table: no delete, archive, restore, comment or bulk routes"
+        }
+      ]
+    },
+    {
+      "action": "Revoke customer account",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Only an active account; reason of 10+ characters; clears its people and access at once.",
+        "owner": "Only an active account; reason of 10+ characters; clears its people and access at once."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "\"POST ws/trust/accounts/:id/revoke\": revoke",
+          "what": "revoke route"
+        },
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "a.status = \"Revoked\"; a.viewers = []; a.people = []; a.access = [];",
+          "what": "cleared"
+        }
+      ]
+    },
+    {
+      "action": "Block or unblock a domain",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Block: immediate. Unblock: reason of 10+ characters, and that person can then never approve the domain's requests.",
+        "owner": "Block: immediate. Unblock: reason of 10+ characters, and that person can then never approve the domain's requests."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "\"POST ws/trust/blocked-domains\": block",
+          "what": "block"
+        },
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "\"POST ws/trust/blocked-domains/:domain/delete\": unblock",
+          "what": "unblock"
+        }
+      ]
+    },
+    {
+      "action": "Turn the anonymous public page on or off",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "On: a four-eyes request a different Admin or Owner approves; off: immediate.",
+        "owner": "On: a four-eyes request a different Admin or Owner approves; off: immediate."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "\"POST ws/trust/public-page\": publicPage",
+          "what": "route"
+        },
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "registerFourEyes(\"trust.public-page\"",
+          "what": "applied on approval"
+        }
+      ]
+    },
+    {
+      "action": "Show or hide page sections",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Immediate, except showing the live control status, which a different Admin or Owner approves.",
+        "owner": "Immediate, except showing the live control status, which a different Admin or Owner approves."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "\"POST ws/trust/sections\": sections",
+          "what": "route"
+        }
+      ]
+    },
+    {
+      "action": "Switch the chatbot",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Immediate; answers come only from verified library answers.",
+        "owner": "Immediate; answers come only from verified library answers."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "\"POST ws/trust/chatbot\": chatbot",
+          "what": "route"
+        }
+      ]
+    },
+    {
+      "action": "Request documents under NDA",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "C",
+        "viewer": "C"
+      },
+      "notes": {
+        "vendor": "Documents section published; reason of 10+ characters; 3 an hour; one pending; 200 pending overall; names no document.",
+        "viewer": "Documents section published; reason of 10+ characters; 3 an hour; one pending; 200 pending overall; names no document.",
+        "admin": "Possible through the preview (no role check on this route); another Admin or Owner must approve it.",
+        "owner": "Possible through the preview (no role check on this route); another Admin or Owner must approve it."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "\"POST ws/trust/access-requests\": requestAccess",
+          "what": "route"
+        },
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "const visitor = (fn: (d: Deps, t: WsTx, b: Record<string, unknown>, p: string[], a: Actor) => Promise<unknown>) => wsRoute(h, \"trust\"",
+          "what": "visitor actions: any role that opens Trust, no further role check"
+        },
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "if (reqs.filter((x) => x.whoId === me.id && x.atMs > t.now - 3600_000).length >= 3) invalid(\"Too many requests. Please wait an hour before trying again.\");",
+          "what": "3 an hour"
+        }
+      ]
+    },
+    {
+      "action": "Accept the NDA",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "C",
+        "viewer": "C"
+      },
+      "notes": {
+        "vendor": "Only as a person on an active account, for themselves.",
+        "viewer": "Only as a person on an active account, for themselves.",
+        "admin": "Only if another Admin or Owner approved a request of theirs (no role check on this route).",
+        "owner": "Only if another Admin or Owner approved a request of theirs (no role check on this route)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "\"POST ws/trust/nda\": nda",
+          "what": "route"
+        },
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "const visitor = (fn: (d: Deps, t: WsTx, b: Record<string, unknown>, p: string[], a: Actor) => Promise<unknown>) => wsRoute(h, \"trust\"",
+          "what": "visitor actions: any role that opens Trust, no further role check"
+        }
+      ]
+    },
+    {
+      "action": "Subscribe to updates",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "Y",
+        "viewer": "Y"
+      },
+      "notes": {
+        "admin": "Recorded, but no update is ever sent to a workspace subscriber (see gaps).",
+        "owner": "Recorded, but no update is ever sent to a workspace subscriber (see gaps).",
+        "vendor": "Recorded, but no update is ever sent to a workspace subscriber (see gaps).",
+        "viewer": "Recorded, but no update is ever sent to a workspace subscriber (see gaps)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "\"POST ws/trust/subscriptions\": subscribe",
+          "what": "route"
+        }
+      ]
+    },
+    {
+      "action": "Ask the chatbot",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "Y",
+        "viewer": "Y"
+      },
+      "notes": {
+        "admin": "20 questions an hour per member; answered only from verified answers, otherwise passed to the security team (the chat log).",
+        "owner": "20 questions an hour per member; answered only from verified answers, otherwise passed to the security team (the chat log).",
+        "vendor": "20 questions an hour per member; answered only from verified answers, otherwise passed to the security team (the chat log).",
+        "viewer": "20 questions an hour per member; answered only from verified answers, otherwise passed to the security team (the chat log)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "\"POST ws/trust/questions\": ask",
+          "what": "route"
+        }
+      ]
+    },
+    {
+      "action": "Preview the public page",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Shows what someone without access sees.",
+        "owner": "Shows what someone without access sees."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/features/trust/TrustModule.tsx",
+          "find": "const showPublic = role === \"viewer\" || role === \"vendor\" || param === \"preview\";",
+          "what": "preview and member page"
+        }
+      ]
+    },
+    {
+      "action": "Withdraw a four-eyes request",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Only their own pending request.",
+        "owner": "Only their own pending request."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/foureyes.ts",
+          "find": "if (a.requestedBy !== me.id) refuse(\"Only the requester can withdraw a request.\");",
+          "what": "requester only"
+        }
+      ]
+    }
+  ],
+  "gaps": [
+    {
+      "id": "GAP-061",
+      "title": "Approving one request grants everything the customer account already holds",
+      "category": "UI/API mismatch",
+      "description": "Document access is held per customer account, one account per email domain. Approving a request adds the requester to that account and the chosen documents to the whole account. The requester therefore also gets every document granted earlier to others on the account, and everyone already on the account gets the newly chosen documents, without any approval for them. The approval form says the requester sees only the documents chosen, and CONTROLS ACC-25 says documents under NDA are named only once granted 'to the person'. The NDA gate itself still holds per person: no document under NDA opens until that viewer has accepted the NDA themselves. Pooled document names are shown before acceptance. Workspace requests have no work-email check: they come from Vendor-role members, and invitations accept any address. The public page does have one (workEmailBlock). So members who share a personal mail domain land in one account with unrelated people. A better category is 'control weaker than documented' rather than 'UI/API mismatch'.",
+      "evidence": [
+        {
+          "file": "docs/security/CONTROLS.md",
+          "find": "lists documents under NDA as a count until they are granted to the person"
+        },
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "if (!mine!.person.nda) refuse(\"Accept the NDA first.\");"
+        },
+        {
+          "file": "front-end/src/server/trustpublic.ts",
+          "find": "if (!mine!.person.nda) bad(\"Accept the NDA first.\", 403);"
+        },
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "const em = await emailOf(d, me.id); if (!em) invalid(\"Your account has no email address.\");"
+        },
+        {
+          "file": "front-end/src/server/trustpublic.ts",
+          "find": "const block = workEmailBlock(email); if (block) return err(400, block);"
+        },
+        {
+          "file": "front-end/src/lib/rules.ts",
+          "find": "export const ASSIGNABLE_ROLES = [\"admin\", \"owner\", \"analyst\", \"employee\", \"auditor\", \"vendor\"] as const;"
+        }
+      ],
+      "risk": "M",
+      "recommendation": "Hold granted documents per person (or show the approver the account's existing access and the people who will receive the new documents before they approve)."
+    },
+    {
+      "id": "GAP-062",
+      "title": "Subscribing to updates in the workspace never sends anything",
+      "category": "UI/API mismatch",
+      "description": "The member page offers Subscribe to updates and stores a subscription for the member, but update emails go only to public-page subscribers that have an address and an unsubscribe token; member subscriptions have neither, and there is no in-app update either. Members also cannot unsubscribe.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "await t.insert(\"trust-sub\", me.id, { userId: me.id, at: isoDayOf(t.now) });",
+          "what": "member subscription stored without an address"
+        },
+        {
+          "file": "front-end/src/server/trustpublic.ts",
+          "find": ".filter((x) => x.email && x.token)",
+          "what": "only public subscribers are emailed"
+        },
+        {
+          "file": "front-end/src/features/trust/TrustPublic.tsx",
+          "find": "<Icon name=\"bell\" />Subscribe to updates</button>",
+          "what": "offered on the member page"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Send members an in-app or email update when a document is published, or remove the button."
+    }
+  ]
+}

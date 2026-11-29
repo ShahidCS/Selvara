@@ -1,0 +1,923 @@
+{
+  "slug": "account",
+  "name": "Your account (sign-in and security)",
+  "area": "Every signed-in person",
+  "routes": [
+    "/auth",
+    "/login"
+  ],
+  "purpose": "Every signed-in person, including platform staff, manages their own sign-in and security: password, authenticator apps and recovery codes, passkeys, active sessions (sign out the others), the last sign-in and security notices, and which of their companies the session works in. Signed out, people sign in with a mandatory second step, reset a forgotten password with their second factor, ask to join a company or accept an invitation.",
+  "objects": [
+    {
+      "name": "Account (profile and Supabase Auth user)",
+      "fields": [
+        "email",
+        "person (name, NFC, no markup)",
+        "status (Pending, Active, Rejected, Erased)",
+        "password (held by Supabase Auth; 12-128 characters, common, trivial and personal values refused)"
+      ],
+      "ownedBy": "the person"
+    },
+    {
+      "name": "Authenticator app (TOTP factor)",
+      "fields": [
+        "label (at most 40 characters)",
+        "addedAt"
+      ],
+      "ownedBy": "the person (at most 2)"
+    },
+    {
+      "name": "Recovery codes",
+      "fields": [
+        "10 single-use codes, kept only as salted SHA-256 hashes",
+        "usedAt"
+      ],
+      "ownedBy": "the person"
+    },
+    {
+      "name": "Passkey",
+      "fields": [
+        "credential id",
+        "public key",
+        "sign count",
+        "label (device)",
+        "createdAt"
+      ],
+      "ownedBy": "the person (required for platform super admins)"
+    },
+    {
+      "name": "Session",
+      "fields": [
+        "hash of the cookie value (__Host-sv, HttpOnly, Secure, SameSite=Strict)",
+        "device",
+        "IP <IP>",
+        "createdAt, lastSeen",
+        "expiresAt (12 hours)",
+        "company (tenantId)",
+        "revokedAt, revokedWhy"
+      ],
+      "ownedBy": "the person"
+    },
+    {
+      "name": "Notice",
+      "fields": [
+        "text",
+        "at"
+      ],
+      "ownedBy": "the person"
+    }
+  ],
+  "states": [
+    {
+      "name": "Session: Active",
+      "meaning": "Valid until 12 hours after sign-in or 15 minutes idle (admin, super, support) or 30 minutes idle (other roles), and while the membership (or platform role) is still active."
+    },
+    {
+      "name": "Session: Revoked",
+      "meaning": "Signed out, ended from another session, ended by a password change or reset, access removed, expired, MFA reset or account erasure; kept with the reason."
+    },
+    {
+      "name": "Account: Pending / Active / Rejected / Erased",
+      "meaning": "A request to join waits for an admin (cannot sign in); active accounts sign in; erased accounts are blocked and emptied."
+    },
+    {
+      "name": "Authenticator set-up: Waiting for the first code",
+      "meaning": "A new app is confirmed by its first code within 10 minutes (5 tries)."
+    }
+  ],
+  "transitions": [
+    {
+      "from": "(signed out)",
+      "to": "Session: Active",
+      "action": "Sign in: password, then an authenticator code (enrolled at the first sign-in) or, for platform super admins, a passkey",
+      "by": "any person with an active membership or platform role"
+    },
+    {
+      "from": "Session: Active",
+      "to": "Session: Revoked",
+      "action": "Sign out; sign out other sessions; change or reset password",
+      "by": "the person"
+    },
+    {
+      "from": "Session: Active",
+      "to": "Session: Revoked",
+      "action": "Removed from the company, idle or absolute limit, MFA reset, erasure",
+      "by": "System, People offboarding or the platform"
+    },
+    {
+      "from": "Session in company A",
+      "to": "Session in company B",
+      "action": "Switch company",
+      "by": "a company member with an active membership in B (never platform staff)"
+    }
+  ],
+  "steps": [
+    "**Any person** enters email and password → after failures a proof-of-work challenge is asked → the second step is required: an authenticator code (added at the first sign-in, with 10 recovery codes shown once) or a passkey for platform super admins → a session cookie is set and the sign-in is audited.",
+    "**Any signed-in person** changes the password with the current one → every other session ends and the person is told.",
+    "**Any signed-in person** adds, replaces or removes an authenticator app with the password and a current code (or replaces a lost app with a recovery code) → recovery codes are issued when none are left → the person is told and the change is audited.",
+    "**Any signed-in person** signs out the other sessions, regenerates recovery codes (password confirmed within 5 minutes), or switches to another company they belong to.",
+    "**Signed-out person** asks for a reset link → emailed (same answer whether or not the account exists) → within 60 minutes enters a code from the authenticator or a recovery code and a new password → every session ends."
+  ],
+  "sod": [
+    "Self-service only: nobody can change another person's password, factors or sessions here. Member MFA resets are People four-eyes requests; admin and owner MFA resets are the platform's requests to a named super admin.",
+    "Step-up: changing the password needs the current one; adding, replacing or removing an app needs the password and a current code; new recovery codes and adding or removing a passkey need the password confirmed in the last 5 minutes. Wrong passwords count as failed sign-ins."
+  ],
+  "deletion": [
+    "Removing an authenticator app or a passkey deletes it; the last app of a company or support account and the last passkey of a platform super admin cannot be removed.",
+    "Sessions are revoked, not deleted; ended sessions are purged after the company's 'security' retention period by the platform purge job.",
+    "Accounts are never deleted here: erasure is a platform super admin four-eyes request with a 14-day grace period."
+  ],
+  "notifications": [
+    {
+      "trigger": "Password changed or reset; reset requested; authenticator added, replaced or removed; recovery codes issued or used; passkey added or removed; other sessions signed out",
+      "recipients": "the person",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "Account locked; signed in after 3 or more failed attempts; correct password followed by a wrong code",
+      "recipients": "the person",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "Password reset requested",
+      "recipients": "the account email",
+      "channel": "email (reset link from Supabase Auth)"
+    }
+  ],
+  "auditEvents": [
+    {
+      "event": "auth.signed_in / auth.signed_out",
+      "when": "sign-in completes or the person signs out",
+      "fields": "actor, method (authenticator, passkey or recovery code), device, company, IP <IP>"
+    },
+    {
+      "event": "auth.password.changed / auth.password.reset_requested / auth.password.reset",
+      "when": "password events",
+      "fields": "actor, time, IP <IP>"
+    },
+    {
+      "event": "auth.totp.added / auth.totp.replaced / auth.totp.removed / auth.totp.removed_with_recovery_code / recovery.codes.regenerated",
+      "when": "second-factor changes",
+      "fields": "actor, label, IP <IP>"
+    },
+    {
+      "event": "auth.passkey.added / auth.passkey.removed",
+      "when": "passkey changes",
+      "fields": "actor, device, IP <IP>"
+    },
+    {
+      "event": "session.others.revoked / auth.company.switched",
+      "when": "sessions ended or company switched",
+      "fields": "actor, count or companies from → to, device, IP <IP>"
+    },
+    {
+      "event": "auth.ip.blocked (platform log); security events (function log)",
+      "when": "network blocks; failed sign-ins, locks and re-authentication failures",
+      "fields": "address or keyed hash of the email, never the address itself for unknown accounts"
+    }
+  ],
+  "edgeCases": [
+    {
+      "case": "Owner leaves the company",
+      "behaviour": "When a person is removed from a company, their session there ends at the next request ('Access removed'); with no other active company, sign-in answers that they are not a member of any company. The account, password and factors remain until the platform erases it."
+    },
+    {
+      "case": "Role downgraded mid-workflow",
+      "behaviour": "The role is read from the membership on every request, and the idle limit follows it (15 minutes for admins and platform staff, 30 for other roles)."
+    },
+    {
+      "case": "Record reassigned",
+      "behaviour": "Not applicable."
+    },
+    {
+      "case": "Plan limit reached",
+      "behaviour": "Not tied to a plan: at most 2 authenticator apps, 10 recovery codes, 3 reset requests per hour per address and per account, 5 wrong codes per attempt, lockout by the strictest preset of the person's companies (Strict for platform staff)."
+    },
+    {
+      "case": "File upload rejected",
+      "behaviour": "No uploads in this module."
+    }
+  ],
+  "specific": [
+    {
+      "q": "Is MFA mandatory for everyone?",
+      "a": "Yes. Company members of every role and Platform Support must use an authenticator app (added at the first sign-in; no session before the second step; the last app cannot be removed). Platform Super Admins must use a passkey (at least one kept) and may add an app as an extra step. MFA is not configurable per company."
+    },
+    {
+      "q": "Who can use passkeys?",
+      "a": "Passkeys are the sign-in factor only for Platform Super Admins. The account page shows them only to super admins (or to someone who already has one); the server lets any signed-in person add one, but it is never used at their sign-in (see gaps)."
+    },
+    {
+      "q": "How are sessions controlled?",
+      "a": "One HttpOnly, Secure, SameSite=Strict cookie; 12 hours absolute; 15 minutes idle for admins and platform staff, 30 otherwise; re-checked against the membership on every request. A person can sign out all other sessions at once; a password change or reset ends them too; signing out clears the browser's cache and storage."
+    },
+    {
+      "q": "How does a forgotten password work?",
+      "a": "The reset request always answers the same; the emailed link works only within 60 minutes of a request the server recorded, and the second factor (an authenticator code or a recovery code) is required; 5 wrong codes end the link; every session ends afterwards. An account without an authenticator app (for example a super admin with only passkeys) cannot be reset this way."
+    },
+    {
+      "q": "Can platform staff switch into a company?",
+      "a": "No. Switching company is for company members between their own active memberships; platform staff are refused and reach a company only through a support session on a live grant (read-only)."
+    }
+  ],
+  "demoDifferences": [
+    "The demonstration keeps accounts, sessions and factors in the browser, with labelled demo accounts (one-hour sessions, the second-step code shown on screen, the shared password cannot be changed); production keeps them on the server and has no demo accounts.",
+    "The demonstration's breach check uses a local list; production calls a breach-range route that the server does not provide (see gaps)."
+  ],
+  "actions": [
+    {
+      "action": "View (list)",
+      "cells": {
+        "super": "C",
+        "support": "C",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "C",
+        "employee": "C",
+        "auditor": "C",
+        "vendor": "C",
+        "viewer": "C"
+      },
+      "notes": {
+        "super": "Own account only (every route acts on the signed-in person). Sessions, authenticator apps, passkeys, last sign-in and the 20 latest notices.",
+        "support": "Own account only (every route acts on the signed-in person). Sessions, authenticator apps, passkeys, last sign-in and the 20 latest notices.",
+        "admin": "Own account only (every route acts on the signed-in person). Sessions, authenticator apps, passkeys, last sign-in and the 20 latest notices.",
+        "owner": "Own account only (every route acts on the signed-in person). Sessions, authenticator apps, passkeys, last sign-in and the 20 latest notices.",
+        "analyst": "Own account only (every route acts on the signed-in person). Sessions, authenticator apps, passkeys, last sign-in and the 20 latest notices.",
+        "employee": "Own account only (every route acts on the signed-in person). Sessions, authenticator apps, passkeys, last sign-in and the 20 latest notices.",
+        "auditor": "Own account only (every route acts on the signed-in person). Sessions, authenticator apps, passkeys, last sign-in and the 20 latest notices.",
+        "vendor": "Own account only (every route acts on the signed-in person). Sessions, authenticator apps, passkeys, last sign-in and the 20 latest notices.",
+        "viewer": "Own account only (every route acts on the signed-in person). Sessions, authenticator apps, passkeys, last sign-in and the 20 latest notices."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const security = signed(",
+          "what": "account view for any signed-in person, own data only"
+        }
+      ]
+    },
+    {
+      "action": "View (detail)",
+      "cells": {
+        "super": "C",
+        "support": "C",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "C",
+        "employee": "C",
+        "auditor": "C",
+        "vendor": "C",
+        "viewer": "C"
+      },
+      "notes": {
+        "super": "Own account only (every route acts on the signed-in person). One page; no separate detail route.",
+        "support": "Own account only (every route acts on the signed-in person). One page; no separate detail route.",
+        "admin": "Own account only (every route acts on the signed-in person). One page; no separate detail route.",
+        "owner": "Own account only (every route acts on the signed-in person). One page; no separate detail route.",
+        "analyst": "Own account only (every route acts on the signed-in person). One page; no separate detail route.",
+        "employee": "Own account only (every route acts on the signed-in person). One page; no separate detail route.",
+        "auditor": "Own account only (every route acts on the signed-in person). One page; no separate detail route.",
+        "vendor": "Own account only (every route acts on the signed-in person). One page; no separate detail route.",
+        "viewer": "Own account only (every route acts on the signed-in person). One page; no separate detail route."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const security = signed(",
+          "what": "same route"
+        }
+      ]
+    },
+    {
+      "action": "Create",
+      "cells": {
+        "super": "C",
+        "support": "C",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "C",
+        "employee": "C",
+        "auditor": "C",
+        "vendor": "C",
+        "viewer": "C"
+      },
+      "notes": {
+        "super": "Own account only (every route acts on the signed-in person). Add a passkey (required, password confirmed within 5 minutes) or an authenticator app as an extra step.",
+        "support": "Own account only (every route acts on the signed-in person). Add an authenticator app (password plus a current code from an app already in use; at most 2) or a passkey (password confirmed within 5 minutes).",
+        "admin": "Own account only (every route acts on the signed-in person). Add an authenticator app (password plus a current code from an app already in use; at most 2) or a passkey (password confirmed within 5 minutes).",
+        "owner": "Own account only (every route acts on the signed-in person). Add an authenticator app (password plus a current code from an app already in use; at most 2) or a passkey (password confirmed within 5 minutes).",
+        "analyst": "Own account only (every route acts on the signed-in person). Add an authenticator app (password plus a current code from an app already in use; at most 2) or a passkey (password confirmed within 5 minutes).",
+        "employee": "Own account only (every route acts on the signed-in person). Add an authenticator app (password plus a current code from an app already in use; at most 2) or a passkey (password confirmed within 5 minutes).",
+        "auditor": "Own account only (every route acts on the signed-in person). Add an authenticator app (password plus a current code from an app already in use; at most 2) or a passkey (password confirmed within 5 minutes).",
+        "vendor": "Own account only (every route acts on the signed-in person). Add an authenticator app (password plus a current code from an app already in use; at most 2) or a passkey (password confirmed within 5 minutes).",
+        "viewer": "Own account only (every route acts on the signed-in person). Add an authenticator app (password plus a current code from an app already in use; at most 2) or a passkey (password confirmed within 5 minutes)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const appAdd = signed(",
+          "what": "add or replace an app"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const appVerify = signed(",
+          "what": "new app confirmed by its first code"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const passkeyAdd = signed(",
+          "what": "add a passkey"
+        },
+        {
+          "file": "front-end/src/lib/accountSecurity.ts",
+          "find": "export const MFA = { TICKET_MS: 5 * MIN, TRIES: 5, RECOVERY_CODES: 10, MAX_APPS: 2",
+          "what": "limits"
+        }
+      ]
+    },
+    {
+      "action": "Edit",
+      "cells": {
+        "super": "C",
+        "support": "C",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "C",
+        "employee": "C",
+        "auditor": "C",
+        "vendor": "C",
+        "viewer": "C"
+      },
+      "notes": {
+        "super": "Own account only (every route acts on the signed-in person). Change the password: the current password is required, the credential policy applies, the new one must differ; every other session ends.",
+        "support": "Own account only (every route acts on the signed-in person). Change the password: the current password is required, the credential policy applies, the new one must differ; every other session ends.",
+        "admin": "Own account only (every route acts on the signed-in person). Change the password: the current password is required, the credential policy applies, the new one must differ; every other session ends.",
+        "owner": "Own account only (every route acts on the signed-in person). Change the password: the current password is required, the credential policy applies, the new one must differ; every other session ends.",
+        "analyst": "Own account only (every route acts on the signed-in person). Change the password: the current password is required, the credential policy applies, the new one must differ; every other session ends.",
+        "employee": "Own account only (every route acts on the signed-in person). Change the password: the current password is required, the credential policy applies, the new one must differ; every other session ends.",
+        "auditor": "Own account only (every route acts on the signed-in person). Change the password: the current password is required, the credential policy applies, the new one must differ; every other session ends.",
+        "vendor": "Own account only (every route acts on the signed-in person). Change the password: the current password is required, the credential policy applies, the new one must differ; every other session ends.",
+        "viewer": "Own account only (every route acts on the signed-in person). Change the password: the current password is required, the credential policy applies, the new one must differ; every other session ends."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const changePassword = signed(",
+          "what": "change password"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const pw = checkPassword(next, { email: p.email, name: p.person });",
+          "what": "server re-checks the policy"
+        },
+        {
+          "file": "front-end/src/lib/credentials.ts",
+          "find": "export function checkPassword(",
+          "what": "credential policy"
+        }
+      ]
+    },
+    {
+      "action": "Edit after approval",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Assign / reassign",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Submit for review",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Approve",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Reject / return",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Comment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Upload attachment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Download / export",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Archive",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Restore",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Soft delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Hard delete",
+      "cells": {
+        "super": "C",
+        "support": "C",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "C",
+        "employee": "C",
+        "auditor": "C",
+        "vendor": "C",
+        "viewer": "C"
+      },
+      "notes": {
+        "super": "Own account only (every route acts on the signed-in person). Remove a passkey (never the last one) or an authenticator app (super admins may remove their last app).",
+        "support": "Own account only (every route acts on the signed-in person). Remove an authenticator app (password and a current code; never the last one) or a passkey (password within 5 minutes).",
+        "admin": "Own account only (every route acts on the signed-in person). Remove an authenticator app (password and a current code; never the last one) or a passkey (password within 5 minutes).",
+        "owner": "Own account only (every route acts on the signed-in person). Remove an authenticator app (password and a current code; never the last one) or a passkey (password within 5 minutes).",
+        "analyst": "Own account only (every route acts on the signed-in person). Remove an authenticator app (password and a current code; never the last one) or a passkey (password within 5 minutes).",
+        "employee": "Own account only (every route acts on the signed-in person). Remove an authenticator app (password and a current code; never the last one) or a passkey (password within 5 minutes).",
+        "auditor": "Own account only (every route acts on the signed-in person). Remove an authenticator app (password and a current code; never the last one) or a passkey (password within 5 minutes).",
+        "vendor": "Own account only (every route acts on the signed-in person). Remove an authenticator app (password and a current code; never the last one) or a passkey (password within 5 minutes).",
+        "viewer": "Own account only (every route acts on the signed-in person). Remove an authenticator app (password and a current code; never the last one) or a passkey (password within 5 minutes)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const appRemove = signed(",
+          "what": "remove an app"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "Your account needs an authenticator app. Add another one first, or use Replace.",
+          "what": "last app kept for non-super accounts"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const passkeyDelete = signed(",
+          "what": "remove a passkey"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "Platform super admins must keep at least one passkey.",
+          "what": "last passkey kept"
+        }
+      ]
+    },
+    {
+      "action": "Change owner",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Bulk import",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Bulk edit",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Sign out other sessions",
+      "extra": true,
+      "cells": {
+        "super": "C",
+        "support": "C",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "C",
+        "employee": "C",
+        "auditor": "C",
+        "vendor": "C",
+        "viewer": "C"
+      },
+      "notes": {
+        "super": "Own account only (every route acts on the signed-in person). No re-authentication (safe direction).",
+        "support": "Own account only (every route acts on the signed-in person). No re-authentication (safe direction).",
+        "admin": "Own account only (every route acts on the signed-in person). No re-authentication (safe direction).",
+        "owner": "Own account only (every route acts on the signed-in person). No re-authentication (safe direction).",
+        "analyst": "Own account only (every route acts on the signed-in person). No re-authentication (safe direction).",
+        "employee": "Own account only (every route acts on the signed-in person). No re-authentication (safe direction).",
+        "auditor": "Own account only (every route acts on the signed-in person). No re-authentication (safe direction).",
+        "vendor": "Own account only (every route acts on the signed-in person). No re-authentication (safe direction).",
+        "viewer": "Own account only (every route acts on the signed-in person). No re-authentication (safe direction)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const revokeOthers = signed(",
+          "what": "revoke other sessions"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "session.others.revoked",
+          "what": "audited"
+        }
+      ]
+    },
+    {
+      "action": "Regenerate recovery codes",
+      "extra": true,
+      "cells": {
+        "super": "C",
+        "support": "C",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "C",
+        "employee": "C",
+        "auditor": "C",
+        "vendor": "C",
+        "viewer": "C"
+      },
+      "notes": {
+        "super": "Own account only (every route acts on the signed-in person). Only once an authenticator app is added (passkey-only accounts have no recovery codes).",
+        "support": "Own account only (every route acts on the signed-in person). Password confirmed within 5 minutes and an authenticator app enrolled; the old codes stop working.",
+        "admin": "Own account only (every route acts on the signed-in person). Password confirmed within 5 minutes and an authenticator app enrolled; the old codes stop working.",
+        "owner": "Own account only (every route acts on the signed-in person). Password confirmed within 5 minutes and an authenticator app enrolled; the old codes stop working.",
+        "analyst": "Own account only (every route acts on the signed-in person). Password confirmed within 5 minutes and an authenticator app enrolled; the old codes stop working.",
+        "employee": "Own account only (every route acts on the signed-in person). Password confirmed within 5 minutes and an authenticator app enrolled; the old codes stop working.",
+        "auditor": "Own account only (every route acts on the signed-in person). Password confirmed within 5 minutes and an authenticator app enrolled; the old codes stop working.",
+        "vendor": "Own account only (every route acts on the signed-in person). Password confirmed within 5 minutes and an authenticator app enrolled; the old codes stop working.",
+        "viewer": "Own account only (every route acts on the signed-in person). Password confirmed within 5 minutes and an authenticator app enrolled; the old codes stop working."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const newCodes = signed(",
+          "what": "new codes"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "Add an authenticator app first.",
+          "what": "needs an enrolled app"
+        }
+      ]
+    },
+    {
+      "action": "Replace a lost authenticator with a recovery code",
+      "extra": true,
+      "cells": {
+        "super": "C",
+        "support": "C",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "C",
+        "employee": "C",
+        "auditor": "C",
+        "vendor": "C",
+        "viewer": "C"
+      },
+      "notes": {
+        "super": "Own account only (every route acts on the signed-in person). Password plus a recovery code; every app is removed first and a new one must be confirmed.",
+        "support": "Own account only (every route acts on the signed-in person). Password plus a recovery code; every app is removed first and a new one must be confirmed.",
+        "admin": "Own account only (every route acts on the signed-in person). Password plus a recovery code; every app is removed first and a new one must be confirmed.",
+        "owner": "Own account only (every route acts on the signed-in person). Password plus a recovery code; every app is removed first and a new one must be confirmed.",
+        "analyst": "Own account only (every route acts on the signed-in person). Password plus a recovery code; every app is removed first and a new one must be confirmed.",
+        "employee": "Own account only (every route acts on the signed-in person). Password plus a recovery code; every app is removed first and a new one must be confirmed.",
+        "auditor": "Own account only (every route acts on the signed-in person). Password plus a recovery code; every app is removed first and a new one must be confirmed.",
+        "vendor": "Own account only (every route acts on the signed-in person). Password plus a recovery code; every app is removed first and a new one must be confirmed.",
+        "viewer": "Own account only (every route acts on the signed-in person). Password plus a recovery code; every app is removed first and a new one must be confirmed."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "auth.totp.removed_with_recovery_code",
+          "what": "recovery path, audited"
+        }
+      ]
+    },
+    {
+      "action": "Reset a forgotten password (signed out)",
+      "extra": true,
+      "cells": {
+        "super": "C",
+        "support": "C",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "C",
+        "employee": "C",
+        "auditor": "C",
+        "vendor": "C",
+        "viewer": "C"
+      },
+      "notes": {
+        "super": "Only if the super admin also has an authenticator app; passkey-only accounts cannot be reset this way.",
+        "support": "For the account owner only: emailed link within 60 minutes of a recorded request, plus an authenticator or recovery code; 3 requests per hour per address and account.",
+        "admin": "For the account owner only: emailed link within 60 minutes of a recorded request, plus an authenticator or recovery code; 3 requests per hour per address and account.",
+        "owner": "For the account owner only: emailed link within 60 minutes of a recorded request, plus an authenticator or recovery code; 3 requests per hour per address and account.",
+        "analyst": "For the account owner only: emailed link within 60 minutes of a recorded request, plus an authenticator or recovery code; 3 requests per hour per address and account.",
+        "employee": "For the account owner only: emailed link within 60 minutes of a recorded request, plus an authenticator or recovery code; 3 requests per hour per address and account.",
+        "auditor": "For the account owner only: emailed link within 60 minutes of a recorded request, plus an authenticator or recovery code; 3 requests per hour per address and account.",
+        "vendor": "For the account owner only: emailed link within 60 minutes of a recorded request, plus an authenticator or recovery code; 3 requests per hour per address and account.",
+        "viewer": "For the account owner only: emailed link within 60 minutes of a recorded request, plus an authenticator or recovery code; 3 requests per hour per address and account."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const resetRequest: H = async (d, r) => {",
+          "what": "request"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const resetDo: H = async (d, r) => {",
+          "what": "reset with the second factor"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "This account has no second factor yet, so it cannot be reset. Ask a company admin.",
+          "what": "second factor required"
+        }
+      ]
+    },
+    {
+      "action": "Switch company",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "C",
+        "employee": "C",
+        "auditor": "C",
+        "vendor": "C",
+        "viewer": "C"
+      },
+      "notes": {
+        "super": "Refused: platform staff reach a company only through a support session.",
+        "support": "Refused: platform staff reach a company only through a support session.",
+        "admin": "Only to another company where the person has an active membership; audited in the company switched to.",
+        "owner": "Only to another company where the person has an active membership; audited in the company switched to.",
+        "analyst": "Only to another company where the person has an active membership; audited in the company switched to.",
+        "employee": "Only to another company where the person has an active membership; audited in the company switched to.",
+        "auditor": "Only to another company where the person has an active membership; audited in the company switched to.",
+        "vendor": "Only to another company where the person has an active membership; audited in the company switched to.",
+        "viewer": "Only to another company where the person has an active membership; audited in the company switched to."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const switchCompany = signed(",
+          "what": "switch route"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "Platform staff open a company workspace only through an elevated session.",
+          "what": "platform staff refused"
+        }
+      ]
+    },
+    {
+      "action": "Sign out",
+      "extra": true,
+      "cells": {
+        "super": "Y",
+        "support": "Y",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "Y",
+        "employee": "Y",
+        "auditor": "Y",
+        "vendor": "Y",
+        "viewer": "Y"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const signOut: H = async (d, r) => {",
+          "what": "ends the session (and any platform elevation or support session)"
+        }
+      ]
+    }
+  ],
+  "gaps": [
+    {
+      "id": "GAP-075",
+      "title": "The breached-password check is not implemented on the server",
+      "category": "Not implemented",
+      "description": "CONTROLS AUTH-11 says production refuses breached passwords through a k-anonymity range lookup run by the server. The production browser calls GET /auth/password/breach-range/<prefix>, which no server route answers, so the call fails and the screen does not block; the server only checks the bundled common-password list. SUPABASE.md notes Supabase's own leaked-password protection is a paid-plan feature not yet in use.",
+      "evidence": [
+        {
+          "file": "front-end/src/services/auth.ts",
+          "find": "/auth/password/breach-range/${prefix}",
+          "what": "browser calls a route the server does not have"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "\"GET auth/password/reset/:token\": resetCheck",
+          "what": "the server's auth/password routes (no breach-range route)"
+        },
+        {
+          "file": "docs/security/CONTROLS.md",
+          "find": "breached and common passwords refused (k-anonymity range lookup in production)",
+          "what": "documented control"
+        },
+        {
+          "file": "docs/guides/SUPABASE.md",
+          "find": "Leaked-password protection is **Pro only**",
+          "what": "acknowledged limitation"
+        }
+      ],
+      "risk": "M",
+      "recommendation": "Add the server-side range lookup (proxying a breach API with only the 5-character prefix) to checkPassword on join, change and reset, or enable Supabase leaked-password protection, and correct AUTH-11 until then."
+    },
+    {
+      "id": "GAP-076",
+      "title": "Any account can add passkeys through the API, but only super admins use them",
+      "category": "UI/API mismatch",
+      "description": "The passkey routes accept any signed-in person, while sign-in asks for a passkey only from platform super admins and the account page shows passkeys only to them. A company member who adds one through the API gets a credential that never signs them in.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const passkeyAdd = signed(",
+          "what": "no role check"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "if (isSuper(acc)) {",
+          "what": "passkey step only for super admins"
+        },
+        {
+          "file": "front-end/src/features/auth/YourAccount.tsx",
+          "find": "view.passkeyRequired || view.passkeys.length ? <Passkeys",
+          "what": "UI shows passkeys only to super admins or existing holders"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Refuse passkey routes for accounts that cannot use them, or support passkeys as a second step for everyone."
+    }
+  ]
+}

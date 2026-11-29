@@ -1,0 +1,785 @@
+{
+  "slug": "admin-rates",
+  "name": "Exchange Rates & Tax",
+  "area": "Admin Console",
+  "routes": [
+    "/admin/rates"
+  ],
+  "purpose": "The exchange rates (per USD) and the tax rules per country that invoices lock in when they are issued. Rates come from two public feeds and are applied automatically within limits; anything unusual is held for a person. Overrides and releasing a held rate need two elevated super admins.",
+  "objects": [
+    {
+      "name": "Rate and tax rule",
+      "fields": [
+        "country code",
+        "currency (3 letters, two decimals)",
+        "rate per USD (> 0)",
+        "tax type (VAT, GST, GST/HST, Sales tax, WHT, None)",
+        "tax rate (0-100)",
+        "tax effective date",
+        "status (Reference, Applied, Held)",
+        "held candidate",
+        "previous rate",
+        "source"
+      ],
+      "ownedBy": "the platform (platform_records, no company)"
+    }
+  ],
+  "states": [
+    {
+      "name": "Reference",
+      "meaning": "Seed value, never used for an invoice."
+    },
+    {
+      "name": "Applied",
+      "meaning": "In force; locked into invoices issued now."
+    },
+    {
+      "name": "Held",
+      "meaning": "A feed value moved more than 3 %, the feeds disagree by more than 1 %, or no feed is fresher than 48 h: waits for a person; the rate in force stays."
+    }
+  ],
+  "transitions": [
+    {
+      "from": "Reference / Applied",
+      "to": "Applied",
+      "action": "Refresh from the feeds (within limits)",
+      "by": "an elevated Platform Super Admin (single); the values come from the feeds"
+    },
+    {
+      "from": "Reference / Applied",
+      "to": "Held",
+      "action": "Refresh from the feeds (outside limits)",
+      "by": "same"
+    },
+    {
+      "from": "Held",
+      "to": "Applied",
+      "action": "Release (request + approve)",
+      "by": "elevated super admin asks; a second elevated super admin approves (refused if the held value changed)"
+    },
+    {
+      "from": "Held",
+      "to": "Applied / Reference",
+      "action": "Reject the held rate (keep the rate in force)",
+      "by": "an elevated super admin (single, reason and ticket)"
+    },
+    {
+      "from": "Applied / Reference",
+      "to": "Applied (override)",
+      "action": "Edit (override request + approve)",
+      "by": "elevated super admin asks; a second elevated super admin approves"
+    }
+  ],
+  "steps": [
+    "**Platform Super Admin** (elevated) presses Refresh → the server reads both feeds outside any transaction → each currency is applied within limits or held → rates.refreshed is logged",
+    "**Platform Super Admin** (elevated) asks to release a held rate or override a rate/tax rule with a reason (>= 15) and ticket → **a second elevated super admin** approves → the value applies, the previous rate is kept, invoices issued later lock it in",
+    "**Platform Super Admin** (elevated) rejects a held rate with a reason and ticket → the candidate is discarded and the rate in force stays"
+  ],
+  "sod": [
+    "Releasing a held rate and every manual rate or tax override need a second, different elevated super admin (never the requester, reason >= 10), checked again when applied (the held value must be unchanged; an override is refused if the rate became held).",
+    "Refreshing from the feeds and rejecting a held rate are single elevated super admin actions (safe direction: values come from feeds, or the rate in force stays).",
+    "Support reads only; the database refuses writes from anyone but an elevated super admin."
+  ],
+  "deletion": [
+    "Rates are never deleted; each change keeps the previous applied rate; invoices keep the rate locked at issue."
+  ],
+  "notifications": [
+    {
+      "trigger": "Release or override requested",
+      "recipients": "none (listed under Requests)",
+      "channel": "none"
+    }
+  ],
+  "auditEvents": [
+    {
+      "event": "rates.refreshed",
+      "when": "a refresh",
+      "fields": "applied and held counts, feed errors, actor, time"
+    },
+    {
+      "event": "rate.held.released / rate.override.applied",
+      "when": "an approved request is applied",
+      "fields": "country, currency, old and new rate, tax, reason, ticket, requester and approver"
+    },
+    {
+      "event": "rate.held.rejected",
+      "when": "a held rate is rejected",
+      "fields": "country, currency, kept and discarded values, reason, ticket"
+    },
+    {
+      "event": "approval.rates.release.* / approval.rates.override.*",
+      "when": "four-eyes steps",
+      "fields": "actor, title, reason"
+    }
+  ],
+  "edgeCases": [
+    {
+      "case": "Owner leaves the company",
+      "behaviour": "Not applicable: rates are platform-wide with no owner."
+    },
+    {
+      "case": "Role downgraded mid-workflow",
+      "behaviour": "A super admin who loses the role or elevation cannot approve or apply; pending requests wait for another elevated super admin or expire after 24 h."
+    },
+    {
+      "case": "Record reassigned",
+      "behaviour": "Not applicable."
+    },
+    {
+      "case": "Plan limit reached",
+      "behaviour": "Not applicable; one pending request per rate; held thresholds 3 % move, 1 % disagreement, 48 h staleness."
+    },
+    {
+      "case": "File upload rejected",
+      "behaviour": "No uploads in this module."
+    }
+  ],
+  "specific": [
+    {
+      "q": "Who changes exchange rates and tax?",
+      "a": "Feeds change them through Refresh (one elevated super admin, automatic within limits). Manual overrides and releasing a held rate need an elevated super admin to ask (reason >= 15, ticket) and a second, different elevated super admin to approve. Rejecting a held rate (keeping the rate in force) is one elevated super admin. Support reads only."
+    },
+    {
+      "q": "Can company roles reach this module?",
+      "a": "No: the admin/rates routes refuse any company session and ROLE_MODS gives company roles no admin space. Companies only see the rate and tax locked into their own invoices."
+    }
+  ],
+  "demoDifferences": [
+    "In the demo rejecting a held rate is also a four-eyes request; in production it is a single elevated super admin action (safe direction).",
+    "Demo rates are an in-memory copy of the seed list; production reads the ECB and a second public feed."
+  ],
+  "actions": [
+    {
+      "action": "View (list)",
+      "cells": {
+        "super": "Y",
+        "support": "Y",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const ratesData = staff(async (d, r, c) =>",
+          "what": "rates, last refresh, thresholds"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "\"GET admin/rates\": ratesData, \"POST admin/rates/refresh\": refresh, \"POST admin/rates/:code/:action\": rateAction,",
+          "what": "rate routes: refresh, release, reject, override only"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "return m && m.status === \"Active\" ? { role: m.role, platform: false, company: m.company } : null;",
+          "what": "a company session always carries platform: false (role from the active membership), so every platform-staff gate refuses company roles"
+        },
+        {
+          "file": "front-end/src/data/roles.json",
+          "find": "\"ROLE_MODS\"",
+          "what": "only super/super2 (admin: *) and support (admin: customers, billing, rates, mfa, adminlog, security) have the admin space; company roles have ws modules only"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
+          "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
+        }
+      ]
+    },
+    {
+      "action": "View (detail)",
+      "cells": {
+        "super": "Y",
+        "support": "Y",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const ratesData = staff(async (d, r, c) =>",
+          "what": "same data, no separate detail route"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
+          "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
+        }
+      ]
+    },
+    {
+      "action": "Create",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "REFERENCE_RATES.find((x) => x.code === code); if (!cur) return err(404, \"Rate not found.\");",
+          "what": "only existing country codes; no route adds a rate"
+        }
+      ]
+    },
+    {
+      "action": "Edit",
+      "cells": {
+        "super": "C",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Override request (currency, rate, tax type, rate, effective date validated; not on a held rate) with reason >= 15 and ticket; applied only when a second elevated super admin approves."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const rateAction = elevated(async (d, r, c) => {",
+          "what": "rate actions: elevated super admin"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "return request(d, r, c, \"rates.override\", code,",
+          "what": "override is a request"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "return (await d.plat.elevation(c.p.id, d.now())) ? fn(d, r, c) : err(403, ELEVATE);",
+          "what": "admin8 changes: super admin with a live elevation (the role check precedes it)"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
+          "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
+        }
+      ]
+    },
+    {
+      "action": "Edit after approval",
+      "cells": {
+        "super": "C",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Only through a new override request; the previous applied rate is kept; issued invoices keep their locked rate."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "source: \"Override (approved)\"",
+          "what": "approved override replaces the values, keeping previous"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
+          "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
+        }
+      ]
+    },
+    {
+      "action": "Assign / reassign",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "\"GET admin/rates\": ratesData, \"POST admin/rates/refresh\": refresh, \"POST admin/rates/:code/:action\": rateAction,",
+          "what": "rate routes: refresh, release, reject, override only"
+        }
+      ]
+    },
+    {
+      "action": "Submit for review",
+      "cells": {
+        "super": "C",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Release of a held rate and every override: a platform request (24 h, one pending per kind and rate) to a second elevated super admin; reason of at least 15 characters and a ticket."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "return request(d, r, c, \"rates.release\", code,",
+          "what": "release request"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const second = async (d: Deps, c: Ctx) =>",
+          "what": "needs a second active super admin"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
+          "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
+        }
+      ]
+    },
+    {
+      "action": "Approve",
+      "cells": {
+        "super": "C",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Elevated, not the requester, reason >= 10; a release is refused if the held value changed since the request; an override is refused if the rate is now held."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const approvalDecide = elevated(async (d, r, c) => {",
+          "what": "every platform request decision (approve, reject, withdraw) goes through the elevated wrapper"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "throw new WsRefused(\"The held rate changed since this was requested. Reject this request.\", 409);",
+          "what": "re-check on apply"
+        },
+        {
+          "file": "front-end/src/lib/rules.ts",
+          "find": "if (same(d.key, a.requestedBy)) return \"Segregation of duties: you cannot approve your own request.\";",
+          "what": "the requester can never approve or reject their own request"
+        },
+        {
+          "file": "supabase/migrations/0003_tenancy_foundation.sql",
+          "find": "create trigger approval_vote_guard before insert on public.approval_votes",
+          "what": "database trigger: the requester (or a forbidden person) can never vote, whatever the server does"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "if (c.a.role !== \"super\") return err(403, \"Not permitted.\");",
+          "what": "changes: platform super admin only (support refused)"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? fn(d, r, c) : err(403, \"Not permitted.\")));",
+          "what": "Admin Console routes (admin.ts): platform staff only, 403 for any company session"
+        }
+      ]
+    },
+    {
+      "action": "Reject / return",
+      "cells": {
+        "super": "C",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Rejecting a request: elevated, not the requester, reason >= 10. Rejecting a held rate itself is a separate single-person action (extra row)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const approvalDecide = elevated(async (d, r, c) => {",
+          "what": "every platform request decision (approve, reject, withdraw) goes through the elevated wrapper"
+        },
+        {
+          "file": "front-end/src/lib/rules.ts",
+          "find": "if (same(d.key, a.requestedBy)) return \"Segregation of duties: you cannot approve your own request.\";",
+          "what": "the requester can never approve or reject their own request"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "if (c.a.role !== \"super\") return err(403, \"Not permitted.\");",
+          "what": "changes: platform super admin only (support refused)"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? fn(d, r, c) : err(403, \"Not permitted.\")));",
+          "what": "Admin Console routes (admin.ts): platform staff only, 403 for any company session"
+        }
+      ]
+    },
+    {
+      "action": "Comment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "\"GET admin/rates\": ratesData, \"POST admin/rates/refresh\": refresh, \"POST admin/rates/:code/:action\": rateAction,",
+          "what": "rate routes: refresh, release, reject, override only"
+        }
+      ]
+    },
+    {
+      "action": "Upload attachment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "\"GET admin/rates\": ratesData, \"POST admin/rates/refresh\": refresh, \"POST admin/rates/:code/:action\": rateAction,",
+          "what": "rate routes: refresh, release, reject, override only"
+        }
+      ]
+    },
+    {
+      "action": "Download / export",
+      "cells": {
+        "super": "Y",
+        "support": "Y",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "CSV of the loaded rates, built in the browser; not audited.",
+        "support": "Same."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/features/rates/ApiRates.tsx",
+          "find": "exportName=\"rates\"",
+          "what": "rates CSV"
+        },
+        {
+          "file": "front-end/src/components/ui/DataTable.tsx",
+          "find": "const exportSelected = () => {",
+          "what": "table export is built in the browser from rows already loaded (no server call, no audit entry)"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
+          "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
+        }
+      ]
+    },
+    {
+      "action": "Archive",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "\"GET admin/rates\": ratesData, \"POST admin/rates/refresh\": refresh, \"POST admin/rates/:code/:action\": rateAction,",
+          "what": "rate routes: refresh, release, reject, override only"
+        }
+      ]
+    },
+    {
+      "action": "Restore",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "\"GET admin/rates\": ratesData, \"POST admin/rates/refresh\": refresh, \"POST admin/rates/:code/:action\": rateAction,",
+          "what": "rate routes: refresh, release, reject, override only"
+        }
+      ]
+    },
+    {
+      "action": "Soft delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "\"GET admin/rates\": ratesData, \"POST admin/rates/refresh\": refresh, \"POST admin/rates/:code/:action\": rateAction,",
+          "what": "rate routes: refresh, release, reject, override only"
+        }
+      ]
+    },
+    {
+      "action": "Hard delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "supabase/migrations/0010_platform_records.sql",
+          "find": "grant select, insert, update on public.platform_records, public.platform_counters to selvara_app;",
+          "what": "no DELETE privilege"
+        }
+      ]
+    },
+    {
+      "action": "Change owner",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "\"GET admin/rates\": ratesData, \"POST admin/rates/refresh\": refresh, \"POST admin/rates/:code/:action\": rateAction,",
+          "what": "rate routes: refresh, release, reject, override only"
+        }
+      ]
+    },
+    {
+      "action": "Bulk import",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "\"GET admin/rates\": ratesData, \"POST admin/rates/refresh\": refresh, \"POST admin/rates/:code/:action\": rateAction,",
+          "what": "rate routes: refresh, release, reject, override only"
+        }
+      ]
+    },
+    {
+      "action": "Bulk edit",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "\"GET admin/rates\": ratesData, \"POST admin/rates/refresh\": refresh, \"POST admin/rates/:code/:action\": rateAction,",
+          "what": "rate routes: refresh, release, reject, override only"
+        }
+      ]
+    },
+    {
+      "action": "Refresh rates from the feeds",
+      "cells": {
+        "super": "C",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Elevated, single person, no reason needed; within limits applied, otherwise held for a person."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const refresh = elevated(async (d, r, c) => {",
+          "what": "refresh: elevated super admin"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "rules: { moveMax: 3, disagreeMax: 1, staleHours: 48 }",
+          "what": "hold thresholds"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
+          "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Release a held rate (four-eyes)",
+      "cells": {
+        "super": "C",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Elevated request with reason >= 15 and ticket; a second elevated super admin approves."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "return request(d, r, c, \"rates.release\", code,",
+          "what": "release request"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
+          "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Reject a held rate (keep the rate in force)",
+      "cells": {
+        "super": "C",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Elevated, single person, reason >= 15 and ticket."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "if (action === \"reject\") { // safe direction: the rate in force stays",
+          "what": "single-person rejection"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
+          "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
+        }
+      ],
+      "extra": true
+    }
+  ],
+  "gaps": []
+}

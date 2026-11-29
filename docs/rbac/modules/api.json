@@ -1,0 +1,962 @@
+{
+  "slug": "api",
+  "name": "API, Webhooks & Custom Tests",
+  "area": "Workspace › Settings",
+  "routes": [
+    "/ws/api",
+    "/api/v1/:collection",
+    "/api/v1/events"
+  ],
+  "purpose": "Company admins issue API keys for the company API (/api/v1: read the registers, push events), register outgoing webhooks that receive signed company events, and define custom tests that turn pushed events into Pass or Fail. Write-scope keys and every webhook need a second admin; keys and signing secrets are shown once and stored only as a hash or sealed.",
+  "objects": [
+    {
+      "name": "API key",
+      "fields": [
+        "label (required, at most 80 characters)",
+        "scope (Read, Read/Write)",
+        "days (30, 90 or 365)",
+        "status (Requested, Approved, Active, Revoked, Expired)",
+        "prefix (shown)",
+        "hash (HMAC-SHA256 of the whole key; the key itself is never stored)",
+        "createdBy / createdById",
+        "approvedAt",
+        "expiresAt",
+        "lastUsedAt, uses"
+      ],
+      "ownedBy": "the requesting admin (createdById); the key acts as that admin"
+    },
+    {
+      "name": "Webhook",
+      "fields": [
+        "url (https, port 443, every resolved address public)",
+        "events (one or more of 7 company events)",
+        "status (Active, Paused)",
+        "approved",
+        "secret (whsec_..., sealed with AES-256-GCM)",
+        "secretShownAt",
+        "createdBy / createdById",
+        "lastDelivery, failures"
+      ],
+      "ownedBy": "the requesting admin (createdById)"
+    },
+    {
+      "name": "Custom test",
+      "fields": [
+        "name (required)",
+        "target (resource name events are pushed for)",
+        "schedule (Every 2h, Daily, Weekly, On push)",
+        "result (Pending, Pass, Fail, No data)",
+        "eventId",
+        "lastAt"
+      ],
+      "ownedBy": "the company"
+    },
+    {
+      "name": "Event and delivery log",
+      "fields": [
+        "event, resource, status, detail, source (key label or admin)",
+        "webhook deliveries: event, HTTP status, latency, error"
+      ],
+      "ownedBy": "System (newest 200 events kept)"
+    }
+  ],
+  "states": [
+    {
+      "name": "Key: Requested (Pending approval)",
+      "meaning": "A Read/Write key waiting for a second admin; no secret exists yet."
+    },
+    {
+      "name": "Key: Approved, not yet issued",
+      "meaning": "Approved; only the requester can open it, within 60 minutes, which generates the key and shows it once."
+    },
+    {
+      "name": "Key: Active",
+      "meaning": "Accepted by /api/v1 until it expires or is revoked, while its creator is still an active admin."
+    },
+    {
+      "name": "Key: Revoked / Expired",
+      "meaning": "Revoked by an admin (hash erased), past its expiry, or approved but not opened in time (expired unissued)."
+    },
+    {
+      "name": "Webhook: Pending approval / Active / Paused / Deleted",
+      "meaning": "Delivers nothing until a second admin approves; a paused webhook delivers nothing, tests included; deletion is a soft delete."
+    },
+    {
+      "name": "Custom test: Pending / Pass / Fail / No data",
+      "meaning": "Result of the newest event pushed for its target."
+    }
+  ],
+  "transitions": [
+    {
+      "from": "(none)",
+      "to": "Key: Active",
+      "action": "Create a Read key (shown once)",
+      "by": "a Company Admin"
+    },
+    {
+      "from": "(none)",
+      "to": "Key: Requested",
+      "action": "Create a Read/Write key",
+      "by": "a Company Admin"
+    },
+    {
+      "from": "Key: Requested",
+      "to": "Key: Approved",
+      "action": "Approve (api.key)",
+      "by": "a Company Admin other than the requester"
+    },
+    {
+      "from": "Key: Approved",
+      "to": "Key: Active",
+      "action": "Reveal once",
+      "by": "the requesting admin only, within 60 minutes"
+    },
+    {
+      "from": "Key: Approved",
+      "to": "Key: Expired",
+      "action": "Reveal window passes",
+      "by": "System"
+    },
+    {
+      "from": "Key: Requested, Approved or Active",
+      "to": "Key: Revoked",
+      "action": "Revoke",
+      "by": "any Company Admin"
+    },
+    {
+      "from": "(none)",
+      "to": "Webhook: Pending approval",
+      "action": "Add webhook",
+      "by": "a Company Admin"
+    },
+    {
+      "from": "Webhook: Pending approval",
+      "to": "Webhook: Active",
+      "action": "Approve (api.webhook; secret generated)",
+      "by": "a Company Admin other than the requester"
+    },
+    {
+      "from": "Webhook: Active",
+      "to": "Webhook: Paused (and back)",
+      "action": "Pause or resume",
+      "by": "any Company Admin"
+    },
+    {
+      "from": "Webhook: any",
+      "to": "Webhook: Deleted",
+      "action": "Delete",
+      "by": "any Company Admin"
+    }
+  ],
+  "steps": [
+    "**Company Admin** creates a Read key → it is generated on the server, shown once, and only its HMAC is kept → it reads the company's registers through /api/v1 until it expires.",
+    "**Company Admin** asks for a Read/Write key → **another Company Admin** approves with a reason → the requester is notified and opens it once within 60 minutes (or it expires unissued) → it can also push events.",
+    "**Company Admin** adds a webhook → **another Company Admin** approves → a signing secret is generated and sealed → the requester shows it once within 60 minutes → company events are delivered, signed with HMAC-SHA256, to the https endpoint.",
+    "**Company Admin** defines a custom test on a target → events pushed for that target set Pass or Fail (On push at once; others when due, the next time the module is opened)."
+  ],
+  "sod": [
+    "Read/Write keys and every webhook are four-eyes (api.key, api.webhook): one approval by a Company Admin other than the requester, with a reason, within 24 hours; the approver never sees the secret.",
+    "Only the requester can reveal the approved key or the webhook signing secret, once, within 60 minutes of approval.",
+    "Read keys, revocation, pausing, deleting, custom tests and test events are single-admin and audited.",
+    "A key acts as its creator: it stops working as soon as the creator is no longer an active Company Admin."
+  ],
+  "deletion": [
+    "Revoking a key keeps the row as Revoked and erases its hash; it cannot be restored. Deleting a webhook or a custom test is a soft delete (kept with a deletion time for the audit trail; no restore). Revoking a key or deleting a webhook withdraws its pending approval.",
+    "Only the newest 200 pushed events are kept; older ones are soft-deleted."
+  ],
+  "notifications": [
+    {
+      "trigger": "Key or webhook approved",
+      "recipients": "the requesting admin",
+      "channel": "in-app (open it within 60 minutes)"
+    },
+    {
+      "trigger": "Key or webhook request rejected",
+      "recipients": "the requesting admin",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "A company event occurs (control failed, audit completed, risk updated, evidence updated, policy published, access revoked, issue created)",
+      "recipients": "approved, active webhook endpoints subscribed to it",
+      "channel": "webhook (HTTPS POST signed with HMAC-SHA256; event, action and record ids only)"
+    },
+    {
+      "trigger": "A webhook delivery fails",
+      "recipients": "nobody",
+      "channel": "none (audited as webhook.delivery_failed, shown in the event stream)"
+    }
+  ],
+  "auditEvents": [
+    {
+      "event": "api.key.created / api.key.requested / api.key.approved / api.key.revealed / api.key.revoked / api.key.expired_unrevealed",
+      "when": "each step of a key's life (never the key)",
+      "fields": "actor, label, key id, scope, expiry, approver and requester, IP <IP>"
+    },
+    {
+      "event": "webhook.requested / webhook.approved / webhook.secret.revealed / webhook.tested / webhook.paused / webhook.resumed / webhook.deleted / webhook.delivery_failed",
+      "when": "each webhook action (URL logged as origin and path only)",
+      "fields": "actor, URL origin and path, events, status, IP <IP>"
+    },
+    {
+      "event": "approval.api.key|api.webhook.requested|approved|rejected|withdrawn|expired, api.key.applied, api.webhook.applied",
+      "when": "four-eyes steps",
+      "fields": "actor, title, request id, reason"
+    },
+    {
+      "event": "customtest.created / customtest.run / customtest.deleted",
+      "when": "custom test actions (runs when due are System)",
+      "fields": "actor, test, result, event id"
+    },
+    {
+      "event": "api.event.pushed",
+      "when": "an event is pushed through /api/v1/events or the console test",
+      "fields": "event, resource, status, event id, key label"
+    }
+  ],
+  "edgeCases": [
+    {
+      "case": "Owner leaves the company",
+      "behaviour": "A key stops working (401) as soon as its creator is no longer an active Company Admin. A webhook does not depend on its creator and keeps delivering after they leave. An approved key or secret its requester does not open within 60 minutes expires unissued (the key) or can no longer be shown (the secret; delete and add the webhook again)."
+    },
+    {
+      "case": "Role downgraded mid-workflow",
+      "behaviour": "A demoted admin loses the module at once and their keys stop working at the next call; their pending requests can still be approved by another admin, but only they could reveal the result."
+    },
+    {
+      "case": "Record reassigned",
+      "behaviour": "Not possible: keys and webhooks cannot be transferred to another admin; create a new one."
+    },
+    {
+      "case": "Plan limit reached",
+      "behaviour": "Not tied to the billing plan: at most 20 webhooks (approved or pending), 600 calls per key per hour (429), 200 stored events, key lifetimes of 30, 90 or 365 days."
+    },
+    {
+      "case": "File upload rejected",
+      "behaviour": "No uploads in this module."
+    }
+  ],
+  "specific": [
+    {
+      "q": "Who creates API keys, and with which scopes?",
+      "a": "Only a Company Admin. Scopes: Read (read the controls, risks, issues, policies, vendors, evidence and AI systems registers through GET /api/v1/<collection>) is issued at once by one admin; Read/Write (also POST /api/v1/events) needs another Company Admin's approval. Keys expire after 30, 90 or 365 days and are rate limited to 600 calls an hour."
+    },
+    {
+      "q": "Is the secret shown only once?",
+      "a": "Yes. A Read key is shown once at creation; a Read/Write key is generated only when the requester opens it once within 60 minutes of approval (the approver never sees it). Only an HMAC of the whole key is stored, so a lost key cannot be shown again: revoke it and create a new one."
+    },
+    {
+      "q": "How are keys rotated and revoked?",
+      "a": "Rotation is not implemented as an action: create a new key and revoke the old one. Any Company Admin can revoke any key at once (the hash is erased, a pending approval is withdrawn). Keys also expire on their date and stop when their creator is no longer an active admin."
+    },
+    {
+      "q": "How is the webhook signing secret handled?",
+      "a": "Generated on the server when a second admin approves the webhook (whsec_ plus 32 random bytes), stored sealed with AES-256-GCM under a key derived from the server secret, and shown once to the admin who asked, within 60 minutes. There is no rotation: delete the webhook and add it again (which needs approval again). Deliveries carry x-selvara-signature (HMAC-SHA256 over timestamp and body); targets must be https on port 443, resolve only to public addresses, are pinned to the checked address and redirects are never followed."
+    },
+    {
+      "q": "What can the /api/v1 API do and as whom?",
+      "a": "Authenticated only by a key in the Authorization header (never the session cookie). A call acts as the key's creator (a Company Admin) in the key's company: Read keys list seven registers; Read/Write keys also push events that custom tests evaluate. Reads are counted but not written to the audit log; pushes are audited."
+    }
+  ],
+  "demoDifferences": [
+    "Demo keys are random 'ak_demo_' values shown in a modal and never accepted anywhere; production keys are 'sel_<company code>_<id>_<secret>', expire and are accepted by /api/v1.",
+    "Demo webhook tests, custom test runs (75% pass) and pushed events are simulated in the browser; production delivers real signed webhooks and evaluates pushed events."
+  ],
+  "actions": [
+    {
+      "action": "View (list)",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/apikeys.ts",
+          "find": "wsRoute(h, \"api\"",
+          "what": "module gate (ROLE_MODS: admin only)"
+        },
+        {
+          "file": "front-end/src/server/ws/apikeys.ts",
+          "find": "Only an admin can change API keys, webhooks and custom tests.",
+          "what": "every module route refuses anyone but a company admin"
+        },
+        {
+          "file": "front-end/src/server/ws/apikeys.ts",
+          "find": "await sweepApprovals(t, API_KINDS); await sweepKeys(t);",
+          "what": "data route (keys, webhooks, tests, events, approvals)"
+        }
+      ]
+    },
+    {
+      "action": "View (detail)",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "No separate detail route; the list rows carry every field (keys show only their prefix)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/apikeys.ts",
+          "find": "wsRoute(h, \"api\"",
+          "what": "module gate (ROLE_MODS: admin only)"
+        }
+      ]
+    },
+    {
+      "action": "Create",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Read key at once (shown once); Read/Write key and every webhook only after another admin approves; custom tests at once. At most 20 webhooks."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/apikeys.ts",
+          "find": "const createKey = route(",
+          "what": "key route"
+        },
+        {
+          "file": "front-end/src/server/ws/apikeys.ts",
+          "find": "if (scope === \"Read\") {",
+          "what": "read keys issued at once"
+        },
+        {
+          "file": "front-end/src/server/ws/apikeys.ts",
+          "find": "Create write-scope API key",
+          "what": "write keys become an api.key request"
+        },
+        {
+          "file": "front-end/src/server/ws/apikeys.ts",
+          "find": "const addHook = route(",
+          "what": "webhooks always become an api.webhook request"
+        },
+        {
+          "file": "front-end/src/server/ws/apikeys.ts",
+          "find": "const createTest = route(",
+          "what": "custom tests"
+        }
+      ]
+    },
+    {
+      "action": "Edit",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Only pausing or resuming an approved webhook; key label, scope, webhook URL and events, and custom tests cannot be edited."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/apikeys.ts",
+          "find": "const toggleHook = route(",
+          "what": "pause or resume"
+        },
+        {
+          "file": "front-end/src/server/ws/apikeys.ts",
+          "find": "This webhook has not been approved by a second admin.",
+          "what": "only approved webhooks"
+        }
+      ]
+    },
+    {
+      "action": "Edit after approval",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Locked: no route edits an approved key or webhook; revoke or delete and create a new one (approved again)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/apikeys.ts",
+          "find": "const toggleHook = route(",
+          "what": "the only change after approval is pause or resume"
+        }
+      ]
+    },
+    {
+      "action": "Assign / reassign",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Submit for review",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Created automatically for Read/Write keys and webhooks."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/apikeys.ts",
+          "find": "registerFourEyes(\"api.key\", { mod: \"api\"",
+          "what": "key approval"
+        },
+        {
+          "file": "front-end/src/server/ws/apikeys.ts",
+          "find": "registerFourEyes(\"api.webhook\", { mod: \"api\"",
+          "what": "webhook approval"
+        }
+      ]
+    },
+    {
+      "action": "Approve",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Not the requester; reason of 10+ characters; within 24 hours; the approver never sees the secret."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/foureyes.ts",
+          "find": "const decide = wsRoute(h, null,",
+          "what": "shared decision route"
+        },
+        {
+          "file": "front-end/src/server/ws/foureyes.ts",
+          "find": "if (!modAllowed(me.role, k.mod)) refuse(\"Not permitted.\");",
+          "what": "decider must open the API module (admin)"
+        },
+        {
+          "file": "supabase/migrations/0003_tenancy_foundation.sql",
+          "find": "create or replace function public.approval_vote_guard()",
+          "what": "database refuses the requester"
+        }
+      ]
+    },
+    {
+      "action": "Reject / return",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Same people rules; reason of 10+ characters."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/foureyes.ts",
+          "find": "const decide = wsRoute(h, null,",
+          "what": "reject through the same route"
+        }
+      ]
+    },
+    {
+      "action": "Comment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Upload attachment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Download / export",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Client-side CSV of keys (prefix only), webhooks, custom tests and events; not audit-logged."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/features/api/ApiModule.tsx",
+          "find": "const manage = svc.apiCanManage(useApp((s) => s.role));",
+          "what": "production module UI (admin)"
+        }
+      ]
+    },
+    {
+      "action": "Archive",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Restore",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Soft delete",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/apikeys.ts",
+          "find": "const deleteHook = route(",
+          "what": "delete webhook (soft, withdraws pending approval)"
+        },
+        {
+          "file": "front-end/src/server/ws/apikeys.ts",
+          "find": "await t.remove(\"webhook\", rec!.id, rec!.version);",
+          "what": "soft delete in the record store"
+        },
+        {
+          "file": "front-end/src/server/ws/apikeys.ts",
+          "find": "const deleteTest = route(",
+          "what": "delete custom test"
+        },
+        {
+          "file": "front-end/src/server/ws/apikeys.ts",
+          "find": "k.status = \"Revoked\"; delete k.hash;",
+          "what": "revoke keeps the key row, erases the hash"
+        }
+      ]
+    },
+    {
+      "action": "Hard delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Change owner",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Bulk import",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Bulk edit",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Reveal an approved key once",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Only the admin who requested it, within 60 minutes of approval; the key is generated then and shown once."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/apikeys.ts",
+          "find": "const reveal = route(",
+          "what": "reveal route"
+        },
+        {
+          "file": "front-end/src/server/ws/apikeys.ts",
+          "find": "Only the admin who requested this key can see it.",
+          "what": "requester only"
+        }
+      ]
+    },
+    {
+      "action": "Show a webhook signing secret once",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Only the admin who asked for the webhook, once, within 60 minutes of approval."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/apikeys.ts",
+          "find": "const hookSecret = route(",
+          "what": "secret route"
+        },
+        {
+          "file": "front-end/src/server/ws/apikeys.ts",
+          "find": "Only the admin who asked for this webhook can see its signing secret.",
+          "what": "requester only"
+        },
+        {
+          "file": "front-end/src/server/ws/webhooks.ts",
+          "find": "export function seal(",
+          "what": "secret sealed at rest"
+        }
+      ]
+    },
+    {
+      "action": "Revoke an API key",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/apikeys.ts",
+          "find": "const revoke = route(",
+          "what": "any admin revokes any key; audited api.key.revoked"
+        }
+      ]
+    },
+    {
+      "action": "Send a test event to a webhook",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Only an approved, active webhook."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/apikeys.ts",
+          "find": "const testHook = route(",
+          "what": "test route"
+        }
+      ]
+    },
+    {
+      "action": "Run a custom test or push a test event",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/apikeys.ts",
+          "find": "const runTest = route(",
+          "what": "run now"
+        },
+        {
+          "file": "front-end/src/server/ws/apikeys.ts",
+          "find": "const pushTest = route(",
+          "what": "push test event"
+        }
+      ]
+    },
+    {
+      "action": "Call the company API with a key (/api/v1)",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Only through a key the admin created, while they are still an active admin: Read keys list seven registers; Read/Write keys also push events; 600 calls an hour per key."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/apikeys.ts",
+          "find": "async function keyActor(",
+          "what": "key check: hash, status, expiry, scope, creator still admin"
+        },
+        {
+          "file": "front-end/src/server/ws/apikeys.ts",
+          "find": "This API key's creator is no longer an admin of the company.",
+          "what": "key stops with its creator"
+        },
+        {
+          "file": "front-end/src/server/ws/apikeys.ts",
+          "find": "This API key can only read.",
+          "what": "write needs Read/Write"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const KEY_ROUTES = new Set([\"POST v1/events\"",
+          "what": "company API uses the key, never the cookie"
+        }
+      ]
+    },
+    {
+      "action": "Withdraw own key or webhook request",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Only the requester, while pending."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/foureyes.ts",
+          "find": "Only the requester can withdraw a request.",
+          "what": "withdraw rule"
+        }
+      ]
+    },
+    {
+      "action": "Rotate a key or signing secret",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/apikeys.ts",
+          "find": "The reveal window has expired. Delete the webhook and add it again to get a new secret.",
+          "what": "no rotation: delete and add again"
+        }
+      ],
+      "extra": true
+    }
+  ],
+  "gaps": [
+    {
+      "id": "GAP-067",
+      "title": "Reads through the company API are not written to the audit log",
+      "category": "Not audit-logged",
+      "description": "A Read key (issued by one admin, valid up to 365 days) can list every record of seven registers through GET /api/v1/<collection>. Each read only increments a usage counter and the key's last-used time; no audit entry records which collection was read, when or by which key, while pushes are audited.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/apikeys.ts",
+          "find": "return ok({ data: (await t.list<Record<string, unknown>>(kind)).map((x) => strip(x.data)) });",
+          "what": "read returns the whole register with no audit entry"
+        },
+        {
+          "file": "front-end/src/server/ws/apikeys.ts",
+          "find": "await t.audit(\"api.event.pushed\", `${ev} ${res} ${status}",
+          "what": "pushes are audited"
+        }
+      ],
+      "risk": "M",
+      "recommendation": "Write an audit entry per read call (key id, collection, record count, IP), or a rate-limited summary per key and hour."
+    }
+  ]
+}

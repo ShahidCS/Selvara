@@ -1,0 +1,860 @@
+{
+  "slug": "people",
+  "name": "People & Devices",
+  "area": "Workspace › Internal risk",
+  "routes": [
+    "/ws/people"
+  ],
+  "purpose": "The company's workforce: its active members (with MFA enrolment from the authentication service and their access grants) and contractors added by an admin or owner. It is where a member's MFA reset is requested and approved and where people are offboarded. Device posture is shown as 'Not connected' until a device integration exists.",
+  "objects": [
+    {
+      "name": "Member (read-only here)",
+      "fields": [
+        "name",
+        "company role",
+        "MFA enrolled (from the authentication service)",
+        "access grants",
+        "device posture: Not connected"
+      ],
+      "ownedBy": "the membership (managed in Team)"
+    },
+    {
+      "name": "Contractor",
+      "fields": [
+        "id (PP-n)",
+        "name (required, 100)",
+        "role",
+        "department",
+        "added by, added at"
+      ],
+      "ownedBy": "the admin or owner who added it"
+    },
+    {
+      "name": "MFA reset request",
+      "fields": [
+        "person",
+        "three identity checks",
+        "reason and details",
+        "ticket",
+        "named approver",
+        "approvals needed (1 or 2)",
+        "expiry 24 h"
+      ],
+      "ownedBy": "the requesting admin"
+    },
+    {
+      "name": "Offboarding request (privileged)",
+      "fields": [
+        "person",
+        "transfer-to admin or owner",
+        "expiry 72 h"
+      ],
+      "ownedBy": "the requesting admin or owner"
+    }
+  ],
+  "states": [
+    {
+      "name": "Active",
+      "meaning": "Member or contractor on record."
+    },
+    {
+      "name": "MFA reset pending / offboarding pending",
+      "meaning": "A four-eyes request waits for its approver(s)."
+    },
+    {
+      "name": "Offboarded",
+      "meaning": "Membership Removed (row kept), sessions ended, grants revoked, pending requests denied, delegations ended, controls and policies transferred; contractor record removed (soft)."
+    }
+  ],
+  "transitions": [
+    {
+      "from": "(none)",
+      "to": "Active",
+      "action": "Add contractor",
+      "by": "Company Admin or Owner"
+    },
+    {
+      "from": "Active",
+      "to": "MFA reset pending",
+      "action": "Request member MFA reset",
+      "by": "Company Admin (not for themselves)"
+    },
+    {
+      "from": "MFA reset pending",
+      "to": "Active (MFA reset applied)",
+      "action": "Approve (final vote)",
+      "by": "named approver (or delegate) and, for a privileged member, a second admin or owner"
+    },
+    {
+      "from": "Active",
+      "to": "Offboarded",
+      "action": "Offboard (non-privileged)",
+      "by": "Company Admin or Owner (not themselves)"
+    },
+    {
+      "from": "Active",
+      "to": "Offboarding pending",
+      "action": "Offboard (privileged)",
+      "by": "Company Admin or Owner"
+    },
+    {
+      "from": "Offboarding pending",
+      "to": "Offboarded",
+      "action": "Approve",
+      "by": "a different Company Admin or Owner (not the subject)"
+    },
+    {
+      "from": "any pending",
+      "to": "Active",
+      "action": "Reject, withdraw or expiry",
+      "by": "approver, requester, system"
+    }
+  ],
+  "steps": [
+    "**Company Admin** confirms their password, checks identity three ways, enters reason and ticket and names an approver → the request (24 h) is logged and the named approver is told",
+    "**Named approver** (or their live delegate), with password re-confirmed, approves with a reason → for a privileged member a second admin or owner must also approve → MFA factors and recovery codes are removed, every session ends, the member is told in-app and by email",
+    "**Company Admin or Owner** offboards a person, choosing an admin or owner to receive owned controls and policies → immediate for a non-privileged person; otherwise a second admin or owner approves within 72 h"
+  ],
+  "sod": [
+    "MFA reset: requester is an admin, never for themselves; approver is a different admin or owner, never the subject; the named approver (or delegate) must decide; two approvers for a privileged member with the named one among them; one vote per person; reason; step-up on approval; database refuses a vote by the requester or subject.",
+    "Offboarding: never yourself; privileged person needs a second admin or owner who is not the requester or the subject; never the last admin.",
+    "Delegation of the named approver slot is admin/owner only, 1-14 days, no chains or loops; a delegate cannot decide a request the delegator raised or is excluded from."
+  ],
+  "deletion": [
+    "No delete route. Offboarding marks the membership Removed (kept), soft-removes the contractor record and grants, and records everything in the audit log.",
+    "Account erasure (EDGE-19) is a separate platform action by two super admins after the person has left every company."
+  ],
+  "notifications": [
+    {
+      "trigger": "MFA reset requested",
+      "recipients": "the named approver",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "MFA reset applied",
+      "recipients": "the member",
+      "channel": "in-app and email"
+    },
+    {
+      "trigger": "Delegation created",
+      "recipients": "the delegate",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "Offboarding requested or decided",
+      "recipients": "none (the request appears in the module's approvals list)",
+      "channel": "none"
+    }
+  ],
+  "auditEvents": [
+    {
+      "event": "contractor.added",
+      "when": "contractor added",
+      "fields": "actor, time, name, IP <IP>"
+    },
+    {
+      "event": "person.mfa.reset.requested, approval.mfa-reset-member.requested / approval.recorded / approved / rejected / withdrawn / on_behalf, person.mfa.reset (applied), person.mfa.reset.expired",
+      "when": "MFA reset flow",
+      "fields": "actor, time, person, ticket, named approver, approvers, reason, request id"
+    },
+    {
+      "event": "person.offboard.requested, person.offboarded, member.removed, access.revoked, access.request.denied, delegation.revoked",
+      "when": "offboarding",
+      "fields": "actor, time, person, transfer-to, counts of grants, requests, controls and policies"
+    }
+  ],
+  "edgeCases": [
+    {
+      "case": "Owner leaves the company",
+      "behaviour": "Offboarding moves the leaver's controls and policies to the chosen admin or owner; risks, risk treatment actions, issues and AI systems they own are not moved (see gap)."
+    },
+    {
+      "case": "Role downgraded mid-workflow",
+      "behaviour": "Roles are read at every request. A named approver who is no longer admin or owner is refused (approver roles) and the request expires; a delegate who loses the role cannot use the delegation."
+    },
+    {
+      "case": "Record reassigned",
+      "behaviour": "Not applicable; people records have no owner. A pending MFA reset keeps its named approver; delegation is the way to hand the slot over."
+    },
+    {
+      "case": "Plan limit reached",
+      "behaviour": "No plan limit in code; the member list reads at most 500 members."
+    },
+    {
+      "case": "File upload rejected",
+      "behaviour": "No uploads in this module."
+    }
+  ],
+  "specific": [
+    {
+      "q": "What is recorded?",
+      "a": "Active members (name, company role, MFA enrolment from the authentication service, access grants) and contractors (name, role, department, who added them and when). Device posture is 'Not connected' (no device source yet). MFA reset and offboarding requests are four-eyes requests in the approvals table."
+    },
+    {
+      "q": "Who edits?",
+      "a": "No one edits a person here (member roles change in Team). Company Admins and Owners add contractors and offboard; only Company Admins request a member MFA reset."
+    },
+    {
+      "q": "Any approval?",
+      "a": "MFA reset: named approver (another admin or owner, or their delegate), two approvers for a privileged member, 24 h, step-up on approval. Offboarding a privileged person: a second admin or owner, 72 h, step-up. Offboarding a non-privileged person and adding contractors need no approval."
+    }
+  ],
+  "demoDifferences": [
+    "Demo workforce is seed people with invented device posture; production uses real members and shows 'Not connected'.",
+    "Demo compares names (personKey); production compares user ids.",
+    "Demo offboarding and revocation touch only in-memory data; production ends the membership and sessions and revokes grants."
+  ],
+  "actions": [
+    {
+      "action": "View (list)",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Platform staff are refused by every workspace route (wsRoute: platform sessions have no company). A support session reads only a company's members, sign-in setting and audit log, never this module.",
+        "support": "Same as Platform Super Admin: no workspace module access; a support session does not open this module."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/people.ts",
+          "find": "const data = wsRoute(h, \"people\", async (d, _r, c) => ok(await tx(d, c, async (t) => {",
+          "what": "list route, module people"
+        },
+        {
+          "file": "front-end/src/server/ws/common.ts",
+          "find": "if (mod && !modAllowed(c.a.role, mod)) return err(403, \"Not permitted.\");",
+          "what": "module gate from ROLE_MODS (deny by default)"
+        },
+        {
+          "file": "front-end/src/data/roles.json",
+          "find": "\"ROLE_MODS\"",
+          "what": "ROLE_MODS: risk opens for admin (all), owner and analyst; issues for admin, owner, analyst; people and ai for admin and owner; access for admin, owner and employee"
+        },
+        {
+          "file": "front-end/src/server/ws/common.ts",
+          "find": "if (c.a.platform || !c.a.company) return err(403, \"Not permitted.\");",
+          "what": "every workspace route refuses platform sessions"
+        }
+      ]
+    },
+    {
+      "action": "View (detail)",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/people.ts",
+          "find": "export async function personOf(",
+          "what": "person built from the same workforce list"
+        }
+      ]
+    },
+    {
+      "action": "Create",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Add a contractor (name, role, department). Members join through Team, not here."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/people.ts",
+          "find": "refuse(roleBlock(c.actor.role, \"adding contractors\", \"admin\", \"owner\"));",
+          "what": "admin or owner"
+        }
+      ]
+    },
+    {
+      "action": "Edit",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/people.ts",
+          "find": "return { \"GET ws/data/people\": data, \"POST ws/people/contractors\": addContractor",
+          "what": "route table: no edit route"
+        }
+      ]
+    },
+    {
+      "action": "Edit after approval",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/lib/rules.ts",
+          "find": "export function approvalBlock(",
+          "what": "only Pending requests can be decided"
+        }
+      ]
+    },
+    {
+      "action": "Assign / reassign",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/people.ts",
+          "find": "return { \"GET ws/data/people\": data, \"POST ws/people/contractors\": addContractor",
+          "what": "route table: no assignment"
+        }
+      ]
+    },
+    {
+      "action": "Submit for review",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Request a member MFA reset (not for themselves; MFA enrolled; three identity checks, reason, ticket, named approver; password confirmed in the last few minutes) or offboard a privileged person (request for a second approver).",
+        "owner": "Offboarding of a privileged person only; cannot request an MFA reset."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/people.ts",
+          "find": "refuse(roleBlock(me.role, \"request a member MFA reset\", \"admin\"));",
+          "what": "MFA reset: admin only"
+        },
+        {
+          "file": "front-end/src/server/ws/people.ts",
+          "find": "kind: \"offboard\", title:",
+          "what": "privileged offboarding request"
+        }
+      ]
+    },
+    {
+      "action": "Approve",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Not the requester or the subject; one vote each; reason of 10+ characters; password re-confirmed. MFA reset: the named approver or their live delegate decides; a privileged member needs two approvers including the named one. Offboarding: any other admin or owner.",
+        "owner": "As Company Admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/flow.ts",
+          "find": "\"POST ws/approvals/:id/:decision\": decide",
+          "what": "decision route"
+        },
+        {
+          "file": "front-end/src/server/ws/flow.ts",
+          "find": "if (decision === \"approve\" && a.kind !== \"access-request\") await stepUp(d, c);",
+          "what": "step-up on approval"
+        },
+        {
+          "file": "front-end/src/server/ws/flow.ts",
+          "find": "if (namedId && a.needs < 2 && !as.ok) refuse(",
+          "what": "named approver rule"
+        },
+        {
+          "file": "supabase/migrations/0003_tenancy_foundation.sql",
+          "find": "create trigger approval_vote_guard",
+          "what": "database refuses a vote by the requester or a forbidden person"
+        }
+      ]
+    },
+    {
+      "action": "Reject / return",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Same people rules as approving (no step-up); reason of 10+ characters.",
+        "owner": "As Company Admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/flow.ts",
+          "find": "const mod = a.kind === \"access-request\" ? \"access\" : \"people\";",
+          "what": "module check for the kind"
+        }
+      ]
+    },
+    {
+      "action": "Comment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/people.ts",
+          "find": "return { \"GET ws/data/people\": data, \"POST ws/people/contractors\": addContractor",
+          "what": "route table: no comment route"
+        }
+      ]
+    },
+    {
+      "action": "Upload attachment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/people.ts",
+          "find": "return { \"GET ws/data/people\": data, \"POST ws/people/contractors\": addContractor",
+          "what": "route table: no upload route"
+        }
+      ]
+    },
+    {
+      "action": "Download / export",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "'Export selected' CSV of the workforce (names, roles, MFA status) built in the browser; not audit-logged.",
+        "owner": "As Company Admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/features/people/PeopleModule.tsx",
+          "find": "exportName=\"people\"",
+          "what": "table export"
+        },
+        {
+          "file": "front-end/src/components/ui/DataTable.tsx",
+          "find": "const exportSelected = () => {",
+          "what": "'Export selected' builds a CSV in the browser from loaded rows; no server call, no audit entry"
+        }
+      ]
+    },
+    {
+      "action": "Archive",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/people.ts",
+          "find": "return { \"GET ws/data/people\": data, \"POST ws/people/contractors\": addContractor",
+          "what": "route table: no archive route"
+        }
+      ]
+    },
+    {
+      "action": "Restore",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/people.ts",
+          "find": "return { \"GET ws/data/people\": data, \"POST ws/people/contractors\": addContractor",
+          "what": "route table: no restore route"
+        }
+      ]
+    },
+    {
+      "action": "Soft delete",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Offboarding: not themselves; password re-confirmed; owned controls and policies go to another admin or owner; never the last admin; a privileged person needs a second admin or owner. Membership ends (row kept), grants and contractor record are soft-removed.",
+        "owner": "As Company Admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/people.ts",
+          "find": "refuse(roleBlock(me.role, \"offboarding\", \"admin\", \"owner\"));",
+          "what": "admin or owner"
+        },
+        {
+          "file": "front-end/src/server/ws/people.ts",
+          "find": "if (pid === me.id) refuse(\"Segregation of duties: you cannot offboard yourself.\");",
+          "what": "not self"
+        },
+        {
+          "file": "front-end/src/server/ws/store.ts",
+          "find": "/** Marks the record removed (it stays, for the audit trail). */",
+          "what": "removal sets deleted_ms; the row stays"
+        }
+      ]
+    },
+    {
+      "action": "Hard delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {
+        "super": "Account erasure is a platform action in the Admin Console (two super admins), not part of this module."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/people.ts",
+          "find": "return { \"GET ws/data/people\": data, \"POST ws/people/contractors\": addContractor",
+          "what": "route table: no hard delete"
+        }
+      ]
+    },
+    {
+      "action": "Change owner",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {
+        "admin": "Not applicable to people; offboarding transfers the leaver's controls and policies (see extra action)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/people.ts",
+          "find": "return { \"GET ws/data/people\": data, \"POST ws/people/contractors\": addContractor",
+          "what": "route table"
+        }
+      ]
+    },
+    {
+      "action": "Bulk import",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/people.ts",
+          "find": "return { \"GET ws/data/people\": data, \"POST ws/people/contractors\": addContractor",
+          "what": "route table: no import"
+        }
+      ]
+    },
+    {
+      "action": "Bulk edit",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/people.ts",
+          "find": "return { \"GET ws/data/people\": data, \"POST ws/people/contractors\": addContractor",
+          "what": "route table: no bulk route"
+        }
+      ]
+    },
+    {
+      "action": "Request member MFA reset",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Not for themselves; member must have MFA; three identity checks, reason from the list, details, ticket such as SEC-1234, named approver among other admins/owners; 24 h; two approvers for a privileged member."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/people.ts",
+          "find": "if (p.id === me.id) refuse(\"Segregation of duties: self-service MFA reset is not allowed through this flow.\");",
+          "what": "not self"
+        },
+        {
+          "file": "front-end/src/server/ws/people.ts",
+          "find": "const needs: 1 | 2 = privileged(p) ? 2 : 1;",
+          "what": "two approvers for privileged"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Offboard",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Immediate for a non-privileged person; a privileged person (admin/owner role or Admin-level grant) needs a second admin or owner within 72 h.",
+        "owner": "As Company Admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/people.ts",
+          "find": "kind: \"offboard\", title:",
+          "what": "second approver for privileged"
+        },
+        {
+          "file": "front-end/src/server/ws/people.ts",
+          "find": "The last remaining admin cannot be offboarded.",
+          "what": "last admin protected"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Withdraw own MFA reset or offboarding request",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Only the requester, while pending.",
+        "owner": "Only the requester (offboarding requests), while pending."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/flow.ts",
+          "find": "if (a.requestedBy !== me.id) refuse(\"Only the requester can withdraw a request.\");",
+          "what": "requester only"
+        }
+      ],
+      "extra": true
+    }
+  ],
+  "gaps": [
+    {
+      "id": "GAP-037",
+      "title": "Offboarding leaves risks, issues and AI systems with the leaver",
+      "category": "Missing server check",
+      "description": "Offboarding transfers only controls and policies. Risks, risk treatment actions, issues and AI systems keep the removed person as owner; acceptance-expiry notices and My Work items go to a removed account, and a risk's owner can only be changed through an approved import.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/people.ts",
+          "find": "for (const c of await t.list<{ ownerId?: string; owner?: string }>(\"control\"))",
+          "what": "only controls (and policies) are transferred"
+        },
+        {
+          "file": "front-end/src/features/people/OffboardForm.tsx",
+          "find": "ownership of controls and policies is transferred",
+          "what": "UI states the scope"
+        },
+        {
+          "file": "docs/guides/checklist/people.md",
+          "find": "transfer ownership atomically",
+          "what": "documented expectation"
+        }
+      ],
+      "risk": "M",
+      "recommendation": "Transfer (or list for reassignment) owned risks, actions, issues and AI systems in the same unit of work, and add a direct, audited risk-owner change."
+    },
+    {
+      "id": "GAP-038",
+      "title": "Workforce export is not audit-logged",
+      "category": "Not audit-logged",
+      "description": "'Export selected' on People produces a CSV of names, roles and MFA enrolment in the browser without an audit entry.",
+      "evidence": [
+        {
+          "file": "front-end/src/features/people/PeopleModule.tsx",
+          "find": "exportName=\"people\"",
+          "what": "table export"
+        },
+        {
+          "file": "front-end/src/components/ui/DataTable.tsx",
+          "find": "const exportSelected = () => {",
+          "what": "'Export selected' builds a CSV in the browser from loaded rows; no server call, no audit entry"
+        }
+      ],
+      "risk": "M",
+      "recommendation": "Record personal-data exports through POST ws/exports."
+    },
+    {
+      "id": "GAP-039",
+      "title": "Owners see 'Reset MFA' but the server refuses them",
+      "category": "UI/API mismatch",
+      "description": "The People screens enable Reset MFA for every role that opens the module (admin and owner); only a Company Admin may request a member MFA reset, so an Owner fills in the form and is refused.",
+      "evidence": [
+        {
+          "file": "front-end/src/services/people.ts",
+          "find": "export const canManagePeople = (roleId: string) => modAllowed(roleId, \"ws\", \"people\");",
+          "what": "UI gate is module access"
+        },
+        {
+          "file": "front-end/src/features/people/PersonDetail.tsx",
+          "find": "<Icon name=\"refresh\" />Reset MFA</button>",
+          "what": "button shown when canAct"
+        },
+        {
+          "file": "front-end/src/server/ws/people.ts",
+          "find": "refuse(roleBlock(me.role, \"request a member MFA reset\", \"admin\"));",
+          "what": "server: admin only"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Show Reset MFA only to Company Admins (or explain why it is disabled)."
+    }
+  ]
+}

@@ -1,0 +1,481 @@
+{
+  "slug": "ropa",
+  "name": "Records of Processing (RoPA)",
+  "area": "Workspace and Admin Console",
+  "routes": [],
+  "purpose": "A GDPR Article 30 Record of Processing Activities shown as a tab of the workspace Audit Logs: 17 fixed reference activities (PA-01 to PA-17) with purpose, lawful basis, subjects, data, recipients, transfers, retention and security measures, each log entry tagged to one by a heuristic. It is reference data shipped with the application, not a register companies maintain. In production the Admin Console audit log has no RoPA tab.",
+  "objects": [
+    {
+      "name": "Processing activity",
+      "fields": [
+        "id PA-nn",
+        "scope (tenant, platform, both)",
+        "name",
+        "purpose",
+        "basis",
+        "subjects",
+        "data",
+        "recipients",
+        "transfers",
+        "retention",
+        "tom"
+      ],
+      "ownedBy": "fixed in the code (front-end/src/data/platform.json); the DPO owns the real register outside the app"
+    }
+  ],
+  "states": [
+    {
+      "name": "Fixed reference register",
+      "meaning": "No lifecycle: the activities are static data; nothing is drafted, approved, versioned or changed in the app."
+    }
+  ],
+  "transitions": [],
+  "steps": [
+    "**Company Admin** opens Audit Logs › RoPA register → the browser shows the 17 activities from the application bundle and how many loaded log entries map to each (client-side heuristic).",
+    "**Company Admin** exports JSON or CSV → the server records `ropa.exported` (admin only) → the browser then builds the file from the same static data."
+  ],
+  "sod": [
+    "Not applicable: there is no maintenance or approval workflow."
+  ],
+  "deletion": [
+    "Not applicable: activities cannot be added, changed or deleted in the app (only by a code change to the data file)."
+  ],
+  "notifications": [
+    {
+      "trigger": "None",
+      "recipients": "—",
+      "channel": "none"
+    }
+  ],
+  "auditEvents": [
+    {
+      "event": "ropa.exported",
+      "when": "RoPA export from the workspace Audit Logs",
+      "fields": "actor, time, target \"RoPA register, CSV|JSON\", <IP> (written before the browser builds the file)"
+    }
+  ],
+  "edgeCases": [
+    {
+      "case": "Owner leaves the company",
+      "behaviour": "Not applicable: activities have no owner in the app."
+    },
+    {
+      "case": "Role downgraded mid-workflow",
+      "behaviour": "A Company Admin who is downgraded loses Audit Logs and the RoPA tab; the export record route refuses non-admins."
+    },
+    {
+      "case": "Record reassigned",
+      "behaviour": "Not applicable."
+    },
+    {
+      "case": "Plan limit reached",
+      "behaviour": "No plan limit; the RoPA export does not count toward the 10-an-hour audit-log export limit."
+    },
+    {
+      "case": "File upload rejected",
+      "behaviour": "No uploads in this module."
+    }
+  ],
+  "specific": [
+    {
+      "q": "Who maintains processing activities?",
+      "a": "Nobody in the app: not implemented. The register is a fixed list of 17 activities in front-end/src/data/platform.json (ROPA), the same for every company and including platform-only activities; changing it needs a code release."
+    },
+    {
+      "q": "Who approves processing activities?",
+      "a": "Not implemented: there is no review, approval or versioning."
+    },
+    {
+      "q": "Who can view and export it?",
+      "a": "Company Admins only (it is a tab of the admin-only workspace Audit Logs). Export JSON/CSV: Company Admin; the server records ropa.exported and refuses any other role, then the browser builds the file from the static data. Platform staff: no RoPA view in the production Admin Console (the demonstration has one)."
+    },
+    {
+      "q": "How are log entries linked to activities?",
+      "a": "By ropaFor, a client-side heuristic on action and category, labelled in the code as a demo mapping; it is not stored with the entry."
+    }
+  ],
+  "demoDifferences": [
+    "The demonstration Admin Console audit log has a RoPA tab and export (posting to /admin/audit/ropa/exports, which has no server route); production's Admin Console audit log (ApiAdminLog) has none.",
+    "The demonstration evidence package includes the RoPA register; production packages contain only log entries.",
+    "Demo RoPA export is logged in the platform (admin) log; production logs ropa.exported in the company log."
+  ],
+  "actions": [
+    {
+      "action": "View (list)",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Static data shown on the Audit Logs RoPA tab; no server read (gate = module access).",
+        "super": "No RoPA tab in the production Admin Console; no workspace access.",
+        "support": "As super."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/features/auditlog/AuditLogModule.tsx",
+          "find": "a reference register to adapt to your company",
+          "what": "RoPA tab in the workspace Audit Logs"
+        },
+        {
+          "file": "front-end/src/data/platform.json",
+          "find": "\"ROPA\": [",
+          "what": "fixed register"
+        },
+        {
+          "file": "front-end/src/features/adminlog/ApiAdminLog.tsx",
+          "find": "Each company's own log stays in that company's workspace.",
+          "what": "production Admin Console log has no RoPA tab"
+        }
+      ]
+    },
+    {
+      "action": "View (detail)",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Each activity card shows every field."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/lib/ropa.ts",
+          "find": "export const ropaById = (id: string) => ROPA.find((p) => p.id === id);",
+          "what": "lookup over the static register"
+        }
+      ]
+    },
+    {
+      "action": "Create",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Edit",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Edit after approval",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Assign / reassign",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Submit for review",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Approve",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Reject / return",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Comment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Upload attachment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Download / export",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "The server records ropa.exported first (admins only); the browser then builds JSON or CSV from the static register."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/routes.ts",
+          "find": "else if (action === \"ropa.exported\") { if (c.actor.role !== \"admin\") refuse(\"Not permitted.\");",
+          "what": "admin-only export record"
+        },
+        {
+          "file": "front-end/src/server/ws/routes.ts",
+          "find": "\"ropa.exported\": \"auditlog\"",
+          "what": "export kind belongs to auditlog"
+        },
+        {
+          "file": "front-end/src/features/auditlog/services/auditlog.ts",
+          "find": "JSON.stringify({ action: \"ropa.exported\", target: fmt })",
+          "what": "browser records then downloads"
+        },
+        {
+          "file": "front-end/src/lib/ropa.ts",
+          "find": "export function downloadRopa(fmt: \"json\" | \"csv\"): boolean {",
+          "what": "file built in the browser"
+        }
+      ]
+    },
+    {
+      "action": "Archive",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Restore",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Soft delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Hard delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Change owner",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Bulk import",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Bulk edit",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    }
+  ],
+  "gaps": [
+    {
+      "id": "GAP-072",
+      "title": "RoPA is a fixed reference list, not a maintained register",
+      "category": "Not implemented",
+      "description": "Processing activities cannot be added, edited, approved, versioned or attributed to an owner in the app; every company sees the same 17 activities (including platform-only ones) from the application bundle, although the production screen calls it \"a reference register to adapt to your company\". The event-to-activity mapping is a client-side heuristic.",
+      "evidence": [
+        {
+          "file": "front-end/src/lib/ropa.ts",
+          "find": "The mapping from log entries to processing activities is a demo heuristic; the DPO owns the real register (Art. 30).",
+          "what": "fixed register and heuristic"
+        },
+        {
+          "file": "front-end/src/features/auditlog/AuditLogModule.tsx",
+          "find": "a reference register to adapt to your company",
+          "what": "screen implies it can be adapted"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Either build a per-company register (owner, review, approval, versions, audit entries) or label the tab as a read-only template to copy into the DPO's own register."
+    }
+  ]
+}

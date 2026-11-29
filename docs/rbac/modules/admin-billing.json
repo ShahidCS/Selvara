@@ -1,0 +1,1067 @@
+{
+  "slug": "admin-billing",
+  "name": "Billing (platform)",
+  "area": "Admin Console",
+  "routes": [
+    "/admin/billing",
+    "/admin/billing/[tenantId]"
+  ],
+  "purpose": "The platform's billing ledger: each company's billing account, invoices issued with the exchange rate and tax locked in, and every payment, credit, refund, write-off and void as a ledger entry with a reason and ticket. Elevated platform super admins make changes; large or sensitive ones (price list, amounts above USD 1,000, write-offs) need a second elevated super admin. Card payments arrive only through the payment provider's signed webhook.",
+  "objects": [
+    {
+      "name": "Billing account",
+      "fields": [
+        "company (required)",
+        "plan (from the price list)",
+        "cycle (Monthly, Quarterly, Annual)",
+        "currency (two-decimal, from rates list)",
+        "tax country",
+        "contact name and email (required)",
+        "address",
+        "method (bank transfer or card)",
+        "status (Trial, Active)",
+        "trial end (up to 90 days at set-up)",
+        "next period",
+        "pending plan"
+      ],
+      "ownedBy": "the platform (platform_records, tenant_id = the company); created by an elevated super admin"
+    },
+    {
+      "name": "Invoice",
+      "fields": [
+        "id INV-YYYY-nnnnn",
+        "period",
+        "lines",
+        "subtotal, tax type and rate, total (integer minor units)",
+        "rate per USD locked at issue",
+        "status (Open, Paid, Void, Written off; Past due shown)",
+        "paid, credited, refunded, written off"
+      ],
+      "ownedBy": "the platform; read by the company's admins"
+    },
+    {
+      "name": "Ledger entry",
+      "fields": [
+        "type (payment, credit, refund, markpaid, writeoff, void, unmatched)",
+        "amount",
+        "reason",
+        "ticket",
+        "by",
+        "approval id",
+        "provider reference"
+      ],
+      "ownedBy": "the platform"
+    },
+    {
+      "name": "Price list",
+      "fields": [
+        "version",
+        "plans: monthly USD price and seats"
+      ],
+      "ownedBy": "the platform; changed only by an approved four-eyes request"
+    },
+    {
+      "name": "Plan-change request (company)",
+      "fields": [
+        "plan",
+        "asked by",
+        "time",
+        "platform answer (accepted/declined, by, reason)"
+      ],
+      "ownedBy": "the asking Company Admin's company"
+    }
+  ],
+  "states": [
+    {
+      "name": "Account Trial / Active",
+      "meaning": "Trial accounts are invoiced from the trial end; the first invoice turns Trial into Active."
+    },
+    {
+      "name": "Invoice Open (Past due)",
+      "meaning": "Amount still due; shown as Past due after 30 days."
+    },
+    {
+      "name": "Invoice Paid",
+      "meaning": "Nothing outstanding (payments, mark paid or credits)."
+    },
+    {
+      "name": "Invoice Void",
+      "meaning": "Cancelled while unpaid."
+    },
+    {
+      "name": "Invoice Written off",
+      "meaning": "Outstanding amount written off (always four-eyes)."
+    },
+    {
+      "name": "Platform request Pending / Approved / Rejected / Withdrawn / Expired",
+      "meaning": "For price-list changes and finance actions needing a second approver."
+    }
+  ],
+  "transitions": [
+    {
+      "from": "(none)",
+      "to": "Open",
+      "action": "Issue invoices",
+      "by": "an elevated Platform Super Admin (single)"
+    },
+    {
+      "from": "Open",
+      "to": "Paid",
+      "action": "Payment / Mark paid / Credit to zero",
+      "by": "payment provider webhook; or an elevated super admin (above USD 1,000 with a second elevated super admin)"
+    },
+    {
+      "from": "Open",
+      "to": "Void",
+      "action": "Void",
+      "by": "elevated super admin; second elevated super admin above USD 1,000 or without an applied rate"
+    },
+    {
+      "from": "Open",
+      "to": "Written off",
+      "action": "Write off",
+      "by": "elevated super admin asks; a second elevated super admin always approves"
+    },
+    {
+      "from": "Price list vN",
+      "to": "Price list vN+1",
+      "action": "Change the price list",
+      "by": "elevated super admin asks; a second elevated super admin approves"
+    }
+  ],
+  "steps": [
+    "**Platform Super Admin** (elevated) sets up a company's billing account with a reason and ticket → the server checks plan, country, currency and method against the price list and rates → billing.account.created goes to the platform log and the company's log",
+    "**Platform Super Admin** (elevated) issues invoices up to a day at most a month ahead → each due account gets an invoice with today's applied rate and its country's tax locked in → billing contacts are emailed when email is set up",
+    "**Platform Super Admin** (elevated) credits, refunds, marks paid or voids with a reason (>= 15) and ticket → at or below USD 1,000 (counting earlier single-person amounts on that invoice) it applies at once; above it, without an applied rate, or for any write-off, it becomes a request → **a second elevated super admin** approves and the invoice is checked again before the ledger entry is written (card refunds go to the provider last)",
+    "**Platform Super Admin** (elevated) proposes a new price list → **a second elevated super admin** approves → a new price-list version applies to invoices issued afterwards",
+    "**Company Admin** asks for another plan in workspace Billing → **an elevated super admin** accepts (applies from the next invoice) or declines with a reason",
+    "**Payment provider** confirms a card payment through its signed webhook → the payment is recorded once per event; money that does not fit the invoice is kept apart for review"
+  ],
+  "sod": [
+    "Every change needs a live elevation of a platform super admin; support reads only.",
+    "Four-eyes (a second, different elevated super admin; never the requester; reason >= 10): every price-list change; credit, refund, mark paid and void above USD 1,000 or in a currency without an applied rate (the threshold includes earlier single-person amounts on the same invoice, so amounts cannot be split); every write-off.",
+    "Single elevated super admin (audited, reason >= 15 and ticket where applicable): set up or change a billing account, issue invoices, finance actions at or below the threshold, payment links, resend an invoice, accept or decline a company's plan change.",
+    "The database refuses every write to platform_records unless the caller is an elevated super admin or the verified webhook (payments only); a company writes only its own plan-change and checkout requests through company_billing_request.",
+    "Approved requests are re-checked against the current invoice when applied."
+  ],
+  "deletion": [
+    "Nothing is deleted: platform_records rows keep a deleted_ms marker, but no route sets it; the application role has no DELETE on platform_records.",
+    "Invoices are corrected only by ledger entries (credit, refund, void, write-off), never edited.",
+    "Retention per tax law (DATA_RETENTION.md); no purge of billing records is built."
+  ],
+  "notifications": [
+    {
+      "trigger": "Invoice issued",
+      "recipients": "the account's billing contact",
+      "channel": "email (when email is set up)"
+    },
+    {
+      "trigger": "Invoice emailed again",
+      "recipients": "the billing contact",
+      "channel": "email"
+    },
+    {
+      "trigger": "Price-list or finance request needing approval",
+      "recipients": "none (listed under Requests)",
+      "channel": "none"
+    },
+    {
+      "trigger": "Billing change to a company",
+      "recipients": "the company's own audit log (actor 'Platform')",
+      "channel": "in-app (audit log)"
+    }
+  ],
+  "auditEvents": [
+    {
+      "event": "billing.account.created / billing.account.updated",
+      "when": "account set up or changed",
+      "fields": "company code, plan, cycle, currency, tax country, method, reason, ticket; platform and company log"
+    },
+    {
+      "event": "invoice.issued / invoices.issued",
+      "when": "invoices issued",
+      "fields": "invoice id, company, total, period, rate, tax; summary with skipped accounts"
+    },
+    {
+      "event": "invoice.<kind>.applied (credit, refund, markpaid, writeoff, void)",
+      "when": "a finance action is applied",
+      "fields": "invoice, amount, reason, ticket, approval id, by (single super admin or requester and approver)"
+    },
+    {
+      "event": "approval.billing.<kind>.requested / approved / rejected / withdrawn / expired; approval.billing.pricing.*",
+      "when": "four-eyes steps",
+      "fields": "actor, title, reason"
+    },
+    {
+      "event": "pricing.updated",
+      "when": "a price-list request is approved",
+      "fields": "version, plans and prices, reason, ticket, requester and approver"
+    },
+    {
+      "event": "invoice.payment_link.created; invoice.payment.received / invoice.payment.review; billing.plan_change.accepted / declined; email.sent",
+      "when": "payment link, provider payment, plan decision, emails",
+      "fields": "invoice, amount, mode, reason; masked address for email"
+    }
+  ],
+  "edgeCases": [
+    {
+      "case": "Owner leaves the company",
+      "behaviour": "Billing accounts have a contact (name, email), not an owner; changing it is a single elevated super admin change with a reason and ticket. A plan request from an admin who later leaves stays for the platform to decide."
+    },
+    {
+      "case": "Role downgraded mid-workflow",
+      "behaviour": "A super admin who loses the role or elevation can no longer apply or approve (server and database checks); an approved request was applied inside the decision's transaction; finance requests are re-checked against the invoice when approved."
+    },
+    {
+      "case": "Record reassigned",
+      "behaviour": "Not applicable: invoices and accounts keep their company for ever (platform_records_guard refuses a change of kind, id or company)."
+    },
+    {
+      "case": "Plan limit reached",
+      "behaviour": "Seats are on the price list but no server code enforces them. A company may have one waiting plan-change request. Finance amounts above USD 1,000 need a second approver."
+    },
+    {
+      "case": "File upload rejected",
+      "behaviour": "No uploads in this module."
+    }
+  ],
+  "specific": [
+    {
+      "q": "Who changes prices and plans?",
+      "a": "The price list (plans with monthly USD price and seats) is changed only by four-eyes: an elevated super admin proposes it with a reason and ticket and a second, different elevated super admin approves; the new version applies to invoices issued afterwards. A single elevated super admin sets or changes a company's billing account plan, and accepts or declines a Company Admin's plan-change request (applies from the next invoice)."
+    },
+    {
+      "q": "What is the four-eyes rule?",
+      "a": "A second elevated platform super admin (never the requester, reason >= 10, within 24 h) approves: every price-list change; every write-off; credits, refunds, mark-paid and voids above USD 1,000 (converted with the invoice's locked rate and counting earlier single-person amounts on the same invoice) or in a currency without an applied rate. Below that, one elevated super admin applies it with a reason (>= 15) and ticket. The invoice is checked again when an approved request is applied."
+    },
+    {
+      "q": "Who issues invoices or credits?",
+      "a": "Any elevated platform super admin issues invoices (single person, up to a day at most one month ahead, rates and tax locked in) and applies credits at or below USD 1,000; larger credits go to a second super admin. Platform Support reads only. Card payments are recorded only from the payment provider's signed webhook, never by a person."
+    },
+    {
+      "q": "Can company roles reach this module?",
+      "a": "No: every admin/billing route refuses a company session (platform: false) and ROLE_MODS gives company roles no admin space. Indirectly, a Company Admin (only) uses workspace Billing to read its own invoices, ask for a plan change and pay on the provider's page; the request lands in this module's plan-request list for the platform to decide."
+    }
+  ],
+  "demoDifferences": [
+    "The demo price list also covers module and usage pricing; production prices plans only (monthly price and seats).",
+    "Demo invoice actions include Retry and a Print view, and support passes the role check but cannot elevate; production refuses support outright.",
+    "Demo approvals live in memory and amounts use seed rates; production uses integer minor units, locked rates and a persisted approvals table."
+  ],
+  "actions": [
+    {
+      "action": "View (list)",
+      "cells": {
+        "super": "Y",
+        "support": "Y",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const billingData = staff(async (d, _r, c) =>",
+          "what": "accounts, invoices, ledger (last 300 entries), price list, plan requests"
+        },
+        {
+          "file": "supabase/migrations/0010_platform_records.sql",
+          "find": "create policy app_platform_records_read on public.platform_records for select to selvara_app",
+          "what": "database read policy: platform staff, or a company's own rows"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "return m && m.status === \"Active\" ? { role: m.role, platform: false, company: m.company } : null;",
+          "what": "a company session always carries platform: false (role from the active membership), so every platform-staff gate refuses company roles"
+        },
+        {
+          "file": "front-end/src/data/roles.json",
+          "find": "\"ROLE_MODS\"",
+          "what": "only super/super2 (admin: *) and support (admin: customers, billing, rates, mfa, adminlog, security) have the admin space; company roles have ws modules only"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
+          "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
+        }
+      ]
+    },
+    {
+      "action": "View (detail)",
+      "cells": {
+        "super": "Y",
+        "support": "Y",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const billingData = staff(async (d, _r, c) =>",
+          "what": "the account page is built from the same staff-readable data"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
+          "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
+        }
+      ]
+    },
+    {
+      "action": "Create",
+      "cells": {
+        "super": "C",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Set up a billing account: live elevation, single person, reason >= 15 and ticket; plan, country, currency and method validated; optional trial up to 90 days."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const accountSave = elevated(async (d, r, c) => {",
+          "what": "account set-up: elevated super admin"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const meta = (r: Req) =>",
+          "what": "reason (15) and ticket required"
+        },
+        {
+          "file": "supabase/migrations/0010_platform_records.sql",
+          "find": "create policy app_platform_records_ins on public.platform_records for insert to selvara_app",
+          "what": "database: only an elevated super admin or the webhook inserts"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "return (await d.plat.elevation(c.p.id, d.now())) ? fn(d, r, c) : err(403, ELEVATE);",
+          "what": "admin8 changes: super admin with a live elevation (the role check precedes it)"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
+          "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
+        }
+      ]
+    },
+    {
+      "action": "Edit",
+      "cells": {
+        "super": "C",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Change a billing account (plan, cycle, currency, tax country, contact, method): live elevation, single person, reason >= 15 and ticket; applies from the next invoice."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "await t.audit(rec ? \"billing.account.updated\" : \"billing.account.created\",",
+          "what": "change audited in the platform and company logs"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "return (await d.plat.elevation(c.p.id, d.now())) ? fn(d, r, c) : err(403, ELEVATE);",
+          "what": "admin8 changes: super admin with a live elevation (the role check precedes it)"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
+          "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
+        }
+      ]
+    },
+    {
+      "action": "Edit after approval",
+      "cells": {
+        "super": "C",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Issued invoices are never edited: corrections are ledger entries (credit, refund, mark paid, void, write-off) under the same thresholds; a price change is a new price-list version for later invoices."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const finance = elevated(async (d, r, c) => {",
+          "what": "corrections only as finance actions"
+        },
+        {
+          "file": "front-end/src/server/billing.ts",
+          "find": "export function financeBlock(kind: FinanceKind, inv: Invoice, amount: number): string | null {",
+          "what": "state rules for each correction"
+        },
+        {
+          "file": "supabase/migrations/0010_platform_records.sql",
+          "find": "create or replace function public.platform_records_guard()",
+          "what": "a record keeps its kind, id and company; versions increase by one"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
+          "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
+        }
+      ]
+    },
+    {
+      "action": "Assign / reassign",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "\"GET admin/billing\": billingData, \"POST admin/billing/accounts\": accountSave, \"POST admin/billing/pricing\": pricing, \"POST admin/billing/issue\": issue,",
+          "what": "billing routes: no assign, comment, upload, archive, owner, import or bulk-edit route"
+        }
+      ]
+    },
+    {
+      "action": "Submit for review",
+      "cells": {
+        "super": "C",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Price-list changes always; credit, refund, mark paid and void above USD 1,000 (counting earlier single-person amounts on the invoice) or without an applied rate; every write-off: a platform request (24 h) to a second elevated super admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "return request(d, r, c, \"billing.pricing\", \"price-list\",",
+          "what": "price list always four-eyes"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const dual = kind === \"writeoff\" || usd === null || usd > FINANCE_DUAL_USD_CENTS || (inv.currency !== \"USD\" && !(await appliedRate(t, inv.currency)));",
+          "what": "finance threshold"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "// the threshold counts what one person already applied alone on this invoice, so an amount cannot be split to avoid a second approver",
+          "what": "no splitting"
+        },
+        {
+          "file": "front-end/src/server/billing.ts",
+          "find": "export const FINANCE_DUAL_USD_CENTS = 100_000;",
+          "what": "USD 1,000"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
+          "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
+        }
+      ]
+    },
+    {
+      "action": "Approve",
+      "cells": {
+        "super": "C",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Elevated; not the requester; reason >= 10; the invoice is checked again when applied and a card refund goes to the provider last; the database re-checks the elevation on the write."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const approvalDecide = elevated(async (d, r, c) => {",
+          "what": "every platform request decision (approve, reject, withdraw) goes through the elevated wrapper"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "if (a.kind.startsWith(\"billing.\") && a.kind !== \"billing.pricing\") {",
+          "what": "approved finance kinds applied in the decision's transaction"
+        },
+        {
+          "file": "front-end/src/lib/rules.ts",
+          "find": "if (same(d.key, a.requestedBy)) return \"Segregation of duties: you cannot approve your own request.\";",
+          "what": "the requester can never approve or reject their own request"
+        },
+        {
+          "file": "supabase/migrations/0003_tenancy_foundation.sql",
+          "find": "create trigger approval_vote_guard before insert on public.approval_votes",
+          "what": "database trigger: the requester (or a forbidden person) can never vote, whatever the server does"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "if (c.a.role !== \"super\") return err(403, \"Not permitted.\");",
+          "what": "changes: platform super admin only (support refused)"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? fn(d, r, c) : err(403, \"Not permitted.\")));",
+          "what": "Admin Console routes (admin.ts): platform staff only, 403 for any company session"
+        }
+      ]
+    },
+    {
+      "action": "Reject / return",
+      "cells": {
+        "super": "C",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Elevated; not the requester (who withdraws instead); reason >= 10."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const approvalDecide = elevated(async (d, r, c) => {",
+          "what": "every platform request decision (approve, reject, withdraw) goes through the elevated wrapper"
+        },
+        {
+          "file": "front-end/src/lib/rules.ts",
+          "find": "if (same(d.key, a.requestedBy)) return \"Segregation of duties: you cannot approve your own request.\";",
+          "what": "the requester can never approve or reject their own request"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "if (c.a.role !== \"super\") return err(403, \"Not permitted.\");",
+          "what": "changes: platform super admin only (support refused)"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? fn(d, r, c) : err(403, \"Not permitted.\")));",
+          "what": "Admin Console routes (admin.ts): platform staff only, 403 for any company session"
+        }
+      ]
+    },
+    {
+      "action": "Comment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "\"GET admin/billing\": billingData, \"POST admin/billing/accounts\": accountSave, \"POST admin/billing/pricing\": pricing, \"POST admin/billing/issue\": issue,",
+          "what": "billing routes: no assign, comment, upload, archive, owner, import or bulk-edit route"
+        }
+      ]
+    },
+    {
+      "action": "Upload attachment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "\"GET admin/billing\": billingData, \"POST admin/billing/accounts\": accountSave, \"POST admin/billing/pricing\": pricing, \"POST admin/billing/issue\": issue,",
+          "what": "billing routes: no assign, comment, upload, archive, owner, import or bulk-edit route"
+        }
+      ]
+    },
+    {
+      "action": "Download / export",
+      "cells": {
+        "super": "Y",
+        "support": "Y",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Invoice as a text file and CSV of loaded tables (accounts, invoices, ledger), built in the browser; not audited.",
+        "support": "Same."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/features/billing/ApiBilling.tsx",
+          "find": "const download = (i: api.Invoice) =>",
+          "what": "invoice download in the browser"
+        },
+        {
+          "file": "front-end/src/features/billing/ApiBilling.tsx",
+          "find": "exportName=\"billing-ledger\"",
+          "what": "ledger CSV"
+        },
+        {
+          "file": "front-end/src/components/ui/DataTable.tsx",
+          "find": "const exportSelected = () => {",
+          "what": "table export is built in the browser from rows already loaded (no server call, no audit entry)"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
+          "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
+        }
+      ]
+    },
+    {
+      "action": "Archive",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "\"GET admin/billing\": billingData, \"POST admin/billing/accounts\": accountSave, \"POST admin/billing/pricing\": pricing, \"POST admin/billing/issue\": issue,",
+          "what": "billing routes: no assign, comment, upload, archive, owner, import or bulk-edit route"
+        }
+      ]
+    },
+    {
+      "action": "Restore",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "\"GET admin/billing\": billingData, \"POST admin/billing/accounts\": accountSave, \"POST admin/billing/pricing\": pricing, \"POST admin/billing/issue\": issue,",
+          "what": "billing routes: no assign, comment, upload, archive, owner, import or bulk-edit route"
+        }
+      ]
+    },
+    {
+      "action": "Soft delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "supabase/migrations/0010_platform_records.sql",
+          "find": "Nothing is ever deleted: a removed record keeps its row with deleted_ms set.",
+          "what": "no route sets deleted_ms; void is a ledger action"
+        }
+      ]
+    },
+    {
+      "action": "Hard delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "supabase/migrations/0010_platform_records.sql",
+          "find": "grant select, insert, update on public.platform_records, public.platform_counters to selvara_app;",
+          "what": "no DELETE privilege on billing records"
+        }
+      ]
+    },
+    {
+      "action": "Change owner",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "\"GET admin/billing\": billingData, \"POST admin/billing/accounts\": accountSave, \"POST admin/billing/pricing\": pricing, \"POST admin/billing/issue\": issue,",
+          "what": "billing routes: no assign, comment, upload, archive, owner, import or bulk-edit route"
+        }
+      ]
+    },
+    {
+      "action": "Bulk import",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "\"GET admin/billing\": billingData, \"POST admin/billing/accounts\": accountSave, \"POST admin/billing/pricing\": pricing, \"POST admin/billing/issue\": issue,",
+          "what": "billing routes: no assign, comment, upload, archive, owner, import or bulk-edit route"
+        }
+      ]
+    },
+    {
+      "action": "Bulk edit",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "\"GET admin/billing\": billingData, \"POST admin/billing/accounts\": accountSave, \"POST admin/billing/pricing\": pricing, \"POST admin/billing/issue\": issue,",
+          "what": "billing routes: no assign, comment, upload, archive, owner, import or bulk-edit route"
+        }
+      ]
+    },
+    {
+      "action": "Change the price list (four-eyes)",
+      "cells": {
+        "super": "C",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Elevated; reason >= 15 and ticket; up to 10 plans; applied (new version) only when a second elevated super admin approves."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const pricing = elevated(async (d, r, c) => {",
+          "what": "proposal: elevated super admin"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "await t.audit(\"pricing.updated\",",
+          "what": "applied on approval, audited"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
+          "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Issue invoices",
+      "cells": {
+        "super": "C",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Elevated, single person; every due invoice up to a chosen day at most a month ahead; today's applied rate and the country's tax locked in."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const issue = elevated(async (d, r, c) => {",
+          "what": "issue: elevated super admin"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "return err(400, \"Invoices can be issued at most a month ahead.\");",
+          "what": "limit"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
+          "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Credit, refund, mark paid or void at or below USD 1,000",
+      "cells": {
+        "super": "C",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Elevated, single person, reason >= 15 and ticket; anything above the threshold (or without an applied rate) becomes a four-eyes request."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "(single elevated super admin, below USD",
+          "what": "single-person entry is labelled in the ledger"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const finance = elevated(async (d, r, c) => {",
+          "what": "finance route"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
+          "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Write off an invoice",
+      "cells": {
+        "super": "C",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Always a four-eyes request to a second elevated super admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const dual = kind === \"writeoff\" || usd === null || usd > FINANCE_DUAL_USD_CENTS || (inv.currency !== \"USD\" && !(await appliedRate(t, inv.currency)));",
+          "what": "write-off always dual"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
+          "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Create a payment link or email an invoice again",
+      "cells": {
+        "super": "C",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Elevated, single person; payment link only when the provider is configured and something is due (earlier pages are closed)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const payLink = elevated(async (d, r, c) => {",
+          "what": "payment link"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const sendInvoice = elevated(async (d, r, c) => {",
+          "what": "resend"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
+          "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Accept or decline a company's plan change",
+      "cells": {
+        "super": "C",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Elevated, single person, reason >= 10; an accepted plan applies from the next invoice."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const planDecide = elevated(async (d, r, c) => {",
+          "what": "plan decision"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "\"POST admin/billing/invoices/:id/:action\": finance, \"POST admin/billing/invoices/:id/payment-link/create\": payLink, \"POST admin/billing/invoices/:id/email/send\": sendInvoice, \"POST admin/billing/plan-requests/:id/:decision\": planDecide,",
+          "what": "routes"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
+          "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Ask for a plan change or pay an invoice (company side, workspace Billing)",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Company Admin of the session's company only, through company_billing_request; one waiting plan request; nothing changes until the platform accepts; a payment counts only when the provider confirms it."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/billingws.ts",
+          "find": "const admin = (role: string) => refuse(role === \"admin\" ? null : \"Only a company admin can see and change billing.\");",
+          "what": "company admins only"
+        },
+        {
+          "file": "supabase/migrations/0010_platform_records.sql",
+          "find": "create or replace function public.company_billing_request(",
+          "what": "database: an active admin of the session's company, fixed kinds only"
+        }
+      ],
+      "extra": true
+    }
+  ],
+  "gaps": []
+}

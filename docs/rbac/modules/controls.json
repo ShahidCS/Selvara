@@ -1,0 +1,1186 @@
+{
+  "slug": "controls",
+  "name": "Controls & Tests",
+  "area": "Workspace › Assurance",
+  "routes": [
+    "/ws/controls"
+  ],
+  "purpose": "The company's own controls, adopted from the shared control library or created as custom controls, each with an owner, a status (Pass, Needs evidence, Fail), framework mappings, an optional attestation and time-limited exceptions; and the tests (manual or from integrations) whose results drive the status.",
+  "objects": [
+    {
+      "name": "Control",
+      "fields": [
+        "id (library id, or generated from the domain)",
+        "title (required, max 200)",
+        "domain",
+        "owner and ownerId (an active member)",
+        "status (Pass, Needs evidence, Fail)",
+        "framework mappings",
+        "custom / library flag",
+        "attestation {by, byId, date, statement}",
+        "exceptions[]"
+      ],
+      "ownedBy": "the control owner (ownerId)"
+    },
+    {
+      "name": "Exception",
+      "fields": [
+        "reason (min 10)",
+        "compensating control note (min 20)",
+        "expiry (future, at most 12 months)",
+        "requester",
+        "approval request id (14-day request)"
+      ],
+      "ownedBy": "the requester (an admin or owner)"
+    },
+    {
+      "name": "Test",
+      "fields": [
+        "id (TST-nn manual, AT-... integration)",
+        "name (required)",
+        "source",
+        "linked controls",
+        "logic",
+        "result (Pass, Fail, Needs data)",
+        "cadence",
+        "last run",
+        "items",
+        "note (manual result, min 10)"
+      ],
+      "ownedBy": "The company; integration tests belong to their integration"
+    }
+  ],
+  "states": [
+    {
+      "name": "Needs evidence",
+      "meaning": "Initial status of every control; also the derived status when linked tests are neither all Pass nor any Fail."
+    },
+    {
+      "name": "Pass",
+      "meaning": "All linked tests pass, or (no tests) the owner set it manually."
+    },
+    {
+      "name": "Fail",
+      "meaning": "A linked test fails, or the owner set it manually."
+    },
+    {
+      "name": "Exception Pending / Active / Expired / Rejected",
+      "meaning": "A waiver request: pending for up to 14 days, active once approved until its expiry day ends, rejected or withdrawn otherwise. It does not change the control's status."
+    },
+    {
+      "name": "Test deactivated",
+      "meaning": "A manual test removed by an admin or owner (row kept, marked removed)."
+    }
+  ],
+  "transitions": [
+    {
+      "from": "Any status",
+      "to": "Pass / Fail / Needs evidence",
+      "action": "Status follows linked tests (result recorded, run, sync, integration sync)",
+      "by": "System"
+    },
+    {
+      "from": "Any status",
+      "to": "Pass / Fail / Needs evidence",
+      "action": "Change status (reason of at least 10 characters), only with no linked test",
+      "by": "the control owner holding the admin or owner role"
+    },
+    {
+      "from": "None",
+      "to": "Exception Pending",
+      "action": "Request exception",
+      "by": "Company Admin or Owner"
+    },
+    {
+      "from": "Exception Pending",
+      "to": "Exception Active",
+      "action": "Approve (reason of at least 10 characters)",
+      "by": "a different Company Admin or Owner, not the requester and not the control owner"
+    },
+    {
+      "from": "Exception Pending",
+      "to": "Exception Rejected",
+      "action": "Reject (reason) or Withdraw (requester); Expired after 14 days",
+      "by": "approver as above / the requester / System"
+    },
+    {
+      "from": "Exception Active",
+      "to": "Exception Expired",
+      "action": "Expiry day ends (recorded once when the data is next read)",
+      "by": "System"
+    },
+    {
+      "from": "Test Needs data",
+      "to": "Test Pass / Fail",
+      "action": "Record result (manual tests only, note of at least 10 characters)",
+      "by": "Company Admin, Owner or Risk Analyst"
+    },
+    {
+      "from": "Automated test Pass",
+      "to": "Needs data",
+      "action": "Not refreshed for 3 days (on the next read)",
+      "by": "System"
+    }
+  ],
+  "steps": [
+    "**Company Admin or Owner** adopts controls from the library (up to 200 at once, one owner) or creates a custom control → status Needs evidence → audited",
+    "**Company Admin or Owner** maps the control to framework requirements → readiness counts it",
+    "**Company Admin or Owner** builds a manual test linked to a control; **Risk Analyst, Admin or Owner** records its result with a note → the control's status follows its tests → `control.failed` webhook on Fail",
+    "For a control without tests, **its owner** (admin or owner role) changes the status with a reason and records an attestation statement",
+    "**Company Admin or Owner** requests an exception (reason, compensating control, expiry up to 12 months) → **a different admin or owner**, neither the requester nor the control owner, approves or rejects with a reason within 14 days",
+    "**Risk Analyst, Admin or Owner** asks the owner for evidence → in-app notice to the owner (nothing else is tracked)"
+  ],
+  "sod": [
+    "Exceptions: one approver (admin or owner) who is neither the requester nor the control owner (current owner, and the owner at request time through the request's forbid list); checked by decideExceptionBlock, approvalBlock and the database trigger on approval votes. Reason of at least 10 characters; one pending request per control; the requester may withdraw.",
+    "Attestation and manual status: only the named control owner (compared by user id) holding the admin or owner role; no second person reviews either, and nothing is locked afterwards.",
+    "Test results: any admin, owner or analyst, including the owner of the control the test supports; no independence check between tester and control owner.",
+    "Ownership: any admin or owner can reassign any control to any active member, including themselves, alone (gap)."
+  ],
+  "deletion": [
+    "Controls cannot be deleted, archived or retired (no route).",
+    "Tests: an admin or owner deactivates a manual test; the row is kept with deleted_ms (soft delete) and the database refuses any later change, so it cannot be restored; linked controls re-derive their status. Integration tests are removed only by disconnecting the integration.",
+    "Exceptions and attestations stay on the control record; nothing is deleted.",
+    "A control-side mapping to a free-text requirement code cannot be removed; catalogue mappings are removed from the framework side (unmap)."
+  ],
+  "notifications": [
+    {
+      "trigger": "Evidence requested on a control",
+      "recipients": "the control owner",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "Control set to Fail manually, or a manual test result recorded as Fail",
+      "recipients": "the company's webhook subscribers (control.failed)",
+      "channel": "webhook (company-configured)"
+    },
+    {
+      "trigger": "Exception requested, approved, rejected or expired",
+      "recipients": "Nobody (the request shows on the control page)",
+      "channel": "none"
+    }
+  ],
+  "auditEvents": [
+    {
+      "event": "control.created / control.adopted",
+      "when": "A custom control is created / library controls are adopted",
+      "fields": "actor name and user id, time, target (id and title / ids and owner), IP <IP>; company hash-chained log"
+    },
+    {
+      "event": "control.attested",
+      "when": "The owner attests",
+      "fields": "actor, time, target '<id> by <name>' (statement stored on the record), IP <IP>"
+    },
+    {
+      "event": "control.status.changed",
+      "when": "Manual status change",
+      "fields": "actor, time, target '<id>: <from> → <to> by <name>: <reason>', IP <IP>"
+    },
+    {
+      "event": "control.status.followed-tests",
+      "when": "Status re-derived from tests",
+      "fields": "actor of the triggering request, time, target '<id>: <from> → <to>', IP <IP>"
+    },
+    {
+      "event": "control.exception.requested / approved / rejected / withdrawn / expired (+ approval.control.exception.*)",
+      "when": "Exception lifecycle",
+      "fields": "actor (System for expiry), time, target with control, exception and request ids, expiry, reason, IP <IP>"
+    },
+    {
+      "event": "control.mapping.added",
+      "when": "Mapping added from the control",
+      "fields": "actor, time, target '<id> → <framework> <ref>', IP <IP>"
+    },
+    {
+      "event": "control.owner.changed",
+      "when": "Owner changed",
+      "fields": "actor, time, target '<id>: <from> → <to>', IP <IP>"
+    },
+    {
+      "event": "control.evidence.requested",
+      "when": "Evidence requested from the owner",
+      "fields": "actor, time, target '<id> from <owner> by <name>', IP <IP>"
+    },
+    {
+      "event": "test.created / test.run / test.result.recorded / test.deactivated / tests.synced",
+      "when": "Test lifecycle",
+      "fields": "actor (System for a stale automated test), time, target (test id/name, result and note for a result), IP <IP>"
+    },
+    {
+      "event": "controls.soa.exported / controls.matrix.exported / control.workpaper.exported",
+      "when": "An export built in the browser is recorded",
+      "fields": "actor, time, target computed by the server (control count or control id), IP <IP>"
+    }
+  ],
+  "edgeCases": [
+    {
+      "case": "Owner leaves the company",
+      "behaviour": "Offboarding (People) transfers every control the person owns to the admin or owner chosen as successor (counted in person.offboarded, no per-control entry). Until then nobody else can attest or change the status; any admin or owner can also reassign it (control.owner.changed)."
+    },
+    {
+      "case": "Role downgraded mid-workflow",
+      "behaviour": "The role is checked on every request. A control owner demoted to employee loses the module; one demoted to analyst keeps the module but can no longer attest or change status (admin or owner role required) until the control is reassigned. A pending exception re-checks the approver's role at decision time."
+    },
+    {
+      "case": "Record reassigned",
+      "behaviour": "The new owner takes over attestation and manual status at once; the existing attestation keeps the previous person's name. Both the owner at request time and the current owner are excluded from approving a pending exception. A control can be given to any active member, including roles that can never attest (employee, auditor, vendor contact)."
+    },
+    {
+      "case": "Plan limit reached",
+      "behaviour": "No plan limit is checked. Adoption takes at most 200 library controls per request; reads list at most 5,000 records of a kind."
+    },
+    {
+      "case": "File upload rejected",
+      "behaviour": "No uploads in this module (files belong to Evidence)."
+    }
+  ],
+  "specific": [
+    {
+      "q": "Who maps controls to frameworks?",
+      "a": "A Company Admin or Owner (role), from either side: on the control (POST ws/controls/:id/mappings: any framework and a free-text requirement code; a catalogue requirement also counts towards readiness) or on the framework requirement (map/unmap). Adopting from the library brings the library's mappings. Not limited to the control's owner, and no review."
+    },
+    {
+      "q": "Who changes implementation status?",
+      "a": "Only the control's named owner (by user id) who also holds the admin or owner role, with a reason of at least 10 characters, and only when no test is linked to the control. When any test is linked, the status follows the tests automatically (any Fail → Fail; all Pass → Pass; otherwise Needs evidence) and a manual change is refused."
+    },
+    {
+      "q": "Who marks a control effective (or the equivalent attestation)?",
+      "a": "'Effective' is status Pass. It is set either by the linked tests (a Pass recorded by an admin, owner or analyst, or an integration sync) or, without tests, by the control owner's manual status change. Attestation is a separate statement made only by the control owner holding the admin or owner role. Neither needs a second person or any evidence; an owner can also reassign a control to themselves first (gap)."
+    },
+    {
+      "q": "How are testing frequency and overdue status set?",
+      "a": "Not implemented. Manual tests are created with cadence 'On demand' and no route sets a frequency or due date; there is no overdue state for tests or controls. Integration tests show 'Daily (integration)', but there is no scheduler: they sync when an admin opens Integrations, and an automated Pass not refreshed for 3 days turns to 'Needs data' when Controls data is next read. 'Overdue' is shown only for an approved exception past its expiry."
+    },
+    {
+      "q": "Who runs or records tests?",
+      "a": "Company Admin, Owner or Risk Analyst. 'Run now' and 'Sync all tests' do not execute anything: they re-stamp the last-run time and re-derive control status from existing results. 'Record result' (manual tests only) sets Pass, Fail or Needs data with a note of at least 10 characters. Integration tests are recorded only by their integration's sync. Creating and deactivating tests: admin or owner."
+    }
+  ],
+  "demoDifferences": [
+    "The demonstration starts with synthetic controls; production adopts from the shared library (Adopt from library and Change owner appear only in production).",
+    "Demonstration 'Run now' simulates a run; production only re-evaluates, and adds 'Record result' for manual tests.",
+    "Demonstration 'Create Tasklane ticket' makes a simulated ticket; production disables it (no ticketing integration).",
+    "The demonstration compares the control owner and the exception requester by name; production by user id.",
+    "The demonstration lets requirement and control mappings drift; production keeps both sides in step."
+  ],
+  "actions": [
+    {
+      "action": "View (list)",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "Y",
+        "employee": "N",
+        "auditor": "C",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "auditor": "Only controls shared with an engagement assigned to them while access is live, and tests linked to them (linked ids filtered); no member list or member ids."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "\"GET ws/data/controls\": ctrlData",
+          "what": "the read route (controls, tests, exception requests, members, library)"
+        },
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "const scope = await auditorScope(t); const sees = (id: string) => !scope || scope.controls.has(id);",
+          "what": "an auditor sees only controls shared with their live engagements, and tests supporting them"
+        },
+        {
+          "file": "front-end/src/server/ws/common.ts",
+          "find": "if (mod && !modAllowed(c.a.role, mod)) return err(403, \"Not permitted.\");",
+          "what": "wsRoute: the role must list the module in ROLE_MODS (deny by default)"
+        },
+        {
+          "file": "front-end/src/server/ws/common.ts",
+          "find": "if (c.a.platform || !c.a.company) return err(403, \"Not permitted.\");",
+          "what": "platform staff (super, support) are refused on every workspace route"
+        }
+      ]
+    },
+    {
+      "action": "View (detail)",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "Y",
+        "employee": "N",
+        "auditor": "C",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "auditor": "Only controls shared with an engagement assigned to them while access is live, and tests linked to them (linked ids filtered); no member list or member ids."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "\"GET ws/data/controls\": ctrlData",
+          "what": "the read route (controls, tests, exception requests, members, library)"
+        },
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "await hide(d, c, \"controls\", id, \"Control\");",
+          "what": "outside an auditor's scope a control does not exist (404)"
+        }
+      ]
+    },
+    {
+      "action": "Create",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Custom control (owner: any active member) or manual test.",
+        "owner": "Same as admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "\"POST ws/controls\": ctrlCreate",
+          "what": "custom control"
+        },
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "\"POST ws/tests\": testCreate",
+          "what": "manual test"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const manageControlsBlock = (role: string) => roleBlock(role, \"changing controls\", \"admin\", \"owner\");",
+          "what": "changing controls: admin or owner"
+        }
+      ]
+    },
+    {
+      "action": "Edit",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Only mappings can be added; title and domain cannot be changed after creation (no route). Status, attestation and owner are separate actions.",
+        "owner": "Same as admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "if (action === \"mappings\") {",
+          "what": "add a framework mapping (admin or owner)"
+        },
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "\"GET ws/data/controls\": ctrlData, \"POST ws/controls\": ctrlCreate, \"POST ws/controls/adopt\": ctrlAdopt, \"POST ws/controls/:id/:action\": ctrlAction,",
+          "what": "the full controls route list: no delete, archive, edit-details or comment route"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const manageControlsBlock = (role: string) => roleBlock(role, \"changing controls\", \"admin\", \"owner\");",
+          "what": "changing controls: admin or owner"
+        }
+      ]
+    },
+    {
+      "action": "Edit after approval",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "\"GET ws/data/controls\": ctrlData, \"POST ws/controls\": ctrlCreate, \"POST ws/controls/adopt\": ctrlAdopt, \"POST ws/controls/:id/:action\": ctrlAction,",
+          "what": "the full controls route list: no delete, archive, edit-details or comment route. Controls have no approval state (exceptions are separate records)."
+        }
+      ]
+    },
+    {
+      "action": "Assign / reassign",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Same route as Change owner.",
+        "owner": "Same route as Change owner."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "if (action === \"owner\") {",
+          "what": "the owner is the only assignment"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const manageControlsBlock = (role: string) => roleBlock(role, \"changing controls\", \"admin\", \"owner\");",
+          "what": "changing controls: admin or owner"
+        }
+      ]
+    },
+    {
+      "action": "Submit for review",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "\"GET ws/data/controls\": ctrlData, \"POST ws/controls\": ctrlCreate, \"POST ws/controls/adopt\": ctrlAdopt, \"POST ws/controls/:id/:action\": ctrlAction,",
+          "what": "the full controls route list: no delete, archive, edit-details or comment route. No review workflow for controls."
+        }
+      ]
+    },
+    {
+      "action": "Approve",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Exceptions only: a pending request (14 days), not its requester and not the control owner; reason of at least 10 characters.",
+        "owner": "Same as admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "\"POST ws/controls/:id/exceptions/:exId\": exceptionDecide",
+          "what": "approve, reject or withdraw an exception request"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export function decideExceptionBlock(state: ExceptionState, role: string, isRequesterOrOwner: boolean): string | null {",
+          "what": "admin or owner, pending, neither requester nor control owner"
+        },
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "approverRoles: [\"admin\", \"owner\"], forbid: [x.ownerId], ttlMs: EXCEPTION_TTL_H * 3600_000",
+          "what": "request: admin or owner, owner forbidden, 14 days"
+        },
+        {
+          "file": "supabase/migrations/0003_tenancy_foundation.sql",
+          "find": "create or replace function public.approval_vote_guard() returns trigger",
+          "what": "the database refuses a vote by the requester or a forbidden person"
+        }
+      ]
+    },
+    {
+      "action": "Reject / return",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Exceptions only, same conditions as Approve.",
+        "owner": "Same as admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "\"POST ws/controls/:id/exceptions/:exId\": exceptionDecide",
+          "what": "approve, reject or withdraw an exception request"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export function decideExceptionBlock(state: ExceptionState, role: string, isRequesterOrOwner: boolean): string | null {",
+          "what": "admin or owner, pending, neither requester nor control owner"
+        }
+      ]
+    },
+    {
+      "action": "Comment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "\"GET ws/data/controls\": ctrlData, \"POST ws/controls\": ctrlCreate, \"POST ws/controls/adopt\": ctrlAdopt, \"POST ws/controls/:id/:action\": ctrlAction,",
+          "what": "the full controls route list: no delete, archive, edit-details or comment route. No comments."
+        }
+      ]
+    },
+    {
+      "action": "Upload attachment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "\"GET ws/data/controls\": ctrlData, \"POST ws/controls\": ctrlCreate, \"POST ws/controls/adopt\": ctrlAdopt, \"POST ws/controls/:id/:action\": ctrlAction,",
+          "what": "the full controls route list: no delete, archive, edit-details or comment route. Controls hold no files; evidence is a separate register."
+        }
+      ]
+    },
+    {
+      "action": "Download / export",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "Y",
+        "employee": "N",
+        "auditor": "C",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "auditor": "Statement of Applicability, matrix and workpaper built from the controls shared with them."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/routes.ts",
+          "find": "\"controls.soa.exported\": \"controls\", \"controls.matrix.exported\": \"controls\", \"control.workpaper.exported\": \"controls\"",
+          "what": "export kinds recorded for any role that may open Controls"
+        },
+        {
+          "file": "front-end/src/features/controls/services/controls.ts",
+          "find": "const logged = <T,>(make: () => T, action: string, target: string) => async () => { const out = make(); await wsPost(\"/ws/exports\", { action, target }); return out; };",
+          "what": "built in the browser from loaded data, then recorded"
+        }
+      ]
+    },
+    {
+      "action": "Archive",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "\"GET ws/data/controls\": ctrlData, \"POST ws/controls\": ctrlCreate, \"POST ws/controls/adopt\": ctrlAdopt, \"POST ws/controls/:id/:action\": ctrlAction,",
+          "what": "the full controls route list: no delete, archive, edit-details or comment route. No archive or retire."
+        }
+      ]
+    },
+    {
+      "action": "Restore",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "supabase/migrations/0008_workspace_records.sql",
+          "find": "if old.deleted_ms is not null then raise exception 'a removed record cannot be changed'",
+          "what": "a removed test can never be brought back. No restore."
+        }
+      ]
+    },
+    {
+      "action": "Soft delete",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Tests only: deactivating a manual test (kept as removed). Controls cannot be deleted; integration tests go when the integration is disconnected.",
+        "owner": "Same as admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "if (action === \"deactivate\") {",
+          "what": "deactivate a test"
+        },
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "await t.remove(\"test\", id, rec.version); await t.audit(\"test.deactivated\", id);",
+          "what": "row kept with deleted_ms"
+        },
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "refuse(\"This test belongs to an integration. Disconnect the integration, or unlink the test from controls in Integrations.\");",
+          "what": "integration tests refused"
+        }
+      ]
+    },
+    {
+      "action": "Hard delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "\"GET ws/data/controls\": ctrlData, \"POST ws/controls\": ctrlCreate, \"POST ws/controls/adopt\": ctrlAdopt, \"POST ws/controls/:id/:action\": ctrlAction,",
+          "what": "the full controls route list: no delete, archive, edit-details or comment route. Nothing is hard-deleted."
+        },
+        {
+          "file": "supabase/migrations/0008_workspace_records.sql",
+          "find": "-- Grants: no delete (see above).",
+          "what": "the application cannot delete rows"
+        }
+      ]
+    },
+    {
+      "action": "Change owner",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "To any active member, including themselves.",
+        "owner": "To any active member, including themselves."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "if (action === \"owner\") {",
+          "what": "owner change"
+        },
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "await t.audit(\"control.owner.changed\"",
+          "what": "audited"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const manageControlsBlock = (role: string) => roleBlock(role, \"changing controls\", \"admin\", \"owner\");",
+          "what": "changing controls: admin or owner"
+        }
+      ]
+    },
+    {
+      "action": "Bulk import",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Adopt up to 200 controls from the shared library at once (no file import).",
+        "owner": "Same as admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "\"POST ws/controls/adopt\": ctrlAdopt",
+          "what": "adopt from the library"
+        },
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "const ids = (Array.isArray(r.body.ids) ? r.body.ids : []).map((x: unknown) => str(x, 40)).slice(0, 200) as string[];",
+          "what": "up to 200 at once"
+        }
+      ]
+    },
+    {
+      "action": "Bulk edit",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "\"GET ws/data/controls\": ctrlData, \"POST ws/controls\": ctrlCreate, \"POST ws/controls/adopt\": ctrlAdopt, \"POST ws/controls/:id/:action\": ctrlAction,",
+          "what": "the full controls route list: no delete, archive, edit-details or comment route. No bulk change (Sync all tests is listed below)."
+        }
+      ]
+    },
+    {
+      "action": "Attest control",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Only when they are the control's named owner.",
+        "owner": "Only when they are the control's named owner."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "refuse(attestBlock(me.role, isOwner, x.owner));",
+          "what": "owner check by user id"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const attestBlock = (role: string, isOwner: boolean, owner: string) =>",
+          "what": "admin or owner role, and the named control owner"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Change control status (manual)",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Only the named control owner, only when no test is linked, reason of at least 10 characters.",
+        "owner": "Same as admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "refuse(setStatusBlock(me.role, isOwner, x.owner, linked));",
+          "what": "status change"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export function setStatusBlock(role: string, isOwner: boolean, owner: string, linkedTests: number): string | null {",
+          "what": "no linked tests; admin or owner role; the named owner"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Request exception",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "One pending request per control; reason, compensating control and expiry up to 12 months.",
+        "owner": "Same as admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "if (action === \"exceptions\") {",
+          "what": "request"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const requestExceptionBlock = (role: string) => roleBlock(role, \"requesting an exception\", \"admin\", \"owner\");",
+          "what": "admin or owner"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Withdraw exception request",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Only the requester, while pending.",
+        "owner": "Only the requester, while pending."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "\"POST ws/controls/:id/exceptions/:exId\": exceptionDecide",
+          "what": "approve, reject or withdraw an exception request"
+        },
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "if (a.requestedBy !== me.id) refuse(\"Only the requester can withdraw a request.\");",
+          "what": "requester only"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Map control to a framework requirement",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "if (action === \"mappings\") {",
+          "what": "from the control"
+        },
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "\"POST ws/frameworks/:id/requirements/:req/map\": fwMap",
+          "what": "map or unmap a control on a requirement"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const manageControlsBlock = (role: string) => roleBlock(role, \"changing controls\", \"admin\", \"owner\");",
+          "what": "changing controls: admin or owner"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Run test / Sync all tests",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "Y",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Re-stamps the last-run time and re-derives status; no test is executed.",
+        "owner": "Same as admin.",
+        "analyst": "Same as admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "if (action === \"run\") {",
+          "what": "run one"
+        },
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "\"POST ws/tests/sync\": testSync",
+          "what": "sync all"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const runTestsBlock = (role: string) => roleBlock(role, \"running tests\", \"admin\", \"owner\", \"analyst\");",
+          "what": "running tests: admin, owner or analyst"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Record manual test result",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "C",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Manual tests only; note of at least 10 characters.",
+        "owner": "Manual tests only.",
+        "analyst": "Manual tests only."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "if (action === \"result\") { // a manual test: a person records what they found",
+          "what": "record a result"
+        },
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "refuse(\"This test is recorded by its integration. Sync it in Integrations instead.\");",
+          "what": "integration tests refused"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const runTestsBlock = (role: string) => roleBlock(role, \"running tests\", \"admin\", \"owner\", \"analyst\");",
+          "what": "running tests: admin, owner or analyst"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Request evidence from the control owner",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "Y",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "if (action === \"evidence-request\") {",
+          "what": "in-app notice to the owner"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const runTestsBlock = (role: string) => roleBlock(role, \"running tests\", \"admin\", \"owner\", \"analyst\");",
+          "what": "running tests: admin, owner or analyst"
+        }
+      ],
+      "extra": true
+    }
+  ],
+  "gaps": [
+    {
+      "id": "GAP-005",
+      "title": "One person can take ownership of a control and declare it Pass",
+      "category": "Missing segregation of duties",
+      "description": "Any Company Admin or Owner can reassign any control to themselves (no self check, unlike policy reassignment) and then, as owner, set its status to Pass with a reason or record an attestation; for a control with a manual test, any admin, owner or analyst (including the control owner) can record a Pass result. No second person or evidence is involved. SOD_MATRIX section 1 says the owner of a record never confirms it, while its Control row lets the owner attest and change status.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "if (action === \"owner\") {",
+          "what": "owner change with only the admin/owner role check"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export function setStatusBlock(role: string, isOwner: boolean, owner: string, linkedTests: number): string | null {",
+          "what": "the owner sets the status alone"
+        },
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "if (action === \"result\") { // a manual test: a person records what they found",
+          "what": "no check that the tester is not the control owner"
+        },
+        {
+          "file": "docs/security/SOD_MATRIX.md",
+          "find": "| Control | Attest / change status / accept exception | control owner |",
+          "what": "the documented rule"
+        }
+      ],
+      "risk": "M",
+      "recommendation": "Refuse self-reassignment of controls, and require an independent reviewer (not the owner) to confirm a manual Pass or a manual test result, or at least for attestation."
+    },
+    {
+      "id": "GAP-006",
+      "title": "'Run now' and 'Sync all tests' make tests look freshly run",
+      "category": "Missing server check",
+      "description": "Running one test re-stamps its 'Last run' time to now without any new result, for manual and integration tests alike (the bulk sync deliberately skips integration tests, the single run does not). An analyst can make every manual test show today's date although its result was recorded long ago; only the audit log shows the truth.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "rec.data.last = stamp(t.now); await t.update(\"test\", id, rec.data, rec.version); await t.audit(\"test.run\", rec.data.name);",
+          "what": "single run re-stamps"
+        },
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "// an automated test's time is its last sync, never re-stamped",
+          "what": "the rule the single run does not follow"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Keep 'last result recorded' separate from 'last evaluated', and never re-stamp an integration test outside its sync."
+    },
+    {
+      "id": "GAP-007",
+      "title": "Record result and Deactivate are offered on integration tests",
+      "category": "UI/API mismatch",
+      "description": "The test page enables 'Record a result' and 'Deactivate' for every test when the role allows it, including integration (AT-) tests, which the server refuses.",
+      "evidence": [
+        {
+          "file": "front-end/src/features/controls/TestDetail.tsx",
+          "find": "{API_ON ? <button className=\"btn btn-primary\" {...dis(runWhy)} onClick={() => L.openModal(\"Record a result\"",
+          "what": "role check only"
+        },
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "refuse(\"This test is recorded by its integration. Sync it in Integrations instead.\");",
+          "what": "server refusal"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Disable both buttons for integration tests with the server's reason."
+    },
+    {
+      "id": "GAP-008",
+      "title": "Export records ignore an auditor's scope",
+      "category": "Missing server check",
+      "description": "POST ws/exports checks only the module. For control.workpaper.exported it answers differently for an existing and a missing control id, so an external auditor can confirm that controls outside their scope exist; for the SoA and matrix it records the count of all controls, not the shared ones.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/routes.ts",
+          "find": "if (!(await t.get(\"control\", id))) invalid(\"Control not found.\");",
+          "what": "existence check without scopeGuard"
+        },
+        {
+          "file": "front-end/src/server/ws/routes.ts",
+          "find": "`${(await t.list(\"control\")).length} controls`",
+          "what": "count of all controls"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Apply scopeGuard / auditorScope in the export route as the read routes do."
+    },
+    {
+      "id": "GAP-009",
+      "title": "Control page says evidence is attached, but controls and evidence are not linked",
+      "category": "Not implemented",
+      "description": "A Pass control is described as 'All mapped tests pass and current evidence is attached', but evidence items carry no control link and a manual Pass needs no test or evidence. 'Request evidence' only sends a notice.",
+      "evidence": [
+        {
+          "file": "front-end/src/features/controls/ControlDetail.tsx",
+          "find": "All mapped tests pass and current evidence is attached.",
+          "what": "the claim"
+        },
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "export interface Evidence {",
+          "what": "no control field on evidence"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Link evidence to controls (and requests), or change the wording."
+    }
+  ]
+}

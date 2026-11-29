@@ -1,0 +1,934 @@
+{
+  "slug": "vendor-portal",
+  "name": "Vendor portal",
+  "area": "External",
+  "routes": [
+    "/vendor-portal",
+    "/ws/questionnaires (Vendor role)"
+  ],
+  "purpose": "How a vendor's contact answers the company's security questionnaire: account-less through the standalone portal at /vendor-portal (emailed link, confirm the invited work address, one-time code, a short session that opens one questionnaire), or as a member with the Vendor role inside the workspace (Questionnaires). The company side (send, new link, clarification, evidence download) is done by Company Admins and Owners from the vendor's page in Third Parties.",
+  "objects": [
+    {
+      "name": "Portal questionnaire",
+      "fields": [
+        "id VQ-n",
+        "vendor and customer names",
+        "invited work email",
+        "due date (3 to 60 days)",
+        "link token (only its hash is stored)",
+        "link expiry (30 days)",
+        "wrong-address count (3 ends the link)",
+        "per question: answer (Yes, Partially, No, Not applicable), comment (2,000), evidence file",
+        "version and history",
+        "questions reopened for clarification and the note"
+      ],
+      "ownedBy": "sent by an Admin or Owner (sentById); answered by whoever proves the invited address"
+    },
+    {
+      "name": "Member questionnaire",
+      "fields": [
+        "id VQ-n",
+        "5 free-text questions (4 required), answers of 4,000 characters",
+        "contactId (a Vendor-role member)",
+        "status",
+        "clarification note"
+      ],
+      "ownedBy": "sent by an Admin or Owner (sentById); answered by the contact (contactId)"
+    },
+    {
+      "name": "Visitor session",
+      "fields": [
+        "company",
+        "purpose vendor-portal",
+        "subject (the questionnaire id)",
+        "email",
+        "created and last use"
+      ],
+      "ownedBy": "the verified visitor (cookie __Host-vv, HttpOnly, Secure, SameSite=Strict)"
+    }
+  ],
+  "states": [
+    {
+      "name": "Sent",
+      "meaning": "Waiting for answers; everything editable."
+    },
+    {
+      "name": "Submitted",
+      "meaning": "Answers locked; a version is recorded (portal)."
+    },
+    {
+      "name": "Reopened",
+      "meaning": "A clarification was asked; the member can change their answers, the portal visitor only the chosen questions."
+    },
+    {
+      "name": "Link live / ended",
+      "meaning": "A link ends after 30 days, after three wrong addresses, or (as a way to start a sign-in) after the first submission."
+    }
+  ],
+  "transitions": [
+    {
+      "from": "Sent or Reopened",
+      "to": "Submitted",
+      "action": "Submit",
+      "by": "the Vendor Contact (member or verified visitor); every question answered, evidence on required Yes answers, a new comment on each reopened answer"
+    },
+    {
+      "from": "Submitted",
+      "to": "Reopened",
+      "action": "Ask for clarification (note of 10+ characters)",
+      "by": "a Company Admin or Owner"
+    },
+    {
+      "from": "Link ended (not submitted)",
+      "to": "Link live",
+      "action": "Send a new link",
+      "by": "a Company Admin or Owner"
+    },
+    {
+      "from": "Link live",
+      "to": "Link ended",
+      "action": "Three addresses other than the invited one, expiry, or submission",
+      "by": "the system"
+    }
+  ],
+  "steps": [
+    "**Admin or Owner** sends the assessment by email from the vendor's page (work address, due in 3 to 60 days) → the link is emailed; only the token's hash is stored.",
+    "**Vendor Contact** opens the link → confirms the invited address (a wrong address gets the same answer and counts; three end the link) → receives a 6-digit code → enters it (10 minutes, 5 tries) → a session for that one questionnaire (15 minutes idle, 8 hours at most).",
+    "**Vendor Contact** answers the 12 questions (answer and comment), attaches evidence (pdf, docx, xlsx, png, jpg; 4 MB; content checked) → submits when every question is answered and every required Yes has evidence → answers lock (version 1) and the sender is told in-app.",
+    "**Admin or Owner** reads the answers and opens evidence through 60-second links (audited) → may ask for a clarification on chosen questions → a new link is emailed → the vendor changes only those questions → version 2.",
+    "Member path: **Admin or Owner** sends to a member with the Vendor role → in-app notice → the **Vendor Contact** answers 5 questions in Questionnaires and submits → the Admin or Owner may reopen it with a note."
+  ],
+  "sod": [
+    "SOD_MATRIX: sending, a new link and a clarification need one Admin or Owner and no second person (the vendor answers; the company reviews).",
+    "The vendor sees only its own questionnaire: no company data, no other vendors, no risk rating; the company's browser never receives the link token or the evidence file locations.",
+    "Submitted answers lock; only a Company Admin or Owner can reopen them, and in the portal only the chosen questions.",
+    "There is no accept step for the answers: an Admin or Owner records the outcome as a reassessment in Third Parties."
+  ],
+  "deletion": [
+    "No delete, cancel or withdraw route for a vendor questionnaire; an open one blocks sending another to the same vendor.",
+    "A file replaced before submission is removed from storage (not kept); a file that belonged to a submitted version stays.",
+    "Records stay in ws_records (no DELETE grant, migration 0008)."
+  ],
+  "notifications": [
+    {
+      "trigger": "The assessment is sent by email, or a new link is sent",
+      "recipients": "the invited work address",
+      "channel": "email"
+    },
+    {
+      "trigger": "A one-time code is asked for",
+      "recipients": "the invited work address",
+      "channel": "email"
+    },
+    {
+      "trigger": "A clarification is asked",
+      "recipients": "the invited address (portal) or the Vendor-role member",
+      "channel": "email (portal) / in-app (member)"
+    },
+    {
+      "trigger": "A questionnaire is sent to a Vendor-role member",
+      "recipients": "that member",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "The vendor submits or sends a clarification",
+      "recipients": "the Admin or Owner who sent it",
+      "channel": "in-app"
+    }
+  ],
+  "auditEvents": [
+    {
+      "event": "vendor.questionnaire.sent / vendor.portal.link_sent / vendor.questionnaire.reopened",
+      "when": "company-side actions",
+      "fields": "actor, time, vendor, questionnaire id, address, due date, note and reopened questions, IP <IP>"
+    },
+    {
+      "event": "vendor.portal.email_mismatch / vendor.portal.link_ended",
+      "when": "a wrong address is entered",
+      "fields": "actor \"Vendor contact\" (no address), time, vendor, attempt n of 3, IP <IP>"
+    },
+    {
+      "event": "vendor.portal.signed_in",
+      "when": "a code is accepted",
+      "fields": "actor \"Vendor contact <masked address>\", time, vendor, questionnaire id, IP <IP>"
+    },
+    {
+      "event": "vendor.portal.file_added / file.refused",
+      "when": "evidence is added or refused for active content",
+      "fields": "actor (masked address), time, question id, file name, threat, IP <IP>"
+    },
+    {
+      "event": "vendor.questionnaire.submitted / vendor.questionnaire.clarified",
+      "when": "a submission (portal or member)",
+      "fields": "actor (masked address or member name), time, vendor, version, IP <IP>"
+    },
+    {
+      "event": "vendor.portal.file_opened",
+      "when": "an Admin or Owner opens evidence",
+      "fields": "actor, time, vendor, question id, file name, IP <IP>"
+    }
+  ],
+  "edgeCases": [
+    {
+      "case": "Owner leaves the company",
+      "behaviour": "If the sender leaves, the in-app submission notice still goes to their user id and nobody else is told; other Admins and Owners still see the answers on the vendor's page. If a Vendor-role contact leaves, they can no longer sign in and the questionnaire cannot be cancelled or re-sent to someone else; if the emailed contact leaves the vendor, a new link can only go to the same address."
+    },
+    {
+      "case": "Role downgraded mid-workflow",
+      "behaviour": "A Vendor-role member whose role changes to Employee keeps seeing and answering the questionnaire sent to them (the answer route checks only the contact's user id); changed to Risk Analyst or External Auditor they lose it (no Questionnaires module). A downgraded Admin or Owner loses the company-side actions at once. Portal visitors have no role."
+    },
+    {
+      "case": "Record reassigned",
+      "behaviour": "Not implemented: the contact or invited address cannot be changed after sending."
+    },
+    {
+      "case": "Plan limit reached",
+      "behaviour": "No plan limit. Fixed limits: one open questionnaire per vendor; link 30 days; 5 codes an hour per address and 30 per network address; 60 code checks an hour per network address; 60 evidence files an hour per address; 4 MB per file; 2,000 characters per comment."
+    },
+    {
+      "case": "File upload rejected",
+      "behaviour": "Portal evidence must be pdf, docx, xlsx, png or jpg, at most 4 MB, with content matching the type, and is scanned for active content (scan.ts); active content: 422, recorded as file.refused in the customer's audit log; other problems: 400; too many: 429; a question that is not editable now: 409. Nothing is kept from a refused or failed upload. There is no malware signature scan."
+    }
+  ],
+  "specific": [
+    {
+      "q": "Columns: who is the Vendor Contact here?",
+      "a": "The Vendor Contact column covers both ways in: a member of the company with the Vendor role answering in Questionnaires, and an account-less visitor of /vendor-portal who proved the invited address with an emailed code. Anonymous visitors without a valid link and code can do nothing (the link answers \"no longer works\")."
+    },
+    {
+      "q": "What can a vendor see and do?",
+      "a": "Only its own questionnaire: the customer and vendor names, due date, the questions, its own answers, comments, evidence file names, readiness and any clarification note. It can save drafts, attach evidence (portal), submit, and sign out. It cannot see the customer's data, other vendors or its risk rating, and cannot download evidence files back."
+    },
+    {
+      "q": "Session limits?",
+      "a": "Portal: a 6-digit code by email, single use, 10 minutes, 5 tries; then a session cookie bound to that company and questionnaire, 15 minutes idle and 8 hours at most, ended by signing out. The link token lasts 30 days, is replaced by a new link, ends after three wrong addresses and cannot start a new sign-in after a submission. No MFA. Members: their normal workspace session."
+    },
+    {
+      "q": "Upload limits?",
+      "a": "Portal only: pdf, docx, xlsx, png, jpg; 4 MB; content must match the type; active content refused (macros, JavaScript, embedded objects, external links, oversized images); 60 files an hour per address; stored privately; served to the company only through 60-second links. Not scanned for malware signatures. Members answer in free text with no files."
+    },
+    {
+      "q": "Who reviews the answers?",
+      "a": "Company Admins and Owners on the vendor's page in Third Parties; they can ask for a clarification (note of 10+ characters; portal: chosen questions). There is no formal accept or reject of the answers; the result is recorded as a reassessment."
+    }
+  ],
+  "demoDifferences": [
+    "The demonstration portal has an MFA enrolment step (a stub), 25 MB uploads with a simulated malware scan, a CAIQ/SIG prefill stub and client-side attempt counters; production has none of these, 4 MB uploads and server-side counters.",
+    "The demonstration's in-workspace Vendor view answers one global questionnaire for \"ACME Ltd\"; production shows the questionnaires actually sent to the member."
+  ],
+  "actions": [
+    {
+      "action": "View (list)",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "C",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Platform staff never open a company's workspace modules (wsRoute refuses a platform session); a support session reads only the company's members, sign-in setting and audit log (support.ts).",
+        "support": "Platform staff never open a company's workspace modules (wsRoute refuses a platform session); a support session reads only the company's members, sign-in setting and audit log (support.ts).",
+        "admin": "Every questionnaire of the company on each vendor's page; the link token, file locations and clarification base never leave the server.",
+        "owner": "Every questionnaire of the company on each vendor's page; the link token, file locations and clarification base never leave the server.",
+        "vendor": "Two ways in: a Vendor-role member in Questionnaires, or an account-less visitor of /vendor-portal (not a separate column). A member sees only questionnaires sent to them; a visitor only the one questionnaire the session was opened for.",
+        "employee": "The Questionnaires list is filtered to the contact's user id, and only Vendor-role members can be chosen as contacts."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/vendors.ts",
+          "find": "questionnaires: (await t.list<PortalQuestionnaire>(\"vendor-questionnaire\")).map((x) => portalView(x.data, t.now)),",
+          "what": "company side"
+        },
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "const assigned = (await t.list<VendorQuestionnaire>(\"vendor-questionnaire\")).map((x) => x.data).filter((x) => x.contactId === c.actor.id).reverse();",
+          "what": "member list filtered to them"
+        },
+        {
+          "file": "front-end/src/server/vendorportal.ts",
+          "find": "const out = await withQ(d, v.tenantId, v.subject, visitorActor(v.tenantId, v.email, r.ip), async (_t, rec, p) => (live(p, d.now()) && p.email === v.email ? view(rec, p) : null));",
+          "what": "a portal session opens only its own questionnaire, for the invited address"
+        }
+      ]
+    },
+    {
+      "action": "View (detail)",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "C",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Answers, comments, evidence names, readiness, versions.",
+        "owner": "Answers, comments, evidence names, readiness, versions.",
+        "vendor": "Two ways in: a Vendor-role member in Questionnaires, or an account-less visitor of /vendor-portal (not a separate column). Only their own questionnaire."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/vendorportal.ts",
+          "find": "\"GET vendor-portal/questionnaire\": get",
+          "what": "visitor view"
+        },
+        {
+          "file": "front-end/src/server/vendorportal.ts",
+          "find": "const out = await withQ(d, v.tenantId, v.subject, visitorActor(v.tenantId, v.email, r.ip), async (_t, rec, p) => (live(p, d.now()) && p.email === v.email ? view(rec, p) : null));",
+          "what": "a portal session opens only its own questionnaire, for the invited address"
+        },
+        {
+          "file": "front-end/src/server/ws/vendors.ts",
+          "find": "if (rec.data.contactId !== me) missing(\"Questionnaire\"); // a vendor sees only what was sent to them",
+          "what": "a member answers only what was sent to them"
+        }
+      ]
+    },
+    {
+      "action": "Create",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Sending creates the questionnaire: one open per vendor; to a Vendor-role member, or by email (email set up, a work address, due in 3 to 60 days).",
+        "owner": "Sending creates the questionnaire: one open per vendor; to a Vendor-role member, or by email (email set up, a work address, due in 3 to 60 days)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/vendors.ts",
+          "find": "\"POST ws/vendors/:id/questionnaire/email\": sendQByEmail",
+          "what": "send by email"
+        },
+        {
+          "file": "front-end/src/server/ws/vendors.ts",
+          "find": "\"POST ws/vendors/:id/questionnaire\": sendQ",
+          "what": "send to member"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const vendorManageBlock = (role: string) => roleBlock(role, \"vendor decisions\", \"admin\", \"owner\");",
+          "what": "company side needs admin or owner"
+        },
+        {
+          "file": "front-end/src/server/visitor.ts",
+          "find": "export function workEmailBlock(email: string): string | null {",
+          "what": "work address required"
+        }
+      ]
+    },
+    {
+      "action": "Edit",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "C",
+        "auditor": "N",
+        "vendor": "C",
+        "viewer": "N"
+      },
+      "notes": {
+        "vendor": "Two ways in: a Vendor-role member in Questionnaires, or an account-less visitor of /vendor-portal (not a separate column). Answers while Sent; after a clarification the member may change answers, the visitor only the reopened questions.",
+        "admin": "They never edit the vendor's answers.",
+        "owner": "They never edit the vendor's answers.",
+        "employee": "Only a former Vendor contact whose role was changed: the route checks that the caller is the questionnaire's contact, not their role (GAP-057)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/vendorportal.ts",
+          "find": "\"POST vendor-portal/draft\": draft",
+          "what": "portal draft"
+        },
+        {
+          "file": "front-end/src/server/vendorportal.ts",
+          "find": "const editable = (rec: Rec<PortalQuestionnaire>, p: Portal) =>",
+          "what": "what can change now"
+        },
+        {
+          "file": "front-end/src/server/ws/vendors.ts",
+          "find": "\"POST ws/vendor-questionnaires/:id/answers\": answer(false)",
+          "what": "member draft"
+        }
+      ]
+    },
+    {
+      "action": "Edit after approval",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "C",
+        "viewer": "N"
+      },
+      "notes": {
+        "vendor": "Submitted answers lock; an Admin or Owner reopens chosen questions as a new version. A portal visitor can change them only while their earlier portal session is still open: the newly emailed link is refused (GAP-054).",
+        "admin": "They reopen but never edit answers.",
+        "owner": "They reopen but never edit answers."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/vendorportal.ts",
+          "find": "throw new WsRefused(\"These answers were submitted. Your contact can ask for a clarification if they need more.\", 409);",
+          "what": "portal lock"
+        },
+        {
+          "file": "front-end/src/server/ws/vendors.ts",
+          "find": "invalid(\"This questionnaire was submitted. Your customer can reopen it if they need more.\")",
+          "what": "member lock"
+        }
+      ]
+    },
+    {
+      "action": "Assign / reassign",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {
+        "admin": "The contact or invited address is chosen when sending and cannot be changed."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/vendorportal.ts",
+          "find": "\"POST vendor-portal/open\": open, \"POST vendor-portal/verify-email\": verifyEmail, \"POST vendor-portal/verify-code\": verifyCode,",
+          "what": "the portal's full route table"
+        }
+      ]
+    },
+    {
+      "action": "Submit for review",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "C",
+        "auditor": "N",
+        "vendor": "C",
+        "viewer": "N"
+      },
+      "notes": {
+        "vendor": "Two ways in: a Vendor-role member in Questionnaires, or an account-less visitor of /vendor-portal (not a separate column). Every question answered, evidence on every required Yes, and a new comment (and new evidence for Yes) on each reopened question.",
+        "employee": "Only a former Vendor contact whose role was changed: the route checks that the caller is the questionnaire's contact, not their role (GAP-057)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/vendorportal.ts",
+          "find": "\"POST vendor-portal/submit\": submit",
+          "what": "portal submit"
+        },
+        {
+          "file": "front-end/src/server/ws/vendors.ts",
+          "find": "\"POST ws/vendor-questionnaires/:id/submit\": answer(true)",
+          "what": "member submit"
+        }
+      ]
+    },
+    {
+      "action": "Approve",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {
+        "admin": "There is no accept step for the vendor's answers; the result is recorded as a reassessment in Third Parties."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/vendorportal.ts",
+          "find": "\"POST vendor-portal/open\": open, \"POST vendor-portal/verify-email\": verifyEmail, \"POST vendor-portal/verify-code\": verifyCode,",
+          "what": "the portal's full route table"
+        }
+      ]
+    },
+    {
+      "action": "Reject / return",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Ask for a clarification on a submitted questionnaire: note of 10+ characters; portal: chosen questions, a new link is emailed.",
+        "owner": "Ask for a clarification on a submitted questionnaire: note of 10+ characters; portal: chosen questions, a new link is emailed."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/vendors.ts",
+          "find": "\"POST ws/vendor-questionnaires/:id/reopen\": reopenQ",
+          "what": "reopen"
+        },
+        {
+          "file": "front-end/src/server/ws/vendors.ts",
+          "find": "if (rec.data.status !== \"Submitted\") invalid(\"Only a submitted questionnaire can be reopened.\");",
+          "what": "only submitted"
+        }
+      ]
+    },
+    {
+      "action": "Comment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/vendorportal.ts",
+          "find": "\"POST vendor-portal/open\": open, \"POST vendor-portal/verify-email\": verifyEmail, \"POST vendor-portal/verify-code\": verifyCode,",
+          "what": "the portal's full route table"
+        }
+      ]
+    },
+    {
+      "action": "Upload attachment",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "C",
+        "viewer": "N"
+      },
+      "notes": {
+        "vendor": "Only the account-less portal visitor, on questions still editable: pdf, docx, xlsx, png, jpg; 4 MB; content and active content checked; 60 an hour. Vendor-role members answer in text without files."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/vendorportal.ts",
+          "find": "\"POST vendor-portal/files/:q\": upload",
+          "what": "upload route"
+        },
+        {
+          "file": "front-end/src/server/vendorportal.ts",
+          "find": "if (!editable(rec, p).includes(qid)) throw new WsRefused(\"This answer cannot change now.\", 409);",
+          "what": "only editable questions"
+        },
+        {
+          "file": "front-end/src/server/vendorportal.ts",
+          "find": "return err(429, \"Too many files in the last hour. Please wait, then try again.\")",
+          "what": "hourly cap"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const EVIDENCE_FILE_MAX = 4 * 1024 * 1024;",
+          "what": "4 MB"
+        }
+      ]
+    },
+    {
+      "action": "Download / export",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Evidence through 60-second links, each audited (vendor.portal.file_opened).",
+        "owner": "Evidence through 60-second links, each audited (vendor.portal.file_opened).",
+        "vendor": "File names are shown; there is no route for the vendor to download files."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/vendors.ts",
+          "find": "\"POST ws/vendor-questionnaires/:id/files/:q/link\": portalFile",
+          "what": "evidence link route"
+        },
+        {
+          "file": "front-end/src/server/ws/vendors.ts",
+          "find": "t.audit(\"vendor.portal.file_opened\"",
+          "what": "audited"
+        }
+      ]
+    },
+    {
+      "action": "Archive",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/vendorportal.ts",
+          "find": "\"POST vendor-portal/open\": open, \"POST vendor-portal/verify-email\": verifyEmail, \"POST vendor-portal/verify-code\": verifyCode,",
+          "what": "the portal's full route table"
+        }
+      ]
+    },
+    {
+      "action": "Restore",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/vendorportal.ts",
+          "find": "\"POST vendor-portal/open\": open, \"POST vendor-portal/verify-email\": verifyEmail, \"POST vendor-portal/verify-code\": verifyCode,",
+          "what": "the portal's full route table"
+        }
+      ]
+    },
+    {
+      "action": "Soft delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/vendorportal.ts",
+          "find": "\"POST vendor-portal/open\": open, \"POST vendor-portal/verify-email\": verifyEmail, \"POST vendor-portal/verify-code\": verifyCode,",
+          "what": "the portal's full route table"
+        },
+        {
+          "file": "supabase/migrations/0008_workspace_records.sql",
+          "find": "grant select, insert, update on public.ws_records, public.ws_counters to selvara_app;",
+          "what": "no DELETE grant on workspace records"
+        }
+      ]
+    },
+    {
+      "action": "Hard delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/vendorportal.ts",
+          "find": "\"POST vendor-portal/open\": open, \"POST vendor-portal/verify-email\": verifyEmail, \"POST vendor-portal/verify-code\": verifyCode,",
+          "what": "the portal's full route table"
+        },
+        {
+          "file": "supabase/migrations/0008_workspace_records.sql",
+          "find": "grant select, insert, update on public.ws_records, public.ws_counters to selvara_app;",
+          "what": "no DELETE grant on workspace records"
+        }
+      ]
+    },
+    {
+      "action": "Change owner",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/vendorportal.ts",
+          "find": "\"POST vendor-portal/open\": open, \"POST vendor-portal/verify-email\": verifyEmail, \"POST vendor-portal/verify-code\": verifyCode,",
+          "what": "the portal's full route table"
+        }
+      ]
+    },
+    {
+      "action": "Bulk import",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/vendorportal.ts",
+          "find": "\"POST vendor-portal/open\": open, \"POST vendor-portal/verify-email\": verifyEmail, \"POST vendor-portal/verify-code\": verifyCode,",
+          "what": "the portal's full route table"
+        }
+      ]
+    },
+    {
+      "action": "Bulk edit",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/vendorportal.ts",
+          "find": "\"POST vendor-portal/open\": open, \"POST vendor-portal/verify-email\": verifyEmail, \"POST vendor-portal/verify-code\": verifyCode,",
+          "what": "the portal's full route table"
+        }
+      ]
+    },
+    {
+      "action": "Send a new portal link",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Only for an emailed questionnaire not yet submitted; email set up; the old link stops working and the wrong-address count resets.",
+        "owner": "Only for an emailed questionnaire not yet submitted; email set up; the old link stops working and the wrong-address count resets."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/vendors.ts",
+          "find": "\"POST ws/vendor-questionnaires/:id/link\": portalRelink",
+          "what": "relink route"
+        },
+        {
+          "file": "front-end/src/server/ws/vendors.ts",
+          "find": "invalid(\"This questionnaire was submitted. Ask for a clarification instead.\")",
+          "what": "not after submission"
+        }
+      ]
+    },
+    {
+      "action": "Sign in with the emailed code",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "C",
+        "viewer": "N"
+      },
+      "notes": {
+        "vendor": "Account-less visitor only: a live link, the invited work address, a 6-digit code (10 minutes, 5 tries); session 15 minutes idle, 8 hours at most."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/vendorportal.ts",
+          "find": "\"POST vendor-portal/verify-code\": verifyCode",
+          "what": "code route"
+        },
+        {
+          "file": "front-end/src/server/visitor.ts",
+          "find": "const CODE_MS = 10 * 60_000; const IDLE_MS = 15 * 60_000; const MAX_MS = 8 * 3600_000;",
+          "what": "time limits"
+        },
+        {
+          "file": "front-end/src/server/vendorportal.ts",
+          "find": "p.fails++; if (p.fails >= 3) p.dead = true;",
+          "what": "three wrong addresses end the link"
+        }
+      ]
+    }
+  ],
+  "gaps": [
+    {
+      "id": "GAP-054",
+      "title": "A clarification link can never start a sign-in",
+      "category": "UI/API mismatch",
+      "description": "Submitting sets linkUsed on the portal record and nothing ever clears it. Asking for a clarification (or sending a new link) replaces the token but leaves linkUsed set, and both the link-open and email-verification steps refuse a link with linkUsed. The vendor can answer a clarification only while their earlier session is still alive (15 minutes idle, 8 hours at most); otherwise the emailed link says it no longer works, while the company's screen says a new link was emailed. The unit test covers the clarification only with the still-open session.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/vendorportal.ts",
+          "find": "p.linkUsed = true; // a clarification sends a new link",
+          "what": "set on submission"
+        },
+        {
+          "file": "front-end/src/server/ws/vendors.ts",
+          "find": "const fresh = newPortal(p.email, p.due, t.now); p.tokenHash = fresh.portal.tokenHash; p.expiresAt = fresh.portal.expiresAt; p.fails = 0; p.dead = false; token = fresh.token;",
+          "what": "reopen replaces the token but keeps linkUsed"
+        },
+        {
+          "file": "front-end/src/server/vendorportal.ts",
+          "find": "if (p.tokenHash !== h(s(r.body.token, 100)) || !live(p, t.now) || p.linkUsed) return \"dead\" as const;",
+          "what": "a used link is refused"
+        },
+        {
+          "file": "front-end/src/features/vendors/PortalQuestionnaire.tsx",
+          "find": "was emailed a new link",
+          "what": "the company is told a new link was sent"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Clear linkUsed when a clarification is asked (and on a new link for a reopened questionnaire), and add a test that opens the clarification link in a new session."
+    },
+    {
+      "id": "GAP-055",
+      "title": "Vendor portal has no MFA and no malware signature scan, which its checklist requires",
+      "category": "Not implemented",
+      "description": "The portal checklist lists, as what the server must enforce, MFA enrolment before any questionnaire data is returned and a malware scan before a file is treated as clean. Production uses a link plus an emailed code only, and stores evidence after type, content and active-content checks without a signature scan (the portal tells the vendor so). SOD_MATRIX describes only the emailed code.",
+      "evidence": [
+        {
+          "file": "docs/guides/checklist/vendorportal.md",
+          "find": "MFA enrolment: WebAuthn (preferred) or TOTP enrolled before any questionnaire data is returned",
+          "what": "checklist requirement"
+        },
+        {
+          "file": "docs/guides/checklist/vendorportal.md",
+          "find": "malware scan before \"clean\"",
+          "what": "checklist requirement"
+        },
+        {
+          "file": "front-end/src/server/vendorportal.ts",
+          "find": "Files are not scanned for malware (no scanner is configured)",
+          "what": "as built"
+        },
+        {
+          "file": "front-end/src/server/vendorportal.ts",
+          "find": "receives a one-time code by email, and answers in a verified-visitor session",
+          "what": "no MFA step"
+        }
+      ],
+      "risk": "M",
+      "recommendation": "Decide and record whether MFA and signature scanning are required for vendors; implement them or update the checklist and SOD_MATRIX to the controls as built."
+    },
+    {
+      "id": "GAP-056",
+      "title": "Draft answers and views in the portal are not audit-logged",
+      "category": "Not audit-logged",
+      "description": "Saving draft answers (portal and member), opening the questionnaire, and wrong one-time codes write nothing to the audit log. Wrong codes are only counted in visitor.ts checkCode. Only sign-in, wrong addresses, files, submission and company-side actions are audited. This contradicts the checklist ('Audit every view, answer, upload, submission and failed attempt') and vendorportal.ts's own header comment, which says everything the vendor does is audited.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/vendorportal.ts",
+          "find": "Everything the vendor does is written to the company's audit log, attributed to the vendor contact (masked address)."
+        },
+        {
+          "file": "front-end/src/server/visitor.ts",
+          "find": "return { ok: false, error: n >= 5 ? \"Too many wrong codes. Ask for a new one.\" : \"That code did not work.\" };"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Audit draft saves (question ids only) and questionnaire views, or record the decision not to."
+    },
+    {
+      "id": "GAP-057",
+      "title": "Answer rights follow the user id, not the Vendor role",
+      "category": "Missing server check",
+      "description": "The member answer and submit routes check only that the caller is the questionnaire's contact. A contact whose role is changed to Employee (who also opens Questionnaires) can still read and submit the vendor questionnaire.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/vendors.ts",
+          "find": "const answer = (submit: boolean) => wsRoute(h, \"questionnaires\"",
+          "what": "any role with Questionnaires reaches the route"
+        },
+        {
+          "file": "front-end/src/server/ws/vendors.ts",
+          "find": "if (rec.data.contactId !== me) missing(\"Questionnaire\"); // a vendor sees only what was sent to them",
+          "what": "a member answers only what was sent to them"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Also require the Vendor role when answering, or close the questionnaire when the contact's role changes."
+    }
+  ]
+}

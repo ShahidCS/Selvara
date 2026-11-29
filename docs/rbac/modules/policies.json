@@ -1,0 +1,1180 @@
+{
+  "slug": "policies",
+  "name": "Policies",
+  "area": "Workspace › Assurance",
+  "routes": [
+    "/ws/policies"
+  ],
+  "purpose": "The company's policy register with a versioned lifecycle: the policy owner drafts and submits to a named approver, who approves with an effective date and then publishes; a company admin can make an emergency change that needs retrospective approval. Members read and acknowledge the published version, from Policies or from My Work.",
+  "objects": [
+    {
+      "name": "Policy",
+      "fields": [
+        "id P-nnn",
+        "name (required, max 160)",
+        "status (Draft, In review, Approved, Active)",
+        "version",
+        "owner and ownerId",
+        "creator",
+        "next review date",
+        "published text",
+        "versions[]",
+        "change log",
+        "emergency exceptions[]",
+        "mapped controls",
+        "last reminder time"
+      ],
+      "ownedBy": "the policy owner (ownerId), initially the creator"
+    },
+    {
+      "name": "Version",
+      "fields": [
+        "number (0.1, 1.0 on first approval, minor bumps)",
+        "name",
+        "status",
+        "body (max 8,000)",
+        "change note",
+        "review cycle (6, 12 or 24 months)",
+        "author, editors, last editor",
+        "approver (named)",
+        "submitted by and date",
+        "approved by (on behalf of), date, reason, effective date",
+        "published by and date",
+        "superseded date",
+        "emergency flag"
+      ],
+      "ownedBy": "the policy owner; written by its editors"
+    },
+    {
+      "name": "Emergency exception",
+      "fields": [
+        "id PX-n",
+        "version",
+        "published by",
+        "justification (min 20)",
+        "due by (5 business days)",
+        "approval request id",
+        "status (Pending, Approved, Rejected)",
+        "decided by and date"
+      ],
+      "ownedBy": "the admin who made the emergency change"
+    },
+    {
+      "name": "Acknowledgement (policy-ack)",
+      "fields": [
+        "policy id",
+        "user id",
+        "name",
+        "version",
+        "date"
+      ],
+      "ownedBy": "the member who acknowledged (one record per policy and person, replaced for a newer version)"
+    }
+  ],
+  "states": [
+    {
+      "name": "Draft",
+      "meaning": "Editable by the policy owner; a new policy is v0.1, a revision of a published one is a minor bump."
+    },
+    {
+      "name": "In review",
+      "meaning": "Submitted with a named approver; content locked."
+    },
+    {
+      "name": "Approved",
+      "meaning": "Immutable, with an effective date (today to 90 days ahead); becomes 1.0 if it was 0.x; waits for publication."
+    },
+    {
+      "name": "Published (policy Active)",
+      "meaning": "The live version members acknowledge; next review = effective date + cycle."
+    },
+    {
+      "name": "Superseded",
+      "meaning": "A previously published version, kept in the history."
+    },
+    {
+      "name": "Emergency exception Pending / Approved / Rejected",
+      "meaning": "Retrospective approval of an emergency publication (shown OVERDUE after 5 business days)."
+    }
+  ],
+  "transitions": [
+    {
+      "from": "None",
+      "to": "Draft",
+      "action": "Create",
+      "by": "Company Admin or Owner (becomes the policy owner)"
+    },
+    {
+      "from": "Published",
+      "to": "Draft (new version)",
+      "action": "Edit (change reason of at least 10 characters)",
+      "by": "the policy owner (admin or owner role)"
+    },
+    {
+      "from": "Draft",
+      "to": "In review",
+      "action": "Submit for review, naming an approver",
+      "by": "the policy owner"
+    },
+    {
+      "from": "In review",
+      "to": "Draft",
+      "action": "Request changes (approver or delegate) or withdraw (policy owner), reason of at least 10 characters",
+      "by": "the named approver, a live delegate, or the policy owner"
+    },
+    {
+      "from": "In review",
+      "to": "Approved",
+      "action": "Approve with a reason and an effective date",
+      "by": "the named approver or a live delegate, not an author or editor"
+    },
+    {
+      "from": "Approved",
+      "to": "Published",
+      "action": "Publish (on or after the effective date); the previous version becomes Superseded",
+      "by": "the named approver or a live delegate"
+    },
+    {
+      "from": "Draft / In review",
+      "to": "Published",
+      "action": "Emergency publish (justification of at least 20 characters); creates a pending exception",
+      "by": "Company Admin"
+    },
+    {
+      "from": "Exception Pending",
+      "to": "Exception Approved / Rejected",
+      "action": "Retrospective decision with a reason",
+      "by": "a different Company Admin or Owner, not the publisher or an author/editor"
+    }
+  ],
+  "steps": [
+    "**Company Admin or Owner** creates a policy (they become its owner; v0.1 draft) and edits it",
+    "**The policy owner** submits it, naming an approver (an admin or owner who is not an editor, not the owner and not themselves) → in-app notice to the approver",
+    "**The named approver** (or their live delegate) approves with a reason and an effective date → content locked → on or after the effective date publishes it → the previous version is superseded; next review = effective date + review cycle → `policy.published` webhook",
+    "**Admins, owners and employees (Policies) and risk analysts (My Work)** read and acknowledge the live version once per version; **admins and owners** see the counts and send a reminder (at most once a day per policy) to members who have not acknowledged",
+    "**Company Admin** may emergency-publish a draft; **a different admin or owner** approves or rejects it retrospectively (5 business days shown as the deadline)"
+  ],
+  "sod": [
+    "Approver: not the author or any editor of the version, not the policy owner, not the submitter (checked when named); approve and publish only by the named approver or a live delegate; a delegate is refused if they are the owner or the submitter, and keeps their own exclusions.",
+    "Approved versions are locked; a published policy changes only through a new draft version that is reviewed again.",
+    "Ownership reassignment: company admin only, reason of at least 10 characters, never to themselves, never to the named approver of the version in review. Offboarding transfers ownership without these checks (gap).",
+    "Emergency change: one admin publishes immediately; retrospective approval by one different admin or owner (not the publisher, not an author or editor), also enforced by the database vote guard. A rejection does not unpublish (gap).",
+    "Return to draft needs a reason and notifies the owner when the approver asked for changes."
+  ],
+  "deletion": [
+    "No delete, archive or restore of policies or versions (no route). Superseded versions stay in the version history.",
+    "Retention purge (when switched on) removes superseded versions older than the policy period (default 120 months, minimum 60) and removed policies; a legal hold stops it.",
+    "An acknowledgement record is replaced when the same person acknowledges a newer version; every acknowledgement stays in the audit log."
+  ],
+  "notifications": [
+    {
+      "trigger": "Submitted for review or approver renamed",
+      "recipients": "the named approver",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "Changes requested by the approver",
+      "recipients": "the policy owner",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "Ownership reassigned",
+      "recipients": "the new owner",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "Remind outstanding (at most once per 24 hours per policy)",
+      "recipients": "every active member who has not acknowledged the live version (all roles)",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "Emergency change rejected",
+      "recipients": "the policy owner",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "Published or emergency published",
+      "recipients": "the company's webhook subscribers (policy.published); members are not notified",
+      "channel": "webhook (company-configured)"
+    }
+  ],
+  "auditEvents": [
+    {
+      "event": "policy.created / policy.draft.created / policy.draft.saved",
+      "when": "Create, new draft from the live version, draft saved",
+      "fields": "actor name and user id, time, target '<id> v<n>', IP <IP>; company hash-chained log (category Policy)"
+    },
+    {
+      "event": "policy.submitted / policy.approver.named / policy.returned",
+      "when": "Review steps",
+      "fields": "actor, time, target with version and approver or reason, IP <IP>"
+    },
+    {
+      "event": "policy.approved / policy.published",
+      "when": "Approval and publication",
+      "fields": "actor, time, target with version, on-behalf-of delegator, effective date, superseded version, IP <IP>"
+    },
+    {
+      "event": "policy.emergency.published / policy.exception.approved / policy.exception.rejected (+ approval.policy.emergency.*)",
+      "when": "Emergency change and its retrospective decision",
+      "fields": "actor, time, target with version, exception and request ids, due date, 'after the 5 business day deadline' when late, IP <IP>"
+    },
+    {
+      "event": "policy.owner.reassigned",
+      "when": "Ownership reassigned",
+      "fields": "actor, time, target '<id>: <from> → <to>: <reason>', IP <IP>"
+    },
+    {
+      "event": "policy.control.mapped / policy.acceptance.reminded / policy.acknowledged",
+      "when": "Control mapped, reminder sent, acknowledgement",
+      "fields": "actor, time, target with policy, version and count or person, IP <IP>"
+    }
+  ],
+  "edgeCases": [
+    {
+      "case": "Owner leaves the company",
+      "behaviour": "Offboarding transfers their policies to the admin or owner chosen as successor (no check against the named approver of a pending version, gap); otherwise a company admin reassigns ownership with a reason. Pending versions stay as they are."
+    },
+    {
+      "case": "Role downgraded mid-workflow",
+      "behaviour": "Checked on every request. A named approver demoted to employee can no longer approve or publish (role check) but can still return the version to draft; demoted to analyst they lose the module. An Approved version whose approver can no longer act cannot be published, withdrawn or re-assigned, so the policy is blocked (gap)."
+    },
+    {
+      "case": "Record reassigned",
+      "behaviour": "The new owner edits, submits and names approvers at once; the old owner loses these rights. Reassigning to the named approver of the in-review version is refused (except through offboarding)."
+    },
+    {
+      "case": "Plan limit reached",
+      "behaviour": "No plan limit applies. Policy text is at most 8,000 characters; reminders at most once per 24 hours per policy."
+    },
+    {
+      "case": "File upload rejected",
+      "behaviour": "No uploads in this module."
+    }
+  ],
+  "specific": [
+    {
+      "q": "Authoring → review → approval → publish → employee acknowledgement → periodic review, as built?",
+      "a": "Authoring: an admin or owner creates the policy and becomes its owner; only the owner edits, only while the working version is a draft. Review: the owner submits naming one approver (admin or owner, not an editor, the owner or the submitter); the approver (or a live delegate) can request changes. Approval: the approver approves with a reason and an effective date (today to 90 days ahead); the version becomes immutable. Publish: the approver publishes on or after the effective date; the previous version is superseded. Acknowledgement: any member with Policies or My Work (not auditors) acknowledges the live version once per version. Periodic review: next review = effective date + cycle (6, 12 or 24 months, chosen by the owner); the screen shows 'Review due' within 30 days, but there is no task, reminder or enforcement when it falls due. Emergency path: an admin publishes a draft at once; a different admin or owner approves it retrospectively."
+    },
+    {
+      "q": "Who can edit a published policy (new version only?)",
+      "a": "Only the policy owner holding the admin or owner role, and only by starting a new draft version (minor bump, change reason of at least 10 characters) that must be submitted, approved and published again; the live version is untouched until then. An Approved, not yet published version is locked for everyone. A company admin can emergency-publish a draft or in-review version."
+    },
+    {
+      "q": "Version history?",
+      "a": "Every version is kept inside the policy record with author, editors, approver, approval reason, effective date, publisher and superseded date, and a change log records date, version, person, action and reason. Only the server writes them. The retention purge may remove superseded versions after the policy period (default 10 years)."
+    },
+    {
+      "q": "Who must acknowledge and who can see acknowledgement status?",
+      "a": "The required count is every active member of the company, whatever their role, including external auditors, vendor contacts and viewers who cannot acknowledge (gap). Acknowledgement is open to admins, owners and employees (Policies) and risk analysts (My Work); auditors are refused. Status: everyone who can open Policies (admin, owner, employee, and auditors for shared policies) sees only the count acknowledged/required for the live version; each person sees their own acknowledgements. No screen or API lists who has or has not acknowledged; admins can find policy.acknowledged entries in the company audit log, and reminders go to those who have not."
+    }
+  ],
+  "demoDifferences": [
+    "Demonstration acceptance counts are random demo figures; production counts active members and their acknowledgements of the live version.",
+    "Demonstration 'Remind outstanding' sends nothing; production sends in-app notices, once a day per policy.",
+    "The demonstration excludes only the author and editors as approver; production also excludes the owner and the submitter.",
+    "The demonstration compares people by name; production by user id. Dates come from the browser there and from the server (UTC) here.",
+    "In the demonstration an emergency change on a 0.x draft keeps the draft number; production records 1.0."
+  ],
+  "actions": [
+    {
+      "action": "View (list)",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "C",
+        "employee": "Y",
+        "auditor": "C",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "employee": "All policies, but draft and approved-unpublished versions have body, note and approval reason blanked; the change log and emergency exceptions are included.",
+        "auditor": "Only policies shared with an engagement assigned to them while access is live; reader view; mapped controls limited to those shared; member ids removed.",
+        "analyst": "No Policies module (403); sees published policies (live text only) in My Work."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "\"GET ws/data/policies\": data",
+          "what": "the Policies read route"
+        },
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "function forReader(p: Policy) {",
+          "what": "non-managers get draft bodies, notes and approval reasons blanked"
+        },
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "const policies = (await t.list<Policy>(\"policy\")).filter((x) => !scope || scope.policies.has(x.id))",
+          "what": "auditor scope"
+        },
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "\"GET ws/data/me\": meData",
+          "what": "My Work: published policies, own acknowledgements, tasks (any role with 'me')"
+        },
+        {
+          "file": "front-end/src/server/ws/common.ts",
+          "find": "if (mod && !modAllowed(c.a.role, mod)) return err(403, \"Not permitted.\");",
+          "what": "wsRoute: the role must list the module in ROLE_MODS (deny by default)"
+        },
+        {
+          "file": "front-end/src/server/ws/common.ts",
+          "find": "if (c.a.platform || !c.a.company) return err(403, \"Not permitted.\");",
+          "what": "platform staff (super, support) are refused on every workspace route"
+        }
+      ]
+    },
+    {
+      "action": "View (detail)",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "C",
+        "employee": "Y",
+        "auditor": "C",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "employee": "All policies, but draft and approved-unpublished versions have body, note and approval reason blanked; the change log and emergency exceptions are included.",
+        "auditor": "Only policies shared with an engagement assigned to them while access is live; reader view; mapped controls limited to those shared; member ids removed.",
+        "analyst": "No Policies module (403); sees published policies (live text only) in My Work."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "\"GET ws/data/policies\": data",
+          "what": "the Policies read route"
+        },
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "const hide = async (d: Deps, c: { actor: Actor }, id: string) => { if (c.actor.role === \"auditor\") await tx(d, c, (t) => scopeGuard(t, \"policies\", id, \"Policy\")); };",
+          "what": "outside an auditor's scope a policy does not exist"
+        },
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "\"GET ws/data/me\": meData",
+          "what": "My Work: published policies, own acknowledgements, tasks (any role with 'me')"
+        }
+      ]
+    },
+    {
+      "action": "Create",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "The creator becomes the policy owner.",
+        "owner": "The creator becomes the policy owner."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "refuse(roleBlock(c.actor.role, \"creating a policy\", \"admin\", \"owner\"));",
+          "what": "admin or owner"
+        }
+      ]
+    },
+    {
+      "action": "Edit",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Only the policy owner, and only while the working version is a draft.",
+        "owner": "Same as admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "refuse(policyEditBlock(me.role, p.ownerId === me.id, p.owner, w?.status ?? null));",
+          "what": "edit"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export function policyEditBlock(role: string, isOwner: boolean, owner: string, workStatus: string | null): string | null {",
+          "what": "admin or owner role, the policy owner, draft only"
+        }
+      ]
+    },
+    {
+      "action": "Edit after approval",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Only the policy owner, only as a new draft version of the published one (change reason of at least 10 characters); an Approved version is locked.",
+        "owner": "Same as admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "w = { ver: bumpMinor(l!.ver), name: l!.name, status: \"Draft\"",
+          "what": "editing a published policy starts a new draft version"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "Content is locked while the version is",
+          "what": "approved versions are locked"
+        }
+      ]
+    },
+    {
+      "action": "Assign / reassign",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Naming or renaming the approver: only the policy owner, version in review; the approver must be an admin or owner who is not an editor, the owner or themselves.",
+        "owner": "Same as admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "\"naming an approver\", \"admin\", \"owner\"",
+          "what": "rename the approver: the policy owner, version in review"
+        },
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "const bad = policyApproverBlock(editorIds(w!).has(named!.id), named!.id === p.ownerId || named!.id === me.id); if (bad) refuse(bad);",
+          "what": "approver must not be an editor, the owner or the person naming them"
+        }
+      ]
+    },
+    {
+      "action": "Submit for review",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Only the policy owner, with a draft; names an eligible approver.",
+        "owner": "Same as admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "if (what === \"submit\") refuse(policySubmitBlock(me.role, p.ownerId === me.id, p.owner, w?.status ?? null));",
+          "what": "owner, draft"
+        },
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "const bad = policyApproverBlock(editorIds(w!).has(named!.id), named!.id === p.ownerId || named!.id === me.id); if (bad) refuse(bad);",
+          "what": "approver must not be an editor, the owner or the person naming them"
+        }
+      ]
+    },
+    {
+      "action": "Approve",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Only the named approver or their live delegate, version in review, not an author or editor; reason of at least 10 characters and an effective date.",
+        "owner": "Same as admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "refuse(policyApproveBlock({ role: me.role, workStatus: w?.status ?? null, approver: w?.approver ?? null, isEditor: !!w && editorIds(w).has(me.id), actsAsApprover: as.ok }));",
+          "what": "approve"
+        },
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "async function viaDelegate(t: WsTx, me: Actor, p: Policy, w: Version | undefined) {",
+          "what": "named approver or a live delegate, never the owner or submitter by delegation"
+        },
+        {
+          "file": "front-end/src/server/ws/delegation.ts",
+          "find": "export async function actsAs(",
+          "what": "delegation of the approver slot"
+        }
+      ]
+    },
+    {
+      "action": "Reject / return",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "The named approver or delegate (changes requested, not an author or editor) or the policy owner (withdraw); version in review; reason of at least 10 characters.",
+        "owner": "Same as admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "if (what === \"return\") {",
+          "what": "return to draft"
+        },
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "\"Only the named approver or the policy owner can return it to draft.\"",
+          "what": "who may return"
+        }
+      ]
+    },
+    {
+      "action": "Comment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "\"GET ws/data/policies\": data, \"POST ws/policies\": create, \"PATCH ws/policies/:id\": edit, \"POST ws/policies/:id/:what\": action,",
+          "what": "full route list: no delete, archive, comment or import route. No comments."
+        }
+      ]
+    },
+    {
+      "action": "Upload attachment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "\"GET ws/data/policies\": data, \"POST ws/policies\": create, \"PATCH ws/policies/:id\": edit, \"POST ws/policies/:id/:what\": action,",
+          "what": "full route list: no delete, archive, comment or import route. Policies hold no files."
+        }
+      ]
+    },
+    {
+      "action": "Download / export",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "Y",
+        "auditor": "C",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Register CSV built in the browser only (no server export, not recorded); an admin's read API key also returns full policy records.",
+        "owner": "Register CSV only, not recorded.",
+        "employee": "Register CSV only, not recorded.",
+        "auditor": "Register CSV of the shared policies only, not recorded."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/features/policies/PoliciesModule.tsx",
+          "find": "exportName=\"policies\"",
+          "what": "register CSV built in the browser (not recorded)"
+        },
+        {
+          "file": "front-end/src/components/ui/DataTable.tsx",
+          "find": "const exportSelected = () => {",
+          "what": "no server call"
+        }
+      ]
+    },
+    {
+      "action": "Archive",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "\"GET ws/data/policies\": data, \"POST ws/policies\": create, \"PATCH ws/policies/:id\": edit, \"POST ws/policies/:id/:what\": action,",
+          "what": "full route list: no delete, archive, comment or import route. No archive or retire."
+        }
+      ]
+    },
+    {
+      "action": "Restore",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "\"GET ws/data/policies\": data, \"POST ws/policies\": create, \"PATCH ws/policies/:id\": edit, \"POST ws/policies/:id/:what\": action,",
+          "what": "full route list: no delete, archive, comment or import route. Nothing is archived or deleted."
+        }
+      ]
+    },
+    {
+      "action": "Soft delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "\"GET ws/data/policies\": data, \"POST ws/policies\": create, \"PATCH ws/policies/:id\": edit, \"POST ws/policies/:id/:what\": action,",
+          "what": "full route list: no delete, archive, comment or import route. No delete route."
+        }
+      ]
+    },
+    {
+      "action": "Hard delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "\"GET ws/data/policies\": data, \"POST ws/policies\": create, \"PATCH ws/policies/:id\": edit, \"POST ws/policies/:id/:what\": action,",
+          "what": "full route list: no delete, archive, comment or import route. No delete route (only the retention purge removes old superseded versions)."
+        }
+      ]
+    },
+    {
+      "action": "Change owner",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Change owner: to another admin or owner, not themselves, not the named approver of a version in review; reason of at least 10 characters. Offboarding the current owner also moves the policy, to any admin or owner the offboarder picks, without these checks.",
+        "owner": "Not through Change owner (Company Admin only). An Owner who offboards a policy's owner moves the leaver's policies to an admin or owner they pick, themselves included; a second approver is needed only when the leaver is privileged."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "refuse(roleBlock(me.role, \"reassigning ownership\", \"admin\"));",
+          "what": "admin only"
+        },
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "if (named!.id === me.id) refuse(\"Segregation of duties: an admin cannot reassign a policy to themselves.\");",
+          "what": "never to themselves"
+        },
+        {
+          "file": "front-end/src/server/ws/people.ts",
+          "find": "const offboard = wsRoute(h, \"people\"",
+          "what": "offboarding moves the leaver's controls and policies to an admin or owner the offboarder picks"
+        }
+      ]
+    },
+    {
+      "action": "Bulk import",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "\"GET ws/data/policies\": data, \"POST ws/policies\": create, \"PATCH ws/policies/:id\": edit, \"POST ws/policies/:id/:what\": action,",
+          "what": "full route list: no delete, archive, comment or import route. No import."
+        }
+      ]
+    },
+    {
+      "action": "Bulk edit",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "\"GET ws/data/policies\": data, \"POST ws/policies\": create, \"PATCH ws/policies/:id\": edit, \"POST ws/policies/:id/:what\": action,",
+          "what": "full route list: no delete, archive, comment or import route. No bulk change."
+        }
+      ]
+    },
+    {
+      "action": "Publish",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Only the named approver or their live delegate, approved version, effective date reached, not an author or editor.",
+        "owner": "Same as admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "refuse(policyPublishBlock(",
+          "what": "publish"
+        },
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "async function viaDelegate(t: WsTx, me: Actor, p: Policy, w: Version | undefined) {",
+          "what": "named approver or a live delegate, never the owner or submitter by delegation"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Emergency publish",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Any company admin (not only the owner), draft or in-review version, justification of at least 20 characters; creates a retrospective approval request."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "refuse(policyEmergencyBlock(me.role, w?.status ?? null));",
+          "what": "admin, draft or in review"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Retrospective approval of an emergency change",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Not the admin who published it and not an author or editor of the version; reason of at least 10 characters.",
+        "owner": "Same as admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "\"POST ws/policies/:id/exceptions/:exId\": exceptionDecide",
+          "what": "decide"
+        },
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "refuse(policyDecideExceptionBlock(x.status, me.role,",
+          "what": "not the publisher or an author/editor"
+        },
+        {
+          "file": "supabase/migrations/0003_tenancy_foundation.sql",
+          "find": "create or replace function public.approval_vote_guard() returns trigger",
+          "what": "the database refuses a vote by the requester or a forbidden person"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Acknowledge",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "C",
+        "employee": "Y",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Published version only.",
+        "owner": "Published version only.",
+        "employee": "Published version only.",
+        "analyst": "Through My Work only (no Policies module); published version only."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "async function acknowledge(t: WsTx, p: Policy) {",
+          "what": "published version only, once per version"
+        },
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "if (what === \"acknowledge\" && me.role === \"auditor\") refuse(",
+          "what": "auditors refused"
+        },
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "\"POST ws/me/acknowledgements\": meAck",
+          "what": "My Work route"
+        },
+        {
+          "file": "front-end/src/services/me.ts",
+          "find": "wsPost<Ack>(\"/ws/me/acknowledgements\", { policyId })",
+          "what": "used by roles without Policies"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "View acknowledgement status",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "C",
+        "employee": "Y",
+        "auditor": "C",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Counts only (acknowledged / active members); no list of who has or has not.",
+        "owner": "Counts only.",
+        "employee": "Counts and their own acknowledgements.",
+        "auditor": "Counts for shared policies.",
+        "analyst": "Their own acknowledgements in My Work only."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "acceptance: { required: l ? members.length : 0, done }",
+          "what": "counts only"
+        },
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "for (const a of acks) if (a.userId === c.actor.id) mine[a.policyId] = { at: DAY_FMT(a.at), ver: a.ver };",
+          "what": "own acknowledgements only"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Send acknowledgement reminder",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Published policy only, at most once per 24 hours per policy.",
+        "owner": "Same as admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "refuse(roleBlock(me.role, \"sending reminders\", \"admin\", \"owner\"));",
+          "what": "admin or owner"
+        },
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "if (p.lastRemindedAt && t.now - p.lastRemindedAt < 86400_000)",
+          "what": "once per 24 hours"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Map control to policy",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "No unmap route.",
+        "owner": "No unmap route."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "refuse(roleBlock(me.role, \"mapping controls\", \"admin\", \"owner\"));",
+          "what": "admin or owner"
+        }
+      ],
+      "extra": true
+    }
+  ],
+  "gaps": [
+    {
+      "id": "GAP-016",
+      "title": "Offboarding can make the named approver the policy owner",
+      "category": "Missing segregation of duties",
+      "description": "Owner reassignment refuses the admin themselves and the named approver of the version in review, and the approver may never be the owner. Offboarding a policy owner transfers their policies to any admin or owner the offboarder picks (including the offboarder or the named approver) with none of these checks, so the approver can end up approving and publishing their own policy.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/people.ts",
+          "find": "const to = pickOne(members.filter((m) => [\"admin\", \"owner\"].includes(m.role) && m.id !== pid)",
+          "what": "any admin or owner, including the actor"
+        },
+        {
+          "file": "front-end/src/server/ws/people.ts",
+          "find": "for (const x of await t.list<{ ownerId?: string; owner?: string }>(\"policy\"))",
+          "what": "transfer without checks"
+        },
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "if (w && w.status === \"In review\" && w.approverId === named!.id) invalid(",
+          "what": "the check the normal reassignment applies"
+        },
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "Deliberate differences: the approver can be neither the owner nor the submitter",
+          "what": "stated rule"
+        }
+      ],
+      "risk": "M",
+      "recommendation": "Apply the reassignment checks in offboarding (or return in-review versions to draft and clear the approver when ownership changes), and re-check approver ≠ owner at approve and publish."
+    },
+    {
+      "id": "GAP-017",
+      "title": "Emergency publication stays live when retrospective approval is rejected or never given",
+      "category": "Missing segregation of duties",
+      "description": "SOD_MATRIX requires retrospective approval within 5 business days by a different person. The code only flags a late decision; the request stays open for 365 days, then expires and can no longer be decided, and a rejection only notifies the owner. In every case the emergency version remains the live, acknowledged policy, published by one admin.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "ttlMs: 365 * 86400_000",
+          "what": "request lives a year"
+        },
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "Publish a corrective revision.",
+          "what": "rejection only notifies"
+        },
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "(after the 5 business day deadline)",
+          "what": "lateness only noted"
+        },
+        {
+          "file": "docs/security/SOD_MATRIX.md",
+          "find": "Emergency change: permitted for admin but creates an exception record requiring retrospective approval within 5 business days by a different person.",
+          "what": "documented control"
+        }
+      ],
+      "risk": "M",
+      "recommendation": "On rejection or after the deadline, revert to the previous published version (or mark the policy as unapproved and escalate), and expire the request at the deadline."
+    },
+    {
+      "id": "GAP-018",
+      "title": "Acknowledgement count and reminders include people who cannot acknowledge",
+      "category": "Missing server check",
+      "description": "The required count and the reminder recipients are all active members of every role. External auditors are refused acknowledgement and vendor contacts and viewers cannot reach it, so the count never reaches 100% when they exist, and reminders send them in-app notices naming internal policies.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "acceptance: { required: l ? members.length : 0, done }",
+          "what": "denominator"
+        },
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "const out = (await membersOf(d, me)).filter((m) => !acked.has(m.id));",
+          "what": "reminder recipients"
+        },
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "if (what === \"acknowledge\" && me.role === \"auditor\") refuse(",
+          "what": "auditors refused"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Count and remind only roles that acknowledge (admin, owner, analyst, employee)."
+    },
+    {
+      "id": "GAP-019",
+      "title": "Readers receive approval and draft details through the change log",
+      "category": "Missing server check",
+      "description": "The reader view (employees, auditors) is meant to carry published text only with no draft or approval details, but it keeps the full change log (approval, return and emergency reasons, draft change notes) and the emergency exceptions.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "/** What a reader (not an admin or owner) receives: published text only, no draft or approval details. */",
+          "what": "stated intent"
+        },
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "log(t, p, w!.ver, \"Approved (immutable)\", as.onBehalfOf",
+          "what": "approval reason written to the change log"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Filter the change log and exceptions for readers, or document that they are visible."
+    },
+    {
+      "id": "GAP-020",
+      "title": "An approved but unpublished version can block the policy",
+      "category": "Not implemented",
+      "description": "An Approved version can only be published by its named approver or a delegate. Nobody can withdraw it, rename its approver or start a new draft, and emergency publish needs a draft or in-review version. If the approver leaves or loses the admin/owner role before publishing, the policy can never change again.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "if (!w || w.status !== \"In review\") invalid(\"Only a version in review has an approver.\");",
+          "what": "approver rename only in review"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "\"An emergency change needs a draft or in-review version.\"",
+          "what": "no emergency path"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "Content is locked while the version is",
+          "what": "no new draft"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Let the owner withdraw an Approved version to draft, or let an admin rename the approver with a reason."
+    }
+  ]
+}

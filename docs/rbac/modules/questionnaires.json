@@ -1,0 +1,989 @@
+{
+  "slug": "questionnaires",
+  "name": "Questionnaires",
+  "area": "Workspace › Customer trust",
+  "routes": [
+    "/ws/questionnaires",
+    "/ws/questionnaires/:id",
+    "/ws/questionnaires/import",
+    "/ws/questionnaires/answer"
+  ],
+  "purpose": "Inbound security questionnaires that customers send to the company: imported, answered, then reviewed by a second person before they count as sent. It also holds the answer library (verified answers feed the Trust Center FAQ and chatbot) and the knowledge base of supporting documents. A member with the Vendor role opens the same module but sees only the outbound vendor questionnaires a customer sent to them, and answers those.",
+  "objects": [
+    {
+      "name": "Questionnaire (inbound)",
+      "fields": [
+        "qid Q-n",
+        "name (required, 160)",
+        "total questions (1 to 100,000)",
+        "answered (a count)",
+        "status (Not started, In progress, Complete)",
+        "due date (optional, real date)",
+        "author and authorId",
+        "editors (everyone who answered or submitted it)",
+        "sentBy, reviewedBy"
+      ],
+      "ownedBy": "the author (authorId), the person who imported it"
+    },
+    {
+      "name": "Library answer",
+      "fields": [
+        "id AL-n",
+        "question (required, 300)",
+        "answer (required, 2,000)",
+        "verified",
+        "uses",
+        "author/authorId",
+        "editedBy/editedById, editorIds (everyone who ever edited)",
+        "verifiedBy/verifiedById"
+      ],
+      "ownedBy": "the author (authorId)"
+    },
+    {
+      "name": "Knowledge-base document",
+      "fields": [
+        "id KB-n",
+        "file name",
+        "type",
+        "size",
+        "private storage path (never sent to the browser)",
+        "uploaded by",
+        "date"
+      ],
+      "ownedBy": "the uploader (by)"
+    },
+    {
+      "name": "Vendor questionnaire (outbound, as the Vendor role sees it)",
+      "fields": [
+        "id VQ-n",
+        "customer",
+        "vendor",
+        "5 questions (4 required)",
+        "answers (4,000 characters each)",
+        "status (Sent, Submitted, Reopened)",
+        "clarification note",
+        "sentBy"
+      ],
+      "ownedBy": "sent by an admin or owner (sentById); answered by the contact (contactId)"
+    }
+  ],
+  "states": [
+    {
+      "name": "Not started",
+      "meaning": "Imported; nothing answered."
+    },
+    {
+      "name": "In progress",
+      "meaning": "Being answered (the count moves 10 at a time)."
+    },
+    {
+      "name": "Awaiting review (derived)",
+      "meaning": "A pending four-eyes request q.send exists; it cannot be advanced or resubmitted."
+    },
+    {
+      "name": "Complete",
+      "meaning": "The review approved it: treated as sent to the customer and locked."
+    },
+    {
+      "name": "Library answer Unverified / Verified",
+      "meaning": "Verified answers are published to the Trust Center FAQ and chatbot."
+    },
+    {
+      "name": "Vendor questionnaire Sent / Submitted / Reopened",
+      "meaning": "The outbound questionnaire as the Vendor-role contact answers it; Submitted locks it until reopened."
+    }
+  ],
+  "transitions": [
+    {
+      "from": "Not started or In progress",
+      "to": "In progress",
+      "action": "Answer next 10",
+      "by": "an Admin, Owner or Employee (becomes an editor)"
+    },
+    {
+      "from": "In progress (every question answered)",
+      "to": "Awaiting review",
+      "action": "Submit for review",
+      "by": "an Admin, Owner or Employee (becomes an editor)"
+    },
+    {
+      "from": "Awaiting review",
+      "to": "Complete",
+      "action": "Approve (four-eyes q.send)",
+      "by": "an Admin or Owner who is not the requester, the author or any editor"
+    },
+    {
+      "from": "Awaiting review",
+      "to": "In progress (editable again)",
+      "action": "Reject, withdraw or expiry (24 h)",
+      "by": "an Admin or Owner (reject), the requester (withdraw), the system (expiry)"
+    },
+    {
+      "from": "Library answer Unverified",
+      "to": "Verified",
+      "action": "Verify",
+      "by": "an Admin or Owner who did not write or edit it"
+    },
+    {
+      "from": "Library answer Verified",
+      "to": "Unverified",
+      "action": "Edit",
+      "by": "an Admin, Owner or Employee"
+    },
+    {
+      "from": "Vendor questionnaire Sent or Reopened",
+      "to": "Submitted",
+      "action": "Submit",
+      "by": "the Vendor Contact it was sent to"
+    }
+  ],
+  "steps": [
+    "**Admin, Owner or Employee** imports a questionnaire (name, number of questions, due date) → Not started.",
+    "**Admin, Owner or Employee** presses Answer next 10 (the answered count moves by 10; they become an editor) → In progress. Production keeps only the count, not the answer text.",
+    "When every question is counted as answered, one of them submits it for review → four-eyes request q.send (24 h) → an **Admin or Owner** who is not the author and never edited it approves with a reason of 10+ characters → Complete, with sentBy and reviewedBy recorded. Edits are refused while it waits.",
+    "**Admin, Owner or Employee** adds answers to the library → an **Admin or Owner** who did not write or edit an answer verifies it → it is published to the Trust Center FAQ and chatbot; any later edit unverifies it.",
+    "**Admin, Owner or Employee** uploads knowledge-base documents (type, size, content and active content checked; stored privately) → opens them through 60-second links (audited).",
+    "**Vendor Contact** (Vendor-role member) opens Questionnaires → sees only what a customer sent them → saves drafts and submits → locked until an admin or owner of that customer reopens it."
+  ],
+  "sod": [
+    "Sending externally (q.send): one approver, an Admin or Owner who is not the requester, not the author and not anyone who advanced or submitted it (the forbid list), reason of 10+ characters, within 24 hours. The database trigger approval_vote_guard refuses a vote by the requester or a forbidden person. Authors cannot approve their own.",
+    "Employees can import, answer and submit, but never approve a send or verify an answer.",
+    "Verifying a library answer (publishes it to the public chatbot): an Admin or Owner who neither wrote nor ever edited it.",
+    "A Complete questionnaire is locked (cannot be advanced or submitted again). A verified library answer can be edited by any Admin, Owner or Employee, which unverifies it and takes it off the chatbot until someone else verifies it.",
+    "On rejection, withdrawal or expiry the questionnaire is editable again and can be resubmitted; only the requester withdraws."
+  ],
+  "deletion": [
+    "No delete, archive or restore route for questionnaires, library answers or knowledge-base documents; records stay in ws_records (no DELETE grant, migration 0008) and files stay in private storage.",
+    "The knowledge base holds at most 500 documents; there is no way to remove one to make room.",
+    "No retention period applies to these kinds (migration 0017 does not cover them)."
+  ],
+  "notifications": [
+    {
+      "trigger": "A send review (q.send) is approved or rejected",
+      "recipients": "its requester",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "A send review is requested",
+      "recipients": "admins and owners who may decide it",
+      "channel": "none (listed in the Questionnaires approvals panel and the bell's approvals list)"
+    },
+    {
+      "trigger": "A Vendor-role contact submits an outbound questionnaire",
+      "recipients": "the admin or owner who sent it",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "A library answer is verified or edited",
+      "recipients": "nobody",
+      "channel": "none"
+    }
+  ],
+  "auditEvents": [
+    {
+      "event": "questionnaire.imported",
+      "when": "import",
+      "fields": "actor, time, name, number of questions, IP <IP>"
+    },
+    {
+      "event": "questionnaire.updated",
+      "when": "Answer next 10",
+      "fields": "actor, time, name, answered / total, IP <IP>"
+    },
+    {
+      "event": "questionnaire.send_requested, approval.q.send.requested / .approved / .rejected / .withdrawn / .expired, q.send.applied",
+      "when": "the review",
+      "fields": "actor, time, title, request id, reason, IP <IP>"
+    },
+    {
+      "event": "questionnaire.completed",
+      "when": "the send is approved",
+      "fields": "actor (the final approver), time, name, author, reviewer, IP <IP>"
+    },
+    {
+      "event": "answer.added / answer.edited / answer.verified",
+      "when": "library changes",
+      "fields": "actor, time, first 40 characters of the question, author (verify), whether it was unpublished (edit), IP <IP>"
+    },
+    {
+      "event": "kb.document.uploaded / kb.document.downloaded",
+      "when": "knowledge base",
+      "fields": "actor, time, file name, document id, IP <IP>"
+    },
+    {
+      "event": "file.refused",
+      "when": "an upload with active content",
+      "fields": "actor, time, file name and threat, category Security, IP <IP>"
+    },
+    {
+      "event": "vendor.questionnaire.submitted",
+      "when": "a Vendor-role contact submits",
+      "fields": "actor (the contact), time, vendor, questionnaire id, IP <IP>"
+    }
+  ],
+  "edgeCases": [
+    {
+      "case": "Owner leaves the company",
+      "behaviour": "Authors and editors are kept by user id and stay excluded from reviewing that questionnaire; another Admin or Owner reviews. Offboarding changes nothing in this module. A send review the leaver requested can still be decided by others; nobody else can withdraw it, and it expires after 24 hours."
+    },
+    {
+      "case": "Role downgraded mid-workflow",
+      "behaviour": "The role is read on every request. An Employee moved to Risk Analyst loses the module. An Admin or Owner moved to Employee can still work on questionnaires but can no longer approve or verify. A Vendor-role contact whose role changes to Employee keeps seeing and answering the vendor questionnaire sent to them, because the answer route checks only the contact's user id (and they now also see the inbound list)."
+    },
+    {
+      "case": "Record reassigned",
+      "behaviour": "Not implemented: questionnaires have no assignee and the author cannot be changed; anyone with questionnaire work can advance any questionnaire."
+    },
+    {
+      "case": "Plan limit reached",
+      "behaviour": "No plan limit applies. Fixed limits: 1 to 100,000 questions per questionnaire, 500 knowledge-base documents, 4 MB per file, file storage must be configured, 5,000 records of a kind per list."
+    },
+    {
+      "case": "File upload rejected",
+      "behaviour": "Knowledge-base uploads are checked (allowed type, at most 4 MB, content matches the extension) and scanned for active content (scan.ts). Active content: 422, written to the company's audit log as file.refused and logged as a security event; other problems: 400. Nothing is stored."
+    }
+  ],
+  "specific": [
+    {
+      "q": "Who answers inbound questionnaires?",
+      "a": "Company Admins, Owners and Employees (questionnaireWorkBlock). In production, Answer next 10 only moves the answered count by 10 and adds the person to the editors; the answer text is not stored question by question, so neither the author nor the reviewer can read the answers in Selvara (see gaps). Risk Analysts, External Auditors, Viewers and platform staff cannot open the module."
+    },
+    {
+      "q": "Who approves an answer set before it is sent?",
+      "a": "One Company Admin or Owner who is not the requester, not the author and not anyone who advanced or submitted it, with a reason of at least 10 characters, within 24 hours (four-eyes q.send, decided at POST ws/four-eyes/:id/:decision). It can be submitted only when every question is counted as answered. On approval the questionnaire becomes Complete with sentBy and reviewedBy; nothing is actually transmitted by Selvara."
+    },
+    {
+      "q": "Can authors approve their own?",
+      "a": "No. The author and every editor are in the request's forbid list, the requester can never vote (lib/rules.ts approvalBlock), and the database trigger approval_vote_guard refuses such a vote again. Employees cannot approve at all."
+    },
+    {
+      "q": "Who verifies library answers that feed the public chatbot?",
+      "a": "A Company Admin or Owner who neither wrote nor ever edited the answer (answerVerifyBlock). Any edit unverifies it again."
+    },
+    {
+      "q": "What does a Vendor-role member see here?",
+      "a": "Only the outbound vendor questionnaires sent to them (assigned), never the inbound list, the library, the knowledge base or approvals. They save drafts and submit; submitted answers lock until the customer's admin or owner reopens them."
+    }
+  ],
+  "demoDifferences": [
+    "In the demonstration Answer next 10 drafts answers from the library, so the reviewer reads text; production keeps only a count.",
+    "In the demonstration advancing to the last question sets the questionnaire Complete without the review; production never completes it except through the approved review.",
+    "The demonstration compares authors and editors by name; production by user id, and the database refuses forbidden votes.",
+    "The demonstration's Upload document is a toast; production stores real, checked files.",
+    "The demonstration's Vendor-role view answers one global questionnaire for \"ACME Ltd\"; production shows the questionnaires actually sent to the member."
+  ],
+  "actions": [
+    {
+      "action": "View (list)",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "Y",
+        "auditor": "N",
+        "vendor": "C",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Platform staff never open a company's workspace modules (wsRoute refuses a platform session); a support session reads only the company's members, sign-in setting and audit log (support.ts).",
+        "support": "Platform staff never open a company's workspace modules (wsRoute refuses a platform session); a support session reads only the company's members, sign-in setting and audit log (support.ts).",
+        "vendor": "Only the outbound vendor questionnaires sent to them (assigned); never the inbound list, library, knowledge base or approvals.",
+        "analyst": "Questionnaires is not in their ROLE_MODS.",
+        "auditor": "Questionnaires is not in their ROLE_MODS.",
+        "viewer": "Questionnaires is not in their ROLE_MODS."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "\"GET ws/data/questionnaires\": data",
+          "what": "data route, module questionnaires"
+        },
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "if (questionnaireWorkBlock(c.actor.role)) return { questionnaires: [], answers: [], docs: [], approvals: [], assigned, filesConfigured: false };",
+          "what": "a Vendor-role member gets only the questionnaires sent to them"
+        },
+        {
+          "file": "front-end/src/data/roles.json",
+          "find": "\"policies\",\n    \"access\",\n    \"questionnaires\"",
+          "what": "Employee has the module"
+        },
+        {
+          "file": "front-end/src/data/roles.json",
+          "find": "\"vendor\": {\n   \"ws\": [\n    \"questionnaires\",\n    \"trust\"",
+          "what": "Vendor has Questionnaires and Trust only"
+        }
+      ]
+    },
+    {
+      "action": "View (detail)",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "Y",
+        "auditor": "N",
+        "vendor": "C",
+        "viewer": "N"
+      },
+      "notes": {
+        "vendor": "Only a questionnaire sent to them."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "if (questionnaireWorkBlock(c.actor.role)) return { questionnaires: [], answers: [], docs: [], approvals: [], assigned, filesConfigured: false };",
+          "what": "a Vendor-role member gets only the questionnaires sent to them"
+        },
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "questionnaires: (await t.list<Questionnaire>(\"questionnaire\")).map((x) => qView(x.data, pending)).reverse(),",
+          "what": "workers get every questionnaire"
+        }
+      ]
+    },
+    {
+      "action": "Create",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "Y",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Import a questionnaire (name, 1 to 100,000 questions, due date) or add a library answer.",
+        "owner": "Import a questionnaire (name, 1 to 100,000 questions, due date) or add a library answer.",
+        "employee": "Import a questionnaire (name, 1 to 100,000 questions, due date) or add a library answer."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "\"POST ws/questionnaires\": create",
+          "what": "import route"
+        },
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "\"POST ws/answer-library\": addAnswer",
+          "what": "add answer route"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const questionnaireWorkBlock = (role: string) => roleBlock(role, \"questionnaire work\", \"admin\", \"owner\", \"employee\");",
+          "what": "questionnaire work needs admin, owner or employee"
+        }
+      ]
+    },
+    {
+      "action": "Edit",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "C",
+        "auditor": "N",
+        "vendor": "C",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Answer next 10 only while not Complete and not awaiting review. Library answers can be edited at any time through the server route (not offered on the production screen); the answer becomes unverified.",
+        "owner": "Answer next 10 only while not Complete and not awaiting review. Library answers can be edited at any time through the server route (not offered on the production screen); the answer becomes unverified.",
+        "employee": "Answer next 10 only while not Complete and not awaiting review. Library answers can be edited at any time through the server route (not offered on the production screen); the answer becomes unverified.",
+        "vendor": "Their answers to a questionnaire sent to them, while Sent or Reopened."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "\"POST ws/questionnaires/:id/advance\": advance",
+          "what": "advance route"
+        },
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "invalid(\"This questionnaire is awaiting review and cannot be edited.\")",
+          "what": "blocked while awaiting review"
+        },
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "\"POST ws/answer-library/:id\": editAnswer",
+          "what": "library edit route"
+        },
+        {
+          "file": "front-end/src/server/ws/vendors.ts",
+          "find": "\"POST ws/vendor-questionnaires/:id/answers\": answer(false)",
+          "what": "vendor draft answers"
+        },
+        {
+          "file": "front-end/src/server/ws/vendors.ts",
+          "find": "if (rec.data.contactId !== me) missing(\"Questionnaire\"); // a vendor sees only what was sent to them",
+          "what": "a vendor answers only what was sent to them"
+        }
+      ]
+    },
+    {
+      "action": "Edit after approval",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "C",
+        "auditor": "N",
+        "vendor": "C",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "A Complete (sent) questionnaire is locked. A verified library answer can be edited, which takes it off the chatbot until a different admin or owner verifies it again.",
+        "owner": "A Complete (sent) questionnaire is locked. A verified library answer can be edited, which takes it off the chatbot until a different admin or owner verifies it again.",
+        "employee": "A Complete (sent) questionnaire is locked. A verified library answer can be edited, which takes it off the chatbot until a different admin or owner verifies it again.",
+        "vendor": "Only after the customer reopens it with a note."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "if (q.status === \"Complete\") invalid(\"This questionnaire has already been sent.\");",
+          "what": "sent questionnaire locked"
+        },
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "x.verified = false; x.editedBy = c.actor.name; x.editedById = c.actor.id;",
+          "what": "editing unverifies"
+        },
+        {
+          "file": "front-end/src/server/ws/vendors.ts",
+          "find": "if (q.status === \"Submitted\") invalid(\"This questionnaire was submitted. Your customer can reopen it if they need more.\");",
+          "what": "vendor answers locked after submit"
+        }
+      ]
+    },
+    {
+      "action": "Assign / reassign",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {
+        "admin": "No assignee field; anyone with questionnaire work can advance any questionnaire."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "\"GET ws/data/questionnaires\": data, \"POST ws/questionnaires\": create,",
+          "what": "the module's full route table: no delete, archive, assign, comment or bulk routes"
+        }
+      ]
+    },
+    {
+      "action": "Submit for review",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "C",
+        "auditor": "N",
+        "vendor": "C",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Only when every question is counted as answered, not Complete and not already awaiting review; the submitter becomes an editor.",
+        "owner": "Only when every question is counted as answered, not Complete and not already awaiting review; the submitter becomes an editor.",
+        "employee": "Only when every question is counted as answered, not Complete and not already awaiting review; the submitter becomes an editor.",
+        "vendor": "Submit their answers to the customer when every required question is answered."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "\"POST ws/questionnaires/:id/send-for-review\": send",
+          "what": "submit route"
+        },
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "invalid(\"Answer every question before submitting it for review.\")",
+          "what": "all answered first"
+        },
+        {
+          "file": "front-end/src/server/ws/vendors.ts",
+          "find": "\"POST ws/vendor-questionnaires/:id/submit\": answer(true)",
+          "what": "vendor submit"
+        }
+      ]
+    },
+    {
+      "action": "Approve",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Decide q.send: not the requester, the author or any editor; reason of 10+ characters; within 24 h. Also verify a library answer they neither wrote nor edited.",
+        "owner": "Decide q.send: not the requester, the author or any editor; reason of 10+ characters; within 24 h. Also verify a library answer they neither wrote nor edited."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "approverRoles: [\"admin\", \"owner\"], forbid: [q.authorId, ...q.editors.map((e) => e.id)], ttlMs: 24 * 3600_000",
+          "what": "reviewer rules"
+        },
+        {
+          "file": "front-end/src/server/ws/foureyes.ts",
+          "find": "\"POST ws/four-eyes/:id/:decision\": decide",
+          "what": "decision route"
+        },
+        {
+          "file": "front-end/src/lib/rules.ts",
+          "find": "if (a.forbid.some((f) => same(d.key, f))) return \"Segregation of duties: you are the subject or owner of this request.\";",
+          "what": "forbidden people refused"
+        },
+        {
+          "file": "supabase/migrations/0003_tenancy_foundation.sql",
+          "find": "create or replace function public.approval_vote_guard()",
+          "what": "database guard"
+        }
+      ]
+    },
+    {
+      "action": "Reject / return",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Reject q.send under the same rules (reason of 10+ characters); the questionnaire becomes editable again. Reopening a vendor's submitted answers is done from Third Parties.",
+        "owner": "Reject q.send under the same rules (reason of 10+ characters); the questionnaire becomes editable again. Reopening a vendor's submitted answers is done from Third Parties."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/foureyes.ts",
+          "find": "await t.setApproval(a.id, \"Rejected\", reason);",
+          "what": "rejection"
+        },
+        {
+          "file": "front-end/src/server/ws/foureyes.ts",
+          "find": "refuse(approvalBlock({ key: me.id, base: me.role }",
+          "what": "same rules as approval"
+        }
+      ]
+    },
+    {
+      "action": "Comment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "\"GET ws/data/questionnaires\": data, \"POST ws/questionnaires\": create,",
+          "what": "the module's full route table: no delete, archive, assign, comment or bulk routes"
+        }
+      ]
+    },
+    {
+      "action": "Upload attachment",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "Y",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Knowledge-base documents: file storage must be configured; at most 500 documents; type, 4 MB size, content and active content checked.",
+        "owner": "Knowledge-base documents: file storage must be configured; at most 500 documents; type, 4 MB size, content and active content checked.",
+        "employee": "Knowledge-base documents: file storage must be configured; at most 500 documents; type, 4 MB size, content and active content checked."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "\"POST ws/kb-docs\": upload",
+          "what": "upload route"
+        },
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "invalid(\"The knowledge base holds at most 500 documents.\")",
+          "what": "cap"
+        },
+        {
+          "file": "front-end/src/server/ws/files.ts",
+          "find": "export function checkFile(name: unknown, bytes: Uint8Array)",
+          "what": "file checks"
+        }
+      ]
+    },
+    {
+      "action": "Download / export",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "Y",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Knowledge-base documents through 60-second links (audited kb.document.downloaded). The in-flight list and the answer library can be exported as CSV in the browser, which is not audited.",
+        "owner": "Knowledge-base documents through 60-second links (audited kb.document.downloaded). The in-flight list and the answer library can be exported as CSV in the browser, which is not audited.",
+        "employee": "Knowledge-base documents through 60-second links (audited kb.document.downloaded). The in-flight list and the answer library can be exported as CSV in the browser, which is not audited."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "\"GET ws/kb-docs/:id/link\": link",
+          "what": "download route"
+        },
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "t.audit(\"kb.document.downloaded\"",
+          "what": "audited"
+        },
+        {
+          "file": "front-end/src/features/questionnaires/QuestionnairesModule.tsx",
+          "find": "exportName=\"questionnaires\"",
+          "what": "browser CSV export"
+        }
+      ]
+    },
+    {
+      "action": "Archive",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "\"GET ws/data/questionnaires\": data, \"POST ws/questionnaires\": create,",
+          "what": "the module's full route table: no delete, archive, assign, comment or bulk routes"
+        }
+      ]
+    },
+    {
+      "action": "Restore",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "\"GET ws/data/questionnaires\": data, \"POST ws/questionnaires\": create,",
+          "what": "the module's full route table: no delete, archive, assign, comment or bulk routes"
+        }
+      ]
+    },
+    {
+      "action": "Soft delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "\"GET ws/data/questionnaires\": data, \"POST ws/questionnaires\": create,",
+          "what": "the module's full route table: no delete, archive, assign, comment or bulk routes"
+        },
+        {
+          "file": "supabase/migrations/0008_workspace_records.sql",
+          "find": "grant select, insert, update on public.ws_records, public.ws_counters to selvara_app;",
+          "what": "no DELETE grant on workspace records"
+        }
+      ]
+    },
+    {
+      "action": "Hard delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "\"GET ws/data/questionnaires\": data, \"POST ws/questionnaires\": create,",
+          "what": "the module's full route table: no delete, archive, assign, comment or bulk routes"
+        },
+        {
+          "file": "supabase/migrations/0008_workspace_records.sql",
+          "find": "grant select, insert, update on public.ws_records, public.ws_counters to selvara_app;",
+          "what": "no DELETE grant on workspace records"
+        }
+      ]
+    },
+    {
+      "action": "Change owner",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "\"GET ws/data/questionnaires\": data, \"POST ws/questionnaires\": create,",
+          "what": "the module's full route table: no delete, archive, assign, comment or bulk routes"
+        }
+      ]
+    },
+    {
+      "action": "Bulk import",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "\"GET ws/data/questionnaires\": data, \"POST ws/questionnaires\": create,",
+          "what": "the module's full route table: no delete, archive, assign, comment or bulk routes"
+        }
+      ]
+    },
+    {
+      "action": "Bulk edit",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "\"GET ws/data/questionnaires\": data, \"POST ws/questionnaires\": create,",
+          "what": "the module's full route table: no delete, archive, assign, comment or bulk routes"
+        }
+      ]
+    },
+    {
+      "action": "Verify library answer (publishes to the Trust Center chatbot and FAQ)",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Not the author or anyone who ever edited the answer; not already verified.",
+        "owner": "Not the author or anyone who ever edited the answer; not already verified."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "\"POST ws/answer-library/:id/verify\": verify",
+          "what": "verify route"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const answerVerifyBlock = (role: string, isAuthorOrEditor: boolean) =>",
+          "what": "rule"
+        }
+      ]
+    },
+    {
+      "action": "Withdraw send review",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "C",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Only the requester, while pending.",
+        "owner": "Only the requester, while pending.",
+        "employee": "Only the requester, while pending."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/foureyes.ts",
+          "find": "if (a.requestedBy !== me.id) refuse(\"Only the requester can withdraw a request.\");",
+          "what": "requester only"
+        }
+      ]
+    }
+  ],
+  "gaps": [
+    {
+      "id": "GAP-051",
+      "title": "The send review approves a count, not answers",
+      "category": "Not implemented",
+      "description": "In production Answer next 10 only increases the answered count; no answer text is stored, and the review screen says the answers cannot be shown. The four-eyes review before sending therefore approves a progress figure the reviewer cannot check, while the module and its checklist say the reviewer reads every answer before approving. Nothing is transmitted by Selvara either: Complete is a status.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "q.answered = Math.min(q.total, q.answered + 10); q.status = \"In progress\"; editor(q, t.actor);",
+          "what": "answering is a counter"
+        },
+        {
+          "file": "front-end/src/features/questionnaires/QuestionnaireAnswers.tsx",
+          "find": "This workspace does not keep the answers question by question yet, so they cannot be shown here.",
+          "what": "reviewer sees no answers"
+        },
+        {
+          "file": "front-end/src/features/questionnaires/QuestionnairesModule.tsx",
+          "find": "/** The reviewer reads every answer before approving the send (D2-27). */",
+          "what": "intended control"
+        },
+        {
+          "file": "docs/guides/checklist/questionnaires.md",
+          "find": "a reviewer (admin/owner) who is not the author (importer) and has not edited it approves",
+          "what": "checklist"
+        }
+      ],
+      "risk": "M",
+      "recommendation": "Store answers per question (with their library source) and show them to the reviewer, or state in the product and SOD_MATRIX that the review covers completion only."
+    },
+    {
+      "id": "GAP-052",
+      "title": "Library answer edit exists on the server but not on the production screen",
+      "category": "UI/API mismatch",
+      "description": "POST ws/answer-library/:id lets any Admin, Owner or Employee change an answer (including a verified one, which unverifies it), but the production UI has no edit function, so a wrong verified answer can only stay or be bypassed through the API.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "\"POST ws/answer-library/:id\": editAnswer",
+          "what": "server route"
+        },
+        {
+          "file": "front-end/src/features/questionnaires/services/questionnaires.ts",
+          "find": "export function addAnswer(q: string, a: string) {",
+          "what": "the UI service has add and verify but no edit"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Offer Edit on the library answer drawer (it already unverifies on the server), or remove the route."
+    },
+    {
+      "id": "GAP-053",
+      "title": "Questionnaire and answer-library exports are not audit-logged",
+      "category": "Not audit-logged",
+      "description": "Both tables offer CSV export built in the browser; nothing is recorded, unlike the risk register and control exports.",
+      "evidence": [
+        {
+          "file": "front-end/src/features/questionnaires/QuestionnairesModule.tsx",
+          "find": "exportName=\"answer-library\"",
+          "what": "library export"
+        },
+        {
+          "file": "front-end/src/server/ws/routes.ts",
+          "find": "\"risk.register.exported\": \"risk\"",
+          "what": "export kinds the audit log accepts"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Record these exports through POST ws/exports."
+    }
+  ]
+}

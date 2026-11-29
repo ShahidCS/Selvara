@@ -1,0 +1,654 @@
+{
+  "slug": "help",
+  "name": "Help centre",
+  "area": "Every signed-in person",
+  "routes": [
+    "/help",
+    "/help/:article",
+    "/help/ask",
+    "/help/questions"
+  ],
+  "purpose": "A searchable set of guides for everyone signed in, and 'Ask Selvara support' for company members: a person sends a question from their company session, follows up on it and reads the answers under My questions. Platform staff read the guides here and answer questions in the Admin Console (Customers, Support questions), which belongs to the admin-customers module.",
+  "objects": [
+    {
+      "name": "Help article",
+      "fields": [
+        "id",
+        "topic",
+        "title",
+        "body"
+      ],
+      "ownedBy": "Selvara (static content shipped with the app)"
+    },
+    {
+      "name": "Question",
+      "fields": [
+        "company (tenant)",
+        "asker (id, name copied at asking)",
+        "company name (copied)",
+        "topic (one of 9)",
+        "subject (5-160 characters)",
+        "status (Open, Answered, Closed)",
+        "created, updated"
+      ],
+      "ownedBy": "the asker (asker_id)"
+    },
+    {
+      "name": "Message",
+      "fields": [
+        "author (id, name)",
+        "staff flag",
+        "body (1-4,000 characters)",
+        "at"
+      ],
+      "ownedBy": "its author"
+    }
+  ],
+  "states": [
+    {
+      "name": "Open",
+      "meaning": "Asked, or followed up by the asker; waiting for support."
+    },
+    {
+      "name": "Answered",
+      "meaning": "Support replied; the asker is told in the app and by email."
+    },
+    {
+      "name": "Closed",
+      "meaning": "Closed by the asker or support; the asker cannot follow up (they ask a new question); only support can reopen."
+    }
+  ],
+  "transitions": [
+    {
+      "from": "(none)",
+      "to": "Open",
+      "action": "Ask a question",
+      "by": "any company member, from their company session"
+    },
+    {
+      "from": "Open or Answered",
+      "to": "Answered",
+      "action": "Answer",
+      "by": "Platform Super Admin or Support, in the Admin Console"
+    },
+    {
+      "from": "Answered",
+      "to": "Open",
+      "action": "Follow up",
+      "by": "the asker"
+    },
+    {
+      "from": "Open or Answered",
+      "to": "Closed",
+      "action": "Close",
+      "by": "the asker, or platform staff in the Admin Console"
+    },
+    {
+      "from": "Closed",
+      "to": "Open",
+      "action": "Reopen",
+      "by": "platform staff in the Admin Console"
+    }
+  ],
+  "steps": [
+    "**Any signed-in person** searches or opens the guides.",
+    "**Company member** (any company role) asks Selvara support a question with a topic, subject and text → it is saved in their company session and audited in the company log → the support inbox email is told when one is configured.",
+    "**Platform Super Admin or Support** answers in the Admin Console → the asker is notified in the app and by email → the asker reads the answer under My questions and may follow up or close it."
+  ],
+  "sod": [
+    "No approvals. Only the asker sees their questions (not even their company admins); platform staff see every question but nothing else of the company. The database enforces asker-only access for members, staff-only answers, and that who asked, the company, subject and topic never change."
+  ],
+  "deletion": [
+    "Nothing is deleted: questions and messages are kept (foreign keys refuse deletion) and are not in the company retention schedule."
+  ],
+  "notifications": [
+    {
+      "trigger": "A question is asked",
+      "recipients": "the support inbox address, when configured",
+      "channel": "email (reference, company, subject and a link)"
+    },
+    {
+      "trigger": "Support answers a question",
+      "recipients": "the asker",
+      "channel": "in-app and email (the answer stays in Selvara)"
+    }
+  ],
+  "auditEvents": [
+    {
+      "event": "help.question.asked / help.question.followed_up / help.question.closed",
+      "when": "the asker's steps (company audit log)",
+      "fields": "actor, question reference, subject, IP <IP>"
+    },
+    {
+      "event": "platform.help.answered / platform.help.closed / platform.help.reopened",
+      "when": "staff steps (platform audit log)",
+      "fields": "staff member, question reference, IP <IP>"
+    }
+  ],
+  "edgeCases": [
+    {
+      "case": "Owner leaves the company",
+      "behaviour": "An asker who leaves the company can no longer read or follow up on their questions (the database requires an active membership); support can still see and answer them, and the in-app notice is still written."
+    },
+    {
+      "case": "Role downgraded mid-workflow",
+      "behaviour": "No effect: every company role may ask and follow up."
+    },
+    {
+      "case": "Record reassigned",
+      "behaviour": "Not possible: who asked can never change (database trigger)."
+    },
+    {
+      "case": "Plan limit reached",
+      "behaviour": "Not tied to a plan: at most 10 open questions per person (429 until one is closed)."
+    },
+    {
+      "case": "File upload rejected",
+      "behaviour": "No uploads: questions are text only."
+    }
+  ],
+  "specific": [
+    {
+      "q": "Who can ask Selvara support a question?",
+      "a": "Any signed-in company member, whatever their role (including auditors, vendor contacts and Trust Center viewers who have an account), from their company session. Platform staff cannot ask. At most 10 open questions per person."
+    },
+    {
+      "q": "Who answers, and where?",
+      "a": "Platform Super Admins and Platform Support, in the Admin Console under Customers, Support questions (the admin-customers module); no elevation is needed and they see only the question and the copied names. The Help centre itself only shows them the guides."
+    },
+    {
+      "q": "Who can see a question?",
+      "a": "The asker (while an active member of that company) and platform staff. Company admins do not see their members' questions."
+    }
+  ],
+  "demoDifferences": [
+    "The demonstration keeps questions in the browser tab only, with the same rules checked there; production stores them in the database with row level security."
+  ],
+  "actions": [
+    {
+      "action": "View (list)",
+      "cells": {
+        "super": "C",
+        "support": "C",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "C",
+        "employee": "C",
+        "auditor": "C",
+        "vendor": "C",
+        "viewer": "C"
+      },
+      "notes": {
+        "super": "Guides only. Company questions are listed in the Admin Console support inbox (admin-customers).",
+        "support": "Guides only. Company questions are listed in the Admin Console support inbox (admin-customers).",
+        "admin": "Every guide; under My questions only their own questions in the current company.",
+        "owner": "Every guide; under My questions only their own questions in the current company.",
+        "analyst": "Every guide; under My questions only their own questions in the current company.",
+        "employee": "Every guide; under My questions only their own questions in the current company.",
+        "auditor": "Every guide; under My questions only their own questions in the current company.",
+        "vendor": "Every guide; under My questions only their own questions in the current company.",
+        "viewer": "Every guide; under My questions only their own questions in the current company."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/helpdesk.ts",
+          "find": "const mine = member(",
+          "what": "own questions only"
+        },
+        {
+          "file": "supabase/migrations/0011_help_questions.sql",
+          "find": "create policy app_support_questions_read on public.support_questions",
+          "what": "database: staff or the asker only"
+        },
+        {
+          "file": "front-end/src/features/help/HelpModule.tsx",
+          "find": "const useStaff = () => roleOf(useApp((s) => s.role)).spaces.includes(\"admin\");",
+          "what": "staff see guides, not the ask pages"
+        }
+      ]
+    },
+    {
+      "action": "View (detail)",
+      "cells": {
+        "super": "C",
+        "support": "C",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "C",
+        "employee": "C",
+        "auditor": "C",
+        "vendor": "C",
+        "viewer": "C"
+      },
+      "notes": {
+        "super": "Articles only here; question threads in the Admin Console.",
+        "support": "Articles only here; question threads in the Admin Console.",
+        "admin": "An article, or one of their own questions with its messages.",
+        "owner": "An article, or one of their own questions with its messages.",
+        "analyst": "An article, or one of their own questions with its messages.",
+        "employee": "An article, or one of their own questions with its messages.",
+        "auditor": "An article, or one of their own questions with its messages.",
+        "vendor": "An article, or one of their own questions with its messages.",
+        "viewer": "An article, or one of their own questions with its messages."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/helpdesk.ts",
+          "find": "const mine = member(",
+          "what": "questions are returned with their messages"
+        }
+      ]
+    },
+    {
+      "action": "Create",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "C",
+        "employee": "C",
+        "auditor": "C",
+        "vendor": "C",
+        "viewer": "C"
+      },
+      "notes": {
+        "super": "Refused: questions are asked from a company workspace.",
+        "support": "Refused: questions are asked from a company workspace.",
+        "admin": "Ask from their own company session: a topic from the list, a subject of 5-160 characters, text up to 4,000 characters; at most 10 open questions.",
+        "owner": "Ask from their own company session: a topic from the list, a subject of 5-160 characters, text up to 4,000 characters; at most 10 open questions.",
+        "analyst": "Ask from their own company session: a topic from the list, a subject of 5-160 characters, text up to 4,000 characters; at most 10 open questions.",
+        "employee": "Ask from their own company session: a topic from the list, a subject of 5-160 characters, text up to 4,000 characters; at most 10 open questions.",
+        "auditor": "Ask from their own company session: a topic from the list, a subject of 5-160 characters, text up to 4,000 characters; at most 10 open questions.",
+        "vendor": "Ask from their own company session: a topic from the list, a subject of 5-160 characters, text up to 4,000 characters; at most 10 open questions.",
+        "viewer": "Ask from their own company session: a topic from the list, a subject of 5-160 characters, text up to 4,000 characters; at most 10 open questions."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/helpdesk.ts",
+          "find": "const ask = member(",
+          "what": "ask route"
+        },
+        {
+          "file": "front-end/src/server/helpdesk.ts",
+          "find": "Questions are asked from a company workspace.",
+          "what": "platform staff refused"
+        },
+        {
+          "file": "front-end/src/server/helpdesk.ts",
+          "find": "export const SUBJECT_MIN = 5, SUBJECT_MAX = 160, BODY_MAX = 4000, OPEN_MAX = 10;",
+          "what": "limits"
+        },
+        {
+          "file": "supabase/migrations/0011_help_questions.sql",
+          "find": "create policy app_support_questions_ins on public.support_questions",
+          "what": "database: the asker in their own company"
+        }
+      ]
+    },
+    {
+      "action": "Edit",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "supabase/migrations/0011_help_questions.sql",
+          "find": "create or replace function public.support_questions_guard()",
+          "what": "who asked, company, subject and topic never change"
+        }
+      ]
+    },
+    {
+      "action": "Edit after approval",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Assign / reassign",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Submit for review",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Approve",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Reject / return",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Comment",
+      "cells": {
+        "super": "C",
+        "support": "C",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "C",
+        "employee": "C",
+        "auditor": "C",
+        "vendor": "C",
+        "viewer": "C"
+      },
+      "notes": {
+        "super": "Answers in the Admin Console support inbox (Customers, Support questions; the admin-customers module), not in the Help centre. No elevation is needed; staff see the question and the copied asker and company names, nothing else of the company.",
+        "support": "Answers in the Admin Console support inbox (Customers, Support questions; the admin-customers module), not in the Help centre. No elevation is needed; staff see the question and the copied asker and company names, nothing else of the company.",
+        "admin": "Follow up on their own question while it is not closed (it opens again).",
+        "owner": "Follow up on their own question while it is not closed (it opens again).",
+        "analyst": "Follow up on their own question while it is not closed (it opens again).",
+        "employee": "Follow up on their own question while it is not closed (it opens again).",
+        "auditor": "Follow up on their own question while it is not closed (it opens again).",
+        "vendor": "Follow up on their own question while it is not closed (it opens again).",
+        "viewer": "Follow up on their own question while it is not closed (it opens again)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/helpdesk.ts",
+          "find": "const follow = member(",
+          "what": "asker follow-up"
+        },
+        {
+          "file": "front-end/src/server/helpdesk.ts",
+          "find": "This question is closed or is not yours. Ask a new one.",
+          "what": "own, not closed"
+        },
+        {
+          "file": "front-end/src/server/helpdesk.ts",
+          "find": "const answer = staff(",
+          "what": "staff answer (Admin Console)"
+        },
+        {
+          "file": "supabase/migrations/0011_help_questions.sql",
+          "find": "create policy app_support_messages_ins on public.support_messages",
+          "what": "database: staff answers, askers on their own open question"
+        }
+      ]
+    },
+    {
+      "action": "Upload attachment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Download / export",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Archive",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Restore",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Soft delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Hard delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "supabase/migrations/0011_help_questions.sql",
+          "find": "nothing is ever deleted",
+          "what": "no deletion"
+        }
+      ]
+    },
+    {
+      "action": "Change owner",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Bulk import",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Bulk edit",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Close a question",
+      "extra": true,
+      "cells": {
+        "super": "C",
+        "support": "C",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "C",
+        "employee": "C",
+        "auditor": "C",
+        "vendor": "C",
+        "viewer": "C"
+      },
+      "notes": {
+        "super": "In the Admin Console support inbox.",
+        "support": "In the Admin Console support inbox.",
+        "admin": "Only their own question, if not already closed.",
+        "owner": "Only their own question, if not already closed.",
+        "analyst": "Only their own question, if not already closed.",
+        "employee": "Only their own question, if not already closed.",
+        "auditor": "Only their own question, if not already closed.",
+        "vendor": "Only their own question, if not already closed.",
+        "viewer": "Only their own question, if not already closed."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/helpdesk.ts",
+          "find": "const closeMine = member(",
+          "what": "asker closes own"
+        },
+        {
+          "file": "front-end/src/server/helpdesk.ts",
+          "find": "const setStatus = staff(",
+          "what": "staff close or reopen"
+        }
+      ]
+    },
+    {
+      "action": "Reopen a closed question",
+      "extra": true,
+      "cells": {
+        "super": "C",
+        "support": "C",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "In the Admin Console support inbox only.",
+        "support": "In the Admin Console support inbox only."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/helpdesk.ts",
+          "find": "const setStatus = staff(",
+          "what": "staff only; askers ask a new question"
+        }
+      ]
+    }
+  ],
+  "gaps": []
+}

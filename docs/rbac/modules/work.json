@@ -1,0 +1,721 @@
+{
+  "slug": "work",
+  "name": "My Work",
+  "area": "Workspace › Overview",
+  "routes": [
+    "/ws/work",
+    "/ws/me (redirects to /ws/work?tab=policies)"
+  ],
+  "purpose": "The signed-in person's own page: issues and risk treatment actions assigned to them, the decisions waiting for them (with a link to where each is decided), published policies to read and acknowledge, a link to account security, and (for admins and owners) delegation of their named-approver slot. It also offers \"Request access\" (Access module) and \"Request a new vendor\".",
+  "objects": [
+    {
+      "name": "Work item (computed)",
+      "fields": [
+        "issues owned (not closed)",
+        "risk treatment actions assigned (not done or cancelled)",
+        "reviews / decisions with sev and path",
+        "kpis: assigned, overdue, dueWeek, approvals"
+      ],
+      "ownedBy": "the signed-in person (computed per request)"
+    },
+    {
+      "name": "Vendor request",
+      "fields": [
+        "id VR-nn",
+        "name (required, 120)",
+        "cat (60)",
+        "reason (required, 500)",
+        "crit Critical | Medium | Low",
+        "data (personal data)",
+        "requester / requesterId",
+        "status Pending"
+      ],
+      "ownedBy": "the requester; decided in Vendors"
+    },
+    {
+      "name": "Policy acknowledgement",
+      "fields": [
+        "policyId",
+        "userId",
+        "ver (the live version)",
+        "at (server time)"
+      ],
+      "ownedBy": "the acknowledging member"
+    },
+    {
+      "name": "Delegation",
+      "fields": [
+        "id DG-n",
+        "from / fromId",
+        "to / toId",
+        "reason (10+)",
+        "createdAt",
+        "until (1 to 14 days)",
+        "revokedAt / revokedBy",
+        "endedLogged"
+      ],
+      "ownedBy": "the delegator"
+    }
+  ],
+  "states": [
+    {
+      "name": "Delegation: Live / Ended (revoked or expired)",
+      "meaning": "Live until the end time unless revoked; expiry is logged once by the System."
+    },
+    {
+      "name": "Vendor request: Pending",
+      "meaning": "Created here; decided in the Vendors module."
+    },
+    {
+      "name": "Work items",
+      "meaning": "No lifecycle of their own; each follows its module."
+    }
+  ],
+  "transitions": [
+    {
+      "from": "—",
+      "to": "Delegation Live",
+      "action": "Delegate my approvals",
+      "by": "Company Admin or Owner (to another Admin or Owner)"
+    },
+    {
+      "from": "Delegation Live",
+      "to": "Ended",
+      "action": "End delegation",
+      "by": "the delegator, or any Company Admin"
+    },
+    {
+      "from": "Delegation Live",
+      "to": "Ended",
+      "action": "Expiry",
+      "by": "System (logged on the next sweep)"
+    }
+  ],
+  "steps": [
+    "**Admin, Owner, Risk Analyst or Employee** opens My Work → the server computes their issues, actions and the decisions approvalBlock lets them take → each decision links to its module, where it is decided through that module's route.",
+    "**Any of those members** reads a published policy and acknowledges it → the server records the live version with the server's time → `policy.acknowledged`.",
+    "**Company Admin or Owner** delegates their named-approver slot to another Admin or Owner for 1–14 days with a reason → the delegate is notified → the delegate can decide requests that name the delegator (recorded as on behalf) → the delegator or any Company Admin can end it.",
+    "**Any of those members** requests a new vendor → stored as a pending vendor request (max 20 waiting per person, one per vendor name) → decided in Vendors."
+  ],
+  "sod": [
+    "My Work lists only decisions the person may take (approvalBlock: not the requester, not a forbidden subject/owner, an approver role, not already voted, not expired). The decision itself runs in each module's route with the same checks and a reason of at least 10 characters; the database refuses a requester's or forbidden person's vote.",
+    "Delegation never adds authority: delegator and delegate must be Admin or Owner; no self-delegation; one live delegation per delegator; no loops; no chains (only the delegator's own slot); it does not cover requests the delegator raised or is excluded from; the delegate keeps their own exclusions; the delegate must still hold Admin or Owner when deciding; every on-behalf decision is logged.",
+    "Where two approvers are needed the delegate counts as the named approver, never as the second person."
+  ],
+  "deletion": [
+    "Nothing is deleted here. Delegations end by revocation or expiry and stay recorded; acknowledgements are kept per version."
+  ],
+  "notifications": [
+    {
+      "trigger": "Delegation created",
+      "recipients": "the delegate",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "Delegation ended or expired; vendor request; acknowledgement",
+      "recipients": "—",
+      "channel": "none"
+    }
+  ],
+  "auditEvents": [
+    {
+      "event": "delegation.created",
+      "when": "delegation started",
+      "fields": "actor, time, id, from → to, until, reason"
+    },
+    {
+      "event": "delegation.revoked / delegation.expired",
+      "when": "ended by a person / ran out (System)",
+      "fields": "actor or System, time, id, from → to"
+    },
+    {
+      "event": "approval.<kind>.on_behalf",
+      "when": "a delegate decides a member MFA reset for the named approver (policies record it in their own history)",
+      "fields": "actor, time, request, on behalf of"
+    },
+    {
+      "event": "policy.acknowledged",
+      "when": "policy acknowledged",
+      "fields": "actor, time, policy id and version"
+    },
+    {
+      "event": "vendor.requested",
+      "when": "vendor request created",
+      "fields": "actor, time, vendor name and tier"
+    }
+  ],
+  "edgeCases": [
+    {
+      "case": "Owner leaves the company",
+      "behaviour": "Offboarding in People hands their work over and ends every live delegation they gave or received (audited as delegation.revoked). A membership removed another way (Team) does not end a delegation: actsAs checks only the delegate's role and the delegation record, so a delegate could still decide pending requests that name the departed delegator until it expires."
+    },
+    {
+      "case": "Role downgraded mid-workflow",
+      "behaviour": "Lists are recomputed per request for the current role. A delegate downgraded below Admin or Owner can no longer use the delegation (checked at each decision); a downgraded person can no longer create delegations."
+    },
+    {
+      "case": "Record reassigned",
+      "behaviour": "Reassigned issues and actions move to the new owner's My Work on the next load (computed from owner ids)."
+    },
+    {
+      "case": "Plan limit reached",
+      "behaviour": "No plan limit. Vendor requests: at most 20 waiting per person and one waiting request per vendor name. Delegation: 1 to 14 days, one live per delegator."
+    },
+    {
+      "case": "File upload rejected",
+      "behaviour": "No uploads in this module."
+    }
+  ],
+  "specific": [
+    {
+      "q": "What appears in My Work?",
+      "a": "Tasks tab (server, GET ws/data/work): issues the person owns that are not closed; risk treatment actions assigned to them; for risk owners, risks with changes requested or expired acceptances; decisions they may take now: risk reviews submitted by others (admins), Board evidence and risk imports, issue closures, external report distribution, vendor/trust/questionnaire four-eyes requests, policies where they are the named approver, and (admins/owners) a count of pending access requests. Plus My tasks from GET ws/data/me (policies to acknowledge, and policies to approve or publish as named approver or live delegate). Policies tab: published policies with acknowledgement. Account security: a link to the account page. Delegation tab: admins and owners only. Not listed: MFA reset and offboarding requests, evidence deletion, control exceptions, emergency policy changes, AI/API/assistant/integration approvals and second access approvals (see gap)."
+    },
+    {
+      "q": "Who decides approvals?",
+      "a": "Each decision is taken on its module's page through that module's route, not in My Work. Company Admin and Owner decide most kinds their role is listed for (report distribution and risk imports: admins only); Risk Analysts can verify issue closures (approver roles admin, owner, analyst); Employees have no decisions. Always: not the requester, not the subject or owner, one vote per person, reason of 10+ characters, not expired; named-approver kinds need the named person or their live delegate."
+    },
+    {
+      "q": "What are the delegation limits?",
+      "a": "Only a Company Admin or Owner may delegate, only to another active Admin or Owner, never to themselves; 1 to 14 whole days; reason of at least 10 characters; one live delegation per delegator; no loop (A→B while B→A). It covers only the delegator's named-approver slot (policies in review and publishing, member MFA resets; offboarding has no named approver), never requests the delegator raised or is excluded from, never platform approvals, and cannot be passed on. The delegator or any Company Admin can end it; expiry is logged by the System."
+    },
+    {
+      "q": "What happens to /ws/me?",
+      "a": "It redirects to /ws/work?tab=policies. The me permission (admin, owner, analyst, employee) gates the personal tabs and the delegation and acknowledgement routes."
+    }
+  ],
+  "demoDifferences": [
+    "The demonstration shows seeded reviews, remarks and an in-page account security panel; production shows server-computed items and links to the account page.",
+    "Demo vendor requests and delegations live in browser memory and compare people by name; production stores them and compares user ids."
+  ],
+  "actions": [
+    {
+      "action": "View (list)",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "C",
+        "employee": "C",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Only items assigned to them and decisions they may take now.",
+        "owner": "As admin.",
+        "analyst": "As admin; risk titles only where the role opens Risk.",
+        "employee": "As admin; in practice acknowledgements and own items (no decisions).",
+        "auditor": "Neither work nor me is in ROLE_MODS for this role."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/insight.ts",
+          "find": "const workData = wsRoute(h, \"work\"",
+          "what": "work route (module work)"
+        },
+        {
+          "file": "front-end/src/server/ws/insight.ts",
+          "find": ".filter((i) => i.ownerId === me.id && i.status !== \"Closed\")",
+          "what": "own issues only"
+        },
+        {
+          "file": "front-end/src/server/ws/insight.ts",
+          "find": "const may = (a: (typeof aps)[number]) => a.status === \"Pending\" && a.expiresAt > t.now",
+          "what": "only decisions they may take"
+        },
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "\"GET ws/data/me\": meData, \"POST ws/me/acknowledgements\": meAck,",
+          "what": "personal data route (module me)"
+        }
+      ]
+    },
+    {
+      "action": "View (detail)",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {
+        "admin": "Each item opens in its own module."
+      },
+      "sources": []
+    },
+    {
+      "action": "Create",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "C",
+        "employee": "C",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "A vendor request: name and purpose required; at most 20 waiting per requester; one waiting request per vendor name. (Request access uses the Access module's route.)",
+        "owner": "As admin.",
+        "analyst": "As admin.",
+        "employee": "As admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/insight.ts",
+          "find": "\"POST ws/vendor-requests\": vendorRequest",
+          "what": "vendor request route (module work)"
+        },
+        {
+          "file": "front-end/src/server/ws/insight.ts",
+          "find": "if (open.filter((x) => x.data.requesterId === c.actor.id).length >= 20) invalid(",
+          "what": "20 waiting per person"
+        },
+        {
+          "file": "front-end/src/server/ws/insight.ts",
+          "find": "invalid(\"A request for this vendor is already waiting.\")",
+          "what": "one per vendor name"
+        }
+      ]
+    },
+    {
+      "action": "Edit",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Edit after approval",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Assign / reassign",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Submit for review",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Approve",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "C",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Listed here, decided in the module's route: only kinds whose approver roles include admin, not their own request, not the subject or owner, one vote, reason of 10+ characters, not expired; named-approver kinds need the named person or a live delegate.",
+        "owner": "As admin, for kinds that list owner (not report distribution or risk imports).",
+        "analyst": "Issue closure verification only (approver roles admin, owner, analyst; not the issue owner or proposer).",
+        "employee": "No decision kind lists the Employee role."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/lib/rules.ts",
+          "find": "if (same(d.key, a.requestedBy)) return \"Segregation of duties: you cannot approve your own request.\";",
+          "what": "shared approval rule"
+        },
+        {
+          "file": "front-end/src/server/ws/insight.ts",
+          "find": "const aps = await t.approvals([\"risk.board-evidence\", \"risk.import\", \"issue.close\", \"report.distribution\", ...GROUP4]);",
+          "what": "kinds listed in My Work"
+        },
+        {
+          "file": "front-end/src/server/ws/issues.ts",
+          "find": "approverRoles: [\"admin\", \"owner\", \"analyst\"], forbid: [x.ownerId].filter(Boolean)",
+          "what": "analysts may verify issue closures"
+        },
+        {
+          "file": "front-end/src/server/ws/foureyes.ts",
+          "find": "\"POST ws/four-eyes/:id/:decision\": decide",
+          "what": "module decision route (example)"
+        }
+      ]
+    },
+    {
+      "action": "Reject / return",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "C",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Same rules as Approve; a reason of 10+ characters is required.",
+        "owner": "As admin.",
+        "analyst": "Issue closure only.",
+        "employee": "No decision kind lists the Employee role."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/lib/rules.ts",
+          "find": "export function approvalBlock(d: Decider, a: ApprovalFacts, now: number): string | null {",
+          "what": "same checks for reject"
+        }
+      ]
+    },
+    {
+      "action": "Comment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Upload attachment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Download / export",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Archive",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Restore",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Soft delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Hard delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Change owner",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Bulk import",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Bulk edit",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Acknowledge a published policy",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "C",
+        "employee": "C",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Only the live published version; once per version; user and time from the session and server.",
+        "owner": "As admin.",
+        "analyst": "As admin (through POST ws/me/acknowledgements).",
+        "employee": "As admin.",
+        "auditor": "Refused: acknowledgement is for the company's own members."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "invalid(\"Only a published policy can be acknowledged.\")",
+          "what": "live version only"
+        },
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "if (what === \"acknowledge\" && me.role === \"auditor\") refuse(",
+          "what": "auditors refused"
+        }
+      ]
+    },
+    {
+      "action": "Delegate my approvals (named-approver slot)",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "To another active Admin or Owner, not self; 1–14 days; reason 10+; one live delegation; no loops.",
+        "owner": "As admin.",
+        "analyst": "Refused: \"delegating approvals requires admin or owner\".",
+        "employee": "As analyst."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/delegation.ts",
+          "find": "\"POST ws/delegations\": create",
+          "what": "create route (module me)"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "return roleBlock(d.role, \"delegating approvals\", \"admin\", \"owner\")",
+          "what": "delegator role"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "|| (!d.toRole || ![\"admin\", \"owner\"].includes(d.toRole) ? \"Choose another admin or owner.\" : null)",
+          "what": "delegate role"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const DELEGATION_MAX_DAYS = 14;",
+          "what": "14-day maximum"
+        },
+        {
+          "file": "front-end/src/server/ws/delegation.ts",
+          "find": "if (conflict.requestedBy === namedId || (conflict.forbid ?? []).includes(namedId)) return { ok: false, onBehalfOf: null };",
+          "what": "never for requests the delegator raised or is excluded from"
+        }
+      ]
+    },
+    {
+      "action": "End a delegation",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Their own, or anyone's in the company (safety valve); live delegations only.",
+        "owner": "Their own only.",
+        "analyst": "Refused unless they delegated it (they cannot delegate).",
+        "employee": "As analyst."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/delegation.ts",
+          "find": "\"POST ws/delegations/:id/revoke\": revoke",
+          "what": "revoke route"
+        },
+        {
+          "file": "front-end/src/server/ws/delegation.ts",
+          "find": "if (x.fromId !== c.actor.id && c.actor.role !== \"admin\") refuse(\"Only the person who delegated, or a company admin, can end it.\");",
+          "what": "delegator or any company admin"
+        }
+      ]
+    }
+  ],
+  "gaps": [
+    {
+      "id": "GAP-002",
+      "title": "My Work's decisions list misses several pending approvals",
+      "category": "Not implemented",
+      "description": "The Reviews & approvals list and the \"Approvals waiting\" count include only some four-eyes kinds. Member MFA resets (a named-approver slot that delegation covers), offboarding, evidence deletion, control exceptions, emergency policy changes, AI, API, assistant and integration approvals and second access approvals are not listed, and policy reviews appear there only for the named approver, not for a live delegate (the delegate sees them only under My tasks).",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/insight.ts",
+          "find": "const aps = await t.approvals([\"risk.board-evidence\", \"risk.import\", \"issue.close\", \"report.distribution\", ...GROUP4]);",
+          "what": "kinds included"
+        },
+        {
+          "file": "front-end/src/server/ws/insight.ts",
+          "find": "if (w && w.approverId === me.id) reviews.push(",
+          "what": "named approver only, not delegate"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Build the list from every server four-eyes kind the person may decide (including named-approver kinds through actsAs), so the inbox and its count are complete."
+    }
+  ]
+}
