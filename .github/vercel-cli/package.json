@@ -30,6 +30,12 @@
     },
     "@vercel/sandbox": {
       "zod": "4.6.7"
+    },
+    "@vercel/python-analysis": {
+      "minimatch": {
+        ".": "10.2.6",
+        "brace-expansion": "5.0.12"
+      }
     }
   },
   "_overrides_comment": "Patched versions of vulnerable transitive dependencies, restricted to the SAME major version each package is already on (so behaviour cannot change). Remaining advisories need a different major version and are tracked in audit-baseline.json. Verified: the CLI installs, runs and completes 'vercel build' for this project with these pins."
