@@ -78,10 +78,9 @@ link `THIRD_PARTY_NOTICES.md` from it.
 ## EX-04 Known advisories in the Vercel CLI tree
 
 **What.** The pinned Vercel CLI exact-pins vulnerable transitive packages. After targeted same-major overrides,
-no Critical remain and 10 High remain (listed in `.github/vercel-cli/audit-baseline.json`). Three of them, in
-`minimatch` (pinned at 10.1.1 by the CLI's Python support), have a fix in the same major version, so a same-major
-override can clear them; that changes a dependency version and waits for the owner's approval. The other seven need a
-different major version. The `picomatch` advisory GHSA-fc5q-39xc-vjpf (added 2026-11-18 for 30 days) is no longer
+no Critical remain and 7 High remain (listed in `.github/vercel-cli/audit-baseline.json`), in `undici`, `zod` and
+`@fastify/busboy`; each needs a different major version. The three `minimatch` advisories were cleared on 2026-11-29
+by an owner-approved same-major override (see below). The `picomatch` advisory GHSA-fc5q-39xc-vjpf (added 2026-11-18 for 30 days) is no longer
 reported by `npm audit` and was removed from the baseline on 2026-11-29.
 
 **Why acceptable.** The CLI runs on an ephemeral runner, only on our own build output, never serves traffic and never
@@ -115,6 +114,15 @@ route has not been built or tested; it is an option if the baseline keeps growin
 corrected: it said no same-major fix exists, but 10.2.3 and later fix all three, and `glob` in the same tree already
 uses 10.2.6. The vulnerable copy is 10.1.1, pinned by `@vercel/python-analysis`, which the CLI loads only to check
 whether a file is a Python entrypoint. No review date changed.
+
+**minimatch override 2026-11-29 (owner approved).** `.github/vercel-cli/package.json` overrides `minimatch` under
+`@vercel/python-analysis` to 10.2.6, with its `brace-expansion` at 5.0.12: both versions were already in the tree
+(used by `glob`), so nothing new is installed, and npm's newer `brace-expansion` 5.1.0 (published 2026-11-23, inside
+the 7-day cooldown) is not taken. The lockfile changes only in the `minimatch` subtree. Verified locally: `npm ci`
+from the lockfile, the CLI starts, the credential-free `vercel build` used by the deploy action completes for this
+project, and the shipped-artefact check passes. `npm audit` no longer reports the three High advisories, so their
+entries were removed. A moderate `minimatch` advisory (GHSA-g3hv-75wg-m249) needs 11.x and remains; the gate tracks
+High and Critical only.
 
 ## EX-05 CSP `script-src 'unsafe-inline'`
 

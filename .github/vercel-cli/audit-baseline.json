@@ -12,36 +12,6 @@
       "review_by": "2027-02-09"
     },
     {
-      "id": "GHSA-3PPC-4F35-3M26",
-      "package": "minimatch",
-      "severity": "high",
-      "title": "minimatch has a ReDoS via repeated wildcards with non-matching literal in pattern",
-      "vulnerable_range": ">=10.0.0 <10.2.1",
-      "reason": "Transitive dependency of the Vercel CLI's Python support: vercel -> @vercel/cli-support -> @vercel/python-analysis 0.15.3 (also under @vercel/python), which exact-pins minimatch 10.1.1. The CLI loads it only to check whether a file is a Python entrypoint; this project is a Next.js site with no Python files, and the glob patterns come from Vercel's code and this repository, never from users, so the ReDoS is not reachable with our inputs; the class is denial of service of a build job. A patched release exists in the same major (10.2.3 and later; glob in this tree already uses 10.2.6), so a same-major override can clear it. That changes a dependency version, so it waits for the owner's approval; accepted until then. Assessed 2026-11-09; reason corrected 2026-11-29 (it wrongly said no same-major fix exists).",
-      "owner": "@ShahidCS",
-      "review_by": "2027-02-09"
-    },
-    {
-      "id": "GHSA-7R86-CG39-JMMJ",
-      "package": "minimatch",
-      "severity": "high",
-      "title": "minimatch has ReDoS: matchOne() combinatorial backtracking via multiple non-adjacent GLOBSTAR segments",
-      "vulnerable_range": ">=10.0.0 <10.2.3",
-      "reason": "Transitive dependency of the Vercel CLI's Python support: vercel -> @vercel/cli-support -> @vercel/python-analysis 0.15.3 (also under @vercel/python), which exact-pins minimatch 10.1.1. The CLI loads it only to check whether a file is a Python entrypoint; this project is a Next.js site with no Python files, and the glob patterns come from Vercel's code and this repository, never from users, so the ReDoS is not reachable with our inputs; the class is denial of service of a build job. A patched release exists in the same major (10.2.3 and later; glob in this tree already uses 10.2.6), so a same-major override can clear it. That changes a dependency version, so it waits for the owner's approval; accepted until then. Assessed 2026-11-09; reason corrected 2026-11-29 (it wrongly said no same-major fix exists).",
-      "owner": "@ShahidCS",
-      "review_by": "2027-02-09"
-    },
-    {
-      "id": "GHSA-23C5-XMQV-RM74",
-      "package": "minimatch",
-      "severity": "high",
-      "title": "minimatch ReDoS: nested *() extglobs generate catastrophically backtracking regular expressions",
-      "vulnerable_range": ">=10.0.0 <10.2.3",
-      "reason": "Transitive dependency of the Vercel CLI's Python support: vercel -> @vercel/cli-support -> @vercel/python-analysis 0.15.3 (also under @vercel/python), which exact-pins minimatch 10.1.1. The CLI loads it only to check whether a file is a Python entrypoint; this project is a Next.js site with no Python files, and the glob patterns come from Vercel's code and this repository, never from users, so the ReDoS is not reachable with our inputs; the class is denial of service of a build job. A patched release exists in the same major (10.2.3 and later; glob in this tree already uses 10.2.6), so a same-major override can clear it. That changes a dependency version, so it waits for the owner's approval; accepted until then. Assessed 2026-11-09; reason corrected 2026-11-29 (it wrongly said no same-major fix exists).",
-      "owner": "@ShahidCS",
-      "review_by": "2027-02-09"
-    },
-    {
       "id": "GHSA-VRM6-8VPV-QV8Q",
       "package": "undici",
       "severity": "high",
