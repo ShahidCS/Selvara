@@ -52,8 +52,10 @@ export function Topbar() {
     L.closeLayer();
     try { await switchCompany(ref); window.location.assign(landingPath(appStore.get().role, "ws")); } catch (e) { L.toast(sodMessage(e, "Could not switch company"), false); }
   };
+  /** Production: the server ends the session first; the page says so while it waits (at most SIGN_OUT_WAIT_MS), then opens the sign-in page. */
   const doSignOut = () => {
     L.closeLayer();
+    if (API_ON) L.toast("Signing out…", "info");
     void signOut().then(() => router.replace("/login"));
   };
   const roleMenu = (ev: React.MouseEvent) => {

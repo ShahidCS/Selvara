@@ -4,6 +4,15 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [0.4.5] - 2026-11-29
+
+Sign-out fix and deploy tooling hardening: Sign out opens the sign-in page again without a manual refresh, three High advisories in the deploy tooling are fixed by an owner-approved override, and the accepted-risk baseline is cleaned up (pull requests #154 and #155; the sign-out fix ships in the same pull request as this version bump).
+
+**Deploy notes (production):** no migration (the schema stays at 17), no new secret or setting, and no server route added or changed. Behaviour people will notice: Sign out shows "Signing out…" and opens the sign-in page within 2.5 seconds, even when the server is slow. This is the first production release built with the new deploy tooling lockfile (the `minimatch` override); staging has already deployed with it (`f62b0ff`). Merge this version bump before pushing the signed tag `v0.4.5`: the release workflow refuses a tag whose commit is not versioned 0.4.5.
+
+### Fixed
+- Sign out (production): the page stayed where it was after Sign out, and showed the sign-in page only after a manual refresh. It waited for the server's answer with no time limit, and that answer can be slow: the server ends the session, writes the audit entry and ends any elevation or support session, and the browser holds a reply that clears site data until it has done so. Now the page says "Signing out…", waits at most 2.5 seconds, then opens the sign-in page; the request still finishes in the background (`keepalive`), and a new sign-in waits for it so its late reply cannot end the new session. Files: `front-end/src/services/authApi.ts` (`SIGN_OUT_WAIT_MS`), `front-end/src/components/shell/Topbar.tsx`. Tests: `tests/unit/authProduction.test.ts` (quick and slow server). Checked in a browser against a production build with the API mocked: a 12-second answer opens the sign-in page after 2.5 seconds, a normal one at once.
+
 ### Changed
 - Deploy tooling baseline (`.github/vercel-cli/audit-baseline.json`, EX-04): the `picomatch` entry is removed because `npm audit` no longer reports it, and the reason on the three `minimatch` entries is corrected. It said no same-major fix exists; 10.2.3 and later fix all three, so a same-major override can clear them once the owner approves it. No review date changed.
 - README: the Production row says v0.4.4 is deployed.

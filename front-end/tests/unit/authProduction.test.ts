@@ -2,15 +2,16 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 /* Production mode (NEXT_PUBLIC_API_MODE=http): there are no demo accounts and every sign-in step goes to the server. The modules are loaded fresh
    with the production settings; fetch is a stub that records each call and answers like the API contract in docs/security/CONTROLS.md. */
-const calls: { url: string; method: string; body: unknown; credentials?: string }[] = [];
-let reply: (url: string) => { status: number; json?: unknown } = () => ({ status: 200, json: {} });
+const calls: { url: string; method: string; body: unknown; credentials?: string; keepalive?: boolean }[] = [];
+type Reply = { status: number; json?: unknown };
+let reply: (url: string) => Reply | Promise<Reply> = () => ({ status: 200, json: {} });
 let session: typeof import("@/lib/session"); let auth: typeof import("@/services/authApi"); let store: typeof import("@/lib/store");
 beforeAll(async () => {
   vi.stubEnv("NEXT_PUBLIC_API_MODE", "http"); vi.stubEnv("NEXT_PUBLIC_API_BASE_URL", "https://api.example.test");
   vi.resetModules();
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
-    calls.push({ url, method: String(init.method || "GET"), body: init.body ? JSON.parse(String(init.body)) : undefined, credentials: init.credentials as string });
-    const r = reply(url);
+    calls.push({ url, method: String(init.method || "GET"), body: init.body ? JSON.parse(String(init.body)) : undefined, credentials: init.credentials as string, ...(init.keepalive ? { keepalive: true } : {}) });
+    const r = await reply(url);
     return { ok: r.status < 400, status: r.status, statusText: "x", json: async () => r.json } as Response;
   });
   session = await import("@/lib/session"); auth = await import("@/services/authApi"); store = await import("@/lib/store");
@@ -61,6 +62,39 @@ describe("production sign-in", () => {
     reply = () => ({ status: 401 });
     expect(await auth.confirmSession()).toBe(false);
     expect(store.appStore.get().signedIn).toBe(false);
+  });
+});
+
+describe("production sign-out", () => {
+  it("a quick answer from the server signs this tab out at once", async () => {
+    store.appStore.set({ role: "admin", signedIn: true }); calls.length = 0;
+    reply = () => ({ status: 200 });
+    const t = Date.now(); await auth.signOut();
+    expect(Date.now() - t).toBeLessThan(auth.SIGN_OUT_WAIT_MS);
+    expect(store.appStore.get().signedIn).toBe(false);
+    expect(calls.at(-1)).toEqual(expect.objectContaining({ url: "https://api.example.test/auth/sign-out", method: "POST", credentials: "include", keepalive: true }));
+  });
+  it("a slow server: the tab signs out after SIGN_OUT_WAIT_MS, and a new sign-in waits for the server's answer before it starts", async () => {
+    vi.useFakeTimers();
+    try {
+      store.appStore.set({ role: "admin", signedIn: true }); calls.length = 0;
+      let answer: (() => void) | null = null;
+      reply = (url) => (url.endsWith("/auth/sign-out") ? new Promise<Reply>((r) => { answer = () => r({ status: 200 }); }) : { status: 200, json: {} });
+      let done = false; const out = auth.signOut().then(() => { done = true; });
+      await vi.advanceTimersByTimeAsync(auth.SIGN_OUT_WAIT_MS - 100);
+      expect(done).toBe(false); // still waiting for the server, within the limit
+      expect(store.appStore.get().signedIn).toBe(true);
+      await vi.advanceTimersByTimeAsync(200); await out;
+      expect(store.appStore.get().signedIn).toBe(false); // the page can go to the sign-in page now
+      // the server has still not answered: its reply will clear the session cookie, so a new sign-in is held until it arrives
+      reply = (url) => (url.endsWith("/auth/sign-in") ? { status: 200, json: { step: "mfa", ticket: "t2", method: "totp" } } : { status: 200 });
+      const next = auth.signIn("alex.kim@company.example", "Lantern-orbit-Quince-71");
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(calls.some((c) => c.url.endsWith("/auth/sign-in"))).toBe(false);
+      expect(answer).not.toBeNull(); answer!();
+      expect(await next).toEqual({ step: "mfa", ticket: "t2", method: "totp" });
+      expect(calls.at(-1)!.url).toBe("https://api.example.test/auth/sign-in");
+    } finally { vi.useRealTimers(); }
   });
 });
 

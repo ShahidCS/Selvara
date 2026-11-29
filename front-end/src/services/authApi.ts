@@ -33,7 +33,7 @@ export async function solveSignInChallenge(): Promise<{ seed: string; nonce: num
   return { seed: c.seed, nonce: await solveChallenge(c.seed, c.digits) };
 }
 export const signIn = (email: string, password: string, challenge?: { seed: string; nonce: number }) =>
-  mode(() => local.signIn(email, password, challenge), () => call(() => post<SignInStep>("/auth/sign-in", { email, password, challenge })));
+  mode(() => local.signIn(email, password, challenge), () => afterSignOut().then(() => call(() => post<SignInStep>("/auth/sign-in", { email, password, challenge }))));
 export async function completeSignIn(ticket: string, code: string, opts: { recovery?: boolean } = {}): Promise<SignInResult> {
   return mode(() => local.completeSignIn(ticket, code, opts), async () => {
     const r = await call(() => post<SignInResult & { who: string | null; company?: Company | null }>("/auth/sign-in/verify", { ticket, code, recovery: !!opts.recovery }));
@@ -57,8 +57,21 @@ export const completeReset = (token: string, code: string, password: string) => 
 export const reauthenticate = (password: string) => mode(() => local.reauthenticate(password), () => call(() => post<void>("/me/reauth", { password })));
 export const changePassword = (current: string, next: string) => mode(() => local.changePassword(current, next), () => call(() => post<void>("/me/password", { current, next })));
 export const regenerateRecoveryCodes = () => mode(() => local.regenerateRecoveryCodes(), () => call(() => post<{ codes: string[] }>("/me/recovery-codes", {})).then((r) => r.codes));
+/** Production: the longest Sign out waits for the server before this tab signs out anyway. The server's reply can be slow (it ends the session,
+ *  writes the audit entry and ends any elevation or support session, and the browser holds a reply that clears site data until it has done
+ *  so); without a limit the page stayed where it was until the request timed out. The request still finishes in the background (keepalive). */
+export const SIGN_OUT_WAIT_MS = 2_500;
+/** A sign-out the server has not answered yet. Its reply clears the session cookie, so a new sign-in waits for it first: otherwise a late
+ *  reply could end the session that sign-in just started. */
+let pendingSignOut: Promise<void> | null = null;
+const afterSignOut = (): Promise<void> => pendingSignOut ?? Promise.resolve();
 export async function signOut(): Promise<void> {
-  await mode(() => undefined, () => call(() => post<void>("/auth/sign-out", {})).catch(() => undefined));
+  await mode(() => undefined, async () => {
+    const req = apiFetch<void>("/auth/sign-out", { method: "POST", body: "{}", keepalive: true }).then(() => undefined, () => undefined);
+    const tracked: Promise<void> = req.finally(() => { if (pendingSignOut === tracked) pendingSignOut = null; });
+    pendingSignOut = tracked;
+    await Promise.race([req, new Promise<void>((r) => setTimeout(r, SIGN_OUT_WAIT_MS))]);
+  });
   local.signOut();
 }
 /** Production: confirms the server session on load (the cookie is HttpOnly, so only the server knows). False means signed out. */
