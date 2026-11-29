@@ -1,4 +1,8 @@
-# Selvara
+# {{PRODUCT_NAME}}
+
+> **About the name.** `{{PRODUCT_NAME}}` stands for the product's name throughout this guide (currently "Selvara"; the product will be renamed). Code identifiers keep their current names: the `selvara_app` database role, package names, cookie names and the `demo.selvara.test` demonstration addresses.
+
+> **Draft for review.** Deployment and security configuration require technical, security and management review before production use. This guide describes the code as built; where something is not built it says "Not implemented".
 
 **A governance, risk and compliance (GRC) platform for regulated organisations.** One control set, mapped to every framework you answer to, with the evidence, approvals and audit trail that auditors and regulators expect.
 
@@ -9,468 +13,541 @@
 ![Release: v0.4.6](https://img.shields.io/badge/release-v0.4.6-5b36e0)
 ![Status: server built, in review](https://img.shields.io/badge/status-server%20built%2C%20in%20review-blue)
 
-> **Status: v0.4.6 released (29 Nov 2026); production setup and review pending.** Every module runs on the server (Next.js API routes on Supabase Postgres with row level security per company, Supabase Auth with MFA). The same app also builds as a demonstration on synthetic in-browser data, deployed as a preview from the `staging` branch. Before relying on it in production: the owner setup in [docs/guides/SUPABASE.md](docs/guides/SUPABASE.md) and the security, compliance and management review. See [Project status](#project-status).
+> **Status: v0.4.6 deployed to production (29 Nov 2026); owner setup and review pending.** Every module runs on the server (Next.js API routes on Supabase Postgres with row level security per company, Supabase Auth with MFA). The same app also builds as a demonstration on synthetic in-browser data. See [Project status](#project-status).
 
-![Selvara overview dashboard](docs/screenshots/01-overview.png)
+![Overview dashboard](docs/screenshots/01-overview.png)
 
 ---
 
 ## Table of contents
 
-- [Overview](#overview)
-- [Who it is for](#who-it-is-for)
-- [Screenshots](#screenshots)
-- [Key features](#key-features)
-- [Standards, regulations and frameworks covered](#standards-regulations-and-frameworks-covered)
-- [Security and segregation of duties](#security-and-segregation-of-duties)
-- [Roles and access model](#roles-and-access-model)
-- [Screens at a glance](#screens-at-a-glance)
-- [Tech stack](#tech-stack)
-- [Getting started](#getting-started)
-- [Configuration](#configuration)
-- [Testing and CI](#testing-and-ci)
-- [CI/CD pipeline](#cicd-pipeline)
-- [Repository layout](#repository-layout)
-- [Documentation](#documentation)
-- [Project status](#project-status)
-- [Roadmap](#roadmap)
-- [Maintainers](#maintainers)
-- [Contributing](#contributing)
-- [Security reporting](#security-reporting)
-- [Licence](#licence)
+1. [Overview](#1-overview)
+2. [Architecture](#2-architecture)
+3. [Production setup](#3-production-setup)
+4. [Roles and permissions](#4-roles-and-permissions)
+5. [Module workflows](#5-module-workflows)
+6. [Data protection and compliance notes](#6-data-protection-and-compliance-notes)
+7. [Glossary](#7-glossary)
+8. [Document history](#8-document-history)
+- Appendices: [A. Development and testing](#appendix-a-development-and-testing) · [B. Further documentation](#appendix-b-further-documentation) · [Maintainers, security reporting and licence](#maintainers-security-reporting-and-licence)
 
-## Overview
+---
 
-Compliance work usually lives in spreadsheets, shared drives and email. Controls are tracked in one place, evidence in another, risks in a third, and the approval history is whatever people remember. Selvara brings that into a single workspace:
+## 1. Overview
 
-- **One control library, many frameworks.** Each control is mapped to the requirements of the standards and regulations in scope, so a single piece of evidence supports several frameworks at once.
-- **Readiness you can defend.** Framework readiness is computed requirement by requirement from the status of the mapped controls, not typed in by hand.
-- **Decisions with accountability.** Risk acceptance, policy approval, access grants, MFA resets and similar actions follow four-eyes rules: the person who asks can never be the person who approves, and every step is logged.
-- **Built for external parties too.** Auditors get a read-only engagement view, vendors answer assessments in an isolated portal, and customers see a managed Trust Center.
+### What {{PRODUCT_NAME}} does
 
-The product is one Next.js application: the web front-end and its server API (`front-end/src/server`, on Supabase Postgres and Supabase Auth). The same front-end also builds as a self-contained demonstration on synthetic data.
+Compliance work usually lives in spreadsheets, shared drives and email. {{PRODUCT_NAME}} brings it into one workspace:
 
-## Who it is for
+- **One control library, many frameworks.** Each control is mapped to the requirements of the standards and regulations in scope, so one piece of evidence supports several frameworks.
+- **Readiness you can defend.** Framework readiness is computed requirement by requirement from the status of the mapped controls, not typed in.
+- **Decisions with accountability.** Risk acceptance, policy approval, access grants, role changes, MFA resets and similar actions follow four-eyes rules: the person who asks is never the person who approves, and every step is logged.
+- **External parties included.** Auditors get an engagement-scoped view, vendors answer assessments in an isolated portal, and customers see a managed Trust Center.
 
-| Audience | What they do in Selvara |
+It is designed for **regulated sectors** (banks and financial institutions, critical-infrastructure operators and similar), where segregation of duties and defensible audit trails are mandatory.
+
+| Audience | What they do in {{PRODUCT_NAME}} |
 |---|---|
-| **CISOs and security leaders** | Track posture and framework readiness, take risk decisions, export board packs |
-| **Compliance, GRC and risk teams** | Maintain the control library, framework mappings, risk register and policy lifecycle |
-| **Control, policy and risk owners** | Attest controls, upload evidence, own policies and risks, work their task list |
-| **Internal audit and external auditors** | Run engagements, request and review evidence, raise findings (read-only on the organisation's records) |
-| **Procurement and third-party risk** | Assess vendors, track certificates and review cycles, run questionnaires |
-| **Employees** | Read published policies and acknowledge them, manage account security |
-| **Platform operators (SaaS provider)** | Onboard customers, manage billing and rates, reset MFA under dual control |
-| **Vendors and customers (external)** | Complete a security assessment; browse a Trust Center |
+| CISOs and security leaders | Posture and framework readiness, risk decisions, board packs |
+| Compliance, GRC and risk teams | Control library, framework mappings, risk register, policy lifecycle |
+| Control, policy and risk owners | Attest controls, supply evidence, own policies and risks, work their task list |
+| External auditors | Engagements, information requests, findings (engagement-scoped, read-only on records) |
+| Procurement and third-party risk | Vendor assessments, certificates, questionnaires |
+| Employees | Read and acknowledge policies, request access, manage account security |
+| Platform operators (SaaS provider) | Onboard companies, billing and rates, MFA resets under dual control |
+| Vendors and customers (external) | Answer an assessment; browse a Trust Center |
 
-It is designed with **regulated sectors in mind** (banks and financial institutions, critical-infrastructure operators and similar), where segregation of duties and defensible audit trails are mandatory rather than nice to have.
+### Modules
 
-## Screenshots
+<!-- generated:module-index -->
+- **Workspace › Overview:** [Overview](docs/guides/workflows/overview.md) · [My Work](docs/guides/workflows/work.md) · [Reports](docs/guides/workflows/reports.md)
+- **Workspace › Assurance:** [Frameworks](docs/guides/workflows/frameworks.md) · [Controls & Tests](docs/guides/workflows/controls.md) · [Evidence](docs/guides/workflows/evidence.md) · [Policies](docs/guides/workflows/policies.md) · [Audits](docs/guides/workflows/audits.md) · [Issues](docs/guides/workflows/issues.md)
+- **Workspace › Internal risk:** [Risk Register](docs/guides/workflows/risk.md) · [People & Devices](docs/guides/workflows/people.md) · [Access](docs/guides/workflows/access.md) · [AI Governance](docs/guides/workflows/ai.md)
+- **Workspace › External risk:** [Third Parties](docs/guides/workflows/vendors.md)
+- **Workspace › Customer trust:** [Questionnaires](docs/guides/workflows/questionnaires.md) · [Commitments](docs/guides/workflows/commitments.md) · [Trust Center (admin)](docs/guides/workflows/trust.md)
+- **External:** [Vendor portal](docs/guides/workflows/vendor-portal.md) · [Public Trust Center](docs/guides/workflows/trust-public.md)
+- **Workspace › Settings:** [Team & Rules (users and company administration)](docs/guides/workflows/team.md) · [Integrations](docs/guides/workflows/integrations.md) · [API, Webhooks & Custom Tests](docs/guides/workflows/api.md) · [AI Assistant](docs/guides/workflows/assistant.md) · [Billing & Invoices](docs/guides/workflows/billingws.md) · [Audit Logs (workspace)](docs/guides/workflows/auditlog.md) · [Security Controls](docs/guides/workflows/appsec.md)
+- **Workspace and Admin Console:** [Records of Processing (RoPA)](docs/guides/workflows/ropa.md)
+- **Every signed-in person:** [Your account (sign-in and security)](docs/guides/workflows/account.md) · [Help centre](docs/guides/workflows/help.md)
+- **Admin Console:** [Customers & Usage](docs/guides/workflows/admin-customers.md) · [Billing (platform)](docs/guides/workflows/admin-billing.md) · [Exchange Rates & Tax](docs/guides/workflows/admin-rates.md) · [MFA Resets](docs/guides/workflows/admin-mfa.md) · [Audit Logs (platform)](docs/guides/workflows/admin-auditlog.md) · [Elevated Access](docs/guides/workflows/admin-elevation.md) · [Platform Security](docs/guides/workflows/admin-security.md)
+<!-- /generated:module-index -->
 
-All screenshots use synthetic data (v0.3.1, 24 Nov 2026). The workspace screens are from the demonstration build. The sign-in, account security and company admin screens are from the **production build** (`API_MODE=http`: real server API, no demo accounts), run with synthetic people.
+Each link opens the module's workflow page (section 5). The full set of routes is in [Appendix A](#screens-and-routes).
 
-### Workspace
+### Tenancy model in one paragraph
+
+{{PRODUCT_NAME}} is multi-tenant in **one Postgres database**: every company's rows carry its `tenant_id`, and row level security limits each request to the signed-in person's company. The server connects as `selvara_app`, a role that cannot bypass row level security, and sets the company and person for each transaction. A person can belong to several companies with one role in each; a session is bound to one company at a time, and switching is audited. Platform staff (the operator) are a separate kind of account with no access to company data except a read-only support session that the company has granted. A database (or schema) per tenant is a design option for a later version and is **not implemented**.
+
+### Standards and frameworks covered
+
+A catalogue of **25 standards, regulations and frameworks** with about **1,880 modelled requirements** and a shared control library mapped across them. "Covered" means a catalogue entry, requirement-level scoring from mapped controls, control mapping, N/A justification and a gap export. It does **not** mean certification, a regulator's acceptance or legal advice.
+
+| Group | Frameworks (requirements modelled) |
+|---|---|
+| ISO / IEC | 27001:2022 (123), 27002:2022 (93), 27005:2022 (6), 27701:2025 (8), 29100:2024 (24), 30107-1:2023 (12), 42001:2023 (70), ISO 22301:2019 (6) |
+| NIST | CSF 2.0 (106), SP 800-53 Rev. 5 (298), SP 800-37 Rev. 2 (47), SP 800-207 (35) |
+| Industry | PCI DSS v4.0.1 (10), SOC 2 Type II (11) |
+| European Union | GDPR (12), EU AI Act (10), DORA (289), NIS2 (52) |
+| United Arab Emirates | UAE PDPL (8), DIFC DPL 2020 (7), UAE IA Regulation v1.1 (188) |
+| Saudi Arabia | SAMA CSF v1.0 (8) |
+| Pakistan | PECA 2016 (46), SBP ETGRMF 2017 (60), PTA CTDISR 2025 (349) |
+
+Depth is uneven (some entries are summaries), several reflect an earlier edition, requirement titles are paraphrased, and control mappings are **draft content for review by qualified compliance staff**. Details, sources and gaps: [`docs/architecture/FRAMEWORKS.md`](docs/architecture/FRAMEWORKS.md) and [`docs/architecture/FRAMEWORK_RECONCILIATION.md`](docs/architecture/FRAMEWORK_RECONCILIATION.md).
+
+### Screenshots
+
+All screenshots use synthetic data. Workspace screens are from the demonstration build; sign-in and Team & Rules are from the production build.
 
 | | |
 |---|---|
-| ![Frameworks](docs/screenshots/02-frameworks.png) **Frameworks:** 25 catalogue entries with readiness per framework, region and scope | ![Risk register](docs/screenshots/03-risk-register.png) **Risk register:** current and residual exposure, heat map, approvals and governance views |
-| ![Audits](docs/screenshots/04-audit-engagement.png) **Audits:** engagements by stage, open findings and outstanding evidence requests | ![Trust Center](docs/screenshots/05-trust-center.png) **Trust Center:** what visitors can see, resources on request or public, access requests |
-| ![Policies](docs/screenshots/06-policies.png) **Policies:** library and review workflow with versions, owners and review dates | ![AI governance](docs/screenshots/15-ai-governance.png) **AI governance:** model inventory with EU AI Act classification, guardrails and impact assessments |
-| ![Settings and integrations](docs/screenshots/11-settings-integrations.png) **Settings:** one place for company settings, connections, security and your account | ![Help centre](docs/screenshots/12-help-centre.png) **Help centre:** searchable guides, and questions to Selvara support |
-| ![Vendor portal](docs/screenshots/09-vendor-portal.png) **External vendor assessment portal:** standalone, verified entry with email, code and a second factor | ![Dark theme](docs/screenshots/08-overview-dark.png) **Dark theme** (light, dark and auto are supported) |
-
-### Sign-in and account security (production build)
-
-| | |
-|---|---|
-| ![Sign in](docs/screenshots/16-sign-in.png) **Sign in:** work email and password, generic errors, request to join; no demo accounts in production | ![Authenticator set-up](docs/screenshots/10-authenticator-setup.png) **First sign-in:** add an authenticator app by scanning the QR code or entering the key; the QR is drawn in the browser |
-| ![Your account](docs/screenshots/17-your-account.png) **Your account:** sign-in history, two authenticator apps (replace or remove), recovery codes, active sessions and password | |
-
-### Company admin (production build)
-
-| | |
-|---|---|
-| ![Team and Rules](docs/screenshots/18-team-rules.png) **Team & Rules:** members and roles, requests to join with approve or reject, invitations by email, sign-in protection | ![Approvals waiting](docs/screenshots/19-team-approvals.png) **Approvals waiting:** granting admin or owner needs a second admin; nobody approves their own request or one about themselves |
-
-## Key features
-
-### Assurance
-- **Frameworks library**: 25 catalogue entries (see the [coverage table](#standards-regulations-and-frameworks-covered)). Requirement-level scoring, N/A justification, gap-assessment export, and an "add a framework" flow with keyword-based control matching.
-- **Controls and tests**: control library with owners, cross-framework mappings, attestation, exceptions with expiry and compensating controls, automated test results, Statement-of-Applicability export, a cross-framework matrix (choose the catalogues, open a cell for the requirements it counts), and per control the requirements it satisfies, grouped by framework.
-- **Evidence**: collection, review and acceptance with versioning, attachment validation and a request-deletion workflow.
-- **Policies**: full lifecycle (draft, review, approved, published), version history, change log, named approvers, acknowledgement tracking.
-- **Audits**: engagement pipeline, information requests (PBC), control testing, findings, auditor access windows and frozen populations.
-- **Issues**: table and kanban views, severity, tasks, root cause, and verified closure for high-severity items.
-
-### Risk
-- **Risk register** (ISO/IEC 27005 style): inherent, current and residual scoring, heat maps, treatment actions, interested parties, governance views and snapshots.
-- **Risk acceptance**: authority ladder by rating; residual score above 15 requires Board approval evidence (decision reference, date, body, minutes) verified by a second person.
-- **Import wizard**: CSV or Excel, column mapping, scale conversion and a row-by-row preview. Hand-written parsers with size and zip-bomb limits.
-- **People and devices, Access**: workforce and device posture, access inventory, access requests and recertification reviews.
-- **AI governance**: model inventory, discovery, lifecycle, EU AI Act classification, impact assessments and guardrails.
-- **Third parties**: vendor register, tiering, onboarding gate, certificates and waivers, findings, reassessment.
-
-### Customer trust
-- **Trust Center**: publish documents publicly or on request, manage access requests (with domain blocklist), activity history and a retrieval chatbot over verified answers.
-- **Questionnaires and commitments**: answer library with verification, submit-for-review before sending, contractual commitments and incident clock.
-- **External vendor assessment portal**: a standalone, token-style page with email verification, one-time code, second factor, evidence upload and clarification round.
-
-### Reporting
-- **Overview dashboard** with KPIs, trend, readiness ranking and a control-coverage heat map.
-- **Board and executive pack**: printable HTML report generated client-side with escaped output.
-- **Reports**: stored and scheduled packs, with external distribution subject to approval.
-
-### Settings and platform administration
-- **Settings page**: one menu for Team & Rules, Billing & Invoices, Integrations, API, webhooks and custom tests, AI Assistant, Security Controls, Audit Logs and Your account.
-- **Team & Rules**: members, roles, invitations by email with expiry, review cycles, SLAs, approvers, account lockout, credential policy.
-- **Integrations, API and webhooks, custom tests, AI assistant** (draft-only answers, approval-gated agent actions, MCP access).
-- **Audit logs**: tamper-evident workspace log, chain-integrity view, RoPA register, evidence export.
-- **Platform admin console**: customers and usage, billing and invoices, exchange rates and tax (with when each rate was last updated), MFA resets, admin audit log, elevated access, platform security (blocked addresses, reputation, password baseline).
-- **Help centre**: searchable guides for every module, and questions to Selvara support answered from the Admin Console inbox.
-
-### Account security
-- **Two-step verification for every account**: up to two authenticator apps per person, added by scanning a QR code or typing the key, then replaced or removed from Your account (password and a current code each time). Ten single-use recovery codes. Platform super admins use a passkey.
-- **Your account**: sign-in history, active sessions with Sign out other sessions, security activity, password and recovery codes.
-- **Sign-in protection**: generic errors, account lockout per company preset (Standard, Strict, PCI DSS v4 or Custom), a quick proof-of-work check after failures, and progressive blocking of an address that fails too often.
-- **No secrets in responses**: every server response passes a guard that removes credential fields and redacts anything that looks like a secret; only one-time values a person must see (a new key, recovery codes, an authenticator set-up) are let through, once.
-
-### Experience
-- Light, dark and auto themes; collapsible sidebar with rail flyouts; command palette (`Ctrl/Cmd + K`); responsive down to phone width with a bottom tab bar; keyboard-operable with focus-trapped dialogs, arrow-key tabs and a skip link. WCAG 2.2 AA is the target, checked with axe in the end-to-end suite.
-- **Guided tours** of every page, in bubbles that never cover the fields they describe; each person chooses first visit only, again after updates, or off.
-- **Consistent layout**: one set of design tokens and shared components (KPI strip, card grid, tables, dialogs, forms); left-aligned, unhyphenated text; one empty-state style across all screens.
-
-## Standards, regulations and frameworks covered
-
-Selvara ships a catalogue of **25 standards, regulations and frameworks**, matching the owner's Compliance Sources Register, with roughly **1,880 modelled requirements** and a shared control library mapped across them. "Covered" means: a catalogue entry, requirement-level scoring from the status of mapped controls, control mapping, N/A justification and a gap export. It does **not** mean certification, a regulator's acceptance, legal advice, or a substitute for the text of the standard or law.
-
-Names, publishers and versions follow the Compliance Sources Register (2026-11-26). Several items changed recently, so check the official text before relying on a date.
-
-### ISO / IEC
-
-| Name - Full form | Publisher | Latest version / publication | Requirements modelled |
-|---|---|---|---|
-| ISO/IEC 27001:2022 - Information security, cybersecurity and privacy protection - Information security management systems - Requirements | ISO/IEC (JTC 1/SC 27) | Oct 2022 (Amd 1:2024, Feb 2024) | 123 (earlier edition, see note) |
-| ISO/IEC 27002:2022 - Information security, cybersecurity and privacy protection - Information security controls | ISO/IEC (JTC 1/SC 27) | Feb 2022 | 93 |
-| ISO/IEC 27005:2022 - Information security, cybersecurity and privacy protection - Guidance on managing information security risks | ISO/IEC (JTC 1/SC 27) | Oct 2022 | 6 |
-| ISO/IEC 27701:2025 - Information security, cybersecurity and privacy protection - Privacy information management systems (PIMS) - Requirements and guidance | ISO/IEC (JTC 1/SC 27) | Oct 2025 | 8 (earlier edition, see note) |
-| ISO/IEC 29100:2024 - Information technology - Security techniques - Privacy framework | ISO/IEC (JTC 1/SC 27) | Feb 2024 | 24 |
-| ISO/IEC 30107-1:2023 - Information technology - Biometric presentation attack detection - Part 1: Framework | ISO/IEC (JTC 1/SC 37) | 2023 | 12 |
-| ISO/IEC 42001:2023 - Information technology - Artificial intelligence - Management system | ISO/IEC (JTC 1/SC 42) | Dec 2023 | 70 |
-| ISO 22301:2019 - Security and resilience - Business continuity management systems - Requirements | ISO (TC 292) | Oct 2019 (Amd 1:2024, Feb 2024) | 6 (earlier edition, see note) |
-
-### NIST
-
-| Name - Full form | Publisher | Latest version / publication | Requirements modelled |
-|---|---|---|---|
-| NIST CSF 2.0 - Cybersecurity Framework 2.0 (CSWP 29) | NIST | Feb 2024 | 106 |
-| NIST SP 800-53 Rev. 5 - Security and Privacy Controls for Information Systems and Organizations | NIST | Sep 2020 (Release 5.2.0, Aug 2025) | 298 (earlier edition, see note) |
-| NIST SP 800-37 Rev. 2 - Risk Management Framework for Information Systems and Organizations | NIST | Dec 2018 | 47 |
-| NIST SP 800-207 - Zero Trust Architecture | NIST | Aug 2020 | 35 |
-
-### Industry bodies
-
-| Name - Full form | Publisher | Latest version / publication | Requirements modelled |
-|---|---|---|---|
-| PCI DSS v4.0.1 - Payment Card Industry Data Security Standard | PCI Security Standards Council | Jun 2024 | 10 |
-| SOC 2 Type II - System and Organization Controls 2 (based on Trust Services Criteria) | AICPA | TSC 2017 (Points of Focus updated 2022) | 11 |
-
-### European Union
-
-| Name - Full form | Publisher | Latest version / publication | Requirements modelled |
-|---|---|---|---|
-| GDPR - General Data Protection Regulation, Regulation (EU) 2016/679 | European Parliament & Council of the EU | May 2016 (applicable from 25 May 2018) | 12 |
-| EU AI Act - Regulation (EU) 2024/1689 | European Parliament & Council of the EU | Jul 2024 | 10 |
-| DORA - Digital Operational Resilience Act, Regulation (EU) 2022/2554 | European Parliament & Council of the EU | Dec 2022 (applicable from 17 Jan 2025) | 289 |
-| NIS2 Directive - Directive (EU) 2022/2555 | European Parliament & Council of the EU | Dec 2022 | 52 |
-
-### United Arab Emirates
-
-| Name - Full form | Publisher | Latest version / publication | Requirements modelled |
-|---|---|---|---|
-| UAE PDPL - Federal Decree-Law No. 45 of 2021 on the Protection of Personal Data | UAE Federal Government / UAE Data Office | Sep 2021 | 8 |
-| DIFC Data Protection Law No. 5 of 2020 (DPL) | Dubai International Financial Centre | Jul 2020 (latest amendments 2025) | 7 (earlier edition, see note) |
-| UAE Information Assurance Regulation v1.1 | UAE Cyber Security Council (formerly NESA) | Mar 2020 | 188 (earlier edition, see note) |
-
-### Saudi Arabia
-
-| Name - Full form | Publisher | Latest version / publication | Requirements modelled |
-|---|---|---|---|
-| SAMA Cyber Security Framework (CSF) v1.0 | Saudi Central Bank (SAMA) | May 2017 | 8 |
-
-### Pakistan
-
-| Name - Full form | Publisher | Latest version / publication | Requirements modelled |
-|---|---|---|---|
-| PECA 2016 - Prevention of Electronic Crimes Act, 2016 | Parliament of Pakistan | Aug 2016 (amended Jan 2025) | 46 |
-| SBP Enterprise Technology Governance & Risk Management Framework (ETGRMF), BPRD Circular No. 05 of 2017 | State Bank of Pakistan | May 2017 | 60 |
-| Critical Telecom Data and Infrastructure Security Regulations (CTDISR), 2025 | Pakistan Telecommunication Authority (PTA) | 2025 | 349 |
-
-**Earlier edition.** For ISO/IEC 27001 (Amd 1:2024), ISO 22301 (Amd 1:2024), ISO/IEC 27701:2025, NIST SP 800-53 Release 5.2.0, the DIFC 2025 amendments and the UAE Information Assurance Regulation v1.1, the modelled requirements reflect an earlier edition. The app says so on the Frameworks list and the framework page; the gaps are listed in [`docs/architecture/FRAMEWORK_RECONCILIATION.md`](docs/architecture/FRAMEWORK_RECONCILIATION.md) for a qualified reviewer.
-
-**Recommended, not added yet.** NCA ECC-2:2024, Saudi PDPL, ADGM Data Protection Regulations 2021, CIS Controls v8.1 and SWIFT CSCF. Each needs a sourced requirement list and a compliance review first.
-
-**Add your own.** The "Add a regulation, standard or guideline" flow loads templates (NIS2, CIS Controls v8.1, HIPAA Security Rule, SAMA CSF) or pasted requirements and matches each line to control domains by keyword. These are starting points, not full catalogues.
-
-**Be aware of uneven depth.** The requirement count shows how much of a framework is modelled, not how much of it exists. PTA CTDISR (349), NIST SP 800-53 (298), DORA (289), UAE IA (188) and ISO/IEC 27001 (123) are modelled in depth, while ISO 22301 (6), ISO/IEC 27701 (8) and SOC 2 (11) are summaries. Requirement titles are paraphrased (licensed standard text is not reproduced) and control mappings are draft content that needs review by qualified compliance staff.
-
-Per-framework detail, official issuers, status notes, sources, naming accuracy and frameworks not yet covered are in [`docs/architecture/FRAMEWORKS.md`](docs/architecture/FRAMEWORKS.md). Most sources there are secondary (law-firm and certification-body pages), so it marks what is not verified.
-
-## Security and segregation of duties
-
-Selvara is built on the assumption that the people who operate a control must not be the people who approve it. The full contract is in [`docs/security/SOD_MATRIX.md`](docs/security/SOD_MATRIX.md). Highlights:
-
-- **Four-eyes approvals** for risk acceptance above threshold, policy publication, access grants (two approvers for privileged access), MFA resets, role changes, vendor onboarding, AI classification, public Trust Center publishing, API keys with write scope, finance adjustments and rate overrides.
-- **No standing privileged access.** Platform super admins have no workspace access, and every admin-console change needs an audited, time-boxed elevated session with a reason and ticket reference.
-- **MFA reset to standard practice**: three identity checks, ticket, named second approver, 24-hour expiry; the requester can only withdraw.
-- **Policy workflow**: owner-only edits, new version for every change, approver is never the author, approved versions are immutable, emergency changes need retrospective approval.
-- **Credential policy aligned to OWASP ASVS 2.1 and NIST SP 800-63B**: 12 to 128 characters, no composition rules, Unicode and passphrases accepted, breached and common-password rejection, no forced rotation or history rules, no SMS or voice MFA.
-- **Secure by construction**: no HTML built from strings, safe-link and upload helpers, CSV formula-injection guard, strict webhook URL validation (SSRF hygiene), strict response headers including a Content-Security-Policy, hash-chained audit logs.
-
-> **Important:** a browser is never a trust boundary. In production (`NEXT_PUBLIC_API_MODE=http`) every rule is enforced by the server and the database (row level security per company); the UI only mirrors it. The demonstration build enforces the same rules in the browser so they can be shown and tested. Known limitations and the test log are in [`docs/security/SECURITY.md`](docs/security/SECURITY.md).
-
-## Roles and access model
-
-Twelve demo personas cover nine roles. Second personas exist so that dual control can be demonstrated end to end.
-
-| Role | Space | Typical access |
-|---|---|---|
-| Platform Super Admin (x2) | Admin console | Customers, billing, rates, MFA resets, admin log, elevated access (no workspace content) |
-| Platform Support | Admin console | Customers, billing, rates, MFA reset requests, admin log (read-focused) |
-| Company Admin (x2) | Company | All company modules |
-| Control, Policy and Risk Owner (x2) | Company | Assurance, risk, vendors, trust, questionnaires, commitments |
-| Risk Analyst | Company | Risk, issues, controls, work |
-| Employee | Company | Overview, My Work, policies (read and acknowledge), access, questionnaires |
-| External Auditor | Company | Audits, controls, evidence, policies, frameworks (read-only) |
-| Vendor Contact, Trust Center Visitor | Company (restricted) | Questionnaires and Trust Center only |
-
-### Signing in (demo accounts)
-
-The app opens on a sign-in page. There is no role switcher: sign out from the account menu (top right) and sign in as another persona.
-
-**Two kinds of account, kept apart.**
-- **Real accounts** are created through **Request to join** and approved by a company admin. They have their own password and an authenticator app (TOTP), added at the first sign-in by scanning a QR code or entering the key, and required every time, plus 10 single-use recovery codes. A second app can be added later from Your account.
-- **Platform super admins** sign in with a **passkey** (fingerprint, face, PIN or a security key), added at the first sign-in. In the demonstration build, a device without passkeys can use a labelled on-screen code instead.
-- **Demo accounts** (below) exist only in the demonstration build, where there is no backend and the browser runs the checks (`front-end/src/lib/session.ts`). They are limited: labelled as demo, sessions end after one hour, the second step shows its code on screen, and the shared password cannot be changed or reset.
-
-A production build (`NEXT_PUBLIC_API_MODE=http`) has no demo accounts: sign-in, MFA, reset and sessions go to the server routes in `front-end/src/server` (Supabase Auth and Postgres; setup in [docs/guides/SUPABASE.md](docs/guides/SUPABASE.md), contract in [docs/security/CONTROLS.md](docs/security/CONTROLS.md)). In that build every module runs on the server (since v0.2.0), and each role sees the modules its role allows. Production builds it when the GitHub environment variable `API_MODE` is `http` ([docs/guides/SUPABASE.md](docs/guides/SUPABASE.md) section 4c). The `staging` branch deploys both builds as previews: a demo and a live one on the staging database ([docs/security/PIPELINE.md](docs/security/PIPELINE.md), "Staging branch and previews"). Nothing in the demonstration build is an authentication control.
-
-Every demo account uses the password `selvara-demo`.
-
-> **On staging, use the Staging demo preview.** The stable staging address (`STAGING_ALIAS`) serves the **Staging live** preview, a production build, so demo accounts cannot sign in there. The demo preview's address is in each "Deploy staging" run (job **Staging demo**, environment URL) and changes with every deploy until `STAGING_DEMO_ALIAS` is set ([docs/security/PIPELINE.md](docs/security/PIPELINE.md)). If Vercel shows its own sign-in page first, the preview is behind Vercel's deployment protection (same document, "For demos").
-
-| Persona | Role | Email |
-|---|---|---|
-| Dana Whitfield | Platform Super Admin | `dana.whitfield@demo.selvara.test` |
-| Riley Quinn | Platform Super Admin | `riley.quinn@demo.selvara.test` |
-| Sam Hayes | Platform Support | `sam.hayes@demo.selvara.test` |
-| Jordan Avery | Company Admin | `jordan.avery@demo.selvara.test` |
-| Casey Morgan | Company Admin | `casey.morgan@demo.selvara.test` |
-| Owen Hart | Control, Policy and Risk Owner | `owen.hart@demo.selvara.test` |
-| Taylor Reed | Control, Policy and Risk Owner | `taylor.reed@demo.selvara.test` |
-| Priya Nair | Employee | `priya.nair@demo.selvara.test` |
-| Morgan Blake | External Auditor | `morgan.blake@demo.selvara.test` |
-| Sam Lee | Risk Analyst | `sam.lee@demo.selvara.test` |
-| Grace Lin | Vendor Contact | `grace.lin@demo.selvara.test` |
-| Lee Park | Trust Center Visitor | `lee.park@demo.selvara.test` |
-
-**Request to join.** Anyone can ask to join from the sign-in page with a name, work email and a password that meets the policy. The request waits until a company admin approves it (Team, Members, "Requests to join", with a reason, audited); the person then signs in as an Employee under their own name. Requests are kept in this browser only. The answer to a request never says whether an email is already known, sign-in errors are generic, and five failures lock that email for five minutes. Ten failures from one network address within 15 minutes block that address for every account, for longer each time (5 minutes, 30 minutes, 2 hours, then 24 hours, repeating; never permanently); only an elevated platform super admin can lift a block (Admin Console, Platform security). In this demo the address is a synthetic one per browser; if you block your own browser, sign in from another browser or clear this site's data.
-
-After 3 failures a short "Quick check" (a proof-of-work calculation in the browser) comes before the next try. **Forgot password?** (real accounts) shows, in a box marked demo, the link the email would carry; the reset also needs the authenticator or a recovery code. **Sign-in & security** (account menu, or Settings, Your account) opens **Your account**: last sign-in, authenticator apps (add, replace or remove), active sessions with Sign out other sessions, change password, new recovery codes (password confirmed first), guided-tour preferences and security activity. Company admins set the account lockout (Standard, Strict, PCI DSS v4, or Custom within 3–10 attempts and 15–60 minutes) and trusted office networks in Team, Review cycles & SLAs.
-
-## Screens at a glance
-
-| Area | Routes |
-|---|---|
-| Overview | `/ws/overview`, `/ws/work` (tabs Tasks, Policies, Account security, Delegation; the old `/ws/me` opens Policies), `/ws/reports` |
-| Assurance | `/ws/frameworks`, `/ws/controls`, `/ws/evidence`, `/ws/policies`, `/ws/audits`, `/ws/issues` |
-| Internal risk | `/ws/people`, `/ws/access`, `/ws/risk`, `/ws/ai` |
-| External risk | `/ws/vendors` |
-| Customer trust | `/ws/trust`, `/ws/questionnaires`, `/ws/commitments` |
-| Settings | `/ws/integrations`, `/ws/api`, `/ws/assistant`, `/ws/team`, `/ws/billingws`, `/ws/auditlog`, `/ws/appsec` |
-| Platform admin | `/admin/customers`, `/admin/billing`, `/admin/rates`, `/admin/mfa`, `/admin/adminlog`, `/admin/elevation`, `/admin/security` |
-| Everyone | `/auth` (Your account; in the demonstration also the sign-in gallery), `/help` (Help centre) |
-| Standalone | `/login`, `/vendor-portal` (external vendor assessment), `/trust/<company>` (public Trust Center) |
-
-## Tech stack
-
-- **Exact versions of everything:** [docs/architecture/STACK.md](docs/architecture/STACK.md), generated from `package.json`, the lockfile and the CI config
-- **Framework:** Next.js 16 (Pages Router) and React 19, TypeScript
-- **Styling:** the original design tokens and component CSS (kept verbatim), with Tailwind CSS 4 for utilities only (no reset; the legacy CSS sits in a lower cascade layer so a utility beats a legacy class)
-- **State:** small external stores (React `useSyncExternalStore`); no state-management dependency
-- **Server:** Next.js API routes (`front-end/src/server`, one entry point `src/pages/api/[...path].ts`) on Supabase: Postgres with row level security per company (migrations in `supabase/migrations`), Supabase Auth (passwords, TOTP), Supabase Storage for evidence files
-- **Data:** production reads and writes the database; the demonstration build uses synthetic seed data in the browser
-- **Testing:** Vitest (unit) and Playwright (end to end)
-- **Dependencies:** intentionally minimal: six production packages (Next.js, React, React DOM, `pg`, `@supabase/supabase-js` on the server only, and `uqr` for QR codes, security-reviewed and pinned); no UI kit, no spreadsheet or charting libraries. Production dependencies are checked with `npm audit` in CI
-- **Browsers:** last two versions of Chrome, Edge, Firefox, Safari and iOS Safari
-
-## Getting started
-
-Requirements: **Node.js 20.9 or newer** (developed on Node 22) and npm.
-
-```bash
-git clone https://github.com/ShahidCS/Selvara.git
-cd Selvara/front-end
-npm install
-npm run dev
-```
-
-Open <http://localhost:3000> and sign in with a demo account (see [Signing in](#signing-in-demo-accounts)). `jordan.avery@demo.selvara.test` (Company Admin) is a good start for the workspace; `dana.whitfield@demo.selvara.test` opens the admin console.
-
-Other commands:
-
-```bash
-npm run typecheck   # tsc --noEmit
-npm run build       # production build
-npm start           # serve the production build
-npm test            # unit tests (Vitest)
-npm run test:e2e    # end-to-end tests (Playwright)
-npm run ci          # typecheck, unit tests, build (lint runs separately: npm run lint)
-```
-
-### Try the dual-control flows
-
-1. Switch to **Platform Super Admin**, open **Admin > Elevated Access**, request elevation (reason of at least 15 characters and a ticket such as `OPS-1234`).
-2. Open **Admin > MFA Resets** and approve the seeded request. Then switch to **Platform Support** and note that Approve is disabled for them.
-3. As **Company Admin**, open **Risk**, record an acceptance with residual score above 15, and note the Board-evidence requirement and the second-person verification.
-
-## Configuration
-
-Copy `front-end/.env.example` to `front-end/.env.local`. There are no secrets in this repository and none are needed to run it.
-
-| Variable | Default | Purpose |
-|---|---|---|
-| `NEXT_PUBLIC_API_MODE` | `mock` | `mock` serves seeded synthetic data; `http` calls a real API. Production takes it from the GitHub environment variable `API_MODE`; the staging previews set it themselves (demo: `mock`, live: `http`). Vercel's own variable of that name has no effect |
-| `NEXT_PUBLIC_API_BASE_URL` | empty | Base URL of the GRC API (used only in `http` mode; also added to the CSP `connect-src`). Deployed `http` builds use `/api` (same origin) |
-
-Server settings (database, Supabase, email, AI, integrations, payments) live in Vercel's environment variables, never in the repository: see [docs/guides/SUPABASE.md](docs/guides/SUPABASE.md).
-
-## Testing and CI
-
-- **Unit tests (Vitest, about 590)** cover the security helpers, the server routes per module group, the response guard, the credential policy, segregation-of-duties and approvals engine, the risk Board-evidence rules (including the 15 / 16 boundary), framework scoring and output encoding.
-- **End-to-end tests (Playwright, about 150)** cover every route, the full persona-by-route access matrix, privileged-access gating, read-only roles, the password policy, authenticator set-up by QR code and key, injection resistance, accessibility (axe), layout and the vendor portal. They run against the demonstration build.
-- **CI** (GitHub Actions) runs type-check, lint, unit tests, build, `npm audit` on production dependencies, and the end-to-end suite on every push and pull request. Dependabot proposes weekly grouped updates.
-
-Server routes have unit tests per module group, and a database suite checks company isolation against a real Postgres in CI. Details, including what is not covered (visual regression, load), are in [`docs/guides/TESTING.md`](docs/guides/TESTING.md).
-
-## CI/CD pipeline
-
-Every change reaches production only through GitHub Actions, and every release leaves verifiable evidence.
-
-- **Pull requests** run type-check, lint, unit and end-to-end tests, a dependency audit, CodeQL static analysis, secret scanning, a runtime dependency audit, licence policy, a Trivy scan and a ZAP baseline scan. High and Critical findings block the merge.
-- **Merges to `main`** re-run every gate.
-- **Staging** is the `staging` branch, moved forward to a commit already on `main`. Each move re-runs the gates, checks the commit is on `main`, and deploys two Vercel **previews** of it: **Staging demo** (the demonstration build, for demos) and **Staging live** (the production build on a separate staging database, switched on by the owner). Vercel deploys only from Actions; its own Git deploys are disabled.
-
-  ```bash
-  git fetch origin main && git push origin origin/main:staging
-  ```
-- **Production releases** come from a **signed version tag** on `main`. The tag is verified, the gates run again, and the deployment waits for approval in a protected environment before it ships.
-- **Evidence:** every build produces a CycloneDX SBOM and a SHA-256 checksum, and the deployed bytes are extracted from that exact checksum-verified archive. Build-provenance attestations are supported and switch on automatically where the GitHub plan allows them (currently off for this private repository); an optional keyless Sigstore signature is off by default.
-- **The pipeline protects itself:** every action is pinned to a full commit SHA, workflow permissions are least-privilege, install scripts never run in CI, and a policy check fails the build if a workflow breaks these rules.
-
-Setup, release steps, how to verify an artefact, accepted risks and what is not yet proven are in [`docs/security/PIPELINE.md`](docs/security/PIPELINE.md).
-
-## Repository layout
-
-```
-Selvara/
-├── README.md                 this file
-├── LICENSE                   proprietary, all rights reserved
-├── SECURITY.md               vulnerability reporting policy
-├── .github/                  workflows, pipeline scripts, rulesets, CODEOWNERS, Dependabot configuration
-├── docs/                     architecture/ (including backend-v2/), guides/, security/ documentation and README screenshots (see docs/ORGANIZATION.md)
-├── supabase/migrations/      database schema, row level security and functions (0001 to 0017)
-└── front-end/                Next.js application (web front-end and its server API)
-    ├── src/
-    │   ├── pages/            routes: /ws, /admin, /auth, /help, /login, /trust, /vendor-portal, /api
-    │   ├── features/         one folder per module: screens, services, rules
-    │   ├── components/       shell (layout, dialogs, settings menu), ui kit, shared kit (QR code, tours)
-    │   ├── server/           server API: routes, response guard, auth, database access, email, integrations
-    │   ├── lib/              stores, RBAC, segregation-of-duties and approvals engine, scoring, audit chains
-    │   ├── services/         API stubs and business rules (deny by default)
-    │   ├── data/             synthetic seed data
-    │   ├── hooks/ styles/ assets/
-    ├── tests/ e2e/           unit and end-to-end tests
-    └── scripts/              developer tools for preparing seed data
-```
-
-## Documentation
-
-| Document | Contents |
-|---|---|
-| [`front-end/README.md`](front-end/README.md) | Front-end setup and structure in detail |
-| [`docs/architecture/FRAMEWORKS.md`](docs/architecture/FRAMEWORKS.md) | Researched reference for every framework, regulation and standard covered |
-| [`docs/security/SOD_MATRIX.md`](docs/security/SOD_MATRIX.md) | Segregation-of-duties, privileged-access and credential-policy contract |
-| [`docs/rbac-matrix.md`](docs/rbac-matrix.md) | Who can do what: every module and action against the 9 roles in the code ([CSV](docs/rbac-matrix.csv) for audit use), generated from `docs/rbac/modules/` |
-| [`docs/rbac-source-map.md`](docs/rbac-source-map.md) | Where each access rule is enforced: the file and line for every row of the matrix |
-| [`docs/rbac-gap-report.md`](docs/rbac-gap-report.md) | Access-control findings: mismatches, missing checks, segregation-of-duties gaps, logging gaps (open and fixed) |
-| [`docs/security/SECURITY.md`](docs/security/SECURITY.md) | Controls in place, known limitations, backend requirements, test log |
-| [`docs/security/PIPELINE.md`](docs/security/PIPELINE.md) | CI/CD pipeline: gates, staging branch and previews, release, supply-chain controls, accepted risks |
-| [`docs/security/CONTROLS.md`](docs/security/CONTROLS.md) | Security control register with evidence per control, and the authentication API contract |
-| [`docs/security/EXCEPTIONS.md`](docs/security/EXCEPTIONS.md) | Accepted exceptions with reasons, controls and exits |
-| [`docs/guides/SUPABASE.md`](docs/guides/SUPABASE.md) | Owner setup: Supabase projects, Vercel variables, email, storage, live staging |
-| [`docs/architecture/DESIGN_SYSTEM.md`](docs/architecture/DESIGN_SYSTEM.md) | Design tokens, components, layout rules and deliberate deviations |
-| [`docs/architecture/STACK.md`](docs/architecture/STACK.md) | Exact versions of every dependency and tool (generated) |
-| [`docs/architecture/PRODUCTION_PROGRAMME.md`](docs/architecture/PRODUCTION_PROGRAMME.md) | How every module moved to the server, group by group |
-| [`docs/architecture/backend-v2/`](docs/architecture/backend-v2/README.md) | Back-end v2 design authority: design, reviews, audit, decisions, readiness gate, roadmap |
-| [`docs/guides/TESTING.md`](docs/guides/TESTING.md) | Test strategy, how to run it, CI, gaps |
-| [`docs/architecture/DECISIONS.md`](docs/architecture/DECISIONS.md) | Decisions taken and decisions still open |
-| [`CHANGELOG.md`](CHANGELOG.md) | Every release and what changed |
-| [`docs/guides/CHECKLIST.md`](docs/guides/CHECKLIST.md) | Feature-to-component map with a per-module checklist in `docs/guides/checklist/` |
-| [`docs/architecture/SPEC_BOARDS.md`](docs/architecture/SPEC_BOARDS.md) | Comparison of the design boards with the implemented product |
-| [`docs/architecture/PORTING_GUIDE.md`](docs/architecture/PORTING_GUIDE.md) | Conventions used to build and secure each module |
-
-## Project status
+| ![Frameworks](docs/screenshots/02-frameworks.png) **Frameworks:** readiness per framework, region and scope | ![Risk register](docs/screenshots/03-risk-register.png) **Risk register:** exposure, heat map, approvals |
+| ![Audits](docs/screenshots/04-audit-engagement.png) **Audits:** engagements, findings, evidence requests | ![Trust Center](docs/screenshots/05-trust-center.png) **Trust Center:** what visitors see, documents on request |
+| ![Sign in](docs/screenshots/16-sign-in.png) **Sign in (production):** generic errors, request to join, no demo accounts | ![Team and Rules](docs/screenshots/18-team-rules.png) **Team & Rules (production):** members, roles, requests, sign-in protection |
+
+### Project status
 
 | Area | State |
 |---|---|
 | Front-end (all screens, roles, workflows) | Complete |
-| Segregation of duties, privileged-access gating, credential policy | Enforced on the server and in the database; mirrored in the UI |
-| Server (API, database, authentication, sessions, tenant isolation) | **Built**: every module ([production programme](docs/architecture/PRODUCTION_PROGRAMME.md), groups 1 to 8) |
-| Security hardening (v0.3) | Response guard on every API response, invitation links by email only, authenticator apps with QR set-up |
-| Security and privacy (v0.4) | Fixes from the security and edge-case audit, active-content checks on uploads, company email domains for requests to join, account erasure, retention settings, legal holds and the daily purge job (report-only for its first 30 days) |
-| Automated tests and CI/CD | Unit, database-isolation and end-to-end suites; security gates; staging previews (demo and live); tag-driven release to Vercel |
-| Production | **v0.4.4 deployed** (29 Nov 2026). v0.4.6 (two segregation-of-duties fixes, the sign-out fix, a dialog focus fix and the deploy tooling override; 0.4.5 was not released) deploys when its signed tag is approved; it needs no migration and no new secret ([CHANGELOG](CHANGELOG.md)); owner setup and review pending |
-| Back-end v2 (redesign) | Design approved through an independent audit; readiness gate **No-Go** until the budget, vendor facts, open decisions and legal assumptions are settled ([backend-v2](docs/architecture/backend-v2/README.md)). No v2 code is written before the gate passes |
+| Server (API, database, authentication, sessions, tenant isolation) | **Built**: every module ([production programme](docs/architecture/PRODUCTION_PROGRAMME.md)) |
+| Segregation of duties | Enforced on the server and in the database; mirrored in the UI. Findings and fixes: [gap report](docs/rbac-gap-report.md) |
+| Automated tests and CI/CD | Unit, database-isolation and end-to-end suites; security gates; staging previews; signed-tag releases |
+| Production | **v0.4.6 deployed** (29 Nov 2026) ([CHANGELOG](CHANGELOG.md)); owner setup and review pending |
+| Back-end v2 (redesign) | Design approved through an independent audit; readiness gate **No-Go** until budget, vendor facts, open decisions and legal assumptions are settled ([backend-v2](docs/architecture/backend-v2/README.md)) |
 
-What production still needs:
+What production still needs: the owner setup in section 3 (production reviewer, platform super admins, the first company, an email provider, a separate staging database), the technical, security and management review, and the items listed as **Not implemented** in this guide and in the [gap report](docs/rbac-gap-report.md).
 
-- **Owner setup** ([`docs/guides/SUPABASE.md`](docs/guides/SUPABASE.md)): a required reviewer on the `production` environment, the platform super admins and the first company, and the **email provider** (invitations are sent only by email since v0.3.0). The live staging preview needs its own staging Supabase project. Stripe, AI and integration credentials are optional.
-- **Review:** all generated code, configuration and security controls need technical, security and management review before reliance.
-- **Not built yet (owner decisions):** scheduled jobs (agent schedules, integration syncs, automatic invoicing and rate refresh, email digests; they need a Vercel cron), signature scanning of uploads (ClamAV; active-content checks are built), usage-based billing, and the other items listed per group in the production programme.
-- **Known limitations** ([`docs/security/SECURITY.md`](docs/security/SECURITY.md)): the deploy tooling (Vercel CLI) carries accepted advisories in build-only packages ([EX-04](docs/security/EXCEPTIONS.md)). The end-to-end suite runs against the demonstration build; the production build is covered by server and database tests.
+> **Compliance notice.** Framework mappings, requirement titles, scoring and generated reports are draft content. Outputs must be reviewed by qualified compliance, legal and risk personnel before reliance, filing or distribution. All data in this repository is synthetic.
 
-> **Compliance notice:** framework mappings, requirement titles, scoring and generated reports are **draft content**. Requirement titles are paraphrased; licensed standard text is not reproduced. Outputs must be reviewed by qualified compliance, legal and risk personnel before reliance, filing or distribution. All generated code, configuration and security controls need technical, security and management review before deployment.
+---
 
-All data in this repository is **synthetic**. Names, customers, vendors, addresses and figures are fictional.
+## 2. Architecture
 
-## Roadmap
+```mermaid
+flowchart LR
+    subgraph People
+        U["Company members<br/>(browser)"]
+        P["Platform staff<br/>(browser, passkey)"]
+        X["Vendors and Trust Center visitors<br/>(no account)"]
+    end
+    subgraph Hosting["Hosting (Vercel)"]
+        W["Next.js app<br/>pages and /api routes"]
+        C["Daily cron<br/>/api/cron/purge"]
+    end
+    subgraph Supabase
+        DB[("Postgres<br/>row level security per company<br/>hash-chained audit log")]
+        AU["Auth<br/>passwords and TOTP"]
+        ST["Storage<br/>private evidence bucket"]
+    end
+    M["Email provider"]
+    O["Optional: payments, AI,<br/>GitHub, AWS, Entra, Google"]
+    U --> W
+    P --> W
+    X --> W
+    C --> W
+    W -->|"selvara_app role,<br/>company set per transaction"| DB
+    W --> AU
+    W -->|"signed links, 60 seconds"| ST
+    W --> M
+    W --> O
+```
 
-Planned work, in rough priority order. This is a direction, not a commitment, and carries no dates.
+| Component | What it is |
+|---|---|
+| Web app | One Next.js 16 application (Pages Router, React 19, TypeScript) in `front-end/`. The browser code only mirrors the rules; the server enforces them. |
+| Server API | Next.js API routes under `front-end/src/server`, one entry point (`src/pages/api/[...path].ts`). Every write is checked for the site's origin; every response passes a guard that strips credential fields. Without its required settings the API answers 503 and the demonstration is unaffected. |
+| Database | Supabase Postgres. Migrations `supabase/migrations/0001` to `0017`. Workspace records live in one generic table (`ws_records`, per company), platform records in `platform_records`. The server refuses to run on an older schema. |
+| Authentication | Supabase Auth for passwords and TOTP; passkeys (WebAuthn) for platform super admins; sessions in an HttpOnly, Secure, SameSite=Strict `__Host-` cookie. |
+| File storage | One private Supabase Storage bucket. Paths start with the company's id; downloads are signed links valid for 60 seconds. |
+| Background jobs | One: the daily retention purge (`/api/cron/purge`, Vercel Cron, `CRON_SECRET`). It is report-only for its first 30 days; switching deletion on needs two platform super admins. Agent schedules, integration syncs, automatic invoicing, rate refresh and email digests are **not implemented**. |
+| Demonstration build | The same app built with `NEXT_PUBLIC_API_MODE=mock` runs on synthetic data in the browser, with demo accounts. It is not a security boundary. |
 
-1. ~~**Backend foundation and server-side enforcement**~~: built (API, database, authentication with MFA and passkeys, tenant isolation, persisted approvals and elevation, hash-chained audit storage).
-2. ~~**Account security and layout hardening**~~: done in v0.3 (response guard, authenticator apps with QR set-up, layout review of every screen, staging previews).
-3. **Go-live:** owner setup (email, staging database), security and compliance review, scheduled jobs (Vercel cron).
-4. **Production hardening:** nonce-based CSP, malware scanning of uploads, end-to-end tests against the live staging preview.
-5. **Back-end v2:** starts only after the readiness gate passes and the owner approves ([roadmap and calendar](docs/architecture/backend-v2/phase5/P5-roadmap-calendar.md)).
-6. **Product depth:** deepen the shallow framework catalogues (for example ISO 22301, ISO/IEC 27701, SOC 2, SAMA CSF), resolve the open items in [`docs/architecture/DECISIONS.md`](docs/architecture/DECISIONS.md), and port the remaining policy-library and third-party-risk improvements described in [`docs/architecture/SPEC_BOARDS.md`](docs/architecture/SPEC_BOARDS.md).
-7. **Engineering quality:** TypeScript strict mode and visual regression tests (lint and automated accessibility checks are in place).
+**Tenant routing.** There is no per-company domain. A person signs in once; the session carries their company and their role there, read again from the membership on every request. People join a company by its company code (an admin approves) or by an emailed invitation. External visitors reach a company's public Trust Center at `/trust/<company-code>` and the vendor portal at `/vendor-portal` with an emailed one-time code.
 
-## Maintainers
+**Tamper-evident audit log.** Each company (and the platform) has its own SHA-256 hash chain in `audit_log`: every entry commits to the previous one, and a database trigger refuses any update or delete (append-only), for every role, Super Admin included. Company admins can verify their chain and export SHA-256 evidence packages; platform staff verify the platform chain. Personal data in entries written since migration 0014 is committed through a salted hash, so an approved account erasure can remove a person's details without breaking the chain. Limits: the chain is not anchored outside the database, and verification does not compare the newest entry with the stored chain head ([gap report](docs/rbac-gap-report.md), GAP-069).
 
-- Owner and maintainer: [@ShahidCS](https://github.com/ShahidCS)
+---
 
-## Contributing
+## 3. Production setup
 
-Selvara is proprietary software (see [Licence](#licence)). Contributions are accepted from contributors authorised by the owner, under the terms agreed with them. If you have been invited to contribute:
+The step-by-step owner guide is [`docs/guides/SUPABASE.md`](docs/guides/SUPABASE.md); this section is the summary and checklist.
 
-1. Read [`docs/architecture/PORTING_GUIDE.md`](docs/architecture/PORTING_GUIDE.md) and [`docs/security/SOD_MATRIX.md`](docs/security/SOD_MATRIX.md) first. New mutations must call the service layer (deny by default), write an audit entry and follow the secure-coding rules.
-2. Run `npm run ci` and `npm run test:e2e` in `front-end/` before opening a pull request.
-3. Never commit secrets, real personal data or customer information. Use synthetic data only.
+### 3.1 Prerequisites
 
-## Security reporting
+| Item | Requirement |
+|---|---|
+| Runtime | Node.js 20.9 or newer (CI and releases use Node 22), npm |
+| Database, auth, storage | A Supabase project per environment (staging and production). Production needs a paid plan: the free plan has no backups and pauses after inactivity |
+| Hosting | A Vercel project, with the function region set next to the database; deployments come only from GitHub Actions |
+| Email | An email provider for invitations, password resets and notices (`MAIL_PROVIDER=resend` is the one supported today), sending from a domain with SPF, DKIM and DMARC |
+| DNS and TLS | A domain pointed at the hosting provider; HTTPS only (the session cookie is a `__Host-` cookie, which browsers accept only over HTTPS) |
+| Source control | The GitHub repository with the `production` environment protected by a required reviewer, and signed release tags |
 
-Please do **not** open public issues for suspected vulnerabilities. Email **[security@selvara.com](mailto:security@selvara.com)**. The full policy is in [`SECURITY.md`](SECURITY.md).
+### 3.2 Environment variables
 
-## Licence
+Server variables are set in the hosting provider's environment settings, per environment. Browser variables are build-time settings. Values below are placeholders.
 
-Copyright (c) 2026 Selvara. **All rights reserved.** This is proprietary software: it is not open source or free software, and no right to use, copy, modify, distribute or host it is granted except under a separate written agreement. See [`LICENSE`](LICENSE).
+| Name | Required | Purpose | Example placeholder | Secret |
+|---|---|---|---|---|
+| `NEXT_PUBLIC_API_MODE` | Yes (build) | `http` builds the production app; `mock` builds the demonstration. Production takes it from the GitHub environment variable `API_MODE` | `http` | N |
+| `NEXT_PUBLIC_API_BASE_URL` | Yes for `http` | Base URL of the API; deployed builds use the same origin | `/api` | N |
+| `SITE_URL` | Yes | The deployment's address: checked as the origin of every write and used as the passkey relying party | `https://grc.example.com` | N |
+| `SUPABASE_URL` | Yes | Supabase project URL | `https://<project-ref>.supabase.co` | N |
+| `SUPABASE_ANON_KEY` | Yes | Supabase public key (server use only) | `<SUPABASE_ANON_KEY>` | N (keep private) |
+| `SUPABASE_SERVICE_ROLE_KEY` | Yes | Supabase service key for the authentication tables | `<SUPABASE_SERVICE_ROLE_KEY>` | **Y** |
+| `DATABASE_URL` | Yes | Postgres connection string for the `selvara_app` role through the transaction pooler | `postgres://selvara_app.<project-ref>:<DB_PASSWORD>@<DB_HOST>:6543/postgres` | **Y** |
+| `DATABASE_CA_CERT` | Yes (remote database) | The database's CA certificate text, to verify TLS | `-----BEGIN CERTIFICATE-----…` | N |
+| `SERVER_SECRET` | Yes | At least 32 random characters; seals sign-in tickets and keys HMACs | `<48 random bytes, base64>` | **Y** |
+| `MATCH_KEY_SECRET` | Recommended | Keys the repeat-request match for requests to join; set once and keep | `<48 random bytes, base64>` | **Y** |
+| `CRON_SECRET` | Recommended | Bearer token for the daily purge job; without it the job does not run | `<48 random bytes, base64>` | **Y** |
+| `EVIDENCE_BUCKET` | Optional | Name of the private evidence bucket (default `evidence`) | `evidence` | N |
+| `MAIL_PROVIDER`, `MAIL_FROM` | Optional (needed in practice) | Email provider and sender | `resend`, `GRC <no-reply@example.com>` | N |
+| `MAIL_API_KEY` | Optional (needed in practice) | Email provider key | `<MAIL_API_KEY>` | **Y** |
+| `SUPPORT_INBOX_EMAIL` | Optional | Where new help-centre questions are announced | `support@example.com` | N |
+| `ANTHROPIC_API_KEY`, `SELVARA_AI_MODEL` | Optional | AI assistant and AI features; a default model is built in | `<ANTHROPIC_API_KEY>` | **Y** (key) |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Optional | Card payments | `<STRIPE_SECRET_KEY>` | **Y** |
+| `GITHUB_APP_*`, `AWS_INTEGRATION_*`, `ENTRA_CLIENT_*`, `GOOGLE_*` | Optional | Integrations, one group per provider ([SUPABASE.md](docs/guides/SUPABASE.md) 4f) | `<CLIENT_ID>`, `<PRIVATE_KEY>` | **Y** (secrets and keys) |
+
+The full list with comments is [`front-end/.env.example`](front-end/.env.example) (names only, no values).
+
+### 3.3 Secrets management
+
+- Secrets live only in the hosting provider's environment settings (or a secrets manager feeding them), never in the repository, an image or a build log. The repository is scanned for secrets on every push.
+- The deploy token reaches only the deploy step of the release workflow; the build runs without credentials.
+- Generate random secrets with a tool such as `openssl rand -base64 48`; use hex for the database password (base64 characters break the connection string).
+- Rotation is manual: set the new value, redeploy, then revoke the old one. Changing `MATCH_KEY_SECRET` forgets earlier rejected requests to join.
+
+### 3.4 Database
+
+- **One database per environment**, shared by all companies, with row level security per company (section 1). There are no per-tenant databases to migrate.
+- **Migrations:** run `supabase/migrations/0001` to `0017` in order (SQL editor, or `supabase db push`). A release that needs a new migration says so in its CHANGELOG deploy notes; run it **before** approving that release.
+- **Schema check:** the server reads the schema version and answers 503 (`SCHEMA_OUTDATED`) if the database is older than it needs.
+- **Least privilege:** the app connects as `selvara_app`, which cannot bypass row level security; platform writes to company data are refused by restrictive policies.
+- **Connection pooling:** connect through the provider's transaction pooler (port 6543), as `selvara_app.<project-ref>`.
+
+### 3.5 Company provisioning and de-provisioning
+
+| Step | How (as built) |
+|---|---|
+| Create a company | Admin Console › Customers: an elevated platform super admin requests it and a second elevated super admin approves; the first company admin is invited by email (72 hours). Or, at bootstrap, `select public.bootstrap_company('<company-code>', '<Company name>', '<admin email>')`. |
+| Second company admin | Through the app once a second admin exists; before that, `select public.add_company_admin('<company-code>', '<member email>')`. |
+| Suspend / reactivate | Admin Console, four-eyes between two elevated super admins. |
+| Remove a person | People › Offboard (a privileged person needs a second admin or owner). Account erasure on request: Admin Console › Platform Security, four-eyes, completed after 14 days. |
+| Close or delete a company, export its data at end of contract | **Not implemented** ([gap report](docs/rbac-gap-report.md), GAP-077). |
+
+### 3.6 Build and deploy
+
+1. **Pull request:** type-check, lint, unit and end-to-end tests, dependency and licence audits, CodeQL, secret scan, Trivy and a ZAP baseline. High and Critical findings block the merge.
+2. **Staging:** move the `staging` branch forward to a commit on `main` (`git push origin <commit>:refs/heads/staging`). The gates run again, then two previews deploy: *Staging demo* and *Staging live* (production build on the staging database).
+3. **Production:** merge the version bump, then push a **signed tag** `vX.Y.Z` on that commit. The workflow verifies the signature and the version, runs the gates, and waits for approval in the protected `production` environment. Each build produces an SBOM and a checksum.
+4. **Downtime:** a deployment switches over atomically at the hosting provider. There is no automated migration step: apply migrations first (they are written to be compatible with the running version), then approve.
+
+Details: [`docs/security/PIPELINE.md`](docs/security/PIPELINE.md).
+
+### 3.7 First-run bootstrap
+
+1. Run the migrations (3.4) and set the variables (3.2). Check `GET /api/system/ready` answers `{"ready":true}`.
+2. **Platform super admins (two):** create each in Supabase Auth (auto-confirmed), insert a `profiles` row and a `platform_staff` row with role `super` (SQL in [SUPABASE.md](docs/guides/SUPABASE.md) section 5). Each adds a passkey at first sign-in. Two are needed for every four-eyes action in the Admin Console.
+3. **First company and its admin:** through the Admin Console (two super admins), or `bootstrap_company` for a profile created as in step 2 but without the `platform_staff` row. Platform staff can never be company members.
+4. **Second company admin:** as in 3.5, so the company's four-eyes rules can work.
+
+### 3.8 Email, sign-in, MFA and sessions
+
+| Setting | As built |
+|---|---|
+| Email | Invitations and first-admin links are sent only by email. Without an email provider they are not delivered. |
+| SSO (SAML, OIDC), SCIM | **Not implemented.** |
+| MFA | Mandatory for everyone and not a company setting: an authenticator app (TOTP, at most two per person, ten recovery codes) for company members and platform support; a passkey for platform super admins. Enable TOTP in Supabase Auth; turn phone factors off. |
+| Sessions | 15 minutes idle for Company Admins and platform staff, 30 minutes for everyone else, 12 hours at most; sensitive changes ask for the password again within 5 minutes. Sign-out ends the server session and clears the site's storage. |
+| Sign-in protection | Per-company lockout preset (Standard, Strict, PCI DSS v4 or Custom), a proof-of-work check after failures, and network-address blocking that escalates up to 24 hours. |
+| Passwords | 12 to 128 characters, no composition rules, common-password list. The breached-password lookup is **not implemented** on the server (gap report, GAP-075). |
+
+### 3.9 Backups and restore
+
+| Item | As built |
+|---|---|
+| Backups | The database provider's backups (paid plan). Policy: keep at most 35 days ([`docs/security/DATA_RETENTION.md`](docs/security/DATA_RETENTION.md)); the provider setting is still to be confirmed. Storage objects follow the provider's own durability. |
+| RPO / RTO | `<RPO>` / `<RTO>`: to be set by the owner from the plan chosen. |
+| Restore one company | **Not implemented**: all companies share one database, so a restore is of the whole database. |
+| Restore test (procedure) | Restore the latest backup into a **separate** project; point a staging deployment at it; check `/api/system/ready`; verify the platform chain (Admin Console › Audit Logs) and one company's chain (Settings › Audit Logs › Verify); run the purge job in report-only mode before any restored data is used, so data deleted after the backup is removed again. Record the time taken against the RTO. |
+
+### 3.10 Logging, monitoring and health checks
+
+- **Health:** `GET /api/system/ready` answers `{"ready":true}` when the database is reachable and its schema is current; 503 otherwise.
+- **Logs:** server errors write one structured `api.error` line to the hosting provider's function log (route pattern, failing step and provider code, never values); refused sign-ins write `auth.sign-in.refused` with a reason, never the email address.
+- **Audit logs:** each company's log (Settings › Audit Logs) and the platform log (Admin Console) record who did what; CSP violation reports are stored and shown in Admin Console › Platform Security.
+- **Alerting:** **not implemented** in the product. Use the hosting and database providers' alerts on 5xx rates, the readiness check and the cron run.
+
+### 3.11 Security hardening checklist
+
+| Area | Status |
+|---|---|
+| TLS | HTTPS only through the hosting provider; `__Host-` session cookie. HSTS is not set by the application: confirm the provider sends it for your domain. |
+| Security headers | Content-Security-Policy (no inline script), X-Frame-Options `DENY`, Referrer-Policy, Permissions-Policy, Cross-Origin-Opener-Policy and Cross-Origin-Resource-Policy (`front-end/next.config.js`). |
+| CORS | Same origin only; every write must come from `SITE_URL` (cross-site writes are refused). |
+| Rate limiting | Per action: sign-in lockout, network-address blocking, requests to join, password resets, evidence packages. There is no general API rate limit. |
+| File uploads | Type allow-list, 4 MB per file, content must match the extension, active content refused. Malware signature scanning is **not implemented**. |
+| Dependency scanning | `npm audit`, OSV, dependency review, Trivy and licence policy in CI; Dependabot. |
+| Database | Least-privilege `selvara_app` role bound by row level security; append-only audit log. |
+| Secrets | Never in the repository; secret scanning in CI; response guard strips credential fields. |
+| Review | All generated code, configuration and security controls need technical, security and management review before reliance. |
+
+### 3.12 Upgrade and rollback
+
+- **Upgrade:** read the release's CHANGELOG deploy notes; run any new migration in each environment; move staging forward and check it; push the signed tag; approve.
+- **Rollback:** promote the previous deployment in the hosting provider, or release a new patch. Migrations are forward only: a previous version runs on a newer schema only if the migration was additive, which the deploy notes state.
+- Never delete or move a release tag (a ruleset prevents it).
+
+### 3.13 Troubleshooting
+
+| Symptom | Likely cause and fix |
+|---|---|
+| `/api/...` answers 503 "The server is not configured." | A required variable (3.2) is missing for this environment, or the deployment predates it: set it and redeploy. |
+| `/api/system/ready` answers 503 "The database is not ready." | See the `api.error` line: wrong pooler host or user (`selvara_app.<project-ref>`), wrong password, wrong CA certificate, or `SCHEMA_OUTDATED` (run the missing migrations). |
+| 403 "Cross-site request refused." | The request's origin differs from `SITE_URL`. |
+| Sign-in says the email or password is incorrect for a known account | Check `auth.sign-in.refused` in the logs: no profile, a password set elsewhere, an unconfirmed email, or a key from the other project. |
+| 409 "not an active member of any company" | The person has no active membership: create the company (3.5) or approve their request to join. |
+| Invitations or password resets never arrive | No email provider configured (3.8), or the sending domain lacks SPF, DKIM or DMARC. |
+
+More cases: [SUPABASE.md](docs/guides/SUPABASE.md), "Troubleshooting".
+
+---
+
+## 4. Roles and permissions
+
+### Roles in the code
+
+| Role (code id) | Scope | Typically held by | How it is assigned | Can be combined |
+|---|---|---|---|---|
+| Platform Super Admin (`super`) | Platform (Admin Console) | The operator's senior staff | Database insert into `platform_staff`; passkey at first sign-in | One platform role per person; never a company member |
+| Platform Support (`support`) | Platform, read-mostly | The operator's support staff | As above, role `support` | As above |
+| Company Admin (`admin`) | Company | The customer's administrators | First admin at company creation; later by invitation or role change approved by a second admin; at least one admin always remains | One role per company membership; a person may hold different roles in different companies |
+| Control, Policy and Risk Owner (`owner`) | Company | Compliance leads, control and policy owners | Invitation or role change approved by a second admin | As above |
+| Risk Analyst (`analyst`) | Company | Risk and GRC analysts | Invitation or role change (at once) | As above |
+| Employee (`employee`) | Company | All staff | Approved request to join (default), invitation or role change | As above |
+| External Auditor (`auditor`) | Company, limited to engagements management grants, until the grant expires | Audit firms | Invitation or role change, then engagement access | As above |
+| Vendor Contact (`vendor`) | Only the questionnaires sent to them | Suppliers | Invitation or role change; also account-less portal visitors | As above |
+| Trust Center Viewer (`viewer`) | Trust Center only | Customers | Allowed by the database but not assignable in the app | As above |
+
+Platform staff never see company data, except a **read-only support session** (members, sign-in setting and audit log only) during a support grant the company's admin gave (at most 8 hours; a session at most 60 minutes). Every Admin Console change needs a live **elevation** (reason, ticket, at most 60 minutes), and the sensitive ones a second super admin.
+
+**Rules about one record**, shown as conditions (⚠️) in the tables rather than as roles: risk owner; control owner; policy owner, approver and last editor; evidence collector and contributors; issue owner; questionnaire author; Trust Center document editor; a named approver's 1 to 14 day delegation. The common rule: nobody approves their own request, their own edit or a request about themselves.
+
+**External people without an account:** vendor-portal visitors and Trust Center visitors prove an email address with a one-time code (15 minutes idle, 8 hours at most, one company and one purpose); anonymous visitors see only what a company publishes.
+
+### Compared with a reference role model
+
+| Reference role | In the code | Fit |
+|---|---|---|
+| Platform Super Admin | `super` | Exact, and stricter (passkey, elevation, four-eyes, no workspace access) |
+| Tenant Owner | none: folded into Company Admin (billing is admin-only; no ownership transfer) | Missing |
+| Tenant Admin | Company Admin | Exact |
+| Compliance Manager | Control, Policy and Risk Owner | Coarser (one role for controls, policies and risks) |
+| Risk Manager | Risk Analyst (accepts up to Medium) with Company Admin | Coarser |
+| Risk Owner / Control Owner | the record's owner field | Exact as a record rule; acting on a control also needs the Admin or Owner role |
+| Contributor | Risk Analyst and Employee | Coarser (no per-record contributor grant) |
+| Internal / External Auditor | External Auditor | External exact; no internal auditor role |
+| Viewer (read-only) | none (`viewer` is the Trust Center role) | Missing |
+| Vendor Contact | `vendor`, and portal visitors | Exact |
+| Public Visitor | anonymous and verified Trust Center visitors | Exact |
+
+### Who can open each module
+
+✅ allowed · ⚠️ conditional · ❌ denied · N/I not implemented. This is the "View (list)" row of each module; the full matrix has every action.
+
+<!-- generated:module-access -->
+| Module | Super Admin | Support | Company Admin | Owner | Risk Analyst | Employee | Auditor | Vendor | Viewer |
+|---|---|---|---|---|---|---|---|---|---|
+| [Overview](docs/guides/workflows/overview.md) | ❌ | ❌ | ✅ | ✅ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ |
+| [My Work](docs/guides/workflows/work.md) | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ |
+| [Reports](docs/guides/workflows/reports.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [Frameworks](docs/guides/workflows/frameworks.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ |
+| [Controls & Tests](docs/guides/workflows/controls.md) | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ⚠️ | ❌ | ❌ |
+| [Evidence](docs/guides/workflows/evidence.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ |
+| [Policies](docs/guides/workflows/policies.md) | ❌ | ❌ | ✅ | ✅ | ⚠️ | ✅ | ⚠️ | ❌ | ❌ |
+| [Audits](docs/guides/workflows/audits.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ |
+| [Issues](docs/guides/workflows/issues.md) | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ |
+| [Risk Register](docs/guides/workflows/risk.md) | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ |
+| [People & Devices](docs/guides/workflows/people.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [Access](docs/guides/workflows/access.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ⚠️ | ❌ | ❌ | ❌ |
+| [AI Governance](docs/guides/workflows/ai.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [Third Parties](docs/guides/workflows/vendors.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [Questionnaires](docs/guides/workflows/questionnaires.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ✅ | ❌ | ⚠️ | ❌ |
+| [Vendor portal](docs/guides/workflows/vendor-portal.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ⚠️ | ❌ |
+| [Commitments](docs/guides/workflows/commitments.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [Trust Center (admin)](docs/guides/workflows/trust.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ⚠️ | ⚠️ |
+| [Public Trust Center](docs/guides/workflows/trust-public.md) | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ |
+| [Team & Rules (users and company administration)](docs/guides/workflows/team.md) | ⚠️ | ⚠️ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [Integrations](docs/guides/workflows/integrations.md) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [API, Webhooks & Custom Tests](docs/guides/workflows/api.md) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [AI Assistant](docs/guides/workflows/assistant.md) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [Billing & Invoices](docs/guides/workflows/billingws.md) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [Audit Logs (workspace)](docs/guides/workflows/auditlog.md) | ⚠️ | ⚠️ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [Records of Processing (RoPA)](docs/guides/workflows/ropa.md) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [Security Controls](docs/guides/workflows/appsec.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ |
+| [Your account (sign-in and security)](docs/guides/workflows/account.md) | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ |
+| [Help centre](docs/guides/workflows/help.md) | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ |
+| [Customers & Usage](docs/guides/workflows/admin-customers.md) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [Billing (platform)](docs/guides/workflows/admin-billing.md) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [Exchange Rates & Tax](docs/guides/workflows/admin-rates.md) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [MFA Resets](docs/guides/workflows/admin-mfa.md) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [Audit Logs (platform)](docs/guides/workflows/admin-auditlog.md) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [Elevated Access](docs/guides/workflows/admin-elevation.md) | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I |
+| [Platform Security](docs/guides/workflows/admin-security.md) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+<!-- /generated:module-access -->
+
+**The consolidated matrix** (every module and action, 857 rows): [`docs/rbac-matrix.md`](docs/rbac-matrix.md), with a [CSV copy](docs/rbac-matrix.csv) for audit use. Where each rule is enforced, file and line: [`docs/rbac-source-map.md`](docs/rbac-source-map.md). Findings: [`docs/rbac-gap-report.md`](docs/rbac-gap-report.md). The segregation-of-duties contract: [`docs/security/SOD_MATRIX.md`](docs/security/SOD_MATRIX.md).
+
+---
+
+## 5. Module workflows
+
+Each module has its own page in [`docs/guides/workflows/`](docs/guides/workflows/README.md), written to stand alone: purpose, key objects and owners, lifecycle states with a state diagram, the step-by-step workflow, the permission table for the 9 roles, approval and segregation-of-duties rules, delete and retention rules, notifications, audit log events, edge cases (owner leaves, role downgraded, reassignment, plan limits, rejected uploads), the module's own questions and its known gaps. The permission tables are the module's rows of the consolidated matrix, generated from the same data, so they always agree.
+
+Start with the module you use, from the list in [section 1](#modules) or the [workflow index](docs/guides/workflows/README.md).
+
+---
+
+## 6. Data protection and compliance notes
+
+This section states what the product supports. It does not claim compliance with any law; that depends on how a customer configures and uses it and needs review by qualified legal and compliance staff.
+
+| Topic | What the product supports | Not implemented or open |
+|---|---|---|
+| Data residency | One database and one storage bucket per deployment, in the region the operator chooses; server functions run in a region chosen next to the database. | Per-company region choice |
+| Retention | A retention schedule with minimums per kind of record; each company can lengthen periods at once and shorten them only with a second admin; legal holds stop deletion of a kind; a daily purge job (report-only for its first 30 days). Policy: [`DATA_RETENTION.md`](docs/security/DATA_RETENTION.md) | Approved evidence deletion does not check the minimum (GAP-090) |
+| Records of processing (RoPA) | A fixed reference register of processing activities shown in both audit logs, with export; audit events are tagged to it. | Maintaining or approving processing activities in the app |
+| Data subject requests | Erasure: requested through support, four-eyes between platform super admins, completed after 14 days; the account is deleted, the profile pseudonymised and personal data in audit entries redacted without breaking the chain. | Self-service access or portability export; end-of-contract export and deletion (GAP-077) |
+| Security of processing | MFA for everyone, row level security per company, least-privilege database role, append-only hash-chained audit logs, four-eyes approvals, response guard, upload checks | Malware scanning; SSO |
+| Breach and incident handling | The Commitments module tracks contractual incident clocks; audit logs support investigation. | Automatic breach notification |
+
+**UK GDPR** (and EU GDPR): the features above support accountability (audit logs, RoPA register), security of processing, erasure and retention. Access and portability requests, and the operator's own RoPA, need manual processes today.
+
+**UAE PDPL and DIFC DPL:** the same features apply; both are in the framework catalogue for gap assessment. Regional hosting must be chosen by the operator if required.
+
+**Pakistan:** the catalogue covers PECA 2016, SBP ETGRMF and PTA CTDISR for assessment. Check which personal-data rules apply at the time of use.
+
+---
+
+## 7. Glossary
+
+| Term | Meaning |
+|---|---|
+| Company (tenant) | One customer organisation; its data is separated from every other company's by row level security. |
+| Company code | The short public code people type to ask to join a company. |
+| Platform staff | The operator's Super Admins and Support; never members of a company. |
+| Elevation | A time-limited (at most 60 minutes) privileged session a Super Admin starts, with a reason and a ticket, before any Admin Console change. |
+| Support grant / support session | A company admin's time-limited permission (at most 8 hours) for platform staff to read members, the sign-in setting and the audit log; the session (at most 60 minutes) is when they do. |
+| Four-eyes | A change that needs a second, different person to approve it. |
+| Segregation of duties | The rule that the person who does something is not the person who approves it. |
+| Last editor | The person who last changed a record; excluded from approving it. |
+| Legal hold | A company setting that stops all deletion of a kind of record until a different admin approves its release. |
+| Hash chain | Audit entries that each include the hash of the previous one, so a change or removal is detectable. |
+| RoPA | Record of Processing Activities (GDPR Art. 30). |
+| Demonstration build | The app built on synthetic in-browser data with demo accounts; not a security boundary. |
+| ✅ ⚠️ ❌ N/I | Allowed, conditional, denied, not implemented (permission tables). |
+
+---
+
+## 8. Document history
+
+| Date | Version | Change |
+|---|---|---|
+| 2026-11-29 | v0.4.6 | README restructured as the production and user guide: architecture, production setup, roles and permissions, module workflows (36 generated pages), data protection notes, glossary. Access-control matrix, source map and gap report added (#160). |
+| Earlier | v0.1 to v0.4.6 | See [`CHANGELOG.md`](CHANGELOG.md) for every release. |
+
+---
+
+## Appendix A. Development and testing
+
+### Getting started
+
+```bash
+git clone https://github.com/ShahidCS/Selvara.git
+cd Selvara/front-end
+npm ci --ignore-scripts
+npm run dev
+```
+
+Open <http://localhost:3000> and sign in with a demonstration account. Useful commands: `npm run typecheck`, `npm run lint`, `npm test` (unit), `npm run test:e2e` (end to end), `npm run ci` (type-check, unit tests, build). After changing access-control data, run `node .github/scripts/generate-rbac.mjs` from the repository root (`--check` verifies it).
+
+### Demonstration accounts
+
+Demonstration accounts exist only in the demonstration build (`NEXT_PUBLIC_API_MODE=mock`); a production build has none. They share the password `selvara-demo`, sessions end after one hour, and the second step shows its code on screen. All personas are synthetic.
+
+| Persona | Role | Email |
+|---|---|---|
+| Dana Whitfield, Riley Quinn | Platform Super Admin | `dana.whitfield@demo.selvara.test`, `riley.quinn@demo.selvara.test` |
+| Sam Hayes | Platform Support | `sam.hayes@demo.selvara.test` |
+| Jordan Avery, Casey Morgan | Company Admin | `jordan.avery@demo.selvara.test`, `casey.morgan@demo.selvara.test` |
+| Owen Hart, Taylor Reed | Control, Policy and Risk Owner | `owen.hart@demo.selvara.test`, `taylor.reed@demo.selvara.test` |
+| Sam Lee | Risk Analyst | `sam.lee@demo.selvara.test` |
+| Priya Nair | Employee | `priya.nair@demo.selvara.test` |
+| Morgan Blake | External Auditor | `morgan.blake@demo.selvara.test` |
+| Grace Lin | Vendor Contact | `grace.lin@demo.selvara.test` |
+| Lee Park | Trust Center Visitor | `lee.park@demo.selvara.test` |
+
+On staging, use the *Staging demo* preview for these accounts; *Staging live* is a production build.
+
+### Screens and routes
+
+| Area | Routes |
+|---|---|
+| Overview | `/ws/overview`, `/ws/work`, `/ws/reports` |
+| Assurance | `/ws/frameworks`, `/ws/controls`, `/ws/evidence`, `/ws/policies`, `/ws/audits`, `/ws/issues` |
+| Internal risk | `/ws/people`, `/ws/access`, `/ws/risk`, `/ws/ai` |
+| External risk and customer trust | `/ws/vendors`, `/ws/trust`, `/ws/questionnaires`, `/ws/commitments` |
+| Settings | `/ws/integrations`, `/ws/api`, `/ws/assistant`, `/ws/team`, `/ws/billingws`, `/ws/auditlog`, `/ws/appsec` |
+| Admin Console | `/admin/customers`, `/admin/billing`, `/admin/rates`, `/admin/mfa`, `/admin/adminlog`, `/admin/elevation`, `/admin/security` |
+| Everyone | `/auth` (Your account), `/help` (Help centre) |
+| Standalone | `/login`, `/vendor-portal`, `/trust/<company-code>` |
+
+### Tests
+
+- **Unit (Vitest):** security helpers, every server route group, the response guard, the credential policy, segregation-of-duties and approvals rules, scoring and output encoding.
+- **Database (Vitest on Postgres in CI):** company isolation under row level security.
+- **End to end (Playwright):** every route, the persona-by-route access matrix, privileged-access gating, injection resistance, accessibility (axe), layout. They run against the demonstration build.
+
+Details: [`docs/guides/TESTING.md`](docs/guides/TESTING.md).
+
+### Tech stack and repository layout
+
+Next.js 16 (Pages Router), React 19, TypeScript, Tailwind CSS 4 (utilities only), Supabase (Postgres, Auth, Storage), Vitest and Playwright; six production packages. Exact versions: [`docs/architecture/STACK.md`](docs/architecture/STACK.md).
+
+```
+Selvara/
+├── front-end/            the Next.js app: src/pages, src/features (one folder per module), src/components, src/server (API),
+│                         src/lib and src/services (rules, deny by default), src/data (synthetic seed), tests/, e2e/
+├── supabase/migrations/  schema, row level security and functions (0001 to 0017)
+├── docs/                 architecture/, guides/ (including workflows/), security/, rbac-*.md and rbac/modules/ (see docs/ORGANIZATION.md)
+└── .github/              workflows, the deploy action, pipeline scripts (including generate-rbac.mjs), rulesets
+```
+
+## Appendix B. Further documentation
+
+| Document | Contents |
+|---|---|
+| [`docs/guides/SUPABASE.md`](docs/guides/SUPABASE.md) | Owner setup step by step: projects, variables, email, storage, first accounts, troubleshooting |
+| [`docs/guides/workflows/`](docs/guides/workflows/README.md) | One workflow page per module (generated) |
+| [`docs/rbac-matrix.md`](docs/rbac-matrix.md) · [CSV](docs/rbac-matrix.csv) | Who can do what: every module and action against the 9 roles |
+| [`docs/rbac-source-map.md`](docs/rbac-source-map.md) | Where each access rule is enforced, file and line |
+| [`docs/rbac-gap-report.md`](docs/rbac-gap-report.md) | Access-control findings, open and fixed |
+| [`docs/security/SOD_MATRIX.md`](docs/security/SOD_MATRIX.md) | Segregation-of-duties, privileged-access and credential-policy contract |
+| [`docs/security/CONTROLS.md`](docs/security/CONTROLS.md) | Security control register and the authentication API contract |
+| [`docs/security/SECURITY.md`](docs/security/SECURITY.md) | Controls in place, known limitations, test log |
+| [`docs/security/PIPELINE.md`](docs/security/PIPELINE.md) | CI/CD: gates, staging, release, supply chain, accepted risks |
+| [`docs/security/DATA_RETENTION.md`](docs/security/DATA_RETENTION.md) | Retention schedule, erasure and the audit log |
+| [`docs/security/EXCEPTIONS.md`](docs/security/EXCEPTIONS.md) | Accepted exceptions with owners and expiry |
+| [`docs/architecture/FRAMEWORKS.md`](docs/architecture/FRAMEWORKS.md) | Every framework covered, with sources and gaps |
+| [`docs/architecture/PRODUCTION_PROGRAMME.md`](docs/architecture/PRODUCTION_PROGRAMME.md) | How every module moved to the server |
+| [`docs/architecture/backend-v2/`](docs/architecture/backend-v2/README.md) | Back-end v2 design, audit and readiness gate |
+| [`docs/architecture/DESIGN_SYSTEM.md`](docs/architecture/DESIGN_SYSTEM.md) | Design tokens, components and layout rules |
+| [`docs/architecture/DECISIONS.md`](docs/architecture/DECISIONS.md) | Decisions taken and still open |
+| [`docs/guides/TESTING.md`](docs/guides/TESTING.md) | Test strategy and gaps |
+| [`CHANGELOG.md`](CHANGELOG.md) | Every release |
+
+## Maintainers, security reporting and licence
+
+- **Owner and maintainer:** [@ShahidCS](https://github.com/ShahidCS). Contributions are accepted from contributors the owner authorises; read [`docs/architecture/PORTING_GUIDE.md`](docs/architecture/PORTING_GUIDE.md) and the SoD matrix first, run `npm run ci` and `npm run test:e2e`, and never commit secrets or real personal data.
+- **Security reporting:** do **not** open public issues for suspected vulnerabilities. Email **[security@selvara.com](mailto:security@selvara.com)**; the policy is in [`SECURITY.md`](SECURITY.md).
+- **Licence:** Copyright (c) 2026 Selvara. **All rights reserved.** Proprietary software; no right to use, copy, modify, distribute or host it is granted except under a separate written agreement. See [`LICENSE`](LICENSE).
