@@ -9,7 +9,7 @@ Review the whole register at least quarterly and whenever a "Review when" trigge
 | EX-01 | Sole-maintainer review and approval | @ShahidCS | When a second maintainer joins |
 | EX-02 | LGPL-3.0 `@img/sharp-*` binaries in the lockfile | @ShahidCS | 2027-05-09 |
 | EX-03 | CC-BY-4.0 `caniuse-lite` data | @ShahidCS | 2027-05-09 |
-| EX-04 | Known advisories in the pinned Vercel CLI tree | @ShahidCS | 2026-12-18 (picomatch), 2027-02-09 (the rest), and each CLI release |
+| EX-04 | Known advisories in the pinned Vercel CLI tree | @ShahidCS | 2027-02-09, and each CLI release |
 | EX-05 | CSP `script-src 'unsafe-inline'` | @ShahidCS | **Closed 2026-11-25** (webpack build, `script-src 'self'`) |
 | EX-06 | Public Sigstore signing disabled | @ShahidCS | Repository visibility decision |
 | EX-07 | No GitHub Advanced Security (private repository, current plan) | @ShahidCS | If the repository moves to an organisation with Advanced Security, or becomes public |
@@ -78,9 +78,11 @@ link `THIRD_PARTY_NOTICES.md` from it.
 ## EX-04 Known advisories in the Vercel CLI tree
 
 **What.** The pinned Vercel CLI exact-pins vulnerable transitive packages. After targeted same-major overrides,
-no Critical remain and 11 High remain (listed in `.github/vercel-cli/audit-baseline.json`). The 11th, `picomatch`
-GHSA-fc5q-39xc-vjpf (ReDoS, added 2026-11-18), has no patched release at all; it is accepted for 30 days only, until
-2026-12-18, and is to be replaced by an override as soon as a fix ships.
+no Critical remain and 10 High remain (listed in `.github/vercel-cli/audit-baseline.json`). Three of them, in
+`minimatch` (pinned at 10.1.1 by the CLI's Python support), have a fix in the same major version, so a same-major
+override can clear them; that changes a dependency version and waits for the owner's approval. The other seven need a
+different major version. The `picomatch` advisory GHSA-fc5q-39xc-vjpf (added 2026-11-18 for 30 days) is no longer
+reported by `npm audit` and was removed from the baseline on 2026-11-29.
 
 **Why acceptable.** The CLI runs on an ephemeral runner, only on our own build output, never serves traffic and never
 handles user input. The remaining issues are mostly denial of service and path handling in build tooling.
@@ -105,8 +107,14 @@ route has not been built or tested; it is an option if the baseline keeps growin
   Security headers were kept, since they come from `next.config.js`. Whether the public REST API supports prebuilt
   output could not be confirmed. Swapping a supported tool for an experimental build and an unverified client was
   judged riskier than the accepted, unreachable findings.
-- *Revisit* when the adapter is stable, or when Dependabot offers a CLI release that drops these pins. The `picomatch`
-  entry expires on 2026-12-18; the rest are due for review on 2027-02-09.
+- *Revisit* when the adapter is stable, or when Dependabot offers a CLI release that drops these pins. The baseline
+  entries are due for review on 2027-02-09.
+
+**Baseline cleanup 2026-11-29.** The `picomatch` entry was removed because `npm audit` no longer reports it (the
+"Deploy tooling audit" check lists it under "No longer reported"; reproduced locally against the lockfile). The reason on the three `minimatch` entries was
+corrected: it said no same-major fix exists, but 10.2.3 and later fix all three, and `glob` in the same tree already
+uses 10.2.6. The vulnerable copy is 10.1.1, pinned by `@vercel/python-analysis`, which the CLI loads only to check
+whether a file is a Python entrypoint. No review date changed.
 
 ## EX-05 CSP `script-src 'unsafe-inline'`
 

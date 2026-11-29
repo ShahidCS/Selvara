@@ -4,6 +4,10 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Changed
+- Deploy tooling baseline (`.github/vercel-cli/audit-baseline.json`, EX-04): the `picomatch` entry is removed because `npm audit` no longer reports it, and the reason on the three `minimatch` entries is corrected. It said no same-major fix exists; 10.2.3 and later fix all three, so a same-major override can clear them once the owner approves it. Ten High advisories remain accepted, none Critical; no review date changed and no dependency version changed.
+- README: the Production row says v0.4.4 is deployed.
+
 ## [0.4.4] - 2026-11-29
 
 Small fixes found during the second UI review (pull request #152).
