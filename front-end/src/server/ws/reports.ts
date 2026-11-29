@@ -23,9 +23,12 @@ const NOT_SENT = "Not sent until email is set up";
 const cell = (v: unknown) => { let s = String(v ?? ""); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 const csv = (head: string[], rows: unknown[][]) => [head, ...rows].map((r) => r.map(cell).join(",")).join("\r\n");
 
-/** The company's own email domains (from its members' addresses; public mail providers excluded). */
+/** Roles of the company's own people. External Auditors, Vendor Contacts and Trust Center visitors are members too, but their domains (an audit
+ *  firm's, a vendor's) are outside the company: a pack sent there needs a second admin's approval. */
+const INTERNAL_ROLES = new Set(["admin", "owner", "analyst", "employee"]);
+/** The company's own email domains (from its internal members' addresses; public mail providers excluded). */
 async function ownDomains(d: Deps, a: Actor) {
-  const ms = await d.dir.members(a.tenantId, a.id, "Active");
+  const ms = (await d.dir.members(a.tenantId, a.id, "Active")).filter((m) => INTERNAL_ROLES.has(m.role));
   return new Set(ms.map((m) => m.email.split("@")[1]?.toLowerCase()).filter((x): x is string => !!x && !PUBLIC_MAIL.has(x)));
 }
 /** One report pack, built from the company's records. */

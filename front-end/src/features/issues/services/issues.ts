@@ -74,6 +74,8 @@ export function updateIssue(id: string, input: IssueInput) {
       guard(whyCannotEditCore());
       if (pendingClosure(i)) throw new SodError("Withdraw the pending closure before changing owner, due date or severity.");
       if (!ISSUE_SEVS.includes(input.sev)) throw new SodError("Unknown severity.");
+      // as on the server: four-eyes on closing High/Critical cannot be side-stepped by lowering the severity (open, or closed and then reopened)
+      if (isHighSev(i.sev) && !isHighSev(input.sev)) throw new SodError("A High or Critical issue keeps its severity, open or closed: its closure always needs a different person to verify the fix.");
     }
     const was = `${i.sev}/${i.owner}/${i.due}`;
     i.title = input.title; i.sev = input.sev; i.owner = input.owner; i.due = input.due; // source keeps owner/due as typed (may be empty)
@@ -96,6 +98,7 @@ export function setIssueStatus(id: string, status: string) {
     if (status === "Closed" && isHighSev(i.sev)) throw new SodError("High/Critical issues are closed only after a different person verifies the fix.");
     if (i.status === "Closed") guard(roleReason("reopening an issue", "admin", "owner"));
     if (pendingClosure(i)) throw new SodError("A closure is awaiting verification.");
+    if (i.status === "Closed") delete i.verification; // a reopened issue is no longer verified
     const from = i.status as string; i.status = status;
     wsLog("issue.status.changed", `${i.id}: ${from} → ${status} by ${getActor().name}` + (status === "Closed" && samePerson(getActor().name, i.createdBy) ? " (closer is the creator)" : ""), "Control");
     return { from };

@@ -190,7 +190,9 @@ describe("access", () => {
   });
   it("reviews: scope applied, holders never decide their own access, privileged reviews completed by someone other than the creator", async () => {
     const { jordan, casey, owen, priya } = await team();
-    await call("POST", "ws/access/grants", { userId: owen.id, system: "Identity admin console", level: "Admin", reason: "Found in the IdP admin list" }, jordan.cookie);
+    // privileged access found elsewhere is recorded only when a second admin or owner approves it (GAP-040)
+    const rec = body<{ approvalId: string }>(await call("POST", "ws/access/grants", { userId: owen.id, system: "Identity admin console", level: "Admin", reason: "Found in the IdP admin list" }, jordan.cookie));
+    await call("POST", `ws/approvals/${rec.approvalId}/approve`, { reason: "Checked against the IdP admin list" }, casey.cookie);
     await call("POST", "ws/access/grants", { userId: priya.id, system: "HR System", level: "Read", reason: "Found in the HR system export" }, jordan.cookie);
     const id = body<{ id: string }>(await call("POST", "ws/access/reviews", { name: "Q4 privileged review", scope: "Privileged accounts only" }, jordan.cookie)).id;
     const rev = () => call("GET", "ws/data/access", {}, jordan.cookie).then((r) => body<{ reviews: { accounts: { id: string; user: string }[]; status: string }[] }>(r).reviews[0]);
@@ -234,7 +236,8 @@ describe("cross-check fixes (group 2)", () => {
     const { jordan, casey, priya } = await team();
     const pp = body<{ id: string }>(await call("POST", "ws/people/contractors", { name: "Grace Lin", role: "GRC Lead" }, jordan.cookie)).id;
     expect((await call("POST", `ws/people/${pp}/offboard`, { transferToId: priya.id }, jordan.cookie)).body).toEqual({ error: "Transfer owned items to an admin or owner (not the person being offboarded)." });
-    await call("POST", "ws/access/grants", { userId: pp, system: "Production database", level: "Admin", reason: "Found in the database role list" }, jordan.cookie);
+    const rec = body<{ approvalId: string }>(await call("POST", "ws/access/grants", { userId: pp, system: "Production database", level: "Admin", reason: "Found in the database role list" }, jordan.cookie));
+    await call("POST", `ws/approvals/${rec.approvalId}/approve`, { reason: "Checked the database role list" }, casey.cookie);
     const r = await call("POST", `ws/people/${pp}/offboard`, { transferToId: jordan.id }, jordan.cookie); expect(r.status).toBe(202);
     expect((await call("POST", `ws/approvals/${body<{ id: string }>(r).id}/approve`, { reason: "Contract ended last week" }, casey.cookie)).body).toEqual({ status: "Approved" });
     expect(body<{ people: { id: string }[] }>(await call("GET", "ws/data/people", {}, jordan.cookie)).people.some((p) => p.id === pp)).toBe(false);

@@ -91,7 +91,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 |---|---|---|---|---|---|---|---|---|---|---|
 | View (list) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Risk Analyst: Reports is not in ROLE_MODS for this role. |
 | View (detail) | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Create | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: A schedule; with any external recipient it becomes a four-eyes request instead of a schedule. |
+| Create | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: A schedule; with any external recipient (outside the email domains of the company's own people: auditors' and vendors' domains count as external) it becomes a four-eyes request instead of a schedule. |
 | Edit | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Saving the same pack again replaces its schedule (external recipients → new request). |
 | Edit after approval | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: An approved external schedule changes only by a new request (external) or by replacing it with internal recipients and a reason of 10+ characters. · Control, Policy & Risk Owner: As admin. |
 | Assign / reassign | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
@@ -115,7 +115,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 
 - External distribution needs a different Company Admin (approver role admin only; Owners cannot approve); the requester cannot approve (server rule and database vote trigger); one pending request per pack; reason of 10+ characters to approve or reject; request expires after 24 h; only the requester withdraws.
 - Internal-only schedules, generation and removal are single-person actions by an Admin or Owner (removing or replacing an external schedule needs a reason).
-- Weakness: "internal" includes any email domain of any active member, including External Auditors and Vendor Contacts (see gap).
+- "Internal" means a known internal group or an email domain of an active member with an internal role (Company Admin, Owner, Risk Analyst, Employee); an External Auditor's or Vendor Contact's domain is external, and public mail providers never count.
 
 ## 7. Delete and retention
 
@@ -171,7 +171,7 @@ No: email delivery is not implemented; schedules show "Not sent until email is s
 The public demonstration runs on synthetic data in the browser. Where it differs from production:
 
 - Demo generation writes a placeholder text file; production builds the real pack.
-- Demo internal-domain check uses the demo tenant's users; production uses active members' email domains on the server.
+- Demo internal-domain check uses the demo tenant's users with internal roles; production uses the email domains of active members with internal roles on the server.
 - Demo approvals run in the browser engine.
 
 ## Known gaps
@@ -180,4 +180,5 @@ From the [gap report](../../rbac-gap-report.md):
 
 | ID | Risk | Status | Finding |
 |---|---|---|---|
-| GAP-003 | Medium | Open | External recipients at an auditor's or vendor's domain skip the four-eyes check |
+| GAP-003 | Medium | Fixed in #162 (not yet released) | External recipients at an auditor's or vendor's domain skip the four-eyes check |
+| GAP-092 | Low | Open | One admin can make an outside domain internal by changing a member's role |

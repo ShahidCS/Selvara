@@ -42,3 +42,5 @@ Services throw `SodError`; `wsLog` kept; external distribution uses `lib/approva
 **Open question added:** the internal-group list and the "own email domain" test are a heuristic for free-text recipients (see `externalRecipients` in `features/reports/services/reports.ts`); the real API must validate recipient addresses against the tenant's directory and block external ones without approval.
 
 **Security notes (additions):** changing an existing external schedule creates a new pending request; the previous approved schedule stays active until the new one is approved (the pending one is not applied in place).
+
+**Segregation-of-duties fixes (docs/rbac-gap-report.md)**: the company's own email domains come from members with internal roles only (Company Admin, Owner, Risk Analyst, Employee); a recipient at an External Auditor's or Vendor Contact's domain is external and needs a different admin's approval, in production and the demonstration (GAP-003). Still open: one admin can change an auditor or vendor contact to Employee, which makes their domain internal (GAP-092, Low); verified company domains would close it.

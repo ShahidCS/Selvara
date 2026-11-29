@@ -16,6 +16,7 @@ import type { Req, Res } from "../core";
 import type { Deps } from "../types";
 import { approvalsView, err, invalid, membersOf, missing, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
 import { pendingOf, registerFourEyes } from "./foureyes";
+import { lapseEmergencies } from "./policies";
 import { WsConflict, type Actor, type WsTx } from "./store";
 import { deliverOne, seal, unseal, WEBHOOK_EVENTS, type Webhook } from "./webhooks";
 
@@ -266,6 +267,7 @@ export function v1Routes() {
     const a = await keyActor(d, r, false); if ("status" in a) return a;
     return retryable(() => d.ws.tx(a.actor, d.now(), async (t) => {
       if (!(await used(t, a.key))) return err(429, `At most ${V1_PER_HOUR} calls an hour per key.`);
+      if (kind === "policy") await lapseEmergencies(t); // a lapsed emergency change is never served as the live version
       return ok({ data: (await t.list<Record<string, unknown>>(kind)).map((x) => strip(x.data)) });
     }));
   };

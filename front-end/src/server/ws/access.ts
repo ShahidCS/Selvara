@@ -100,16 +100,32 @@ export function accessRoutes(h: WsHelpers) {
       return ok(q);
     });
   });
-  /** Records access that already exists elsewhere (found in a source system), or revokes a grant: admin or owner, with a reason. */
+  /** Records access that already exists elsewhere (found in a source system), or revokes a grant: admin or owner, with a reason. Privileged access
+   *  (Admin-level, or a privileged system) is not recorded by one person: it becomes an access request whose first approval is the recorder's,
+   *  waiting for a second admin or owner (not the recorder, not the person), exactly as a privileged request does (SOD_MATRIX section 3, Access). */
   const grantAdd = wsRoute(h, "access", async (d, r, c) => {
     refuse(roleBlock(c.actor.role, "recording access", "admin", "owner"));
     const reason = txt(r.body.reason, 300); if (reason.length < 10) invalid("Give a reason of at least 10 characters.");
     const level = str(r.body.level, 20); if (!(ACCESS_LEVELS as readonly string[]).includes(level)) invalid("Choose a valid access level.");
     const system = txt(r.body.system, 100); if (!system) invalid("System is required.");
+    const me = c.actor;
     return tx(d, c, async (t) => {
       const who = await personRef(d, t, { id: r.body.userId, name: r.body.user });
-      if (who.id === c.actor.id) refuse("Segregation of duties: you cannot record access for yourself.");
-      await grantFor(t, { userId: who.id, user: who.name, system, level }, `recorded by ${c.actor.name}: ${reason}`); return ok();
+      if (who.id === me.id) refuse("Segregation of duties: you cannot record access for yourself.");
+      if (!privilegedRequest({ system, level }, (await t.list<Grant>("grant")).map((x) => x.data))) {
+        await grantFor(t, { userId: who.id, user: who.name, system, level }, `recorded by ${me.name}: ${reason}`); return ok();
+      }
+      if ((await t.list<AccessRequest>("access-request")).some((x) => x.data.status === "Pending" && x.data.userId === who.id && x.data.system.toLowerCase() === system.toLowerCase() && x.data.level === level))
+        invalid("The same access request is already pending.");
+      const others = (await membersOf(d, me)).filter((m) => ["admin", "owner"].includes(m.role) && ![me.id, who.id].includes(m.id));
+      if (!others.length) invalid("Privileged access needs a second approver, and there is no eligible one (not you, not the person).");
+      const id = `AR-${String(await t.next("access-request", 0)).padStart(2, "0")}`;
+      const a = await t.request({ kind: "access-request", title: `Second approval: ${who.name} → ${system} (${level}), existing access`, subject: who.name, needs: 1, approverRoles: ["admin", "owner"],
+        forbid: [who.id], ttlMs: ACCESS_SECOND_TTL_H * 3600_000, payload: { reqId: id, system, level, firstApprover: me.name, firstApproverId: me.id, firstReason: reason, recorded: true } });
+      await t.insert("access-request", id, { id, user: who.name, userId: who.id, requester: me.name, requesterId: me.id, system, level, reason: `Existing access, found: ${reason}`, status: "Pending",
+        stage: "second", firstApprover: me.name, firstApproverId: me.id, approvalId: a.id, at: t.now } satisfies AccessRequest);
+      await t.audit("access.recorded.requested", `${who.name} → ${system} (${level}); existing access recorded by ${me.name}: ${reason}; privileged, second approver required (${a.id})`, "Access");
+      return { status: 202, body: { pending: true, id, approvalId: a.id } };
     });
   });
   const grantRevoke = wsRoute(h, "access", async (d, r, c) => {
@@ -156,7 +172,7 @@ export function accessRoutes(h: WsHelpers) {
     return tx(d, c, async (t) => {
       const rec = (await t.get<AccessReview>("access-review", str(r.path[3], 20))) ?? missing("Review"); const v = rec.data;
       if (v.status !== "Open" || v.accounts.some((a) => !a.decision)) invalid("This review cannot be completed yet.");
-      if (v.accounts.some((a) => isPrivilegedLevel(a.level)) && v.createdById === c.actor.id) refuse("Segregation of duties: a review with privileged accounts must be completed by someone other than its creator.");
+      if (v.accounts.some((a) => isPrivilegedLevel(a.level) || isPrivilegedSystem(a.system)) && v.createdById === c.actor.id) refuse("Segregation of duties: a review with privileged accounts must be completed by someone other than its creator.");
       let k = 0, m = 0, u = 0;
       for (const a of v.accounts.filter((x) => x.decision === "Revoke")) {
         k++; const g = await t.get<Grant>("grant", a.grantId);

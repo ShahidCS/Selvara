@@ -12,6 +12,7 @@ import { ROLE_LABEL, isPrivilegedRole as privRole } from "@/lib/rules";
 import type { Deps } from "../types";
 import { approvalsView, invalid, membersOf, missing, ok, pickOne, refuse, stepUp, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
 import type { Delegation } from "./delegation";
+import { policyOwnerChanged, type Policy } from "./policies";
 import { WsConflict, type Actor, type WsTx } from "./store";
 
 export interface Contractor { id: string; name: string; role: string; dept: string; contractor: true; addedBy: string; addedAt: number }
@@ -43,14 +44,18 @@ export async function personOf(d: Deps, t: WsTx, id: string): Promise<Person> { 
 export async function offboardRecords(t: WsTx, p: { id: string; name: string }, to: { id: string; name: string }, note: string) {
   let revoked = 0, denied = 0, controls = 0, policies = 0;
   for (const g of await t.list<Grant>("grant")) if (g.data.userId === p.id) { await t.remove("grant", g.id, g.version); revoked++; await t.audit("access.revoked", `${g.data.user} → ${g.data.system} (${g.data.level}); offboarding`, "Access"); }
-  for (const r of await t.list<{ userId: string; user: string; system: string; status: string; decidedBy?: string; decisionReason?: string }>("access-request"))
-    if (r.data.userId === p.id && r.data.status === "Pending") { r.data.status = "Denied"; r.data.decidedBy = t.actor.name; r.data.decisionReason = "Offboarding"; await t.update("access-request", r.id, r.data, r.version); denied++; await t.audit("access.request.denied", `${r.data.user} → ${r.data.system}; offboarding`, "Access"); }
+  for (const r of await t.list<{ userId: string; user: string; system: string; status: string; decidedBy?: string; decisionReason?: string; approvalId?: string }>("access-request"))
+    if (r.data.userId === p.id && r.data.status === "Pending") {
+      // a second approval still waiting is closed too, so it can never grant access to someone who has left
+      if (r.data.approvalId) { const a = await t.approval(r.data.approvalId, ["access-request"]); if (a?.status === "Pending") await t.setApproval(a.id, "Rejected", "Offboarding"); }
+      r.data.status = "Denied"; r.data.decidedBy = t.actor.name; r.data.decisionReason = "Offboarding"; await t.update("access-request", r.id, r.data, r.version); denied++; await t.audit("access.request.denied", `${r.data.user} → ${r.data.system}; offboarding`, "Access"); }
   for (const x of await t.list<Delegation>("delegation"))
     if ((x.data.fromId === p.id || x.data.toId === p.id) && !x.data.revokedAt && x.data.until > t.now) { x.data.revokedAt = t.now; x.data.revokedBy = t.actor.name; x.data.endedLogged = true; await t.update("delegation", x.id, x.data, x.version); await t.audit("delegation.revoked", `${x.id}: ${x.data.from} → ${x.data.to}, ended by offboarding`, "Approval"); }
   for (const c of await t.list<{ ownerId?: string; owner?: string }>("control")) if (c.data.ownerId === p.id) { c.data.ownerId = to.id; c.data.owner = to.name; await t.update("control", c.id, c.data, c.version); controls++; }
-  for (const x of await t.list<{ ownerId?: string; owner?: string }>("policy")) if (x.data.ownerId === p.id) { x.data.ownerId = to.id; x.data.owner = to.name; await t.update("policy", x.id, x.data, x.version); policies++; }
+  let returned = 0;
+  for (const x of await t.list<Policy>("policy")) if (x.data.ownerId === p.id) { if (policyOwnerChanged(t, x.data, to, `${p.name} offboarded`)) returned++; await t.update("policy", x.id, x.data, x.version); policies++; }
   const c = await t.get("contractor", p.id); if (c) await t.remove("contractor", p.id, c.version);
-  await t.audit("person.offboarded", `${p.name}, items → ${to.name}; ${revoked} access grant(s) revoked; ${denied} request(s) denied; ${controls} control(s) and ${policies} polic${policies === 1 ? "y" : "ies"} transferred${note}`, "Access");
+  await t.audit("person.offboarded", `${p.name}, items → ${to.name}; ${revoked} access grant(s) revoked; ${denied} request(s) denied; ${controls} control(s) and ${policies} polic${policies === 1 ? "y" : "ies"} transferred${returned ? ` (${returned} returned to draft: ${to.name} was the named approver)` : ""}${note}`, "Access");
   return revoked;
 }
 /** Ends the person's sessions in this company (their next request signs them out). */

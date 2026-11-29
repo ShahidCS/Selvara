@@ -78,3 +78,5 @@ Services throw `SodError`; `aiLog` / `wsLog` calls kept; four-eyes steps use `li
 * Role gates, "confirmer != drafter", "approver != submitter" and the second approver for guardrail/archive are enforced in `src/features/ai/services/ai.ts`; the real API must enforce them from user ids (names are compared with `isSamePerson`, seed owners are initials like "A. Rivera").
 * Two analysts can still register; `analyst` cannot open the module under ROLE_MODS, so the analyst rule is only reachable through the API.
 * Every decision is audited: approval engine entries (`approval.<kind>.requested/approved`), `ai.guardrail.approved`, `ai.archive.approved` with approvers and requester, plus the existing `aiLog` calls.
+
+**Segregation-of-duties fixes (docs/rbac-gap-report.md)**: whoever owned an AI system while a classification draft, an impact assessment or a review was open stays excluded from deciding it after ownership moves (server `formerOwnerIds`, demonstration `formerOwners`); handing ownership away is no way round the owner rule (GAP-043).

@@ -7,6 +7,8 @@
    - Confirming a classification may tighten the guardrail at once (two people agreed); it never loosens it: that needs the guardrail four-eyes.
      A guardrail must match the class in force (Prohibited needs Blocked, High-risk needs Restricted or Blocked), checked again on approval.
    - Completing a review needs a confirmed class, an approved impact assessment for a high-risk system and a bias test that is not failing.
+   - The system owner never decides on their own system, and handing ownership to someone else does not change that: whoever owned the system
+     while a classification draft, an impact assessment or a review was open stays excluded from deciding it (formerOwnerIds).
    - Returning an impact assessment needs a reason and the same people rules as approving it; approving keeps the status that was recorded.
    - Evidence is a link to a real evidence record (group 1), not a file name. Archived systems are read-only.
    - Signals become real risks and issues through the Risk and Issues modules (their own audit entries), with a real owner and due date;
@@ -33,14 +35,18 @@ const TTL = 24 * 3600_000;
 const CAT = "AI governance";
 
 export interface AiSignal { id: string; at: number; sev: "Info" | "Review" | "Alert"; source: string; text: string; rec: string; status: "Open" | "Risk raised" | "Issue raised" | "Dismissed"; ref?: string; reason?: string; by?: string; count?: number; day?: string }
-interface Fria { status: string; date: string; by: string; byId: string; summary: string; review: "None" | "Draft" | "Submitted" | "Changes requested" | "Approved"; submittedBy: string; submittedById: string; approvedBy: string; approvedById: string; version: number; returnReason?: string }
+/* formerOwnerIds: everyone who owned the system while that decision was open, besides the current owner. The owner is excluded from deciding
+   it, and moving ownership away does not change that (an owner cannot step aside by reassigning ownership and then decide). */
+interface Fria { status: string; date: string; by: string; byId: string; summary: string; review: "None" | "Draft" | "Submitted" | "Changes requested" | "Approved"; submittedBy: string; submittedById: string; approvedBy: string; approvedById: string; version: number; returnReason?: string; formerOwnerIds?: string[] }
 export interface AiSystem {
   id: string; name: string; purpose: string; tier: string; status: "In review" | "Approved" | "Archived"; owner: string; ownerId: string; basis: string;
   added: string; lastReview: string; nextReview: string; surface: string; model: string; provider: string; dataReached: string; autonomy: string; users: string; tools: string; discovered: string;
-  guardrail: string; euClass: string; euRationale: string; euState: { state: "Not classified" | "Draft" | "Confirmed"; draftBy: string; draftById: string; by: string; byId: string; at: string };
+  guardrail: string; euClass: string; euRationale: string; euState: { state: "Not classified" | "Draft" | "Confirmed"; draftBy: string; draftById: string; by: string; byId: string; at: string; formerOwnerIds?: string[] };
   euDraft?: { cls: string; rationale: string; tier: string; guardrail: string };
   fria: Fria; friaVersions: Fria[]; bias: { status: string; last: string; result: string; by: string }; oversight: string[]; signals: AiSignal[];
   evidence?: { id: string; name: string }; registeredBy: string; registeredById: string; reviewedBy?: string; builtin?: "assistant";
+  /** Owners of the system during the review in progress (status "In review"), besides the current owner. */
+  formerOwnerIds?: string[];
 }
 const NO_FRIA: Fria = { status: "Not started", date: "", by: "", byId: "", summary: "", review: "None", submittedBy: "", submittedById: "", approvedBy: "", approvedById: "", version: 1 };
 
@@ -83,6 +89,9 @@ async function view(t: WsTx, a: AiSystem) {
 const manageBlock = (me: Actor, a: AiSystem) => (["admin", "owner"].includes(me.role) || a.ownerId === me.id ? null : "Not permitted: only the AI system owner, an admin or an owner can change this.");
 const decideBlock = (me: Actor, what: string) => roleBlock(me.role, what, "admin", "owner");
 const forbidOf = (a: AiSystem, ...ids: string[]) => [...new Set([a.ownerId, ...ids].filter(Boolean))];
+const withId = (ids: string[] | undefined, id: string) => [...new Set([...(ids ?? []), id].filter(Boolean))];
+/** Decisions still open on the system when its ownership moves: the outgoing owner stays excluded from each of them. */
+const OPEN_FRIA = ["Draft", "Submitted", "Changes requested"];
 
 /** Adds a signal to the company's built-in AI Assistant system (the PII blocker); several on one day are counted on one signal. */
 export async function addAssistantSignal(t: WsTx, s: { sev: AiSignal["sev"]; source: string; text: string; rec: string }) {
@@ -183,6 +192,9 @@ export function aiRoutes(h: WsHelpers) {
   const owner = edit(async (d, t, rec, b, _p, me) => {
     const a = rec.data; const o = await memberRef(d, me, { id: b.ownerId, name: b.owner }, false); const from = a.owner;
     if (o.id === a.ownerId) invalid("That person already owns this system.");
+    if (a.status === "In review") a.formerOwnerIds = withId(a.formerOwnerIds, a.ownerId);
+    if (a.euState.state === "Draft") a.euState.formerOwnerIds = withId(a.euState.formerOwnerIds, a.ownerId);
+    if (OPEN_FRIA.includes(a.fria.review)) a.fria.formerOwnerIds = withId(a.fria.formerOwnerIds, a.ownerId);
     a.owner = o.name; a.ownerId = o.id; await save(t, rec); await t.audit("ai.owner.assigned", `${a.id} ${a.name}: ${from} → ${o.name}`, CAT);
     if (o.id !== me.id) await t.notify(o.id, `${me.name} made you the owner of AI system ${a.id} ${a.name.slice(0, 80)}.`);
   });
@@ -196,16 +208,17 @@ export function aiRoutes(h: WsHelpers) {
     if (a.status === "In review") {
       refuse(decideBlock(me, "completing the review (approval)"));
       if (me.id === a.registeredById || me.id === a.ownerId) refuse("Segregation of duties: you registered or own this AI system, so a different admin or owner must complete its review.");
+      if (a.formerOwnerIds?.includes(me.id)) refuse("Segregation of duties: you owned this AI system during this review, so a different admin or owner must complete it.");
       if (a.euState.state !== "Confirmed") invalid("Confirm the EU AI Act classification first.");
       if ((a.euClass === "High-risk" || a.tier === "High") && a.fria.review !== "Approved") invalid("A high-risk system needs an approved impact assessment first.");
       if (a.euClass === "Prohibited") invalid("A prohibited system cannot be approved for use.");
       if (a.bias.status === "Issues found") invalid("The last bias test found issues. Log a passing test first.");
-      a.status = "Approved"; a.lastReview = isoDayOf(t.now); a.nextReview = isoDayOf(t.now + 365 * 86400_000); a.reviewedBy = me.name;
+      a.status = "Approved"; a.lastReview = isoDayOf(t.now); a.nextReview = isoDayOf(t.now + 365 * 86400_000); a.reviewedBy = me.name; delete a.formerOwnerIds;
       await save(t, rec); await t.audit("ai.review.completed", `${a.id} ${a.name}; next review ${a.nextReview}`, CAT);
       return { name: a.name, completed: true };
     }
     const reason = txt(b.reason, 300); if (reason.length < 10) invalid("Give a reason of at least 10 characters.");
-    a.status = "In review"; await save(t, rec); await t.audit("ai.review.started", `${a.id} ${a.name}: ${reason}`, CAT);
+    a.status = "In review"; delete a.formerOwnerIds; await save(t, rec); await t.audit("ai.review.started", `${a.id} ${a.name}: ${reason}`, CAT);
     return { name: a.name, completed: false };
   });
   const archive = edit(async (_d, t, rec, _b, _p, me) => {
@@ -227,7 +240,8 @@ export function aiRoutes(h: WsHelpers) {
   });
   const euDraft = edit(async (_d, t, rec, b, _p, me) => {
     const a = rec.data; const r = classify({ prohibited: b.prohibited === true, high: b.high === true, transparency: b.transparency === true, area: str(b.area, 80), role: str(b.role, 20) });
-    a.euDraft = r; a.euState = { ...a.euState, state: "Draft", draftBy: me.name, draftById: me.id }; // the class in force (and its confirmer) stay until confirmed
+    a.euDraft = r; // the class in force (and its confirmer) stay until confirmed; a re-draft keeps the owners of the draft it replaces
+    a.euState = { ...a.euState, state: "Draft", draftBy: me.name, draftById: me.id, formerOwnerIds: a.euState.state === "Draft" ? a.euState.formerOwnerIds ?? [] : [] };
     await save(t, rec); await t.audit("ai.euact.drafted", `${a.id} ${a.name}: proposed ${r.cls}`, CAT);
   });
   const euConfirm = edit(async (_d, t, rec, b, _p, me) => {
@@ -235,6 +249,7 @@ export function aiRoutes(h: WsHelpers) {
     if (a.euState.state !== "Draft" || !a.euDraft) invalid("There is no draft classification to confirm.");
     if (b.cls !== undefined && String(b.cls) !== a.euDraft!.cls) invalid("The draft changed since you opened it. Reload and check it before confirming.");
     if (me.id === a.euState.draftById || me.id === a.ownerId) refuse("Segregation of duties: a different person than the drafter or the system owner must confirm this classification.");
+    if (a.euState.formerOwnerIds?.includes(me.id)) refuse("Segregation of duties: you owned this AI system while this classification was a draft, so a different person must confirm it.");
     const r = a.euDraft!; const tighter = GUARDRAILS.indexOf(r.guardrail) > GUARDRAILS.indexOf(a.guardrail);
     const from = a.euClass; a.euClass = r.cls; a.euRationale = r.rationale; a.tier = r.tier; if (tighter) a.guardrail = r.guardrail; delete a.euDraft;
     a.euState = { state: "Confirmed", draftBy: a.euState.draftBy, draftById: a.euState.draftById, by: `${me.name} (${me.role === "owner" ? "Owner" : "Admin"})`, byId: me.id, at: isoDayOf(t.now) };
@@ -248,7 +263,8 @@ export function aiRoutes(h: WsHelpers) {
     if (prev.review === "Submitted") invalid("This assessment is awaiting approval and cannot be edited.");
     const st = AI_FRIA_STATUSES.includes(String(b.status)) ? String(b.status) : "Not started";
     if (prev.review === "Approved") a.friaVersions = [...a.friaVersions, { ...prev }].slice(-20);
-    a.fria = { ...NO_FRIA, status: st, date: st === "Complete" ? isoDayOf(t.now) : prev.date, by: me.name, byId: me.id, summary: txt(b.summary, 2000), review: "Draft", version: prev.review === "Approved" ? prev.version + 1 : prev.version };
+    a.fria = { ...NO_FRIA, status: st, date: st === "Complete" ? isoDayOf(t.now) : prev.date, by: me.name, byId: me.id, summary: txt(b.summary, 2000), review: "Draft", version: prev.review === "Approved" ? prev.version + 1 : prev.version,
+      formerOwnerIds: OPEN_FRIA.includes(prev.review) ? prev.formerOwnerIds ?? [] : [] };
     await save(t, rec); await t.audit("ai.impact_assessment.recorded", `${a.id} ${a.name} v${a.fria.version}: ${st}`, CAT);
   });
   const friaSubmit = edit(async (_d, t, rec, _b, _p, me) => {
@@ -263,6 +279,7 @@ export function aiRoutes(h: WsHelpers) {
     const a = rec.data; const f = a.fria; refuse(decideBlock(me, "reviewing an impact assessment"));
     if (f.review !== "Submitted") invalid(approve ? "Nothing is awaiting approval." : "Nothing is awaiting review.");
     if ([f.submittedById, f.byId, a.ownerId].includes(me.id)) refuse(`Segregation of duties: a different person than the submitter, the author or the system owner must ${approve ? "approve" : "review"} this impact assessment.`);
+    if (f.formerOwnerIds?.includes(me.id)) refuse(`Segregation of duties: you owned this AI system while this impact assessment was open, so a different person must ${approve ? "approve" : "review"} it.`);
     if (approve) {
       f.review = "Approved"; f.approvedBy = me.name; f.approvedById = me.id; f.date = f.date || isoDayOf(t.now);
       await save(t, rec); await t.audit("ai.impact_assessment.approved", `${a.id} ${a.name} v${f.version} (${f.status})`, CAT);

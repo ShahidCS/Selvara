@@ -26,12 +26,14 @@ export function generateReport(name: string) {
     return { fileName: name.replace(/[^a-z0-9]+/gi, "-").toLowerCase() + ".txt", type: "text/plain", content: "REPORT (DRAFT) — " + name + "\nGenerated " + nowStamp() + "\n\nSynthetic demo content. Requires review before distribution." };
   }, () => apiFetch<GeneratedReport>("/ws/reports/generate", { method: "POST", body: JSON.stringify({ name }) }));
 }
+const EXTERNAL_ROLES = new Set(["External Auditor", "Vendor Contact", "Trust Center Visitor"]);
 const INTERNAL_GROUPS = ["board", "exec team", "executive team", "exec", "leadership", "management", "risk committee", "audit committee", "security team", "compliance team", "all staff", "employees", "ciso", "cfo", "ceo"];
 /** Recipients that are NOT a known internal group or an address on the signed-in workspace's own email domain (free text, deny by default). */
 export function externalRecipients(recip: string): string[] {
   const tenant = roleOf(appStore.get().role).tenant;
   // production: the server knows the company's email domains and decides; this hint lists everything that is not a known internal group
-  const own = new Set(API_ON ? [] : usersFor(tenant || "").map((u) => u.email.split("@")[1]?.toLowerCase()).filter(Boolean));
+  // as on the server: only the company's own people count; an External Auditor's or Vendor Contact's domain is outside the company
+  const own = new Set(API_ON ? [] : usersFor(tenant || "").filter((u) => !EXTERNAL_ROLES.has(u.role)).map((u) => u.email.split("@")[1]?.toLowerCase()).filter(Boolean));
   return String(recip || "").split(/[,;\n]/).map((t) => t.trim()).filter((t) => t && t !== "—").filter((t) => {
     if (INTERNAL_GROUPS.includes(t.toLowerCase())) return false;
     const at = t.lastIndexOf("@"); return !(at > 0 && own.has(t.slice(at + 1).toLowerCase()));

@@ -126,7 +126,8 @@ export function decideRequest(id: string, d: AccessDecision, reason: string) {
 const SEED_REVIEW_CREATOR = "Casey Morgan";
 /** Seed reviews have no creator on record; they are attributed to a fixed demo creator so the creator/completer rule can be shown. */
 export const reviewCreator = (rv: any): string => String(rv.createdBy || SEED_REVIEW_CREATOR);
-export const reviewHasPrivileged = (rv: any): boolean => rv.accounts.some((a: any) => isPrivilegedLevel(a.level));
+/** Admin-level access, or any access to a privileged system: the same test that puts an account in a privileged review's scope. */
+export const reviewHasPrivileged = (rv: any): boolean => rv.accounts.some((a: any) => isPrivilegedLevel(a.level) || isPrivilegedSystem(a.system));
 
 /** Prototype: accDoCreateReview. Freezes the account scope from DATA.access at creation time. Admin/owner only. */
 export function createReview(input: { name: string; scope: string }) {

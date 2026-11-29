@@ -69,3 +69,5 @@ Prototype let anyone attest and had no status control or exceptions; replaced by
 ### Open questions
 1. Seed controls owned by "J. Avery" are attestable only by the admin persona "Jordan A." (alias match). Admin2 / owner cannot attest them. Intended?
 2. Applying `followTests` on Run/Sync may flip seed controls whose status disagrees with their tests; accepted as the intended "status follows tests".
+
+**Segregation-of-duties fixes (docs/rbac-gap-report.md)**: production refuses reassigning a control to oneself (another admin or owner assigns it), and a manual test result is recorded, and the test deactivated, by someone who owns none of the controls the test covers (GAP-005). Still open: a control created or adopted with the creator as owner, or transferred to the offboarding admin, can be set to Pass by that owner alone, as SOD_MATRIX's Control row allows (GAP-091, Low).

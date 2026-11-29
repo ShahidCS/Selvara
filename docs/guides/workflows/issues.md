@@ -34,7 +34,7 @@ Remediation tracking: each issue has a severity, an owner and a due date, tasks,
 | Open | Raised; can move to In progress. |
 | In progress | Being worked on. |
 | Closure awaiting verification | High/Critical only: a proposal (14 days) waits for a different verifier; owner, due date and severity are frozen and status moves are refused. |
-| Closed | Closed directly (Medium/Low) or by verification (High/Critical); not locked, reopen by admin or owner. |
+| Closed | Closed directly (Medium/Low) or by verification (High/Critical); not locked, reopen by admin or owner (which clears the verification; a High/Critical issue keeps its severity). |
 | Removed | Soft-deleted by an admin or owner (row kept). |
 
 ```mermaid
@@ -55,8 +55,8 @@ stateDiagram-v2
     s1 --> s2 : Propose closure (High/Critical) (Company Admin, Owner or Risk Analyst)
     s2 --> s3 : Verify (Company Admin, Owner or Risk Analyst who is not the owner o…)
     s2 --> s5 : Reject, withdraw (proposer) or expiry (14 days) (verifier, proposer, system)
-    s3 --> s0 : Reopen (Company Admin or Owner)
-    s3 --> s1 : Reopen (Company Admin or Owner)
+    s3 --> s0 : Reopen (clears the earlier verification) (Company Admin or Owner)
+    s3 --> s1 : Reopen (clears the earlier verification) (Company Admin or Owner)
     s6 --> s4 : Delete (Company Admin or Owner)
 ```
 
@@ -68,7 +68,7 @@ stateDiagram-v2
 | Open or In progress | Closure awaiting verification | Propose closure (High/Critical) | Company Admin, Owner or Risk Analyst |
 | Closure awaiting verification | Closed | Verify | Company Admin, Owner or Risk Analyst who is not the owner or proposer |
 | Closure awaiting verification | previous status | Reject, withdraw (proposer) or expiry (14 days) | verifier, proposer, system |
-| Closed | Open or In progress | Reopen | Company Admin or Owner |
+| Closed | Open or In progress | Reopen (clears the earlier verification) | Company Admin or Owner |
 | any (not open High/Critical, not referenced by a finding) | Removed | Delete | Company Admin or Owner |
 
 ## 4. Step-by-step workflow
@@ -87,8 +87,8 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | View (list) | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (wsRoute: platform sessions have no company). A support session reads only a company's members, sign-in setting and audit log, never this module. · Platform Support: Same as Platform Super Admin: no workspace module access; a support session does not open this module. · Employee: Not in the Issues module. Issues they own appear read-only in My Work; they cannot open or update them. · External Auditor: Not in the module; management turns accepted audit findings into issues from Audits. |
 | View (detail) | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | Employee: Not in the Issues module. Issues they own appear read-only in My Work; they cannot open or update them. |
 | Create | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | — |
-| Edit | ❌ | ❌ | ✅ | ✅ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: Owner, due date and severity are refused while a closure awaits verification; an open High/Critical issue cannot be lowered. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: Title, tasks, root cause and links only; owner, due date and severity need an admin or owner. |
-| Edit after approval | ❌ | ❌ | ✅ | ✅ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: A Closed (verified) issue is not locked: it can be edited and reopened. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: Title, tasks, root cause and links of a Closed issue; cannot reopen it. |
+| Edit | ❌ | ❌ | ✅ | ✅ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: Owner, due date and severity are refused while a closure awaits verification; a High/Critical issue cannot be lowered, open or closed. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: Title, tasks, root cause and links only; owner, due date and severity need an admin or owner. |
+| Edit after approval | ❌ | ❌ | ✅ | ✅ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: A Closed (verified) issue is not locked: it can be edited (not lowered from High/Critical) and reopened, which clears the verification. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: Title, tasks, root cause and links of a Closed issue; cannot reopen it. |
 | Assign / reassign | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: To a member whose role opens Issues or My Work; not while a closure awaits verification; the new owner is told. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: Only when raising the issue (owner defaults to themselves); cannot reassign later. |
 | Submit for review | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: Propose closure of a High or Critical issue that is not closed and has no pending proposal, with a fix description of 10+ characters. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
 | Approve | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: Verify the closure: not the issue owner, not the proposer; note of 10+ characters; within 14 days. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
@@ -104,14 +104,14 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Close (Medium or Low) * | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: Medium or Low only, no pending closure; the closer may be the creator or owner (logged as '(closer is the creator)'). · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
-| Reopen a closed issue * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
+| Reopen a closed issue * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: The earlier verification is cleared (it stays in the audit log), so a High/Critical issue is verified again before it closes. · Control, Policy & Risk Owner: As Company Admin. |
 | Withdraw a closure proposal * | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the proposer, while pending. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
 | Record root cause, tasks and links * | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | — |
 
 ## 6. Approval and segregation of duties
 
 - High/Critical closure needs two people: proposer and a verifier who is not the proposer and not the owner (server and database trigger).
-- Owner, due date and severity change only by an admin or owner, never while a closure is pending; an open High/Critical issue cannot be lowered.
+- Owner, due date and severity change only by an admin or owner, never while a closure is pending; a High/Critical issue is never lowered, open or closed, and reopening an issue clears its earlier verification.
 - Medium/Low issues can be closed by their creator or owner (logged, not blocked), as the matrix allows.
 - Reopening and deleting need an admin or owner; open High/Critical issues and issues referenced by an audit finding cannot be deleted.
 
@@ -189,6 +189,6 @@ From the [gap report](../../rbac-gap-report.md):
 
 | ID | Risk | Status | Finding |
 |---|---|---|---|
-| GAP-027 | Medium | Open | Severity can be lowered on a closed High/Critical issue, then reopened and closed without verification |
+| GAP-027 | Medium | Fixed in #162 (not yet released) | Severity can be lowered on a closed High/Critical issue, then reopened and closed without verification |
 | GAP-028 | Low | Open | Employees can own issues and treatment actions they cannot update |
 | GAP-029 | Low | Open | Issue list export is not audit-logged |

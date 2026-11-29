@@ -41,7 +41,7 @@
     },
     {
       "name": "Closed",
-      "meaning": "Closed directly (Medium/Low) or by verification (High/Critical); not locked, reopen by admin or owner."
+      "meaning": "Closed directly (Medium/Low) or by verification (High/Critical); not locked, reopen by admin or owner (which clears the verification; a High/Critical issue keeps its severity)."
     },
     {
       "name": "Removed",
@@ -88,7 +88,7 @@
     {
       "from": "Closed",
       "to": "Open or In progress",
-      "action": "Reopen",
+      "action": "Reopen (clears the earlier verification)",
       "by": "Company Admin or Owner"
     },
     {
@@ -106,7 +106,7 @@
   ],
   "sod": [
     "High/Critical closure needs two people: proposer and a verifier who is not the proposer and not the owner (server and database trigger).",
-    "Owner, due date and severity change only by an admin or owner, never while a closure is pending; an open High/Critical issue cannot be lowered.",
+    "Owner, due date and severity change only by an admin or owner, never while a closure is pending; a High/Critical issue is never lowered, open or closed, and reopening an issue clears its earlier verification.",
     "Medium/Low issues can be closed by their creator or owner (logged, not blocked), as the matrix allows.",
     "Reopening and deleting need an admin or owner; open High/Critical issues and issues referenced by an audit finding cannot be deleted."
   ],
@@ -326,7 +326,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Owner, due date and severity are refused while a closure awaits verification; an open High/Critical issue cannot be lowered.",
+        "admin": "Owner, due date and severity are refused while a closure awaits verification; a High/Critical issue cannot be lowered, open or closed.",
         "owner": "As Company Admin.",
         "analyst": "Title, tasks, root cause and links only; owner, due date and severity need an admin or owner."
       },
@@ -340,6 +340,11 @@
           "file": "front-end/src/lib/rulesWs.ts",
           "find": "export const issueCoreBlock = (role: string) => roleBlock(role, \"changing owner, due date or severity\", \"admin\", \"owner\");",
           "what": "core fields: admin or owner"
+        },
+        {
+          "file": "front-end/src/server/ws/issues.ts",
+          "find": "if (isHighSeverity(x.sev) && !isHighSeverity(sev)) invalid(",
+          "what": "High/Critical keeps its severity"
         }
       ]
     },
@@ -357,7 +362,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "A Closed (verified) issue is not locked: it can be edited and reopened.",
+        "admin": "A Closed (verified) issue is not locked: it can be edited (not lowered from High/Critical) and reopened, which clears the verification.",
         "owner": "As Company Admin.",
         "analyst": "Title, tasks, root cause and links of a Closed issue; cannot reopen it."
       },
@@ -790,12 +795,20 @@
         "vendor": "N",
         "viewer": "N"
       },
-      "notes": {},
+      "notes": {
+        "admin": "The earlier verification is cleared (it stays in the audit log), so a High/Critical issue is verified again before it closes.",
+        "owner": "As Company Admin."
+      },
       "sources": [
         {
           "file": "front-end/src/server/ws/issues.ts",
           "find": "if (x.status === \"Closed\") refuse(roleBlock(me.role, \"reopening an issue\", \"admin\", \"owner\"));",
           "what": "admin or owner"
+        },
+        {
+          "file": "front-end/src/server/ws/issues.ts",
+          "find": "if (was === \"Closed\") { delete x.verification; delete x.closure; }",
+          "what": "verification cleared on reopen"
         }
       ],
       "extra": true
@@ -856,31 +869,27 @@
       "id": "GAP-027",
       "title": "Severity can be lowered on a closed High/Critical issue, then reopened and closed without verification",
       "category": "Missing segregation of duties",
-      "description": "The cited checklist line documents that a severity downgrade is allowed to an admin or owner when logged with before/after values, which the code meets. The gap stands against SOD_MATRIX ('Close High/Critical: verifier != assignee, != owner') and the server's own rule that High/Critical four-eyes cannot be side-stepped by lowering severity. The bypass applies to an issue that was closed (normally after verification) and is then reopened. The earlier verification record is not cleared, so the issue shows as verified after an unverified re-closure.",
+      "description": "Before this fix: The cited checklist line documents that a severity downgrade is allowed to an admin or owner when logged with before/after values, which the code meets. The gap stands against SOD_MATRIX ('Close High/Critical: verifier != assignee, != owner') and the server's own rule that High/Critical four-eyes cannot be side-stepped by lowering severity. The bypass applies to an issue that was closed (normally after verification) and is then reopened. The earlier verification record is not cleared, so the issue shows as verified after an unverified re-closure.",
       "evidence": [
         {
           "file": "docs/security/SOD_MATRIX.md",
-          "find": "| Issue | Close High/Critical |"
+          "find": "| Issue | Close High/Critical |",
+          "what": "documented rule"
         },
         {
           "file": "front-end/src/server/ws/issues.ts",
-          "find": "// four-eyes on closing High/Critical cannot be side-stepped by lowering the severity first"
+          "find": "if (isHighSeverity(x.sev) && !isHighSeverity(sev)) invalid(",
+          "what": "a High/Critical issue keeps its severity, open or closed"
         },
         {
           "file": "front-end/src/server/ws/issues.ts",
-          "find": "if (x.status === \"Closed\") refuse(roleBlock(me.role, \"reopening an issue\", \"admin\", \"owner\"));"
-        },
-        {
-          "file": "front-end/src/features/issues/IssueDetail.tsx",
-          "find": "<dt>Verified closure</dt>"
-        },
-        {
-          "file": "docs/guides/checklist/issues.md",
-          "find": "Severity downgrade to dodge verification is limited to admin/owner and logged with before/after values."
+          "find": "if (was === \"Closed\") { delete x.verification; delete x.closure; }",
+          "what": "reopening clears the earlier verification"
         }
       ],
       "risk": "M",
-      "recommendation": "Refuse severity lowering on closed High/Critical issues, or require verification for any issue that was ever High/Critical."
+      "recommendation": "Refuse severity lowering on closed High/Critical issues, or require verification for any issue that was ever High/Critical.",
+      "fixed": "#162 (not yet released)"
     },
     {
       "id": "GAP-028",

@@ -1,6 +1,7 @@
 /* Server-only. Issues (remediation) on the server (production programme group 3; inventory group 3, section 2). Writers are admins, owners and
    analysts; owner, due date and severity change only by an admin or owner and never while a closure waits; High and Critical issues close
-   only when a different person verifies the fix (four-eyes request `issue.close`: never the owner or the proposer). Deliberate differences
+   only when a different person verifies the fix (four-eyes request `issue.close`: never the owner or the proposer). A High or Critical issue
+   keeps its severity, open or closed, and reopening an issue clears its earlier verification. Deliberate differences
    from the demonstration, decided for production: the owner is a member of the company and the due date is a real date (the screens read
    "Overdue 3d" / "Due 5d" computed from it each day), links point at controls and risks that exist, every action is in the audit log
    (including task changes, root cause and links), a deleted issue stays in storage for the audit trail, and the owner is told when an issue
@@ -85,8 +86,8 @@ export function issueRoutes(h: WsHelpers) {
         if (await pendingOf(t, x)) invalid("Withdraw the pending closure before changing owner, due date or severity.");
         if (!(ISSUE_SEVERITIES as readonly string[]).includes(sev)) invalid("Unknown severity.");
         if (!owner) invalid("Choose a member whose role can work on this.");
-        // four-eyes on closing High/Critical cannot be side-stepped by lowering the severity first
-        if (isHighSeverity(x.sev) && !isHighSeverity(sev) && x.status !== "Closed") invalid("An open High or Critical issue keeps its severity until a different person verifies the fix.");
+        // four-eyes on closing High/Critical cannot be side-stepped by lowering the severity first, nor by lowering it on a closed issue and reopening it
+        if (isHighSeverity(x.sev) && !isHighSeverity(sev)) invalid("A High or Critical issue keeps its severity, open or closed: its closure always needs a different person to verify the fix.");
       }
       if (!core && title === x.title) return ok(true);
       const was = `${x.sev}/${x.owner}/${x.dueDate}`;
@@ -104,9 +105,12 @@ export function issueRoutes(h: WsHelpers) {
     if (to === "Closed" && isHighSeverity(x.sev)) refuse("High/Critical issues are closed only after a different person verifies the fix.");
     if (x.status === "Closed") refuse(roleBlock(me.role, "reopening an issue", "admin", "owner"));
     if (await pendingOf(t, x)) invalid("A closure is awaiting verification.");
-    const from = x.status; x.status = to; await t.update("issue", rec.id, x, rec.version);
-    await t.audit("issue.status.changed", `${x.id}: ${from} → ${to} by ${me.name}${to === "Closed" && x.createdById === me.id ? " (closer is the creator)" : ""}`, "Control");
-    return { from };
+    // a reopened issue is no longer verified: the earlier verification (kept in the audit log) does not cover the next closure
+    const was = x.status; const cleared = was === "Closed" && !!x.verification;
+    if (was === "Closed") { delete x.verification; delete x.closure; }
+    x.status = to; await t.update("issue", rec.id, x, rec.version);
+    await t.audit("issue.status.changed", `${x.id}: ${was} → ${to} by ${me.name}${to === "Closed" && x.createdById === me.id ? " (closer is the creator)" : ""}${cleared ? "; earlier verification cleared" : ""}`, "Control");
+    return { from: was };
   });
   const propose = write(async (_d, t, rec, b) => {
     const x = rec.data;

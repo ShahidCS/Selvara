@@ -2,7 +2,9 @@ import { Chip, DataTable, Icon, KpiStrip, KpiTile, Page, StatusChip, type DTColu
 import { DATA } from "@/lib/data";
 import { useApp, useData } from "@/lib/store";
 import { hasRole } from "@/lib/sod";
-import { polInit, policyState, openExceptions, workVersion, exceptionState } from "@/features/policies/services/policies";
+import { lapseEmergencies, polInit, policyState, openExceptions, workVersion, exceptionState } from "@/features/policies/services/policies";
+import { API_ON } from "@/lib/rbac";
+import { useEffect } from "react";
 import { useGo, useRoute } from "@/lib/route";
 import { PolicyDetail } from "./PolicyDetail";
 import { PolicyFormPage } from "./PolicyFormPage";
@@ -23,6 +25,7 @@ export default function PoliciesModule({ param: propParam }: { param?: string | 
 
 function PoliciesList() {
   useData();
+  useEffect(() => { if (!API_ON) lapseEmergencies(); }, []); // the demonstration's deadline check (the server does it before it answers)
   const go = useGo();
   const role = useApp((s) => s.role);
   const policies: Policy[] = scoped("policies", DATA.policies); // an external auditor: only what is shared with them

@@ -93,8 +93,8 @@
       "meaning": "A previously published version, kept in the history."
     },
     {
-      "name": "Emergency exception Pending / Approved / Rejected",
-      "meaning": "Retrospective approval of an emergency publication (shown OVERDUE after 5 business days)."
+      "name": "Emergency exception Pending / Approved / Rejected / Expired",
+      "meaning": "Retrospective approval of an emergency publication, due within 5 business days (the request expires at the end of the due day). Rejected or Expired: the emergency version is withdrawn and never made live again; the latest earlier version that was properly approved is live again or, with none, the change returns to draft."
     }
   ],
   "transitions": [
@@ -145,6 +145,18 @@
       "to": "Exception Approved / Rejected",
       "action": "Retrospective decision with a reason",
       "by": "a different Company Admin or Owner, not the publisher or an author/editor"
+    },
+    {
+      "from": "Exception Pending",
+      "to": "Exception Expired",
+      "action": "No decision by the end of the 5th business day",
+      "by": "System (checked whenever policies are read or changed)"
+    },
+    {
+      "from": "Published (emergency version)",
+      "to": "Superseded (withdrawn), or Draft when it replaced nothing",
+      "action": "Retrospective approval rejected or not given in time; the latest earlier approved version is Published again",
+      "by": "the admin or owner who rejects it, or System"
     }
   ],
   "steps": [
@@ -152,13 +164,13 @@
     "**The policy owner** submits it, naming an approver (an admin or owner who is not an editor, not the owner and not themselves) → in-app notice to the approver",
     "**The named approver** (or their live delegate) approves with a reason and an effective date → content locked → on or after the effective date publishes it → the previous version is superseded; next review = effective date + review cycle → `policy.published` webhook",
     "**Admins, owners and employees (Policies) and risk analysts (My Work)** read and acknowledge the live version once per version; **admins and owners** see the counts and send a reminder (at most once a day per policy) to members who have not acknowledged",
-    "**Company Admin** may emergency-publish a draft; **a different admin or owner** approves or rejects it retrospectively (5 business days shown as the deadline)"
+    "**Company Admin** may emergency-publish a draft; **a different admin or owner** approves or rejects it retrospectively within 5 business days → a rejected or lapsed change stops being the live version"
   ],
   "sod": [
-    "Approver: not the author or any editor of the version, not the policy owner, not the submitter (checked when named); approve and publish only by the named approver or a live delegate; a delegate is refused if they are the owner or the submitter, and keeps their own exclusions.",
+    "Approver: not the author or any editor of the version, not the policy owner, not the submitter (checked when named); approve and publish only by the named approver or a live delegate; a delegate is refused if they are the owner or the submitter, and keeps their own exclusions. The policy owner never approves or publishes their own policy, however they became the owner.",
     "Approved versions are locked; a published policy changes only through a new draft version that is reviewed again.",
-    "Ownership reassignment: company admin only, reason of at least 10 characters, never to themselves, never to the named approver of the version in review. Offboarding transfers ownership without these checks (gap).",
-    "Emergency change: one admin publishes immediately; retrospective approval by one different admin or owner (not the publisher, not an author or editor), also enforced by the database vote guard. A rejection does not unpublish (gap).",
+    "Ownership reassignment: company admin only, reason of at least 10 characters, never to themselves, never to the named approver of the version in review; an approved version that names the successor as its approver returns to draft. Offboarding moves the leaver's policies to the admin or owner chosen as successor, with the same return to draft.",
+    "Emergency change: one admin publishes immediately; retrospective approval by one different admin or owner (not the publisher, not an author or editor), also enforced by the database vote guard, within 5 business days. A rejection, or no decision by the deadline (the request expires then), takes the emergency version out of force.",
     "Return to draft needs a reason and notifies the owner when the approver asked for changes."
   ],
   "deletion": [
@@ -188,7 +200,7 @@
       "channel": "in-app"
     },
     {
-      "trigger": "Emergency change rejected",
+      "trigger": "Emergency change rejected, or not approved by the deadline",
       "recipients": "the policy owner",
       "channel": "in-app"
     },
@@ -215,9 +227,9 @@
       "fields": "actor, time, target with version, on-behalf-of delegator, effective date, superseded version, IP <IP>"
     },
     {
-      "event": "policy.emergency.published / policy.exception.approved / policy.exception.rejected (+ approval.policy.emergency.*)",
-      "when": "Emergency change and its retrospective decision",
-      "fields": "actor, time, target with version, exception and request ids, due date, 'after the 5 business day deadline' when late, IP <IP>"
+      "event": "policy.emergency.published / policy.exception.approved / policy.exception.rejected / policy.exception.expired (+ approval.policy.emergency.*)",
+      "when": "Emergency change, its retrospective decision, and its lapse at the deadline",
+      "fields": "actor (System for a lapse), time, target with version, exception and request ids, due date, and what was taken out of force, IP <IP>"
     },
     {
       "event": "policy.owner.reassigned",
@@ -233,7 +245,7 @@
   "edgeCases": [
     {
       "case": "Owner leaves the company",
-      "behaviour": "Offboarding transfers their policies to the admin or owner chosen as successor (no check against the named approver of a pending version, gap); otherwise a company admin reassigns ownership with a reason. Pending versions stay as they are."
+      "behaviour": "Offboarding transfers their policies to the admin or owner chosen as successor; a version in review or approved that names the successor as its approver returns to draft (the approver is never the owner). Otherwise a company admin reassigns ownership with a reason."
     },
     {
       "case": "Role downgraded mid-workflow",
@@ -241,7 +253,7 @@
     },
     {
       "case": "Record reassigned",
-      "behaviour": "The new owner edits, submits and names approvers at once; the old owner loses these rights. Reassigning to the named approver of the in-review version is refused (except through offboarding)."
+      "behaviour": "The new owner edits, submits and names approvers at once; the old owner loses these rights. Reassigning to the named approver of the in-review version is refused; through offboarding the version returns to draft instead. An approved version whose approver becomes the owner returns to draft, by either route."
     },
     {
       "case": "Plan limit reached",
@@ -274,8 +286,7 @@
     "Demonstration acceptance counts are random demo figures; production counts active members and their acknowledgements of the live version.",
     "Demonstration 'Remind outstanding' sends nothing; production sends in-app notices, once a day per policy.",
     "The demonstration excludes only the author and editors as approver; production also excludes the owner and the submitter.",
-    "The demonstration compares people by name; production by user id. Dates come from the browser there and from the server (UTC) here.",
-    "In the demonstration an emergency change on a 0.x draft keeps the draft number; production records 1.0."
+    "The demonstration compares people by name; production by user id. Dates come from the browser there and from the server (UTC) here."
   ],
   "actions": [
     {
@@ -524,14 +535,14 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Only the named approver or their live delegate, version in review, not an author or editor; reason of at least 10 characters and an effective date.",
+        "admin": "Only the named approver or their live delegate, version in review, not an author or editor and never the policy owner; reason of at least 10 characters and an effective date.",
         "owner": "Same as admin."
       },
       "sources": [
         {
           "file": "front-end/src/server/ws/policies.ts",
-          "find": "refuse(policyApproveBlock({ role: me.role, workStatus: w?.status ?? null, approver: w?.approver ?? null, isEditor: !!w && editorIds(w).has(me.id), actsAsApprover: as.ok }));",
-          "what": "approve"
+          "find": "ownerBlock(p, w, me, \"approve\")",
+          "what": "approve: the named approver, not an editor, not the owner"
         },
         {
           "file": "front-end/src/server/ws/policies.ts",
@@ -753,8 +764,8 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Change owner: to another admin or owner, not themselves, not the named approver of a version in review; reason of at least 10 characters. Offboarding the current owner also moves the policy, to any admin or owner the offboarder picks, without these checks.",
-        "owner": "Not through Change owner (Company Admin only). An Owner who offboards a policy's owner moves the leaver's policies to an admin or owner they pick, themselves included; a second approver is needed only when the leaver is privileged."
+        "admin": "Change owner: to another admin or owner, not themselves, not the named approver of a version in review; reason of at least 10 characters. An approved version that names the successor as its approver returns to draft. Offboarding the current owner moves the policy to the admin or owner the offboarder picks, with the same return to draft.",
+        "owner": "Not through Change owner (Company Admin only). An Owner who offboards a policy's owner moves the leaver's policies to an admin or owner they pick, themselves included (the leaver is normally privileged, so a second approver confirms it); a version naming the successor as approver returns to draft."
       },
       "sources": [
         {
@@ -768,9 +779,14 @@
           "what": "never to themselves"
         },
         {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "const back = policyOwnerChanged(t, p, named!, reason);",
+          "what": "an approved version naming the successor returns to draft"
+        },
+        {
           "file": "front-end/src/server/ws/people.ts",
-          "find": "const offboard = wsRoute(h, \"people\"",
-          "what": "offboarding moves the leaver's controls and policies to an admin or owner the offboarder picks"
+          "find": "if (policyOwnerChanged(t, x.data, to, `${p.name} offboarded`)) returned++;",
+          "what": "offboarding moves the leaver's policies; a version naming the successor as approver returns to draft"
         }
       ]
     },
@@ -832,7 +848,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Only the named approver or their live delegate, approved version, effective date reached, not an author or editor.",
+        "admin": "Only the named approver or their live delegate, approved version, effective date reached, not an author or editor and never the policy owner.",
         "owner": "Same as admin."
       },
       "sources": [
@@ -840,6 +856,11 @@
           "file": "front-end/src/server/ws/policies.ts",
           "find": "refuse(policyPublishBlock(",
           "what": "publish"
+        },
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "ownerBlock(p, w, me, \"publish\")",
+          "what": "never the policy owner"
         },
         {
           "file": "front-end/src/server/ws/policies.ts",
@@ -888,7 +909,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Not the admin who published it and not an author or editor of the version; reason of at least 10 characters.",
+        "admin": "Not the admin who published it and not an author or editor of the version; reason of at least 10 characters; by the end of the 5th business day (the request expires then). A rejection takes the emergency version out of force.",
         "owner": "Same as admin."
       },
       "sources": [
@@ -1050,52 +1071,58 @@
       "id": "GAP-016",
       "title": "Offboarding can make the named approver the policy owner",
       "category": "Missing segregation of duties",
-      "description": "Owner reassignment refuses the admin themselves and the named approver of the version in review, and the approver may never be the owner. Offboarding a policy owner transfers their policies to any admin or owner the offboarder picks (including the offboarder or the named approver) with none of these checks, so the approver can end up approving and publishing their own policy.",
+      "description": "Before this fix: Owner reassignment refuses the admin themselves and the named approver of the version in review, and the approver may never be the owner. Offboarding a policy owner transfers their policies to any admin or owner the offboarder picks (including the offboarder or the named approver) with none of these checks, so the approver can end up approving and publishing their own policy.",
       "evidence": [
         {
           "file": "front-end/src/server/ws/people.ts",
-          "find": "const to = pickOne(members.filter((m) => [\"admin\", \"owner\"].includes(m.role) && m.id !== pid)",
-          "what": "any admin or owner, including the actor"
-        },
-        {
-          "file": "front-end/src/server/ws/people.ts",
-          "find": "for (const x of await t.list<{ ownerId?: string; owner?: string }>(\"policy\"))",
-          "what": "transfer without checks"
+          "find": "if (policyOwnerChanged(t, x.data, to, `${p.name} offboarded`)) returned++;",
+          "what": "offboarding transfers policies through the owner rule"
         },
         {
           "file": "front-end/src/server/ws/policies.ts",
-          "find": "if (w && w.status === \"In review\" && w.approverId === named!.id) invalid(",
-          "what": "the check the normal reassignment applies"
+          "find": "const back = policyOwnerChanged(t, p, named!, reason);",
+          "what": "so does a manual reassignment to the approver of an approved version"
         },
         {
           "file": "front-end/src/server/ws/policies.ts",
-          "find": "Deliberate differences: the approver can be neither the owner nor the submitter",
-          "what": "stated rule"
+          "find": "if (!w || ![\"In review\", \"Approved\"].includes(w.status) || w.approverId !== to.id) { syncTop(p); return false; }",
+          "what": "a version naming the new owner as approver returns to draft"
+        },
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "function ownerBlock(p: Policy, w: Version | undefined, me: Actor, what: \"approve\" | \"publish\"): string | null {",
+          "what": "approve and publish re-check that the owner is not deciding"
         }
       ],
       "risk": "M",
-      "recommendation": "Apply the reassignment checks in offboarding (or return in-review versions to draft and clear the approver when ownership changes), and re-check approver ≠ owner at approve and publish."
+      "recommendation": "Apply the reassignment checks in offboarding (or return in-review versions to draft and clear the approver when ownership changes), and re-check approver ≠ owner at approve and publish.",
+      "fixed": "#162 (not yet released)"
     },
     {
       "id": "GAP-017",
       "title": "Emergency publication stays live when retrospective approval is rejected or never given",
       "category": "Missing segregation of duties",
-      "description": "SOD_MATRIX requires retrospective approval within 5 business days by a different person. The code only flags a late decision; the request stays open for 365 days, then expires and can no longer be decided, and a rejection only notifies the owner. In every case the emergency version remains the live, acknowledged policy, published by one admin.",
+      "description": "Before this fix: SOD_MATRIX requires retrospective approval within 5 business days by a different person. The code only flags a late decision; the request stays open for 365 days, then expires and can no longer be decided, and a rejection only notifies the owner. In every case the emergency version remains the live, acknowledged policy, published by one admin.",
       "evidence": [
         {
           "file": "front-end/src/server/ws/policies.ts",
-          "find": "ttlMs: 365 * 86400_000",
-          "what": "request lives a year"
+          "find": "ttlMs: endOfLocalDay(due) - t.now",
+          "what": "the request expires at the deadline"
         },
         {
           "file": "front-end/src/server/ws/policies.ts",
-          "find": "Publish a corrective revision.",
-          "what": "rejection only notifies"
+          "find": "export async function lapseEmergencies(t: WsTx) {",
+          "what": "a lapsed change is taken out of force wherever policies are read (Policies, My Work, acknowledgements, the v1 API)"
         },
         {
           "file": "front-end/src/server/ws/policies.ts",
-          "find": "(after the 5 business day deadline)",
-          "what": "lateness only noted"
+          "find": "const what = decision === \"reject\" ? unwind(p, x, isoDayOf(t.now), \"rejected\") : \"\";",
+          "what": "so is a rejected one"
+        },
+        {
+          "file": "front-end/src/lib/policyEmergency.ts",
+          "find": "export function unwindEmergency<V extends EmergencyVersion>(",
+          "what": "the emergency version is withdrawn; the latest earlier approved version is live again, or the change returns to draft"
         },
         {
           "file": "docs/security/SOD_MATRIX.md",
@@ -1104,7 +1131,8 @@
         }
       ],
       "risk": "M",
-      "recommendation": "On rejection or after the deadline, revert to the previous published version (or mark the policy as unapproved and escalate), and expire the request at the deadline."
+      "recommendation": "On rejection or after the deadline, revert to the previous published version (or mark the policy as unapproved and escalate), and expire the request at the deadline.",
+      "fixed": "#162 (not yet released)"
     },
     {
       "id": "GAP-018",
