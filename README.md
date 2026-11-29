@@ -426,7 +426,7 @@ Selvara/
 | Security hardening (v0.3) | Response guard on every API response, invitation links by email only, authenticator apps with QR set-up |
 | Security and privacy (v0.4) | Fixes from the security and edge-case audit, active-content checks on uploads, company email domains for requests to join, account erasure, retention settings, legal holds and the daily purge job (report-only for its first 30 days) |
 | Automated tests and CI/CD | Unit, database-isolation and end-to-end suites; security gates; staging previews (demo and live); tag-driven release to Vercel |
-| Production | **v0.4.3 deployed** (28 Nov 2026). v0.4.4 (small fixes from the second UI review) deploys when its signed tag is approved; it needs no migration and no new secret ([CHANGELOG](CHANGELOG.md)); owner setup and review pending |
+| Production | **v0.4.4 deployed** (29 Nov 2026): the second UI review and its small fixes ([CHANGELOG](CHANGELOG.md)); owner setup and review pending |
 | Back-end v2 (redesign) | Design approved through an independent audit; readiness gate **No-Go** until the budget, vendor facts, open decisions and legal assumptions are settled ([backend-v2](docs/architecture/backend-v2/README.md)). No v2 code is written before the gate passes |
 
 What production still needs:
