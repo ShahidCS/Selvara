@@ -4,6 +4,9 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Added
+- Access-control documents, generated from the code by `.github/scripts/generate-rbac.mjs`: `docs/rbac-matrix.md` and `docs/rbac-matrix.csv` (36 modules, 857 actions, the 9 roles in the code: ✅ / ⚠️ / ❌ / N/I with the condition for every ⚠️), `docs/rbac-source-map.md` (the file and line each rule rests on) and `docs/rbac-gap-report.md` (90 findings: 87 open, 3 fixed in 0.4.6). One JSON file per module in `docs/rbac/modules/` is the single source; every rule cites a file and an exact text, line numbers are resolved when generating, and `--check` fails when a cited text is gone or an output is stale. Researched module by module and checked by independent verification of every finding and 261 sampled actions. Draft for technical, security and management review.
+
 ## [0.4.6] - 2026-11-29
 
 Two segregation-of-duties fixes (pull request #158), the sign-out fix and the deploy tooling hardening prepared for 0.4.5 (pull requests #154, #155, #156), and the dialog focus fix (pull request #157). 0.4.5 was never tagged, so everything in it ships here.

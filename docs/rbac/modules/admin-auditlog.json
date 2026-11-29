@@ -1,0 +1,730 @@
+{
+  "slug": "admin-auditlog",
+  "name": "Audit Logs (platform)",
+  "area": "Admin Console",
+  "routes": [
+    "/admin/adminlog"
+  ],
+  "purpose": "The platform's own audit log (entries with no company): sign-ins of platform staff, elevations, platform requests and decisions, billing, rates, MFA resets, erasures and purge runs. It is append-only and SHA-256 hash-chained in the database, and the chain is verified on every load. Each company's own log stays in that company's workspace.",
+  "objects": [
+    {
+      "name": "Platform audit entry",
+      "fields": [
+        "sequence",
+        "time",
+        "actor name and id",
+        "action",
+        "target (detail text)",
+        "category",
+        "space",
+        "client address",
+        "chain position, previous hash, hash",
+        "chain version, salted personal-field hash, redacted time"
+      ],
+      "ownedBy": "nobody: written by the server or database as a side effect; append-only"
+    }
+  ],
+  "states": [
+    {
+      "name": "Recorded (append-only)",
+      "meaning": "No lifecycle; an entry is never changed except a personal-data redaction by an approved account erasure (version-2 entries)."
+    }
+  ],
+  "transitions": [
+    {
+      "from": "Recorded",
+      "to": "Recorded (redacted)",
+      "action": "Account erasure completes",
+      "by": "an elevated Platform Super Admin after a second super admin approved the erasure (audit_redact_person)"
+    }
+  ],
+  "steps": [
+    "**Platform Support or Super Admin** opens Audit Logs → the server verifies the whole platform chain in the database and returns the newest 300 entries → the page shows 'Chain verified' or the first entry that does not verify",
+    "**Platform Support or Super Admin** selects rows and exports a CSV → built in the browser from the loaded rows (no server call, no audit entry)"
+  ],
+  "sod": [
+    "Read-only for every role; no route writes, edits or deletes entries; reading needs no elevation.",
+    "The database refuses UPDATE and DELETE on audit_log (append-only trigger; the application role has only SELECT and INSERT). The only exception is audit_redact_person, run inside a four-eyes account erasure by an elevated super admin, which may change only the actor name, target and address of version-2 entries."
+  ],
+  "deletion": [
+    "Entries are never deleted: the append-only trigger refuses it and the retention purge only counts audit entries. Erasure redacts personal fields of version-2 entries; version-1 entries stay unchanged."
+  ],
+  "notifications": [
+    {
+      "trigger": "Chain no longer verifies",
+      "recipients": "whoever opens the page (red chip with the first bad entry)",
+      "channel": "in-app"
+    }
+  ],
+  "auditEvents": [
+    {
+      "event": "(none for this module)",
+      "when": "Viewing, verifying and exporting the platform log write no entry",
+      "fields": "n/a"
+    }
+  ],
+  "edgeCases": [
+    {
+      "case": "Owner leaves the company",
+      "behaviour": "Entries keep the actor's name and id; if the person is later erased, version-2 entries show a pseudonym and no address (the chain still verifies); version-1 entries are unchanged."
+    },
+    {
+      "case": "Role downgraded mid-workflow",
+      "behaviour": "A person who stops being platform staff loses access at their next request; platform_audit_verify and the row policy require the platform flag."
+    },
+    {
+      "case": "Record reassigned",
+      "behaviour": "Not applicable."
+    },
+    {
+      "case": "Plan limit reached",
+      "behaviour": "Only the newest 300 entries are listed; there is no paging or date filter in production."
+    },
+    {
+      "case": "File upload rejected",
+      "behaviour": "No uploads in this module."
+    }
+  ],
+  "specific": [
+    {
+      "q": "Who views and exports the platform audit log?",
+      "a": "Platform Super Admins and Platform Support, without elevation. The server returns the newest 300 platform entries; export is a client-side CSV of selected loaded rows and is not audited. Company roles cannot open it (the route refuses company sessions); they see their own company's log in the workspace, which also receives platform entries about them (tenant.*, billing, support access)."
+    },
+    {
+      "q": "Can anyone, including a Super Admin, edit or delete entries?",
+      "a": "No. There is no route; the database trigger refuses UPDATE and DELETE on audit_log for everyone and the application role has only SELECT and INSERT. The single exception is the four-eyes account erasure: audit_redact_person (elevated super admin, in the database) replaces an erased person's name, email and address in version-2 entries, and a trigger checks every other column is unchanged."
+    },
+    {
+      "q": "How is the platform chain verified?",
+      "a": "On every load the server calls platform_audit_verify (platform staff only), which runs audit_verify over the 'platform' scope: it recomputes each entry's SHA-256 hash in chain order (version-2 entries via the salted personal-field hash) and returns the first position that does not verify; the page shows 'Chain verified' or 'Chain broken at entry N'. Verification itself is not logged."
+    },
+    {
+      "q": "Is there a RoPA tab?",
+      "a": "Only in the demonstration build. Production has no RoPA register, evidence package or chain-integrity tab in this module."
+    }
+  ],
+  "demoDifferences": [
+    "The demo has tabs for the log, chain integrity (Verify writes an entry), RoPA register and evidence export packages, plus tenant and lawful-basis filters; exports and verification are audited; the chain is a 32-bit FNV-1a demonstration and 'Reset demo data' needs elevation.",
+    "Production shows only the platform log (newest 300) with the database's SHA-256 chain status."
+  ],
+  "actions": [
+    {
+      "action": "View (list)",
+      "cells": {
+        "super": "Y",
+        "support": "Y",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Newest 300 platform entries.",
+        "support": "Same."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const auditList = staff(async (d, _r, c) => {",
+          "what": "read route: any platform staff"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "return ok({ entries: await d.plat.auditLog(c.p.id, 300), verified: bad === null, firstBad: bad });",
+          "what": "300 newest entries"
+        },
+        {
+          "file": "front-end/src/server/platform.ts",
+          "find": "select seq, at_ms, actor, action, target, ip, chain_n, hash from audit_log where tenant_id is null order by seq desc limit",
+          "what": "platform entries only"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "return m && m.status === \"Active\" ? { role: m.role, platform: false, company: m.company } : null;",
+          "what": "a company session always carries platform: false (role from the active membership), so every platform-staff gate refuses company roles"
+        },
+        {
+          "file": "front-end/src/data/roles.json",
+          "find": "\"ROLE_MODS\"",
+          "what": "only super/super2 (admin: *) and support (admin: customers, billing, rates, mfa, adminlog, security) have the admin space; company roles have ws modules only"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? fn(d, r, c) : err(403, \"Not permitted.\")));",
+          "what": "Admin Console routes (admin.ts): platform staff only, 403 for any company session"
+        }
+      ]
+    },
+    {
+      "action": "View (detail)",
+      "cells": {
+        "super": "Y",
+        "support": "Y",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/features/adminlog/ApiAdminLog.tsx",
+          "find": "exportName=\"platform-audit\"",
+          "what": "every field is a table column; no separate detail route"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? fn(d, r, c) : err(403, \"Not permitted.\")));",
+          "what": "Admin Console routes (admin.ts): platform staff only, 403 for any company session"
+        }
+      ]
+    },
+    {
+      "action": "Create",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "\"GET admin/approvals\": approvalList, \"POST admin/approvals/:id/:decision\": approvalDecide, \"GET admin/audit\": auditList,",
+          "what": "the platform audit log has one read route only"
+        }
+      ]
+    },
+    {
+      "action": "Edit",
+      "cells": {
+        "super": "C",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Never a free edit. Only an approved account erasure (two elevated super admins) redacts an erased person's name, email and address in version-2 entries through audit_redact_person; every other column is checked unchanged and the chain still verifies."
+      },
+      "sources": [
+        {
+          "file": "supabase/migrations/0014_audit_pii_hash.sql",
+          "find": "create or replace function public.audit_redact_person(",
+          "what": "the only update path: elevated super admin, personal fields only"
+        },
+        {
+          "file": "supabase/migrations/0014_audit_pii_hash.sql",
+          "find": "raise exception 'audit_log is append-only';",
+          "what": "append-only trigger"
+        },
+        {
+          "file": "supabase/migrations/0003_tenancy_foundation.sql",
+          "find": "grant select, insert on public.approval_votes, public.audit_log to selvara_app;",
+          "what": "no UPDATE or DELETE privilege for the application role"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? fn(d, r, c) : err(403, \"Not permitted.\")));",
+          "what": "Admin Console routes (admin.ts): platform staff only, 403 for any company session"
+        }
+      ]
+    },
+    {
+      "action": "Edit after approval",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "\"GET admin/approvals\": approvalList, \"POST admin/approvals/:id/:decision\": approvalDecide, \"GET admin/audit\": auditList,",
+          "what": "the platform audit log has one read route only"
+        }
+      ]
+    },
+    {
+      "action": "Assign / reassign",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "\"GET admin/approvals\": approvalList, \"POST admin/approvals/:id/:decision\": approvalDecide, \"GET admin/audit\": auditList,",
+          "what": "the platform audit log has one read route only"
+        }
+      ]
+    },
+    {
+      "action": "Submit for review",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "\"GET admin/approvals\": approvalList, \"POST admin/approvals/:id/:decision\": approvalDecide, \"GET admin/audit\": auditList,",
+          "what": "the platform audit log has one read route only"
+        }
+      ]
+    },
+    {
+      "action": "Approve",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "\"GET admin/approvals\": approvalList, \"POST admin/approvals/:id/:decision\": approvalDecide, \"GET admin/audit\": auditList,",
+          "what": "the platform audit log has one read route only"
+        }
+      ]
+    },
+    {
+      "action": "Reject / return",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "\"GET admin/approvals\": approvalList, \"POST admin/approvals/:id/:decision\": approvalDecide, \"GET admin/audit\": auditList,",
+          "what": "the platform audit log has one read route only"
+        }
+      ]
+    },
+    {
+      "action": "Comment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "\"GET admin/approvals\": approvalList, \"POST admin/approvals/:id/:decision\": approvalDecide, \"GET admin/audit\": auditList,",
+          "what": "the platform audit log has one read route only"
+        }
+      ]
+    },
+    {
+      "action": "Upload attachment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "\"GET admin/approvals\": approvalList, \"POST admin/approvals/:id/:decision\": approvalDecide, \"GET admin/audit\": auditList,",
+          "what": "the platform audit log has one read route only"
+        }
+      ]
+    },
+    {
+      "action": "Download / export",
+      "cells": {
+        "super": "Y",
+        "support": "Y",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Client-side CSV of selected rows among the newest 300; no server export and no audit entry.",
+        "support": "Same."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/features/adminlog/ApiAdminLog.tsx",
+          "find": "exportName=\"platform-audit\"",
+          "what": "export from the loaded table"
+        },
+        {
+          "file": "front-end/src/components/ui/DataTable.tsx",
+          "find": "const exportSelected = () => {",
+          "what": "table export is built in the browser from rows already loaded (no server call, no audit entry)"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? fn(d, r, c) : err(403, \"Not permitted.\")));",
+          "what": "Admin Console routes (admin.ts): platform staff only, 403 for any company session"
+        }
+      ]
+    },
+    {
+      "action": "Archive",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "\"GET admin/approvals\": approvalList, \"POST admin/approvals/:id/:decision\": approvalDecide, \"GET admin/audit\": auditList,",
+          "what": "the platform audit log has one read route only"
+        }
+      ]
+    },
+    {
+      "action": "Restore",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "\"GET admin/approvals\": approvalList, \"POST admin/approvals/:id/:decision\": approvalDecide, \"GET admin/audit\": auditList,",
+          "what": "the platform audit log has one read route only"
+        }
+      ]
+    },
+    {
+      "action": "Soft delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "\"GET admin/approvals\": approvalList, \"POST admin/approvals/:id/:decision\": approvalDecide, \"GET admin/audit\": auditList,",
+          "what": "the platform audit log has one read route only"
+        }
+      ]
+    },
+    {
+      "action": "Hard delete",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "supabase/migrations/0001_selvara_auth.sql",
+          "find": "create trigger audit_log_no_change before update or delete on public.audit_log",
+          "what": "database refuses delete for everyone"
+        },
+        {
+          "file": "supabase/migrations/0017_retention_purge.sql",
+          "find": "COUNTED ONLY, never deleted",
+          "what": "the retention purge never deletes audit entries"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? fn(d, r, c) : err(403, \"Not permitted.\")));",
+          "what": "Admin Console routes (admin.ts): platform staff only, 403 for any company session"
+        }
+      ]
+    },
+    {
+      "action": "Change owner",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "\"GET admin/approvals\": approvalList, \"POST admin/approvals/:id/:decision\": approvalDecide, \"GET admin/audit\": auditList,",
+          "what": "the platform audit log has one read route only"
+        }
+      ]
+    },
+    {
+      "action": "Bulk import",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "\"GET admin/approvals\": approvalList, \"POST admin/approvals/:id/:decision\": approvalDecide, \"GET admin/audit\": auditList,",
+          "what": "the platform audit log has one read route only"
+        }
+      ]
+    },
+    {
+      "action": "Bulk edit",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "\"GET admin/approvals\": approvalList, \"POST admin/approvals/:id/:decision\": approvalDecide, \"GET admin/audit\": auditList,",
+          "what": "the platform audit log has one read route only"
+        }
+      ]
+    },
+    {
+      "action": "Verify the platform chain",
+      "cells": {
+        "super": "Y",
+        "support": "Y",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Runs on every load; result shown, not logged.",
+        "support": "Same."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const bad = await d.plat.verifyAudit(c.p.id);",
+          "what": "verified on every list"
+        },
+        {
+          "file": "supabase/migrations/0006_platform_console.sql",
+          "find": "create or replace function public.platform_audit_verify()",
+          "what": "database: platform staff only, audit_verify('platform')"
+        },
+        {
+          "file": "supabase/migrations/0014_audit_pii_hash.sql",
+          "find": "create or replace function public.audit_verify(scope_name text)",
+          "what": "hash recomputation for both chain versions"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? fn(d, r, c) : err(403, \"Not permitted.\")));",
+          "what": "Admin Console routes (admin.ts): platform staff only, 403 for any company session"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "RoPA register (tab)",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/features/adminlog/AdminLogModule.tsx",
+          "find": "const VIEWS: [string, string][] = [[\"log\", \"Audit log\"], [\"chain\", \"Chain integrity\"], [\"ropa\", \"RoPA register\"], [\"exp\", \"Evidence export\"]];",
+          "what": "demo-only tabs"
+        },
+        {
+          "file": "front-end/src/features/adminlog/ApiAdminLog.tsx",
+          "find": "<h2>Platform log</h2>",
+          "what": "production view has the log only"
+        }
+      ],
+      "extra": true
+    }
+  ],
+  "gaps": [
+    {
+      "id": "GAP-082",
+      "title": "Exporting the platform audit log is not audited and covers only the newest 300 entries",
+      "category": "Not audit-logged",
+      "description": "SOD_MATRIX says an Admin-log export needs no elevation but is audited. In production the export is a CSV the browser builds from rows already loaded (the newest 300), with no server call and no audit entry, so nobody can tell who exported platform audit data, and a complete export is impossible.",
+      "evidence": [
+        {
+          "file": "front-end/src/features/adminlog/ApiAdminLog.tsx",
+          "find": "exportName=\"platform-audit\"",
+          "what": "client-side export"
+        },
+        {
+          "file": "front-end/src/components/ui/DataTable.tsx",
+          "find": "const exportSelected = () => {",
+          "what": "table export is built in the browser from rows already loaded (no server call, no audit entry)"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "return ok({ entries: await d.plat.auditLog(c.p.id, 300), verified: bad === null, firstBad: bad });",
+          "what": "300-entry cap"
+        },
+        {
+          "file": "docs/security/SOD_MATRIX.md",
+          "find": "Export needs elevation not required (read) but is audited.",
+          "what": "documented rule"
+        }
+      ],
+      "risk": "M",
+      "recommendation": "Add a server export route (full range, paged) that writes an adminlog.exported entry with the range and row count, and use it from the page."
+    },
+    {
+      "id": "GAP-083",
+      "title": "Production has no RoPA register, evidence package or full-history view of the platform log",
+      "category": "Not implemented",
+      "description": "Production's platform log (ApiAdminLog) lists only the newest 300 entries (no paging or date filter) and has no RoPA register or evidence-package view. Those exist only in the demonstration build, which is what docs/guides/checklist/adminlog.md (a Phase 4 prototype-port checklist) marks Done. Production does verify the platform chain on every load and shows a 'Chain verified' or 'Chain broken' chip, but there is no separate chain-integrity view. The 300-entry cap limits the monthly independent review of platform actions.",
+      "evidence": [
+        {
+          "file": "front-end/src/features/adminlog/AdminLogModule.tsx",
+          "find": "export default function AdminLogModule() { return API_ON ? <ApiAdminLog /> : <DemoAdminLogModule />; }"
+        },
+        {
+          "file": "front-end/src/features/adminlog/ApiAdminLog.tsx",
+          "find": "<Chip cls=\"ok\" icon=\"check\">Chain verified</Chip>"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "return ok({ entries: await d.plat.auditLog(c.p.id, 300), verified: bad === null, firstBad: bad });"
+        },
+        {
+          "file": "docs/guides/checklist/adminlog.md",
+          "find": "# Audit Logs (Admin Console) (Phase 4)"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Serve the RoPA register and a paged, date-filtered platform log from the server, or mark these as demo-only in the checklist."
+    }
+  ]
+}

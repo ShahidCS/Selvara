@@ -1,0 +1,926 @@
+{
+  "slug": "issues",
+  "name": "Issues",
+  "area": "Workspace › Assurance",
+  "routes": [
+    "/ws/issues"
+  ],
+  "purpose": "Remediation tracking: each issue has a severity, an owner and a due date, tasks, root cause and corrective action, and links to controls and risks. High and Critical issues close only after a different person verifies the fix.",
+  "objects": [
+    {
+      "name": "Issue",
+      "fields": [
+        "id (R-nn)",
+        "title (required, 200)",
+        "severity (Critical, High, Medium, Low)",
+        "status (Open, In progress, Closed)",
+        "owner and ownerId (a member)",
+        "due date (real date, default 14 days)",
+        "created by",
+        "tasks (up to 100)",
+        "root cause and corrective action (2000)",
+        "linked controls and risks (must exist)",
+        "closure proposal and verification (who, when, note, approval id)",
+        "source (audit finding, AI signal)"
+      ],
+      "ownedBy": "the issue owner (ownerId); the creator is recorded"
+    }
+  ],
+  "states": [
+    {
+      "name": "Open",
+      "meaning": "Raised; can move to In progress."
+    },
+    {
+      "name": "In progress",
+      "meaning": "Being worked on."
+    },
+    {
+      "name": "Closure awaiting verification",
+      "meaning": "High/Critical only: a proposal (14 days) waits for a different verifier; owner, due date and severity are frozen and status moves are refused."
+    },
+    {
+      "name": "Closed",
+      "meaning": "Closed directly (Medium/Low) or by verification (High/Critical); not locked, reopen by admin or owner."
+    },
+    {
+      "name": "Removed",
+      "meaning": "Soft-deleted by an admin or owner (row kept)."
+    }
+  ],
+  "transitions": [
+    {
+      "from": "(none)",
+      "to": "Open",
+      "action": "Create (also from an audit finding or AI signal)",
+      "by": "Company Admin, Owner or Risk Analyst"
+    },
+    {
+      "from": "Open",
+      "to": "In progress",
+      "action": "Set status",
+      "by": "Company Admin, Owner or Risk Analyst"
+    },
+    {
+      "from": "Open or In progress",
+      "to": "Closed",
+      "action": "Set status (Medium/Low only)",
+      "by": "Company Admin, Owner or Risk Analyst"
+    },
+    {
+      "from": "Open or In progress",
+      "to": "Closure awaiting verification",
+      "action": "Propose closure (High/Critical)",
+      "by": "Company Admin, Owner or Risk Analyst"
+    },
+    {
+      "from": "Closure awaiting verification",
+      "to": "Closed",
+      "action": "Verify",
+      "by": "Company Admin, Owner or Risk Analyst who is not the owner or proposer"
+    },
+    {
+      "from": "Closure awaiting verification",
+      "to": "previous status",
+      "action": "Reject, withdraw (proposer) or expiry (14 days)",
+      "by": "verifier, proposer, system"
+    },
+    {
+      "from": "Closed",
+      "to": "Open or In progress",
+      "action": "Reopen",
+      "by": "Company Admin or Owner"
+    },
+    {
+      "from": "any (not open High/Critical, not referenced by a finding)",
+      "to": "Removed",
+      "action": "Delete",
+      "by": "Company Admin or Owner"
+    }
+  ],
+  "steps": [
+    "**Risk Analyst** raises an issue with severity, owner and due date → the owner is told in-app and sees it in My Work",
+    "**Owner of the issue** (if their role opens Issues) records tasks, root cause and links",
+    "Medium/Low: any writer moves it to Closed (creator-closer is logged)",
+    "High/Critical: a writer proposes closure with a fix description → a **Company Admin, Owner or Risk Analyst** who is neither the owner nor the proposer verifies (or rejects) with a note → the proposer is told"
+  ],
+  "sod": [
+    "High/Critical closure needs two people: proposer and a verifier who is not the proposer and not the owner (server and database trigger).",
+    "Owner, due date and severity change only by an admin or owner, never while a closure is pending; an open High/Critical issue cannot be lowered.",
+    "Medium/Low issues can be closed by their creator or owner (logged, not blocked), as the matrix allows.",
+    "Reopening and deleting need an admin or owner; open High/Critical issues and issues referenced by an audit finding cannot be deleted."
+  ],
+  "deletion": [
+    "Delete is a soft delete: the row keeps deleted_ms and the audit trail; any pending closure request is withdrawn. No restore route.",
+    "Blocked for open High/Critical issues and for issues referenced by an audit finding.",
+    "Closed and removed issues are hard-deleted only by the retention purge (draft 3 years, minimum 1) when platform deletion is switched on with super-admin four-eyes."
+  ],
+  "notifications": [
+    {
+      "trigger": "Issue created or reassigned to someone other than the actor",
+      "recipients": "the owner",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "Closure rejected",
+      "recipients": "the proposer",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "Closure verified",
+      "recipients": "the proposer (when not the verifier)",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "Closure proposed",
+      "recipients": "eligible verifiers see it in My Work; no notice",
+      "channel": "none"
+    }
+  ],
+  "auditEvents": [
+    {
+      "event": "issue.created",
+      "when": "creation (any source)",
+      "fields": "actor, time, id, severity, IP <IP>"
+    },
+    {
+      "event": "issue.updated",
+      "when": "title or core change",
+      "fields": "actor, time, id, before and after severity/owner/due"
+    },
+    {
+      "event": "issue.status.changed",
+      "when": "status move",
+      "fields": "actor, time, from, to, creator-closer flag"
+    },
+    {
+      "event": "issue.closure.proposed / rejected / withdrawn, issue.closed.verified, approval.issue.close.*",
+      "when": "closure four-eyes",
+      "fields": "actor, time, request id, proposer, verifier, note"
+    },
+    {
+      "event": "issue.rca.saved, issue.task.added / done / reopened, issue.linked",
+      "when": "work on the issue",
+      "fields": "actor, time, id, task text or link"
+    },
+    {
+      "event": "issue.deleted",
+      "when": "soft delete",
+      "fields": "actor, time, id, severity"
+    }
+  ],
+  "edgeCases": [
+    {
+      "case": "Owner leaves the company",
+      "behaviour": "Offboarding does not move issues: the issue keeps the departed owner's id and name until an admin or owner reassigns it (allowed unless a closure is pending)."
+    },
+    {
+      "case": "Role downgraded mid-workflow",
+      "behaviour": "Roles are read at every request. A verifier who loses a verifier role (admin, owner, analyst) is refused at decision time; a pending proposal stays and can be withdrawn by the proposer if their role still opens Issues, otherwise it expires after 14 days."
+    },
+    {
+      "case": "Record reassigned",
+      "behaviour": "Admin or owner only, not while a closure is pending; the verifier exclusion uses the current owner and the owner at proposal time (both stored)."
+    },
+    {
+      "case": "Plan limit reached",
+      "behaviour": "No plan limit in code; at most 100 tasks per issue and 5,000 issues read per company."
+    },
+    {
+      "case": "File upload rejected",
+      "behaviour": "No uploads in this module."
+    }
+  ],
+  "specific": [
+    {
+      "q": "Who raises an issue?",
+      "a": "Company Admin, Owner and Risk Analyst. Issues also come from management accepting an audit finding (Audits), an admin or owner triaging an AI signal, and automation rules."
+    },
+    {
+      "q": "Who is assigned?",
+      "a": "The owner chosen when the issue is raised: any active member whose role opens Issues or My Work (admin, owner, analyst, employee), default the creator. Only an admin or owner can reassign later, never while a closure is pending; the new owner is told in-app."
+    },
+    {
+      "q": "Who closes it?",
+      "a": "Medium/Low: any Company Admin, Owner or Risk Analyst sets the status to Closed directly (the creator may close; it is logged). High/Critical: only through verification: a writer proposes, a different person verifies."
+    },
+    {
+      "q": "Who verifies closure for High/Critical?",
+      "a": "A Company Admin, Owner or Risk Analyst who is neither the issue owner nor the proposer, with a verification note of 10+ characters, within 14 days."
+    },
+    {
+      "q": "Can the proposer or owner verify?",
+      "a": "No. The server refuses both (owner at proposal time is in the request's forbid list, the current owner and proposer are checked again), and the database trigger refuses a vote by the requester or a forbidden person."
+    }
+  ],
+  "demoDifferences": [
+    "Demo compares names and has an optional separate assignee; production has one owner by user id.",
+    "Demo due dates are text ('Due 14d'); production stores a real date and computes 'Overdue' per viewer's day.",
+    "Demo delete removes the issue from memory; production soft-deletes."
+  ],
+  "actions": [
+    {
+      "action": "View (list)",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "Y",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Platform staff are refused by every workspace route (wsRoute: platform sessions have no company). A support session reads only a company's members, sign-in setting and audit log, never this module.",
+        "support": "Same as Platform Super Admin: no workspace module access; a support session does not open this module.",
+        "employee": "Not in the Issues module. Issues they own appear read-only in My Work; they cannot open or update them.",
+        "auditor": "Not in the module; management turns accepted audit findings into issues from Audits."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/issues.ts",
+          "find": "const data = wsRoute(h, \"issues\", async (d, _r, c) => ok(await tx(d, c, async (t) => {",
+          "what": "list route, module issues"
+        },
+        {
+          "file": "front-end/src/server/ws/common.ts",
+          "find": "if (mod && !modAllowed(c.a.role, mod)) return err(403, \"Not permitted.\");",
+          "what": "module gate from ROLE_MODS (deny by default)"
+        },
+        {
+          "file": "front-end/src/data/roles.json",
+          "find": "\"ROLE_MODS\"",
+          "what": "ROLE_MODS: risk opens for admin (all), owner and analyst; issues for admin, owner, analyst; people and ai for admin and owner; access for admin, owner and employee"
+        },
+        {
+          "file": "front-end/src/server/ws/common.ts",
+          "find": "if (c.a.platform || !c.a.company) return err(403, \"Not permitted.\");",
+          "what": "every workspace route refuses platform sessions"
+        }
+      ]
+    },
+    {
+      "action": "View (detail)",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "Y",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "employee": "Not in the Issues module. Issues they own appear read-only in My Work; they cannot open or update them."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/issues.ts",
+          "find": "\"GET ws/data/issues\": data, \"POST ws/issues\": create, \"POST ws/issues/:id\": update",
+          "what": "the list carries every field; no separate detail route"
+        }
+      ]
+    },
+    {
+      "action": "Create",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "Y",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/issues.ts",
+          "find": "\"GET ws/data/issues\": data, \"POST ws/issues\": create",
+          "what": "create route"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const issueWriteBlock = (role: string) => roleBlock(role, \"changing issues\", \"admin\", \"owner\", \"analyst\");",
+          "what": "writing roles"
+        }
+      ]
+    },
+    {
+      "action": "Edit",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "C",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Owner, due date and severity are refused while a closure awaits verification; an open High/Critical issue cannot be lowered.",
+        "owner": "As Company Admin.",
+        "analyst": "Title, tasks, root cause and links only; owner, due date and severity need an admin or owner."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/issues.ts",
+          "find": "const core = sev !== x.sev || ownerId !== x.ownerId || dueDate !== x.dueDate;",
+          "what": "core fields"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const issueCoreBlock = (role: string) => roleBlock(role, \"changing owner, due date or severity\", \"admin\", \"owner\");",
+          "what": "core fields: admin or owner"
+        }
+      ]
+    },
+    {
+      "action": "Edit after approval",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "C",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "A Closed (verified) issue is not locked: it can be edited and reopened.",
+        "owner": "As Company Admin.",
+        "analyst": "Title, tasks, root cause and links of a Closed issue; cannot reopen it."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/issues.ts",
+          "find": "const update = wsRoute(h, \"issues\", async (d, r, c) => {",
+          "what": "update has no status check"
+        }
+      ]
+    },
+    {
+      "action": "Assign / reassign",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "C",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "To a member whose role opens Issues or My Work; not while a closure awaits verification; the new owner is told.",
+        "owner": "As Company Admin.",
+        "analyst": "Only when raising the issue (owner defaults to themselves); cannot reassign later."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/issues.ts",
+          "find": "const owner = await workOwner(d, c.actor, { id: r.body.ownerId, name: r.body.owner }, \"issues\");",
+          "what": "owner at creation"
+        },
+        {
+          "file": "front-end/src/server/ws/issues.ts",
+          "find": "\"Withdraw the pending closure before changing owner, due date or severity.\"",
+          "what": "blocked while pending"
+        }
+      ]
+    },
+    {
+      "action": "Submit for review",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "C",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Propose closure of a High or Critical issue that is not closed and has no pending proposal, with a fix description of 10+ characters.",
+        "owner": "As Company Admin.",
+        "analyst": "As Company Admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/issues.ts",
+          "find": "\"POST ws/issues/:id/closure\": propose",
+          "what": "propose route"
+        },
+        {
+          "file": "front-end/src/server/ws/issues.ts",
+          "find": "Only High/Critical issues need verification; move the status directly.",
+          "what": "High/Critical only"
+        }
+      ]
+    },
+    {
+      "action": "Approve",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "C",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Verify the closure: not the issue owner, not the proposer; note of 10+ characters; within 14 days.",
+        "owner": "As Company Admin.",
+        "analyst": "As Company Admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/issues.ts",
+          "find": "Segregation of duties: the verifier cannot be the assignee, the owner or the person who proposed the closure.",
+          "what": "verifier exclusions"
+        },
+        {
+          "file": "front-end/src/server/ws/issues.ts",
+          "find": "approverRoles: [\"admin\", \"owner\", \"analyst\"], forbid: [x.ownerId].filter(Boolean)",
+          "what": "request: verifier roles, owner forbidden"
+        },
+        {
+          "file": "supabase/migrations/0003_tenancy_foundation.sql",
+          "find": "create trigger approval_vote_guard",
+          "what": "database refuses a vote by the requester or a forbidden person"
+        }
+      ]
+    },
+    {
+      "action": "Reject / return",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "C",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Reject the proposed closure: same people rules and note as verifying; the proposer is told.",
+        "owner": "As Company Admin.",
+        "analyst": "As Company Admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/issues.ts",
+          "find": "\"POST ws/issues/:id/closure/decision\": decideClosure",
+          "what": "decision route"
+        }
+      ]
+    },
+    {
+      "action": "Comment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/issues.ts",
+          "find": "\"GET ws/data/issues\": data, \"POST ws/issues\": create, \"POST ws/issues/:id\": update",
+          "what": "route table: no comment route"
+        }
+      ]
+    },
+    {
+      "action": "Upload attachment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/issues.ts",
+          "find": "\"GET ws/data/issues\": data, \"POST ws/issues\": create, \"POST ws/issues/:id\": update",
+          "what": "route table: no upload route"
+        }
+      ]
+    },
+    {
+      "action": "Download / export",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "Y",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "'Export selected' CSV built in the browser from loaded rows; not audit-logged.",
+        "owner": "As Company Admin.",
+        "analyst": "As Company Admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/features/issues/IssuesModule.tsx",
+          "find": "exportName=\"issues\"",
+          "what": "table export"
+        },
+        {
+          "file": "front-end/src/components/ui/DataTable.tsx",
+          "find": "const exportSelected = () => {",
+          "what": "'Export selected' builds a CSV in the browser from loaded rows; no server call, no audit entry"
+        }
+      ]
+    },
+    {
+      "action": "Archive",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/issues.ts",
+          "find": "\"GET ws/data/issues\": data, \"POST ws/issues\": create, \"POST ws/issues/:id\": update",
+          "what": "route table: no archive route"
+        }
+      ]
+    },
+    {
+      "action": "Restore",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/issues.ts",
+          "find": "\"GET ws/data/issues\": data, \"POST ws/issues\": create, \"POST ws/issues/:id\": update",
+          "what": "route table: no restore route"
+        }
+      ]
+    },
+    {
+      "action": "Soft delete",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Not an open High/Critical issue; not an issue referenced by an audit finding. The row stays (deleted_ms) and a pending closure is withdrawn.",
+        "owner": "As Company Admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/issues.ts",
+          "find": "\"POST ws/issues/:id/delete\": del",
+          "what": "delete route"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export function issueDeleteBlock(",
+          "what": "delete rule"
+        },
+        {
+          "file": "front-end/src/server/ws/store.ts",
+          "find": "/** Marks the record removed (it stays, for the audit trail). */",
+          "what": "removal sets deleted_ms; the row stays"
+        }
+      ]
+    },
+    {
+      "action": "Hard delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {
+        "super": "No role hard-deletes an issue. The retention purge removes closed and removed issues after the retention period (draft 3 years) when platform deletion is switched on with a second super admin's approval."
+      },
+      "sources": [
+        {
+          "file": "supabase/migrations/0017_retention_purge.sql",
+          "find": "(k = 'issues' and w.kind = 'issue'",
+          "what": "retention purge of closed or removed issues"
+        },
+        {
+          "file": "supabase/migrations/0008_workspace_records.sql",
+          "find": "grant select, insert, update on public.ws_records, public.ws_counters to selvara_app;",
+          "what": "the application role has no DELETE on workspace records"
+        }
+      ]
+    },
+    {
+      "action": "Change owner",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Not while a closure awaits verification; new owner must be a member whose role opens Issues or My Work.",
+        "owner": "As Company Admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/issues.ts",
+          "find": "refuse(issueCoreBlock(c.actor.role));",
+          "what": "core change: admin or owner"
+        }
+      ]
+    },
+    {
+      "action": "Bulk import",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/issues.ts",
+          "find": "\"GET ws/data/issues\": data, \"POST ws/issues\": create, \"POST ws/issues/:id\": update",
+          "what": "route table: no import route"
+        }
+      ]
+    },
+    {
+      "action": "Bulk edit",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/issues.ts",
+          "find": "\"GET ws/data/issues\": data, \"POST ws/issues\": create, \"POST ws/issues/:id\": update",
+          "what": "route table: no bulk route"
+        }
+      ]
+    },
+    {
+      "action": "Close (Medium or Low)",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "C",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Medium or Low only, no pending closure; the closer may be the creator or owner (logged as '(closer is the creator)').",
+        "owner": "As Company Admin.",
+        "analyst": "As Company Admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/issues.ts",
+          "find": "if (to === \"Closed\" && isHighSeverity(x.sev)) refuse(",
+          "what": "High/Critical cannot be closed directly"
+        },
+        {
+          "file": "front-end/src/server/ws/issues.ts",
+          "find": "(closer is the creator)",
+          "what": "creator-closer is logged, not blocked"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Reopen a closed issue",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/issues.ts",
+          "find": "if (x.status === \"Closed\") refuse(roleBlock(me.role, \"reopening an issue\", \"admin\", \"owner\"));",
+          "what": "admin or owner"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Withdraw a closure proposal",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "C",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Only the proposer, while pending.",
+        "owner": "As Company Admin.",
+        "analyst": "As Company Admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/issues.ts",
+          "find": "\"Only the person who proposed the closure can withdraw it.\"",
+          "what": "proposer only"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Record root cause, tasks and links",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "Y",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/issues.ts",
+          "find": "\"POST ws/issues/:id/rca\": rca",
+          "what": "writing roles"
+        }
+      ],
+      "extra": true
+    }
+  ],
+  "gaps": [
+    {
+      "id": "GAP-027",
+      "title": "Severity can be lowered on a closed High/Critical issue, then reopened and closed without verification",
+      "category": "Missing segregation of duties",
+      "description": "The cited checklist line documents that a severity downgrade is allowed to an admin or owner when logged with before/after values, which the code meets. The gap stands against SOD_MATRIX ('Close High/Critical: verifier != assignee, != owner') and the server's own rule that High/Critical four-eyes cannot be side-stepped by lowering severity. The bypass applies to an issue that was closed (normally after verification) and is then reopened. The earlier verification record is not cleared, so the issue shows as verified after an unverified re-closure.",
+      "evidence": [
+        {
+          "file": "docs/security/SOD_MATRIX.md",
+          "find": "| Issue | Close High/Critical |"
+        },
+        {
+          "file": "front-end/src/server/ws/issues.ts",
+          "find": "// four-eyes on closing High/Critical cannot be side-stepped by lowering the severity first"
+        },
+        {
+          "file": "front-end/src/server/ws/issues.ts",
+          "find": "if (x.status === \"Closed\") refuse(roleBlock(me.role, \"reopening an issue\", \"admin\", \"owner\"));"
+        },
+        {
+          "file": "front-end/src/features/issues/IssueDetail.tsx",
+          "find": "<dt>Verified closure</dt>"
+        },
+        {
+          "file": "docs/guides/checklist/issues.md",
+          "find": "Severity downgrade to dodge verification is limited to admin/owner and logged with before/after values."
+        }
+      ],
+      "risk": "M",
+      "recommendation": "Refuse severity lowering on closed High/Critical issues, or require verification for any issue that was ever High/Critical."
+    },
+    {
+      "id": "GAP-028",
+      "title": "Employees can own issues and treatment actions they cannot update",
+      "category": "UI/API mismatch",
+      "description": "Owners may be any member whose role opens My Work, which includes Employees, but Employees cannot open Issues or Risk, so they can neither update nor propose closure of what they own.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/risk.ts",
+          "find": "if (!modAllowed(role, mod) && !modAllowed(role, \"work\")) invalid(",
+          "what": "My Work roles accepted as owners"
+        },
+        {
+          "file": "front-end/src/features/work/WorkModule.tsx",
+          "find": "className={canIssues ? \"clickable\" : undefined}",
+          "what": "items are read-only for them"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Limit owners to roles that can act, or give owners a narrow update path."
+    },
+    {
+      "id": "GAP-029",
+      "title": "Issue list export is not audit-logged",
+      "category": "Not audit-logged",
+      "description": "'Export selected' produces a CSV in the browser without any audit entry.",
+      "evidence": [
+        {
+          "file": "front-end/src/features/issues/IssuesModule.tsx",
+          "find": "exportName=\"issues\"",
+          "what": "table export"
+        },
+        {
+          "file": "front-end/src/components/ui/DataTable.tsx",
+          "find": "const exportSelected = () => {",
+          "what": "'Export selected' builds a CSV in the browser from loaded rows; no server call, no audit entry"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Record exports through POST ws/exports."
+    }
+  ]
+}

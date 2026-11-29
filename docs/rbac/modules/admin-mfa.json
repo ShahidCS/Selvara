@@ -1,0 +1,864 @@
+{
+  "slug": "admin-mfa",
+  "name": "MFA Resets",
+  "area": "Admin Console",
+  "routes": [
+    "/admin/mfa"
+  ],
+  "purpose": "Resets multi-factor authentication for a company admin or owner who lost their authenticator. Platform Support or an elevated super admin asks after three identity checks with a ticket, naming a second platform super admin who alone decides. On approval the person's authenticators, recovery codes and sessions are removed and they enrol again.",
+  "objects": [
+    {
+      "name": "Admin MFA reset request",
+      "fields": [
+        "person (an active admin or owner of a company)",
+        "company",
+        "identity checks: call-back, sponsor, ID (all required)",
+        "reason (fixed list)",
+        "what was verified (>= 10 characters)",
+        "ticket (e.g. SEC-1234)",
+        "named approver (a super admin, not the requester or subject)",
+        "status",
+        "expires (24 h)"
+      ],
+      "ownedBy": "the requester (requested_by); decided only by the named approver"
+    }
+  ],
+  "states": [
+    {
+      "name": "Pending",
+      "meaning": "Waiting for the named super admin (24 h)."
+    },
+    {
+      "name": "Approved",
+      "meaning": "Reset applied: authenticators and recovery codes removed, all sessions ended, person told."
+    },
+    {
+      "name": "Rejected",
+      "meaning": "Named approver refused it."
+    },
+    {
+      "name": "Withdrawn",
+      "meaning": "Requester withdrew it."
+    },
+    {
+      "name": "Expired",
+      "meaning": "Not decided within 24 h (recorded when someone next tries to decide it)."
+    }
+  ],
+  "transitions": [
+    {
+      "from": "(none)",
+      "to": "Pending",
+      "action": "Create / Submit for review",
+      "by": "Platform Support (no elevation) or an elevated Platform Super Admin"
+    },
+    {
+      "from": "Pending",
+      "to": "Approved",
+      "action": "Approve",
+      "by": "the named Platform Super Admin, elevated"
+    },
+    {
+      "from": "Pending",
+      "to": "Rejected",
+      "action": "Reject",
+      "by": "the named Platform Super Admin, elevated"
+    },
+    {
+      "from": "Pending",
+      "to": "Withdrawn",
+      "action": "Withdraw",
+      "by": "the requester"
+    },
+    {
+      "from": "Pending",
+      "to": "Expired",
+      "action": "Expiry",
+      "by": "time (24 h)"
+    }
+  ],
+  "steps": [
+    "**Platform Support** (or an elevated **Platform Super Admin**) confirms the three identity checks (call-back to a number on record, a sponsor admin or owner of the same company, ID), picks a reason, describes what was verified, gives a ticket and names a second super admin → the server checks the subject is still an admin/owner, the named approver is a super admin other than the requester and the subject, and no reset is pending → request recorded; the named approver gets an in-app notice",
+    "**The named Platform Super Admin**, elevated, approves with a reason → the server re-checks the person is still an admin or owner of that company → the reset is recorded in the platform and company logs, their authenticators and recovery codes are removed and every session ends → the person gets an in-app notice and an email and enrols again at next sign-in"
+  ],
+  "sod": [
+    "Requester (support, or elevated super) != named approver (a platform super admin) != subject; nobody resets their own MFA.",
+    "Only the named approver may approve or reject (server route check); the database trigger forbids the requester and the subject from voting.",
+    "The approver needs a live elevation; the apply step writes the company's log through platform_company_audit, which the database allows only for an elevated super admin.",
+    "One vote; reason >= 10; 24 h expiry; the requester can withdraw but never reject. Platform approvals are never delegated."
+  ],
+  "deletion": [
+    "Requests are never deleted (status only). The reset deletes the person's authenticators (Supabase) and recovery codes and ends their sessions; nothing else of the account changes."
+  ],
+  "notifications": [
+    {
+      "trigger": "Reset requested",
+      "recipients": "the named approver",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "Reset approved",
+      "recipients": "the person reset",
+      "channel": "in-app and email"
+    },
+    {
+      "trigger": "Reset approved",
+      "recipients": "the company (its audit log)",
+      "channel": "in-app (audit log)"
+    }
+  ],
+  "auditEvents": [
+    {
+      "event": "approval.mfa-reset-admin.requested",
+      "when": "request",
+      "fields": "requester, subject, company, ticket, named approver, identity checks, IP <IP>"
+    },
+    {
+      "event": "approval.mfa-reset-admin.approved / rejected / withdrawn / expired",
+      "when": "decision steps",
+      "fields": "actor, request, reason"
+    },
+    {
+      "event": "mfa.reset.approved",
+      "when": "applied (platform and company logs)",
+      "fields": "person, company, ticket, identity checks, requester and approver, effects"
+    }
+  ],
+  "edgeCases": [
+    {
+      "case": "Owner leaves the company",
+      "behaviour": "If the person is no longer an admin or owner of that company when the approver decides, the apply step refuses and the request must be rejected."
+    },
+    {
+      "case": "Role downgraded mid-workflow",
+      "behaviour": "A subject demoted below admin/owner is refused at apply; a named approver who stops being an active super admin cannot decide, and the request expires after 24 h (no reassignment)."
+    },
+    {
+      "case": "Record reassigned",
+      "behaviour": "The named approver cannot be changed; withdraw and ask again. Platform approvals are never delegated."
+    },
+    {
+      "case": "Plan limit reached",
+      "behaviour": "One pending reset per person; a request needs another active super admin to name; no plan limit."
+    },
+    {
+      "case": "File upload rejected",
+      "behaviour": "No uploads in this module (identity evidence is attested in text, not uploaded)."
+    }
+  ],
+  "specific": [
+    {
+      "q": "Who requests an admin-level MFA reset?",
+      "a": "Platform Support (no elevation needed, since it only asks) or a Platform Super Admin with a live elevation, for an active admin or owner of a company that is not closed. Never for oneself."
+    },
+    {
+      "q": "What identity checks are required?",
+      "a": "All three must be confirmed: a call-back to the phone number the company already has on record, confirmation by another admin or owner of the same company (sponsor), and a government ID or the company's own identity process; plus a reason from a fixed list, a description of what was verified (>= 10 characters) and a ticket. They are attestations by the requester; no evidence file is stored."
+    },
+    {
+      "q": "Who approves?",
+      "a": "Only the named second approver: an active platform super admin chosen at request time who is neither the requester nor the person reset, in a live elevation, with a reason; the request expires after 24 hours. The requester may withdraw, never reject."
+    },
+    {
+      "q": "What happens to the account?",
+      "a": "On approval: the person's authenticators (Supabase) and recovery codes are removed and every session in every company ends; they get an in-app notice and an email and must enrol a new authenticator at their next sign-in. The platform log and the company's own log record mfa.reset.approved. Password and memberships are unchanged."
+    },
+    {
+      "q": "Can company admins reset MFA?",
+      "a": "Not in this module. Members are reset by their own company in the People module (company admin requests, three checks, a named admin or owner approves, two approvers for a privileged member). Company roles cannot open the Admin Console: every admin/mfa route refuses a company session."
+    }
+  ],
+  "demoDifferences": [
+    "Demo requests live in the in-memory approvals engine with one seeded request (fresh 24 h expiry) and name-based four-eyes; production compares user ids and persists requests.",
+    "In the demo the requester withdraws through the MFA service; in production the screen calls the elevated platform route (see gaps)."
+  ],
+  "actions": [
+    {
+      "action": "View (list)",
+      "cells": {
+        "super": "Y",
+        "support": "Y",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Names and emails of every company's admins and owners (no other members) with MFA status, requests and history.",
+        "support": "Same."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const mfaData = staff(async (d, _r, c) => {",
+          "what": "admins, owners, requests"
+        },
+        {
+          "file": "supabase/migrations/0010_platform_records.sql",
+          "find": "create or replace function public.platform_company_admins()",
+          "what": "database: platform staff only, admins and owners only"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "return m && m.status === \"Active\" ? { role: m.role, platform: false, company: m.company } : null;",
+          "what": "a company session always carries platform: false (role from the active membership), so every platform-staff gate refuses company roles"
+        },
+        {
+          "file": "front-end/src/data/roles.json",
+          "find": "\"ROLE_MODS\"",
+          "what": "only super/super2 (admin: *) and support (admin: customers, billing, rates, mfa, adminlog, security) have the admin space; company roles have ws modules only"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
+          "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
+        }
+      ]
+    },
+    {
+      "action": "View (detail)",
+      "cells": {
+        "super": "Y",
+        "support": "Y",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const mfaData = staff(async (d, _r, c) => {",
+          "what": "request detail (reason, ticket, named approver) in the same data"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
+          "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
+        }
+      ]
+    },
+    {
+      "action": "Create",
+      "cells": {
+        "super": "C",
+        "support": "C",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Live elevation; three identity checks, reason from the list, details >= 10, ticket, a named super admin who is neither the requester nor the subject; one pending per person; never their own.",
+        "support": "No elevation needed (it only asks); same checks; the named super admin decides."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const mfaRequest = staff(async (d, r, c) => {",
+          "what": "request: any platform staff"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "if (c.a.role === \"super\" && !(await d.plat.elevation(c.p.id, d.now()))) return err(403, ELEVATE);",
+          "what": "super admins must be elevated"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "if (!MFA_CHECKS.every((x) => checks.includes(x))) return err(400, \"Confirm all three identity checks before submitting.\");",
+          "what": "three checks"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "if (!supers.includes(named) || named === c.p.id || named === userId) return err(400, \"Choose a named approver from the eligible people.\");",
+          "what": "named approver rules"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "if (userId === c.p.id) return err(403, \"You cannot reset your own MFA.\");",
+          "what": "no self-reset"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
+          "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
+        }
+      ]
+    },
+    {
+      "action": "Edit",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "\"GET admin/mfa\": mfaData, \"POST admin/mfa/requests\": mfaRequest, \"POST admin/mfa/requests/:id/withdraw\": mfaWithdraw,",
+          "what": "MFA routes: list, request, withdraw only"
+        }
+      ]
+    },
+    {
+      "action": "Edit after approval",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "\"GET admin/mfa\": mfaData, \"POST admin/mfa/requests\": mfaRequest, \"POST admin/mfa/requests/:id/withdraw\": mfaWithdraw,",
+          "what": "MFA routes: list, request, withdraw only"
+        }
+      ]
+    },
+    {
+      "action": "Assign / reassign",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "\"GET admin/mfa\": mfaData, \"POST admin/mfa/requests\": mfaRequest, \"POST admin/mfa/requests/:id/withdraw\": mfaWithdraw,",
+          "what": "MFA routes: list, request, withdraw only"
+        },
+        {
+          "file": "docs/security/SOD_MATRIX.md",
+          "find": "Admin Console approvals (elevated, super admin) are never delegated.",
+          "what": "no delegation or reassignment of the named approver"
+        }
+      ]
+    },
+    {
+      "action": "Submit for review",
+      "cells": {
+        "super": "C",
+        "support": "C",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "The request is the submission: elevated, checks and ticket, named approver.",
+        "support": "Same, without elevation."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "kind: \"mfa-reset-admin\", title, subject: userId, ttlMs: 24 * HOUR, forbid: [userId],",
+          "what": "24 h request, subject forbidden from deciding"
+        },
+        {
+          "file": "front-end/src/server/platform.ts",
+          "find": "values (null, $1, $2, $3, $4, 1, '{super}', $8::uuid[], $5, $6, $7, 'admin') returning id",
+          "what": "every platform request needs one vote from approver role super, domain admin, no company"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
+          "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
+        }
+      ]
+    },
+    {
+      "action": "Approve",
+      "cells": {
+        "super": "C",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Only the named super admin, elevated, reason >= 10; never the requester or the subject; applied only if the person is still an admin or owner of that company."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const approvalDecide = elevated(async (d, r, c) => {",
+          "what": "every platform request decision (approve, reject, withdraw) goes through the elevated wrapper"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "if (row?.payload.named && row.payload.named !== c.p.id) return err(403,",
+          "what": "only the named approver decides"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "is no longer an admin or owner of",
+          "what": "re-check at apply"
+        },
+        {
+          "file": "front-end/src/lib/rules.ts",
+          "find": "if (same(d.key, a.requestedBy)) return \"Segregation of duties: you cannot approve your own request.\";",
+          "what": "the requester can never approve or reject their own request"
+        },
+        {
+          "file": "supabase/migrations/0003_tenancy_foundation.sql",
+          "find": "create trigger approval_vote_guard before insert on public.approval_votes",
+          "what": "database trigger: the requester (or a forbidden person) can never vote, whatever the server does"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "if (c.a.role !== \"super\") return err(403, \"Not permitted.\");",
+          "what": "changes: platform super admin only (support refused)"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? fn(d, r, c) : err(403, \"Not permitted.\")));",
+          "what": "Admin Console routes (admin.ts): platform staff only, 403 for any company session"
+        }
+      ]
+    },
+    {
+      "action": "Reject / return",
+      "cells": {
+        "super": "C",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Only the named super admin, elevated, reason >= 10."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const approvalDecide = elevated(async (d, r, c) => {",
+          "what": "every platform request decision (approve, reject, withdraw) goes through the elevated wrapper"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "if (row?.payload.named && row.payload.named !== c.p.id) return err(403,",
+          "what": "only the named approver decides"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "if (c.a.role !== \"super\") return err(403, \"Not permitted.\");",
+          "what": "changes: platform super admin only (support refused)"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? fn(d, r, c) : err(403, \"Not permitted.\")));",
+          "what": "Admin Console routes (admin.ts): platform staff only, 403 for any company session"
+        }
+      ]
+    },
+    {
+      "action": "Comment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "\"GET admin/mfa\": mfaData, \"POST admin/mfa/requests\": mfaRequest, \"POST admin/mfa/requests/:id/withdraw\": mfaWithdraw,",
+          "what": "MFA routes: list, request, withdraw only"
+        }
+      ]
+    },
+    {
+      "action": "Upload attachment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "\"GET admin/mfa\": mfaData, \"POST admin/mfa/requests\": mfaRequest, \"POST admin/mfa/requests/:id/withdraw\": mfaWithdraw,",
+          "what": "MFA routes: list, request, withdraw only"
+        }
+      ]
+    },
+    {
+      "action": "Download / export",
+      "cells": {
+        "super": "Y",
+        "support": "Y",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "CSV of the loaded admins list and history, built in the browser; not audited.",
+        "support": "Same."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/features/mfa/ApiMfa.tsx",
+          "find": "exportName=\"mfa-resets\"",
+          "what": "history CSV"
+        },
+        {
+          "file": "front-end/src/features/mfa/ApiMfa.tsx",
+          "find": "exportName=\"company-admins\"",
+          "what": "admins CSV"
+        },
+        {
+          "file": "front-end/src/components/ui/DataTable.tsx",
+          "find": "const exportSelected = () => {",
+          "what": "table export is built in the browser from rows already loaded (no server call, no audit entry)"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
+          "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
+        }
+      ]
+    },
+    {
+      "action": "Archive",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "\"GET admin/mfa\": mfaData, \"POST admin/mfa/requests\": mfaRequest, \"POST admin/mfa/requests/:id/withdraw\": mfaWithdraw,",
+          "what": "MFA routes: list, request, withdraw only"
+        }
+      ]
+    },
+    {
+      "action": "Restore",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "\"GET admin/mfa\": mfaData, \"POST admin/mfa/requests\": mfaRequest, \"POST admin/mfa/requests/:id/withdraw\": mfaWithdraw,",
+          "what": "MFA routes: list, request, withdraw only"
+        }
+      ]
+    },
+    {
+      "action": "Soft delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "\"GET admin/mfa\": mfaData, \"POST admin/mfa/requests\": mfaRequest, \"POST admin/mfa/requests/:id/withdraw\": mfaWithdraw,",
+          "what": "MFA routes: list, request, withdraw only"
+        }
+      ]
+    },
+    {
+      "action": "Hard delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "\"GET admin/mfa\": mfaData, \"POST admin/mfa/requests\": mfaRequest, \"POST admin/mfa/requests/:id/withdraw\": mfaWithdraw,",
+          "what": "MFA routes: list, request, withdraw only"
+        }
+      ]
+    },
+    {
+      "action": "Change owner",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "\"GET admin/mfa\": mfaData, \"POST admin/mfa/requests\": mfaRequest, \"POST admin/mfa/requests/:id/withdraw\": mfaWithdraw,",
+          "what": "MFA routes: list, request, withdraw only"
+        }
+      ]
+    },
+    {
+      "action": "Bulk import",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "\"GET admin/mfa\": mfaData, \"POST admin/mfa/requests\": mfaRequest, \"POST admin/mfa/requests/:id/withdraw\": mfaWithdraw,",
+          "what": "MFA routes: list, request, withdraw only"
+        }
+      ]
+    },
+    {
+      "action": "Bulk edit",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "\"GET admin/mfa\": mfaData, \"POST admin/mfa/requests\": mfaRequest, \"POST admin/mfa/requests/:id/withdraw\": mfaWithdraw,",
+          "what": "MFA routes: list, request, withdraw only"
+        }
+      ]
+    },
+    {
+      "action": "Withdraw own request",
+      "cells": {
+        "super": "C",
+        "support": "C",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Requester only, while pending; the production screen calls the platform route, which needs a live elevation.",
+        "support": "Requester only, while pending; the server's MFA withdraw route allows it without elevation, but the production screen calls the elevated platform route instead, so support is refused there (see gaps)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const mfaWithdraw = staff(async (d, r, c) => {",
+          "what": "server route: any staff requester, no elevation"
+        },
+        {
+          "file": "front-end/src/lib/rules.ts",
+          "find": "if (!same(d.key, a.requestedBy)) return \"Only the requester can withdraw a request.\";",
+          "what": "requester only"
+        },
+        {
+          "file": "front-end/src/features/mfa/ApiMfa.tsx",
+          "find": "return <RequestsTable id=\"mfa-requests-api\" load={load} decide={platform.decidePlatformRequest}",
+          "what": "screen uses the generic platform decision route"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
+          "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Apply the reset (effects on approval)",
+      "cells": {
+        "super": "C",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Happens only inside the named approver's approval: authenticators and recovery codes removed, all sessions ended, person and company log told."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "await d.auth.resetMfa(uid); await d.store.replaceRecovery(uid, []);",
+          "what": "effects"
+        },
+        {
+          "file": "supabase/migrations/0010_platform_records.sql",
+          "find": "create or replace function public.platform_company_audit(",
+          "what": "company log write: database requires an elevated super admin"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? fn(d, r, c) : err(403, \"Not permitted.\")));",
+          "what": "Admin Console routes (admin.ts): platform staff only, 403 for any company session"
+        }
+      ],
+      "extra": true
+    }
+  ],
+  "gaps": [
+    {
+      "id": "GAP-080",
+      "title": "Platform Support cannot withdraw its own MFA reset request from the production screen",
+      "category": "UI/API mismatch",
+      "description": "The server has a staff route to withdraw an MFA reset without elevation (meant for support), but the production MFA screen sends Withdraw to the generic platform decision route, which only an elevated super admin may call. A support requester sees a Withdraw button that is always refused, so a mistaken request stays pending until the named approver rejects it or it expires.",
+      "evidence": [
+        {
+          "file": "front-end/src/features/mfa/ApiMfa.tsx",
+          "find": "return <RequestsTable id=\"mfa-requests-api\" load={load} decide={platform.decidePlatformRequest}",
+          "what": "MFA screen uses the platform route"
+        },
+        {
+          "file": "front-end/src/services/platform.ts",
+          "find": "export const decidePlatformRequest =",
+          "what": "POST admin/approvals/:id/withdraw"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "if (c.a.role !== \"super\") return err(403, \"Not permitted.\");",
+          "what": "changes: platform super admin only (support refused)"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const mfaWithdraw = staff(async (d, r, c) => {",
+          "what": "unused staff withdraw route"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Have the MFA screen call POST admin/mfa/requests/:id/withdraw for withdrawals (keep the elevated route for approve and reject)."
+    },
+    {
+      "id": "GAP-081",
+      "title": "Expiry of platform requests is audited only if someone later tries to decide them",
+      "category": "Not audit-logged",
+      "description": "A pending platform request (MFA reset, company, billing, rates, erasure, purge) is marked Expired and approval.<kind>.expired is written only inside a later decision attempt. Requests nobody touches after 24 hours are shown as Expired but never recorded as such, although SOD_MATRIX says expiry is audited.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/platform.ts",
+          "find": "if (a && a.status === \"Pending\" && a.expiresAt <= at) { await q.query(\"update approvals set status = 'Expired' where id = $1\", [id]);",
+          "what": "expiry written only during a decision"
+        },
+        {
+          "file": "docs/security/SOD_MATRIX.md",
+          "find": "and expiry is audited",
+          "what": "documented rule"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Run a scheduled sweep that marks overdue platform requests Expired and writes approval.<kind>.expired."
+    }
+  ]
+}

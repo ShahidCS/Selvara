@@ -1,0 +1,744 @@
+{
+  "slug": "admin-elevation",
+  "name": "Elevated Access",
+  "area": "Admin Console",
+  "routes": [
+    "/admin/elevation"
+  ],
+  "purpose": "A platform super admin starts a time-boxed elevation (reason, ticket, 60 minutes at most) before any Admin Console change; without one the console is read-only. Signing out, ending it or reaching its end time drops back to read-only. An elevation never opens a company's workspace (that is a separate read-only support session on a customer's grant).",
+  "objects": [
+    {
+      "name": "Elevation",
+      "fields": [
+        "person",
+        "reason (>= 15 characters)",
+        "ticket (pattern like SEC-1234)",
+        "start",
+        "end (1-60 minutes)",
+        "ended time"
+      ],
+      "ownedBy": "the elevated super admin (user_id); never transferable"
+    }
+  ],
+  "states": [
+    {
+      "name": "None (read-only)",
+      "meaning": "Console browsable; every change refused with 'Elevate to make changes.'"
+    },
+    {
+      "name": "Live",
+      "meaning": "Changes allowed for this super admin until the end time."
+    },
+    {
+      "name": "Ended / Expired",
+      "meaning": "Ended early, at sign-out, or ran out."
+    }
+  ],
+  "transitions": [
+    {
+      "from": "None",
+      "to": "Live",
+      "action": "Create (start an elevation)",
+      "by": "a Platform Super Admin"
+    },
+    {
+      "from": "Live",
+      "to": "Ended",
+      "action": "End now / sign out",
+      "by": "the same super admin"
+    },
+    {
+      "from": "Live",
+      "to": "Expired",
+      "action": "Time runs out",
+      "by": "time (<= 60 min)"
+    }
+  ],
+  "steps": [
+    "**Platform Super Admin** enters a reason (>= 15 characters), a ticket and 15, 30 or 60 minutes → the server checks the rules and that no elevation or support session is live → the elevation is stored (the database also enforces the 60-minute cap and one live row) and platform.elevation.started is logged with the ticket and reason",
+    "**Platform Super Admin** makes changes in the console → every change route checks the role and the live elevation; database functions and row policies check app_elevated_super again",
+    "**Platform Super Admin** presses End now or signs out → platform.elevation.ended is logged; a run-out elevation just stops working"
+  ],
+  "sod": [
+    "Only platform super admins elevate; support never can. An elevation belongs to one person and is never inherited.",
+    "An elevation alone never completes a four-eyes action: the second approver must be a different super admin with their own live elevation.",
+    "One live elevation or support session per person (unique index)."
+  ],
+  "deletion": [
+    "Elevation rows are never deleted (no DELETE privilege); they end by time or status."
+  ],
+  "notifications": [
+    {
+      "trigger": "Elevation started",
+      "recipients": "none (no alert to anyone)",
+      "channel": "none"
+    }
+  ],
+  "auditEvents": [
+    {
+      "event": "platform.elevation.started",
+      "when": "start",
+      "fields": "actor, minutes, ticket, reason, IP <IP>"
+    },
+    {
+      "event": "platform.elevation.ended",
+      "when": "ended early or at sign-out while live",
+      "fields": "actor, 'ended early' or 'signed out'"
+    }
+  ],
+  "edgeCases": [
+    {
+      "case": "Owner leaves the company",
+      "behaviour": "Elevation is per person: a super admin whose staff row is no longer Active loses their session at the next request, and the database's app_elevated_super check fails."
+    },
+    {
+      "case": "Role downgraded mid-workflow",
+      "behaviour": "The server checks role super before the elevation on every change, and app_elevated_super requires the current staff role super; a live row of a downgraded person unlocks nothing."
+    },
+    {
+      "case": "Record reassigned",
+      "behaviour": "Not possible: an elevation is never transferred to another person."
+    },
+    {
+      "case": "Plan limit reached",
+      "behaviour": "One live elevation or support session per person; 60 minutes at most (no extension)."
+    },
+    {
+      "case": "File upload rejected",
+      "behaviour": "No uploads in this module."
+    }
+  ],
+  "specific": [
+    {
+      "q": "Who can elevate, and with what?",
+      "a": "Only an active Platform Super Admin (staff role super). A reason of at least 15 characters, a ticket reference matching [A-Z]{2,6}-digits, and 1 to 60 minutes (the screen offers 15, 30, 60). The database enforces the reason length, a ticket, the 60-minute cap and one live elevation (or support session) per person. No fresh passkey or other step-up is asked at elevation time; the passkey is required only at sign-in."
+    },
+    {
+      "q": "What does an elevation unlock?",
+      "a": "Every Admin Console change route: company create/suspend/reactivate requests and the first-admin email, deciding or withdrawing platform requests, billing (accounts, price-list requests, invoices, finance actions, payment links, plan decisions), rates (refresh, release, reject, override), asking for an admin MFA reset, lifting sign-in blocks, account erasure (ask, cancel, complete) and switching retention deletion on or off. It also satisfies the database's app_elevated_super check. It never opens a company workspace."
+    },
+    {
+      "q": "What still needs a second super admin?",
+      "a": "Creating, suspending and reactivating a company; price-list changes; credits, refunds, mark-paid and voids above USD 1,000 or without an applied rate; every write-off; releasing a held rate and every rate or tax override; admin-level MFA resets (the named approver); account erasure; switching retention deletion on. The second person must be a different super admin with their own live elevation."
+    },
+    {
+      "q": "What can Platform Support never do?",
+      "a": "Elevate; approve, reject or withdraw any platform request (except withdrawing its own MFA reset on the server route); create, suspend or reactivate companies; change billing, prices, invoices or rates; lift sign-in blocks; ask for, cancel or complete an erasure; switch retention deletion; change anything in a company workspace (support sessions are read-only and limited to members, the sign-in setting and the audit log). Support may read the whole console, ask for admin MFA resets, open read-only support sessions on a live grant and answer help questions."
+    },
+    {
+      "q": "Can company roles reach this module?",
+      "a": "No: the admin/elevation routes refuse any company session, and company roles have no admin space in ROLE_MODS."
+    }
+  ],
+  "demoDifferences": [
+    "The demo elevation is browser state with a simulated hardware-key prompt and logs admin.elevated / admin.elevation.expired; production stores it on the server and does not ask for a key at elevation.",
+    "The demo page lists synthetic customer support grants; production does this in Customers & Usage."
+  ],
+  "actions": [
+    {
+      "action": "View (list)",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
+          "what": "elevation routes: read own, start, end"
+        }
+      ]
+    },
+    {
+      "action": "View (detail)",
+      "cells": {
+        "super": "Y",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Own live elevation only.",
+        "support": "Elevated Access is not one of Platform Support's modules; the server answers \"no elevation\" and support never elevates."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const elevationGet = staff(async (d, _r, c) => ok({ elevation: await d.plat.elevation(c.p.id, d.now()), canElevate: c.a.role === \"super\" }));",
+          "what": "own elevation only"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "return m && m.status === \"Active\" ? { role: m.role, platform: false, company: m.company } : null;",
+          "what": "a company session always carries platform: false (role from the active membership), so every platform-staff gate refuses company roles"
+        },
+        {
+          "file": "front-end/src/data/roles.json",
+          "find": "\"ROLE_MODS\"",
+          "what": "only super/super2 (admin: *) and support (admin: customers, billing, rates, mfa, adminlog, security) have the admin space; company roles have ws modules only"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? fn(d, r, c) : err(403, \"Not permitted.\")));",
+          "what": "Admin Console routes (admin.ts): platform staff only, 403 for any company session"
+        }
+      ]
+    },
+    {
+      "action": "Create",
+      "cells": {
+        "super": "C",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Reason >= 15, ticket like SEC-1234, 1-60 minutes; one live elevation or support session at a time; the database enforces the cap and the single live row."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "if (c.a.role !== \"super\") return err(403, \"Only platform super admins can elevate.\");",
+          "what": "super only"
+        },
+        {
+          "file": "front-end/src/lib/rules.ts",
+          "find": "export function elevationBlock(e: { reason: string; ticket: string; minutes: number }): string | null {",
+          "what": "reason, ticket, duration rules"
+        },
+        {
+          "file": "supabase/migrations/0003_tenancy_foundation.sql",
+          "find": "check (expires_ms > started_ms and expires_ms - started_ms <= 3600000)",
+          "what": "database: 60-minute cap"
+        },
+        {
+          "file": "supabase/migrations/0006_platform_console.sql",
+          "find": "create unique index if not exists elevations_one_live on public.elevations (user_id) where ended_ms is null;",
+          "what": "database: one live elevation"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? fn(d, r, c) : err(403, \"Not permitted.\")));",
+          "what": "Admin Console routes (admin.ts): platform staff only, 403 for any company session"
+        }
+      ]
+    },
+    {
+      "action": "Edit",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "supabase/migrations/0003_tenancy_foundation.sql",
+          "find": "check (expires_ms > started_ms and expires_ms - started_ms <= 3600000)",
+          "what": "no route extends or changes a running elevation"
+        }
+      ]
+    },
+    {
+      "action": "Edit after approval",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
+          "what": "elevation routes: read own, start, end"
+        }
+      ]
+    },
+    {
+      "action": "Assign / reassign",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
+          "what": "elevation routes: read own, start, end"
+        }
+      ]
+    },
+    {
+      "action": "Submit for review",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
+          "what": "elevation routes: read own, start, end"
+        }
+      ]
+    },
+    {
+      "action": "Approve",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
+          "what": "elevation routes: read own, start, end"
+        }
+      ]
+    },
+    {
+      "action": "Reject / return",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
+          "what": "elevation routes: read own, start, end"
+        }
+      ]
+    },
+    {
+      "action": "Comment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
+          "what": "elevation routes: read own, start, end"
+        }
+      ]
+    },
+    {
+      "action": "Upload attachment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
+          "what": "elevation routes: read own, start, end"
+        }
+      ]
+    },
+    {
+      "action": "Download / export",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
+          "what": "elevation routes: read own, start, end"
+        }
+      ]
+    },
+    {
+      "action": "Archive",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
+          "what": "elevation routes: read own, start, end"
+        }
+      ]
+    },
+    {
+      "action": "Restore",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
+          "what": "elevation routes: read own, start, end"
+        }
+      ]
+    },
+    {
+      "action": "Soft delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
+          "what": "elevation routes: read own, start, end"
+        }
+      ]
+    },
+    {
+      "action": "Hard delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
+          "what": "elevation routes: read own, start, end"
+        }
+      ]
+    },
+    {
+      "action": "Change owner",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
+          "what": "elevation routes: read own, start, end"
+        }
+      ]
+    },
+    {
+      "action": "Bulk import",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
+          "what": "elevation routes: read own, start, end"
+        }
+      ]
+    },
+    {
+      "action": "Bulk edit",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
+          "what": "elevation routes: read own, start, end"
+        }
+      ]
+    },
+    {
+      "action": "End an elevation early",
+      "cells": {
+        "super": "C",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Own live elevation only; also ended automatically at sign-out."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const elevationEnd = staff(async (d, r, c) => {",
+          "what": "end route"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "await d.plat.endElevation(c.p.id, d.now(), entry(d, r, actorOf(c.p, c.a), \"platform.elevation.ended\", \"signed out\"));",
+          "what": "sign-out ends it"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? fn(d, r, c) : err(403, \"Not permitted.\")));",
+          "what": "Admin Console routes (admin.ts): platform staff only, 403 for any company session"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Make an Admin Console change (what elevation unlocks)",
+      "cells": {
+        "super": "C",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Every elevated change route checks role super and a live elevation, and database writes check app_elevated_super again. Staff actions that need no elevation: asking for or withdrawing an admin MFA reset, answering, closing and reopening help questions, opening and closing a support session, ending one's own elevation."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "if (c.a.role !== \"super\") return err(403, \"Not permitted.\");",
+          "what": "changes: platform super admin only (support refused)"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "return (await d.plat.elevation(c.p.id, d.now())) ? fn(d, r, c) : err(403, ELEVATE_FIRST);",
+          "what": "changes need a live elevation"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "return (await d.plat.elevation(c.p.id, d.now())) ? fn(d, r, c) : err(403, ELEVATE);",
+          "what": "admin8 changes: super admin with a live elevation (the role check precedes it)"
+        },
+        {
+          "file": "supabase/migrations/0006_platform_console.sql",
+          "find": "create or replace function public.app_elevated_super()",
+          "what": "database check: active platform super admin with a live elevation"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? fn(d, r, c) : err(403, \"Not permitted.\")));",
+          "what": "Admin Console routes (admin.ts): platform staff only, 403 for any company session"
+        }
+      ],
+      "extra": true
+    }
+  ],
+  "gaps": [
+    {
+      "id": "GAP-084",
+      "title": "Starting an elevation asks for no passkey or other step-up",
+      "category": "Missing server check",
+      "description": "CONTROLS ACC-04 lists 'hardware key in production' for every elevation and SOD_MATRIX section 6 asks for step-up on sensitive actions. The server starts an elevation on reason, ticket and duration only; the passkey is checked at sign-in, so a hijacked signed-in session of a super admin (idle limit 15 minutes, absolute 12 hours) can elevate without the key.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "if (c.a.role !== \"super\") return err(403, \"Only platform super admins can elevate.\");",
+          "what": "elevation start checks"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "\"platform.elevation.started\"",
+          "what": "no re-authentication before the elevation is recorded"
+        },
+        {
+          "file": "docs/security/CONTROLS.md",
+          "find": "hardware key in production",
+          "what": "documented control"
+        }
+      ],
+      "risk": "M",
+      "recommendation": "Require a fresh WebAuthn assertion (user verification) for the super admin's passkey in POST admin/elevation, and record that it was given."
+    },
+    {
+      "id": "GAP-085",
+      "title": "Deputy alert and combined-role controls are not implemented",
+      "category": "Not implemented",
+      "description": "SOD_MATRIX section 16 says every super-admin elevation alerts the deputy, approvals in combined-role mode are flagged combined_mode, and platform four-eyes waits without an active deputy, as compensating controls for accepted risk R-66. The current server sends no alert on elevation and has no deputy or combined-mode concept; four-eyes counts distinct user ids only.",
+      "evidence": [
+        {
+          "file": "docs/security/SOD_MATRIX.md",
+          "find": "Every super-admin elevation alerts the deputy.",
+          "what": "documented compensating control"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "\"platform.elevation.started\"",
+          "what": "elevation start writes an audit entry only"
+        }
+      ],
+      "risk": "M",
+      "recommendation": "Either implement the deputy alert and combined_mode flag now or state in SOD_MATRIX section 16 that they arrive with back-end v2 and which interim control covers R-66."
+    },
+    {
+      "id": "GAP-086",
+      "title": "An elevation that runs out is not recorded as expired",
+      "category": "Not audit-logged",
+      "description": "SOD_MATRIX section 2 says elevation start, end and expiry are audited. The server writes an end entry only when a live elevation is ended early or at sign-out; one that runs out is closed silently.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/platform.ts",
+          "find": "// only a live one is worth an entry",
+          "what": "no entry for a run-out elevation"
+        },
+        {
+          "file": "docs/security/SOD_MATRIX.md",
+          "find": "audited start/end/expiry",
+          "what": "documented rule"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Write platform.elevation.expired when an elevation passes its end time (on the next request or by a sweep)."
+    }
+  ]
+}

@@ -1,0 +1,811 @@
+{
+  "slug": "commitments",
+  "name": "Commitments",
+  "area": "Workspace › Customer trust",
+  "routes": [
+    "/ws/commitments"
+  ],
+  "purpose": "Contractual commitments made to customers (one key clause per imported contract), compared with the company's standard terms, and the incident clock that tracks the 48-hour customer breach-notice deadline. Only Company Admins and Owners open the module.",
+  "objects": [
+    {
+      "name": "Commitment",
+      "fields": [
+        "id CM-n",
+        "contract name (required, 160)",
+        "detail (200, default \"Imported contract\")",
+        "status (Review, OK)",
+        "importer (by, byId)",
+        "date",
+        "reviewedBy",
+        "review note (10+ characters)"
+      ],
+      "ownedBy": "the importer (byId)"
+    },
+    {
+      "name": "Incident",
+      "fields": [
+        "id INC-n",
+        "summary (200, default \"Incident\")",
+        "server start time",
+        "startedBy/startedById",
+        "deadline (start + 48 hours)",
+        "closedAt, closedBy",
+        "outcome (10+ characters)"
+      ],
+      "ownedBy": "the company; the starter is recorded"
+    },
+    {
+      "name": "Standard terms",
+      "fields": [
+        "term",
+        "value"
+      ],
+      "ownedBy": "shared read-only reference catalogue (trustSeed.json)"
+    }
+  ],
+  "states": [
+    {
+      "name": "Review",
+      "meaning": "Imported; waiting for a second person."
+    },
+    {
+      "name": "OK",
+      "meaning": "Reviewed by an admin or owner other than the importer; cannot change afterwards (there is no edit)."
+    },
+    {
+      "name": "Incident active",
+      "meaning": "The clock runs; overdue once the 48-hour deadline passes. One at a time."
+    },
+    {
+      "name": "Incident closed",
+      "meaning": "Closed with an outcome; kept in the history (the last 50 are shown)."
+    }
+  ],
+  "transitions": [
+    {
+      "from": "(new)",
+      "to": "Review",
+      "action": "Import contract",
+      "by": "a Company Admin or Owner"
+    },
+    {
+      "from": "Review",
+      "to": "OK",
+      "action": "Mark reviewed (note)",
+      "by": "a Company Admin or Owner other than the importer"
+    },
+    {
+      "from": "(no active incident)",
+      "to": "Incident active",
+      "action": "Start incident clock",
+      "by": "a Company Admin or Owner"
+    },
+    {
+      "from": "Incident active",
+      "to": "Incident closed",
+      "action": "Close incident (outcome)",
+      "by": "any Company Admin or Owner, including the one who started it"
+    }
+  ],
+  "steps": [
+    "**Admin or Owner** imports a contract's key commitment (name, detail) → status Review.",
+    "A different **Admin or Owner** marks it reviewed with a note of 10+ characters → OK.",
+    "**Admin or Owner** runs the contract analysis → each commitment's figures are compared with the matching standard term (stricter, same, looser, or review by hand); a draft for legal review, audited.",
+    "**Admin or Owner** starts the incident clock (summary) → the server stores the start and the deadline 48 hours later → the page shows it overdue after that.",
+    "**Admin or Owner** closes the incident with an outcome of 10+ characters → kept in the history, noted if closed after the deadline."
+  ],
+  "sod": [
+    "Marking a commitment reviewed: one Admin or Owner other than the importer, with a note (user ids compared).",
+    "Incident clock: one Admin or Owner starts it and any Admin or Owner, including the starter, closes it with an outcome; no second person.",
+    "Contract analysis is advisory (a draft for legal review), not a decision.",
+    "There is no edit route, so a reviewed commitment cannot change; neither can an unreviewed one."
+  ],
+  "deletion": [
+    "No delete route for commitments or incidents; closed incidents stay in the history. Records stay in ws_records (no DELETE grant, migration 0008).",
+    "No retention period applies to these kinds."
+  ],
+  "notifications": [
+    {
+      "trigger": "A contract is imported, reviewed or analysed",
+      "recipients": "nobody",
+      "channel": "none"
+    },
+    {
+      "trigger": "An incident starts, passes its 48-hour deadline or closes",
+      "recipients": "nobody",
+      "channel": "none (shown on the page only; customers are not notified by Selvara)"
+    }
+  ],
+  "auditEvents": [
+    {
+      "event": "contract.imported",
+      "when": "import",
+      "fields": "actor, time, name, id, category Policy, IP <IP>"
+    },
+    {
+      "event": "contract.reviewed",
+      "when": "marked reviewed",
+      "fields": "actor, time, name and the review note, IP <IP>"
+    },
+    {
+      "event": "contract.analysis.run",
+      "when": "analysis",
+      "fields": "actor, time, number of commitments compared, IP <IP>"
+    },
+    {
+      "event": "incident.started",
+      "when": "clock started",
+      "fields": "actor, time, incident id, summary, customer-notice deadline, IP <IP>"
+    },
+    {
+      "event": "incident.closed",
+      "when": "clock closed",
+      "fields": "actor, time, incident id, outcome, whether after the deadline, IP <IP>"
+    }
+  ],
+  "edgeCases": [
+    {
+      "case": "Owner leaves the company",
+      "behaviour": "The importer's user id stays on the commitment and keeps them excluded from reviewing it; any other Admin or Owner reviews. An active incident started by the leaver can be closed by any Admin or Owner. Offboarding changes nothing in this module."
+    },
+    {
+      "case": "Role downgraded mid-workflow",
+      "behaviour": "The role is read on every request; an Admin or Owner moved to any other role loses the module at once. Nothing is pending on a person here."
+    },
+    {
+      "case": "Record reassigned",
+      "behaviour": "Not implemented: no owner or assignee; the importer cannot be changed."
+    },
+    {
+      "case": "Plan limit reached",
+      "behaviour": "No plan limit. One active incident at a time; lists read at most 5,000 records of a kind."
+    },
+    {
+      "case": "File upload rejected",
+      "behaviour": "No uploads in this module: a contract is a name and a short detail, not a file."
+    }
+  ],
+  "specific": [
+    {
+      "q": "Who imports contracts and reviews commitments?",
+      "a": "Company Admins and Owners import. A different Admin or Owner (not the importer) marks a commitment reviewed with a note of 10+ characters. No other role opens the module."
+    },
+    {
+      "q": "Who starts and closes the incident clock, and is the deadline enforced?",
+      "a": "Any Company Admin or Owner starts it (one active at a time) and any Admin or Owner closes it with an outcome of 10+ characters. The server stores the start time and a deadline 48 hours later and shows it overdue; nothing is sent to anyone and closing late is only noted in the audit entry."
+    },
+    {
+      "q": "Is the contract analysis a legal determination?",
+      "a": "No. It compares hours, days and percentages in each commitment with the matching standard term and says stricter, same or looser; anything else is \"review it by hand\". It is a draft for legal review."
+    }
+  ],
+  "demoDifferences": [
+    "The demonstration's contract analysis is fixed text; production computes it from the commitments.",
+    "The demonstration's incident is one global flag with no history; production stores incidents per company with a server time and deadline.",
+    "The demonstration has no Mark reviewed step (production only)."
+  ],
+  "actions": [
+    {
+      "action": "View (list)",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Platform staff never open a company's workspace modules (wsRoute refuses a platform session); a support session reads only the company's members, sign-in setting and audit log (support.ts).",
+        "support": "Platform staff never open a company's workspace modules (wsRoute refuses a platform session); a support session reads only the company's members, sign-in setting and audit log (support.ts).",
+        "analyst": "Commitments is not in their ROLE_MODS.",
+        "employee": "Commitments is not in their ROLE_MODS.",
+        "auditor": "Commitments is not in their ROLE_MODS.",
+        "vendor": "Commitments is not in their ROLE_MODS.",
+        "viewer": "Commitments is not in their ROLE_MODS."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/commitments.ts",
+          "find": "\"GET ws/data/commitments\": data",
+          "what": "data route, module commitments"
+        },
+        {
+          "file": "front-end/src/server/ws/common.ts",
+          "find": "if (mod && !modAllowed(c.a.role, mod)) return err(403, \"Not permitted.\");",
+          "what": "module must be in ROLE_MODS (admin: all; owner: lists commitments; no other role)"
+        }
+      ]
+    },
+    {
+      "action": "View (detail)",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "No separate detail page: the table and incident history show every field.",
+        "owner": "No separate detail page: the table and incident history show every field."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/commitments.ts",
+          "find": "commitments: (await t.list<Commitment>(\"commitment\")).map((x) => x.data).reverse(), terms: STANDARD_TERMS,",
+          "what": "all fields returned"
+        }
+      ]
+    },
+    {
+      "action": "Create",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Import a contract's key commitment (name required).",
+        "owner": "Import a contract's key commitment (name required)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/commitments.ts",
+          "find": "\"POST ws/commitments\": create",
+          "what": "import route"
+        },
+        {
+          "file": "front-end/src/server/ws/commitments.ts",
+          "find": "const manage = (role: string, what: string) => roleBlock(role, what, \"admin\", \"owner\");",
+          "what": "admin or owner for every change"
+        }
+      ]
+    },
+    {
+      "action": "Edit",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/commitments.ts",
+          "find": "\"GET ws/data/commitments\": data, \"POST ws/commitments\": create, \"POST ws/commitments/analysis\": analysis,",
+          "what": "the module's full route table: no edit, delete, reject, comment or upload"
+        }
+      ]
+    },
+    {
+      "action": "Edit after approval",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {
+        "admin": "There is no edit route at all, so a reviewed commitment cannot change."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/commitments.ts",
+          "find": "\"GET ws/data/commitments\": data, \"POST ws/commitments\": create, \"POST ws/commitments/analysis\": analysis,",
+          "what": "the module's full route table: no edit, delete, reject, comment or upload"
+        }
+      ]
+    },
+    {
+      "action": "Assign / reassign",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/commitments.ts",
+          "find": "\"GET ws/data/commitments\": data, \"POST ws/commitments\": create, \"POST ws/commitments/analysis\": analysis,",
+          "what": "the module's full route table: no edit, delete, reject, comment or upload"
+        }
+      ]
+    },
+    {
+      "action": "Submit for review",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {
+        "admin": "An imported commitment starts in Review; there is no separate submit step."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/commitments.ts",
+          "find": "\"GET ws/data/commitments\": data, \"POST ws/commitments\": create, \"POST ws/commitments/analysis\": analysis,",
+          "what": "the module's full route table: no edit, delete, reject, comment or upload"
+        }
+      ]
+    },
+    {
+      "action": "Approve",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Mark reviewed: not the importer; a note of 10+ characters; only while in Review.",
+        "owner": "Mark reviewed: not the importer; a note of 10+ characters; only while in Review."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/commitments.ts",
+          "find": "\"POST ws/commitments/:id/review\": review",
+          "what": "review route"
+        },
+        {
+          "file": "front-end/src/server/ws/commitments.ts",
+          "find": "refuse(\"Segregation of duties: you imported this commitment, so a different admin or owner must review it.\")",
+          "what": "not the importer"
+        }
+      ]
+    },
+    {
+      "action": "Reject / return",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/commitments.ts",
+          "find": "\"GET ws/data/commitments\": data, \"POST ws/commitments\": create, \"POST ws/commitments/analysis\": analysis,",
+          "what": "the module's full route table: no edit, delete, reject, comment or upload"
+        }
+      ]
+    },
+    {
+      "action": "Comment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/commitments.ts",
+          "find": "\"GET ws/data/commitments\": data, \"POST ws/commitments\": create, \"POST ws/commitments/analysis\": analysis,",
+          "what": "the module's full route table: no edit, delete, reject, comment or upload"
+        }
+      ]
+    },
+    {
+      "action": "Upload attachment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/commitments.ts",
+          "find": "\"GET ws/data/commitments\": data, \"POST ws/commitments\": create, \"POST ws/commitments/analysis\": analysis,",
+          "what": "the module's full route table: no edit, delete, reject, comment or upload"
+        }
+      ]
+    },
+    {
+      "action": "Download / export",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "CSV export of the commitments table built in the browser; not written to the audit log.",
+        "owner": "CSV export of the commitments table built in the browser; not written to the audit log."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/features/commitments/CommitmentsModule.tsx",
+          "find": "exportName=\"commitments\"",
+          "what": "export offered"
+        },
+        {
+          "file": "front-end/src/components/ui/DataTable.tsx",
+          "find": "const exportSelected = () => {",
+          "what": "browser-side CSV"
+        }
+      ]
+    },
+    {
+      "action": "Archive",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/commitments.ts",
+          "find": "\"GET ws/data/commitments\": data, \"POST ws/commitments\": create, \"POST ws/commitments/analysis\": analysis,",
+          "what": "the module's full route table: no edit, delete, reject, comment or upload"
+        }
+      ]
+    },
+    {
+      "action": "Restore",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/commitments.ts",
+          "find": "\"GET ws/data/commitments\": data, \"POST ws/commitments\": create, \"POST ws/commitments/analysis\": analysis,",
+          "what": "the module's full route table: no edit, delete, reject, comment or upload"
+        }
+      ]
+    },
+    {
+      "action": "Soft delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/commitments.ts",
+          "find": "\"GET ws/data/commitments\": data, \"POST ws/commitments\": create, \"POST ws/commitments/analysis\": analysis,",
+          "what": "the module's full route table: no edit, delete, reject, comment or upload"
+        },
+        {
+          "file": "supabase/migrations/0008_workspace_records.sql",
+          "find": "grant select, insert, update on public.ws_records, public.ws_counters to selvara_app;",
+          "what": "no DELETE grant on workspace records"
+        }
+      ]
+    },
+    {
+      "action": "Hard delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/commitments.ts",
+          "find": "\"GET ws/data/commitments\": data, \"POST ws/commitments\": create, \"POST ws/commitments/analysis\": analysis,",
+          "what": "the module's full route table: no edit, delete, reject, comment or upload"
+        },
+        {
+          "file": "supabase/migrations/0008_workspace_records.sql",
+          "find": "grant select, insert, update on public.ws_records, public.ws_counters to selvara_app;",
+          "what": "no DELETE grant on workspace records"
+        }
+      ]
+    },
+    {
+      "action": "Change owner",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/commitments.ts",
+          "find": "\"GET ws/data/commitments\": data, \"POST ws/commitments\": create, \"POST ws/commitments/analysis\": analysis,",
+          "what": "the module's full route table: no edit, delete, reject, comment or upload"
+        }
+      ]
+    },
+    {
+      "action": "Bulk import",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/commitments.ts",
+          "find": "\"GET ws/data/commitments\": data, \"POST ws/commitments\": create, \"POST ws/commitments/analysis\": analysis,",
+          "what": "the module's full route table: no edit, delete, reject, comment or upload"
+        }
+      ]
+    },
+    {
+      "action": "Bulk edit",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/commitments.ts",
+          "find": "\"GET ws/data/commitments\": data, \"POST ws/commitments\": create, \"POST ws/commitments/analysis\": analysis,",
+          "what": "the module's full route table: no edit, delete, reject, comment or upload"
+        }
+      ]
+    },
+    {
+      "action": "Run contract analysis",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Advisory comparison with the standard terms; audited.",
+        "owner": "Advisory comparison with the standard terms; audited."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/commitments.ts",
+          "find": "\"POST ws/commitments/analysis\": analysis",
+          "what": "analysis route"
+        }
+      ]
+    },
+    {
+      "action": "Start incident clock",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Only when no incident is active.",
+        "owner": "Only when no incident is active."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/commitments.ts",
+          "find": "\"POST ws/incidents\": start",
+          "what": "start route"
+        },
+        {
+          "file": "front-end/src/server/ws/commitments.ts",
+          "find": "invalid(\"An incident is already active.\")",
+          "what": "one at a time"
+        }
+      ]
+    },
+    {
+      "action": "Close incident",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "An active incident; outcome of 10+ characters; the starter may close it.",
+        "owner": "An active incident; outcome of 10+ characters; the starter may close it."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/commitments.ts",
+          "find": "\"POST ws/incidents/close\": close",
+          "what": "close route"
+        },
+        {
+          "file": "front-end/src/server/ws/commitments.ts",
+          "find": "invalid(\"Describe the outcome (at least 10 characters).\")",
+          "what": "outcome required"
+        }
+      ]
+    }
+  ],
+  "gaps": [
+    {
+      "id": "GAP-058",
+      "title": "Mark reviewed is offered to the importer, who the server refuses",
+      "category": "UI/API mismatch",
+      "description": "The production table shows Mark reviewed on every commitment in Review to any Admin or Owner, including the person who imported it; the server then refuses with a segregation-of-duties message.",
+      "evidence": [
+        {
+          "file": "front-end/src/features/commitments/CommitmentsModule.tsx",
+          "find": "c.status === \"Review\" && can ?",
+          "what": "button shown without an importer check"
+        },
+        {
+          "file": "front-end/src/server/ws/commitments.ts",
+          "find": "if (x.byId === c.actor.id) refuse(",
+          "what": "server refusal"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Disable the button for the importer with the same reason text."
+    },
+    {
+      "id": "GAP-059",
+      "title": "Checklist says incidents also go to the platform log; the server writes only the company log",
+      "category": "Not implemented",
+      "description": "The Commitments checklist says starting and closing an incident write both the workspace log and the platform admin log. The server deliberately writes only the company's own audit log.",
+      "evidence": [
+        {
+          "file": "docs/guides/checklist/commitments.md",
+          "find": "Start and close now both write",
+          "what": "checklist statement"
+        },
+        {
+          "file": "front-end/src/server/ws/commitments.ts",
+          "find": "Everything is written to the company's own audit log, not to the platform's log.",
+          "what": "as built"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Update the checklist (or SOD_MATRIX) to the decision as built."
+    },
+    {
+      "id": "GAP-060",
+      "title": "Commitments export is not audit-logged",
+      "category": "Not audit-logged",
+      "description": "Contract commitments can be exported as CSV in the browser without any audit entry, unlike the risk register and control exports.",
+      "evidence": [
+        {
+          "file": "front-end/src/features/commitments/CommitmentsModule.tsx",
+          "find": "exportName=\"commitments\"",
+          "what": "export offered"
+        },
+        {
+          "file": "front-end/src/server/ws/routes.ts",
+          "find": "\"risk.register.exported\": \"risk\"",
+          "what": "export kinds the audit log accepts"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Record the export through POST ws/exports."
+    }
+  ]
+}

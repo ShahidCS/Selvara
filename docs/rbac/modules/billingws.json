@@ -1,0 +1,665 @@
+{
+  "slug": "billingws",
+  "name": "Billing & Invoices",
+  "area": "Workspace › Settings",
+  "routes": [
+    "/ws/billingws"
+  ],
+  "purpose": "A company admin sees the company's billing account, invoices and payments as the platform's ledger keeps them, asks for a different plan from the next period, and pays an open invoice on the payment provider's own page when card payment is set up. Everything else about billing (accounts, prices, invoices, credits and refunds) is the platform's, in the Admin Console.",
+  "objects": [
+    {
+      "name": "Billing account",
+      "fields": [
+        "plan",
+        "cycle",
+        "currency",
+        "status",
+        "trialEnds",
+        "nextPeriod",
+        "contact (name, email)",
+        "method (as set by the platform)",
+        "pendingPlan"
+      ],
+      "ownedBy": "the platform (set by an elevated platform super admin)"
+    },
+    {
+      "name": "Invoice",
+      "fields": [
+        "id",
+        "period (from, to)",
+        "issued, due",
+        "lines",
+        "subtotal, tax type and rate, tax, total",
+        "paid, credited, refunded, outstanding",
+        "status (Open, Past due, Paid, Void)"
+      ],
+      "ownedBy": "the platform"
+    },
+    {
+      "name": "Plan change request",
+      "fields": [
+        "plan (from the price list)",
+        "at",
+        "byName",
+        "answer (accepted, by, reason)"
+      ],
+      "ownedBy": "the requesting company admin; answered by the platform"
+    },
+    {
+      "name": "Checkout session",
+      "fields": [
+        "invoiceId",
+        "provider session id",
+        "at",
+        "byName"
+      ],
+      "ownedBy": "the company admin who opened it"
+    }
+  ],
+  "states": [
+    {
+      "name": "Plan request: Waiting",
+      "meaning": "Sent to the Selvara team; one at a time; nothing changes yet."
+    },
+    {
+      "name": "Plan request: Accepted / Declined",
+      "meaning": "Accepted plans become the pending plan and apply at the next invoice; declined ones change nothing."
+    },
+    {
+      "name": "Invoice: Open / Past due / Paid / Void",
+      "meaning": "Kept by the platform; paid when the provider confirms a payment or the platform records one."
+    }
+  ],
+  "transitions": [
+    {
+      "from": "(none)",
+      "to": "Plan request: Waiting",
+      "action": "Ask for another plan",
+      "by": "a Company Admin (billing account exists; plan on the price list; none waiting)"
+    },
+    {
+      "from": "Plan request: Waiting",
+      "to": "Accepted or Declined",
+      "action": "Accept or decline (reason)",
+      "by": "a Platform Super Admin with a live elevation, in the Admin Console"
+    },
+    {
+      "from": "Invoice: Open or Past due",
+      "to": "Invoice: Paid",
+      "action": "Pay on the provider page; the provider confirms through its signed webhook",
+      "by": "a Company Admin starts it; the payment provider confirms"
+    }
+  ],
+  "steps": [
+    "**Company Admin** opens Billing & Invoices → sees the plan, seats used against the plan, invoices, payments and earlier plan requests.",
+    "**Company Admin** asks for another plan → the request waits for the Selvara team → **Platform Super Admin** (elevated, Admin Console) accepts or declines with a reason → an accepted plan applies from the next invoice.",
+    "**Company Admin** selects Pay on an open invoice (when card payment is configured) → is sent to the provider's hosted page (no card data reaches Selvara) → the invoice shows as paid only when the provider's signed webhook confirms the payment. Otherwise the invoice is paid by bank transfer."
+  ],
+  "sod": [
+    "The company cannot change its own plan: a Company Admin only asks; the decision is the platform's (one elevated super admin, no second approver per SOD_MATRIX).",
+    "A payment counts only when the payment provider confirms it; credits, refunds, write-offs and manual paid marks are platform-only and need a second super admin above USD 1,000.",
+    "Nothing on the company side needs a second company admin."
+  ],
+  "deletion": [
+    "Nothing can be edited or deleted from the company side. Invoices are voided or credited by the platform, never deleted; plan requests and answers are kept."
+  ],
+  "notifications": [
+    {
+      "trigger": "Invoice issued or sent again",
+      "recipients": "the billing account's contact",
+      "channel": "email (from the Admin Console, when email is set up)"
+    },
+    {
+      "trigger": "Plan change requested, accepted or declined",
+      "recipients": "nobody",
+      "channel": "none (shown on the page)"
+    },
+    {
+      "trigger": "Payment confirmed by the provider",
+      "recipients": "nobody",
+      "channel": "none (the invoice shows as paid)"
+    }
+  ],
+  "auditEvents": [
+    {
+      "event": "billing.plan_change.requested",
+      "when": "a company admin asks for another plan (company log)",
+      "fields": "actor, current → requested plan, request id, IP <IP>"
+    },
+    {
+      "event": "invoice.payment_started",
+      "when": "a company admin opens the provider payment page (company log)",
+      "fields": "actor, invoice id, provider mode"
+    },
+    {
+      "event": "billing.plan_change.accepted / billing.plan_change.declined",
+      "when": "the platform decides (platform log, also the company log)",
+      "fields": "super admin, company, plan, reason"
+    },
+    {
+      "event": "invoice.payment.received / invoice.payment.review",
+      "when": "the provider webhook confirms a payment",
+      "fields": "Payment provider, invoice, amount"
+    }
+  ],
+  "edgeCases": [
+    {
+      "case": "Owner leaves the company",
+      "behaviour": "A plan request made by an admin who leaves stays waiting and can still be decided by the platform; there is no withdraw route."
+    },
+    {
+      "case": "Role downgraded mid-workflow",
+      "behaviour": "A demoted admin loses Billing & Invoices at their next request."
+    },
+    {
+      "case": "Record reassigned",
+      "behaviour": "Not applicable."
+    },
+    {
+      "case": "Plan limit reached",
+      "behaviour": "Seats used are shown against the plan's seat count, but nothing enforces it: invitations, requests to join and role changes are not limited by the plan."
+    },
+    {
+      "case": "File upload rejected",
+      "behaviour": "No uploads in this module."
+    }
+  ],
+  "specific": [
+    {
+      "q": "Who views invoices?",
+      "a": "In the workspace, only Company Admins (all other company roles are refused). Platform staff see every company's invoices in the Admin Console, Billing (support read-only)."
+    },
+    {
+      "q": "Who changes the plan?",
+      "a": "A Company Admin can only ask for another plan from the next period (one request at a time). A Platform Super Admin with a live elevation accepts or declines it in the Admin Console, alone, with a reason. Setting up or changing the billing account itself (plan, cycle, currency, tax country, contact, method) is done only by an elevated platform super admin, with a reason and ticket."
+    },
+    {
+      "q": "Who updates the payment method?",
+      "a": "Not implemented in production: there is no 'update payment method' form. The method shown is the one the platform set on the billing account; when Stripe is configured, a Company Admin pays an open invoice on Stripe's hosted page and no card data reaches Selvara. Without it, invoices are paid by bank transfer."
+    },
+    {
+      "q": "Does anything need a second person?",
+      "a": "Nothing on the company side. A plan decision is one elevated super admin. On the platform side, credits, refunds and manual paid marks above USD 1,000 (or in a currency without an applied rate), every write-off and every price-list change need a second elevated super admin."
+    }
+  ],
+  "demoDifferences": [
+    "The demonstration changes the plan at once and has an 'Update payment method' page that edits display values (brand, last four digits, expiry); production only sends a plan request and has no payment-method form.",
+    "Demo invoice downloads are logged (invoice.downloaded); in production the download is built in the browser and is not audited."
+  ],
+  "actions": [
+    {
+      "action": "View (list)",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Not in the workspace. Platform staff see every company's billing account and invoices in the Admin Console, Billing (support read-only; an elevated super admin changes accounts) - the admin-billing module.",
+        "support": "Not in the workspace. Platform staff see every company's billing account and invoices in the Admin Console, Billing (support read-only; an elevated super admin changes accounts) - the admin-billing module."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/billingws.ts",
+          "find": "const data = wsRoute(h, \"billingws\",",
+          "what": "account, invoices, payments, requests"
+        },
+        {
+          "file": "front-end/src/server/ws/billingws.ts",
+          "find": "Only a company admin can see and change billing.",
+          "what": "every route refuses anyone but a company admin"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const billingData = staff(",
+          "what": "platform view is a separate Admin Console route"
+        }
+      ]
+    },
+    {
+      "action": "View (detail)",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Invoice lines and amounts come in the same data route; no separate detail route."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/billingws.ts",
+          "find": "Only a company admin can see and change billing.",
+          "what": "every route refuses anyone but a company admin"
+        }
+      ]
+    },
+    {
+      "action": "Create",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Ask for another plan: the company must have a billing account, the plan must be on the price list and no other request may be waiting. It is the only record the company creates here."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/billingws.ts",
+          "find": "const planRequest = wsRoute(h, \"billingws\",",
+          "what": "plan request route"
+        },
+        {
+          "file": "front-end/src/server/ws/billingws.ts",
+          "find": "A plan change is already waiting for the Selvara team.",
+          "what": "one at a time"
+        }
+      ]
+    },
+    {
+      "action": "Edit",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/billingws.ts",
+          "find": "The card shown is the provider's, never typed here",
+          "what": "the company edits nothing; the platform sets the account"
+        }
+      ]
+    },
+    {
+      "action": "Edit after approval",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Only by a new plan request after the previous one was answered."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/billingws.ts",
+          "find": "const planRequest = wsRoute(h, \"billingws\",",
+          "what": "a new request"
+        }
+      ]
+    },
+    {
+      "action": "Assign / reassign",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Submit for review",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Creating the plan request sends it to the Selvara team for a decision."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/billingws.ts",
+          "find": "billing.plan_change.requested",
+          "what": "audited request"
+        }
+      ]
+    },
+    {
+      "action": "Approve",
+      "cells": {
+        "super": "C",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "In the Admin Console, Billing (not in the workspace): a platform super admin with a live elevation accepts or declines the company's plan request alone, with a reason of 10+ characters; it applies from the next invoice.",
+        "support": "Refused: only a super admin with a live elevation decides.",
+        "admin": "Refused: the company cannot decide its own plan request."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const planDecide = elevated(",
+          "what": "elevated super admin only"
+        },
+        {
+          "file": "docs/security/SOD_MATRIX.md",
+          "find": "| Billing (company) | Ask for another plan",
+          "what": "the platform accepts or declines"
+        }
+      ]
+    },
+    {
+      "action": "Reject / return",
+      "cells": {
+        "super": "C",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "In the Admin Console, Billing (not in the workspace): a platform super admin with a live elevation accepts or declines the company's plan request alone, with a reason of 10+ characters; it applies from the next invoice.",
+        "support": "Refused: only a super admin with a live elevation decides."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const planDecide = elevated(",
+          "what": "decline through the same route"
+        }
+      ]
+    },
+    {
+      "action": "Comment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Upload attachment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Download / export",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "An invoice as a text file and a CSV of selected invoices, built in the browser from data already shown; not audit-logged."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/features/billingws/ApiBillingWs.tsx",
+          "find": "const download = (i: Inv) =>",
+          "what": "client-side invoice download"
+        }
+      ]
+    },
+    {
+      "action": "Archive",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Restore",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Soft delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Hard delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Change owner",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Bulk import",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Bulk edit",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Pay an invoice on the provider's page",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Only when card payment is configured and something is still due; the payment counts only when the provider confirms it."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/billingws.ts",
+          "find": "const payInvoice = wsRoute(h, \"billingws\",",
+          "what": "payment page route"
+        },
+        {
+          "file": "front-end/src/server/ws/billingws.ts",
+          "find": "Card payment is not set up. Pay by bank transfer",
+          "what": "without a provider, bank transfer"
+        },
+        {
+          "file": "front-end/src/server/ws/billingws.ts",
+          "find": "invoice.payment_started",
+          "what": "audited"
+        }
+      ]
+    },
+    {
+      "action": "Update the payment method",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/billingws.ts",
+          "find": "The card shown is the provider's, never typed here",
+          "what": "no update form in production"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Withdraw a plan change request",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [],
+      "extra": true
+    }
+  ],
+  "gaps": []
+}

@@ -1,0 +1,1313 @@
+{
+  "slug": "team",
+  "name": "Team & Rules (users and company administration)",
+  "area": "Workspace › Settings",
+  "routes": [
+    "/ws/team"
+  ],
+  "purpose": "Company admins manage who belongs to the company and how they sign in: members and their roles, invitations, requests to join and the email domains they may come from, the account lockout preset, data retention periods and legal holds, and read-only support access grants to Selvara support. Granting admin or owner, shortening a retention period and releasing a legal hold need a second company admin. In production only the Company Admin opens it; the server checks the role on every request.",
+  "objects": [
+    {
+      "name": "Membership",
+      "fields": [
+        "user (profile id)",
+        "role (admin, owner, analyst, employee, auditor, vendor, viewer)",
+        "status (Pending, Active, Suspended, Removed)",
+        "invited_by",
+        "decided_by",
+        "reason",
+        "created_ms",
+        "decided_ms"
+      ],
+      "ownedBy": "the company (tenant); decided by a company admin"
+    },
+    {
+      "name": "Invitation",
+      "fields": [
+        "email (required, lower-case)",
+        "role (required; admin, owner, analyst, employee, auditor or vendor)",
+        "status (Pending, Accepted, Revoked, Expired)",
+        "token_hash (SHA-256 of a 256-bit single-use link token)",
+        "invited_by",
+        "approval_id (admin or owner invitations)",
+        "expires_ms (72 hours)",
+        "link_ms"
+      ],
+      "ownedBy": "the inviting company admin (invited_by)"
+    },
+    {
+      "name": "Team request (four-eyes: team-role, team-invite, team-retention, team-hold)",
+      "fields": [
+        "kind",
+        "title",
+        "subject (member id, email or record kind)",
+        "payload",
+        "needs (1)",
+        "approver_roles (admin)",
+        "forbid (the member, or the admin who placed a hold)",
+        "requested_by",
+        "status (Pending, Approved, Rejected, Withdrawn, Expired)",
+        "expires_ms (72 hours)",
+        "votes (one per person, reason of 10+ characters)"
+      ],
+      "ownedBy": "the requesting company admin (requested_by)"
+    },
+    {
+      "name": "Company settings (tenant_settings)",
+      "fields": [
+        "lockout (standard, strict, pci, or custom 3-10 attempts and 15-60 minutes)",
+        "join_domains (the company's own email domains, at most 20; empty = any)",
+        "retention (per record kind: months and an optional legal hold {by, reason, at})"
+      ],
+      "ownedBy": "the company; changed by company admins"
+    },
+    {
+      "name": "Support grant",
+      "fields": [
+        "reason (10-300 characters)",
+        "granted_by",
+        "created_ms",
+        "expires_ms (1, 4 or 8 hours, at most 8)",
+        "revoked_ms and revoked_by"
+      ],
+      "ownedBy": "the granting company admin (granted_by)"
+    }
+  ],
+  "states": [
+    {
+      "name": "Membership: Pending",
+      "meaning": "A request to join waiting for a company admin; the person cannot work in this company."
+    },
+    {
+      "name": "Membership: Active",
+      "meaning": "A member; the role in the membership is read again on every request."
+    },
+    {
+      "name": "Membership: Removed",
+      "meaning": "A rejected request to join or an offboarded member (People module); the row is kept and the person loses access at their next request."
+    },
+    {
+      "name": "Membership: Suspended",
+      "meaning": "Allowed by the database schema; no route sets it."
+    },
+    {
+      "name": "Invitation: Pending / Accepted / Revoked / Expired",
+      "meaning": "An emailed single-use link for 72 hours; expiry is derived from the date (the row stays Pending in the database)."
+    },
+    {
+      "name": "Team request: Pending / Approved / Rejected / Withdrawn / Expired",
+      "meaning": "Four-eyes request; the change is applied in the same transaction as the approving vote."
+    },
+    {
+      "name": "Support grant: Live / Revoked / Expired",
+      "meaning": "Read-only access for Selvara support; one live grant at a time."
+    },
+    {
+      "name": "Legal hold: Held / Release requested / Released",
+      "meaning": "Stops the purge job deleting that kind of record."
+    }
+  ],
+  "transitions": [
+    {
+      "from": "(none)",
+      "to": "Membership: Pending",
+      "action": "Ask to join (signed out, with the company code)",
+      "by": "a person who is not platform staff"
+    },
+    {
+      "from": "Membership: Pending",
+      "to": "Membership: Active (Employee) or Removed",
+      "action": "Approve or reject request to join (reason of 10+ characters)",
+      "by": "a Company Admin other than the applicant"
+    },
+    {
+      "from": "(none)",
+      "to": "Invitation: Pending",
+      "action": "Invite",
+      "by": "a Company Admin; for admin or owner only after a second Company Admin approves the team-invite request"
+    },
+    {
+      "from": "Invitation: Pending",
+      "to": "Membership: Active (invited role); Invitation: Accepted",
+      "action": "Accept invitation",
+      "by": "the invited person (the invited email; an existing account proves its own password)"
+    },
+    {
+      "from": "Invitation: Pending",
+      "to": "Invitation: Revoked",
+      "action": "Revoke invitation",
+      "by": "any Company Admin"
+    },
+    {
+      "from": "Membership: Active (role A)",
+      "to": "Membership: Active (role B)",
+      "action": "Change role",
+      "by": "a Company Admin, never for their own role; admin or owner only through a team-role request approved by another admin who is not the member"
+    },
+    {
+      "from": "Membership: Active",
+      "to": "Membership: Removed",
+      "action": "Offboard (People module)",
+      "by": "a Company Admin or Control, Policy and Risk Owner (not themselves; second admin or owner for a privileged person; never the last admin)"
+    },
+    {
+      "from": "Team request: Pending",
+      "to": "Approved or Rejected",
+      "action": "Approve or reject (reason of 10+ characters)",
+      "by": "a Company Admin other than the requester, the member concerned and, for a hold release, the admin who placed the hold"
+    },
+    {
+      "from": "Team request: Pending",
+      "to": "Withdrawn",
+      "action": "Withdraw",
+      "by": "the requester only"
+    },
+    {
+      "from": "Support grant: (none)",
+      "to": "Support grant: Live",
+      "action": "Give support access",
+      "by": "a Company Admin"
+    },
+    {
+      "from": "Support grant: Live",
+      "to": "Support grant: Revoked",
+      "action": "Revoke now",
+      "by": "any Company Admin"
+    },
+    {
+      "from": "Legal hold: none",
+      "to": "Legal hold: Held",
+      "action": "Place legal hold (reason)",
+      "by": "any Company Admin"
+    },
+    {
+      "from": "Legal hold: Held",
+      "to": "Legal hold: Released",
+      "action": "Approve the team-hold request",
+      "by": "a Company Admin who is neither the requester nor the admin who placed the hold"
+    }
+  ],
+  "steps": [
+    "**Person** (signed out) asks to join with name, work email, password and the company code → the server answers 202 whatever happens (codes and emails cannot be probed); a disposable address is refused and an address outside the company's email domains is told by email to ask for an invitation → a pending request appears in Team & Rules, Members.",
+    "**Company Admin** approves or rejects with a reason of 10+ characters (a request that matches an earlier rejection or removal is flagged) → the person becomes an active Employee or the membership is marked Removed → the person is emailed the outcome when email is set up.",
+    "**Company Admin** invites an email as analyst, employee, auditor or vendor → the invitation (72 hours, single use, only its hash stored) is emailed; the link is never shown in the browser.",
+    "**Company Admin** invites as admin or owner, or changes a member's role to admin or owner → a Team request appears under Requests → **another Company Admin** (not the requester, not the member) approves with a reason → the role changes, or the invitation is created and an admin sends it, in the same transaction.",
+    "**Company Admin** changes a member between analyst, employee, auditor and vendor → applied at once (never their own role) and audited. A change that gives or takes away admin or owner → a team-role request → **a different Company Admin** (not the member) approves within 72 hours → applied and audited.",
+    "**Company Admin** sets the lockout preset, the email domains, a longer retention period or a legal hold → applied at once and audited; a shorter period or a hold release becomes a request for another admin.",
+    "**Company Admin** gives Selvara support a read-only grant (reason, 1 to 8 hours) → **Platform Super Admin or Support** opens a support session in the Admin Console (reason, ticket, at most 60 minutes) and reads members, the lockout preset and the audit log → every start, view and end is in the company's audit log → any Company Admin can revoke the grant, which ends the session at once."
+  ],
+  "sod": [
+    "Nobody changes their own role, decides their own request to join, or approves or rejects their own Team request (rules.ts approvalBlock, roleChangeBlock); the database trigger approval_vote_guard also refuses a vote by the requester or a forbidden person.",
+    "Granting or inviting admin or owner needs one approval by another Company Admin who is neither the requester nor the member; with no eligible second admin the request is refused. The platform owner's SQL function add_company_admin is the documented out-of-band way to add a second admin (audited as 'Platform owner').",
+    "Shortening a retention period needs a different admin; releasing a legal hold needs an admin other than the requester and the admin who placed it.",
+    "One approval completes a request; a rejection ends it (ask again); requests expire after 72 hours. The approved change is re-checked when applied: a role or setting that changed meanwhile rolls the vote back (409).",
+    "Any change that gives or takes away admin or owner needs a second admin (not the requester, not the member), since v0.4.6. Before, a demotion applied at once, and the demoted person could then be offboarded by one admin (GAP-063, fixed).",
+    "Only the requester withdraws a pending request."
+  ],
+  "deletion": [
+    "Members are never deleted here: a rejected request or an offboarded member keeps its membership row with status Removed (offboarding is in People). A removed person may ask to join again or be invited, which reopens the row.",
+    "Invitations are revoked (status Revoked, token hash cleared), never deleted; expired invitations stay Pending in the database and show as Expired.",
+    "Team requests, support grants and audit entries are never deleted from the app; the audit log is append-only and hash-chained.",
+    "Retention: the platform's daily purge job deletes rejected requests to join and decided invitations after the 'joins' period (default 3 months, minimum 1) once platform super admins have switched deletion on (four-eyes); a legal hold on a kind stops its deletion.",
+    "There is no company (tenant) deletion."
+  ],
+  "notifications": [
+    {
+      "trigger": "Invitation created, or its link sent again",
+      "recipients": "the invited email address",
+      "channel": "email (when email is set up; otherwise the admin is told it was not sent)"
+    },
+    {
+      "trigger": "Request to join approved or rejected",
+      "recipients": "the applicant",
+      "channel": "email (when email is set up; the admin's reason is not sent)"
+    },
+    {
+      "trigger": "Request to join from an address outside the company's email domains",
+      "recipients": "the person who asked",
+      "channel": "email"
+    },
+    {
+      "trigger": "Account locked under the company's lockout preset",
+      "recipients": "the locked person",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "New request to join; Team request created, approved or rejected; support grant given; support session opened",
+      "recipients": "nobody",
+      "channel": "none (admins see them when they open Team & Rules; support sessions are listed in Support access from the company's audit log)"
+    }
+  ],
+  "auditEvents": [
+    {
+      "event": "team.join.requested",
+      "when": "a person asks to join (actor shown as the name, not signed in)",
+      "fields": "actor, time, company, name and email, IP <IP>"
+    },
+    {
+      "event": "team.join.approved / team.join.rejected",
+      "when": "a company admin decides a request to join",
+      "fields": "actor, actor id, time, person and email, role Employee, reason, alias-match flag, IP <IP>"
+    },
+    {
+      "event": "member.invited",
+      "when": "an invitation is created (directly, or when a team-invite request is approved)",
+      "fields": "actor, email, role, invitation id, requester and approvers, IP <IP>"
+    },
+    {
+      "event": "member.invitation.link_created / member.invitation.revoked / member.invitation.accepted",
+      "when": "a link is sent again, an invitation is revoked or used",
+      "fields": "actor, email, role, invitation id, IP <IP>"
+    },
+    {
+      "event": "member.role.changed",
+      "when": "a role change applies",
+      "fields": "actor, member, before → after, requester and approvers for four-eyes changes, IP <IP>"
+    },
+    {
+      "event": "approval.team-role|team-invite|team-retention|team-hold.requested|approval.recorded|approved|rejected|withdrawn|expired",
+      "when": "each step of a Team request (expired only when someone tries to decide it late)",
+      "fields": "actor, title, request id, reason, IP <IP>"
+    },
+    {
+      "event": "team.lockout.changed / team.join_domains.changed",
+      "when": "a company admin changes sign-in protection",
+      "fields": "actor, preset or custom values; domains before → after, IP <IP>"
+    },
+    {
+      "event": "team.retention.changed / team.retention.hold_placed / team.retention.hold_released",
+      "when": "a retention period or legal hold changes",
+      "fields": "actor, record kind, months before → after, reason, requester and approvers, IP <IP>"
+    },
+    {
+      "event": "support.grant.created / support.grant.revoked / support.access.started / support.viewed / support.access.ended",
+      "when": "support access is given, used or ended (company log; start and end also in the platform log)",
+      "fields": "actor (staff shown as '(Selvara platform)'), hours, reason, ticket, what was viewed, IP <IP>"
+    },
+    {
+      "event": "member.removed",
+      "when": "a member is offboarded in People",
+      "fields": "actor, member, IP <IP>"
+    }
+  ],
+  "edgeCases": [
+    {
+      "case": "Owner leaves the company",
+      "behaviour": "There is no company owner (the 'owner' role is the Control, Policy and Risk Owner). If the admin who made a Team request leaves, the request stays open and another admin can still approve it; their invitations stay valid until revoked or expired; a support grant they gave stays live until it ends (at most 8 hours) unless revoked. The last admin can never be offboarded."
+    },
+    {
+      "case": "Role downgraded mid-workflow",
+      "behaviour": "Access is read from the membership on every request, so once a demotion is approved the person loses Team & Rules at once. Their pending requests stay decidable by other admins (the requester's current role is not checked again). If the member a pending role request is about changes role or leaves, applying it fails ('changed since the request') and the vote is rolled back."
+    },
+    {
+      "case": "Record reassigned",
+      "behaviour": "Not applicable: Team records have no owner to reassign; an invitation keeps its inviter and a request its requester."
+    },
+    {
+      "case": "Plan limit reached",
+      "behaviour": "No plan or seat limit is checked when inviting, approving a request to join or changing roles (the plan's seat count is only shown in Billing). At most 20 email domains; one pending invitation per email; one open request per member or record kind."
+    },
+    {
+      "case": "File upload rejected",
+      "behaviour": "No uploads in this module."
+    }
+  ],
+  "specific": [
+    {
+      "q": "Who can invite, to which roles, and when is a second person needed?",
+      "a": "Only a Company Admin (inviteCreate behind the company-admin wrapper). Assignable roles are admin, owner, analyst, employee, auditor and vendor (ASSIGNABLE_ROLES); the Trust Center viewer cannot be invited or assigned in-app. Analyst, employee, auditor and vendor invitations are created at once and emailed. Admin and owner invitations become a team-invite request that another Company Admin (not the requester) approves within 72 hours; only then is the invitation created and an admin sends its link. With no other admin the request is refused. One pending invitation per email; the link is single use, 72 hours, only for the invited email, stored only as a SHA-256 hash and sent only by email."
+    },
+    {
+      "q": "How is a member deactivated or removed?",
+      "a": "Not in Team & Rules: production has no deactivate, suspend or remove action here, and nothing sets the schema's 'Suspended' status. Removal is People › Offboard (ws/people.ts): a Company Admin or Control, Policy and Risk Owner, never on themselves, with the password confirmed in the last 5 minutes, transferring owned controls and policies to another admin or owner. Offboarding a privileged person (admin or owner role, or admin-level access) needs a second admin or owner; the last admin cannot be offboarded. The membership becomes Removed (kept), the person's sessions in that company end and their access grants are revoked."
+    },
+    {
+      "q": "Role change: when is four-eyes required?",
+      "a": "When the change gives or takes away admin or owner (the old or the new role is privileged): a team-role request approved by another Company Admin who is neither the requester nor the member (since v0.4.6; before, only granting needed it). Changes between analyst, employee, auditor and vendor apply at once. Nobody changes their own role; one open request per member; requests expire after 72 hours. In a company with exactly two admins neither can demote the other without a third admin to approve."
+    },
+    {
+      "q": "What is the last-admin rule?",
+      "a": "The last active Company Admin cannot be demoted (roleChangeBlock, and changeRole re-checks it under a row lock on the company's admin rows) or offboarded (removeActive and the offboard route). A company with a single admin cannot grant admin or owner in-app because no second admin can approve; the platform owner adds a second admin with the SQL function add_company_admin. For the same reason, a company with exactly two admins cannot demote either of them in-app."
+    },
+    {
+      "q": "Is MFA mandatory for everyone?",
+      "a": "Yes in production, and it is not a company setting. Every company member and Platform Support must add an authenticator app at the first sign-in; no session exists before the second step; the last app of such an account cannot be removed. Platform Super Admins must use a passkey and keep at least one. A lost app is replaced with a recovery code, or reset through People (member MFA reset, four-eyes) or by the platform's MFA requests for admins and owners. The production member list does not show MFA status (People does)."
+    },
+    {
+      "q": "Is SSO (single sign-on) available?",
+      "a": "Not implemented. Sign-in is email and password with an authenticator app (passkeys for platform super admins). The Okta, Entra ID and Google Workspace integrations only read accounts for checks; they do not sign people in."
+    },
+    {
+      "q": "Can company ownership be transferred?",
+      "a": "Not implemented. There is no company owner: a company has one or more Company Admins of equal rank ('owner' is the Control, Policy and Risk Owner role). Offboarding transfers a leaver's owned controls and policies, which is a People feature."
+    },
+    {
+      "q": "Can a company (tenant) be deleted, and by whom?",
+      "a": "Not implemented. No company admin can delete or close their company, and no platform route deletes one: elevated platform super admins can only suspend or reactivate a company through a four-eyes request (admin.ts). The 'Closed' status exists in the schema but nothing sets it. Data leaves only through the retention purge job and account erasure (platform super admins, four-eyes)."
+    },
+    {
+      "q": "Can an admin grant a role higher than their own?",
+      "a": "No. Company Admin is the highest company role; platform roles (super, support) are not assignable (ASSIGNABLE_ROLES and the memberships.role check constraint) and platform staff cannot join or be invited into a company. An admin can grant admin (equal rank) only with another admin's approval."
+    },
+    {
+      "q": "Support access grants: who gives them, limits, revocation?",
+      "a": "Only a Company Admin gives a grant: a reason of 10+ characters, 1, 4 or 8 hours (at most 8, also a database check), one live grant at a time. Any Company Admin can revoke it at once; revoking ends any open support session (database trigger). Platform staff (super or support) then open one read-only session at a time from the Admin Console (reason, ticket, at most 60 minutes, never beyond the grant) and can read only members, the lockout preset and the audit log; restrictive database policies refuse any platform write to company data. Start, end and every view are written to the company's audit log and listed under Support access."
+    },
+    {
+      "q": "Who changes data retention, what are the minimums, and when is a second admin needed?",
+      "a": "Company Admins only, each change with a reason of 10+ characters. A longer period applies at once; a shorter one becomes a team-retention request approved by a different Company Admin and is refused below the minimum (draft minimums: audit logs, control evidence, closed risks and retired policy versions 60 months; closed issues and access reviews 12; sign-in history 6; rejected requests to join 1; at most 240 months). The approval re-checks the period, and the purge job ignores any stored value below the minimum."
+    },
+    {
+      "q": "Who places and lifts a legal hold?",
+      "a": "Any Company Admin places one at once with a reason. Releasing it is a team-hold request that a Company Admin approves who is neither the requester nor the admin who placed the hold; until then the hold stays: the purge job deletes nothing of that kind, and for evidence the deletion requests, their approval and file removal are refused too (since v0.4.6)."
+    },
+    {
+      "q": "How do requests to join, company email domains and sign-in protection work?",
+      "a": "A signed-out person asks to join with the company code; disposable addresses are refused; if the company lists its own email domains (Company Admin, at most 20, public providers refused), other addresses are told by email to ask for an invitation and no request is created. A Company Admin approves (as Employee) or rejects with a reason; nobody decides their own request. The lockout preset (Standard, Strict, PCI DSS v4 or Custom 3-10 attempts / 15-60 minutes) is a Company Admin setting; a person in several companies gets the strictest; platform accounts always use Strict. All changes are audited."
+    },
+    {
+      "q": "Which Team & Rules tabs are demonstration-only?",
+      "a": "Production shows Members, Invitations, Requests, Sign-in protection (lockout and email domains), Retention and Support access. The demonstration's Review cycles & SLAs (review cycle, risk appetite, SLAs, workspace colour, AI agent track record, trusted office networks, credential policy), Approvers & baseline (procurement gate approvers), Permissions (role matrix) and Automation rules tabs have no server routes; in production the AI agent track record is set in AI Assistant."
+    }
+  ],
+  "demoDifferences": [
+    "Demo tabs Review cycles & SLAs, Approvers & baseline, Permissions and Automation rules (team-rule four-eyes) exist only in the demonstration; production replaces the member table of 8 seed people with the company's real members, invitations, requests, sign-in protection, retention and support access.",
+    "Trusted office networks (team-network four-eyes) and the credential-policy minimum length are demonstration-only; the production server has no routes for them.",
+    "Demo invitations create no token and send no email; production emails a single-use hashed link.",
+    "The demo Data retention tab only previews what is past its period; production stores periods and holds per company and the purge job applies them.",
+    "The demo member table shows an MFA chip from seed data; production shows no MFA column in Team (People shows real MFA status)."
+  ],
+  "actions": [
+    {
+      "action": "View (list)",
+      "cells": {
+        "super": "C",
+        "support": "C",
+        "admin": "Y",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Read-only, from the Admin Console, only during a live support session (reason, ticket, at most 60 minutes) on the company's live support grant (at most 8 hours): the members list (including pending people and work emails) and the lockout preset. Not invitations, requests, email domains, retention or grants. Every view is written to the company's audit log.",
+        "support": "Read-only, from the Admin Console, only during a live support session (reason, ticket, at most 60 minutes) on the company's live support grant (at most 8 hours): the members list (including pending people and work emails) and the lockout preset. Not invitations, requests, email domains, retention or grants. Every view is written to the company's audit log."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const memberList = admin(",
+          "what": "members, invitations, requests and settings lists are admin-only"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const admin = (h: (d: Deps, r: Req, c: AdminCtx) => Promise<Res>) => signed(",
+          "what": "company-admin wrapper: role admin of the session company, never platform staff"
+        },
+        {
+          "file": "front-end/src/server/support.ts",
+          "find": "const WHATS: SupportWhat[]",
+          "what": "support session can read only members, settings (lockout) and audit"
+        },
+        {
+          "file": "front-end/src/server/support.ts",
+          "find": "select support_viewed($1, $2)",
+          "what": "each support view is checked live and recorded"
+        },
+        {
+          "file": "supabase/migrations/0007_support_access.sql",
+          "find": "create or replace function public.app_support_live(",
+          "what": "database shows company rows to staff only during a live session on a live grant"
+        }
+      ]
+    },
+    {
+      "action": "View (detail)",
+      "cells": {
+        "super": "C",
+        "support": "C",
+        "admin": "Y",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Read-only, from the Admin Console, only during a live support session (reason, ticket, at most 60 minutes) on the company's live support grant (at most 8 hours): the members list (including pending people and work emails) and the lockout preset. Not invitations, requests, email domains, retention or grants. Every view is written to the company's audit log.",
+        "support": "Read-only, from the Admin Console, only during a live support session (reason, ticket, at most 60 minutes) on the company's live support grant (at most 8 hours): the members list (including pending people and work emails) and the lockout preset. Not invitations, requests, email domains, retention or grants. Every view is written to the company's audit log.",
+        "admin": "No separate detail route: the lists return every field the admin sees."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const inviteList = admin(",
+          "what": "invitation list"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const approvalList = admin(",
+          "what": "Team requests with who may decide each"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const retentionGet = admin(",
+          "what": "retention rows with pending changes"
+        }
+      ]
+    },
+    {
+      "action": "Create",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Invite a person by email. Analyst, employee, auditor and vendor at once; admin or owner only after another Company Admin approves (refused if there is no eligible second admin); one pending invitation per email; the viewer role cannot be invited."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const inviteCreate = admin(",
+          "what": "invite route, admin only"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "if (isPrivilegedRole(role)) {",
+          "what": "admin/owner invitation becomes a team-invite request"
+        },
+        {
+          "file": "front-end/src/lib/rules.ts",
+          "find": "export const ASSIGNABLE_ROLES",
+          "what": "roles a company admin may grant or invite"
+        },
+        {
+          "file": "supabase/migrations/0005_team_changes.sql",
+          "find": "create unique index if not exists invitations_one_pending",
+          "what": "one pending invitation per email (database)"
+        }
+      ]
+    },
+    {
+      "action": "Edit",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Company settings: the lockout preset and the email domains apply at once; a longer retention period applies at once, a shorter one waits for another admin and never goes below the minimum. Every change is audited."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const lockoutSet = admin(",
+          "what": "lockout preset and join domains, admin only"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const retentionSet = admin(",
+          "what": "retention period change"
+        },
+        {
+          "file": "front-end/src/lib/retention.ts",
+          "find": "export function retentionChange(",
+          "what": "minimum and shorter/longer rule"
+        }
+      ]
+    },
+    {
+      "action": "Edit after approval",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "An applied role or retention period can only be changed by a new change (four-eyes again when the new role is admin or owner or the period is shorter); approved requests are never edited in place."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/directory.ts",
+          "find": "async function applyPg(",
+          "what": "approved change applied once in the decision transaction"
+        },
+        {
+          "file": "front-end/src/server/directory.ts",
+          "find": "export function applyRetentionApproval(",
+          "what": "re-checked against current settings when applied"
+        }
+      ]
+    },
+    {
+      "action": "Assign / reassign",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Change a member's role: never their own; one open request per member. Any change that gives or takes away admin or owner needs another admin (not the member) to approve; changes between other roles apply at once. At least one admin always remains."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const roleChange = admin(",
+          "what": "role change route"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "if (!isPrivilegedRole(to) && !isPrivilegedRole(m.role)) {",
+          "what": "only changes between non-privileged roles apply at once"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "forbid: [id], ttlMs: ROLE_REQUEST_TTL_H * HOUR",
+          "what": "the member is forbidden from approving their own grant"
+        },
+        {
+          "file": "front-end/src/lib/rules.ts",
+          "find": "export function roleChangeBlock(",
+          "what": "self, last-admin and pending rules"
+        }
+      ]
+    },
+    {
+      "action": "Submit for review",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Created automatically for admin or owner invitations and role grants, shorter retention periods and legal hold releases; the requester must have an eligible second admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const retentionHold = admin(",
+          "what": "hold release becomes a team-hold request"
+        },
+        {
+          "file": "front-end/src/lib/rules.ts",
+          "find": "export const secondAdminBlock",
+          "what": "refused when no eligible second admin exists"
+        }
+      ]
+    },
+    {
+      "action": "Approve",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Not the requester, not the member concerned, not the admin who placed a hold being released, one vote each, before the 72-hour expiry, with a reason of 10+ characters. The database trigger also refuses the requester and forbidden people."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const approvalDecide = admin(",
+          "what": "decision route, admin only"
+        },
+        {
+          "file": "front-end/src/server/directory.ts",
+          "find": "export function refuse(",
+          "what": "expiry, state and approvalBlock checked before a vote"
+        },
+        {
+          "file": "front-end/src/lib/rules.ts",
+          "find": "export function approvalBlock(",
+          "what": "requester, forbidden and repeat voters refused"
+        },
+        {
+          "file": "supabase/migrations/0003_tenancy_foundation.sql",
+          "find": "create or replace function public.approval_vote_guard()",
+          "what": "database refuses a vote by the requester or a forbidden person"
+        }
+      ]
+    },
+    {
+      "action": "Reject / return",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Same people rules as approving (the requester cannot reject their own request; they withdraw it); a reason of 10+ characters; a rejection ends the request."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const approvalDecide = admin(",
+          "what": "reject goes through the same route"
+        },
+        {
+          "file": "front-end/src/server/directory.ts",
+          "find": "export function refuse(",
+          "what": "same checks for reject"
+        }
+      ]
+    },
+    {
+      "action": "Comment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Upload attachment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Download / export",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Client-side CSV of the selected member or invitation rows already on screen (names, work emails, roles); not written to the audit log."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/features/team/ApiTeam.tsx",
+          "find": "exportName=\"members\"",
+          "what": "member table offers CSV export"
+        },
+        {
+          "file": "front-end/src/components/ui/DataTable.tsx",
+          "find": "const ok = downloadText(",
+          "what": "export is built in the browser, no server call"
+        }
+      ]
+    },
+    {
+      "action": "Archive",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Restore",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Soft delete",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Revoke a pending, unexpired invitation (kept as Revoked, token hash cleared). Removing a member is People › Offboard (extra action below)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const inviteAction = admin(",
+          "what": "revoke or resend an invitation"
+        },
+        {
+          "file": "front-end/src/server/directory.ts",
+          "find": "update invitations set status = 'Revoked', token_hash = null",
+          "what": "revocation keeps the row"
+        }
+      ]
+    },
+    {
+      "action": "Hard delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Change owner",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Bulk import",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Bulk edit",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Decide a request to join",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Approve (joins as Employee) or reject, with a reason of 10+ characters; never their own request; a request matching an earlier rejection or removal is flagged."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const joinDecide = admin(",
+          "what": "join decision route, admin only"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "you cannot decide your own request to join",
+          "what": "self-decision refused"
+        }
+      ]
+    },
+    {
+      "action": "Send an invitation link again",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Only for a pending, unexpired invitation; the old link stops working; the new link is emailed, never shown."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const inviteAction = admin(",
+          "what": "link action"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "member.invitation.link_created",
+          "what": "audited"
+        }
+      ]
+    },
+    {
+      "action": "Withdraw own Team request",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Only the requester, while the request is pending."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "d.dir.withdrawApproval(c.company.id, actor, id, d.now(), logFor(d, r, c))",
+          "what": "withdraw route"
+        },
+        {
+          "file": "front-end/src/lib/rules.ts",
+          "find": "export function withdrawBlock(",
+          "what": "requester only"
+        }
+      ]
+    },
+    {
+      "action": "Change the account lockout preset",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const lockoutSet = admin(",
+          "what": "admin only, bounded custom values"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "team.lockout.changed",
+          "what": "audited"
+        }
+      ]
+    },
+    {
+      "action": "Change email domains for requests to join",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "team.join_domains.changed",
+          "what": "admin only, audited with before and after"
+        }
+      ]
+    },
+    {
+      "action": "Change a retention period",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Reason of 10+ characters; longer at once; shorter through a team-retention request approved by a different admin; never below the minimum or above 240 months."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "Longer applies at once; shorter (never below the minimum) waits for a second company admin.",
+          "what": "rule in the route"
+        },
+        {
+          "file": "front-end/src/lib/retention.ts",
+          "find": "export const RETENTION_DEFS",
+          "what": "defaults and minimums"
+        },
+        {
+          "file": "supabase/migrations/0016_retention_settings.sql",
+          "find": "create or replace function public.valid_retention(",
+          "what": "database bounds 1-240 months"
+        },
+        {
+          "file": "supabase/migrations/0017_retention_purge.sql",
+          "find": "if m = trunc(m) and m >= d.floor and m <= 240 then months := m::integer; end if;",
+          "what": "purge ignores a stored value below the minimum"
+        }
+      ]
+    },
+    {
+      "action": "Place a legal hold",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "team.retention.hold_placed",
+          "what": "applies at once with a reason, audited"
+        }
+      ]
+    },
+    {
+      "action": "Release a legal hold",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Request only; a Company Admin other than the requester and the admin who placed the hold approves; refused if no such admin exists."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "forbid: [row.hold.byId]",
+          "what": "the placer cannot approve the release"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const retentionHold = admin(",
+          "what": "hold and release route"
+        }
+      ]
+    },
+    {
+      "action": "Give a support access grant",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Reason of 10+ characters; 1 to 8 hours; one live grant at a time."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/support.ts",
+          "find": "const grantCreate = h.companyAdmin(",
+          "what": "company admin only"
+        },
+        {
+          "file": "front-end/src/lib/rules.ts",
+          "find": "export function supportGrantBlock(",
+          "what": "one live grant, at most 8 hours, reason"
+        },
+        {
+          "file": "supabase/migrations/0007_support_access.sql",
+          "find": "check (expires_ms > created_ms and expires_ms - created_ms <= 8 * 3600000)",
+          "what": "database caps a grant at 8 hours"
+        }
+      ]
+    },
+    {
+      "action": "Revoke a support access grant",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/support.ts",
+          "find": "const grantRevoke = h.companyAdmin(",
+          "what": "any company admin revokes a live grant"
+        },
+        {
+          "file": "supabase/migrations/0007_support_access.sql",
+          "find": "create or replace function public.support_grant_revoked()",
+          "what": "revoking ends open support sessions"
+        }
+      ]
+    },
+    {
+      "action": "Remove a member (People › Offboard)",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "In the People module: not themselves; password confirmed in the last 5 minutes; owned items transferred to another admin or owner; a privileged person needs a second admin or owner; never the last admin.",
+        "owner": "Same rules as a Company Admin (Control, Policy and Risk Owner can offboard in People)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/people.ts",
+          "find": "const offboard = wsRoute(h, \"people\"",
+          "what": "offboarding route for admin and owner"
+        },
+        {
+          "file": "front-end/src/server/ws/people.ts",
+          "find": "Segregation of duties: you cannot offboard yourself.",
+          "what": "no self-offboarding"
+        },
+        {
+          "file": "front-end/src/server/directory.ts",
+          "find": "async function removeActive(",
+          "what": "last admin refused, membership kept as Removed"
+        }
+      ]
+    }
+  ],
+  "gaps": [
+    {
+      "id": "GAP-063",
+      "title": "One admin can demote, then offboard, another admin or owner without a second person",
+      "category": "Missing segregation of duties",
+      "description": "Before v0.4.6: Granting admin or owner needs a second admin, but a change from admin or owner to analyst, employee, auditor or vendor is applied at once by one admin. Read literally, SOD_MATRIX section 3 (Team row: 'Grant/change a role ... different admin (admin2) approves') wants a second admin for that change too, and nothing in the code asks for one. The role change needs no password step-up, and the demoted person gets no notice or email (only member.role.changed is audited). Offboarding then treats the person as privileged only by their current role or an admin-level Access grant. Without such a grant, the same admin (or any owner) can offboard them at once. The only extra check is offboard's stepUp, which re-confirms the acting admin's own password within 5 minutes; it is not a second person. The last-admin rule never limits this: the acting admin is always counted as an active admin, so admins >= 2 whenever they demote another admin, and owners have no floor at all. One admin can demote, then offboard, every other admin and owner, one after another, and be left as the only admin. Each step is audited (member.role.changed, person.offboarded, member.removed). Afterwards no second admin exists to approve anything.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "if (!isPrivilegedRole(to) && !isPrivilegedRole(m.role)) {",
+          "what": "the fix: only changes between non-privileged roles apply at once"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const title = isPrivilegedRole(to) ? `Grant ${to} to ${who.person}` : `Change ${who.person} from ${m.role} to ${to}`;",
+          "what": "a demotion becomes a team-role request for a second admin"
+        },
+        {
+          "file": "front-end/src/server/ws/people.ts",
+          "find": "export const privileged = (p: Person) => privRole(p.memberRole || \"\")",
+          "what": "offboarding judges privilege by the current role (now changed only with a second admin)"
+        },
+        {
+          "file": "docs/security/SOD_MATRIX.md",
+          "find": "| Team | Grant/change a role, invite with privileged role |",
+          "what": "documented rule"
+        }
+      ],
+      "risk": "H",
+      "recommendation": "Treat a change away from admin or owner as a four-eyes team-role request (as granting is), or treat anyone demoted from a privileged role in the last 30 days as privileged when offboarding.",
+      "fixed": "v0.4.6 (#158)"
+    },
+    {
+      "id": "GAP-064",
+      "title": "Trusted office networks are documented as server-enforced but exist only in the demonstration",
+      "category": "Not implemented",
+      "description": "CONTROLS AUTH-07 and SOD_MATRIX section 12 describe trusted office networks requested by a company admin and approved by another (team-network). The production server has no route to request, approve or remove one; the sign-in guard reads a single platform-wide key that nothing writes, so it is not per company either. The effect is stricter (no network is ever trusted) but the register overstates production.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "kvGet<string[]>(\"settings\", \"trusted\")",
+          "what": "platform-wide key, no route writes it"
+        },
+        {
+          "file": "docs/security/CONTROLS.md",
+          "find": "| AUTH-07 | Trusted office networks",
+          "what": "documented as enforced by the server"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Mark AUTH-07 as demonstration-only in CONTROLS.md, or implement per-company trusted networks with the team-network four-eyes request."
+    },
+    {
+      "id": "GAP-065",
+      "title": "Expiry of invitations and Team requests is not audited",
+      "category": "Not audit-logged",
+      "description": "SOD_MATRIX section 1 says pending requests expire and expiry is audited. In production an expired invitation is only shown as Expired (the row stays Pending and no audit entry is written); an expired Team request is marked Expired and audited only if someone later tries to decide it.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "status: i.status === \"Pending\" && i.expiresAt <= now ? \"Expired\" : i.status",
+          "what": "invitation expiry is derived for display only"
+        },
+        {
+          "file": "docs/security/SOD_MATRIX.md",
+          "find": "and expiry is audited",
+          "what": "documented requirement"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Sweep expired invitations and Team requests (as the workspace modules do with sweepApprovals) and write member.invitation.expired and approval.team-*.expired entries."
+    },
+    {
+      "id": "GAP-066",
+      "title": "Member list CSV export is not audit-logged",
+      "category": "Not audit-logged",
+      "description": "The production member and invitation tables offer a CSV export of selected rows (names, work emails, roles). It is built in the browser and leaves no audit entry, although it exports personal data.",
+      "evidence": [
+        {
+          "file": "front-end/src/features/team/ApiTeam.tsx",
+          "find": "exportName=\"members\"",
+          "what": "export offered on the member table"
+        },
+        {
+          "file": "front-end/src/components/ui/DataTable.tsx",
+          "find": "const ok = downloadText(",
+          "what": "client-side export with no server call"
+        }
+      ],
+      "risk": "M",
+      "recommendation": "Record member and invitation exports through POST ws/exports (an allowed export kind) before the file is built."
+    }
+  ]
+}

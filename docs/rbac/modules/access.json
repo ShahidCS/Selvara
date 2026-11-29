@@ -1,0 +1,953 @@
+{
+  "slug": "access",
+  "name": "Access",
+  "area": "Workspace › Internal risk",
+  "routes": [
+    "/ws/access"
+  ],
+  "purpose": "The company's access inventory (grants: who has which level on which system), access requests with a second approver for privileged access, and access reviews (recertification) that keep or revoke frozen grants. Approving a request records the grant here; provisioning in the source system stays with its administrators.",
+  "objects": [
+    {
+      "name": "Access request",
+      "fields": [
+        "id (AR-nn)",
+        "user (beneficiary: member or contractor)",
+        "requester",
+        "system (100)",
+        "level (Read, Write, Admin)",
+        "reason (300; 10+ for Admin)",
+        "status (Pending, Approved, Denied, Expired)",
+        "stage (second)",
+        "first approver",
+        "decided by, decision reason"
+      ],
+      "ownedBy": "the requester"
+    },
+    {
+      "name": "Grant",
+      "fields": [
+        "id (G-n)",
+        "user and userId",
+        "system",
+        "level",
+        "status",
+        "granted date",
+        "source (request id or 'recorded by ...: reason')"
+      ],
+      "ownedBy": "the beneficiary (no owner field)"
+    },
+    {
+      "name": "Access review",
+      "fields": [
+        "id (REV-n)",
+        "name",
+        "scope (all or privileged)",
+        "status (Open, Complete)",
+        "created by",
+        "frozen accounts with decision, decided by, revoked"
+      ],
+      "ownedBy": "the creator"
+    }
+  ],
+  "states": [
+    {
+      "name": "Request Pending",
+      "meaning": "Waiting for an admin or owner."
+    },
+    {
+      "name": "Request awaiting second approver",
+      "meaning": "Privileged: first approval recorded; a different admin or owner must decide within 72 h."
+    },
+    {
+      "name": "Request Approved / Denied / Expired",
+      "meaning": "Final; Approved adds a grant."
+    },
+    {
+      "name": "Review Open / Complete",
+      "meaning": "Items decided one by one; completion applies revocations and is final."
+    }
+  ],
+  "transitions": [
+    {
+      "from": "(none)",
+      "to": "Request Pending",
+      "action": "Request access",
+      "by": "Employee or Risk Analyst (self), Company Admin or Owner (anyone)"
+    },
+    {
+      "from": "Request Pending",
+      "to": "Approved (grant added) or Denied",
+      "action": "Decide (non-privileged)",
+      "by": "Company Admin or Owner, not requester or beneficiary"
+    },
+    {
+      "from": "Request Pending",
+      "to": "Awaiting second approver",
+      "action": "First approval (privileged)",
+      "by": "Company Admin or Owner, not requester or beneficiary"
+    },
+    {
+      "from": "Awaiting second approver",
+      "to": "Approved or Denied",
+      "action": "Second decision",
+      "by": "a different Company Admin or Owner (not first approver, requester or beneficiary)"
+    },
+    {
+      "from": "Awaiting second approver",
+      "to": "Expired",
+      "action": "Expiry (72 h) or withdrawal by the first approver",
+      "by": "system or first approver"
+    },
+    {
+      "from": "(none)",
+      "to": "Review Open",
+      "action": "Start review",
+      "by": "Company Admin or Owner"
+    },
+    {
+      "from": "Review Open",
+      "to": "Review Complete",
+      "action": "Complete (all items decided)",
+      "by": "Company Admin or Owner (not the creator when privileged accounts are in scope)"
+    }
+  ],
+  "steps": [
+    "**Employee** requests access for themselves (reason required for Admin level) → it is logged and listed for admins and owners",
+    "**Company Admin or Owner** who is neither requester nor beneficiary approves with a reason → non-privileged: the grant is recorded and the requester told; privileged: a second request is raised",
+    "**A different Company Admin or Owner** gives the second approval within 72 h → the grant is recorded (the source system's administrators provision it)",
+    "**Company Admin or Owner** starts a review → reviewers decide Keep or Revoke for each account except their own → someone (not the creator when privileged accounts are in scope) completes it and revocations apply"
+  ],
+  "sod": [
+    "No one decides a request they raised or one for their own access (server and database trigger).",
+    "Privileged access needs two different approvers; the second cannot be the first approver, requester or beneficiary.",
+    "Reviewers never decide their own account; a review with privileged accounts is completed by someone other than its creator.",
+    "Recording existing access and revoking a grant: admin or owner, never for themselves, with a reason; recording has no second approver (see gap)."
+  ],
+  "deletion": [
+    "Revoking a grant (directly or by a completed review) soft-removes it (deleted_ms, audit entry, manual follow-up in the source system).",
+    "Requests and reviews are never deleted by a role; completed and removed reviews are hard-deleted by the retention purge (draft 3 years) only with platform deletion switched on and super-admin four-eyes."
+  ],
+  "notifications": [
+    {
+      "trigger": "Request denied or approved at the first (only) stage",
+      "recipients": "the requester",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "Second-stage approval or denial",
+      "recipients": "nobody is told",
+      "channel": "none"
+    },
+    {
+      "trigger": "Pending requests",
+      "recipients": "admins and owners (count in My Work)",
+      "channel": "none"
+    }
+  ],
+  "auditEvents": [
+    {
+      "event": "access.requested",
+      "when": "request raised",
+      "fields": "actor, time, system, level, beneficiary, IP <IP>"
+    },
+    {
+      "event": "access.request.approved / denied / approval.first / withdrawn / expired, approval.access-request.*",
+      "when": "decisions",
+      "fields": "actor, time, user, system, approvers, reason, request id"
+    },
+    {
+      "event": "access.granted, access.revoked, access.revoke.unmatched",
+      "when": "grant changes",
+      "fields": "actor, time, user, system, level, source or reason"
+    },
+    {
+      "event": "access.review.created / decision / completed",
+      "when": "reviews",
+      "fields": "actor, time, review id, scope, account, decision, counts"
+    }
+  ],
+  "edgeCases": [
+    {
+      "case": "Owner leaves the company",
+      "behaviour": "Offboarding revokes the leaver's grants and denies their pending requests; requests they decided keep their names. Reviews they created stay open for others to finish."
+    },
+    {
+      "case": "Role downgraded mid-workflow",
+      "behaviour": "Roles are read at every request. A first approver who loses admin/owner cannot decide any more; they can still withdraw their second-approval request if the new role opens Access (Employee does, Risk Analyst does not), otherwise it runs to its 72 h expiry or a decision."
+    },
+    {
+      "case": "Record reassigned",
+      "behaviour": "Not applicable: requests, grants and reviews have no assignee."
+    },
+    {
+      "case": "Plan limit reached",
+      "behaviour": "No plan limit in code; at most 5,000 records per kind are read."
+    },
+    {
+      "case": "File upload rejected",
+      "behaviour": "No uploads in this module."
+    }
+  ],
+  "specific": [
+    {
+      "q": "Who requests access?",
+      "a": "Employees and Risk Analysts (from My Work) for themselves only; Company Admins and Owners for themselves or any member or contractor. Admin level needs a reason of 10+ characters; a duplicate pending request is refused."
+    },
+    {
+      "q": "Who approves (four-eyes? self-approval?)",
+      "a": "A Company Admin or Owner who is neither the requester nor the beneficiary, with a reason. Privileged access (Admin level, privileged system names, or a system where an Admin grant exists) needs a second, different admin or owner within 72 h. Self-approval is refused by the server and by the database trigger."
+    },
+    {
+      "q": "Who runs access reviews and who decides?",
+      "a": "Company Admins and Owners start reviews (all or privileged accounts, frozen at start) and decide each account Keep or Revoke, never their own. Completion needs every item decided and, when privileged accounts are in scope, someone other than the creator; revocations apply on completion (soft-removed grants, manual follow-up in the source system)."
+    }
+  ],
+  "demoDifferences": [
+    "Demo decides privileged status from level and system only; production also treats a system with an existing Admin grant as privileged.",
+    "Demo compares names; production compares user ids.",
+    "Recording existing access and revoking a single grant exist only in production."
+  ],
+  "actions": [
+    {
+      "action": "View (list)",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "C",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Platform staff are refused by every workspace route (wsRoute: platform sessions have no company). A support session reads only a company's members, sign-in setting and audit log, never this module.",
+        "support": "Same as Platform Super Admin: no workspace module access; a support session does not open this module.",
+        "employee": "Own grants and own requests (as beneficiary or requester) only; no reviews or approvals.",
+        "analyst": "Not in the Access module; can raise a request for themselves from My Work."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/access.ts",
+          "find": "const grants = manager ? all : all.filter((g) => g.userId === me);",
+          "what": "non-deciders see their own grants"
+        },
+        {
+          "file": "front-end/src/server/ws/common.ts",
+          "find": "if (mod && !modAllowed(c.a.role, mod)) return err(403, \"Not permitted.\");",
+          "what": "module gate from ROLE_MODS (deny by default)"
+        },
+        {
+          "file": "front-end/src/data/roles.json",
+          "find": "\"ROLE_MODS\"",
+          "what": "ROLE_MODS: risk opens for admin (all), owner and analyst; issues for admin, owner, analyst; people and ai for admin and owner; access for admin, owner and employee"
+        },
+        {
+          "file": "front-end/src/server/ws/common.ts",
+          "find": "if (c.a.platform || !c.a.company) return err(403, \"Not permitted.\");",
+          "what": "every workspace route refuses platform sessions"
+        }
+      ]
+    },
+    {
+      "action": "View (detail)",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "C",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "employee": "Own grants and own requests (as beneficiary or requester) only; no reviews or approvals."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/access.ts",
+          "find": "\"GET ws/data/access\": data, \"POST ws/access/requests\": request, \"POST ws/access/requests/:id/decision\": decide,",
+          "what": "one read route; no detail route"
+        }
+      ]
+    },
+    {
+      "action": "Create",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "C",
+        "employee": "C",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Raise a request for themselves or any member or contractor; Admin level needs a reason of 10+ characters; the same pending request cannot be raised twice.",
+        "owner": "As Company Admin.",
+        "analyst": "For themselves only, from My Work.",
+        "employee": "For themselves only."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/access.ts",
+          "find": "const canRequest = (role: string) => modAllowed(role, \"access\") || modAllowed(role, \"work\");",
+          "what": "request open to Access or My Work roles"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export function accessRequestBlock(",
+          "what": "self-only for non-admin/owner; reason for Admin level"
+        }
+      ]
+    },
+    {
+      "action": "Edit",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/access.ts",
+          "find": "\"GET ws/data/access\": data, \"POST ws/access/requests\": request, \"POST ws/access/requests/:id/decision\": decide,",
+          "what": "route table: no edit route"
+        }
+      ]
+    },
+    {
+      "action": "Edit after approval",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/access.ts",
+          "find": "if (v.status !== \"Open\" || acc.decision) invalid(\"This review item can no longer be changed.\");",
+          "what": "decided items locked"
+        }
+      ]
+    },
+    {
+      "action": "Assign / reassign",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/access.ts",
+          "find": "\"GET ws/data/access\": data, \"POST ws/access/requests\": request, \"POST ws/access/requests/:id/decision\": decide,",
+          "what": "route table: no assignment of requests or reviews"
+        }
+      ]
+    },
+    {
+      "action": "Submit for review",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "C",
+        "employee": "C",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Raising a request submits it for decision (no draft).",
+        "owner": "As Company Admin.",
+        "analyst": "For themselves only, from My Work.",
+        "employee": "For themselves only."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/access.ts",
+          "find": "const request = wsRoute(h, null, async (d, r, c) => {",
+          "what": "request route"
+        }
+      ]
+    },
+    {
+      "action": "Approve",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Not the requester, not the beneficiary; reason of 10+ characters. Privileged access (Admin level, a privileged system, or a system where an admin grant exists) needs a second, different admin or owner (not the first approver, requester or beneficiary) within 72 h.",
+        "owner": "As Company Admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/access.ts",
+          "find": "refuse(accessDecideBlock({ role: me.role, isRequester: q.requesterId === me.id, isBeneficiary: q.userId === me.id, isFirstApprover: false }));",
+          "what": "first decision rules"
+        },
+        {
+          "file": "front-end/src/server/ws/flow.ts",
+          "find": "if (a.kind === \"access-request\" && a.payload.firstApproverId === me.id) refuse(",
+          "what": "second approver differs from the first"
+        },
+        {
+          "file": "supabase/migrations/0003_tenancy_foundation.sql",
+          "find": "create trigger approval_vote_guard",
+          "what": "database refuses a vote by the requester or a forbidden person"
+        }
+      ]
+    },
+    {
+      "action": "Reject / return",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Deny at either stage with the same people rules and a reason; the requester is told at the first stage only.",
+        "owner": "As Company Admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/access.ts",
+          "find": "q.status = \"Denied\"; q.decidedBy = me.name; q.decisionReason = reason;",
+          "what": "deny at the first stage"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export function accessDecideBlock(",
+          "what": "decider rules"
+        }
+      ]
+    },
+    {
+      "action": "Comment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/access.ts",
+          "find": "\"GET ws/data/access\": data, \"POST ws/access/requests\": request, \"POST ws/access/requests/:id/decision\": decide,",
+          "what": "route table: no comment route"
+        }
+      ]
+    },
+    {
+      "action": "Upload attachment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/access.ts",
+          "find": "\"GET ws/data/access\": data, \"POST ws/access/requests\": request, \"POST ws/access/requests/:id/decision\": decide,",
+          "what": "route table: no upload route"
+        }
+      ]
+    },
+    {
+      "action": "Download / export",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "C",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "'Export selected' of the grants table, built in the browser; not audit-logged.",
+        "owner": "As Company Admin.",
+        "employee": "Own grants only (what the server returned to them)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/features/access/GrantsTable.tsx",
+          "find": "exportName=\"access-grants\"",
+          "what": "table export"
+        },
+        {
+          "file": "front-end/src/components/ui/DataTable.tsx",
+          "find": "const exportSelected = () => {",
+          "what": "'Export selected' builds a CSV in the browser from loaded rows; no server call, no audit entry"
+        }
+      ]
+    },
+    {
+      "action": "Archive",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/access.ts",
+          "find": "\"GET ws/data/access\": data, \"POST ws/access/requests\": request, \"POST ws/access/requests/:id/decision\": decide,",
+          "what": "route table: no archive route"
+        }
+      ]
+    },
+    {
+      "action": "Restore",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/access.ts",
+          "find": "\"GET ws/data/access\": data, \"POST ws/access/requests\": request, \"POST ws/access/requests/:id/decision\": decide,",
+          "what": "route table: no restore route"
+        }
+      ]
+    },
+    {
+      "action": "Soft delete",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Revoke a grant: not their own; reason of 10+ characters; the grant row is kept with deleted_ms; removal in the source system is a manual follow-up.",
+        "owner": "As Company Admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/access.ts",
+          "find": "refuse(roleBlock(c.actor.role, \"revoking access\", \"admin\", \"owner\"));",
+          "what": "admin or owner"
+        },
+        {
+          "file": "front-end/src/server/ws/access.ts",
+          "find": "if (g.data.userId === c.actor.id) refuse(\"Segregation of duties: you cannot decide on your own access.\");",
+          "what": "not own access"
+        },
+        {
+          "file": "front-end/src/server/ws/store.ts",
+          "find": "/** Marks the record removed (it stays, for the audit trail). */",
+          "what": "removal sets deleted_ms; the row stays"
+        }
+      ]
+    },
+    {
+      "action": "Hard delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {
+        "super": "No role hard-deletes. The retention purge removes completed access reviews after the retention period (draft 3 years) when platform deletion is switched on with super-admin four-eyes."
+      },
+      "sources": [
+        {
+          "file": "supabase/migrations/0017_retention_purge.sql",
+          "find": "(k = 'access' and w.kind = 'access-review'",
+          "what": "retention purge of completed reviews"
+        },
+        {
+          "file": "supabase/migrations/0008_workspace_records.sql",
+          "find": "grant select, insert, update on public.ws_records, public.ws_counters to selvara_app;",
+          "what": "the application role has no DELETE on workspace records"
+        }
+      ]
+    },
+    {
+      "action": "Change owner",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/access.ts",
+          "find": "\"GET ws/data/access\": data, \"POST ws/access/requests\": request, \"POST ws/access/requests/:id/decision\": decide,",
+          "what": "route table: records have no owner to change"
+        }
+      ]
+    },
+    {
+      "action": "Bulk import",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/access.ts",
+          "find": "\"GET ws/data/access\": data, \"POST ws/access/requests\": request, \"POST ws/access/requests/:id/decision\": decide,",
+          "what": "route table: no import"
+        }
+      ]
+    },
+    {
+      "action": "Bulk edit",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/access.ts",
+          "find": "\"GET ws/data/access\": data, \"POST ws/access/requests\": request, \"POST ws/access/requests/:id/decision\": decide,",
+          "what": "route table: no bulk route"
+        }
+      ]
+    },
+    {
+      "action": "Record existing access",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "For another member or contractor only (not themselves); any level including Admin; reason of 10+ characters; no second approver.",
+        "owner": "As Company Admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/access.ts",
+          "find": "refuse(roleBlock(c.actor.role, \"recording access\", \"admin\", \"owner\"));",
+          "what": "admin or owner"
+        },
+        {
+          "file": "front-end/src/server/ws/access.ts",
+          "find": "if (who.id === c.actor.id) refuse(\"Segregation of duties: you cannot record access for yourself.\");",
+          "what": "not self"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Start access review",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Scope all accounts or privileged only; freezes the current grants; refused when the scope is empty."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/access.ts",
+          "find": "refuse(roleBlock(c.actor.role, \"starting an access review\", \"admin\", \"owner\"));",
+          "what": "admin or owner"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Decide a review item (Keep or Revoke)",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Not their own account; open review; each item decided once.",
+        "owner": "As Company Admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/access.ts",
+          "find": "refuse(roleBlock(c.actor.role, \"deciding access\", \"admin\", \"owner\"));",
+          "what": "admin or owner"
+        },
+        {
+          "file": "front-end/src/server/ws/access.ts",
+          "find": "if (acc.userId === c.actor.id) refuse(\"Segregation of duties: you cannot decide on your own access.\");",
+          "what": "not own account"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Complete access review",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Every item decided. The creator cannot complete a review that contains an Admin-level account; Read or Write accounts on privileged systems do not count for this check (GAP-089). Revocations apply on completion.",
+        "owner": "As Company Admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/access.ts",
+          "find": "refuse(roleBlock(c.actor.role, \"completing an access review\", \"admin\", \"owner\"));",
+          "what": "admin or owner"
+        },
+        {
+          "file": "front-end/src/server/ws/access.ts",
+          "find": "Segregation of duties: a review with privileged accounts must be completed by someone other than its creator.",
+          "what": "creator rule"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Withdraw a second-approval request",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Only the first approver (who raised the second-approval request), while pending; the access request then shows Expired.",
+        "owner": "As Company Admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/flow.ts",
+          "find": "if (a.requestedBy !== me.id) refuse(\"Only the requester can withdraw a request.\");",
+          "what": "requester only"
+        }
+      ],
+      "extra": true
+    }
+  ],
+  "gaps": [
+    {
+      "id": "GAP-040",
+      "title": "Privileged access can be recorded by one person",
+      "category": "Missing segregation of duties",
+      "description": "'Record existing access' lets one admin or owner add a grant at any level, including Admin, for another person with only a reason. A privileged access request needs two approvers, so the inventory can show privileged access that no second person approved.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/access.ts",
+          "find": "recorded by ${c.actor.name}: ${reason}",
+          "what": "grant added directly"
+        },
+        {
+          "file": "docs/security/SOD_MATRIX.md",
+          "find": "Admin-level or privileged systems need two approvers",
+          "what": "documented two-approver rule"
+        }
+      ],
+      "risk": "M",
+      "recommendation": "Send privileged recordings through the access-request second approval, or flag them for the next review."
+    },
+    {
+      "id": "GAP-041",
+      "title": "Access inventory export is not audit-logged",
+      "category": "Not audit-logged",
+      "description": "'Export selected' produces a CSV of who has which access level without an audit entry.",
+      "evidence": [
+        {
+          "file": "front-end/src/features/access/GrantsTable.tsx",
+          "find": "exportName=\"access-grants\"",
+          "what": "table export"
+        },
+        {
+          "file": "front-end/src/components/ui/DataTable.tsx",
+          "find": "const exportSelected = () => {",
+          "what": "'Export selected' builds a CSV in the browser from loaded rows; no server call, no audit entry"
+        }
+      ],
+      "risk": "M",
+      "recommendation": "Record exports through POST ws/exports."
+    },
+    {
+      "id": "GAP-042",
+      "title": "UI offers recording and revoking one's own access",
+      "category": "UI/API mismatch",
+      "description": "The Record existing access form defaults the person to the signed-in user, and Revoke is shown on every grant including the viewer's own; the server refuses both.",
+      "evidence": [
+        {
+          "file": "front-end/src/features/access/GrantForms.tsx",
+          "find": "const userId = who || myMemberId(ms);",
+          "what": "defaults to self"
+        },
+        {
+          "file": "front-end/src/features/access/GrantsTable.tsx",
+          "find": "Revoke ${a.user} → ${a.system}",
+          "what": "revoke on every row"
+        },
+        {
+          "file": "front-end/src/server/ws/access.ts",
+          "find": "if (who.id === c.actor.id) refuse(\"Segregation of duties: you cannot record access for yourself.\");",
+          "what": "server refuses self"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Exclude the viewer from the person picker and hide Revoke on their own grants."
+    },
+    {
+      "id": "GAP-089",
+      "title": "Access reviews of privileged systems can be completed by their creator",
+      "category": "Missing segregation of duties",
+      "description": "A \"Privileged accounts only\" review includes accounts on privileged systems at any level, but the rule that someone other than the creator must complete it applies only when the review contains an Admin-level account. A review of Read or Write access to privileged systems can therefore be created, decided (except the creator's own account) and completed by one person.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/access.ts",
+          "find": "isPrivilegedLevel(g.level) || isPrivilegedSystem(g.system)",
+          "what": "the review's privileged scope includes privileged systems"
+        },
+        {
+          "file": "front-end/src/server/ws/access.ts",
+          "find": "v.accounts.some((a) => isPrivilegedLevel(a.level)) && v.createdById === c.actor.id",
+          "what": "the completion check looks at the account level only"
+        },
+        {
+          "file": "docs/security/SOD_MATRIX.md",
+          "find": "completing the review requires a reviewer other than the creator for privileged accounts",
+          "what": "documented rule"
+        }
+      ],
+      "risk": "M",
+      "recommendation": "Use the same privileged test for completion as for the review's scope (Admin-level account or privileged system)."
+    }
+  ]
+}

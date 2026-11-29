@@ -1,0 +1,456 @@
+{
+  "slug": "appsec",
+  "name": "Security Controls",
+  "area": "Workspace › Settings",
+  "routes": [
+    "/ws/appsec"
+  ],
+  "purpose": "A read-only reference specification of application security controls (core rule, response contents, nine control groups with ASVS / API Top 10 mappings, rate limits, a permission matrix and a release gate). It has no server API, stores nothing and changes no behaviour.",
+  "objects": [
+    {
+      "name": "Specification (static JSON in the app bundle)",
+      "fields": [
+        "intro",
+        "coreRule",
+        "neverSend",
+        "groups",
+        "rateLimits",
+        "matrix",
+        "releaseGate"
+      ],
+      "ownedBy": "the code (front-end/src/features/appsec/data/appsecSpec.json)"
+    }
+  ],
+  "states": [
+    {
+      "name": "Static",
+      "meaning": "No lifecycle; release-gate ticks are in-page state only and are never saved."
+    }
+  ],
+  "transitions": [],
+  "steps": [
+    "**Company Admin, Owner or External Auditor** opens Security Controls → the browser renders the bundled specification; search and expand/collapse happen in the page."
+  ],
+  "sod": [
+    "Not applicable."
+  ],
+  "deletion": [
+    "Not applicable."
+  ],
+  "notifications": [
+    {
+      "trigger": "None",
+      "recipients": "—",
+      "channel": "none"
+    }
+  ],
+  "auditEvents": [
+    {
+      "event": "None",
+      "when": "Nothing is recorded (no server call).",
+      "fields": "—"
+    }
+  ],
+  "edgeCases": [
+    {
+      "case": "Owner leaves the company",
+      "behaviour": "Not applicable."
+    },
+    {
+      "case": "Role downgraded mid-workflow",
+      "behaviour": "The page shows \"Access restricted\" for a role without appsec (client-side check)."
+    },
+    {
+      "case": "Record reassigned",
+      "behaviour": "Not applicable."
+    },
+    {
+      "case": "Plan limit reached",
+      "behaviour": "No plan limit."
+    },
+    {
+      "case": "File upload rejected",
+      "behaviour": "No uploads in this module."
+    }
+  ],
+  "specific": [
+    {
+      "q": "Is there any server API?",
+      "a": "No. There is no route in front-end/src/server for appsec; the page imports a static JSON file. Access is decided only in the browser (modAllowed: Company Admin, Owner, External Auditor)."
+    }
+  ],
+  "demoDifferences": [
+    "None: the same static page in both builds."
+  ],
+  "actions": [
+    {
+      "action": "View (list)",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "Y",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Client-side gate only; the content ships in the application bundle.",
+        "owner": "As admin.",
+        "auditor": "As admin.",
+        "analyst": "Not in ROLE_MODS: \"Access restricted\" (client-side)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/features/appsec/AppSecModule.tsx",
+          "find": "if (!modAllowed(role, \"ws\", \"appsec\")) {",
+          "what": "client-side gate"
+        },
+        {
+          "file": "front-end/src/features/appsec/AppSecModule.tsx",
+          "find": "import spec from \"@/features/appsec/data/appsecSpec.json\";",
+          "what": "static content"
+        },
+        {
+          "file": "front-end/src/data/roles.json",
+          "find": "\"ROLE_MODS\": {",
+          "what": "appsec: admin (*), owner, auditor"
+        }
+      ]
+    },
+    {
+      "action": "View (detail)",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {
+        "admin": "Single page; no records."
+      },
+      "sources": []
+    },
+    {
+      "action": "Create",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Edit",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Edit after approval",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Assign / reassign",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Submit for review",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Approve",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Reject / return",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Comment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Upload attachment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Download / export",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Archive",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Restore",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Soft delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Hard delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Change owner",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Bulk import",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Bulk edit",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    }
+  ],
+  "gaps": [
+    {
+      "id": "GAP-073",
+      "title": "Security Controls is gated only in the browser",
+      "category": "Missing server check",
+      "description": "The page has no server route: ROLE_MODS limits it to Admin, Owner and Auditor only in the browser, and the specification (rate limits, permission matrix) ships as static JSON in the application bundle that any visitor can fetch. The content is not secret, but the module's own checklist says the role gate must be mirrored by the API.",
+      "evidence": [
+        {
+          "file": "front-end/src/features/appsec/AppSecModule.tsx",
+          "find": "if (!modAllowed(role, \"ws\", \"appsec\")) {",
+          "what": "browser-only gate"
+        },
+        {
+          "file": "front-end/src/features/appsec/AppSecModule.tsx",
+          "find": "import spec from \"@/features/appsec/data/appsecSpec.json\";",
+          "what": "bundled content"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Accept and document that the specification is public, or serve it from a server route with the module gate."
+    },
+    {
+      "id": "GAP-074",
+      "title": "The specification's permission matrix disagrees with the code",
+      "category": "UI/API mismatch",
+      "description": "The page shown to admins, owners and auditors says the Auditor may view the company audit log and that platform super admins see the platform log only; in the code auditors have no access to the company log, and platform staff can read it in a support session.",
+      "evidence": [
+        {
+          "file": "front-end/src/features/appsec/data/appsecSpec.json",
+          "find": "{ \"action\": \"View company audit log\", \"cells\": [\"Platform log only\", \"Yes\", \"No\", \"No\", \"Yes\"] }",
+          "what": "spec row"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "refuse(roleBlock(c.actor.role, \"reading the audit log\", \"admin\"));",
+          "what": "code: admin only"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Mark the matrix as target state, or update it to match the implemented roles."
+    }
+  ]
+}

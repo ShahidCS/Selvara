@@ -1,0 +1,750 @@
+{
+  "slug": "auditlog",
+  "name": "Audit Logs (workspace)",
+  "area": "Workspace › Settings",
+  "routes": [
+    "/ws/auditlog"
+  ],
+  "purpose": "Shows the company's own hash-chained audit log (newest 500 entries on screen), lets a Company Admin verify the chain in the database, export the newest 5,000 entries as JSON or CSV, and build an evidence package with a SHA-256 manifest for auditors. It also hosts the RoPA tab (see the RoPA module).",
+  "objects": [
+    {
+      "name": "Audit entry (audit_log row)",
+      "fields": [
+        "chain_n (per company)",
+        "at_ms",
+        "actor (name snapshot) / actor_id",
+        "action",
+        "target (text, 1,000)",
+        "cat",
+        "space ws",
+        "ip (client address <IP> or \"system\")",
+        "prev_hash",
+        "hash",
+        "hash_v (1 or 2)",
+        "pii_salt / pii_hash (v2)",
+        "redacted_ms"
+      ],
+      "ownedBy": "the system (written by the server in the same transaction as the change; nobody owns or edits it)"
+    },
+    {
+      "name": "Last verification (ws_records audit-verify/last)",
+      "fields": [
+        "at",
+        "by",
+        "firstBad (null = intact)",
+        "entries"
+      ],
+      "ownedBy": "the last Company Admin who verified"
+    },
+    {
+      "name": "Evidence package record (ws_records audit-package)",
+      "fields": [
+        "id WEXP-nnn",
+        "at",
+        "by",
+        "entries",
+        "sha (SHA-256 of the entries JSON)"
+      ],
+      "ownedBy": "the generating Company Admin"
+    }
+  ],
+  "states": [
+    {
+      "name": "Recorded",
+      "meaning": "Append-only entry; no lifecycle. Version 2 entries (migration 0014) commit personal fields through a salted pii_hash."
+    },
+    {
+      "name": "Redacted",
+      "meaning": "A version 2 entry whose person was erased (Admin Console account erasure): pseudonym in place of the name, address removed, salt dropped, redacted_ms set; the chain still verifies."
+    }
+  ],
+  "transitions": [
+    {
+      "from": "Recorded (v2, salt kept)",
+      "to": "Redacted",
+      "action": "Account erasure completes (erase_person → audit_redact_person)",
+      "by": "an elevated Platform Super Admin, after a different elevated Super Admin approved the erasure and 14 days passed"
+    }
+  ],
+  "steps": [
+    "**Any member** makes a change in any module → the server writes the entry in the same transaction → the database trigger numbers it, links it to the previous hash and seals it with SHA-256 (per company).",
+    "**Company Admin** opens Audit Logs → the server returns the newest 500 entries, the last verification and the package register → the browser filters by category and searches.",
+    "**Company Admin** presses Verify chain → the database (company_audit_verify, admins only) recomputes the whole company chain and returns the first bad entry or none → result stored and `auditlog.chain.verified` written.",
+    "**Company Admin** exports JSON/CSV or generates an evidence package → at most 10 per company per hour → the server builds the newest 5,000 entries (package: SHA-256 manifest plus the database verification) → `auditlog.exported` / `evidence.package.generated` written.",
+    "**Platform Super Admin or Support**, only in a read-only support session on a live company grant → reads the newest 200 entries (time, actor, action, target) from the Admin Console → `support.viewed` is written to the company's log."
+  ],
+  "sod": [
+    "No approvals in this module. Viewing, verifying and exporting are single-admin read actions, each audited (except plain viewing by admins).",
+    "Nobody can change or delete an entry through the application (see deletion). The only change path is personal-data redaction inside an account erasure, which needs two different elevated Platform Super Admins (server four-eyes) and is re-checked by the database (live elevation)."
+  ],
+  "deletion": [
+    "No route edits or deletes an entry, for any role including Platform Super Admin.",
+    "Database: trigger audit_log_no_change refuses every UPDATE and DELETE for every role (0001, tightened in 0014); the application role selvara_app and service_role have only SELECT and INSERT; anon/authenticated have nothing.",
+    "Single exception: audit_redact_person (0014), called only by erase_person (0015) for an elevated Platform Super Admin, may change actor, target and ip of version 2 entries, must drop the salt and set redacted_ms; the trigger checks every other column is unchanged. Version 1 entries cannot be redacted.",
+    "Retention purge (0017) only counts audit entries due for deletion; it never deletes them.",
+    "Residual: the row trigger does not fire on TRUNCATE and a database owner could disable triggers; no application role has those privileges."
+  ],
+  "notifications": [
+    {
+      "trigger": "None",
+      "recipients": "—",
+      "channel": "none"
+    }
+  ],
+  "auditEvents": [
+    {
+      "event": "auditlog.chain.verified",
+      "when": "Verify chain",
+      "fields": "actor, time, target \"intact, N entries\" or \"BROKEN at entry N\", category System, <IP>"
+    },
+    {
+      "event": "auditlog.exported",
+      "when": "JSON or CSV export",
+      "fields": "actor, time, number of entries and format"
+    },
+    {
+      "event": "evidence.package.generated",
+      "when": "evidence package built",
+      "fields": "actor, time, package id, entries, SHA-256"
+    },
+    {
+      "event": "support.viewed",
+      "when": "platform staff read the log in a support session",
+      "fields": "actor \"<name> (Selvara platform)\", actor id, time, target \"audit\", <IP>"
+    },
+    {
+      "event": "privacy.erasure.completed",
+      "when": "a former member's entries were redacted",
+      "fields": "actor \"Platform\", pseudonym and number of records, no erased values"
+    }
+  ],
+  "edgeCases": [
+    {
+      "case": "Owner leaves the company",
+      "behaviour": "Entries keep the actor's name and id as written. If the person is later erased (Admin Console, four-eyes), their version 2 entries are redacted to a pseudonym and the chain still verifies."
+    },
+    {
+      "case": "Role downgraded mid-workflow",
+      "behaviour": "A Company Admin who is downgraded loses the module at the next request; company_audit_verify in the database also refuses anyone who is not an active admin of the session's company."
+    },
+    {
+      "case": "Record reassigned",
+      "behaviour": "Not applicable: entries are never reassigned or changed."
+    },
+    {
+      "case": "Plan limit reached",
+      "behaviour": "No plan limit. At most 10 exports or packages per company per hour (one shared hourly counter); each holds only the newest 5,000 entries; the screen loads the newest 500 and filters only those."
+    },
+    {
+      "case": "File upload rejected",
+      "behaviour": "No uploads in this module."
+    }
+  ],
+  "specific": [
+    {
+      "q": "Who can view and export the workspace audit log?",
+      "a": "Only Company Admins: the module is admin-only in ROLE_MODS (via \"*\") and every route checks roleBlock(admin). Owners, Risk Analysts, Employees, External Auditors, Vendor Contacts and Viewers get 403. Platform Super Admin and Support can read the newest 200 entries (time, actor, action, target; no hashes, no export, no verify) only inside a read-only support session on a live grant from a company admin; each view is logged in the company's log. Export (JSON/CSV) and evidence packages: Company Admins, 10 per hour per company, newest 5,000 entries."
+    },
+    {
+      "q": "Can any role, including Super Admin, edit or delete entries?",
+      "a": "No. Enforcement: (1) no application route edits or deletes an entry (workspace, support and Admin Console routes only read); (2) the database grants the application role (selvara_app) and service_role only SELECT and INSERT on audit_log; (3) trigger audit_log_no_change raises \"audit_log is append-only\" on every UPDATE or DELETE for every role; (4) RLS app_audit limits the application to the session's company, and restrictive policies stop platform sessions from inserting or updating company entries; (5) retention purge counts but never deletes audit entries. The one narrow exception is the redaction of personal fields during an approved account erasure (two different elevated Super Admins, then audit_redact_person, which checks a live elevation in the database and may touch only actor, target and ip of version 2 entries). A database owner acting outside the application (disabling triggers, TRUNCATE) is outside these controls."
+    },
+    {
+      "q": "How does tamper evidence work and how is it verified?",
+      "a": "A BEFORE INSERT trigger (audit_log_chain) serialises writers per company through audit_chain, gives each entry the next chain number and the previous entry's hash, and computes SHA-256 over the scope, number, previous hash, time, actor id, action, category, space, request id, basis and (version 2) a salted hash of actor, target and address. Verify chain calls company_audit_verify (active company admin only), which recomputes the chain from the genesis hash and returns the first entry that does not match. Evidence packages contain the entries, a SHA-256 of their JSON and the verification result; the package's id, time, author, count and SHA-256 are recorded. Limitation: verification does not compare against the stored chain head, so removing the newest entries would not be detected (gap)."
+    },
+    {
+      "q": "What does personal-data redaction do to the chain?",
+      "a": "Nothing breaks: for version 2 entries the chain hash covers pii_hash, not the personal fields. Redaction replaces the person's name with a pseudonym, removes their client address and email/name text in targets, drops the salt and sets redacted_ms; verification then trusts the personal fields through pii_hash and checks the entry is marked redacted. The old values can no longer be confirmed. Version 1 entries (before migration 0014) cannot be redacted and stay as written. Exports show v, piiHash and redacted."
+    },
+    {
+      "q": "What filtering is available?",
+      "a": "Category tabs and free-text search in the browser over the newest 500 entries loaded; there is no server-side filter or paging beyond export."
+    }
+  ],
+  "demoDifferences": [
+    "The demonstration keeps an in-browser chain sealed with 32-bit FNV-1a (not cryptographic), verified in the browser.",
+    "Demo export and package are built in the browser from all in-memory entries; the demo package also includes the RoPA register and an FNV digest.",
+    "Demo RoPA export is written to the platform (admin) log; production writes ropa.exported to the company log."
+  ],
+  "actions": [
+    {
+      "action": "View (list)",
+      "cells": {
+        "super": "C",
+        "support": "C",
+        "admin": "Y",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Only in a read-only support session the company allowed (live support grant ≤ 8 h; session names the company, ≤ 60 min, reason and ticket), from the Admin Console: newest 200 entries, time/actor/action/target only; each view is logged in the company's log.",
+        "support": "As super.",
+        "owner": "Audit Logs is not in ROLE_MODS for owner; the route also requires admin.",
+        "auditor": "No access (not in ROLE_MODS; route admin-only)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "\"GET ws/data/auditlog\": logData",
+          "what": "list route"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "refuse(roleBlock(c.actor.role, \"reading the audit log\", \"admin\"));",
+          "what": "admin only"
+        },
+        {
+          "file": "front-end/src/server/support.ts",
+          "find": "\"GET admin/support/view/:what\": view",
+          "what": "platform staff read in a support session"
+        },
+        {
+          "file": "front-end/src/server/support.ts",
+          "find": "select support_viewed($1, $2)",
+          "what": "database refuses unless session and grant are live; logs the view"
+        },
+        {
+          "file": "front-end/src/server/support.ts",
+          "find": "const LOG_LIMIT = 200;",
+          "what": "newest 200 entries"
+        }
+      ]
+    },
+    {
+      "action": "View (detail)",
+      "cells": {
+        "super": "C",
+        "support": "C",
+        "admin": "Y",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "No separate detail view: every field of an entry (chain number, time, actor, action, target, category, hash, previous hash, version, PII hash, redacted) is in the list.",
+        "super": "Support session only; time, actor, action and target (no hashes).",
+        "support": "As super."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/store.ts",
+          "find": "select chain_n, at_ms, actor, action, target, cat, hash, prev_hash, hash_v, pii_hash, redacted_ms from audit_log where tenant_id = $1 and chain_n is not null",
+          "what": "fields returned to admins"
+        },
+        {
+          "file": "front-end/src/server/support.ts",
+          "find": "select at_ms, actor, action, target from audit_log where tenant_id = $1 order by seq desc limit",
+          "what": "fields returned to platform staff"
+        }
+      ]
+    },
+    {
+      "action": "Create",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {
+        "admin": "Nobody writes entries by hand: the server writes them in the same transaction as each change; actor and time come from the session."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/store.ts",
+          "find": "const entry = (a: Actor, at: number, action: string, target: string, cat = \"Control\", system = false): AuditRow =>",
+          "what": "entry built from the session's actor"
+        }
+      ]
+    },
+    {
+      "action": "Edit",
+      "cells": {
+        "super": "C",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Only personal-data redaction of version 2 entries during an approved account erasure (Admin Console; requested by one elevated Super Admin, approved by a different one, completed after 14 days). The database function requires a live elevation; nothing else can change.",
+        "support": "No route; the database refuses updates.",
+        "admin": "No route; the append-only trigger refuses every update and the application role has no UPDATE grant."
+      },
+      "sources": [
+        {
+          "file": "supabase/migrations/0014_audit_pii_hash.sql",
+          "find": "create or replace function public.audit_redact_person(person uuid, names text[], emails text[], pseudonym text) returns integer",
+          "what": "the only change path"
+        },
+        {
+          "file": "supabase/migrations/0014_audit_pii_hash.sql",
+          "find": "if not public.app_elevated_super() then raise exception 'an elevated platform super admin is required' using errcode = '42501'; end if;",
+          "what": "elevated super admin only"
+        },
+        {
+          "file": "supabase/migrations/0014_audit_pii_hash.sql",
+          "find": "if tg_op = 'UPDATE' and coalesce(current_setting('app.audit_redact', true), '') = 'on'",
+          "what": "trigger allows only the redaction"
+        },
+        {
+          "file": "supabase/migrations/0003_tenancy_foundation.sql",
+          "find": "grant select, insert on public.approval_votes, public.audit_log to selvara_app;",
+          "what": "no UPDATE/DELETE grant"
+        }
+      ]
+    },
+    {
+      "action": "Edit after approval",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Assign / reassign",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Submit for review",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Approve",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Reject / return",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Comment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Upload attachment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Download / export",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "JSON or CSV built by the server: newest 5,000 entries; at most 10 exports or packages per company per hour; each export is logged.",
+        "super": "The support view has no export.",
+        "support": "As super."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "\"POST ws/auditlog/exports\": exportLog",
+          "what": "export route (admin, logRoute)"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "if (n > 10) invalid(\"At most 10 exports an hour. Try again later.\");",
+          "what": "hourly limit"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "for (let i = 0; i < 10; i++) { const page = await t.auditPage(before, 500);",
+          "what": "newest 5,000 entries"
+        }
+      ]
+    },
+    {
+      "action": "Archive",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Restore",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Soft delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Hard delete",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "No route for anyone, and the database refuses it: the append-only trigger rejects every DELETE, Super Admin included; the retention purge counts audit entries but never deletes them."
+      },
+      "sources": [
+        {
+          "file": "supabase/migrations/0001_selvara_auth.sql",
+          "find": "create trigger audit_log_no_change before update or delete on public.audit_log for each row execute function public.audit_log_append_only();",
+          "what": "append-only trigger"
+        },
+        {
+          "file": "supabase/migrations/0002_service_role_grants.sql",
+          "find": "grant select, insert on public.audit_log to service_role;",
+          "what": "service role cannot delete"
+        },
+        {
+          "file": "supabase/migrations/0017_retention_purge.sql",
+          "find": "COUNTED ONLY, never deleted",
+          "what": "retention never deletes audit entries"
+        }
+      ]
+    },
+    {
+      "action": "Change owner",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Bulk import",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Bulk edit",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Filter / search",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "In the browser over the newest 500 entries loaded (category tabs, text search); no server-side filter."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "entries: (await t.auditPage(null, 500)).map(shape)",
+          "what": "newest 500 sent to the screen"
+        },
+        {
+          "file": "front-end/src/features/auditlog/AuditLogModule.tsx",
+          "find": "tabs={svc.AUDIT_CATS.filter((c) => c !== \"All\")",
+          "what": "category tabs in the browser"
+        }
+      ]
+    },
+    {
+      "action": "Verify chain",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "The database recomputes the whole company chain (company_audit_verify also checks the caller is an active admin); result stored and logged."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "\"POST ws/auditlog/verify\": verify",
+          "what": "verify route"
+        },
+        {
+          "file": "supabase/migrations/0009_company_audit_verify.sql",
+          "find": "then raise exception 'company admins only' using errcode = '42501'; end if;",
+          "what": "database admin-only check"
+        },
+        {
+          "file": "front-end/src/server/ws/store.ts",
+          "find": "async auditVerify() { const r = await q.query<{ v: string | null }>(\"select public.company_audit_verify() as v\");",
+          "what": "server calls the database function"
+        }
+      ]
+    },
+    {
+      "action": "Generate evidence package (SHA-256)",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Same hourly limit as exports (10 per company); newest 5,000 entries; manifest = SHA-256 of the entries JSON plus the database verification; package recorded (WEXP-nnn) and logged."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "\"POST ws/auditlog/packages\": pack",
+          "what": "package route"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "const sha = createHash(\"sha256\").update(body).digest(\"hex\");",
+          "what": "SHA-256 manifest"
+        }
+      ]
+    }
+  ],
+  "gaps": [
+    {
+      "id": "GAP-069",
+      "title": "Chain verification does not detect removal of the newest entries",
+      "category": "Missing server check",
+      "description": "audit_verify walks the existing entries from the genesis hash and never compares the last one with audit_chain's head (n, last_hash) or any outside anchor. Deleting the newest entries is caught only when a later entry is appended (it links to the deleted head through audit_chain; the verify route itself appends auditlog.chain.verified after checking), unless the database owner also rewinds audit_chain, which owner rights allow. More generally the chain is an unkeyed SHA-256 over row contents (the PII salt is stored in the row), so a database owner can rewrite any entry and recompute every later hash and the head. Comparing with audit_chain alone therefore does not meet CONTROLS LOG-05; the outside anchor (signed checkpoints, the head recorded outside the database or in each delivered evidence package) is the necessary part of the fix.",
+      "evidence": [
+        {
+          "file": "supabase/migrations/0014_audit_pii_hash.sql",
+          "find": "for r in select * from public.audit_log where chain_n is not null and coalesce(tenant_id::text, 'platform') = scope_name order by chain_n loop",
+          "what": "verify walks existing rows only"
+        },
+        {
+          "file": "supabase/migrations/0003_tenancy_foundation.sql",
+          "find": "create table if not exists public.audit_chain (scope text primary key, n bigint not null, last_hash text not null);",
+          "what": "head is stored but not compared"
+        },
+        {
+          "file": "docs/security/CONTROLS.md",
+          "find": "including after tampering by a database administrator",
+          "what": "documented stronger"
+        }
+      ],
+      "risk": "M",
+      "recommendation": "Have audit_verify also check that the last entry's number and hash equal audit_chain's head, and anchor the head outside the database (for example in each evidence package or a periodic signed checkpoint)."
+    },
+    {
+      "id": "GAP-070",
+      "title": "Redaction matches a name as plain text in every company's log",
+      "category": "Missing server check",
+      "description": "audit_redact_person rewrites any version 2 entry, in any company or the platform scope, whose target contains the erased person's full name or email as a case-insensitive substring, without word boundaries. Unrelated entries that merely contain the same text are rewritten and lose their salt for good, so their original content can no longer be confirmed.",
+      "evidence": [
+        {
+          "file": "supabase/migrations/0014_audit_pii_hash.sql",
+          "find": "and (actor_id = person or exists (select 1 from unnest(terms) as v where position(lower(v) in lower(target)) > 0))",
+          "what": "substring match across all scopes"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Limit target rewriting to companies the person belonged to and to whole-word matches, and record the redacted entry numbers per company."
+    },
+    {
+      "id": "GAP-071",
+      "title": "Documents say auditors may read the audit log; the code does not allow it",
+      "category": "Not implemented",
+      "description": "The retention policy and migration 0014 state that version 1 entries stay restricted to \"admins and auditors\", but External Auditors have no Audit Logs module and the routes are admin-only. Auditors receive the log only as an evidence package a Company Admin hands over.",
+      "evidence": [
+        {
+          "file": "docs/security/DATA_RETENTION.md",
+          "find": "restricted to admins and auditors",
+          "what": "documented access"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "refuse(roleBlock(c.actor.role, \"reading the audit log\", \"admin\"));",
+          "what": "admin only in code"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Decide whether auditors get read access (scoped to an engagement) and align the documents or the code."
+    }
+  ]
+}

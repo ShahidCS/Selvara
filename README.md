@@ -400,6 +400,9 @@ Selvara/
 | [`front-end/README.md`](front-end/README.md) | Front-end setup and structure in detail |
 | [`docs/architecture/FRAMEWORKS.md`](docs/architecture/FRAMEWORKS.md) | Researched reference for every framework, regulation and standard covered |
 | [`docs/security/SOD_MATRIX.md`](docs/security/SOD_MATRIX.md) | Segregation-of-duties, privileged-access and credential-policy contract |
+| [`docs/rbac-matrix.md`](docs/rbac-matrix.md) | Who can do what: every module and action against the 9 roles in the code ([CSV](docs/rbac-matrix.csv) for audit use), generated from `docs/rbac/modules/` |
+| [`docs/rbac-source-map.md`](docs/rbac-source-map.md) | Where each access rule is enforced: the file and line for every row of the matrix |
+| [`docs/rbac-gap-report.md`](docs/rbac-gap-report.md) | Access-control findings: mismatches, missing checks, segregation-of-duties gaps, logging gaps (open and fixed) |
 | [`docs/security/SECURITY.md`](docs/security/SECURITY.md) | Controls in place, known limitations, backend requirements, test log |
 | [`docs/security/PIPELINE.md`](docs/security/PIPELINE.md) | CI/CD pipeline: gates, staging branch and previews, release, supply-chain controls, accepted risks |
 | [`docs/security/CONTROLS.md`](docs/security/CONTROLS.md) | Security control register with evidence per control, and the authentication API contract |

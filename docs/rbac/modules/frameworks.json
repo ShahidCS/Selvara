@@ -1,0 +1,821 @@
+{
+  "slug": "frameworks",
+  "name": "Frameworks",
+  "area": "Workspace › Assurance",
+  "routes": [
+    "/ws/frameworks"
+  ],
+  "purpose": "The company's framework library: the shared catalogue of standards and regulations that ships with the code (identical for every company and unchangeable through the API) plus custom frameworks a company adds. For each framework the company records whether it is in scope or snoozed, which requirements do not apply (with a reason) and which of its controls satisfy each requirement, which drives readiness.",
+  "objects": [
+    {
+      "name": "Library framework (catalogue)",
+      "fields": [
+        "id",
+        "name",
+        "title",
+        "publisher",
+        "version",
+        "kind",
+        "region",
+        "requirements and groups"
+      ],
+      "ownedBy": "Nobody in the company: ships with the code (catalogue.ts) and cannot be changed through the API"
+    },
+    {
+      "name": "Custom framework (fw-custom)",
+      "fields": [
+        "short name (required, max 40)",
+        "name (max 120)",
+        "kind (Standard, Framework, Regulation)",
+        "region",
+        "version",
+        "requirements (1 to 300 lines, ids R1..Rn)"
+      ],
+      "ownedBy": "The company (no individual owner)"
+    },
+    {
+      "name": "Framework state (fw)",
+      "fields": [
+        "scope (in/out, default out)",
+        "snooze",
+        "not-applicable requirements {reason (min 15), by, byId, date}",
+        "requirement → control mappings",
+        "last mapping edit per requirement {by, date}"
+      ],
+      "ownedBy": "The company (no individual owner)"
+    }
+  ],
+  "states": [
+    {
+      "name": "Out of scope",
+      "meaning": "Default for every framework, library or custom; readiness is not reported as in scope."
+    },
+    {
+      "name": "In scope",
+      "meaning": "The company works towards it; readiness counts."
+    },
+    {
+      "name": "Snoozed",
+      "meaning": "Paused, not scored as due (independent of scope); Active when not snoozed."
+    },
+    {
+      "name": "Requirement not applicable",
+      "meaning": "Per requirement, with a justification of at least 15 characters; excluded from readiness."
+    }
+  ],
+  "transitions": [
+    {
+      "from": "Out of scope",
+      "to": "In scope",
+      "action": "Bring into scope",
+      "by": "Company Admin or Owner (any of them, alone)"
+    },
+    {
+      "from": "In scope",
+      "to": "Out of scope",
+      "action": "Take out of scope (mappings kept)",
+      "by": "Company Admin or Owner"
+    },
+    {
+      "from": "Active",
+      "to": "Snoozed",
+      "action": "Snooze / Resume",
+      "by": "Company Admin or Owner"
+    },
+    {
+      "from": "Requirement applicable",
+      "to": "Requirement not applicable",
+      "action": "Mark not applicable (reason of at least 15 characters); back with Make applicable (no reason)",
+      "by": "Company Admin or Owner"
+    }
+  ],
+  "steps": [
+    "**Company Admin or Owner** adds a custom framework (short name, kind, region, version, 1 to 300 requirement lines; 4 templates prefill the form) → the server refuses an id already in the library → stored out of scope → audited `framework.added`",
+    "**Company Admin or Owner** brings a framework into scope or snoozes it → audited",
+    "**Company Admin or Owner** maps a control to a requirement → the framework's requirement map and the control's own mappings are updated together → audited `framework.req.map`",
+    "**Company Admin or Owner** marks a requirement not applicable with a reason of at least 15 characters → audited `framework.req.na`; readiness excludes it",
+    "**External Auditor** with live engagement access sees only that engagement's framework and the controls shared with them, and can export the gap assessment CSV (recorded `framework.gap.exported`)"
+  ],
+  "sod": [
+    "No approval or four-eyes step anywhere in the module: one Company Admin or Owner changes scope, snooze, applicability and mappings alone; every change is audited.",
+    "No separation between the person who maps controls or declares a requirement not applicable and the control owners or testers.",
+    "A not-applicable decision needs a reason of at least 15 characters; making the requirement applicable again needs none.",
+    "Nothing is locked: there is no approved state."
+  ],
+  "deletion": [
+    "No deletion of any kind: there is no route to delete, archive or rename a framework, for anyone. A custom framework's name, version and requirements cannot be edited after it is added.",
+    "Taking a framework out of scope keeps its mappings and not-applicable records; bringing it back restores them.",
+    "Framework records are in ws_records, which has no delete grant; the retention purge does not cover them."
+  ],
+  "notifications": [
+    {
+      "trigger": "Any change in Frameworks (scope, snooze, add, mapping, applicability)",
+      "recipients": "Nobody",
+      "channel": "none"
+    }
+  ],
+  "auditEvents": [
+    {
+      "event": "framework.added",
+      "when": "A custom framework is added",
+      "fields": "actor name and user id, time, target (framework name), IP <IP>; company hash-chained log"
+    },
+    {
+      "event": "framework.scope.in / framework.scope.out",
+      "when": "Scope changed",
+      "fields": "actor, time, target (framework id), IP <IP>"
+    },
+    {
+      "event": "framework.snoozed / framework.resumed",
+      "when": "Snooze changed",
+      "fields": "actor, time, target (framework id), IP <IP>"
+    },
+    {
+      "event": "framework.req.map / framework.req.unmap",
+      "when": "A control is mapped or unmapped on a requirement",
+      "fields": "actor, time, target '<framework> <requirement> ← / ✕ <control>', IP <IP>"
+    },
+    {
+      "event": "framework.req.na / framework.req.applicable",
+      "when": "Applicability changed",
+      "fields": "actor, time, target '<framework> <requirement>' (the reason is stored on the record, not in the entry), IP <IP>"
+    },
+    {
+      "event": "framework.gap.exported",
+      "when": "A gap assessment CSV is exported in the browser",
+      "fields": "actor, time, target '<name>, <n> gaps' as sent by the browser, IP <IP>"
+    }
+  ],
+  "edgeCases": [
+    {
+      "case": "Owner leaves the company",
+      "behaviour": "Frameworks have no owner. Mapping and applicability records keep the editor's name; nothing changes when that person leaves."
+    },
+    {
+      "case": "Role downgraded mid-workflow",
+      "behaviour": "The role is read from the membership on every request: a person demoted from admin or owner loses the change rights at once, and the whole module if the new role is analyst or employee. There is no workflow in progress to strand."
+    },
+    {
+      "case": "Record reassigned",
+      "behaviour": "Not applicable: frameworks have no owner or assignee."
+    },
+    {
+      "case": "Plan limit reached",
+      "behaviour": "No plan limit is checked by these routes. A custom framework holds at most 300 requirements (the request body for adding one is capped at 96 KB)."
+    },
+    {
+      "case": "File upload rejected",
+      "behaviour": "No uploads in this module."
+    }
+  ],
+  "specific": [
+    {
+      "q": "Who adds or removes a framework?",
+      "a": "Adding: a Company Admin or an Owner (role), through POST ws/frameworks: a custom framework with a short name, kind, region, version and 1 to 300 requirement lines; an id already in the library is refused. The library frameworks ship with the code and are the same for every company. Removing: not implemented. No route deletes, archives or renames a framework for anyone; the only way to stop using one is to take it out of scope or snooze it."
+    },
+    {
+      "q": "Who changes scope/applicability?",
+      "a": "A Company Admin or Owner (fwAdminBlock), alone, with no second approval: in or out of scope and snooze/resume per framework; per requirement, not applicable with a reason of at least 15 characters, or applicable again (no reason). Every change is audited. Auditors are refused; analysts, employees, vendors and viewers cannot open the module."
+    },
+    {
+      "q": "Can a framework be deleted while controls map to it?",
+      "a": "There is no framework deletion at all (not implemented), so nothing checks linked controls. Taking a framework out of scope keeps all requirement mappings and the controls' own mappings; a mapping is removed only by unmapping it requirement by requirement (admin or owner)."
+    }
+  ],
+  "demoDifferences": [
+    "The demonstration lets the requirement-side and control-side mappings drift apart; production keeps both sides in step.",
+    "The demonstration seeds mappings and readiness by hashing; production starts every framework out of scope and counts only what the company adopts or maps, and stores the framework version.",
+    "The demonstration checks the persona in the browser (fwCanAdmin); production checks the session's company role on the server."
+  ],
+  "actions": [
+    {
+      "action": "View (list)",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "C",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "auditor": "Only the framework named by an engagement assigned to them whose auditor access is live; requirement mappings list only the controls shared with them; member ids removed."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "\"GET ws/data/frameworks\": fwData",
+          "what": "the only read route of the module"
+        },
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "const scope = await auditorScope(t); const sees = (id: string) => !scope || scope.frameworks.has(id);",
+          "what": "an auditor sees only the frameworks of their live engagements"
+        },
+        {
+          "file": "front-end/src/server/ws/common.ts",
+          "find": "if (mod && !modAllowed(c.a.role, mod)) return err(403, \"Not permitted.\");",
+          "what": "wsRoute: the role must list the module in ROLE_MODS (deny by default)"
+        },
+        {
+          "file": "front-end/src/server/ws/common.ts",
+          "find": "if (c.a.platform || !c.a.company) return err(403, \"Not permitted.\");",
+          "what": "platform staff (super, support) are refused on every workspace route"
+        }
+      ]
+    },
+    {
+      "action": "View (detail)",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "C",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "auditor": "Only the framework named by an engagement assigned to them whose auditor access is live; requirement mappings list only the controls shared with them; member ids removed."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "\"GET ws/data/frameworks\": fwData",
+          "what": "the only read route of the module"
+        },
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "await hide(d, c, \"frameworks\", fw, \"Framework\");",
+          "what": "for an auditor, every framework route answers 404 outside their scope (the data route filters the same way)"
+        }
+      ]
+    },
+    {
+      "action": "Create",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Custom framework only (the library ships with the code).",
+        "owner": "Custom framework only."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "\"POST ws/frameworks\": fwAdd",
+          "what": "add a custom framework"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const fwAdminBlock = (role: string): string | null => ([\"admin\", \"owner\", \"super\"].includes(role)",
+          "what": "framework administration: admin or owner (super is never reached: platform staff are refused first)"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export function fwAddBlock(f: { short: string; exists: boolean; lines: string[] }): string | null {",
+          "what": "short name, unique id, 1 to 300 requirements"
+        }
+      ]
+    },
+    {
+      "action": "Edit",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Edit means scope, snooze, requirement applicability and mappings. A custom framework's name, version and requirements cannot be changed after it is added (no route).",
+        "owner": "Same as admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "\"POST ws/frameworks/:id/:what\": fwFlag",
+          "what": "scope and snooze"
+        },
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "\"POST ws/frameworks/:id/requirements/:req/na\": fwNa",
+          "what": "requirement not applicable / applicable again"
+        },
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "\"POST ws/frameworks/:id/requirements/:req/map\": fwMap",
+          "what": "map or unmap a control on a requirement"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const fwAdminBlock = (role: string): string | null => ([\"admin\", \"owner\", \"super\"].includes(role)",
+          "what": "framework administration: admin or owner (super is never reached: platform staff are refused first)"
+        }
+      ]
+    },
+    {
+      "action": "Edit after approval",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "\"GET ws/data/frameworks\": fwData, \"POST ws/frameworks\": fwAdd, \"POST ws/frameworks/:id/:what\": fwFlag,",
+          "what": "the full route list: no delete, archive, rename or approval route. Frameworks have no approval state."
+        }
+      ]
+    },
+    {
+      "action": "Assign / reassign",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "\"GET ws/data/frameworks\": fwData, \"POST ws/frameworks\": fwAdd, \"POST ws/frameworks/:id/:what\": fwFlag,",
+          "what": "the full route list: no delete, archive, rename or approval route. Frameworks have no owner or assignee."
+        }
+      ]
+    },
+    {
+      "action": "Submit for review",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "\"GET ws/data/frameworks\": fwData, \"POST ws/frameworks\": fwAdd, \"POST ws/frameworks/:id/:what\": fwFlag,",
+          "what": "the full route list: no delete, archive, rename or approval route. No review workflow."
+        }
+      ]
+    },
+    {
+      "action": "Approve",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "\"GET ws/data/frameworks\": fwData, \"POST ws/frameworks\": fwAdd, \"POST ws/frameworks/:id/:what\": fwFlag,",
+          "what": "the full route list: no delete, archive, rename or approval route. No review workflow."
+        }
+      ]
+    },
+    {
+      "action": "Reject / return",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "\"GET ws/data/frameworks\": fwData, \"POST ws/frameworks\": fwAdd, \"POST ws/frameworks/:id/:what\": fwFlag,",
+          "what": "the full route list: no delete, archive, rename or approval route. No review workflow."
+        }
+      ]
+    },
+    {
+      "action": "Comment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "\"GET ws/data/frameworks\": fwData, \"POST ws/frameworks\": fwAdd, \"POST ws/frameworks/:id/:what\": fwFlag,",
+          "what": "the full route list: no delete, archive, rename or approval route. No comments."
+        }
+      ]
+    },
+    {
+      "action": "Upload attachment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "\"GET ws/data/frameworks\": fwData, \"POST ws/frameworks\": fwAdd, \"POST ws/frameworks/:id/:what\": fwFlag,",
+          "what": "the full route list: no delete, archive, rename or approval route. No files in this module."
+        }
+      ]
+    },
+    {
+      "action": "Download / export",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "C",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Gap assessment CSV (recorded) and the register's Export selected CSV (browser only, not recorded).",
+        "owner": "Same as admin.",
+        "auditor": "Only for frameworks of their live engagements; the gap CSV lists only controls shared with them."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/routes.ts",
+          "find": "\"framework.gap.exported\": \"frameworks\"",
+          "what": "the gap-assessment export is recorded for any role that may open Frameworks"
+        },
+        {
+          "file": "front-end/src/features/frameworks/FwDetail.tsx",
+          "find": "void fw.logGapExport(f.name, body.length)",
+          "what": "the CSV is built in the browser, then recorded"
+        },
+        {
+          "file": "front-end/src/features/frameworks/FrameworksModule.tsx",
+          "find": "exportName=\"frameworks\"",
+          "what": "the register's Export selected CSV (browser only, not recorded)"
+        }
+      ]
+    },
+    {
+      "action": "Archive",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "\"GET ws/data/frameworks\": fwData, \"POST ws/frameworks\": fwAdd, \"POST ws/frameworks/:id/:what\": fwFlag,",
+          "what": "the full route list: no delete, archive, rename or approval route. Not implemented (snooze and scope are separate flags, not archiving)."
+        }
+      ]
+    },
+    {
+      "action": "Restore",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "\"GET ws/data/frameworks\": fwData, \"POST ws/frameworks\": fwAdd, \"POST ws/frameworks/:id/:what\": fwFlag,",
+          "what": "the full route list: no delete, archive, rename or approval route. Nothing is archived or deleted."
+        }
+      ]
+    },
+    {
+      "action": "Soft delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "\"GET ws/data/frameworks\": fwData, \"POST ws/frameworks\": fwAdd, \"POST ws/frameworks/:id/:what\": fwFlag,",
+          "what": "the full route list: no delete, archive, rename or approval route. No delete route."
+        }
+      ]
+    },
+    {
+      "action": "Hard delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "\"GET ws/data/frameworks\": fwData, \"POST ws/frameworks\": fwAdd, \"POST ws/frameworks/:id/:what\": fwFlag,",
+          "what": "the full route list: no delete, archive, rename or approval route. No delete route."
+        }
+      ]
+    },
+    {
+      "action": "Change owner",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "\"GET ws/data/frameworks\": fwData, \"POST ws/frameworks\": fwAdd, \"POST ws/frameworks/:id/:what\": fwFlag,",
+          "what": "the full route list: no delete, archive, rename or approval route. Frameworks have no owner."
+        }
+      ]
+    },
+    {
+      "action": "Bulk import",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "\"GET ws/data/frameworks\": fwData, \"POST ws/frameworks\": fwAdd, \"POST ws/frameworks/:id/:what\": fwFlag,",
+          "what": "the full route list: no delete, archive, rename or approval route. No import; adding one framework accepts up to 300 requirement lines (see Create)."
+        }
+      ]
+    },
+    {
+      "action": "Bulk edit",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "\"GET ws/data/frameworks\": fwData, \"POST ws/frameworks\": fwAdd, \"POST ws/frameworks/:id/:what\": fwFlag,",
+          "what": "the full route list: no delete, archive, rename or approval route. No bulk change."
+        }
+      ]
+    },
+    {
+      "action": "Bring into / take out of scope",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "\"POST ws/frameworks/:id/:what\": fwFlag",
+          "what": "scope and snooze"
+        },
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "if (what === \"scope\") s.data.scope = on; else s.data.snooze = on;",
+          "what": "sets the flag"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const fwAdminBlock = (role: string): string | null => ([\"admin\", \"owner\", \"super\"].includes(role)",
+          "what": "framework administration: admin or owner (super is never reached: platform staff are refused first)"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Snooze / resume",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "\"POST ws/frameworks/:id/:what\": fwFlag",
+          "what": "scope and snooze"
+        },
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "await t.audit(what === \"scope\" ? (on ? \"framework.scope.in\" : \"framework.scope.out\") : on ? \"framework.snoozed\" : \"framework.resumed\", fw);",
+          "what": "audited"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Mark requirement not applicable / applicable again",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Not applicable needs a reason of at least 15 characters; applicable again needs none.",
+        "owner": "Same as admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "\"POST ws/frameworks/:id/requirements/:req/na\": fwNa",
+          "what": "requirement not applicable / applicable again"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const fwNaBlock = (reason: string): string | null =>",
+          "what": "a justification of at least 15 characters"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Map / unmap a control on a requirement",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "\"POST ws/frameworks/:id/requirements/:req/map\": fwMap",
+          "what": "map or unmap a control on a requirement"
+        },
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "async function setMapping(t: WsTx, fw: string, req: string, ctrlId: string, on: boolean, by: string) {",
+          "what": "both sides kept in step"
+        }
+      ],
+      "extra": true
+    }
+  ],
+  "gaps": [
+    {
+      "id": "GAP-004",
+      "title": "Gap-export audit entry is written from text the browser sends",
+      "category": "Missing server check",
+      "description": "POST ws/exports says the entry's details come from the server's own records, but for framework.gap.exported the target is any text of 1 to 160 characters followed by ', <n> gaps' supplied by the browser. Any member who can open Frameworks, including an external auditor, can write an entry naming any framework and any gap count into the company's audit log.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/routes.ts",
+          "find": "// the entry's details come from the server's own records, not from the browser",
+          "what": "the stated intent"
+        },
+        {
+          "file": "front-end/src/server/ws/routes.ts",
+          "find": "const m = /^(.{1,160}), (\\d{1,5}) gaps$/.exec(txt(r.body.target, 200));",
+          "what": "the target is taken from the request body"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Send the framework id and compute the name and gap count on the server (respecting the auditor's scope)."
+    }
+  ]
+}

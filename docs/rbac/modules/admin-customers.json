@@ -1,0 +1,1236 @@
+{
+  "slug": "admin-customers",
+  "name": "Customers & Usage",
+  "area": "Admin Console",
+  "routes": [
+    "/admin/customers"
+  ],
+  "purpose": "Platform staff see the companies (tenants) on the platform with member, admin and open-invitation counts only, never member names. Elevated platform super admins ask to create, suspend or reactivate a company, which a second elevated super admin approves under Requests (the same queue lists every platform request). The page also holds read-only support sessions on a company's live support grant and the Help-centre support inbox where staff answer questions companies send.",
+  "objects": [
+    {
+      "name": "Company (tenant)",
+      "fields": [
+        "ref / company code (required, 3-40 lower-case letters, digits, hyphens, unique)",
+        "name (required, 2-120 characters)",
+        "status (Active, Suspended, Closed)",
+        "created time",
+        "members, admins, open invitations (counts only)",
+        "first admin's work email (required at creation; becomes a pending admin invitation, 72 h)"
+      ],
+      "ownedBy": "the platform; no owner field (created by the approving super admin's transaction)"
+    },
+    {
+      "name": "Platform request (four-eyes approval)",
+      "fields": [
+        "kind (platform-company-create, -suspend, -reactivate, and the billing, rates, MFA, erasure and purge kinds)",
+        "title",
+        "subject",
+        "payload (reason, ticket ...)",
+        "requested_by",
+        "approver role super",
+        "forbid list",
+        "status",
+        "expires (24 h)",
+        "vote with reason (>= 10 characters)"
+      ],
+      "ownedBy": "the requesting platform super admin (requested_by)"
+    },
+    {
+      "name": "Support session",
+      "fields": [
+        "company",
+        "support grant it runs on",
+        "reason (>= 15 characters)",
+        "ticket (e.g. SEC-1234)",
+        "start, end (<= 60 min, never beyond the grant)"
+      ],
+      "ownedBy": "the platform staff member who opened it (an elevation row naming the company)"
+    },
+    {
+      "name": "Support question (Help centre)",
+      "fields": [
+        "ref HQ-xxxxxx",
+        "company and asker names (copied in)",
+        "topic (fixed list)",
+        "subject (5-160)",
+        "messages (<= 4000 characters each, never changed)",
+        "status (Open, Answered, Closed)"
+      ],
+      "ownedBy": "the asking company member (asker_id)"
+    }
+  ],
+  "states": [
+    {
+      "name": "Requested",
+      "meaning": "A create, suspend or reactivate request is pending a second super admin (24 h); nothing has changed yet."
+    },
+    {
+      "name": "Active",
+      "meaning": "Members can sign in and work; support sessions possible on a live grant."
+    },
+    {
+      "name": "Suspended",
+      "meaning": "Every member loses access at their next request (membership lookups require an Active company); data is kept; no support session can open."
+    },
+    {
+      "name": "Closed",
+      "meaning": "Allowed by the schema and shown as a filter, but no route or database function sets it (not implemented)."
+    },
+    {
+      "name": "Question: Open / Answered / Closed",
+      "meaning": "Support inbox question lifecycle; nothing is deleted."
+    }
+  ],
+  "transitions": [
+    {
+      "from": "(none)",
+      "to": "Requested",
+      "action": "Create (request a company with its first admin)",
+      "by": "an elevated Platform Super Admin"
+    },
+    {
+      "from": "Requested",
+      "to": "Active",
+      "action": "Approve",
+      "by": "a second elevated Platform Super Admin (never the requester); the database creates the company, settings and the first-admin invitation"
+    },
+    {
+      "from": "Requested",
+      "to": "(no company)",
+      "action": "Reject / withdraw / expire (24 h)",
+      "by": "reject: a second elevated super admin; withdraw: the requester while elevated; expiry: time"
+    },
+    {
+      "from": "Active",
+      "to": "Suspended",
+      "action": "Suspend (request + approve)",
+      "by": "elevated super admin asks with a reason; a second elevated super admin approves"
+    },
+    {
+      "from": "Suspended",
+      "to": "Active",
+      "action": "Reactivate (request + approve)",
+      "by": "elevated super admin asks with a reason; a second elevated super admin approves"
+    },
+    {
+      "from": "Question Open",
+      "to": "Answered",
+      "action": "Comment (answer)",
+      "by": "Platform Support or Super Admin (no elevation)"
+    },
+    {
+      "from": "Question Answered",
+      "to": "Open",
+      "action": "Follow up",
+      "by": "the asker"
+    },
+    {
+      "from": "Question Open/Answered",
+      "to": "Closed",
+      "action": "Close",
+      "by": "the asker, or platform staff"
+    },
+    {
+      "from": "Question Closed",
+      "to": "Open",
+      "action": "Reopen",
+      "by": "platform staff"
+    }
+  ],
+  "steps": [
+    "**Platform Super Admin** starts an elevation (reason, ticket, <= 60 min) → asks to create a company (code, name, first admin's work email) → the server checks the code is free, the email is not platform staff and another active super admin exists → a platform request (24 h) appears under Requests",
+    "**A second Platform Super Admin**, elevated, approves with a reason (>= 10 characters) → in the same transaction `platform_create_company` (which re-checks the approver's elevation in the database) creates the company, its settings and a pending admin invitation (72 h) → `platform.company.created` (platform log) and `tenant.created` (company log)",
+    "**An elevated Platform Super Admin** presses Email first admin → a one-time link is emailed to the invited address only (never shown in the browser) → the first admin accepts and becomes the company's admin",
+    "**Platform Super Admin** (elevated) asks to suspend or reactivate with a reason → **a second elevated super admin** approves → `platform_set_company_status` changes the status → members lose (or regain) access at their next request; the company's own log records it",
+    "**Company Admin** gives a support grant in Team & Rules (reason, <= 8 h) → **Platform Support or Super Admin** opens a support session (reason >= 15, ticket, <= 60 min, never beyond the grant) → reads members, sign-in setting or audit log; each view is written to the company's log → the session ends at expiry, on close, at sign-out or when the grant is revoked",
+    "**Any company member** asks a question in the Help centre → staff see it under Support questions → **Platform Support or Super Admin** answers, closes or reopens (no elevation) → the asker is told in the app and by email when email is set up"
+  ],
+  "sod": [
+    "Create, suspend and reactivate are four-eyes between two different platform super admins, each in a live elevation: the requester can never approve or reject (server rule and database trigger on approval_votes); one vote decides; reason >= 10 characters; requests expire after 24 hours.",
+    "The database applies the change only inside the approving transaction and re-checks that the approver is an elevated super admin (platform_create_company, platform_set_company_status, platform_admin_invite_link).",
+    "Emailing the first admin's invitation link is a single elevated super admin action; the link goes only by email.",
+    "A request is refused when no second active super admin exists. Platform staff can never be a company admin (checked on request and in the database).",
+    "Support sessions are not elevations for changes: read-only, customer-granted, logged in the customer's own log; one live elevation or session per person.",
+    "Help inbox answers and status changes need no elevation and no second person (read-mostly support work)."
+  ],
+  "deletion": [
+    "No company can be deleted or closed: no route or database function does it, the application role has no DELETE privilege on tenants, and the 'Closed' status is never set. Suspension keeps all data.",
+    "After suspension the company's data stays as it is; the daily retention purge still runs per company (closed records past their period, legal holds skipped) but nothing deletes a whole company (end-of-contract deletion in DATA_RETENTION.md section 4 is not built).",
+    "Platform requests, support grants, elevations and help questions/messages are never deleted (status changes only; messages frozen by trigger)."
+  ],
+  "notifications": [
+    {
+      "trigger": "Create / suspend / reactivate requested",
+      "recipients": "none (listed under Requests for the other super admins)",
+      "channel": "none"
+    },
+    {
+      "trigger": "Email first admin pressed",
+      "recipients": "the invited first admin (one-time link)",
+      "channel": "email"
+    },
+    {
+      "trigger": "Company suspended or reactivated",
+      "recipients": "nobody directly; the company's own audit log records tenant.suspended / tenant.reactivated",
+      "channel": "none"
+    },
+    {
+      "trigger": "Support session started, viewed, ended",
+      "recipients": "the company (entries in its own audit log, listed in Team & Rules, Support access)",
+      "channel": "in-app (audit log)"
+    },
+    {
+      "trigger": "Help question asked",
+      "recipients": "the support inbox address, when SUPPORT_INBOX_EMAIL is set (reference, subject, link only)",
+      "channel": "email"
+    },
+    {
+      "trigger": "Help question answered",
+      "recipients": "the asker",
+      "channel": "in-app and email"
+    }
+  ],
+  "auditEvents": [
+    {
+      "event": "approval.platform-company-create.requested / .approved / .rejected / .withdrawn / .expired",
+      "when": "each step of a platform request (also -suspend, -reactivate)",
+      "fields": "actor, actor id, time, request title and id, reason, platform log, IP <IP>, chain position and hash"
+    },
+    {
+      "event": "platform.company.created (platform) + tenant.created (company, actor Platform)",
+      "when": "a create request is approved",
+      "fields": "company code and name, first admin email, requester and approver names"
+    },
+    {
+      "event": "platform.company.suspended / reactivated + tenant.suspended / tenant.reactivated (company)",
+      "when": "a status request is approved",
+      "fields": "company code, reason, requester and approver"
+    },
+    {
+      "event": "platform.company.admin_link_created",
+      "when": "first admin invitation emailed",
+      "fields": "actor, company code, IP <IP>"
+    },
+    {
+      "event": "platform.support.started / ended (platform); support.access.started / ended, support.viewed (company)",
+      "when": "support session lifecycle and each view",
+      "fields": "staff name and id, company, ticket, reason, what was viewed, IP <IP>"
+    },
+    {
+      "event": "help.question.asked / followed_up / closed (company); platform.help.answered / closed / reopened (platform)",
+      "when": "help inbox steps",
+      "fields": "actor, question reference, subject"
+    }
+  ],
+  "edgeCases": [
+    {
+      "case": "Owner leaves the company",
+      "behaviour": "Companies have no owner field. If the invited first admin never accepts within 72 hours, the company has no admin and no platform route re-issues the invitation (only out-of-band SQL). A super admin who leaves (staff row not Active) loses access at their next request; their pending requests stay until another super admin decides them or they expire (24 h)."
+    },
+    {
+      "case": "Role downgraded mid-workflow",
+      "behaviour": "Access is re-read on every request; a super admin who loses the role can no longer elevate, approve or apply (the database's app_elevated_super check fails in the approving transaction). A pending request can still be decided by another super admin."
+    },
+    {
+      "case": "Record reassigned",
+      "behaviour": "Not applicable: platform requests and help questions have no assignee and cannot be reassigned."
+    },
+    {
+      "case": "Plan limit reached",
+      "behaviour": "No plan limit applies to creating companies. One pending request per company and kind; a second active super admin must exist; a company member may have at most 10 open help questions (429)."
+    },
+    {
+      "case": "File upload rejected",
+      "behaviour": "No uploads in this module."
+    }
+  ],
+  "specific": [
+    {
+      "q": "How is a company (tenant) created?",
+      "a": "Only through four-eyes between two elevated platform super admins: the first asks (company code, name, first admin's work email; the email may not belong to platform staff), a second approves within 24 hours, and the database function platform_create_company (re-checking the approver's elevation) creates the company, its settings and a pending admin invitation valid 72 hours. An elevated super admin then emails the first admin a one-time link (never shown in the browser); the person becomes Company Admin on accepting it. Before two super admins exist, the database owner can run bootstrap_company in the SQL editor (not callable by the application roles)."
+    },
+    {
+      "q": "How is a company suspended or reactivated?",
+      "a": "An elevated super admin asks with a reason (>= 10 characters, no ticket field); a second elevated super admin approves; platform_set_company_status switches Active <-> Suspended and writes tenant.suspended / tenant.reactivated to the company's own log. Every member loses access at their next request because memberships are only honoured for Active companies; support sessions and grants of a suspended company stop working; data is kept."
+    },
+    {
+      "q": "Can a company be deleted, and what happens to its data?",
+      "a": "Not implemented. There is no close or delete route, the database grants no DELETE on tenants, and the 'Closed' status exists in the schema and UI filter but nothing sets it. A suspended company's data stays indefinitely except what the per-company retention purge removes (closed records past their period, never audit entries). DATA_RETENTION.md section 4 (export for 30 days then delete at end of contract) is not built."
+    },
+    {
+      "q": "What does 'usage' show?",
+      "a": "In production only member, admin and open-invitation counts per company (platform_companies); no member names, seats or metering. The demonstration's usage meters, plan and module toggles and tenant user management do not exist in production."
+    },
+    {
+      "q": "Who runs the Help-centre support inbox?",
+      "a": "Platform Support and Platform Super Admins, without elevation: they read every company's questions (only what was typed plus the asker's and company's names), answer, close and reopen. The company side (asking, following up, closing their own) is open to any active member of an active company in any company role; platform staff cannot ask."
+    },
+    {
+      "q": "Can company roles reach this module?",
+      "a": "No for every Admin Console route: they refuse any session whose access is not platform (company sessions always have platform: false), and ROLE_MODS gives company roles no admin space. Company roles reach it only indirectly: any member asks Help-centre questions that land in the inbox, and a Company Admin gives or revokes the support grant (Team & Rules) that support sessions depend on."
+    }
+  ],
+  "demoDifferences": [
+    "The demonstration's Customers screen lets one elevated super admin onboard a customer, change its plan and modules, and add, edit, change the role of, suspend, remove (removal deletes the row) or force sign-out tenant users, with a reason; none of this exists in production, where only four-eyes create, suspend and reactivate exist.",
+    "Demo usage meters, seat checks and module entitlements are synthetic; production shows counts only.",
+    "Demo support grants are a synthetic read-only list on Elevated Access; production has real customer grants and read-only support sessions here.",
+    "In the demo support passes the role check for customer changes but cannot elevate; in production the server refuses support outright."
+  ],
+  "actions": [
+    {
+      "action": "View (list)",
+      "cells": {
+        "super": "Y",
+        "support": "Y",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Companies with counts only, the platform request queue, live support grants and the help inbox.",
+        "support": "Same read-only view."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "\"GET admin/companies\": companyList, \"POST admin/companies\": companyCreate, \"POST admin/companies/:ref/:action\": companyAction,",
+          "what": "company routes"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const companyList = staff(async (d, _r, c) => ok(await d.plat.companies(c.p.id)));",
+          "what": "list: any platform staff"
+        },
+        {
+          "file": "supabase/migrations/0006_platform_console.sql",
+          "find": "create or replace function public.platform_companies()",
+          "what": "database: platform staff only, counts, no member names"
+        },
+        {
+          "file": "front-end/src/server/helpdesk.ts",
+          "find": "\"GET admin/help\": inbox, \"POST admin/help/:id/answer\": answer, \"POST admin/help/:id/close\": setStatus, \"POST admin/help/:id/reopen\": setStatus,",
+          "what": "support inbox routes"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "return m && m.status === \"Active\" ? { role: m.role, platform: false, company: m.company } : null;",
+          "what": "a company session always carries platform: false (role from the active membership), so every platform-staff gate refuses company roles"
+        },
+        {
+          "file": "front-end/src/data/roles.json",
+          "find": "\"ROLE_MODS\"",
+          "what": "only super/super2 (admin: *) and support (admin: customers, billing, rates, mfa, adminlog, security) have the admin space; company roles have ws modules only"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? fn(d, r, c) : err(403, \"Not permitted.\")));",
+          "what": "Admin Console routes (admin.ts): platform staff only, 403 for any company session"
+        }
+      ]
+    },
+    {
+      "action": "View (detail)",
+      "cells": {
+        "super": "C",
+        "support": "C",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "No company detail page. A company's members, sign-in setting and audit log are readable only inside a read-only support session on that company's live grant (reason >= 15, ticket, <= 60 min); each view is logged in the company's log. Help questions show their full thread.",
+        "support": "Same: only inside a support session on a live customer grant; help question threads in full."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/support.ts",
+          "find": "const sess = await d.sup.session(c.p.id, d.now()); if (!sess) return err(403, NO_SESSION);",
+          "what": "a view needs a live support session"
+        },
+        {
+          "file": "front-end/src/server/support.ts",
+          "find": "const WHATS: SupportWhat[] = [\"members\", \"settings\", \"audit\"];",
+          "what": "only members, the sign-in setting and the audit log"
+        },
+        {
+          "file": "supabase/migrations/0007_support_access.sql",
+          "find": "create or replace function public.support_viewed(",
+          "what": "database refuses a view without a live session and grant and logs it in the company's log"
+        },
+        {
+          "file": "front-end/src/server/support.ts",
+          "find": "const staff = (fn: Handler) => h.signed(async (d, r, c) => (c.a.platform ? fn(d, r, c) : err(403, \"Not permitted.\")));",
+          "what": "support-session routes: platform staff only"
+        }
+      ]
+    },
+    {
+      "action": "Create",
+      "cells": {
+        "super": "C",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Live elevation; asks to create (code, name, first admin's email, not platform staff); the company exists only after a second elevated super admin approves; refused if no second active super admin exists."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const companyCreate = elevated(async (d, r, c) => {",
+          "what": "create needs an elevated super admin"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "if (p && (await d.dir.platformRole(p.id))) return err(409, \"Platform staff cannot be a company admin.\");",
+          "what": "platform staff cannot be the first admin"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const needSecond = async (d: Deps, c: Ctx) =>",
+          "what": "refused without a second active super admin"
+        },
+        {
+          "file": "supabase/migrations/0006_platform_console.sql",
+          "find": "create or replace function public.platform_create_company(",
+          "what": "database creates the company only for an elevated super admin"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "if (c.a.role !== \"super\") return err(403, \"Not permitted.\");",
+          "what": "changes: platform super admin only (support refused)"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? fn(d, r, c) : err(403, \"Not permitted.\")));",
+          "what": "Admin Console routes (admin.ts): platform staff only, 403 for any company session"
+        }
+      ]
+    },
+    {
+      "action": "Edit",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "if (![\"suspend\", \"reactivate\", \"admin-link\"].includes(action)) return err(404, \"Not found.\");",
+          "what": "the only company actions are suspend, reactivate and emailing the first admin link: no edit, rename, assignment, owner, import or bulk route exists"
+        }
+      ]
+    },
+    {
+      "action": "Edit after approval",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "if (![\"approve\", \"reject\", \"withdraw\"].includes(decision)) return err(404, \"Not found.\");",
+          "what": "a decided request is final; no route edits a company or a decided request"
+        }
+      ]
+    },
+    {
+      "action": "Assign / reassign",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "if (![\"suspend\", \"reactivate\", \"admin-link\"].includes(action)) return err(404, \"Not found.\");",
+          "what": "the only company actions are suspend, reactivate and emailing the first admin link: no edit, rename, assignment, owner, import or bulk route exists"
+        }
+      ]
+    },
+    {
+      "action": "Submit for review",
+      "cells": {
+        "super": "C",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Create, suspend and reactivate are each submitted as a platform request (24 h, one pending per company and kind) to a second super admin; live elevation required."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/platform.ts",
+          "find": "values (null, $1, $2, $3, $4, 1, '{super}', $8::uuid[], $5, $6, $7, 'admin') returning id",
+          "what": "every platform request needs one vote from approver role super, domain admin, no company"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "if (await d.plat.pendingApproval(c.p.id, kind, co.id, now)) return err(409, \"A request for this company is already pending.\");",
+          "what": "one pending request per company and kind"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "if (c.a.role !== \"super\") return err(403, \"Not permitted.\");",
+          "what": "changes: platform super admin only (support refused)"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? fn(d, r, c) : err(403, \"Not permitted.\")));",
+          "what": "Admin Console routes (admin.ts): platform staff only, 403 for any company session"
+        }
+      ]
+    },
+    {
+      "action": "Approve",
+      "cells": {
+        "super": "C",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Elevated; never the requester (server rule and database trigger); one vote with a reason >= 10 characters within 24 h; the database re-checks the approver's elevation when it applies the change."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const approvalDecide = elevated(async (d, r, c) => {",
+          "what": "every platform request decision (approve, reject, withdraw) goes through the elevated wrapper"
+        },
+        {
+          "file": "front-end/src/lib/rules.ts",
+          "find": "if (same(d.key, a.requestedBy)) return \"Segregation of duties: you cannot approve your own request.\";",
+          "what": "the requester can never approve or reject their own request"
+        },
+        {
+          "file": "supabase/migrations/0003_tenancy_foundation.sql",
+          "find": "create trigger approval_vote_guard before insert on public.approval_votes",
+          "what": "database trigger: the requester (or a forbidden person) can never vote, whatever the server does"
+        },
+        {
+          "file": "supabase/migrations/0006_platform_console.sql",
+          "find": "create or replace function public.app_elevated_super()",
+          "what": "database check: active platform super admin with a live elevation"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "if (c.a.role !== \"super\") return err(403, \"Not permitted.\");",
+          "what": "changes: platform super admin only (support refused)"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? fn(d, r, c) : err(403, \"Not permitted.\")));",
+          "what": "Admin Console routes (admin.ts): platform staff only, 403 for any company session"
+        }
+      ]
+    },
+    {
+      "action": "Reject / return",
+      "cells": {
+        "super": "C",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Elevated; not the requester (the requester withdraws instead); reason >= 10 characters."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const approvalDecide = elevated(async (d, r, c) => {",
+          "what": "every platform request decision (approve, reject, withdraw) goes through the elevated wrapper"
+        },
+        {
+          "file": "front-end/src/lib/rules.ts",
+          "find": "if (same(d.key, a.requestedBy)) return \"Segregation of duties: you cannot approve your own request.\";",
+          "what": "the requester can never approve or reject their own request"
+        },
+        {
+          "file": "front-end/src/lib/rules.ts",
+          "find": "export const REASON_MIN = 10;",
+          "what": "reason length for decisions"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "if (c.a.role !== \"super\") return err(403, \"Not permitted.\");",
+          "what": "changes: platform super admin only (support refused)"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? fn(d, r, c) : err(403, \"Not permitted.\")));",
+          "what": "Admin Console routes (admin.ts): platform staff only, 403 for any company session"
+        }
+      ]
+    },
+    {
+      "action": "Comment",
+      "cells": {
+        "super": "Y",
+        "support": "Y",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Answering a Help-centre question (no elevation); the asker is told in the app and by email.",
+        "support": "Same; this is support's main write action."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/helpdesk.ts",
+          "find": "\"GET admin/help\": inbox, \"POST admin/help/:id/answer\": answer, \"POST admin/help/:id/close\": setStatus, \"POST admin/help/:id/reopen\": setStatus,",
+          "what": "answer route, staff only"
+        },
+        {
+          "file": "supabase/migrations/0011_help_questions.sql",
+          "find": "create policy app_support_questions_upd on public.support_questions for update to selvara_app",
+          "what": "database policy for status changes"
+        },
+        {
+          "file": "front-end/src/server/helpdesk.ts",
+          "find": "const staff = (fn: Handler) => h.signed(async (d, r, c) => (!d.help ? off : c.a.platform ? fn(d, r, c) : err(403, \"Not permitted.\")));",
+          "what": "support inbox routes: platform staff only"
+        }
+      ]
+    },
+    {
+      "action": "Upload attachment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/helpdesk.ts",
+          "find": "\"GET help/questions\": mine, \"POST help/questions\": ask,",
+          "what": "help routes take text only; no file route in this module"
+        }
+      ]
+    },
+    {
+      "action": "Download / export",
+      "cells": {
+        "super": "Y",
+        "support": "Y",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "CSV of rows already loaded (companies, support questions), built in the browser; no server export and no audit entry.",
+        "support": "Same."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/features/customers/ApiCustomers.tsx",
+          "find": "exportName=\"companies\"",
+          "what": "companies table export"
+        },
+        {
+          "file": "front-end/src/features/customers/SupportQuestions.tsx",
+          "find": "exportName=\"support-questions\"",
+          "what": "support questions export"
+        },
+        {
+          "file": "front-end/src/components/ui/DataTable.tsx",
+          "find": "const exportSelected = () => {",
+          "what": "table export is built in the browser from rows already loaded (no server call, no audit entry)"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? fn(d, r, c) : err(403, \"Not permitted.\")));",
+          "what": "Admin Console routes (admin.ts): platform staff only, 403 for any company session"
+        }
+      ]
+    },
+    {
+      "action": "Archive",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "supabase/migrations/0006_platform_console.sql",
+          "find": "if prev is null or prev = 'Closed' or prev = new_status then return false; end if;",
+          "what": "status 'Closed' exists but no function or route sets it; suspension is a separate action"
+        }
+      ]
+    },
+    {
+      "action": "Restore",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "supabase/migrations/0006_platform_console.sql",
+          "find": "if new_status not in ('Active', 'Suspended') then raise exception",
+          "what": "only Active/Suspended can be set; reactivation is a separate action"
+        }
+      ]
+    },
+    {
+      "action": "Soft delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "supabase/migrations/0003_tenancy_foundation.sql",
+          "find": "grant select, insert, update on public.tenants, public.memberships, public.platform_staff, public.elevations, public.approvals, public.delegations to selvara_app;",
+          "what": "no delete of any kind on companies"
+        }
+      ]
+    },
+    {
+      "action": "Hard delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "supabase/migrations/0003_tenancy_foundation.sql",
+          "find": "grant select, insert, update on public.tenants, public.memberships, public.platform_staff, public.elevations, public.approvals, public.delegations to selvara_app;",
+          "what": "the application role has no DELETE privilege on tenants; no route deletes a company"
+        }
+      ]
+    },
+    {
+      "action": "Change owner",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "if (![\"suspend\", \"reactivate\", \"admin-link\"].includes(action)) return err(404, \"Not found.\");",
+          "what": "the only company actions are suspend, reactivate and emailing the first admin link: no edit, rename, assignment, owner, import or bulk route exists"
+        }
+      ]
+    },
+    {
+      "action": "Bulk import",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "if (![\"suspend\", \"reactivate\", \"admin-link\"].includes(action)) return err(404, \"Not found.\");",
+          "what": "the only company actions are suspend, reactivate and emailing the first admin link: no edit, rename, assignment, owner, import or bulk route exists"
+        }
+      ]
+    },
+    {
+      "action": "Bulk edit",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "if (![\"suspend\", \"reactivate\", \"admin-link\"].includes(action)) return err(404, \"Not found.\");",
+          "what": "the only company actions are suspend, reactivate and emailing the first admin link: no edit, rename, assignment, owner, import or bulk route exists"
+        }
+      ]
+    },
+    {
+      "action": "Suspend company (four-eyes)",
+      "cells": {
+        "super": "C",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Elevated; reason >= 10 characters; only an Active company; applied when a second elevated super admin approves; members lose access at their next request."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const kind: PlatformKind = action === \"suspend\" ? \"platform-company-suspend\" : \"platform-company-reactivate\";",
+          "what": "suspend/reactivate are platform requests"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const reason = s(r.body.reason).trim(); const short = reasonBlock(reason); if (short) return err(400, short);",
+          "what": "reason required"
+        },
+        {
+          "file": "front-end/src/server/platform.ts",
+          "find": "const r = await q.query<{ ok: boolean }>(\"select platform_set_company_status($1, $2, $3) as ok\", [p.companyId, to, String(p.reason ?? \"\")]);",
+          "what": "applied by the database function on approval"
+        },
+        {
+          "file": "front-end/src/server/directory.ts",
+          "find": "where m.tenant_id = $1 and m.user_id = $2 and t.status = 'Active'",
+          "what": "membership only counts in an Active company, so suspension ends members' access"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "if (c.a.role !== \"super\") return err(403, \"Not permitted.\");",
+          "what": "changes: platform super admin only (support refused)"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? fn(d, r, c) : err(403, \"Not permitted.\")));",
+          "what": "Admin Console routes (admin.ts): platform staff only, 403 for any company session"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Reactivate company (four-eyes)",
+      "cells": {
+        "super": "C",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Elevated; reason >= 10 characters; only a Suspended company; applied when a second elevated super admin approves."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const kind: PlatformKind = action === \"suspend\" ? \"platform-company-suspend\" : \"platform-company-reactivate\";",
+          "what": "reactivation request"
+        },
+        {
+          "file": "supabase/migrations/0006_platform_console.sql",
+          "find": "create or replace function public.platform_set_company_status(",
+          "what": "database re-checks elevation and logs tenant.reactivated"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "if (c.a.role !== \"super\") return err(403, \"Not permitted.\");",
+          "what": "changes: platform super admin only (support refused)"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? fn(d, r, c) : err(403, \"Not permitted.\")));",
+          "what": "Admin Console routes (admin.ts): platform staff only, 403 for any company session"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Email the first admin's invitation",
+      "cells": {
+        "super": "C",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Elevated, single person; only while the platform's first-admin invitation is pending (72 h from creation); the link goes only by email."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "// The link goes only by email (owner decision 2026-11-24; DA-09): never to the platform super admin's browser.",
+          "what": "link only by email"
+        },
+        {
+          "file": "supabase/migrations/0006_platform_console.sql",
+          "find": "create or replace function public.platform_admin_invite_link(",
+          "what": "database: elevated super admin, pending platform invitation only"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "if (c.a.role !== \"super\") return err(403, \"Not permitted.\");",
+          "what": "changes: platform super admin only (support refused)"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? fn(d, r, c) : err(403, \"Not permitted.\")));",
+          "what": "Admin Console routes (admin.ts): platform staff only, 403 for any company session"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Withdraw own platform request",
+      "cells": {
+        "super": "C",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Only the requester, only while pending, in a live elevation."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "if (decision === \"withdraw\") return outcome(await d.plat.withdrawApproval(actor, id, d.now(), log(d, r, c)));",
+          "what": "withdraw path"
+        },
+        {
+          "file": "front-end/src/lib/rules.ts",
+          "find": "if (!same(d.key, a.requestedBy)) return \"Only the requester can withdraw a request.\";",
+          "what": "requester only"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const approvalDecide = elevated(async (d, r, c) => {",
+          "what": "every platform request decision (approve, reject, withdraw) goes through the elevated wrapper"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? fn(d, r, c) : err(403, \"Not permitted.\")));",
+          "what": "Admin Console routes (admin.ts): platform staff only, 403 for any company session"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Open a read-only support session",
+      "cells": {
+        "super": "C",
+        "support": "C",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Only on a live support grant the company's admin gave (<= 8 h); reason >= 15, ticket, <= 60 min and never beyond the grant; one live elevation or session at a time; read-only (database refuses every platform write to company data).",
+        "support": "Same conditions; support may open sessions although it can never elevate."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/support.ts",
+          "find": "\"GET admin/support\": platformGet, \"POST admin/support/open\": open, \"POST admin/support/close\": close, \"GET admin/support/view/:what\": view,",
+          "what": "support session routes"
+        },
+        {
+          "file": "supabase/migrations/0007_support_access.sql",
+          "find": "create or replace function public.platform_open_workspace(",
+          "what": "database: platform staff, live grant, reason, ticket, <= 60 min, logged in the company's log"
+        },
+        {
+          "file": "supabase/migrations/0007_support_access.sql",
+          "find": "foreach t in array array['memberships', 'tenant_settings', 'invitations', 'delegations', 'support_grants'] loop",
+          "what": "restrictive policies refuse platform writes to company data"
+        },
+        {
+          "file": "front-end/src/server/support.ts",
+          "find": "const staff = (fn: Handler) => h.signed(async (d, r, c) => (c.a.platform ? fn(d, r, c) : err(403, \"Not permitted.\")));",
+          "what": "support-session routes: platform staff only"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Close or reopen a support question",
+      "cells": {
+        "super": "Y",
+        "support": "Y",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/helpdesk.ts",
+          "find": "\"GET admin/help\": inbox, \"POST admin/help/:id/answer\": answer, \"POST admin/help/:id/close\": setStatus, \"POST admin/help/:id/reopen\": setStatus,",
+          "what": "close/reopen routes, staff only"
+        },
+        {
+          "file": "front-end/src/server/helpdesk.ts",
+          "find": "const staff = (fn: Handler) => h.signed(async (d, r, c) => (!d.help ? off : c.a.platform ? fn(d, r, c) : err(403, \"Not permitted.\")));",
+          "what": "support inbox routes: platform staff only"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Ask Selvara support (Help centre, company side of the inbox)",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "C",
+        "employee": "C",
+        "auditor": "C",
+        "vendor": "C",
+        "viewer": "C"
+      },
+      "notes": {
+        "admin": "Any active member of an active company, from their own company session; reads and follows up only their own questions; at most 10 open questions.",
+        "owner": "Any active member of an active company, from their own company session; reads and follows up only their own questions; at most 10 open questions.",
+        "analyst": "Any active member of an active company, from their own company session; reads and follows up only their own questions; at most 10 open questions.",
+        "employee": "Any active member of an active company, from their own company session; reads and follows up only their own questions; at most 10 open questions.",
+        "auditor": "Any active member of an active company, from their own company session; reads and follows up only their own questions; at most 10 open questions.",
+        "vendor": "Any active member of an active company, from their own company session; reads and follows up only their own questions; at most 10 open questions. Needs a signed-in vendor membership (not the account-less vendor-portal visitor).",
+        "viewer": "Any active member of an active company, from their own company session; reads and follows up only their own questions; at most 10 open questions. Only if a viewer membership exists (not assignable in-app)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/helpdesk.ts",
+          "find": "const member = (fn: Handler) => h.signed(async (d, r, c) => (!d.help ? off : c.a.company && !c.a.platform ? fn(d, r, c) : err(403, \"Questions are asked from a company workspace.\")));",
+          "what": "any company session, any role; platform staff refused"
+        },
+        {
+          "file": "front-end/src/server/helpdesk.ts",
+          "find": "if (open >= OPEN_MAX) return err(429,",
+          "what": "at most 10 open questions per person"
+        },
+        {
+          "file": "front-end/src/server/helpdesk.ts",
+          "find": "\"GET help/questions\": mine, \"POST help/questions\": ask,",
+          "what": "company-side routes"
+        }
+      ],
+      "extra": true
+    }
+  ],
+  "gaps": [
+    {
+      "id": "GAP-077",
+      "title": "A company can never be closed or deleted; end-of-contract deletion is not built",
+      "category": "Not implemented",
+      "description": "There is no route or database function to close or delete a company: the 'Closed' status exists in the schema and the UI filter but nothing sets it, and the application role has no DELETE on tenants. DATA_RETENTION.md section 4 says a company's workspace, files, settings and audit log are deleted after a 30-day export window when its contract ends; only suspension exists, which keeps everything.",
+      "evidence": [
+        {
+          "file": "supabase/migrations/0006_platform_console.sql",
+          "find": "if prev is null or prev = 'Closed' or prev = new_status then return false; end if;",
+          "what": "status function never sets Closed"
+        },
+        {
+          "file": "supabase/migrations/0003_tenancy_foundation.sql",
+          "find": "grant select, insert, update on public.tenants, public.memberships, public.platform_staff, public.elevations, public.approvals, public.delegations to selvara_app;",
+          "what": "no DELETE privilege"
+        },
+        {
+          "file": "front-end/src/features/customers/ApiCustomers.tsx",
+          "find": "options: [\"Active\", \"Suspended\", \"Closed\"]",
+          "what": "UI offers a Closed filter that never matches"
+        },
+        {
+          "file": "docs/security/DATA_RETENTION.md",
+          "find": "When a company's contract ends: export offered for 30 days (data portability), then the company's workspace, files, settings and audit log",
+          "what": "documented end-of-contract deletion"
+        }
+      ],
+      "risk": "M",
+      "recommendation": "Add a four-eyes 'close company' request (two elevated super admins) that suspends access, opens a 30-day export window, then deletes the workspace, files, settings and audit chain with a platform-level audit entry, keeping billing records as the law requires."
+    },
+    {
+      "id": "GAP-078",
+      "title": "No way to re-issue an expired first-admin invitation",
+      "category": "Not implemented",
+      "description": "The first admin's invitation is created with the company and expires after 72 hours; the platform can only email a link for a still-pending invitation and has no route to create a new one. A company whose first admin did not accept in time is left with no admin, recoverable only by out-of-band SQL.",
+      "evidence": [
+        {
+          "file": "supabase/migrations/0006_platform_console.sql",
+          "find": "values (tid, e, 'admin', requested_by, approval, ms, ms + 72 * 3600000);",
+          "what": "invitation fixed at 72 hours from creation"
+        },
+        {
+          "file": "supabase/migrations/0006_platform_console.sql",
+          "find": "where i.tenant_id = company and i.role = 'admin' and i.status = 'Pending' and i.expires_ms > ms and i.approval_id is not null",
+          "what": "a link only for a live pending invitation"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "if (![\"suspend\", \"reactivate\", \"admin-link\"].includes(action)) return err(404, \"Not found.\");",
+          "what": "no re-invite action"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Add an elevated (preferably four-eyes) 'invite a new first admin' action for companies with no active admin, audited in both logs."
+    },
+    {
+      "id": "GAP-079",
+      "title": "Database lets any platform-flagged transaction write companies and platform staff without the elevation check",
+      "category": "Missing server check",
+      "description": "The row level security policy on tenants allows insert and update whenever the platform flag is set, and the platform_staff policy does the same; neither is in 0007's restrictive read-only list nor requires app_elevated_super. The server only writes them through the checked functions, so this is not reachable through the API, but it contradicts 0006's claim that a server bug cannot skip the elevation check (a support or non-elevated session could change a company's status or a staff role).",
+      "evidence": [
+        {
+          "file": "supabase/migrations/0003_tenancy_foundation.sql",
+          "find": "create policy app_tenants on public.tenants to selvara_app using (id = public.app_tenant() or public.app_platform()) with check (public.app_platform());",
+          "what": "tenants writable with the platform flag"
+        },
+        {
+          "file": "supabase/migrations/0003_tenancy_foundation.sql",
+          "find": "create policy app_platform_staff on public.platform_staff to selvara_app using (public.app_platform() or user_id = public.app_user()) with check (public.app_platform());",
+          "what": "platform staff writable with the platform flag"
+        },
+        {
+          "file": "supabase/migrations/0007_support_access.sql",
+          "find": "foreach t in array array['memberships', 'tenant_settings', 'invitations', 'delegations', 'support_grants'] loop",
+          "what": "restrictive read-only list omits tenants and platform_staff"
+        }
+      ],
+      "risk": "M",
+      "recommendation": "Add restrictive policies so tenants can be written only by the security-definer functions (or require app_elevated_super), and revoke application writes to platform_staff (staff are managed out of band)."
+    }
+  ]
+}

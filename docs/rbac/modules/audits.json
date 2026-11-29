@@ -1,0 +1,1332 @@
+{
+  "slug": "audits",
+  "name": "Audits",
+  "area": "Workspace › Assurance",
+  "routes": [
+    "/ws/audits",
+    "/ws/audits/new",
+    "/ws/audits/:id"
+  ],
+  "purpose": "Runs internal and external audit engagements: management (Company Admin or Owner) opens an engagement, lists prepared-by-client (PBC) requests, shares chosen controls, evidence and policies, moves it through its stages and closes it. A named External Auditor, while a time-boxed grant is live, raises information requests and drafts findings; management answers the requests and accepts findings into real issues (remediation) or declines them. A completed engagement is locked.",
+  "objects": [
+    {
+      "name": "Engagement (audit)",
+      "fields": [
+        "id AUD-nn (server)",
+        "name (required, 120)",
+        "framework (one of ISO 27001, SOC 2, GDPR, PCI DSS, NIST CSF, -)",
+        "auditor (free text, 120)",
+        "scope (500)",
+        "lead",
+        "stage",
+        "progress",
+        "period",
+        "opened",
+        "createdBy / createdById",
+        "populationsFrozen, frozenAt, frozenBy",
+        "closeReason",
+        "lastAdvance {from, to, byId}"
+      ],
+      "ownedBy": "management collectively (any Company Admin or Owner); createdById is kept only for notices"
+    },
+    {
+      "name": "Auditor access grant (engagement.access)",
+      "fields": [
+        "status none | granted | ended",
+        "auditorId (a member with the Auditor role)",
+        "auditor (name)",
+        "from / fromAt",
+        "until (date, at most 180 days ahead)",
+        "untilAt (end of that day in the granter's time zone)",
+        "grantedBy",
+        "endedBy / endedAt"
+      ],
+      "ownedBy": "the granting Company Admin or Owner"
+    },
+    {
+      "name": "Shared records",
+      "fields": [
+        "controls[] ids",
+        "evidence[] ids",
+        "policies[] ids (at most 500 per kind)"
+      ],
+      "ownedBy": "management"
+    },
+    {
+      "name": "PBC request",
+      "fields": [
+        "id PBC-n",
+        "item (required, 300)",
+        "owner / ownerId (a member, or free text)",
+        "status Requested | Outstanding | Received"
+      ],
+      "ownedBy": "management"
+    },
+    {
+      "name": "Information request (IR)",
+      "fields": [
+        "id IR-n",
+        "item (at least 5 characters, 500)",
+        "by / byId (the auditor)",
+        "at",
+        "status Open | Answered | Closed",
+        "response (at least 5 characters)",
+        "answeredBy",
+        "closedBy"
+      ],
+      "ownedBy": "the raising auditor (byId)"
+    },
+    {
+      "name": "Finding",
+      "fields": [
+        "id F-n",
+        "title (at least 10 characters, 500)",
+        "sev Critical | High | Medium | Low",
+        "rec (recommendation, 500)",
+        "status Draft | Open | Rejected | Closed",
+        "draftedBy / draftedById",
+        "issue (linked issue id)",
+        "acceptedBy / acceptedAt",
+        "rejectedReason / rejectedBy"
+      ],
+      "ownedBy": "drafted by the auditor; decided by management"
+    }
+  ],
+  "states": [
+    {
+      "name": "Planned",
+      "meaning": "Created; no auditor access yet."
+    },
+    {
+      "name": "Fieldwork",
+      "meaning": "Work under way. Granting auditor access on a Planned engagement moves it here."
+    },
+    {
+      "name": "Reporting",
+      "meaning": "Reporting stage."
+    },
+    {
+      "name": "Complete",
+      "meaning": "Closed and locked: every management route refuses changes; live auditor access is ended; answered information requests are closed with it."
+    },
+    {
+      "name": "Auditor access: none / granted / ended",
+      "meaning": "Separate access state. Granted until the end of the chosen day; ends by itself (System) or when management completes the engagement."
+    },
+    {
+      "name": "Finding: Draft / Open / Rejected / Closed",
+      "meaning": "Draft = auditor's proposal; Open = accepted into an issue; Rejected = declined with a reason. Closed exists in the data model but no route sets it."
+    },
+    {
+      "name": "Information request: Open / Answered / Closed",
+      "meaning": "Raised by the auditor, answered by management, closed by the auditor (any) or by management (answered only)."
+    }
+  ],
+  "transitions": [
+    {
+      "from": "Planned",
+      "to": "Fieldwork",
+      "action": "Advance stage, or Grant auditor access",
+      "by": "Company Admin or Owner"
+    },
+    {
+      "from": "Fieldwork",
+      "to": "Reporting",
+      "action": "Advance stage",
+      "by": "Company Admin or Owner"
+    },
+    {
+      "from": "Fieldwork or Reporting",
+      "to": "previous stage",
+      "action": "Undo stage move (latest move only)",
+      "by": "the Company Admin or Owner who made that move; never back to Planned while access is live"
+    },
+    {
+      "from": "Reporting (no live access)",
+      "to": "Complete",
+      "action": "Complete engagement",
+      "by": "Company Admin or Owner; no drafted finding pending, no open IR, reason of 10+ characters if findings or PBC items are still open"
+    },
+    {
+      "from": "Any stage with live access",
+      "to": "Complete",
+      "action": "Complete & end auditor access",
+      "by": "Company Admin or Owner; same completion rules"
+    },
+    {
+      "from": "Access granted",
+      "to": "Access ended",
+      "action": "Expiry at the end of the last day",
+      "by": "System (swept on the next audits request)"
+    },
+    {
+      "from": "Finding Draft",
+      "to": "Open (issue created)",
+      "action": "Accept into issue",
+      "by": "Company Admin or Owner"
+    },
+    {
+      "from": "Finding Draft",
+      "to": "Rejected",
+      "action": "Decline (reason of 10+ characters)",
+      "by": "Company Admin or Owner"
+    },
+    {
+      "from": "IR Open",
+      "to": "Answered",
+      "action": "Respond (5+ characters)",
+      "by": "Company Admin or Owner"
+    },
+    {
+      "from": "IR Open or Answered",
+      "to": "Closed",
+      "action": "Close",
+      "by": "the assigned auditor (any non-closed IR) or Company Admin/Owner (Answered only)"
+    },
+    {
+      "from": "PBC Requested",
+      "to": "Outstanding → Received → Requested",
+      "action": "Advance PBC status (cycles)",
+      "by": "Company Admin or Owner"
+    }
+  ],
+  "steps": [
+    "**Company Admin or Owner** creates an engagement (name, framework, auditor text, scope) → the server gives it the next AUD-nn id, stage Planned, writes `audit.created`.",
+    "**Company Admin or Owner** grants access to one member with the Auditor role until a date at most 180 days ahead → access is live until the end of that day in the granter's time zone, Planned becomes Fieldwork, `audit.auditor.access.granted` is logged and the auditor gets an in-app notice.",
+    "**Company Admin or Owner** shares controls, evidence items and policies with the engagement → the auditor can open only those records (plus the engagement's framework) in Controls, Evidence, Policies and Frameworks; anything else answers 404.",
+    "**External Auditor** raises an information request → the engagement's creator is notified → **Company Admin or Owner** responds → the auditor (or management, once answered) closes it.",
+    "**External Auditor** drafts a finding (title, severity, recommendation) → the creator is notified → **Company Admin or Owner** accepts it (a real issue is created, owned by the accepting manager, due in 14 days, linked to the finding) or declines it with a reason → the auditor is notified.",
+    "**Company Admin or Owner** completes the engagement (\"Complete & end auditor access\" while access is live) → refused while drafts await a decision or IRs are open; a reason is required if findings or PBC items are still open → access ends, answered IRs close, the engagement is locked."
+  ],
+  "sod": [
+    "Role separation by design: only the External Auditor drafts findings and raises information requests (auditor-only routes refuse every other role); only management (Company Admin or Owner) accepts or declines findings, answers requests, moves stages, grants and ends access. An auditor cannot create issues, advance stages, freeze populations or change PBC status.",
+    "One management decision is enough to accept or decline a finding (no second approver). Accepting creates the issue in the same unit of work; a declined finding needs a reason of at least 10 characters.",
+    "Undo of a stage move is limited to the person who made the move (compared by user id).",
+    "Completed engagements lock: every management route answers \"This engagement is complete and locked.\" Accepted findings cannot be declined or re-linked.",
+    "Granting auditor access is a single-person decision (no four-eyes) by a Company Admin or Owner; it names one person by user id and expires by itself."
+  ],
+  "deletion": [
+    "There is no delete, archive or restore route for engagements, PBC requests, information requests or findings. Records stay; a completed engagement is locked.",
+    "An issue created from a finding cannot be deleted in Issues while a finding references it (issueDeleteBlock: \"An audit finding references this issue\").",
+    "Auditors cannot delete or change evidence: Evidence write, version, file and delete routes are limited to Company Admin, Owner and Risk Analyst (deletion: admin request plus a different admin's approval)."
+  ],
+  "notifications": [
+    {
+      "trigger": "Auditor access granted",
+      "recipients": "the named auditor",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "Auditor access expired (System)",
+      "recipients": "the auditor",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "Engagement completed while access was live",
+      "recipients": "the auditor",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "Record shared or unshared while access is live",
+      "recipients": "the auditor",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "PBC request added with a member as owner (not the actor)",
+      "recipients": "that member",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "Information request raised; finding drafted",
+      "recipients": "the engagement's creator only (createdById)",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "Information request answered",
+      "recipients": "the auditor who raised it",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "Finding accepted into an issue, or declined",
+      "recipients": "the drafting auditor",
+      "channel": "in-app"
+    }
+  ],
+  "auditEvents": [
+    {
+      "event": "audit.created",
+      "when": "engagement created",
+      "fields": "actor, actor id, time, target \"AUD-nn name\", category Audit, client address <IP>, chain number and hashes"
+    },
+    {
+      "event": "audit.auditor.access.granted",
+      "when": "access granted",
+      "fields": "actor, time, target \"AUD-nn name → auditor until date\", <IP>"
+    },
+    {
+      "event": "audit.auditor.access.expired",
+      "when": "access ran out (swept on the next request)",
+      "fields": "actor \"System\", address \"system\", target with auditor and end date"
+    },
+    {
+      "event": "audit.auditor.access.ended",
+      "when": "completed while access was live",
+      "fields": "actor, time, target with reason and how"
+    },
+    {
+      "event": "audit.shared.added / audit.shared.removed",
+      "when": "a control, evidence item or policy shared or unshared",
+      "fields": "actor, time, kind and record id"
+    },
+    {
+      "event": "audit.populations.frozen",
+      "when": "populations frozen",
+      "fields": "actor, time, engagement"
+    },
+    {
+      "event": "audit.stage.advanced / audit.stage.reverted",
+      "when": "stage moved, completed or undone",
+      "fields": "actor, time, from → to, reason on completion"
+    },
+    {
+      "event": "audit.pbc.added / audit.pbc.updated",
+      "when": "PBC request added or its status changed",
+      "fields": "actor, time, request text or id and new status"
+    },
+    {
+      "event": "audit.ir.raised / audit.ir.answered / audit.ir.closed",
+      "when": "information request lifecycle",
+      "fields": "actor, time, engagement and IR id"
+    },
+    {
+      "event": "audit.finding.drafted / audit.finding.promoted / audit.finding.rejected",
+      "when": "finding lifecycle (promotion also writes issue.created)",
+      "fields": "actor, time, finding id, severity, issue id, drafter, decline reason"
+    },
+    {
+      "event": "audit.report.generated",
+      "when": "draft report downloaded",
+      "fields": "actor, time, engagement"
+    },
+    {
+      "event": "risk.register.snapshot.downloaded",
+      "when": "a shared risk snapshot downloaded from the engagement",
+      "fields": "actor, time, snapshot id, SHA-256, engagement"
+    }
+  ],
+  "edgeCases": [
+    {
+      "case": "Owner leaves the company",
+      "behaviour": "Any other Company Admin or Owner keeps managing the engagement (no per-engagement owner check). Notices for new information requests and drafted findings go only to the engagement's creator, so they stop reaching anyone; the items still show on the page. Only the person who moved a stage can undo that move. If the external auditor's membership ends, they lose all access at their next request (membership is checked on every request)."
+    },
+    {
+      "case": "Role downgraded mid-workflow",
+      "behaviour": "The role is read from the membership on every request: a Company Admin or Owner downgraded to Risk Analyst or Employee loses the Audits module (403) at once. An auditor whose role changes loses the auditor-only routes and the auditor scope (auditorScope applies only to the Auditor role); their engagements stay assigned to their user id until the grant ends."
+    },
+    {
+      "case": "Record reassigned",
+      "behaviour": "No route reassigns an engagement, its lead or a PBC owner. A live grant cannot move to another auditor (\"Auditor access is already granted\"); ending it completes and locks the engagement. After access expires on its own (engagement not complete) management can grant it again, to the same or another auditor."
+    },
+    {
+      "case": "Plan limit reached",
+      "behaviour": "No plan limit applies. Fixed limits: access at most 180 days ahead; at most 500 shared records per kind per engagement; text fields clamped (name 120, scope 500, finding 500)."
+    },
+    {
+      "case": "File upload rejected",
+      "behaviour": "No uploads in this module (PBC and information requests are text; evidence files are uploaded in Evidence)."
+    }
+  ],
+  "specific": [
+    {
+      "q": "Who creates an engagement?",
+      "a": "A Company Admin or an Owner (POST ws/audits, manageBlock). Name is required; the framework must be one of the fixed list (otherwise ISO 27001); the lead is \"Internal, <creator>\"; stage Planned. Risk Analysts and Employees cannot open Audits; the External Auditor is refused (403)."
+    },
+    {
+      "q": "Who grants auditor access, with what scope and expiry?",
+      "a": "A Company Admin or Owner (single decision, audited, no four-eyes). The grant names one active member who holds the Auditor role (by user id) and an end date that is a real calendar day, not in the past and at most 180 days ahead; access ends at the end of that day in the granter's time zone and is then ended by the System on the next audits request. It cannot be granted while access is already live or on a completed engagement. Scope: the engagement itself, its framework, and only the controls, evidence and policies management explicitly shares with it (at most 500 per kind)."
+    },
+    {
+      "q": "Can the auditor see anything outside the scope?",
+      "a": "Confirmed: no for engagement data and shared records. Another engagement answers 404 (\"Audit not found\") on every auditor route; in Frameworks, Controls (and tests), Evidence (and files) and Policies `scopeGuard` answers 404 for any record not shared with one of their live engagements, before any other check; lists are filtered; GET ws/members returns an empty list; Overview returns nothing; member ids are stripped from what they receive (names kept). Two things they do receive without a per-record choice: the engagement's draft report, and every risk register snapshot an admin takes while their access is live (full register content, names but no member ids) — see the gap on snapshots."
+    },
+    {
+      "q": "How is evidence requested?",
+      "a": "Two channels. (1) PBC requests: management (Admin/Owner) adds text requests with an owner and cycles their status Requested → Outstanding → Received; the owner gets an in-app notice. (2) Information requests: only the assigned External Auditor raises them while access is live; management responds (5+ characters); the auditor closes any request, management can close only answered ones. Neither carries files: the auditor sees evidence only when management shares the Evidence item."
+    },
+    {
+      "q": "Who drafts findings and who confirms them?",
+      "a": "Only the External Auditor drafts (status Draft, severity and recommendation, 10+ character title). Only management (Company Admin or Owner) confirms: \"Accept into issue\" creates a real issue (owner = accepting manager, due in 14 days, source AUD/F) and sets the finding Open; \"Decline\" needs a reason of 10+ characters. Management can also create an issue from an Open finding not yet linked. Management cannot draft findings."
+    },
+    {
+      "q": "Are there management responses?",
+      "a": "Partly. Management answers information requests (stored response, answeredBy). For findings there is no management-response or action-plan field on the finding itself: the response is the accept/decline decision (decline reason stored) and, after acceptance, the linked issue's root cause, corrective action and tasks in the Issues module."
+    },
+    {
+      "q": "How is remediation tracked?",
+      "a": "Through the linked issue in Issues (owner, due date, tasks, root cause; closing a High/Critical issue needs a different verifier). The finding keeps the issue id but is never moved to Closed when the issue closes (no route sets Closed), so it keeps counting as an open finding (see gap)."
+    },
+    {
+      "q": "How is an engagement closed?",
+      "a": "A Company Admin or Owner advances to Complete (no live access) or uses \"Complete & end auditor access\". Refused while any drafted finding awaits a decision or any information request is Open; a reason of 10+ characters is required when findings are open or PBC items are not Received. Completion ends live access (auditor notified), closes answered requests, records the reason, and locks the engagement."
+    },
+    {
+      "q": "Can auditors alter or delete evidence?",
+      "a": "No. Evidence create, edit, new version, file upload, file removal and review are limited to Company Admin, Owner and Risk Analyst (`evidenceWriteBlock` / `evidenceReviewBlock`), deletion requests and approvals to Company Admins (four-eyes). An auditor may only read and download files of evidence shared with a live engagement of theirs (downloads are audited). In Audits itself the auditor can only raise/close information requests and draft findings; they cannot edit or withdraw a finding once drafted."
+    }
+  ],
+  "demoDifferences": [
+    "The demonstration identifies the assigned auditor by name (\"External, <name>\" lead) and filters in the browser; production compares user ids on the server.",
+    "Demo \"Send to auditor\" has no auditor picker or end date and just sets access to granted; production requires a named Auditor member and an end date within 180 days.",
+    "Demo blocks completion while any information request is not Closed (Answered counts as open); production blocks only Open requests and closes Answered ones with the engagement.",
+    "Demo lets only the auditor close an information request; production also lets management close an answered one.",
+    "Demo issue from a finding is owned by the internal lead (\"Due 14d\" text); production creates a real issue owned by the accepting manager with a real due date.",
+    "Demo report is built in the browser and also written to the platform (admin) log; production builds it on the server and logs it in the company log only.",
+    "Risk snapshots shared with the auditor exist only in production."
+  ],
+  "actions": [
+    {
+      "action": "View (list)",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "C",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "auditor": "Only engagements whose grant names them (by user id) and is live today; member ids are removed (names kept). Other engagements are not returned.",
+        "analyst": "Audits is not in ROLE_MODS for this role (403); Overview shows audits as stage and progress figures only.",
+        "employee": "Audits is not in ROLE_MODS for this role (403); Overview shows audits as stage and progress figures only.",
+        "super": "Platform staff never use workspace modules; no support-session read of audits."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "\"GET ws/data/audits\": data",
+          "what": "list route (module audits)"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "a.access.auditorId === c.actor.id && live(a, today, t.now)",
+          "what": "auditor sees only their live engagements"
+        },
+        {
+          "file": "front-end/src/server/ws/common.ts",
+          "find": "if (c.a.platform || !c.a.company) return err(403, \"Not permitted.\");",
+          "what": "platform staff refused on every workspace route"
+        },
+        {
+          "file": "front-end/src/server/ws/common.ts",
+          "find": "if (mod && !modAllowed(c.a.role, mod)) return err(403, \"Not permitted.\");",
+          "what": "module gate from ROLE_MODS"
+        },
+        {
+          "file": "front-end/src/data/roles.json",
+          "find": "\"ROLE_MODS\": {",
+          "what": "audits open to admin (*), owner and auditor only"
+        }
+      ]
+    },
+    {
+      "action": "View (detail)",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "C",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "auditor": "Same data as the list: only their live engagements, without internal user ids (createdById, ownerId, byId, draftedById removed). Any other id answers 404 on auditor routes."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "const forAuditor = (a: Audit) =>",
+          "what": "what an auditor receives (ids stripped)"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "if (a.access.auditorId !== c.actor.id) missing(\"Audit\"); // another auditor's engagement does not exist for them",
+          "what": "404 for an engagement not assigned to the auditor"
+        }
+      ]
+    },
+    {
+      "action": "Create",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "auditor": "Refused by manageBlock (admin or owner only)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "\"POST ws/audits\": create",
+          "what": "create route"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "const manageBlock = (role: string) => roleBlock(role, \"managing an audit\", \"admin\", \"owner\");",
+          "what": "management = admin or owner"
+        }
+      ]
+    },
+    {
+      "action": "Edit",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Changes happen through the engagement's actions (share, PBC requests, populations, stages). Name, framework, scope and auditor text cannot be edited after creation (no route). Refused once the engagement is Complete.",
+        "owner": "As admin.",
+        "auditor": "Auditor routes cover only information requests and drafting findings; management routes refuse the auditor."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "if (rec.data.stage === \"Complete\" && !whenComplete) invalid(\"This engagement is complete and locked.\");",
+          "what": "every management change refused on a completed engagement"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "const manageBlock = (role: string) => roleBlock(role, \"managing an audit\", \"admin\", \"owner\");",
+          "what": "role check"
+        }
+      ]
+    },
+    {
+      "action": "Edit after approval",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "A completed engagement is locked for every management route; an accepted finding (linked issue) cannot be declined or re-linked.",
+        "owner": "As admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "if (rec.data.stage === \"Complete\" && !whenComplete) invalid(\"This engagement is complete and locked.\");",
+          "what": "lock on Complete"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "if (f.issue || f.status === \"Closed\" || f.status === \"Rejected\") invalid(\"This finding cannot become an issue.\");",
+          "what": "decided findings are final"
+        }
+      ]
+    },
+    {
+      "action": "Assign / reassign",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Assigning = naming the external auditor (Grant auditor access) or a PBC request owner when the request is added. Neither can be reassigned later (no route); a live grant cannot move to another auditor; after expiry it can be granted again.",
+        "owner": "As admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "\"POST ws/audits/:id/auditor-access\": grant",
+          "what": "assign the auditor"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "invalid(\"Auditor access is already granted.\")",
+          "what": "no reassignment while live"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "\"POST ws/audits/:id/pbc\": addPbc",
+          "what": "PBC owner set when the request is added"
+        }
+      ]
+    },
+    {
+      "action": "Submit for review",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "C",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "auditor": "Drafting a finding submits it for management's decision: only the assigned auditor, while access is live and the engagement is not Complete.",
+        "admin": "Auditor-only route refuses management (\"Only the engagement's external auditor raises information requests and drafts findings.\").",
+        "owner": "As admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "\"POST ws/audits/:id/findings\": draft",
+          "what": "draft finding route"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "if (c.actor.role !== \"auditor\") refuse(\"Only the engagement's external auditor raises information requests and drafts findings.\");",
+          "what": "auditor-only"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "if (!live(a, isoDayOf(t.now), t.now)) refuse(a.access.status === \"ended\" ?",
+          "what": "access must be live"
+        }
+      ]
+    },
+    {
+      "action": "Approve",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Accept a drafted (or open, unlinked) finding into a real issue; not on a completed engagement.",
+        "auditor": "Management route; refused."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "\"POST ws/audits/:id/findings/:fid/issue\": promote",
+          "what": "accept finding into issue"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "owner: { id: t.actor.id, name: t.actor.name }, dueDate: isoDayOf(t.now + 14 * 86400_000)",
+          "what": "issue owned by the accepting manager, due in 14 days"
+        }
+      ]
+    },
+    {
+      "action": "Reject / return",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Decline a drafted finding with a reason of at least 10 characters; the auditor is notified."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "\"POST ws/audits/:id/findings/:fid/reject\": reject",
+          "what": "decline route"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "if (f.status !== \"Draft\") invalid(\"Only a drafted finding can be declined.\");",
+          "what": "drafts only"
+        }
+      ]
+    },
+    {
+      "action": "Comment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Upload attachment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Download / export",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "C",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Draft engagement report (text) and the risk register snapshots taken during the access window.",
+        "owner": "As admin (including risk snapshots, which the Risk module itself limits to admins; see gap).",
+        "auditor": "Only for their own engagement while access is live: the draft report and risk snapshots taken inside their access window (member ids removed). Otherwise 404."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "\"POST ws/audits/:id/report\": report",
+          "what": "draft report"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "\"GET ws/audits/:id/snapshots/:sid\": snapshot",
+          "what": "shared risk snapshot"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "if (!inWindow(a, s.data.at, t.now)) missing(\"Snapshot\");",
+          "what": "only snapshots inside the access window"
+        }
+      ]
+    },
+    {
+      "action": "Archive",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Restore",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Soft delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Hard delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Change owner",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Bulk import",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Bulk edit",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": []
+    },
+    {
+      "action": "Grant auditor access",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "One active member with the Auditor role; end date a real day, not past, at most 180 days ahead; not while already granted; not on a completed engagement.",
+        "owner": "As admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "\"POST ws/audits/:id/auditor-access\": grant",
+          "what": "grant route"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "Choose the external auditor. Invite them in Team & Rules with the Auditor role first.",
+          "what": "must be an Auditor member"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "Choose an end date within",
+          "what": "end date bound"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "const ACCESS_MAX_DAYS = 180;",
+          "what": "180-day maximum"
+        }
+      ]
+    },
+    {
+      "action": "Share records with the auditor",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Known control, evidence or policy ids only; at most 500 per kind; not on a completed engagement."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "\"POST ws/audits/:id/shared\": share",
+          "what": "share route (management)"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "if (!(await t.get(SHARE_KINDS[kind], id))) invalid(\"Unknown item: choose one of the company's records.\");",
+          "what": "known ids only"
+        }
+      ]
+    },
+    {
+      "action": "Raise information request",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "C",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "auditor": "Only the assigned auditor, access live, engagement not Complete; at least 5 characters.",
+        "admin": "Auditor-only route; management uses PBC requests instead."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "\"POST ws/audits/:id/information-requests\": raiseIr",
+          "what": "raise IR (auditor wrapper)"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "if (c.actor.role !== \"auditor\") refuse(\"Only the engagement's external auditor raises information requests and drafts findings.\");",
+          "what": "auditor-only"
+        }
+      ]
+    },
+    {
+      "action": "Respond to information request",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Open requests only; response of at least 5 characters; the auditor is notified."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "\"POST ws/audits/:id/information-requests/:rid/respond\": respond",
+          "what": "respond route (management)"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "const resp = txt(b.response, 500); if (resp.length < 5) invalid(\"A response of at least 5 characters is required.\");",
+          "what": "response length"
+        }
+      ]
+    },
+    {
+      "action": "Close information request",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "C",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Only an Answered request (so an unanswered one cannot be closed by management).",
+        "owner": "As admin.",
+        "auditor": "Any non-closed request on their own engagement while access is live; another engagement answers 404."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "\"POST ws/audits/:id/information-requests/:rid/close\": closeIr",
+          "what": "close route"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "if (x.status !== \"Answered\") refuse(\"Only the auditor can close a request that has not been answered.\");",
+          "what": "management: answered only"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "if (me.role === \"auditor\" && (a.access.auditorId !== me.id || !live(a, isoDayOf(t.now), t.now))) missing(\"Audit\");",
+          "what": "auditor: own live engagement only"
+        }
+      ]
+    },
+    {
+      "action": "Add or advance a PBC request",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Status cycles Requested → Outstanding → Received → Requested; not on a completed engagement."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "\"POST ws/audits/:id/pbc/:pid/advance\": advancePbc",
+          "what": "advance PBC status"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "x.status = x.status === \"Requested\" ? \"Outstanding\" : x.status === \"Outstanding\" ? \"Received\" : \"Requested\";",
+          "what": "status cycle"
+        }
+      ]
+    },
+    {
+      "action": "Freeze populations",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Records who and when only; it does not lock evidence or controls (see gap)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "\"POST ws/audits/:id/populations/freeze\": freeze",
+          "what": "freeze route"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "a.populationsFrozen = true; a.frozenAt = new Date(t.now).toISOString(); a.frozenBy = t.actor.name;",
+          "what": "a flag only"
+        }
+      ]
+    },
+    {
+      "action": "Advance stage (short of Complete)",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Planned → Fieldwork → Reporting; the move is remembered for Undo."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "\"POST ws/audits/:id/advance\": advance",
+          "what": "advance route"
+        }
+      ]
+    },
+    {
+      "action": "Undo stage move",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Only the latest move, only by the person who made it, only while the engagement is still at that stage, never back to Planned while access is live; a completed engagement stays locked.",
+        "owner": "As admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "\"POST ws/audits/:id/stage/undo\": undoAdvance",
+          "what": "undo route"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "if (last!.byId !== t.actor.id) refuse(\"Only the person who moved the stage can undo it.\");",
+          "what": "same person only"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "if (last!.from === \"Planned\" && a.access.status === \"granted\") invalid(",
+          "what": "not back to Planned while access is live"
+        }
+      ]
+    },
+    {
+      "action": "Complete engagement (ends auditor access)",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Refused while a drafted finding awaits a decision or an information request is Open; reason of 10+ characters when findings are open or PBC items not Received; with live access it must be \"Complete & end auditor access\".",
+        "owner": "As admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "\"POST ws/audits/:id/auditor-access/end\": end",
+          "what": "complete & end access"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "const why = whyCannotComplete(a); if (why) invalid(why);",
+          "what": "drafts and open IRs block completion"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "if (needsReason(a) && reason.length < 10) invalid(",
+          "what": "reason required with open items"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "await complete(t, rec, txt(b.reason, 500), \"advance stage\"); return { stage: \"Complete\" };",
+          "what": "advance to Complete uses the same rules"
+        }
+      ]
+    }
+  ],
+  "gaps": [
+    {
+      "id": "GAP-021",
+      "title": "Risk register snapshots go to every auditor with live access",
+      "category": "Missing server check",
+      "description": "When a Company Admin takes a risk register snapshot, it is shared with the auditor of every engagement whose access window covers that moment, whatever the engagement's framework or firm; management does not choose an engagement, and the production Risk screen does not say so before the snapshot is taken (only a \"Shared with auditor\" chip afterwards). The auditor can download the full register content (titles, owner names, scores, acceptances). CONTROLS ACC-21 describes it as shared \"only with the engagement's auditor\".",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/risk.ts",
+          "find": "// shared with the auditor of any engagement whose access is live now",
+          "what": "sharing decided by time window only"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "const inWindow = (a: Audit, at: string, now: number) =>",
+          "what": "any snapshot inside the window is offered to that engagement's auditor"
+        },
+        {
+          "file": "front-end/src/features/risk/RiskGov.tsx",
+          "find": "Download one to keep it with your audit evidence.",
+          "what": "production text omits the automatic sharing"
+        },
+        {
+          "file": "docs/security/CONTROLS.md",
+          "find": "risk snapshots shared only with the engagement's auditor during access",
+          "what": "documented narrower"
+        }
+      ],
+      "risk": "M",
+      "recommendation": "Share a snapshot only with engagements management selects (an explicit share, like controls and evidence), and warn on the Risk screen before taking a snapshot while auditors have access."
+    },
+    {
+      "id": "GAP-022",
+      "title": "Owners download risk snapshots through Audits though Risk limits them to admins",
+      "category": "Missing server check",
+      "description": "The Risk module lets only Company Admins read a stored register snapshot, but the Audits snapshot route lets any manager (Admin or Owner) download any snapshot inside an engagement's access window, including the stored content and the taker's user id.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/risk.ts",
+          "find": "refuse(roleBlock(c.actor.role, \"reading a register snapshot\", \"admin\"));",
+          "what": "Risk: admin only"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "\"GET ws/audits/:id/snapshots/:sid\": snapshot",
+          "what": "Audits: admin or owner (manageBlock)"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Apply the same admin-only rule for management on the Audits snapshot route, or document that owners may read snapshots."
+    },
+    {
+      "id": "GAP-023",
+      "title": "Findings never reach Closed when remediation is done",
+      "category": "Not implemented",
+      "description": "No route sets a finding to Closed, and closing the linked issue does not update the finding. Accepted findings therefore stay \"open\" forever, keep counting as open findings, and force a \"closing with open findings\" reason on every completion.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "status: \"Draft\" | \"Open\" | \"Rejected\" | \"Closed\"",
+          "what": "Closed exists in the model"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "const isOpenFinding = (f: Finding) => f.status !== \"Closed\" && f.status !== \"Draft\" && f.status !== \"Rejected\";",
+          "what": "Open findings count until Closed, which is never set"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Close the finding (or mark it remediated) when its linked issue is closed through verification, and audit the change."
+    },
+    {
+      "id": "GAP-024",
+      "title": "Auditor access cannot be ended without completing the engagement",
+      "category": "Not implemented",
+      "description": "The only way to end a live grant early is \"Complete & end auditor access\", which completes and locks the engagement and is refused while drafted findings or open information requests exist (items the auditor can keep creating). Management must clear them first, or remove the person in Team.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "await complete(t, rec, txt(b.reason, 500), \"complete and end auditor access\")",
+          "what": "ending access = completing"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "const why = whyCannotComplete(a); if (why) invalid(why);",
+          "what": "blocked by pending items"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Add a separate \"Revoke auditor access\" action (reason, audited, immediate) that does not complete the engagement."
+    },
+    {
+      "id": "GAP-025",
+      "title": "Frozen populations are a label, not a lock",
+      "category": "Not implemented",
+      "description": "Freezing populations records who and when, but nothing stops later changes to the controls, evidence or policies being sampled. The module checklist says the API must make sampled records immutable; the production screen says only that evidence keeps its version history.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "a.populationsFrozen = true; a.frozenAt = new Date(t.now).toISOString(); a.frozenBy = t.actor.name;",
+          "what": "flag only"
+        },
+        {
+          "file": "docs/guides/checklist/audits.md",
+          "find": "making sampled records immutable",
+          "what": "documented expectation"
+        }
+      ],
+      "risk": "M",
+      "recommendation": "Either lock shared records while populations are frozen, or reword the documentation to describe it as a timestamp."
+    },
+    {
+      "id": "GAP-026",
+      "title": "Management buttons stay enabled on a completed engagement",
+      "category": "UI/API mismatch",
+      "description": "On a completed engagement the production UI still offers \"Freeze populations now\" (if not frozen), \"Add request\" and the PBC status buttons to management; the server refuses them with \"This engagement is complete and locked.\"",
+      "evidence": [
+        {
+          "file": "front-end/src/features/audits/AuditDetail.tsx",
+          "find": "{!a.populationsFrozen ? <button className=\"btn btn-secondary sm\" onClick={freeze}>",
+          "what": "freeze button not gated on stage"
+        },
+        {
+          "file": "front-end/src/features/audits/AuditDetail.tsx",
+          "find": "<button className=\"btn btn-secondary sm\" style={{ marginLeft: \"auto\" }} {...dis(manageWhy)} onClick={addPbc}>",
+          "what": "add request gated on role only"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "if (rec.data.stage === \"Complete\" && !whenComplete) invalid(\"This engagement is complete and locked.\");",
+          "what": "server refuses"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Disable management buttons when the stage is Complete, with the lock reason as the title."
+    }
+  ]
+}

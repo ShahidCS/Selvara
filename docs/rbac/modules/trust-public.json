@@ -1,0 +1,935 @@
+{
+  "slug": "trust-public",
+  "name": "Public Trust Center",
+  "area": "External",
+  "routes": [
+    "/trust/[ref]"
+  ],
+  "purpose": "The anonymous public Trust Center at /trust/<company code>, off until a company turns it on with a second approver. Anyone sees the sections the company publishes and opens public documents; a visitor who verifies a work email with a one-time code can request documents under NDA, accept the NDA, open documents granted to them and subscribe to update emails.",
+  "objects": [
+    {
+      "name": "Public page view",
+      "fields": [
+        "company name and code",
+        "published sections only: FAQ (verified answers), sub-processors (approved vendors that process customer data), updates (last 5 public documents), live control status by domain, documents (public ones named; ones under NDA counted unless granted)",
+        "chatbot on/off",
+        "visitor block (masked address, account, requests, subscription) when verified"
+      ],
+      "ownedBy": "built on each request from the company's Trust Center records (read only)"
+    },
+    {
+      "name": "Visitor session",
+      "fields": [
+        "company",
+        "purpose trust",
+        "email",
+        "created, last use"
+      ],
+      "ownedBy": "the verified visitor (cookie __Host-vv, HttpOnly, Secure, SameSite=Strict, 15 minutes idle, 8 hours at most)"
+    },
+    {
+      "name": "Access request from the public page",
+      "fields": [
+        "address",
+        "company label",
+        "\"Documents under NDA\"",
+        "reason (10+ characters)",
+        "status"
+      ],
+      "ownedBy": "the visitor's address (no member id)"
+    },
+    {
+      "name": "Subscription",
+      "fields": [
+        "address",
+        "date",
+        "unsubscribe token"
+      ],
+      "ownedBy": "the visitor's address; after unsubscribing a record without the address remains"
+    },
+    {
+      "name": "Chat question",
+      "fields": [
+        "question (1,000)",
+        "answer or hand-off text",
+        "who (the visitor's email domain or \"anonymous\")"
+      ],
+      "ownedBy": "the company's chat log"
+    }
+  ],
+  "states": [
+    {
+      "name": "Page off",
+      "meaning": "Every route answers \"This Trust Center is not public.\" (404); unsubscribing still works."
+    },
+    {
+      "name": "Anonymous visitor",
+      "meaning": "Reads the page, opens public documents, asks the chatbot."
+    },
+    {
+      "name": "Verified visitor",
+      "meaning": "Proved a work address with a code for this company; can request, accept the NDA, open granted documents and subscribe."
+    },
+    {
+      "name": "Request Pending / Approved / Denied",
+      "meaning": "Decided by an Admin or Owner in Trust Center (admin); the visitor is emailed."
+    }
+  ],
+  "transitions": [
+    {
+      "from": "Anonymous",
+      "to": "Verified",
+      "action": "Enter a work email, then the 6-digit code",
+      "by": "the visitor (email must be set up)"
+    },
+    {
+      "from": "Verified",
+      "to": "Anonymous",
+      "action": "Sign out, 15 minutes idle or 8 hours",
+      "by": "the visitor or the system"
+    },
+    {
+      "from": "(none)",
+      "to": "Request Pending",
+      "action": "Request documents under NDA",
+      "by": "a verified visitor"
+    },
+    {
+      "from": "Approved, NDA pending",
+      "to": "NDA accepted",
+      "action": "Accept the NDA",
+      "by": "the verified visitor, for themselves"
+    }
+  ],
+  "steps": [
+    "**Admin or Owner** asks to turn the page on and a second **Admin or Owner** approves (Trust Center admin) → /trust/<company code> is live.",
+    "**Anyone** opens the page → sees the published sections → opens public documents through 60-second links (audited as a public visitor) → may ask the chatbot.",
+    "**Visitor** enters a work email (personal and temporary domains refused) → receives a 6-digit code → enters it → a session for this company.",
+    "**Verified visitor** requests documents under NDA with a reason → an **Admin or Owner** decides in the workspace → the visitor is emailed.",
+    "**Verified visitor** accepts the NDA for themselves → opens the documents granted to their account → may subscribe to update emails (each with an unsubscribe link)."
+  ],
+  "sod": [
+    "Turning the page on needs a second Admin or Owner (trust.public-page); turning it off is immediate.",
+    "Every request from the page is decided in the workspace by an Admin or Owner who is not the requester (their own address is refused), never for any member's address, never for a blocked domain and never by the person who unblocked the domain; they choose the documents granted.",
+    "The NDA is accepted by each visitor for themselves; it never covers a colleague. Documents under NDA are counted, never named, to anyone they were not granted to."
+  ],
+  "deletion": [
+    "Visitors cannot delete anything. Unsubscribing keeps a subscription record without the address or token.",
+    "Requests, chat questions and audit entries from visitors stay in the company's records (no DELETE grant, migration 0008)."
+  ],
+  "notifications": [
+    {
+      "trigger": "A visitor asks for a code",
+      "recipients": "the address entered",
+      "channel": "email"
+    },
+    {
+      "trigger": "A visitor's request is approved or denied",
+      "recipients": "the visitor's address",
+      "channel": "email"
+    },
+    {
+      "trigger": "A document's publication is approved",
+      "recipients": "verified subscribers (while the page is on)",
+      "channel": "email (each with an unsubscribe link)"
+    },
+    {
+      "trigger": "A visitor asks for documents",
+      "recipients": "admins and owners",
+      "channel": "none (shown in the pending list in Trust Center admin)"
+    }
+  ],
+  "auditEvents": [
+    {
+      "event": "trust.visitor.verified",
+      "when": "a code is accepted",
+      "fields": "actor \"Visitor <masked address>\", time, masked address, IP <IP>"
+    },
+    {
+      "event": "trust.access.requested",
+      "when": "a request from the page",
+      "fields": "actor (masked address), time, request id, \"(public page)\", whether the domain is blocked, IP <IP>"
+    },
+    {
+      "event": "trust.nda.accepted",
+      "when": "the NDA is accepted",
+      "fields": "actor (masked address), time, company, IP <IP>"
+    },
+    {
+      "event": "trust.document.viewed",
+      "when": "a document link is issued",
+      "fields": "actor (masked address or \"Public visitor\"), time, document name, IP <IP>"
+    },
+    {
+      "event": "trust.subscribed / trust.unsubscribed",
+      "when": "subscriptions",
+      "fields": "actor, time, masked address or \"a subscriber\", IP <IP>"
+    },
+    {
+      "event": "trust.question.asked",
+      "when": "a chatbot question",
+      "fields": "actor, time, first 60 characters of the question, IP <IP>"
+    }
+  ],
+  "edgeCases": [
+    {
+      "case": "Owner leaves the company",
+      "behaviour": "Nothing on the page belongs to a member. Requests from visitors stay pending until any Admin or Owner decides them."
+    },
+    {
+      "case": "Role downgraded mid-workflow",
+      "behaviour": "Does not apply to visitors (no role). A company member who verifies their own work address on the page is treated as a visitor, but their requests can never be approved."
+    },
+    {
+      "case": "Record reassigned",
+      "behaviour": "Not implemented: nothing on the public page has an owner or assignee."
+    },
+    {
+      "case": "Plan limit reached",
+      "behaviour": "No plan limit. Rate limits: codes 5 an hour per address and 30 per network address; code checks 60 an hour per network address; documents opened 60 an hour per network address and 1,000 per company; chatbot 20 an hour per network address and 300 per company; requests 3 an hour per address, one pending per address, 10 pending per email domain, 200 pending overall."
+    },
+    {
+      "case": "File upload rejected",
+      "behaviour": "No uploads on the public page."
+    }
+  ],
+  "specific": [
+    {
+      "q": "Columns: who is who on this page?",
+      "a": "The 9 role columns do not apply to visitors: anyone, including company members and platform staff, acts as the public here and the code gives members nothing extra (a request from any member's address is refused at approval). Anonymous visitors and verified visitors are described in the notes and below; they are not columns."
+    },
+    {
+      "q": "What can the public see without verifying?",
+      "a": "Only while the company's page is on: the company name, the sections the company publishes (verified FAQ answers, approved sub-processors that process customer data, the last 5 public documents as updates, the live control status by domain only if a second admin approved it, and documents: public ones named and openable, documents under NDA only as a count), and the chatbot (answers only from verified answers). Opening public documents and asking questions are rate-limited per network address and per company."
+    },
+    {
+      "q": "What can a verified visitor do?",
+      "a": "After proving a work address with a 6-digit code (personal and temporary domains refused; code valid 10 minutes, 5 tries; session 15 minutes idle, 8 hours at most, for this company only): request documents under NDA with a reason, see their own requests, accept the NDA for themselves once they are on an account, open the documents granted to their account after accepting it, subscribe to update emails, sign out. Because access is held per email-domain account, a verified visitor whose request is approved also gets the documents granted earlier to colleagues at the same domain (see the gap in Trust Center admin)."
+    },
+    {
+      "q": "Who approves NDA or access for visitors?",
+      "a": "A Company Admin or Owner in Trust Center (admin): not the requester's own address, never any member's address, never a blocked domain, never the person who unblocked the domain; they must choose at least one document under NDA. The visitor is emailed the decision."
+    }
+  ],
+  "demoDifferences": [
+    "The demonstration has no public page: /trust/[ref] says it is part of the production build and links to the workspace preview."
+  ],
+  "actions": [
+    {
+      "action": "View (list)",
+      "cells": {
+        "super": "C",
+        "support": "C",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "C",
+        "employee": "C",
+        "auditor": "C",
+        "vendor": "C",
+        "viewer": "C"
+      },
+      "notes": {
+        "super": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Only while the company's public page is on; only the sections it publishes; documents under NDA are counted, not named, unless granted to the verified visitor.",
+        "support": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Only while the company's public page is on; only the sections it publishes; documents under NDA are counted, not named, unless granted to the verified visitor.",
+        "admin": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Only while the company's public page is on; only the sections it publishes; documents under NDA are counted, not named, unless granted to the verified visitor.",
+        "owner": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Only while the company's public page is on; only the sections it publishes; documents under NDA are counted, not named, unless granted to the verified visitor.",
+        "analyst": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Only while the company's public page is on; only the sections it publishes; documents under NDA are counted, not named, unless granted to the verified visitor.",
+        "employee": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Only while the company's public page is on; only the sections it publishes; documents under NDA are counted, not named, unless granted to the verified visitor.",
+        "auditor": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Only while the company's public page is on; only the sections it publishes; documents under NDA are counted, not named, unless granted to the verified visitor.",
+        "vendor": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Only while the company's public page is on; only the sections it publishes; documents under NDA are counted, not named, unless granted to the verified visitor.",
+        "viewer": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Only while the company's public page is on; only the sections it publishes; documents under NDA are counted, not named, unless granted to the verified visitor."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/trustpublic.ts",
+          "find": "\"GET trust-public/:ref\": view",
+          "what": "public view route"
+        },
+        {
+          "file": "front-end/src/server/trustpublic.ts",
+          "find": "const page = (await t.get<Settings>(\"trust-settings\", \"settings\"))?.data.publicPage; if (!page?.on) return null;",
+          "what": "nothing is served while the company's public page is off"
+        },
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "export async function pageView(d: Deps, t: WsTx, key: string | null) {",
+          "what": "only published sections are built"
+        }
+      ]
+    },
+    {
+      "action": "View (detail)",
+      "cells": {
+        "super": "C",
+        "support": "C",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "C",
+        "employee": "C",
+        "auditor": "C",
+        "vendor": "C",
+        "viewer": "C"
+      },
+      "notes": {
+        "super": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. The same page: a document's name and access are shown only for public documents and for documents granted to the verified visitor's account.",
+        "support": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. The same page: a document's name and access are shown only for public documents and for documents granted to the verified visitor's account.",
+        "admin": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. The same page: a document's name and access are shown only for public documents and for documents granted to the verified visitor's account.",
+        "owner": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. The same page: a document's name and access are shown only for public documents and for documents granted to the verified visitor's account.",
+        "analyst": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. The same page: a document's name and access are shown only for public documents and for documents granted to the verified visitor's account.",
+        "employee": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. The same page: a document's name and access are shown only for public documents and for documents granted to the verified visitor's account.",
+        "auditor": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. The same page: a document's name and access are shown only for public documents and for documents granted to the verified visitor's account.",
+        "vendor": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. The same page: a document's name and access are shown only for public documents and for documents granted to the verified visitor's account.",
+        "viewer": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. The same page: a document's name and access are shown only for public documents and for documents granted to the verified visitor's account."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "view.documents = v.listed.map((x) => ({ id: x.id, name: x.name, access: x.access, file: !!x.file, open: !isNdaDoc(x.access) || !!mine?.person.nda }));",
+          "what": "what each document shows"
+        }
+      ]
+    },
+    {
+      "action": "Create",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/trustpublic.ts",
+          "find": "\"GET trust-public/:ref\": view, \"POST trust-public/:ref/code\": code, \"POST trust-public/:ref/verify\": verify, \"POST trust-public/:ref/requests\": request,",
+          "what": "the public page's full route table"
+        }
+      ]
+    },
+    {
+      "action": "Edit",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/trustpublic.ts",
+          "find": "\"GET trust-public/:ref\": view, \"POST trust-public/:ref/code\": code, \"POST trust-public/:ref/verify\": verify, \"POST trust-public/:ref/requests\": request,",
+          "what": "the public page's full route table"
+        }
+      ]
+    },
+    {
+      "action": "Edit after approval",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/trustpublic.ts",
+          "find": "\"GET trust-public/:ref\": view, \"POST trust-public/:ref/code\": code, \"POST trust-public/:ref/verify\": verify, \"POST trust-public/:ref/requests\": request,",
+          "what": "the public page's full route table"
+        }
+      ]
+    },
+    {
+      "action": "Assign / reassign",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/trustpublic.ts",
+          "find": "\"GET trust-public/:ref\": view, \"POST trust-public/:ref/code\": code, \"POST trust-public/:ref/verify\": verify, \"POST trust-public/:ref/requests\": request,",
+          "what": "the public page's full route table"
+        }
+      ]
+    },
+    {
+      "action": "Submit for review",
+      "cells": {
+        "super": "C",
+        "support": "C",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "C",
+        "employee": "C",
+        "auditor": "C",
+        "vendor": "C",
+        "viewer": "C"
+      },
+      "notes": {
+        "super": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Request documents under NDA: verified visitor only; reason of 10+ characters; 3 an hour per address; one pending per address; 10 pending per email domain; 200 pending overall; decided in Trust Center (admin).",
+        "support": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Request documents under NDA: verified visitor only; reason of 10+ characters; 3 an hour per address; one pending per address; 10 pending per email domain; 200 pending overall; decided in Trust Center (admin).",
+        "admin": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Request documents under NDA: verified visitor only; reason of 10+ characters; 3 an hour per address; one pending per address; 10 pending per email domain; 200 pending overall; decided in Trust Center (admin). A request from the address of any member of the company can never be approved (members use the workspace).",
+        "owner": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Request documents under NDA: verified visitor only; reason of 10+ characters; 3 an hour per address; one pending per address; 10 pending per email domain; 200 pending overall; decided in Trust Center (admin). A request from the address of any member of the company can never be approved (members use the workspace).",
+        "analyst": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Request documents under NDA: verified visitor only; reason of 10+ characters; 3 an hour per address; one pending per address; 10 pending per email domain; 200 pending overall; decided in Trust Center (admin). A request from the address of any member of the company can never be approved (members use the workspace).",
+        "employee": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Request documents under NDA: verified visitor only; reason of 10+ characters; 3 an hour per address; one pending per address; 10 pending per email domain; 200 pending overall; decided in Trust Center (admin). A request from the address of any member of the company can never be approved (members use the workspace).",
+        "auditor": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Request documents under NDA: verified visitor only; reason of 10+ characters; 3 an hour per address; one pending per address; 10 pending per email domain; 200 pending overall; decided in Trust Center (admin). A request from the address of any member of the company can never be approved (members use the workspace).",
+        "vendor": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Request documents under NDA: verified visitor only; reason of 10+ characters; 3 an hour per address; one pending per address; 10 pending per email domain; 200 pending overall; decided in Trust Center (admin). A request from the address of any member of the company can never be approved (members use the workspace).",
+        "viewer": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Request documents under NDA: verified visitor only; reason of 10+ characters; 3 an hour per address; one pending per address; 10 pending per email domain; 200 pending overall; decided in Trust Center (admin). A request from the address of any member of the company can never be approved (members use the workspace)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/trustpublic.ts",
+          "find": "\"POST trust-public/:ref/requests\": request",
+          "what": "request route"
+        },
+        {
+          "file": "front-end/src/server/trustpublic.ts",
+          "find": "const verified = (v: Visitor | null): Visitor => v ?? bad(\"Confirm your email address first.\", 401);",
+          "what": "verified visitors only"
+        },
+        {
+          "file": "front-end/src/server/trustpublic.ts",
+          "find": "bad(\"Your organisation has many requests waiting. Please wait until they are decided.\", 429)",
+          "what": "per-domain cap"
+        },
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "refuse(\"This address belongs to a member of your company. Members open documents in the workspace, not through the public page.\")",
+          "what": "member addresses refused at approval"
+        }
+      ]
+    },
+    {
+      "action": "Approve",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {
+        "admin": "Decided in the workspace: see Trust Center (admin)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/trustpublic.ts",
+          "find": "\"GET trust-public/:ref\": view, \"POST trust-public/:ref/code\": code, \"POST trust-public/:ref/verify\": verify, \"POST trust-public/:ref/requests\": request,",
+          "what": "the public page's full route table"
+        }
+      ]
+    },
+    {
+      "action": "Reject / return",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {
+        "admin": "Decided in the workspace: see Trust Center (admin)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/trustpublic.ts",
+          "find": "\"GET trust-public/:ref\": view, \"POST trust-public/:ref/code\": code, \"POST trust-public/:ref/verify\": verify, \"POST trust-public/:ref/requests\": request,",
+          "what": "the public page's full route table"
+        }
+      ]
+    },
+    {
+      "action": "Comment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/trustpublic.ts",
+          "find": "\"GET trust-public/:ref\": view, \"POST trust-public/:ref/code\": code, \"POST trust-public/:ref/verify\": verify, \"POST trust-public/:ref/requests\": request,",
+          "what": "the public page's full route table"
+        }
+      ]
+    },
+    {
+      "action": "Upload attachment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/trustpublic.ts",
+          "find": "\"GET trust-public/:ref\": view, \"POST trust-public/:ref/code\": code, \"POST trust-public/:ref/verify\": verify, \"POST trust-public/:ref/requests\": request,",
+          "what": "the public page's full route table"
+        }
+      ]
+    },
+    {
+      "action": "Download / export",
+      "cells": {
+        "super": "C",
+        "support": "C",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "C",
+        "employee": "C",
+        "auditor": "C",
+        "vendor": "C",
+        "viewer": "C"
+      },
+      "notes": {
+        "super": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Public documents: anyone, 60 an hour per network address and 1,000 per company. Documents under NDA: only a verified visitor whose account was granted the document and who accepted the NDA. 60-second link, audited.",
+        "support": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Public documents: anyone, 60 an hour per network address and 1,000 per company. Documents under NDA: only a verified visitor whose account was granted the document and who accepted the NDA. 60-second link, audited.",
+        "admin": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Public documents: anyone, 60 an hour per network address and 1,000 per company. Documents under NDA: only a verified visitor whose account was granted the document and who accepted the NDA. 60-second link, audited.",
+        "owner": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Public documents: anyone, 60 an hour per network address and 1,000 per company. Documents under NDA: only a verified visitor whose account was granted the document and who accepted the NDA. 60-second link, audited.",
+        "analyst": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Public documents: anyone, 60 an hour per network address and 1,000 per company. Documents under NDA: only a verified visitor whose account was granted the document and who accepted the NDA. 60-second link, audited.",
+        "employee": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Public documents: anyone, 60 an hour per network address and 1,000 per company. Documents under NDA: only a verified visitor whose account was granted the document and who accepted the NDA. 60-second link, audited.",
+        "auditor": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Public documents: anyone, 60 an hour per network address and 1,000 per company. Documents under NDA: only a verified visitor whose account was granted the document and who accepted the NDA. 60-second link, audited.",
+        "vendor": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Public documents: anyone, 60 an hour per network address and 1,000 per company. Documents under NDA: only a verified visitor whose account was granted the document and who accepted the NDA. 60-second link, audited.",
+        "viewer": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Public documents: anyone, 60 an hour per network address and 1,000 per company. Documents under NDA: only a verified visitor whose account was granted the document and who accepted the NDA. 60-second link, audited."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/trustpublic.ts",
+          "find": "\"GET trust-public/:ref/documents/:id/link\": docLink",
+          "what": "document route"
+        },
+        {
+          "file": "front-end/src/server/trustpublic.ts",
+          "find": "return err(429, \"Too many documents opened. Please wait an hour.\")",
+          "what": "rate limit"
+        },
+        {
+          "file": "front-end/src/server/trustpublic.ts",
+          "find": "if (!mine!.person.nda) bad(\"Accept the NDA first.\", 403);",
+          "what": "NDA first"
+        }
+      ]
+    },
+    {
+      "action": "Archive",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/trustpublic.ts",
+          "find": "\"GET trust-public/:ref\": view, \"POST trust-public/:ref/code\": code, \"POST trust-public/:ref/verify\": verify, \"POST trust-public/:ref/requests\": request,",
+          "what": "the public page's full route table"
+        }
+      ]
+    },
+    {
+      "action": "Restore",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/trustpublic.ts",
+          "find": "\"GET trust-public/:ref\": view, \"POST trust-public/:ref/code\": code, \"POST trust-public/:ref/verify\": verify, \"POST trust-public/:ref/requests\": request,",
+          "what": "the public page's full route table"
+        }
+      ]
+    },
+    {
+      "action": "Soft delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/trustpublic.ts",
+          "find": "\"GET trust-public/:ref\": view, \"POST trust-public/:ref/code\": code, \"POST trust-public/:ref/verify\": verify, \"POST trust-public/:ref/requests\": request,",
+          "what": "the public page's full route table"
+        }
+      ]
+    },
+    {
+      "action": "Hard delete",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/trustpublic.ts",
+          "find": "\"GET trust-public/:ref\": view, \"POST trust-public/:ref/code\": code, \"POST trust-public/:ref/verify\": verify, \"POST trust-public/:ref/requests\": request,",
+          "what": "the public page's full route table"
+        }
+      ]
+    },
+    {
+      "action": "Change owner",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/trustpublic.ts",
+          "find": "\"GET trust-public/:ref\": view, \"POST trust-public/:ref/code\": code, \"POST trust-public/:ref/verify\": verify, \"POST trust-public/:ref/requests\": request,",
+          "what": "the public page's full route table"
+        }
+      ]
+    },
+    {
+      "action": "Bulk import",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/trustpublic.ts",
+          "find": "\"GET trust-public/:ref\": view, \"POST trust-public/:ref/code\": code, \"POST trust-public/:ref/verify\": verify, \"POST trust-public/:ref/requests\": request,",
+          "what": "the public page's full route table"
+        }
+      ]
+    },
+    {
+      "action": "Bulk edit",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/trustpublic.ts",
+          "find": "\"GET trust-public/:ref\": view, \"POST trust-public/:ref/code\": code, \"POST trust-public/:ref/verify\": verify, \"POST trust-public/:ref/requests\": request,",
+          "what": "the public page's full route table"
+        }
+      ]
+    },
+    {
+      "action": "Verify a work email (one-time code)",
+      "extra": true,
+      "cells": {
+        "super": "C",
+        "support": "C",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "C",
+        "employee": "C",
+        "auditor": "C",
+        "vendor": "C",
+        "viewer": "C"
+      },
+      "notes": {
+        "super": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Email must be set up; personal and temporary domains refused; 5 codes an hour per address and 30 per network address; code 10 minutes, 5 tries; session for this company only, 15 minutes idle, 8 hours at most.",
+        "support": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Email must be set up; personal and temporary domains refused; 5 codes an hour per address and 30 per network address; code 10 minutes, 5 tries; session for this company only, 15 minutes idle, 8 hours at most.",
+        "admin": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Email must be set up; personal and temporary domains refused; 5 codes an hour per address and 30 per network address; code 10 minutes, 5 tries; session for this company only, 15 minutes idle, 8 hours at most.",
+        "owner": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Email must be set up; personal and temporary domains refused; 5 codes an hour per address and 30 per network address; code 10 minutes, 5 tries; session for this company only, 15 minutes idle, 8 hours at most.",
+        "analyst": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Email must be set up; personal and temporary domains refused; 5 codes an hour per address and 30 per network address; code 10 minutes, 5 tries; session for this company only, 15 minutes idle, 8 hours at most.",
+        "employee": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Email must be set up; personal and temporary domains refused; 5 codes an hour per address and 30 per network address; code 10 minutes, 5 tries; session for this company only, 15 minutes idle, 8 hours at most.",
+        "auditor": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Email must be set up; personal and temporary domains refused; 5 codes an hour per address and 30 per network address; code 10 minutes, 5 tries; session for this company only, 15 minutes idle, 8 hours at most.",
+        "vendor": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Email must be set up; personal and temporary domains refused; 5 codes an hour per address and 30 per network address; code 10 minutes, 5 tries; session for this company only, 15 minutes idle, 8 hours at most.",
+        "viewer": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Email must be set up; personal and temporary domains refused; 5 codes an hour per address and 30 per network address; code 10 minutes, 5 tries; session for this company only, 15 minutes idle, 8 hours at most."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/trustpublic.ts",
+          "find": "\"POST trust-public/:ref/code\": code",
+          "what": "code route"
+        },
+        {
+          "file": "front-end/src/server/trustpublic.ts",
+          "find": "\"POST trust-public/:ref/verify\": verify",
+          "what": "verify route"
+        },
+        {
+          "file": "front-end/src/server/visitor.ts",
+          "find": "if (!(await under(d, \"vcode-ip\", h(r.ip).slice(0, 32), 30)) || !(await under(d, \"vcode-to\", h(v.email).slice(0, 32), 5))) return false;",
+          "what": "code limits"
+        },
+        {
+          "file": "front-end/src/server/visitor.ts",
+          "find": "if (!v || v.purpose !== purpose || now - v.last > IDLE_MS || now - v.created > MAX_MS) return null;",
+          "what": "session limits"
+        }
+      ]
+    },
+    {
+      "action": "Accept the NDA",
+      "extra": true,
+      "cells": {
+        "super": "C",
+        "support": "C",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "C",
+        "employee": "C",
+        "auditor": "C",
+        "vendor": "C",
+        "viewer": "C"
+      },
+      "notes": {
+        "super": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Verified visitor already on an active account; for themselves only.",
+        "support": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Verified visitor already on an active account; for themselves only.",
+        "admin": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Verified visitor already on an active account; for themselves only.",
+        "owner": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Verified visitor already on an active account; for themselves only.",
+        "analyst": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Verified visitor already on an active account; for themselves only.",
+        "employee": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Verified visitor already on an active account; for themselves only.",
+        "auditor": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Verified visitor already on an active account; for themselves only.",
+        "vendor": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Verified visitor already on an active account; for themselves only.",
+        "viewer": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Verified visitor already on an active account; for themselves only."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/trustpublic.ts",
+          "find": "\"POST trust-public/:ref/nda\": nda",
+          "what": "route"
+        }
+      ]
+    },
+    {
+      "action": "Subscribe to update emails",
+      "extra": true,
+      "cells": {
+        "super": "C",
+        "support": "C",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "C",
+        "employee": "C",
+        "auditor": "C",
+        "vendor": "C",
+        "viewer": "C"
+      },
+      "notes": {
+        "super": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Verified visitor; one subscription per address; every email carries an unsubscribe link.",
+        "support": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Verified visitor; one subscription per address; every email carries an unsubscribe link.",
+        "admin": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Verified visitor; one subscription per address; every email carries an unsubscribe link.",
+        "owner": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Verified visitor; one subscription per address; every email carries an unsubscribe link.",
+        "analyst": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Verified visitor; one subscription per address; every email carries an unsubscribe link.",
+        "employee": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Verified visitor; one subscription per address; every email carries an unsubscribe link.",
+        "auditor": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Verified visitor; one subscription per address; every email carries an unsubscribe link.",
+        "vendor": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Verified visitor; one subscription per address; every email carries an unsubscribe link.",
+        "viewer": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Verified visitor; one subscription per address; every email carries an unsubscribe link."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/trustpublic.ts",
+          "find": "\"POST trust-public/:ref/subscribe\": subscribe",
+          "what": "route"
+        }
+      ]
+    },
+    {
+      "action": "Unsubscribe",
+      "extra": true,
+      "cells": {
+        "super": "C",
+        "support": "C",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "C",
+        "employee": "C",
+        "auditor": "C",
+        "vendor": "C",
+        "viewer": "C"
+      },
+      "notes": {
+        "super": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Anyone holding the token from an update email; works even when the page is off.",
+        "support": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Anyone holding the token from an update email; works even when the page is off.",
+        "admin": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Anyone holding the token from an update email; works even when the page is off.",
+        "owner": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Anyone holding the token from an update email; works even when the page is off.",
+        "analyst": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Anyone holding the token from an update email; works even when the page is off.",
+        "employee": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Anyone holding the token from an update email; works even when the page is off.",
+        "auditor": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Anyone holding the token from an update email; works even when the page is off.",
+        "vendor": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Anyone holding the token from an update email; works even when the page is off.",
+        "viewer": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Anyone holding the token from an update email; works even when the page is off."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/trustpublic.ts",
+          "find": "\"POST trust-public/:ref/unsubscribe\": unsubscribe",
+          "what": "route"
+        }
+      ]
+    },
+    {
+      "action": "Ask the chatbot",
+      "extra": true,
+      "cells": {
+        "super": "C",
+        "support": "C",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "C",
+        "employee": "C",
+        "auditor": "C",
+        "vendor": "C",
+        "viewer": "C"
+      },
+      "notes": {
+        "super": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. While the page is on; 20 an hour per network address and 300 per company; answered only from verified answers.",
+        "support": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. While the page is on; 20 an hour per network address and 300 per company; answered only from verified answers.",
+        "admin": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. While the page is on; 20 an hour per network address and 300 per company; answered only from verified answers.",
+        "owner": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. While the page is on; 20 an hour per network address and 300 per company; answered only from verified answers.",
+        "analyst": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. While the page is on; 20 an hour per network address and 300 per company; answered only from verified answers.",
+        "employee": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. While the page is on; 20 an hour per network address and 300 per company; answered only from verified answers.",
+        "auditor": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. While the page is on; 20 an hour per network address and 300 per company; answered only from verified answers.",
+        "vendor": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. While the page is on; 20 an hour per network address and 300 per company; answered only from verified answers.",
+        "viewer": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. While the page is on; 20 an hour per network address and 300 per company; answered only from verified answers."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/trustpublic.ts",
+          "find": "\"POST trust-public/:ref/questions\": ask",
+          "what": "route"
+        },
+        {
+          "file": "front-end/src/server/trustpublic.ts",
+          "find": "return err(429, \"Too many questions. Please wait an hour before asking again.\")",
+          "what": "rate limit"
+        }
+      ]
+    },
+    {
+      "action": "Sign out",
+      "extra": true,
+      "cells": {
+        "super": "Y",
+        "support": "Y",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "Y",
+        "employee": "Y",
+        "auditor": "Y",
+        "vendor": "Y",
+        "viewer": "Y"
+      },
+      "notes": {
+        "super": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Ends the visitor session.",
+        "support": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Ends the visitor session.",
+        "admin": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Ends the visitor session.",
+        "owner": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Ends the visitor session.",
+        "analyst": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Ends the visitor session.",
+        "employee": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Ends the visitor session.",
+        "auditor": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Ends the visitor session.",
+        "vendor": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Ends the visitor session.",
+        "viewer": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Ends the visitor session."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/trustpublic.ts",
+          "find": "\"POST trust-public/:ref/sign-out\": (d, r) => endVisitor(d, r)",
+          "what": "route"
+        }
+      ]
+    }
+  ],
+  "gaps": []
+}

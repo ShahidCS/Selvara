@@ -1,0 +1,1115 @@
+{
+  "slug": "evidence",
+  "name": "Evidence",
+  "area": "Workspace › Assurance",
+  "routes": [
+    "/ws/evidence"
+  ],
+  "purpose": "A company-wide register of audit evidence (screenshots, PDFs, reports, records, CSVs) with real files in private storage, a version history and a review (Pending review, Accepted, Rejected). In production evidence items are not linked to controls or requests; external auditors see only the items management shares with their live engagement.",
+  "objects": [
+    {
+      "name": "Evidence item",
+      "fields": [
+        "id EV-nnn",
+        "name (required, max 160)",
+        "type (Screenshot, PDF, Report, Record, CSV)",
+        "note (max 2,000)",
+        "collector (by, byId; never changes)",
+        "version number",
+        "history [{ver, date, by, note}]",
+        "review {status, by, date, note}",
+        "deleteRequest"
+      ],
+      "ownedBy": "the collector (byId), who can never accept it; there is no assignee"
+    },
+    {
+      "name": "Attachment",
+      "fields": [
+        "id",
+        "safe file name",
+        "size and bytes",
+        "content type",
+        "SHA-256",
+        "storage path under the company's id (never sent to the browser)",
+        "added by (byId)",
+        "date"
+      ],
+      "ownedBy": "the person who attached it (a contributor)"
+    },
+    {
+      "name": "Deletion tombstone (evidence-tombstone)",
+      "fields": [
+        "evidence id and name",
+        "date",
+        "requested by",
+        "approved by",
+        "reason",
+        "files {name, SHA-256, bytes}"
+      ],
+      "ownedBy": "The company (kept after deletion)"
+    }
+  ],
+  "states": [
+    {
+      "name": "Pending review",
+      "meaning": "On creation and after any change (edit, new version, file added or removed)."
+    },
+    {
+      "name": "Accepted",
+      "meaning": "A reviewer who did not contribute accepted it; not locked: any change returns it to Pending review."
+    },
+    {
+      "name": "Rejected",
+      "meaning": "A reviewer rejected it with a note; it can still be accepted later."
+    },
+    {
+      "name": "Deletion pending",
+      "meaning": "An admin asked to delete it; a different admin decides within 72 hours."
+    },
+    {
+      "name": "Removed",
+      "meaning": "Deletion approved: row kept with deleted_ms, tombstone written, files deleted from storage."
+    }
+  ],
+  "transitions": [
+    {
+      "from": "Pending review",
+      "to": "Accepted",
+      "action": "Accept",
+      "by": "Company Admin or Owner who is not the collector, a versioner or an attacher"
+    },
+    {
+      "from": "Pending review",
+      "to": "Rejected",
+      "action": "Reject (note of at least 10 characters)",
+      "by": "same as Accept"
+    },
+    {
+      "from": "Rejected",
+      "to": "Accepted",
+      "action": "Accept (no change needed)",
+      "by": "same as Accept"
+    },
+    {
+      "from": "Accepted / Rejected",
+      "to": "Pending review",
+      "action": "Any edit, new version, file added or file removed",
+      "by": "Company Admin or Owner (System resets the review)"
+    },
+    {
+      "from": "Any",
+      "to": "Deletion pending",
+      "action": "Request deletion (reason of at least 15 characters)",
+      "by": "Company Admin"
+    },
+    {
+      "from": "Deletion pending",
+      "to": "Removed",
+      "action": "Approve deletion (reason of at least 10 characters)",
+      "by": "a different Company Admin"
+    },
+    {
+      "from": "Deletion pending",
+      "to": "previous state",
+      "action": "Reject (different admin), Withdraw (requester) or Expired (72 h)",
+      "by": "Company Admin / requester / System"
+    }
+  ],
+  "steps": [
+    "**Company Admin or Owner** creates an evidence item (they are recorded as the collector) → Pending review → audited `evidence.created`",
+    "**Company Admin or Owner** uploads a file (at most 4 MB) → the server checks the extension against 10 allowed types, the size, that the content matches the type, and active content (macros, PDF JavaScript, embedded files, external links, CSV formulas, EICAR, image bombs) → stores it in the private bucket under the company's id with its SHA-256 → the item returns to Pending review",
+    "**Another Company Admin or Owner** (not the collector, a versioner or anyone who attached a file) accepts or rejects it (note of at least 10 characters to reject); a decision on a copy that changed since it was opened is refused",
+    "**Admin, Owner or External Auditor (shared items only)** downloads a file → audited `evidence.attachment.downloaded` → a 60-second signed link to the storage domain, served as a download",
+    "**Company Admin** requests deletion (reason) → **a different Company Admin** approves within 72 hours → tombstone kept, record marked removed, files deleted from storage"
+  ],
+  "sod": [
+    "Review: the collector and every contributor (each person who versioned it or attached a file), compared by user id, can never accept or reject it; one reviewer suffices. The analyst role allowed by the rule cannot open the module.",
+    "Accepted evidence is not locked: any change by an admin or owner sends it back to Pending review (audited), which forces a new review.",
+    "Deletion of an item: four-eyes between two different Company Admins (request reason of at least 15 characters, decision reason of at least 10, 72 hours), also enforced by the database trigger on approval votes. The approving admin may be the collector.",
+    "A single file can be removed by one admin or owner only before the evidence is accepted (it is deleted from storage at once); accepted evidence keeps its files, since v0.4.6 (GAP-010, fixed)."
+  ],
+  "deletion": [
+    "Evidence item: soft delete only, through four-eyes; the row keeps deleted_ms and the database refuses any later change (no restore); a tombstone records requester, approver, reason and each file's name, size and SHA-256.",
+    "Files: hard-deleted from storage when the item's deletion is approved, and immediately when an admin or owner removes one attachment from evidence not yet accepted (no approval, no tombstone). Accepted evidence keeps its files.",
+    "Retention purge (database job, off until two super admins switch deletion on) hard-deletes removed evidence and tombstones older than the evidence period (default 84 months, minimum 60), skipping kinds under legal hold. Since v0.4.6 a legal hold on evidence also refuses deletion requests, their approval and file removal (GAP-011, fixed). The manual deletion routes do not check the retention minimum (GAP-090).",
+    "Restore: not implemented."
+  ],
+  "notifications": [
+    {
+      "trigger": "Evidence created, edited or versioned",
+      "recipients": "the company's webhook subscribers (evidence.updated)",
+      "channel": "webhook (company-configured)"
+    },
+    {
+      "trigger": "Deletion requested, review decision, file added or removed",
+      "recipients": "Nobody (a banner shows a pending deletion on the evidence page)",
+      "channel": "none"
+    }
+  ],
+  "auditEvents": [
+    {
+      "event": "evidence.created / evidence.updated / evidence.version.created",
+      "when": "Create, edit, new version",
+      "fields": "actor name and user id, time, target '<id> v<n>' (and collector or versioner), IP <IP>; company hash-chained log"
+    },
+    {
+      "event": "evidence.review.reset",
+      "when": "A change sends accepted or rejected evidence back to review",
+      "fields": "actor, time, target '<id> v<n>: <old> → Pending review after edit', IP <IP>"
+    },
+    {
+      "event": "evidence.accepted / evidence.rejected",
+      "when": "Review decision",
+      "fields": "actor, time, target '<id> v<n> by <reviewer> (collector <name>)' (note stored on the record), IP <IP>"
+    },
+    {
+      "event": "evidence.attachment.added / evidence.attachment.removed / evidence.attachment.downloaded",
+      "when": "File stored, removed, link issued",
+      "fields": "actor, time, target '<id> v<n>: <file name> (size)', IP <IP>"
+    },
+    {
+      "event": "file.refused",
+      "when": "An upload with active content is refused (written in its own transaction)",
+      "fields": "actor, time, target '<file name>: <reason>', category Security, IP <IP>"
+    },
+    {
+      "event": "evidence.delete.requested / withdrawn / rejected / evidence.deleted (+ approval.evidence.delete.*)",
+      "when": "Deletion four-eyes",
+      "fields": "actor, time, target with evidence id, version, request id, reason, requester and approver names, IP <IP>"
+    }
+  ],
+  "edgeCases": [
+    {
+      "case": "Owner leaves the company",
+      "behaviour": "Evidence has no owner; the collector stays recorded by id and stays excluded from review; offboarding transfers nothing here. A pending deletion request whose requesting admin leaves can still be decided by another admin until it expires (72 h)."
+    },
+    {
+      "case": "Role downgraded mid-workflow",
+      "behaviour": "Checked on every request: an admin or owner demoted to analyst or employee loses the module at once. A pending deletion request stays and only an admin can decide it."
+    },
+    {
+      "case": "Record reassigned",
+      "behaviour": "Not applicable: evidence has no assignee and the collector never changes."
+    },
+    {
+      "case": "Plan limit reached",
+      "behaviour": "No plan limit is enforced (the plan's storage allowance is not checked). Each file is at most 4 MB (the hosting caps a request at 4.5 MB) and an item holds at most 20 files."
+    },
+    {
+      "case": "File upload rejected",
+      "behaviour": "Refused with 400 and the reason: type not allowed, empty, over 4 MB, content not matching the extension, or more than 20 files. Active content is refused with 422 and recorded as file.refused in the company audit log in its own transaction. Nothing is stored. When storage is not configured, uploads are refused with a message."
+    }
+  ],
+  "specific": [
+    {
+      "q": "Who can add evidence (to any control or only to controls/requests assigned to them)?",
+      "a": "A Company Admin or Owner, to the company-wide register. In production evidence items are not linked to controls or evidence requests at all (the record has no control field), and 'Request evidence' on a control only sends the owner an in-app notice. So nothing limits a person to 'their' controls: any admin or owner can create, edit, version and attach files to any item. The rule also names Risk Analysts, but they cannot open the module (ROLE_MODS), so they cannot add evidence."
+    },
+    {
+      "q": "Who reviews and accepts it?",
+      "a": "Any Company Admin or Owner who is not a contributor (collector, anyone who added a version, anyone who attached a file), compared by user id. One decision; rejecting needs a note of at least 10 characters; a decision on a copy that changed since it was opened is refused. Accepted evidence cannot be re-decided (only reset by a change); rejected evidence can later be accepted without any change."
+    },
+    {
+      "q": "Can accepted evidence be replaced or only versioned?",
+      "a": "Replaced in place. Admins and owners can edit its name, type and note, add files, or add a 'new version', which is only a numbered note in the history: files are one cumulative list and earlier content is not kept. A file can be removed only before the evidence is accepted; accepted evidence keeps its files (attach a corrected file instead). Every change resets the review to Pending review (audited). Deleting the whole item needs a second admin; nothing is deleted while a legal hold covers evidence."
+    },
+    {
+      "q": "Expiry and re-collection?",
+      "a": "Not implemented: evidence has no expiry date, validity period or re-collection reminder. Retention only governs how long removed evidence and tombstones are kept."
+    },
+    {
+      "q": "File type and size limits?",
+      "a": "pdf, png, jpg, jpeg, txt, csv, md, json, docx, xlsx; at most 4 MB per file; at most 20 files per item; the content must match the extension (magic bytes, or valid UTF-8 text with no NUL byte); the file name is sanitised. Downloads are served from the storage domain as attachments, never from Selvara's origin."
+    },
+    {
+      "q": "Malware scanning?",
+      "a": "There is no anti-virus (signature) scanning. Before a file is stored, the server runs active-content checks only: the EICAR test string; in docx/xlsx macros, ActiveX, OLE objects, embedded non-document files, external relationships, DDE and ZIP bombs; in PDFs JavaScript, launch actions, attached files, rich media and XFA (also inside compressed object streams; encrypted compressed PDFs are refused); PNG/JPEG decompression bombs; CSV formula cells. ClamAV signature scanning is described as phase B and is not built."
+    },
+    {
+      "q": "Can auditors download it and how?",
+      "a": "Yes. An External Auditor can download the files of evidence items shared with an engagement assigned to them while their access is live (anything else answers 404). Each download is audited, then the server returns a signed link to the private storage bucket valid for 60 seconds, served as a download with the file name. Anyone holding the link can use it within those 60 seconds."
+    }
+  ],
+  "demoDifferences": [
+    "The demonstration stores no real file: 'Attach file' records a typed name with a demo size, and there is no download.",
+    "The demonstration compares the collector and contributors by display name; production by user id.",
+    "The demonstration runs deletion through the browser's approvals engine and keeps tombstones in memory.",
+    "The demonstration checks only the extension of the typed file name; there are no size, content or active-content checks and no storage."
+  ],
+  "actions": [
+    {
+      "action": "View (list)",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "C",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "auditor": "Only evidence shared with an engagement assigned to them while access is live; collector and reviewer names kept, member ids and storage paths removed."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "\"GET ws/data/evidence\": data",
+          "what": "the read route"
+        },
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "const scope = await auditorScope(t); const sees = (id: string) => !scope || scope.evidence.has(id);",
+          "what": "an auditor sees only evidence shared with their live engagements"
+        },
+        {
+          "file": "front-end/src/server/ws/common.ts",
+          "find": "if (mod && !modAllowed(c.a.role, mod)) return err(403, \"Not permitted.\");",
+          "what": "wsRoute: the role must list the module in ROLE_MODS (deny by default)"
+        },
+        {
+          "file": "front-end/src/server/ws/common.ts",
+          "find": "if (c.a.platform || !c.a.company) return err(403, \"Not permitted.\");",
+          "what": "platform staff (super, support) are refused on every workspace route"
+        }
+      ]
+    },
+    {
+      "action": "View (detail)",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "C",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "auditor": "Only evidence shared with an engagement assigned to them while access is live; collector and reviewer names kept, member ids and storage paths removed."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "\"GET ws/data/evidence\": data",
+          "what": "the read route"
+        },
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "const hide = async (d: Deps, c: { actor: import(\"./store\").Actor }, id: string) => { if (c.actor.role === \"auditor\") await tx(d, c, (t) => scopeGuard(t, \"evidence\", id, \"Evidence\")); };",
+          "what": "for an auditor, every evidence route answers 404 outside their scope (the data route filters the same way)"
+        }
+      ]
+    },
+    {
+      "action": "Create",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "They become the collector.",
+        "owner": "They become the collector."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "\"POST ws/evidence\": create",
+          "what": "create"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const evidenceWriteBlock = (role: string) => roleBlock(role, \"changing evidence\", \"admin\", \"owner\", \"analyst\");",
+          "what": "write rule (analysts never reach it: no Evidence module in ROLE_MODS)"
+        }
+      ]
+    },
+    {
+      "action": "Edit",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Any item, not only their own; the collector never changes.",
+        "owner": "Same as admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "\"PATCH ws/evidence/:id\": update",
+          "what": "edit name, type, note"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const evidenceWriteBlock = (role: string) => roleBlock(role, \"changing evidence\", \"admin\", \"owner\", \"analyst\");",
+          "what": "write rule (analysts never reach it: no Evidence module in ROLE_MODS)"
+        },
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "async function touch(t: WsTx, e: Evidence) {",
+          "what": "a change resets the review"
+        }
+      ]
+    },
+    {
+      "action": "Edit after approval",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Allowed directly (edit, new version or add a file), but the acceptance is withdrawn and a new review is needed; earlier content is not kept. Removing a file from accepted evidence is refused.",
+        "owner": "Same as admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "async function touch(t: WsTx, e: Evidence) {",
+          "what": "accepted evidence goes back to Pending review"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const evidenceWriteBlock = (role: string) => roleBlock(role, \"changing evidence\", \"admin\", \"owner\", \"analyst\");",
+          "what": "write rule (analysts never reach it: no Evidence module in ROLE_MODS)"
+        }
+      ]
+    },
+    {
+      "action": "Assign / reassign",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "\"GET ws/data/evidence\": data, \"POST ws/evidence\": create, \"PATCH ws/evidence/:id\": update, \"POST ws/evidence/:id/files\": upload, \"POST ws/evidence/:id/:what\": action,",
+          "what": "full route list: no assignment, archive, restore, comment or import route. Evidence has no assignee."
+        }
+      ]
+    },
+    {
+      "action": "Submit for review",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "async function touch(t: WsTx, e: Evidence) {",
+          "what": "review is automatic: every item is Pending review on creation and after a change. No explicit submit: review is pending automatically."
+        }
+      ]
+    },
+    {
+      "action": "Approve",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Accept: not a contributor (collector, versioner, attacher), not already accepted. Also approves a deletion request as a different admin than the requester.",
+        "owner": "Accept only, when not a contributor; owners cannot decide deletion requests."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "if (what === \"review\") {",
+          "what": "review route"
+        },
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "refuse(evidenceReviewBlock(e.review.status, me.role, contributors(e).has(me.id))",
+          "what": "reviewer: writer role, not a contributor, not already accepted"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export function evidenceReviewBlock(status: string, role: string, isContributor: boolean): string | null {",
+          "what": "the rule"
+        },
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "\"POST ws/evidence/:id/delete-requests/:decision\": deleteDecide",
+          "what": "decide a deletion request"
+        }
+      ]
+    },
+    {
+      "action": "Reject / return",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Reject with a note of at least 10 characters, when not a contributor; also rejects a deletion request (different admin).",
+        "owner": "Reject evidence only, when not a contributor."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "refuse(evidenceReviewBlock(e.review.status, me.role, contributors(e).has(me.id))",
+          "what": "reviewer: writer role, not a contributor, not already accepted"
+        },
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "\"POST ws/evidence/:id/delete-requests/:decision\": deleteDecide",
+          "what": "decide a deletion request"
+        }
+      ]
+    },
+    {
+      "action": "Comment",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "\"GET ws/data/evidence\": data, \"POST ws/evidence\": create, \"PATCH ws/evidence/:id\": update, \"POST ws/evidence/:id/files\": upload, \"POST ws/evidence/:id/:what\": action,",
+          "what": "full route list: no assignment, archive, restore, comment or import route. No comments (the review note is part of the decision)."
+        }
+      ]
+    },
+    {
+      "action": "Upload attachment",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Any item; returns it to Pending review.",
+        "owner": "Same as admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "\"POST ws/evidence/:id/files\": upload",
+          "what": "upload"
+        },
+        {
+          "file": "front-end/src/server/ws/files.ts",
+          "find": "export function checkFile(name: unknown, bytes: Uint8Array)",
+          "what": "type, size, content and active-content checks"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const EVIDENCE_FILES_PER_ITEM = 20;",
+          "what": "at most 20 files"
+        }
+      ]
+    },
+    {
+      "action": "Download / export",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "C",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "File downloads (audited) and the register's browser CSV (not recorded); a read API key created by an admin also returns the register.",
+        "owner": "File downloads and the register's browser CSV.",
+        "auditor": "Only files of evidence shared with their live engagement; each download audited."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "if (what === \"download\") { await t.audit(\"evidence.attachment.downloaded\"",
+          "what": "audited, no role check beyond the module and scope"
+        },
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "return ok({ url: await d.files.link(path, (res.body as { name: string }).name, 60) });",
+          "what": "60-second signed link"
+        },
+        {
+          "file": "front-end/src/features/evidence/EvidenceModule.tsx",
+          "find": "exportName=\"evidence\"",
+          "what": "register CSV export in the browser (not recorded)"
+        },
+        {
+          "file": "front-end/src/server/ws/apikeys.ts",
+          "find": "\"GET v1/:collection\": read",
+          "what": "admins' read API keys also read the register (attachments as a count)"
+        }
+      ]
+    },
+    {
+      "action": "Archive",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "\"GET ws/data/evidence\": data, \"POST ws/evidence\": create, \"PATCH ws/evidence/:id\": update, \"POST ws/evidence/:id/files\": upload, \"POST ws/evidence/:id/:what\": action,",
+          "what": "full route list: no assignment, archive, restore, comment or import route. No archive."
+        }
+      ]
+    },
+    {
+      "action": "Restore",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "supabase/migrations/0008_workspace_records.sql",
+          "find": "if old.deleted_ms is not null then raise exception 'a removed record cannot be changed'",
+          "what": "a removed item can never be changed again. No restore."
+        }
+      ]
+    },
+    {
+      "action": "Soft delete",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Four-eyes: one admin requests with a reason, a different admin approves within 72 hours; refused while a legal hold covers evidence."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "if (what === \"delete-requests\") {",
+          "what": "request"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const evidenceRequestDeleteBlock = (role: string, pending: boolean) =>",
+          "what": "admin only, one pending"
+        },
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "\"POST ws/evidence/:id/delete-requests/:decision\": deleteDecide",
+          "what": "decide a deletion request"
+        },
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "await t.insert(\"evidence-tombstone\", id,",
+          "what": "tombstone"
+        },
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "await t.remove(\"evidence\", id, rec.version);",
+          "what": "row kept with deleted_ms"
+        },
+        {
+          "file": "supabase/migrations/0003_tenancy_foundation.sql",
+          "find": "create or replace function public.approval_vote_guard() returns trigger",
+          "what": "the database refuses a vote by the requester or a forbidden person"
+        }
+      ]
+    },
+    {
+      "action": "Hard delete",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Single files of evidence not yet accepted: Remove deletes the stored file at once. Refused on accepted evidence and while a legal hold covers evidence. Files of an item whose deletion is approved are deleted too. The evidence record itself is never hard-deleted by a person.",
+        "owner": "Single files only, as for admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "refuse(evidenceFileRemoveBlock(c.actor.role, e.review.status, held));",
+          "what": "remove one file: not on accepted evidence, not under a legal hold"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export function evidenceFileRemoveBlock(role: string, status: string, held: boolean): string | null {",
+          "what": "the shared rule"
+        },
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "e.attachments = e.attachments.filter((x) => x.id !== fileId); path = f.path;",
+          "what": "remove one file"
+        },
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "if (what === \"remove\") { await d.files.remove([path]).catch(() => undefined); return res; }",
+          "what": "file deleted from storage"
+        },
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "if (gone.length) await d.files.remove(gone)",
+          "what": "files deleted when an item's deletion is approved"
+        }
+      ]
+    },
+    {
+      "action": "Change owner",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "e.name = x.name; if (x.type) e.type = x.type; e.note = x.note; e.updated = isoDayOf(t.now); // the collector never changes",
+          "what": "the collector is fixed. The collector never changes; there is no owner."
+        }
+      ]
+    },
+    {
+      "action": "Bulk import",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "\"GET ws/data/evidence\": data, \"POST ws/evidence\": create, \"PATCH ws/evidence/:id\": update, \"POST ws/evidence/:id/files\": upload, \"POST ws/evidence/:id/:what\": action,",
+          "what": "full route list: no assignment, archive, restore, comment or import route. No import."
+        }
+      ]
+    },
+    {
+      "action": "Bulk edit",
+      "cells": {
+        "super": "NI",
+        "support": "NI",
+        "admin": "NI",
+        "owner": "NI",
+        "analyst": "NI",
+        "employee": "NI",
+        "auditor": "NI",
+        "vendor": "NI",
+        "viewer": "NI"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "\"GET ws/data/evidence\": data, \"POST ws/evidence\": create, \"PATCH ws/evidence/:id\": update, \"POST ws/evidence/:id/files\": upload, \"POST ws/evidence/:id/:what\": action,",
+          "what": "full route list: no assignment, archive, restore, comment or import route. No bulk change."
+        }
+      ]
+    },
+    {
+      "action": "Request deletion",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Reason of at least 15 characters; one pending request per item; refused while a legal hold covers evidence."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "if (what === \"delete-requests\") {",
+          "what": "request"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const evidenceRequestDeleteBlock = (role: string, pending: boolean) =>",
+          "what": "admin only"
+        },
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "refuse(evidenceRequestDeleteBlock(me.role, !!pending), held ? EVIDENCE_HOLD_BLOCK : null);",
+          "what": "refused under a legal hold"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Decide deletion request",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "A different admin from the requester, within 72 hours, reason of at least 10 characters. Approving is refused while a legal hold covers evidence (rejecting still works)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "\"POST ws/evidence/:id/delete-requests/:decision\": deleteDecide",
+          "what": "decide a deletion request"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export function evidenceDecideDeleteBlock(pending: boolean, role: string, isRequester: boolean): string | null {",
+          "what": "admin, not the requester"
+        },
+        {
+          "file": "supabase/migrations/0003_tenancy_foundation.sql",
+          "find": "create or replace function public.approval_vote_guard() returns trigger",
+          "what": "the database refuses a vote by the requester or a forbidden person"
+        },
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "refuse(held ? EVIDENCE_HOLD_BLOCK : null); // the request stays pending",
+          "what": "approval refused under a legal hold"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Withdraw deletion request",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Only the admin who requested it, while pending."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "if (a!.requestedBy !== me.id) refuse(\"Only the requester can withdraw a request.\");",
+          "what": "requester only"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Add a new version",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Adds a history entry with a note; files are not versioned. Resets the review.",
+        "owner": "Same as admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "if (what === \"versions\") {",
+          "what": "a numbered note in the history"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const evidenceWriteBlock = (role: string) => roleBlock(role, \"changing evidence\", \"admin\", \"owner\", \"analyst\");",
+          "what": "write rule (analysts never reach it: no Evidence module in ROLE_MODS)"
+        }
+      ],
+      "extra": true
+    }
+  ],
+  "gaps": [
+    {
+      "id": "GAP-010",
+      "title": "One admin or owner can permanently delete files of accepted evidence",
+      "category": "Hard delete",
+      "description": "Before v0.4.6: Removing an attachment deletes the stored file at once, by one Company Admin or one Control, Policy and Risk Owner (the owner role cannot even request an evidence deletion), also on accepted evidence and while a legal hold on evidence applies. The evidence goes back to Pending review (audited as evidence.review.reset) and the audit entry keeps only the file name: no SHA-256, tombstone or copy. Deleting the whole item needs a second admin, so files of accepted evidence can be destroyed without the four-eyes control. 'New version' neither copies nor drops files: attachments are not versioned at all (a version is a counter and a note), so replacing a file means removing, and destroying, the old one.",
+      "evidence": [
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export function evidenceFileRemoveBlock(role: string, status: string, held: boolean): string | null {",
+          "what": "the fix: accepted evidence keeps its files; a legal hold stops removal"
+        },
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "refuse(evidenceFileRemoveBlock(c.actor.role, e.review.status, held));",
+          "what": "applied on the server before a file is removed"
+        },
+        {
+          "file": "docs/security/SOD_MATRIX.md",
+          "find": "delete needs admin + reason + second admin approval",
+          "what": "documented rule"
+        }
+      ],
+      "risk": "H",
+      "recommendation": "Keep removed files (mark them superseded, tombstone with SHA-256) or put file removal on accepted evidence through the same four-eyes request.",
+      "fixed": "v0.4.6 (#158)"
+    },
+    {
+      "id": "GAP-011",
+      "title": "Evidence deletion ignored a legal hold",
+      "category": "Missing server check",
+      "description": "Before v0.4.6: a company admin could place a legal hold on evidence (retention settings), and SOD_MATRIX section 14 says nothing of a held kind is deleted, but only the purge job checked holds; the four-eyes deletion route and single-file removal deleted files from storage under a hold.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "async function evidenceHeld(d: Deps, tenantId: string, actorId: string)",
+          "what": "the fix: the hold is read from the company's retention settings"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const EVIDENCE_HOLD_BLOCK =",
+          "what": "refusal used by the request, approval and file removal"
+        },
+        {
+          "file": "docs/security/SOD_MATRIX.md",
+          "find": "while it holds, nothing of that kind is deleted",
+          "what": "documented rule"
+        }
+      ],
+      "risk": "M",
+      "recommendation": "Done: requests, approvals and file removal are refused while the hold lasts.",
+      "fixed": "v0.4.6 (#158)"
+    },
+    {
+      "id": "GAP-012",
+      "title": "No anti-virus scanning of uploaded evidence",
+      "category": "Not implemented",
+      "description": "Uploads get type, size, magic-byte and active-content checks only; signature scanning (ClamAV) is deferred to a phase B that is not built. The evidence checklist requires malware scanning before real uploads.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/scan.ts",
+          "find": "Signature scanning (ClamAV) is phase B, on a separate host",
+          "what": "not built"
+        },
+        {
+          "file": "docs/guides/checklist/evidence.md",
+          "find": "scan for malware",
+          "what": "required by the checklist"
+        }
+      ],
+      "risk": "M",
+      "recommendation": "Add signature scanning (or quarantine until scanned) before files become downloadable."
+    },
+    {
+      "id": "GAP-013",
+      "title": "Matrix says analysts accept evidence; code gives it to admins and owners",
+      "category": "Not implemented",
+      "description": "SOD_MATRIX lists owner/analyst as the evidence reviewers. The server allows admin or owner: the analyst role is in the rule but has no Evidence module in ROLE_MODS, so analysts can neither add nor review evidence; admins (not in the matrix) can.",
+      "evidence": [
+        {
+          "file": "docs/security/SOD_MATRIX.md",
+          "find": "Mark collected evidence as accepted | owner/analyst",
+          "what": "documented"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export function evidenceReviewBlock(status: string, role: string, isContributor: boolean): string | null {",
+          "what": "the rule"
+        },
+        {
+          "file": "front-end/src/server/ws/common.ts",
+          "find": "if (mod && !modAllowed(c.a.role, mod)) return err(403, \"Not permitted.\");",
+          "what": "wsRoute: the role must list the module in ROLE_MODS (deny by default)"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Align the matrix and ROLE_MODS (decide whether analysts review evidence)."
+    },
+    {
+      "id": "GAP-014",
+      "title": "Register CSV exports are not recorded",
+      "category": "Not audit-logged",
+      "description": "The shared table's 'Export selected' builds a CSV of the Evidence register (and of the Policies and Frameworks registers) in the browser with no audit entry, while Controls exports are recorded.",
+      "evidence": [
+        {
+          "file": "front-end/src/components/ui/DataTable.tsx",
+          "find": "const exportSelected = () => {",
+          "what": "browser-only export"
+        },
+        {
+          "file": "front-end/src/features/evidence/EvidenceModule.tsx",
+          "find": "exportName=\"evidence\"",
+          "what": "enabled on the register"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Record register exports through POST ws/exports like the Controls exports."
+    },
+    {
+      "id": "GAP-015",
+      "title": "Database lets a support session read workspace records",
+      "category": "Cross-tenant",
+      "description": "Not cross-tenant. With the platform flag, app_tenant() returns a company only during a live support session on a live grant that the company's own admin gave, and migration 0008 deliberately lets platform staff read ws_records inside such a session ('read only inside a support session'); SOD_MATRIX section 2 also allows workspace content through a customer-approved grant. The narrower scope (members, sign-in setting, audit log) is stated and enforced only in server/support.ts, so the database alone would allow reading evidence, policy and control records during a live session. Recommendation unchanged if the narrow scope is the intended one.",
+      "evidence": [
+        {
+          "file": "supabase/migrations/0007_support_access.sql",
+          "find": "when public.app_support_live(nullif(current_setting('app.tenant_id', true), '')::uuid) then nullif(current_setting('app.tenant_id', true), '')::uuid",
+          "what": "company visible in a support session"
+        },
+        {
+          "file": "supabase/migrations/0008_workspace_records.sql",
+          "find": "create policy app_ws_records on public.ws_records to selvara_app using (tenant_id = public.app_tenant())",
+          "what": "read policy has no platform restriction"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Add a restrictive select policy on ws_records refusing the platform flag, to match the documented scope."
+    },
+    {
+      "id": "GAP-090",
+      "title": "Approved evidence deletion does not check the retention minimum",
+      "category": "Missing server check",
+      "description": "Evidence has a retention minimum (draft: 60 months, reflecting record-keeping duties such as FATF Recommendation 11). The purge job respects it, but a deletion approved by two admins removes the item and its files whatever its age. Whether a manual, approved deletion may go below the minimum is not stated anywhere.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "await t.insert(\"evidence-tombstone\", id,",
+          "what": "approved deletion: no retention check"
+        },
+        {
+          "file": "front-end/src/lib/retention.ts",
+          "find": "{ id: \"evidence\", label: \"Control evidence\", months: 84, floor: 60",
+          "what": "evidence retention minimum"
+        },
+        {
+          "file": "docs/security/SOD_MATRIX.md",
+          "find": "The minimum reflects record-keeping duties",
+          "what": "documented purpose of the minimum"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Compliance to decide whether an approved deletion may remove evidence younger than the minimum; if not, refuse it with the date it becomes deletable."
+    }
+  ]
+}
