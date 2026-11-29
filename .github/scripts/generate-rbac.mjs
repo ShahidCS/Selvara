@@ -80,6 +80,9 @@ export function validate(mods) {
       if (!/^GAP-\d{3}$/.test(g.id || "")) errs.push(`${m.slug}: gap "${g.title}" needs an id like GAP-001`);
       else if (gapIds.has(g.id)) errs.push(`${m.slug}: duplicate gap id ${g.id}`); else gapIds.add(g.id);
       if (!(g.risk in RISK)) errs.push(`${m.slug}: ${g.id}: risk must be H, M or L`);
+      // A finding that is not fixed yet and could be used against the product is withheld: only its id and risk are published here
+      // (the repository is public; SECURITY.md asks for time to fix before disclosure). Its details are kept with the owner.
+      if (g.withheld) { if (Object.keys(g).some((k) => !["id", "risk", "withheld"].includes(k))) errs.push(`${m.slug}: ${g.id}: a withheld finding carries only id, risk and withheld`); continue; }
       for (const k of ["title", "category", "description", "recommendation"]) if (!g[k]) errs.push(`${m.slug}: ${g.id}: missing ${k}`);
       if (!(g.evidence || []).length) errs.push(`${m.slug}: ${g.id}: no evidence`);
       (g.evidence || []).forEach((s, i) => ev(m, `${g.id} evidence ${i + 1}`, s));
@@ -136,15 +139,20 @@ export function renderSources(mods) {
 }
 
 export function renderGaps(mods) {
-  const all = mods.flatMap((m) => (m.gaps || []).map((g) => ({ ...g, module: m.name })));
+  const all = mods.flatMap((m) => (m.gaps || []).map((g) => ({ ...g, module: g.withheld ? "—" : m.name, category: g.withheld ? "Withheld until fixed" : g.category })));
   const rank = { H: 0, M: 1, L: 2 };
   all.sort((a, b) => rank[a.risk] - rank[b.risk] || a.id.localeCompare(b.id));
   const count = (f) => all.filter(f).length;
   const cats = [...new Set(all.map((g) => g.category))].sort();
+  const held = count((g) => g.withheld);
   const parts = [HEAD("Access-control gap and security findings", `Findings from reading the code module by module for the [access-control matrix](rbac-matrix.md): permission mismatches between the screens and the server, missing server-side checks, segregation-of-duties holes, deletions, actions missing from the audit log, cross-company risks, and behaviour a document describes that the code does not implement. Each finding cites the code it rests on.\n\nRisk: **High** = a security or segregation-of-duties failure someone could use now · **Medium** = a control weaker than documented, or a sensitive action not logged · **Low** = consistency, user experience or documentation.`)];
   parts.push(`## Summary\n\n| Risk | Findings |\n|---|---|\n${["H", "M", "L"].map((r) => `| ${RISK[r]} | ${count((g) => g.risk === r)} |`).join("\n")}\n| **Total** | **${all.length}** |\n\n| Category | Findings |\n|---|---|\n${cats.map((c) => `| ${cell(c)} | ${count((g) => g.category === c)} |`).join("\n")}\n`);
+  if (held) parts.push(`${held === 1 ? "One finding is" : `${held} findings are`} withheld until fixed: the repository is public, and [SECURITY.md](../SECURITY.md) asks for time to fix an issue before it is disclosed. The details have been given to the repository owner; each is added here, with its evidence, once the fix is released.\n`);
   parts.push(`## Findings\n\n| ID | Module | Category | Description | Evidence | Risk | Recommendation |\n|---|---|---|---|---|---|---|`);
-  for (const g of all) parts.push(`| ${g.id} | ${cell(g.module)} | ${cell(g.category)} | **${cell(g.title)}.** ${cell(g.description)} | ${(g.evidence || []).map((s) => link(s)).join("<br>")} | ${RISK[g.risk]} | ${cell(g.recommendation)} |`);
+  for (const g of all) {
+    if (g.withheld) { parts.push(`| ${g.id} | — | Withheld until fixed | Reported to the repository owner privately; published here once fixed. | — | ${RISK[g.risk]} | — |`); continue; }
+    parts.push(`| ${g.id} | ${cell(g.module)} | ${cell(g.category)} | **${cell(g.title)}.** ${cell(g.description)} | ${(g.evidence || []).map((s) => link(s)).join("<br>")} | ${RISK[g.risk]} | ${cell(g.recommendation)} |`);
+  }
   if (!all.length) parts.push("| — | — | — | No findings. | — | — | — |");
   return parts.join("\n") + "\n";
 }
