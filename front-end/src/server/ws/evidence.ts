@@ -1,11 +1,15 @@
 /* Server-only. Evidence on the server (production programme group 1; inventory: docs/architecture/inventory/group1-*.md), with real files
    (files.ts). The collector, every person who versioned it and everyone who attached a file are its contributors, compared by user id: none of
    them may accept it. Any change to accepted or rejected evidence sends it back for review. Deletion is requested by an admin and approved by a
-   different admin (four-eyes, 72 hours); the record keeps its row as removed, a tombstone records who and why, and its files are deleted. */
+   different admin (four-eyes, 72 hours); the record keeps its row as removed, a tombstone records who and why, and its files are deleted.
+   Accepted evidence keeps its files (a single file can be removed only before acceptance), and a legal hold on control evidence stops every
+   deletion of it: a request, an approval and a file removal. */
 import { randomUUID, createHash } from "node:crypto";
 import {
-  EVIDENCE_DELETE_TTL_H, EVIDENCE_FILES_PER_ITEM, EVIDENCE_TYPES, evidenceDecideDeleteBlock, evidenceRequestDeleteBlock, evidenceReviewBlock, evidenceWriteBlock, isoDayOf, textBlock,
+  EVIDENCE_DELETE_TTL_H, EVIDENCE_FILES_PER_ITEM, EVIDENCE_HOLD_BLOCK, EVIDENCE_TYPES, evidenceDecideDeleteBlock, evidenceFileRemoveBlock, evidenceRequestDeleteBlock, evidenceReviewBlock,
+  evidenceWriteBlock, isoDayOf, textBlock,
 } from "@/lib/rulesWs";
+import { resolveRetention } from "@/lib/retention";
 import { approvalBlock, reasonBlock } from "@/lib/rules";
 import type { Deps } from "../types";
 import { approvalsView, invalid, membersOf, missing, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers, refuseFile } from "./common";
@@ -24,6 +28,8 @@ const DEL = ["evidence.delete"];
 const kb = (n: number) => `${Math.max(1, Math.round(n / 1024))} KB`;
 const contributors = (e: Evidence) => new Set([e.byId, ...e.history.map((h) => h.byId), ...e.attachments.map((a) => a.byId)].filter(Boolean));
 async function item(t: WsTx, id: string) { return (await t.get<Evidence>("evidence", id)) ?? missing("Evidence"); }
+/** True while a legal hold covers control evidence (the company's retention settings, Team & Rules › Data retention). */
+async function evidenceHeld(d: Deps, tenantId: string, actorId: string) { return !!resolveRetention(await d.dir.retentionOf(tenantId, actorId)).find((x) => x.id === "evidence")?.hold; }
 /** Any content change on reviewed evidence sends it back for review (audited). */
 async function touch(t: WsTx, e: Evidence) {
   if (e.review.status === "Pending review") return;
@@ -81,6 +87,7 @@ export function evidenceRoutes(h: WsHelpers) {
   const action = wsRoute(h, "evidence", async (d, r, c) => {
     const id = str(r.path[2], 40); const what = r.path[3]; const me = c.actor;
     await hide(d, c, id);
+    const held = what === "delete-requests" && await evidenceHeld(d, me.tenantId, me.id);
     return tx(d, c, async (t) => {
       const rec = await item(t, id); const e = rec.data;
       if (what === "review") {
@@ -102,7 +109,7 @@ export function evidenceRoutes(h: WsHelpers) {
       }
       if (what === "delete-requests") {
         const pending = await pendingDelete(t, e);
-        refuse(evidenceRequestDeleteBlock(me.role, !!pending));
+        refuse(evidenceRequestDeleteBlock(me.role, !!pending), held ? EVIDENCE_HOLD_BLOCK : null);
         const reason = txt(r.body.reason, 500); const bad = textBlock(reason, 15); if (bad) invalid(bad);
         const a = await t.request({ kind: "evidence.delete", title: `Delete evidence ${id} ${e.name}`, subject: id, payload: { evidenceId: id, reason }, needs: 1, approverRoles: ["admin"], forbid: [], ttlMs: EVIDENCE_DELETE_TTL_H * 3600_000 });
         e.deleteRequest = { approvalId: a.id, by: me.name, byId: me.id, at: isoDayOf(t.now), reason };
@@ -117,6 +124,7 @@ export function evidenceRoutes(h: WsHelpers) {
     const id = str(r.path[2], 40); const decision = str(r.path[4], 10); const me = c.actor;
     await hide(d, c, id);
     if (!["approve", "reject", "withdraw"].includes(decision)) return missing("Action");
+    const held = decision === "approve" && await evidenceHeld(d, me.tenantId, me.id);
     let gone: string[] = [];
     const res = await tx(d, c, async (t) => {
       const rec = await item(t, id); const e = rec.data;
@@ -136,6 +144,7 @@ export function evidenceRoutes(h: WsHelpers) {
         delete e.deleteRequest; await t.update("evidence", id, e, rec.version); await t.audit("evidence.delete.rejected", `${id} (${a!.id}) by ${me.name}`);
         return ok(true);
       }
+      refuse(held ? EVIDENCE_HOLD_BLOCK : null); // the request stays pending; it can still be rejected or withdrawn
       await t.vote(a!.id, reason); await t.setApproval(a!.id, "Approved", reason); await t.audit("approval.evidence.delete.approved", `${a!.title} (${a!.id}); reason: ${reason}`, "Approval");
       await t.insert("evidence-tombstone", id, { id, name: e.name, at: isoDayOf(t.now), requestedBy: a!.requestedByName, requestedById: a!.requestedBy, approvedBy: me.name, approvedById: me.id, reason: e.deleteRequest?.reason ?? "", files: e.attachments.map((f) => ({ name: f.name, sha256: f.sha256, bytes: f.bytes })) });
       await t.remove("evidence", id, rec.version);
@@ -173,11 +182,12 @@ export function evidenceRoutes(h: WsHelpers) {
     const id = str(r.path[2], 40); const fileId = str(r.path[4], 40); const what = r.path[5];
     await hide(d, c, id);
     if (what !== "download" && what !== "remove") return missing("Action");
+    const held = what === "remove" && await evidenceHeld(d, c.actor.tenantId, c.actor.id);
     let path = "";
     const res = await tx(d, c, async (t) => {
       const rec = await item(t, id); const e = rec.data; const f = e.attachments.find((x) => x.id === fileId) ?? missing("File");
       if (what === "download") { await t.audit("evidence.attachment.downloaded", `${id} v${e.ver}: ${f.name}`); path = f.path; return ok({ name: f.name }); }
-      refuse(evidenceWriteBlock(c.actor.role));
+      refuse(evidenceFileRemoveBlock(c.actor.role, e.review.status, held));
       e.attachments = e.attachments.filter((x) => x.id !== fileId); path = f.path;
       await touch(t, e); await t.update("evidence", id, e, rec.version); await t.audit("evidence.attachment.removed", `${id} v${e.ver}: ${f.name}`);
       return ok();

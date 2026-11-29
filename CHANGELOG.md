@@ -4,6 +4,10 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Security
+- Team & Rules: taking away the admin or owner role now needs a second admin's approval, as granting it always has (`docs/security/SOD_MATRIX.md`, Team). Before, one admin could change another admin's or owner's role at once. In a company with only two admins, neither can now demote the other without a third admin to approve. Server `roleChange` (`front-end/src/server/core.ts`), the demonstration build and both role dialogs. Tests: `tests/unit/server.test.ts`, `tests/unit/sodFixes.test.ts`.
+- Evidence: accepted evidence keeps its files. A single file can be removed only before the evidence is accepted; after that, attach a corrected file (the evidence goes back to review) or request deletion (a second admin approves). A legal hold on control evidence (Team & Rules › Data retention) now also stops deletion requests, their approval and file removal, not only the retention purge. Shared rule `evidenceFileRemoveBlock` and `EVIDENCE_HOLD_BLOCK` (`front-end/src/lib/rulesWs.ts`), the server (`front-end/src/server/ws/evidence.ts`) and the demonstration build. Tests: `tests/unit/ws-group1.test.ts`, `tests/unit/sodFixes.test.ts`.
+
 ### Fixed
 - Dialogs and drawers: one frame after opening, a dialog moved focus to its first field even when focus was already in another field. Text typed into that other field during that frame went to the first field instead. This made the end-to-end test "data retention: shorter needs approval…" fail intermittently (staging deploy run for `bd9f4c1`): the test's "24" went into Reason, "Keep for" stayed at 84 months, and Save closed the dialog as a no-op instead of refusing a value below the 60-month minimum. A field that already has focus now keeps it. File: `front-end/src/components/shell/LayerProvider.tsx` (`useDialog`). Tests: `e2e/governance.spec.ts` (the retention test now checks the field value and that the dialog stays open, so a recurrence says why; a new test makes the timing deterministic and fails without the fix).
 

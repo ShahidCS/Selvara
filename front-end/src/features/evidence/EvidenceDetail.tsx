@@ -24,6 +24,7 @@ export function EvidenceDetail({ id }: { id: string }) {
   if (!e) return <Page title="Evidence not found" back={back}><Empty icon="evidence" title="No such evidence">There is no evidence with the ID &ldquo;{id}&rdquo;. It may have been deleted, or the link may be wrong.</Empty></Page>;
   svc.evInit(e);
   const writeWhy = svc.whyCannotWrite();
+  const removeWhy = svc.whyCannotRemoveFile(e); // accepted evidence keeps its files; a legal hold stops removal (the server checks both)
   const reviewWhy = svc.whyCannotReview(e);
   const delWhy = svc.whyCannotRequestDelete(e);
   const pend = svc.pendingDelete(e);
@@ -78,7 +79,7 @@ export function EvidenceDetail({ id }: { id: string }) {
                 {e.attachments.length ? (
                   <DocGrid>
                     {e.attachments.map((a: { id?: string; name: string; size: string }, ai: number) => (
-                      <DocCard key={ai} name={safeFileName(a.name)} meta={a.size} actions={<>{API_ON && a.id ? <button className="btn btn-ghost sm" aria-label={`Download ${safeFileName(a.name)}`} onClick={() => download(a.id!)}><Icon name="download" />Download</button> : null}<button className="btn btn-ghost sm" disabled={!!writeWhy} title={writeWhy || undefined} aria-label={`Remove ${safeFileName(a.name)}`} onClick={() => detach(ai, safeFileName(a.name))}><Icon name="x" />Remove</button></>} />
+                      <DocCard key={ai} name={safeFileName(a.name)} meta={a.size} actions={<>{API_ON && a.id ? <button className="btn btn-ghost sm" aria-label={`Download ${safeFileName(a.name)}`} onClick={() => download(a.id!)}><Icon name="download" />Download</button> : null}<button className="btn btn-ghost sm" disabled={!!removeWhy} title={removeWhy || undefined} aria-label={`Remove ${safeFileName(a.name)}`} onClick={() => detach(ai, safeFileName(a.name))}><Icon name="x" />Remove</button></>} />
                     ))}
                   </DocGrid>
                 ) : <Empty icon="evidence" title="No files attached">Attach the file this evidence refers to.</Empty>}

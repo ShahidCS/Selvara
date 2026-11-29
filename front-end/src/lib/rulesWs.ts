@@ -101,6 +101,14 @@ export function evidenceReviewBlock(status: string, role: string, isContributor:
   if (status === "Accepted") return "Already accepted.";
   return roleBlock(role, "reviewing evidence", "admin", "owner", "analyst") || (isContributor ? "Segregation of duties: the collector or a contributor cannot accept their own evidence." : null);
 }
+/** A legal hold on control evidence (Team & Rules › Data retention) stops every deletion of it, files included (SOD_MATRIX section 14). */
+export const EVIDENCE_HOLD_BLOCK = "Control evidence is under a legal hold: nothing of it can be deleted until the hold is released (Team & Rules › Data retention).";
+/** Removing one file from an evidence item. Accepted evidence keeps its files: it changes only through the two-admin deletion, or by attaching a
+ *  corrected file (which sends it back to review); otherwise one person could destroy accepted evidence that deleting needs two people for. */
+export function evidenceFileRemoveBlock(role: string, status: string, held: boolean): string | null {
+  return evidenceWriteBlock(role) || (held ? EVIDENCE_HOLD_BLOCK : null)
+    || (status === "Accepted" ? "Accepted evidence keeps its files. Attach a corrected file instead (the evidence goes back to review), or ask for the evidence to be deleted (a second admin approves)." : null);
+}
 export const EVIDENCE_DELETE_TTL_H = 72;
 export const evidenceRequestDeleteBlock = (role: string, pending: boolean) =>
   roleBlock(role, "requesting evidence deletion", "admin") || (pending ? "A deletion request is already pending." : null);

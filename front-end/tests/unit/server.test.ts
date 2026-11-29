@@ -430,6 +430,28 @@ describe("role changes, invitations and four-eyes requests (slice 2c)", () => {
     expect((await call("POST", `team/approvals/${id}/reject`, { reason: "Changed my mind about this" }, { cookie: casey.cookie })).status).toBe(409);
   });
 
+  it("taking away admin or owner needs a second admin too: one admin cannot demote another alone", async () => {
+    const jordan = await account("jordan@company.example", "admin", "Jordan Avery");
+    const casey = await account("casey@company.example", "admin", "Casey Morgan");
+    const olive = await account("olive@company.example", "owner", "Olive Grant");
+    // only two admins: the one asked about cannot approve their own demotion, so nobody can
+    expect((await call("POST", `team/members/${casey.id}/role`, { role: "employee" }, { cookie: jordan.cookie })).body).toEqual({ error: "No eligible second admin (not you, not the member) to approve this." });
+    expect(roleOf(casey.id)).toBe("admin");
+    await account("riley@company.example", "admin", "Riley Quinn"); const rc = cookieOf(await signIn("riley@company.example"));
+    const req = await call("POST", `team/members/${casey.id}/role`, { role: "employee" }, { cookie: jordan.cookie });
+    expect(req.status).toBe(202); const id = (req.body as { id: string }).id;
+    expect(roleOf(casey.id)).toBe("admin"); // still an admin (and privileged) until a second admin approves
+    expect((await list(jordan.cookie)).find((x) => x.id === id)!.title).toBe("Change Casey Morgan from admin to employee");
+    expect((await call("POST", `team/approvals/${id}/approve`, { reason: "Moving to the audit team" }, { cookie: jordan.cookie })).status).toBe(403);
+    expect((await call("POST", `team/approvals/${id}/approve`, { reason: "Agreed with the team lead" }, { cookie: casey.cookie })).status).toBe(403); // the subject
+    expect((await call("POST", `team/approvals/${id}/approve`, { reason: "Agreed with the team lead" }, { cookie: rc })).body).toEqual({ status: "Approved" });
+    expect(roleOf(casey.id)).toBe("employee");
+    expect(store.auditLog.find((x) => x.action === "member.role.changed")!.target).toBe("Casey Morgan: admin → employee; requested by Jordan Avery, approved by Riley Quinn");
+    // an owner too
+    const own = await call("POST", `team/members/${olive.id}/role`, { role: "analyst" }, { cookie: jordan.cookie });
+    expect(own.status).toBe(202); expect(roleOf(olive.id)).toBe("owner");
+  });
+
   it("the subject cannot approve their own grant; only the requester withdraws; an expired request cannot be decided", async () => {
     const jordan = await account("jordan@company.example", "admin", "Jordan Avery");
     const casey = await account("casey@company.example", "admin", "Casey Morgan");

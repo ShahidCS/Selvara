@@ -9,6 +9,7 @@ import { WS_AUDIT, wsLog } from "@/lib/audit";
 import { clampText, secureHex } from "@/lib/security";
 import { assertRole, getActor, SodError } from "@/lib/sod";
 import { bumpData } from "@/lib/store";
+import { registerLegalHoldProbe } from "@/lib/legalHold";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const REASON_MIN = 10;
@@ -105,6 +106,8 @@ export function runRule(id: string) {
 export interface RetentionType extends RetentionDef { hold?: { by: string; at: number; reason: string; releaseApproval?: string }; pendingShorter?: { months: number; approvalId: string } }
 /** The demonstration's own copy of the shared definitions (lib/retention.ts), changed in the browser. */
 export const RETENTION: RetentionType[] = RETENTION_DEFS.map((d) => ({ ...d }));
+/** Other modules (Evidence) ask whether their kind is under a legal hold before deleting anything. */
+registerLegalHoldProbe((kind) => !!RETENTION.find((t) => t.id === kind)?.hold);
 const findType = (id: string) => { const t = RETENTION.find((x) => x.id === id); if (!t) throw new SodError("Unknown record type."); return t; };
 /** Longer is immediate. Shorter is four-eyes and never below the floor. */
 export function setRetention(id: string, monthsIn: number, reason: string) {

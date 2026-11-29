@@ -220,6 +220,43 @@ describe("evidence", () => {
     expect(files.files.size).toBe(0);
     expect(log("evidence.deleted")[0].target).toMatch(/requested by Jordan Avery, approved by Casey Morgan/);
   });
+  it("accepted evidence keeps its files: no one removes one alone; a corrected file sends it back to review", async () => {
+    const jordan = await member("jordan@acme.example", "admin", "Jordan Avery");
+    const owen = await member("owen@acme.example", "owner", "Owen Hart");
+    const casey = await member("casey@acme.example", "admin", "Casey Morgan");
+    const id = body<{ id: string }>(await call("POST", "ws/evidence", { name: "Firewall config", type: "PDF" }, jordan.cookie)).id;
+    const f = body<{ id: string }>(await call("POST", `ws/evidence/${id}/files`, { name: "rules.pdf" }, jordan.cookie, pdf)).id;
+    expect((await call("POST", `ws/evidence/${id}/review`, { decision: "Accepted" }, casey.cookie)).status).toBe(200);
+    for (const who of [jordan, owen, casey]) {
+      const res = await call("POST", `ws/evidence/${id}/files/${f}/remove`, {}, who.cookie);
+      expect(res.status).toBe(403); expect(body<{ error: string }>(res).error).toMatch(/^Accepted evidence keeps its files/);
+    }
+    expect(files.files.size).toBe(1); expect(log("evidence.attachment.removed")).toEqual([]);
+    // the way to correct it: attach the corrected file, which sends the evidence back to review; files of unaccepted evidence can be removed
+    expect((await call("POST", `ws/evidence/${id}/files`, { name: "rules-corrected.pdf" }, owen.cookie, pdf)).status).toBe(200);
+    const now = body<{ evidence: { review: { status: string }; attachments: unknown[] }[] }>(await call("GET", "ws/data/evidence", {}, jordan.cookie)).evidence[0];
+    expect([now.review.status, now.attachments.length]).toEqual(["Pending review", 2]);
+    expect((await call("POST", `ws/evidence/${id}/files/${f}/remove`, {}, owen.cookie)).status).toBe(204);
+    expect(files.files.size).toBe(1);
+  });
+  it("a legal hold on evidence stops a deletion request, its approval and the removal of a file; reject and withdraw still work", async () => {
+    const jordan = await member("jordan@acme.example", "admin", "Jordan Avery");
+    const casey = await member("casey@acme.example", "admin", "Casey Morgan");
+    const id = body<{ id: string }>(await call("POST", "ws/evidence", { name: "Old screenshot", type: "Screenshot" }, jordan.cookie)).id;
+    const f = body<{ id: string }>(await call("POST", `ws/evidence/${id}/files`, { name: "old.pdf" }, jordan.cookie, pdf)).id;
+    expect((await call("POST", `ws/evidence/${id}/delete-requests`, { reason: "Superseded by a newer screenshot" }, jordan.cookie)).status).toBe(200);
+    expect((await call("POST", "team/retention/evidence/hold", { reason: "Regulator inquiry REF-1234 opened" }, casey.cookie)).status).toBe(200);
+    const held = /^Control evidence is under a legal hold/;
+    const approve = await call("POST", `ws/evidence/${id}/delete-requests/approve`, { reason: "Checked the newer one" }, casey.cookie);
+    expect(approve.status).toBe(403); expect(body<{ error: string }>(approve).error).toMatch(held);
+    expect(body<{ evidence: unknown[] }>(await call("GET", "ws/data/evidence", {}, jordan.cookie)).evidence).toHaveLength(1); // nothing deleted
+    expect((await call("POST", `ws/evidence/${id}/delete-requests/reject`, { reason: "Kept for the inquiry" }, casey.cookie)).status).toBe(200);
+    const again = await call("POST", `ws/evidence/${id}/delete-requests`, { reason: "Superseded by a newer screenshot" }, jordan.cookie);
+    expect(again.status).toBe(403); expect(body<{ error: string }>(again).error).toMatch(held);
+    const rm = await call("POST", `ws/evidence/${id}/files/${f}/remove`, {}, jordan.cookie);
+    expect(rm.status).toBe(403); expect(body<{ error: string }>(rm).error).toMatch(held);
+    expect(files.files.size).toBe(1);
+  });
 });
 
 describe("cross-check fixes", () => {
