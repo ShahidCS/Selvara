@@ -231,6 +231,16 @@ runs:
         VERCEL_AUTOMATION_BYPASS_SECRET: ${{ inputs.bypass-secret }}
       run: .github/scripts/smoke-headers.sh "$DEPLOY_URL"
 
+    # The production app answers /api/system/ready only when its database is reachable and at the schema it needs: a migration not
+    # applied before the deploy fails here instead of silently. The demonstration build has no database, so it is not checked.
+    - name: Readiness check (production app only)
+      if: inputs.api-mode == 'http'
+      shell: bash
+      env:
+        DEPLOY_URL: ${{ steps.deploy.outputs.url }}
+        VERCEL_AUTOMATION_BYPASS_SECRET: ${{ inputs.bypass-secret }}
+      run: .github/scripts/smoke-ready.sh "$DEPLOY_URL"
+
     - name: Upload release evidence
       if: always()
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

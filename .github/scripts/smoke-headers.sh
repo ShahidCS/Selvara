@@ -29,7 +29,7 @@ check() { # path expected-status
   has "cross-origin-opener-policy: same-origin" && echo "ok   COOP"                    || { echo "FAIL cross-origin-opener-policy"; fail=1; }
   has "cross-origin-resource-policy: same-origin" && echo "ok   CORP"                  || { echo "FAIL cross-origin-resource-policy"; fail=1; }
   has "x-permitted-cross-domain-policies: none" && echo "ok   cross-domain policies none" || { echo "FAIL x-permitted-cross-domain-policies"; fail=1; }
-  has "strict-transport-security:"             && echo "ok   HSTS"                    || { echo "FAIL strict-transport-security"; fail=1; }
+  echo "$lc" | grep -qE "^strict-transport-security: max-age=(3153[6-9][0-9]{3}|31[6-9][0-9]{5}|3[2-9][0-9]{6}|[4-9][0-9]{7}|[0-9]{9,}); includesubdomains; preload" && echo "ok   HSTS (1 year or more, includeSubDomains, preload)" || { echo "FAIL strict-transport-security (needs max-age >= 1 year, includeSubDomains, preload)"; fail=1; }
   has "x-powered-by:"                          && { echo "FAIL x-powered-by is exposed"; fail=1; } || echo "ok   no x-powered-by"
 }
 check /ws/overview 200

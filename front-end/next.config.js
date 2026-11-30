@@ -56,7 +56,8 @@ module.exports = {
         { key: "Cross-Origin-Resource-Policy", value: "same-origin" },
         { key: "X-Permitted-Cross-Domain-Policies", value: "none" },
         ...(reporting ? [{ key: "Reporting-Endpoints", value: 'csp="/api/csp-report"' }] : []),
-        { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
+        // preload: the owner confirmed every subdomain is HTTPS-only (2026-11-30); the domain still has to be submitted to the preload list
+        { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
       ],
     }];
   },
