@@ -803,9 +803,36 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect(await code(erase(asDrew))).toBe("42501");   // not elevated
       expect(await code(erase(ctxA()))).toBe("42501");   // a company admin
       await admin.query("insert into public.elevations (user_id, reason, ticket, started_ms, expires_ms) values ($1, 'Erasure test elevation', 'OPS-15', $2, $3)", [drew, Date.now(), Date.now() + 3600_000]);
-      expect(await code(erase(asDrew))).toBe("55000");   // still an active member
-      expect(await code(app.tx(asDrew, (q) => q.query("select public.erase_person($1, 'Former member · M-0e1e1e1e')", [drew])))).toBe("55000"); // platform staff
+      expect(await code(erase(asDrew))).toBe("42501");   // no approved erasure scheduled (0018 checks that first)
+      expect(await code(app.tx(asDrew, (q) => q.query("select public.erase_person($1, 'Former member · M-0e1e1e1e')", [drew])))).toBe("42501"); // platform staff: nothing scheduled either
       await admin.query("update public.memberships set status = 'Removed' where user_id = $1", [gwen]); // offboarded by the company
+      // GAP-088 (0018): the database checks the four-eyes approval and the 14 days that follow it, not the server alone
+      const block = async () => (await admin.query<{ b: string | null }>("select public.erase_person_block($1, public.app_now_ms()) as b", [gwen])).rows[0].b;
+      const day = 86_400_000; const eappr = randomUUID();
+      expect(await block()).toBe("no erasure is scheduled for this person");
+      expect(await code(erase(asDrew))).toBe("42501");
+      await admin.query("insert into public.platform_records (kind, id, data, created_ms, updated_ms) values ('account-erasure', $1, $2, $3, $3)", [gwen, JSON.stringify({ userId: gwen, status: "Scheduled", approvalId: eappr }), now]);
+      expect(await block()).toBe("the scheduled erasure has no approved request");
+      await admin.query("insert into public.approvals (id, kind, title, needs, approver_roles, requested_by, status, created_ms, expires_ms, domain, payload) values ($1, 'platform-account-erase', 'Erase an account', 1, '{super}', $2, 'Pending', $3, $4, 'admin', $5)", [eappr, alex, now, now + 3_600_000, JSON.stringify({ userId: gwen })]);
+      await admin.query("update public.approvals set status = 'Approved' where id = $1", [eappr]);
+      expect(await block()).toBe("the request was not approved by a second super admin");
+      await admin.query("insert into public.approval_votes (approval_id, by_user, at_ms, reason) values ($1, $2, $3, 'Identity and ticket checked')", [eappr, blair, Date.now() - 13 * day]);
+      expect(await block()).toBe("the 14 days after the approval have not passed");
+      expect(await code(erase(asDrew))).toBe("42501");
+      await admin.query("update public.approval_votes set at_ms = $2 where approval_id = $1", [eappr, Date.now() - 15 * day]);
+      await admin.query("update public.approvals set payload = $2 where id = $1", [eappr, JSON.stringify({ userId: drew })]);
+      expect(await block()).toBe("the approved request is about someone else");
+      await admin.query("update public.approvals set payload = $2 where id = $1", [eappr, JSON.stringify({ userId: gwen })]);
+      await admin.query("update public.platform_records set data = jsonb_set(data, '{status}', '\"Cancelled\"'), version = version + 1 where kind = 'account-erasure' and id = $1", [gwen]);
+      expect(await block()).toBe("no erasure is scheduled for this person");
+      await admin.query("update public.platform_records set data = jsonb_set(data, '{status}', '\"Scheduled\"'), version = version + 1 where kind = 'account-erasure' and id = $1", [gwen]);
+      expect(await block()).toBeNull();
+      // approved and due, but the person is an active member again: refused by the erasure's own checks
+      await admin.query("update public.memberships set status = 'Active' where user_id = $1", [gwen]);
+      expect(await code(erase(asDrew))).toBe("55000");
+      await admin.query("update public.memberships set status = 'Removed' where user_id = $1", [gwen]);
+      // the unchecked body cannot be reached by the application role
+      expect(await code(app.tx(asDrew, (q) => q.query("select public.erase_person_unchecked($1, 'Former member · M-0e1e1e1e')", [gwen])))).toBe("42501");
       const r = (await erase(asDrew))[0].r;
       expect(r).toEqual({ auditEntries: 1, records: 1, companies: 1 });
       const prof = (await admin.query("select email, person, status, decided_by, reason from public.profiles where id = $1", [gwen])).rows[0];
@@ -852,6 +879,26 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
         expect(await code(admin.query("update public.tenant_settings set retention = $2::jsonb where tenant_id = $1", [A, bad]))).toMatch(/check constraint/);
       await admin.query("update public.memberships set role = 'owner' where tenant_id = $1 and user_id = $2", [A, blair]);
       await admin.query("update public.tenant_settings set retention = '{}' where tenant_id = $1", [A]);
+    });
+  });
+
+  describe("general request rate limit (0019)", () => {
+    it("rate_hit counts per key in a fixed window, starts again after it, refuses bad keys, and only the service role may call it", async () => {
+      const hit = async (key: string, t: number) => (await admin.query<{ n: number }>("select public.rate_hit('rate', $1, 60000, $2) as n", [key, t])).rows[0].n;
+      const t0 = 1_900_000_000_000;
+      for (let i = 1; i <= 5; i++) expect(await hit("r|s:test-session", t0 + i)).toBe(i);
+      expect(await hit("r|s:other-session", t0)).toBe(1);
+      expect(await hit("w|s:test-session", t0)).toBe(1); // writes are counted apart from reads
+      expect(await hit("r|s:test-session", t0 + 60_000)).toBe(6); // still the window that started at t0 + 1
+      expect(await hit("r|s:test-session", t0 + 60_001)).toBe(1); // the next window
+      const row = (await admin.query("select value, expires_ms from public.kv where ns = 'rate' and key = 'r|s:test-session'")).rows[0];
+      expect(row).toEqual({ value: { start: t0 + 60_001, n: 1 }, expires_ms: String(t0 + 120_001) });
+      expect(await code(admin.query("select public.rate_hit('Rate!', 'k', 60000, 1)"))).toMatch(/invalid rate key/);
+      expect(await code(admin.query("select public.rate_hit('rate', '', 60000, 1)"))).toMatch(/invalid rate key/);
+      const may = async (role: string) => (await admin.query<{ x: boolean }>("select has_function_privilege($1, 'public.rate_hit(text, text, bigint, bigint)', 'execute') as x", [role])).rows[0].x;
+      expect({ service: await may("service_role"), app: await may("selvara_app"), anon: await may("anon"), authenticated: await may("authenticated") })
+        .toEqual({ service: true, app: false, anon: false, authenticated: false });
+      await admin.query("delete from public.kv where ns = 'rate'");
     });
   });
 

@@ -51,6 +51,8 @@ export interface Store {
   kvGet<T>(ns: string, key: string): Promise<T | null>;
   kvSet(ns: string, key: string, value: unknown, ttlMs?: number): Promise<void>;
   kvDel(ns: string, key: string): Promise<void>;
+  /** Counts one request in a fixed window (atomic in the database, migration 0019 rate_hit) and returns the window's count so far. */
+  hit(ns: string, key: string, windowMs: number): Promise<number>;
   insertSession(s: SessionRow): Promise<void>;
   sessionByHash(h: string): Promise<SessionRow | null>;
   updateSession(h: string, patch: Partial<SessionRow>): Promise<void>;

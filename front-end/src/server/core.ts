@@ -38,7 +38,7 @@ import { cronPurge } from "./purge";
 export interface Req { method: string; path: string[]; body: Record<string, unknown>; headers: Record<string, string | undefined>; cookies: Record<string, string>; ip: string; /** Raw bytes, only for the upload routes (RAW_ROUTES). */ raw?: Uint8Array }
 /** headers: response headers a handler may add; the API route passes on only those named in RESPONSE_HEADERS. */
 export interface Res { status: number; body?: unknown; cookies?: string[]; headers?: Record<string, string> }
-export const RESPONSE_HEADERS = new Set(["clear-site-data"]);
+export const RESPONSE_HEADERS = new Set(["clear-site-data", "retry-after"]);
 const ok = (body?: unknown, cookies?: string[]): Res => ({ status: body === undefined ? 204 : 200, body, cookies });
 const err = (status: number, error: string): Res => ({ status, body: { error } });
 export const SIGNIN_FAILED = "Email or password is incorrect.";
@@ -815,6 +815,26 @@ const SIGN_IN_ROUTES = new Set(["POST auth/sign-in", "POST auth/sign-in/verify",
 /** Routes that take raw bytes (application/octet-stream) instead of JSON: evidence file uploads (pages/api/[...path].ts reads them). */
 export const RAW_ROUTES = new Set(["POST ws/evidence/:id/files", "POST ws/kb-docs", "POST ws/trust/resources/:id/file", "POST vendor-portal/files/:q"]);
 
+/* ---------- the general request rate limit (owner's decision 2026-11-30; migration 0019) ---------- */
+/** Every API request counts against its client in a one-minute window: the session when signed in (people behind one company network are
+ *  not limited together), the network address otherwise. Writes have a lower limit than reads. Sign-in, join, password reset, codes, the
+ *  Trust Center and the vendor portal keep their own, stricter limits on top. Not counted: the readiness check, the scheduled purge, inbound
+ *  payment webhooks, the key-authenticated company API (limited per key and hour in ws/apikeys.ts) and browsers' CSP reports (limited per
+ *  address and hour, and always answered 204 so a sender learns nothing). */
+export const RATE = { WINDOW_MS: 60_000, READS: 600, WRITES: 120, ANON_READS: 300, ANON_WRITES: 60 } as const;
+export const RATE_LIMITED = "Too many requests. Wait a minute, then try again.";
+const UNCOUNTED = new Set(["GET system/ready", "GET cron/purge", "GET v1/:collection", ...WEBHOOK_ROUTES, ...KEY_ROUTES, ...REPORT_ROUTES]);
+async function overLimit(d: Deps, r: Req, key: string): Promise<Res | null> {
+  if (UNCOUNTED.has(key)) return null;
+  const write = r.method !== "GET"; const cookie = r.cookies[COOKIE];
+  const who = cookie ? `s:${(await sha256Hex(cookie)).slice(0, 32)}` : `ip:${r.ip}`;
+  const max = cookie ? (write ? RATE.WRITES : RATE.READS) : (write ? RATE.ANON_WRITES : RATE.ANON_READS);
+  let n: number;
+  try { n = await d.store.hit("rate", `${write ? "w" : "r"}|${who}`, RATE.WINDOW_MS); }
+  catch (e) { logFailure(`${key} (rate limit)`, e, r.headers["x-vercel-id"]); return null; } // the limiter never takes the service down
+  return n > max ? { status: 429, body: { error: RATE_LIMITED }, headers: { "retry-after": "60" } } : null;
+}
+
 /** Finds the handler for a request; `:name` segments match anything. */
 export function route(method: string, path: string[]): H | null { return match(method, path)?.[1] ?? null; }
 function match(method: string, path: string[]): [string, H] | null {
@@ -841,7 +861,9 @@ export async function handle(d: Deps, r: Req): Promise<Res> {
   }
   // The person sees a generic message; the function log gets the route pattern, the failing step and Supabase's code (errors.ts), never values.
   let out: Res;
-  try { out = await h(d, r); } catch (e) { logFailure(key, e, r.headers["x-vercel-id"]); return err(500, "Something went wrong. Please try again."); }
+  const limited = await overLimit(d, r, key);
+  if (limited) out = limited; // logged below as a security event, like the routes' own 429s
+  else try { out = await h(d, r); } catch (e) { logFailure(key, e, r.headers["x-vercel-id"]); return err(500, "Something went wrong. Please try again."); }
   // SEC-8: refusals that matter for security monitoring (the person still gets the same answer)
   const cookieSent = !!r.cookies[COOKIE];
   if (out.status === 403 || out.status === 422 || out.status === 423 || out.status === 429 || (out.status === 401 && cookieSent && !SIGN_IN_ROUTES.has(key))) {

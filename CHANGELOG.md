@@ -4,6 +4,17 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+**Deploy notes (staging and production):** two new migrations, `0018_erasure_four_eyes.sql` and `0019_rate_limit.sql`; the server now needs schema 19 and refuses to serve an older database (503 from `/api/system/ready`). Run both, in order, on the staging database before staging deploys this code, and on the production database before approving the release. Both are safe to run while the previous version is live. No new secret or setting.
+
+### Security
+- Account erasure: the database now checks the four-eyes approval itself. `erase_person` refuses unless an erasure is scheduled for the person, its request was approved by a super admin other than the one who asked, and that approval is at least 14 days old; the previous body is kept as `erase_person_unchecked`, which the application role can no longer call (migration 0018; GAP-088).
+- A general request rate limit: every API request counts against its session when signed in (600 reads and 120 writes a minute) or its network address otherwise (300 and 60). Above it the server answers 429 with `Retry-After: 60` and logs a `rate.limited` security event. People behind one company network are counted per session, not together. The counter is one atomic database call per request (migration 0019 `rate_hit`); if it fails the request goes through and the failure is logged, and the stricter per-action limits still apply. Not counted: the readiness check, the purge job, payment webhooks, the key-authenticated company API and CSP reports, which have their own limits (control AUTH-18).
+- HSTS checked: the application sends `Strict-Transport-Security: max-age=63072000; includeSubDomains` on every response, verified by the deploy header check on staging and on production for v0.4.7. The README said it did not; corrected. `preload` stays off (the owner's decision, hard to undo).
+
+### Changed
+- CI checks that the access-control documents are current (`generate-rbac.mjs --check`, in the build job): a code change that moves a cited line, or data not regenerated, now fails the pull request.
+- README: RPO 24 hours with the provider's daily backups (the current setup), about 2 minutes once point-in-time recovery is enabled on production (recommended before the first company); RTO target 4 hours, to be confirmed by a timed restore test.
+
 ## [0.4.7] - 2026-11-30
 
 Eight segregation-of-duties fixes from the access-control gap report (pull request #162), and the production and user guide with the access-control documents it is built from (pull requests #160, #161).

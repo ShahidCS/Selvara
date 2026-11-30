@@ -857,7 +857,7 @@ Roles: **Super Admin** = Platform Super Admin (`super`) · **Support** = Platfor
 | Platform Security | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Platform Security | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Platform Security | Soft delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Platform Security | Hard delete | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Erase now: only a scheduled erasure (approved by a second super admin) after its 14 days, by any elevated super admin; eligibility re-checked; irreversible (erase_person). |
+| Platform Security | Hard delete | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Erase now: only a scheduled erasure (approved by a second super admin) after its 14 days, by any elevated super admin; eligibility re-checked; irreversible (erase_person). The database checks the scheduled erasure, the second super admin's approval and the 14 days itself (migration 0018). |
 | Platform Security | Change owner | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Platform Security | Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Platform Security | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |

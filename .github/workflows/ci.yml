@@ -86,6 +86,12 @@ jobs:
         run: node .github/scripts/generate-notices.mjs --check
         working-directory: .
 
+      # The access-control matrix, source map, gap report and workflow pages are generated from docs/rbac/modules and cite code by
+      # exact text: a code change that moves or removes a cited line, or data not regenerated, fails here.
+      - name: Check access-control documents are current
+        run: node .github/scripts/generate-rbac.mjs --check
+        working-directory: .
+
       - name: Dependency audit (production, high and above)
         run: npm audit --omit=dev --audit-level=high
 

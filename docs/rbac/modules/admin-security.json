@@ -121,7 +121,7 @@
   ],
   "sod": [
     "Lifting a sign-in block: one elevated super admin with a reason; support read-only.",
-    "Account erasure: four-eyes between two elevated super admins; never the requester, never the person erased, nobody asks for their own erasure; the person must have left every company and not be platform staff. Cancelling and completing are single elevated super admin steps (the database's erase_person checks the elevation, not the approval).",
+    "Account erasure: four-eyes between two elevated super admins; never the requester, never the person erased, nobody asks for their own erasure; the person must have left every company and not be platform staff. Cancelling and completing are single elevated super admin steps; completing is refused by the database itself unless the erasure is scheduled, approved by a super admin other than the requester, and that approval is at least 14 days old (erase_person_block, migration 0018).",
     "Retention deletion on: four-eyes between elevated super admins, refused in the first 30 days; the database itself checks that a second person voted (retention_deletion_block) before deleting; off is immediate by one elevated super admin.",
     "The purge job is not a person: only the scheduled caller with CRON_SECRET; it skips legal holds and never deletes audit entries."
   ],
@@ -680,7 +680,7 @@
         "viewer": "N"
       },
       "notes": {
-        "super": "Erase now: only a scheduled erasure (approved by a second super admin) after its 14 days, by any elevated super admin; eligibility re-checked; irreversible (erase_person)."
+        "super": "Erase now: only a scheduled erasure (approved by a second super admin) after its 14 days, by any elevated super admin; eligibility re-checked; irreversible (erase_person). The database checks the scheduled erasure, the second super admin's approval and the 14 days itself (migration 0018)."
       },
       "sources": [
         {
@@ -692,6 +692,11 @@
           "file": "front-end/src/server/erasure.ts",
           "find": "if (t.now < r.data.dueAt) throw new WsRefused(",
           "what": "not before 14 days"
+        },
+        {
+          "file": "supabase/migrations/0018_erasure_four_eyes.sql",
+          "find": "blocked := public.erase_person_block(subject_id, public.app_now_ms());",
+          "what": "the database checks the four-eyes approval and the 14 days"
         },
         {
           "file": "supabase/migrations/0015_account_erasure.sql",
@@ -970,21 +975,27 @@
       "id": "GAP-088",
       "title": "The database does not check four-eyes before erasing a person",
       "category": "Missing segregation of duties",
-      "description": "For the retention purge the database itself refuses deletion unless a second super admin approved. For account erasure, erase_person checks only that the caller is an elevated super admin and the person is not a member or staff; the approval and the 14 days are enforced by the server alone. A server fault or direct call by one elevated super admin's session could erase an eligible person without a second approver.",
+      "description": "Before this fix: For the retention purge the database itself refuses deletion unless a second super admin approved. For account erasure, erase_person checks only that the caller is an elevated super admin and the person is not a member or staff; the approval and the 14 days are enforced by the server alone. A server fault or direct call by one elevated super admin's session could erase an eligible person without a second approver.",
       "evidence": [
         {
-          "file": "supabase/migrations/0015_account_erasure.sql",
-          "find": "create or replace function public.erase_person(",
-          "what": "checks elevation and eligibility only"
+          "file": "supabase/migrations/0018_erasure_four_eyes.sql",
+          "find": "create or replace function public.erase_person_block(subject_id uuid, now_ms bigint) returns text",
+          "what": "why an erasure is not allowed: nothing scheduled, no approved request, no second super admin, or under 14 days"
         },
         {
-          "file": "supabase/migrations/0017_retention_purge.sql",
-          "find": "if not exists (select 1 from public.approval_votes v where v.approval_id = a.id and v.by_user <> a.requested_by) then",
-          "what": "the purge's database-level four-eyes check, for comparison"
+          "file": "supabase/migrations/0018_erasure_four_eyes.sql",
+          "find": "blocked := public.erase_person_block(subject_id, public.app_now_ms());",
+          "what": "erase_person refuses unless it is null"
+        },
+        {
+          "file": "supabase/migrations/0018_erasure_four_eyes.sql",
+          "find": "revoke all on function public.erase_person_unchecked(uuid, text) from selvara_app;",
+          "what": "the unchecked body is out of the application's reach"
         }
       ],
       "risk": "L",
-      "recommendation": "Have erase_person require an Approved platform-account-erase request for that person with a vote by someone other than the requester, at least 14 days old."
+      "recommendation": "Have erase_person require an Approved platform-account-erase request for that person with a vote by someone other than the requester, at least 14 days old.",
+      "fixed": "#PR (not yet released)"
     }
   ]
 }
