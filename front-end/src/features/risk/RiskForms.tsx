@@ -6,6 +6,7 @@ import { Ib, Lb, RISK_CATS, RISK_TREATS } from "@/lib/risk";
 import { API_ON } from "@/lib/rbac";
 import { MemberSelect, myMemberId, useMembers } from "@/components/kit/MemberSelect";
 import { bumpData, setModState } from "@/lib/store";
+import { DATA } from "@/lib/data";
 import { Icon, SelectList } from "@/components/ui";
 import { PrefillBanner, usePrefilled } from "@/components/kit/PrefillBanner";
 import * as svc from "@/features/risk/services/risks";
@@ -97,6 +98,32 @@ export function AddActionForm({ id, close }: { id: string; close: () => void }) 
         <p className="field help" id="rka-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>Action is required.</p>
       </div>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" onClick={add}>Add</button></LayerFoot>
+    </>
+  );
+}
+
+/** GAP-037: change the risk's owner (admins and owners), with a reason. Production lists the company's active members. */
+export function ChangeOwnerForm({ id, owner, approved, close }: { id: string; owner: string; approved: boolean; close: () => void }) {
+  const L = useLayer();
+  const members = useMembers();
+  const people: { id?: string; name: string }[] = API_ON ? members.map((m) => ({ id: m.id, name: m.name })) : DATA.people.map((x) => ({ name: String(x.name) }));
+  const choices = people.filter((x) => x.name !== owner);
+  const [pick, setPick] = useState(choices[0]?.name ?? ""); const [why, setWhy] = useState(""); const [err, setErr] = useState("");
+  const go = () => attemptR(L, async () => {
+    const to = choices.find((x) => x.name === pick); if (!to) { setErr("Choose an active member of your company."); return; }
+    const res = await svc.changeRiskOwner(id, to, why);
+    if (!res.ok) { setErr(res.msg || ""); return; }
+    close(); bumpData(); L.toast(id + " is now owned by " + (res.owner || to.name) + (res.reviewReset ? ". " + REVIEW_RESET_TOAST : ""));
+  });
+  return (
+    <>
+      <div style={stack}>
+        <p style={{ margin: 0, fontSize: ".8125rem" }}>Owned by <strong>{owner}</strong>. The change is recorded with your reason, and you become the risk&apos;s last editor.{approved ? " The risk is approved, so its review goes back to Draft for the new owner to submit." : ""}</p>
+        <div className="field"><label htmlFor="rko-to">New owner</label><SelectList className="select" id="rko-to" data-focus value={pick} onChange={(e) => setPick(e.target.value)}>{choices.map((x) => <option key={x.id ?? x.name} value={x.name}>{x.name}</option>)}</SelectList></div>
+        <div className="field"><label htmlFor="rko-why">Reason (at least 10 characters) <Req /></label><input className="input" id="rko-why" maxLength={300} value={why} onChange={(e) => setWhy(e.target.value)} /></div>
+        <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      </div>
+      <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" onClick={go}>Change owner</button></LayerFoot>
     </>
   );
 }

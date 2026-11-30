@@ -92,6 +92,14 @@ const forbidOf = (a: AiSystem, ...ids: string[]) => [...new Set([a.ownerId, ...i
 const withId = (ids: string[] | undefined, id: string) => [...new Set([...(ids ?? []), id].filter(Boolean))];
 /** Decisions still open on the system when its ownership moves: the outgoing owner stays excluded from each of them. */
 const OPEN_FRIA = ["Draft", "Submitted", "Changes requested"];
+/** Moves an AI system to a new owner (the owner route, and offboarding, GAP-037): the outgoing owner stays excluded from the decisions still
+ *  open on it (its review, an EU AI Act classification in draft, an impact assessment in progress). */
+export function aiOwnerChanged(a: AiSystem, to: { id: string; name: string }) {
+  if (a.status === "In review") a.formerOwnerIds = withId(a.formerOwnerIds, a.ownerId);
+  if (a.euState.state === "Draft") a.euState.formerOwnerIds = withId(a.euState.formerOwnerIds, a.ownerId);
+  if (OPEN_FRIA.includes(a.fria.review)) a.fria.formerOwnerIds = withId(a.fria.formerOwnerIds, a.ownerId);
+  a.owner = to.name; a.ownerId = to.id;
+}
 
 /** Adds a signal to the company's built-in AI Assistant system (the PII blocker); several on one day are counted on one signal. */
 export async function addAssistantSignal(t: WsTx, s: { sev: AiSignal["sev"]; source: string; text: string; rec: string }) {
@@ -192,10 +200,7 @@ export function aiRoutes(h: WsHelpers) {
   const owner = edit(async (d, t, rec, b, _p, me) => {
     const a = rec.data; const o = await memberRef(d, me, { id: b.ownerId, name: b.owner }, false); const from = a.owner;
     if (o.id === a.ownerId) invalid("That person already owns this system.");
-    if (a.status === "In review") a.formerOwnerIds = withId(a.formerOwnerIds, a.ownerId);
-    if (a.euState.state === "Draft") a.euState.formerOwnerIds = withId(a.euState.formerOwnerIds, a.ownerId);
-    if (OPEN_FRIA.includes(a.fria.review)) a.fria.formerOwnerIds = withId(a.fria.formerOwnerIds, a.ownerId);
-    a.owner = o.name; a.ownerId = o.id; await save(t, rec); await t.audit("ai.owner.assigned", `${a.id} ${a.name}: ${from} → ${o.name}`, CAT);
+    aiOwnerChanged(a, o); await save(t, rec); await t.audit("ai.owner.assigned", `${a.id} ${a.name}: ${from} → ${o.name}`, CAT);
     if (o.id !== me.id) await t.notify(o.id, `${me.name} made you the owner of AI system ${a.id} ${a.name.slice(0, 80)}.`);
   });
   const evidence = edit(async (_d, t, rec, b) => {

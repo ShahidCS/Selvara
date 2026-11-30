@@ -7,6 +7,7 @@ import { approvals, requestApproval } from "@/lib/approvals";
 import { wsLog } from "@/lib/audit";
 import { modAllowed } from "@/lib/rbac";
 import { ACCESS_REQUESTS } from "@/lib/requests";
+import { riskLog, riskResetReview } from "@/lib/risk";
 import { clampText } from "@/lib/security";
 import { assertNotSelf, assertRole, isSamePerson, SodError, SOD } from "@/lib/sod";
 import { appStore, bumpData } from "@/lib/store";
@@ -88,10 +89,28 @@ function revokeAllAccess(p: any, why: string): number {
   p.accounts = [];
   return n;
 }
+/** GAP-037: what the leaver owns moves to the successor in the same step (the same scope as server/ws/people.ts): controls, policies, risks
+ *  (not a closed one, which is final), open risk treatment actions, open issues and AI systems that are not archived. An approved risk goes
+ *  back to Draft for its new owner (GAP-030). */
+function transferOwnership(p: any, to: string): string {
+  const mine = (owner: unknown) => isSamePerson(owner, p.name);
+  let controls = 0, policies = 0, risks = 0, actions = 0, issues = 0, ai = 0, reset = 0;
+  for (const c of DATA.controls) if (mine(c.owner)) { c.owner = to; controls++; }
+  for (const x of DATA.policies) if (mine(x.owner)) { x.owner = to; policies++; }
+  for (const r of DATA.risks) {
+    if (r.status === "Closed") continue;
+    if (mine(r.owner)) { const from = r.owner; r.owner = to; riskLog(r, `Owner changed: ${from} → ${to} (${p.name} offboarded)`); if (riskResetReview(r, "owner")) reset++; risks++; }
+    for (const a of r.actions || []) if (mine(a.owner) && !a.done && !a.cancelled) { a.owner = to; actions++; }
+  }
+  for (const x of DATA.issues) if (mine(x.owner) && x.status !== "Closed") { x.owner = to; issues++; }
+  for (const x of DATA.ai) if (mine(x.owner) && x.status !== "Archived") { x.owner = to; ai++; }
+  return `${controls} control(s) and ${policies} polic${policies === 1 ? "y" : "ies"} transferred; ${risks} risk(s), ${actions} risk treatment action(s), ${issues} issue(s) and ${ai} AI system(s) transferred${reset ? ` (${reset} approved risk(s) back to Draft for the new owner)` : ""}`;
+}
 function executeOffboard(p: any, transferTo: string, approvedBy: string): { name: string; revoked: number } {
   const revoked = revokeAllAccess(p, "offboarding");
+  const moved = transferOwnership(p, transferTo);
   DATA.people = DATA.people.filter((x) => x.id !== p.id);
-  wsLog("person.offboarded", `${p.name}, items → ${transferTo}; ${revoked} access grant(s) revoked${approvedBy ? "; approved by " + approvedBy : ""}`, "Access");
+  wsLog("person.offboarded", `${p.name}, items → ${transferTo}; ${revoked} access grant(s) revoked; ${moved}${approvedBy ? "; approved by " + approvedBy : ""}`, "Access");
   bumpData();
   return { name: p.name as string, revoked };
 }

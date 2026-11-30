@@ -11,7 +11,7 @@ import { approvalBlock, reasonBlock } from "@/lib/rules";
 import { validateAcceptExpiry, validateBoardEvidence } from "@/lib/riskBoard";
 import {
   RISK_BOARD_TTL_H, RISK_CATEGORIES, RISK_CAT_TEAM, RISK_IMPORT_MAX_ROWS, RISK_IMPORT_TTL_H, RISK_SCORES, RISK_TREATMENTS, isoDayOf,
-  riskAcceptRoleBlock, riskAcceptSodBlock, riskBand, riskCloseBlock, riskCloseRoleBlock, riskClosedBlock, riskDecideBlock, riskEditBlock, riskLadderBlock, riskReviewResetNote, riskReviewResets,
+  riskAcceptRoleBlock, riskAcceptSodBlock, riskBand, riskCloseBlock, riskCloseRoleBlock, riskClosedBlock, riskDecideBlock, riskEditBlock, riskLadderBlock, riskOwnerRoleBlock, riskReviewResetNote, riskReviewResets, RISK_OWNER_SELF,
   riskScore, riskSubmitBlock, roleBlock,
 } from "@/lib/rulesWs";
 import type { Deps } from "../types";
@@ -69,6 +69,13 @@ export async function reviewReset(t: WsTx, r: Risk, what: string): Promise<boole
   log(t, r, riskReviewResetNote(what, by));
   await t.audit("risk.review.reset", `${r.id}: ${what} changed after approval${by ? ` by ${by}` : ""}; review back to Draft`, "Risk");
   return true;
+}
+/** GAP-037: moves a risk to a new owner (the owner route, and offboarding), in its history; the owner is part of what was approved, so an
+ *  approved risk goes back to Draft for the new owner to submit (GAP-030). Returns whether the review was reset. */
+export async function riskOwnerChanged(t: WsTx, r: Risk, to: { id: string; name: string }, why: string): Promise<boolean> {
+  const from = r.owner; r.owner = to.name; r.ownerId = to.id;
+  log(t, r, `Owner changed: ${from} → ${to.name} (${why.slice(0, 200)})`);
+  return reviewReset(t, r, "owner");
 }
 /** The highest band index an acceptance covers: the band it was accepted at. */
 const capIdx = (acc: Acceptance) => BANDS.indexOf(riskBand(acc.score));
@@ -411,6 +418,21 @@ export function riskRoutes(h: WsHelpers) {
     await t.audit("risk.board-evidence.withdrawn", `${x.id} — Board ref ${p!.board!.ref}, approval ${p!.approvalId}`, "Risk");
     return ok({ ok: true });
   }));
+  /** GAP-037: a direct, audited change of the risk's owner (admins and owners, with a reason). The new owner is an active member whose role can
+   *  work on risks (a removed person is not one), never the person making the change. Saving makes them the last editor. */
+  const owner = edit(async (d, t, rec, b) => {
+    const r = rec.data; const me = t.actor;
+    refuse(riskOwnerRoleBlock(me.role));
+    const to = await workOwner(d, me, { id: b.ownerId, name: b.owner }, "risk", false);
+    if (to.id === r.ownerId) invalid("That person already owns this risk.");
+    if (to.id === me.id) refuse(RISK_OWNER_SELF);
+    const why = txt(b.reason, 300); if (why.length < 10) invalid("Give a reason of at least 10 characters.");
+    const from = r.owner; touch(t, r);
+    const reset = await riskOwnerChanged(t, r, to, why); await save(t, rec);
+    await t.audit("risk.owner.changed", `${r.id}: ${from} → ${to.name} by ${me.name}: ${why}`, "Risk");
+    await t.notify(to.id, `${me.name} made you the owner of risk ${r.id} ${r.title.slice(0, 80)}.`);
+    return { owner: to.name, reviewReset: reset };
+  });
   const reopen = edit(async (_d, t, rec, b) => {
     const r = rec.data; if (r.status !== "Accepted" || !r.acceptance) invalid("Only an accepted risk can be reopened.");
     const why = txt(b.reason, 300);
@@ -548,7 +570,7 @@ export function riskRoutes(h: WsHelpers) {
     "POST ws/risks/:id/actions": addAct, "POST ws/risks/:id/actions/:n/toggle": toggleAct, "POST ws/risks/:id/actions/:n/cancel": cancelAct,
     "POST ws/risks/:id/submit": submit, "POST ws/risks/:id/approve": decideReview(true), "POST ws/risks/:id/request-changes": decideReview(false),
     "POST ws/risks/:id/accept": accept, "POST ws/risks/:id/board-evidence/decision": boardDecide, "POST ws/risks/:id/board-evidence/withdraw": boardWithdraw,
-    "POST ws/risks/:id/reopen": reopen, "POST ws/risks/:id/close": close,
+    "POST ws/risks/:id/reopen": reopen, "POST ws/risks/:id/owner": owner, "POST ws/risks/:id/close": close,
     "POST ws/risk-parties": party, "POST ws/risk-parties/:id/links": partyLink(true), "POST ws/risk-parties/:id/links/:rid/delete": partyLink(false),
   };
 }

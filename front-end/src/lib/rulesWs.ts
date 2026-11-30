@@ -311,6 +311,9 @@ export const riskClosedBlock = (status: string): string | null => (status === "C
  *  before an Approved-scope snapshot includes it. Material: scores, mapped controls, treatment actions added or cancelled, the owner, and
  *  content an import changes. Ticking an action done is progress on the approved plan, not a change to it. */
 export const riskReviewResets = (review: string): boolean => review === "Approved";
+/** GAP-037: a direct change of a risk's owner: company admins and owners, never to oneself (as for controls and policies), with a reason. */
+export const riskOwnerRoleBlock = (role: string) => roleBlock(role, "changing a risk's owner", "admin", "owner");
+export const RISK_OWNER_SELF = "Segregation of duties: you cannot make yourself the owner of a risk. Ask another admin or owner to assign it to you.";
 export const riskReviewResetNote = (what: string, approvedBy?: string) => `Review returned to Draft: ${what} changed after approval${approvedBy ? ` by ${approvedBy}` : ""}`;
 export const riskAcceptSodBlock = (isOwnerEditorOrSubmitter: boolean) =>
   isOwnerEditorOrSubmitter ? "Segregation of duties: you own, edited or submitted this risk, so a different person must record its acceptance." : null;

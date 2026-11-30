@@ -23,7 +23,7 @@ import { attemptR } from "./util";
 import * as svc from "@/features/risk/services/risks";
 import { riskOpenActions } from "@/lib/risk";
 import { BandPill, Req } from "./RiskBits";
-import { AddActionForm, CancelActionForm, REVIEW_RESET_TOAST } from "./RiskForms";
+import { AddActionForm, CancelActionForm, ChangeOwnerForm, REVIEW_RESET_TOAST } from "./RiskForms";
 import { K_SEL } from "./nav";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -227,6 +227,8 @@ export default function RiskDetail({ id }: { id: string }) {
   const reopen = () => run(() => svc.reopenRisk(r.id), () => { wsLog("risk.reopened", r.id, "Risk"); L.toast("Risk " + r.id + " reopened"); });
   const closeRisk = () => run(() => svc.closeRisk(r.id, closeWhy), () => { L.toast("Risk " + r.id + " closed"); setCloseWhy(""); });
   const addAction = () => L.openModal("Add treatment action", (close) => <AddActionForm id={r.id} close={close} />);
+  const ownerBlock = svc.ownerChangeBlock(r);
+  const changeOwner = () => L.openModal("Change risk owner", (close) => <ChangeOwnerForm id={r.id} owner={String(r.owner)} approved={r.review === "Approved"} close={close} />);
 
   const mapOpts = DATA.controls.filter((c) => !(r.linked || []).includes(c.id));
   const reviewTone = r.review === "Approved" ? "ok" : r.review === "Submitted" ? "warn" : r.review === "Changes requested" ? "bad" : "neutral";
@@ -291,6 +293,7 @@ export default function RiskDetail({ id }: { id: string }) {
         </div>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
           <div style={{ fontSize: ".8125rem", color: "var(--ink-2)", maxWidth: 280, textAlign: "right" }}>Accountable <strong>{r.owner}</strong> ({r.team}, {r.jur})</div>
+          {!ownerBlock ? <button className="btn btn-ghost sm" onClick={changeOwner}><Icon name="people" />Change owner</button> : null}
           <button className="btn btn-ghost sm" onClick={closePanel}><Icon name="x" />Close</button>
         </div>
       </div>

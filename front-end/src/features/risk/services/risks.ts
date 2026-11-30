@@ -4,7 +4,7 @@ import { DATA } from "@/lib/data";
 import { appStore } from "@/lib/store";
 import { getMe, hashStr, wsLog } from "@/lib/audit";
 import { approve as approveReq, getApproval, reject as rejectReq, requestApproval, sweepExpired, withdraw as withdrawReq, whyCannotApprove } from "@/lib/approvals";
-import { SOD, SodError, assertNotSelf, assertRole, getActor, isMe } from "@/lib/sod";
+import { SOD, SodError, assertNotSelf, assertRole, getActor, isMe, isSamePerson } from "@/lib/sod";
 import { type BoardEvidence, type BoardEvidenceInput, riskNeedsBoard, validateAcceptExpiry, validateBoardEvidence } from "@/lib/riskBoard";
 import { csvCell, nowStamp } from "@/lib/format";
 import { clampText, isIsoDate } from "@/lib/security";
@@ -14,7 +14,7 @@ import {
   riskPriority, riskResetReview, riskRevalidateAcceptance, riskScoresOf, sCur, sInh, sRes, todayIso, type RiskScores,
 } from "@/lib/risk";
 import { API_ON } from "@/lib/rbac";
-import { riskAcceptRoleBlock, riskCloseRoleBlock, riskClosedBlock } from "@/lib/rulesWs";
+import { RISK_OWNER_SELF, riskAcceptRoleBlock, riskCloseRoleBlock, riskClosedBlock, riskOwnerRoleBlock } from "@/lib/rulesWs";
 /** Production only: the role and state rules the server adds for recording an acceptance (shown on the disabled form). */
 export const acceptRoleBlock = (r: { review?: string; l: number; i: number; rl: number; ri: number }): string | null => (!API_ON ? null : r.review === "Submitted" ? "The risk is awaiting approval. Decide the review first." : riskAcceptRoleBlock(appStore.get().role.replace(/2$/, ""), sRes(r)));
 import { apiFetch, viaApi } from "@/services/http";
@@ -264,6 +264,25 @@ export function reopenRisk(id: string, reason = ""): Promise<Res> {
     r.status = "Open"; r.treat = "Mitigate"; delete r.acceptance; touch(r); riskLog(r, "Risk reopened");
     return { ok: true };
   }, () => post<Res>(`/risks/${enc(id)}/reopen`, { reason }));
+}
+/** GAP-037: why the signed-in person cannot change a risk's owner (null = may): company admins and owners, on a risk that is not closed. */
+export const ownerChangeBlock = (r: { status: string }): string | null => riskOwnerRoleBlock(role().replace(/2$/, "")) || riskClosedBlock(r.status);
+/** GAP-037: a direct, audited change of the risk's owner, with a reason. The new owner is a current person (production: an active member whose
+ *  role can work on risks), never the person making the change. An approved risk goes back to Draft (GAP-030). Throws SodError. */
+export function changeRiskOwner(id: string, to: { name: string; id?: string }, reasonIn: string): Promise<Res<{ owner: string; reviewReset: boolean }>> {
+  return viaApi<Res<{ owner: string; reviewReset: boolean }>>(() => {
+    assertRole("changing a risk's owner", "admin", "owner");
+    const r = riskFindR(id); if (!r) return NOT_FOUND; notClosed(r);
+    const p = DATA.people.find((x) => isSamePerson(x.name, to.name));
+    if (!p) return { ok: false, msg: "Choose an active member of your company." };
+    if (isSamePerson(r.owner, p.name)) return { ok: false, msg: "That person already owns this risk." };
+    if (isMe(p.name)) throw new SodError(RISK_OWNER_SELF);
+    const why = clampText(reasonIn, 300); if (why.length < 10) return { ok: false, msg: "Give a reason of at least 10 characters." };
+    const from = r.owner; r.owner = p.name; touch(r); riskLog(r, "Owner changed: " + from + " → " + p.name + " (" + why + ")");
+    const reviewReset = riskResetReview(r, "owner");
+    wsLog("risk.owner.changed", r.id + ": " + from + " → " + p.name + " by " + getActor().name + ": " + why, "Risk");
+    return { ok: true, owner: String(p.name), reviewReset };
+  }, () => post<Res<{ owner: string; reviewReset: boolean }>>(`/risks/${enc(id)}/owner`, { ownerId: to.id, owner: to.name, reason: reasonIn }));
 }
 /** Cancel a treatment action that is no longer needed (counts as handled for closing). Reason required. */
 export function cancelAction(id: string, ai: number, whyIn: string): Promise<Res<{ text: string; reviewReset: boolean }>> {
