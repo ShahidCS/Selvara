@@ -675,7 +675,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Export (whole register CSV) is recorded as risk.register.exported; 'Export selected' in the register table is built in the browser and not recorded.",
+        "admin": "Export (whole register CSV) is recorded as risk.register.exported; 'Export selected' in the register table is recorded first as risk.selection.exported (row count checked by the server).",
         "owner": "As Company Admin.",
         "analyst": "As Company Admin."
       },
@@ -683,17 +683,22 @@
         {
           "file": "front-end/src/server/ws/routes.ts",
           "find": "else if (action === \"risk.register.exported\") target =",
-          "what": "export recorded with the server's own count"
+          "what": "whole-register export entry"
+        },
+        {
+          "file": "front-end/src/server/ws/routes.ts",
+          "find": "\"risk.selection.exported\": \"risk\"",
+          "what": "the export kind, in the risk module"
         },
         {
           "file": "front-end/src/features/risk/RiskRegister.tsx",
-          "find": "exportName=\"risk-register\"",
-          "what": "table 'Export selected'"
+          "find": "onExport={(rs, n) => recordTableExport(\"risk.selection.exported\", rs.length, n)}",
+          "what": "the register table records the export first"
         },
         {
           "file": "front-end/src/components/ui/DataTable.tsx",
-          "find": "const exportSelected = () => {",
-          "what": "'Export selected' builds a CSV in the browser from loaded rows; no server call, no audit entry"
+          "find": "try { await p.onExport(picked, p.rows.length); }",
+          "what": "no file unless the entry was written"
         }
       ]
     },
@@ -1266,23 +1271,32 @@
       "id": "GAP-032",
       "title": "'Export selected' bypasses the audited register export",
       "category": "Not audit-logged",
-      "description": "'Export selected' in the register table does not build the same CSV as Export. It builds, in the browser, a CSV of the selected rows using the table's visible columns, with no server call and no audit entry. The Export button records risk.register.exported before building the full register CSV.",
+      "description": "Before this fix: 'Export selected' in the register table does not build the same CSV as Export. It builds, in the browser, a CSV of the selected rows using the table's visible columns, with no server call and no audit entry. The Export button records risk.register.exported before building the full register CSV.",
       "evidence": [
         {
+          "file": "front-end/src/server/ws/routes.ts",
+          "find": "\"risk.selection.exported\": \"risk\"",
+          "what": "the export kind, in the risk module"
+        },
+        {
+          "file": "front-end/src/server/ws/routes.ts",
+          "find": "if (!Number.isSafeInteger(n) || n < 1 || n > total) invalid(\"The number of exported rows does not match your records. Reload and try again.\");",
+          "what": "the count checked against the server's own records"
+        },
+        {
+          "file": "front-end/src/features/risk/RiskRegister.tsx",
+          "find": "onExport={(rs, n) => recordTableExport(\"risk.selection.exported\", rs.length, n)}",
+          "what": "the register table records the export first"
+        },
+        {
           "file": "front-end/src/components/ui/DataTable.tsx",
-          "find": "const ec = cols.filter((c) => c.value);"
-        },
-        {
-          "file": "front-end/src/features/risk/services/risks.ts",
-          "find": "await apiFetch(\"/ws/exports\", { method: \"POST\", body: JSON.stringify({ action: \"risk.register.exported\" }) });"
-        },
-        {
-          "file": "docs/guides/checklist/risk.md",
-          "find": "Export logs `risk.register.exported`"
+          "find": "try { await p.onExport(picked, p.rows.length); }",
+          "what": "no file unless the entry was written"
         }
       ],
       "risk": "M",
-      "recommendation": "Route table exports through POST ws/exports (or remove 'Export selected' on the register)."
+      "recommendation": "Route table exports through POST ws/exports (or remove 'Export selected' on the register).",
+      "fixed": "#PR (not yet released)"
     },
     {
       "id": "GAP-033",

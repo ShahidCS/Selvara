@@ -254,7 +254,7 @@
     },
     {
       "q": "What can the /api/v1 API do and as whom?",
-      "a": "Authenticated only by a key in the Authorization header (never the session cookie). A call acts as the key's creator (a Company Admin) in the key's company: Read keys list seven registers; Read/Write keys also push events that custom tests evaluate. Reads are counted but not written to the audit log; pushes are audited."
+      "a": "Authenticated only by a key in the Authorization header (never the session cookie). A call acts as the key's creator (a Company Admin) in the key's company: Read keys list seven registers; Read/Write keys also push events that custom tests evaluate. Reads are audited per key and hour (the first read of an hour at once, the hour's totals once it is over); pushes are audited."
     }
   ],
   "demoDifferences": [
@@ -863,7 +863,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Only through a key the admin created, while they are still an active admin: Read keys list seven registers; Read/Write keys also push events; 600 calls an hour per key."
+        "admin": "Only through a key the admin created, while they are still an active admin: Read keys list seven registers; Read/Write keys also push events; 600 calls an hour per key. Reads are audited per key and hour (api.records.read on the first read of an hour, api.records.read.hourly with the totals once it is over)."
       },
       "sources": [
         {
@@ -885,6 +885,16 @@
           "file": "front-end/src/server/core.ts",
           "find": "const KEY_ROUTES = new Set([\"POST v1/events\"",
           "what": "company API uses the key, never the cookie"
+        },
+        {
+          "file": "front-end/src/server/ws/apikeys.ts",
+          "find": "await t.audit(\"api.records.read\", `key ${k.label} (${k.id}): first read of the ${hourText(hour)}",
+          "what": "the first read of an hour, audited in the read's own transaction"
+        },
+        {
+          "file": "front-end/src/server/ws/apikeys.ts",
+          "find": "await t.audit(\"api.records.read.hourly\", `key ${h.label} (${h.keyId}), ${hourText(h.hour)}:",
+          "what": "the hour's totals once it is over"
         }
       ]
     },
@@ -942,21 +952,32 @@
       "id": "GAP-067",
       "title": "Reads through the company API are not written to the audit log",
       "category": "Not audit-logged",
-      "description": "A Read key (issued by one admin, valid up to 365 days) can list every record of seven registers through GET /api/v1/<collection>. Each read only increments a usage counter and the key's last-used time; no audit entry records which collection was read, when or by which key, while pushes are audited.",
+      "description": "Before this fix: A Read key (issued by one admin, valid up to 365 days) can list every record of seven registers through GET /api/v1/<collection>. Each read only increments a usage counter and the key's last-used time; no audit entry records which collection was read, when or by which key, while pushes are audited.",
       "evidence": [
         {
           "file": "front-end/src/server/ws/apikeys.ts",
-          "find": "return ok({ data: (await t.list<Record<string, unknown>>(kind)).map((x) => strip(x.data)) });",
-          "what": "read returns the whole register with no audit entry"
+          "find": "async function recordRead(t: WsTx, k: ApiKey, collection: string, records: number) {",
+          "what": "every read is added to the key's record of the hour"
         },
         {
           "file": "front-end/src/server/ws/apikeys.ts",
-          "find": "await t.audit(\"api.event.pushed\", `${ev} ${res} ${status}",
-          "what": "pushes are audited"
+          "find": "await t.audit(\"api.records.read\", `key ${k.label} (${k.id}): first read of the ${hourText(hour)}",
+          "what": "the first read of an hour, audited in the read's own transaction"
+        },
+        {
+          "file": "front-end/src/server/ws/apikeys.ts",
+          "find": "await t.audit(\"api.records.read.hourly\", `key ${h.label} (${h.keyId}), ${hourText(h.hour)}:",
+          "what": "the hour's totals once it is over"
+        },
+        {
+          "file": "front-end/src/server/ws/apikeys.ts",
+          "find": "await recordRead(t, a.key, str(r.path[1], 30), data.length);",
+          "what": "called on every served read"
         }
       ],
       "risk": "M",
-      "recommendation": "Write an audit entry per read call (key id, collection, record count, IP), or a rate-limited summary per key and hour."
+      "recommendation": "Write an audit entry per read call (key id, collection, record count, IP), or a rate-limited summary per key and hour.",
+      "fixed": "#PR (not yet released)"
     }
   ]
 }

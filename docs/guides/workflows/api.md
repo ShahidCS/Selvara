@@ -142,7 +142,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Revoke an API key * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
 | Send a test event to a webhook * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only an approved, active webhook. |
 | Run a custom test or push a test event * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
-| Call the company API with a key (/api/v1) * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only through a key the admin created, while they are still an active admin: Read keys list seven registers; Read/Write keys also push events; 600 calls an hour per key. |
+| Call the company API with a key (/api/v1) * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only through a key the admin created, while they are still an active admin: Read keys list seven registers; Read/Write keys also push events; 600 calls an hour per key. Reads are audited per key and hour (api.records.read on the first read of an hour, api.records.read.hourly with the totals once it is over). |
 | Withdraw own key or webhook request * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the requester, while pending. |
 | Rotate a key or signing secret * | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 
@@ -209,7 +209,7 @@ Generated on the server when a second admin approves the webhook (whsec_ plus 32
 
 **What can the /api/v1 API do and as whom?**
 
-Authenticated only by a key in the Authorization header (never the session cookie). A call acts as the key's creator (a Company Admin) in the key's company: Read keys list seven registers; Read/Write keys also push events that custom tests evaluate. Reads are counted but not written to the audit log; pushes are audited.
+Authenticated only by a key in the Authorization header (never the session cookie). A call acts as the key's creator (a Company Admin) in the key's company: Read keys list seven registers; Read/Write keys also push events that custom tests evaluate. Reads are audited per key and hour (the first read of an hour at once, the hour's totals once it is over); pushes are audited.
 
 ## In the demonstration build
 
@@ -224,4 +224,4 @@ From the [gap report](../../rbac-gap-report.md):
 
 | ID | Risk | Status | Finding |
 |---|---|---|---|
-| GAP-067 | Medium | Open | Reads through the company API are not written to the audit log |
+| GAP-067 | Medium | Fixed in #PR (not yet released) | Reads through the company API are not written to the audit log |

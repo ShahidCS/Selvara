@@ -49,3 +49,5 @@
 **Conflicts resolved by owner decision**: old Open questions 1 (no audit on MFA reset), 2 (offboard leaves grants) and the "no role gate" notes are replaced by the rules above.
 
 **Open questions**: (1) Owner subjects (e.g. Owen Hart) are privileged, so an MFA reset needs two approvers; with the three workspace personas only one eligible person exists, so the request is refused ("needs 2 eligible approvers"). (2) Seed people carry job titles, not workspace roles; privilege is derived from grants plus `lib/teamRoles.ts` (demo mapping). (3) Pending offboarding keeps the person listed until approved.
+
+**Security batch 1 (docs/rbac-gap-report.md)**: 'Export selected' in a register table records the export before the file is built: production through `POST /api/ws/exports` (the server checks the row count against the records the person may see and words the entry itself; a refusal stops the download), the demonstration in its own log. The workforce table logs `people.workforce.exported` (GAP-038) and the access grants table `access.inventory.exported` (GAP-041).

@@ -488,7 +488,7 @@
         },
         {
           "file": "front-end/src/components/ui/DataTable.tsx",
-          "find": "const exportSelected = () => {",
+          "find": "const exportSelected = async () => {",
           "what": "browser-side CSV"
         }
       ]

@@ -117,8 +117,8 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Change owner | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Request deletion * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Reason of at least 15 characters; one pending request per item; refused while a legal hold covers evidence. |
-| Decide deletion request * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: A different admin from the requester, within 72 hours, reason of at least 10 characters. Approving is refused while a legal hold covers evidence (rejecting still works). |
+| Request deletion * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Reason of at least 15 characters; one pending request per item; refused while a legal hold covers evidence; refused, with the day it becomes deletable, while the item is younger than the company's retention period, except an item uploaded by mistake (asked within 30 days of upload as uploaded in error or as data that must not be kept). |
+| Decide deletion request * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: A different admin from the requester, within 72 hours, reason of at least 10 characters. Approving is refused while a legal hold covers evidence (rejecting still works), and when the retention period, as it stands then, has not ended (except the uploaded-by-mistake exception, audited as evidence.deleted.uploaded_in_error). |
 | Withdraw deletion request * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the admin who requested it, while pending. |
 | Add a new version * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Adds a history entry with a note; files are not versioned. Resets the review. · Control, Policy & Risk Owner: Same as admin. |
 
@@ -133,7 +133,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 
 - Evidence item: soft delete only, through four-eyes; the row keeps deleted_ms and the database refuses any later change (no restore); a tombstone records requester, approver, reason and each file's name, size and SHA-256.
 - Files: hard-deleted from storage when the item's deletion is approved, and immediately when an admin or owner removes one attachment from evidence not yet accepted (no approval, no tombstone). Accepted evidence keeps its files.
-- Retention purge (database job, off until two super admins switch deletion on) hard-deletes removed evidence and tombstones older than the evidence period (default 84 months, minimum 60), skipping kinds under legal hold. Since v0.4.6 a legal hold on evidence also refuses deletion requests, their approval and file removal (GAP-011, fixed). The manual deletion routes do not check the retention minimum (GAP-090).
+- Retention purge (database job, off until two super admins switch deletion on) hard-deletes removed evidence and tombstones older than the evidence period (default 84 months, minimum 60), skipping kinds under legal hold. Since v0.4.6 a legal hold on evidence also refuses deletion requests, their approval and file removal (GAP-011, fixed). Since GAP-090 an approved deletion is refused while the item is younger than the company's evidence period (request and approval both checked), with the day it becomes deletable; an item uploaded by mistake (deletion asked within 30 days of upload, as uploaded in error or as data that must not be kept) still goes through the second admin and is audited as evidence.deleted.uploaded_in_error.
 - Restore: not implemented.
 
 ## 8. Notifications
@@ -217,4 +217,4 @@ From the [gap report](../../rbac-gap-report.md):
 | GAP-013 | Low | Open | Matrix says analysts accept evidence; code gives it to admins and owners |
 | GAP-014 | Low | Open | Register CSV exports are not recorded |
 | GAP-015 | Low | Open | Database lets a support session read workspace records |
-| GAP-090 | Low | Open | Approved evidence deletion does not check the retention minimum |
+| GAP-090 | Low | Fixed in #PR (not yet released) | Approved evidence deletion does not check the retention minimum |

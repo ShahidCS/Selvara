@@ -729,7 +729,7 @@
         },
         {
           "file": "front-end/src/components/ui/DataTable.tsx",
-          "find": "const exportSelected = () => {",
+          "find": "const exportSelected = async () => {",
           "what": "CSV built in the browser, no server call"
         }
       ]

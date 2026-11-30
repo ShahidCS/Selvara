@@ -111,7 +111,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Reject / return | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Deny at either stage with the same people rules and a reason; the requester is told at the first stage only. · Control, Policy & Risk Owner: As Company Admin. |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Download / export | ❌ | ❌ | ✅ | ✅ | ❌ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: 'Export selected' of the grants table, built in the browser; not audit-logged. · Control, Policy & Risk Owner: As Company Admin. · Employee: Own grants only (what the server returned to them). |
+| Download / export | ❌ | ❌ | ✅ | ✅ | ❌ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: 'Export selected' of the grants table; recorded first as access.inventory.exported (row count checked against the grants the person sees). · Control, Policy & Risk Owner: As Company Admin. · Employee: Own grants only (what the server returned to them). |
 | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Soft delete | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Revoke a grant: not their own; reason of 10+ characters; the grant row is kept with deleted_ms; removal in the source system is a manual follow-up. · Control, Policy & Risk Owner: As Company Admin. |
@@ -195,6 +195,6 @@ From the [gap report](../../rbac-gap-report.md):
 | ID | Risk | Status | Finding |
 |---|---|---|---|
 | GAP-040 | Medium | Fixed in v0.4.7 (#162) | Privileged access can be recorded by one person |
-| GAP-041 | Medium | Open | Access inventory export is not audit-logged |
+| GAP-041 | Medium | Fixed in #PR (not yet released) | Access inventory export is not audit-logged |
 | GAP-042 | Low | Open | UI offers recording and revoking one's own access |
 | GAP-089 | Medium | Fixed in v0.4.7 (#162) | Access reviews of privileged systems can be completed by their creator |

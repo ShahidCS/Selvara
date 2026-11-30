@@ -104,7 +104,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Reject / return | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Same people rules as approving (no step-up); reason of 10+ characters. · Control, Policy & Risk Owner: As Company Admin. |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Download / export | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: 'Export selected' CSV of the workforce (names, roles, MFA status) built in the browser; not audit-logged. · Control, Policy & Risk Owner: As Company Admin. |
+| Download / export | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: 'Export selected' CSV of the workforce (names, roles, MFA status); recorded first as people.workforce.exported (row count checked by the server). · Control, Policy & Risk Owner: As Company Admin. |
 | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Soft delete | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Offboarding: not themselves; password re-confirmed; owned controls and policies go to another admin or owner (a policy version naming them as approver returns to draft); never the last admin; a privileged person needs a second admin or owner. Membership ends (row kept), grants and contractor record are soft-removed. · Control, Policy & Risk Owner: As Company Admin. |
@@ -185,5 +185,5 @@ From the [gap report](../../rbac-gap-report.md):
 | ID | Risk | Status | Finding |
 |---|---|---|---|
 | GAP-037 | Medium | Open | Offboarding leaves risks, issues and AI systems with the leaver |
-| GAP-038 | Medium | Open | Workforce export is not audit-logged |
+| GAP-038 | Medium | Fixed in #PR (not yet released) | Workforce export is not audit-logged |
 | GAP-039 | Low | Open | Owners see 'Reset MFA' but the server refuses them |

@@ -114,7 +114,7 @@ Roles: **Super Admin** = Platform Super Admin (`super`) · **Support** = Platfor
 | Controls & Tests | Bulk import | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Adopt up to 200 controls from the shared library at once (no file import). · Control, Policy & Risk Owner: Same as admin. |
 | Controls & Tests | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Controls & Tests | Attest control * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only when they are the control's named owner. · Control, Policy & Risk Owner: Only when they are the control's named owner. |
-| Controls & Tests | Change control status (manual) * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the named control owner, only when no test is linked, reason of at least 10 characters. · Control, Policy & Risk Owner: Same as admin. |
+| Controls & Tests | Change control status (manual) * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the named control owner, only when no test is linked, reason of at least 10 characters. Pass also needs at least one evidence item linked to the control and accepted by someone other than its owner. · Control, Policy & Risk Owner: Same as admin. |
 | Controls & Tests | Request exception * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: One pending request per control; reason, compensating control and expiry up to 12 months. · Control, Policy & Risk Owner: Same as admin. |
 | Controls & Tests | Withdraw exception request * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the requester, while pending. · Control, Policy & Risk Owner: Only the requester, while pending. |
 | Controls & Tests | Map control to a framework requirement * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
@@ -140,8 +140,8 @@ Roles: **Super Admin** = Platform Super Admin (`super`) · **Support** = Platfor
 | Evidence | Change owner | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Evidence | Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Evidence | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Evidence | Request deletion * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Reason of at least 15 characters; one pending request per item; refused while a legal hold covers evidence. |
-| Evidence | Decide deletion request * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: A different admin from the requester, within 72 hours, reason of at least 10 characters. Approving is refused while a legal hold covers evidence (rejecting still works). |
+| Evidence | Request deletion * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Reason of at least 15 characters; one pending request per item; refused while a legal hold covers evidence; refused, with the day it becomes deletable, while the item is younger than the company's retention period, except an item uploaded by mistake (asked within 30 days of upload as uploaded in error or as data that must not be kept). |
+| Evidence | Decide deletion request * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: A different admin from the requester, within 72 hours, reason of at least 10 characters. Approving is refused while a legal hold covers evidence (rejecting still works), and when the retention period, as it stands then, has not ended (except the uploaded-by-mistake exception, audited as evidence.deleted.uploaded_in_error). |
 | Evidence | Withdraw deletion request * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the admin who requested it, while pending. |
 | Evidence | Add a new version * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Adds a history entry with a note; files are not versioned. Resets the review. · Control, Policy & Risk Owner: Same as admin. |
 | Policies | View (list) | ❌ | ❌ | ✅ | ✅ | ⚠️ | ✅ | ⚠️ | ❌ | ❌ | Risk Analyst: No Policies module (403); sees published policies (live text only) in My Work. · Employee: All policies, but draft and approved-unpublished versions have body, note and approval reason blanked; the change log and emergency exceptions are included. · External Auditor: Only policies shared with an engagement assigned to them while access is live; reader view; mapped controls limited to those shared; member ids removed. |
@@ -233,7 +233,7 @@ Roles: **Super Admin** = Platform Super Admin (`super`) · **Support** = Platfor
 | Risk Register | Reject / return | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Request changes on a Submitted risk only, with a note; the submitter is told. No self-exclusion on returning. |
 | Risk Register | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Risk Register | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Company Admin: Board minutes are recorded as a reference or file NAME only; no file is uploaded. |
-| Risk Register | Download / export | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | Company Admin: Export (whole register CSV) is recorded as risk.register.exported; 'Export selected' in the register table is built in the browser and not recorded. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
+| Risk Register | Download / export | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | Company Admin: Export (whole register CSV) is recorded as risk.register.exported; 'Export selected' in the register table is recorded first as risk.selection.exported (row count checked by the server). · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
 | Risk Register | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Risk Register | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Risk Register | Soft delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
@@ -263,7 +263,7 @@ Roles: **Super Admin** = Platform Super Admin (`super`) · **Support** = Platfor
 | People & Devices | Reject / return | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Same people rules as approving (no step-up); reason of 10+ characters. · Control, Policy & Risk Owner: As Company Admin. |
 | People & Devices | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | People & Devices | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| People & Devices | Download / export | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: 'Export selected' CSV of the workforce (names, roles, MFA status) built in the browser; not audit-logged. · Control, Policy & Risk Owner: As Company Admin. |
+| People & Devices | Download / export | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: 'Export selected' CSV of the workforce (names, roles, MFA status); recorded first as people.workforce.exported (row count checked by the server). · Control, Policy & Risk Owner: As Company Admin. |
 | People & Devices | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | People & Devices | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | People & Devices | Soft delete | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Offboarding: not themselves; password re-confirmed; owned controls and policies go to another admin or owner (a policy version naming them as approver returns to draft); never the last admin; a privileged person needs a second admin or owner. Membership ends (row kept), grants and contractor record are soft-removed. · Control, Policy & Risk Owner: As Company Admin. |
@@ -285,7 +285,7 @@ Roles: **Super Admin** = Platform Super Admin (`super`) · **Support** = Platfor
 | Access | Reject / return | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Deny at either stage with the same people rules and a reason; the requester is told at the first stage only. · Control, Policy & Risk Owner: As Company Admin. |
 | Access | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Access | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Access | Download / export | ❌ | ❌ | ✅ | ✅ | ❌ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: 'Export selected' of the grants table, built in the browser; not audit-logged. · Control, Policy & Risk Owner: As Company Admin. · Employee: Own grants only (what the server returned to them). |
+| Access | Download / export | ❌ | ❌ | ✅ | ✅ | ❌ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: 'Export selected' of the grants table; recorded first as access.inventory.exported (row count checked against the grants the person sees). · Control, Policy & Risk Owner: As Company Admin. · Employee: Own grants only (what the server returned to them). |
 | Access | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Access | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Access | Soft delete | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Revoke a grant: not their own; reason of 10+ characters; the grant row is kept with deleted_ms; removal in the source system is a manual follow-up. · Control, Policy & Risk Owner: As Company Admin. |
@@ -481,7 +481,7 @@ Roles: **Super Admin** = Platform Super Admin (`super`) · **Support** = Platfor
 | Team & Rules (users and company administration) | Reject / return | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Same people rules as approving (the requester cannot reject their own request; they withdraw it); a reason of 10+ characters; a rejection ends the request. |
 | Team & Rules (users and company administration) | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Team & Rules (users and company administration) | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Team & Rules (users and company administration) | Download / export | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Client-side CSV of the selected member or invitation rows already on screen (names, work emails, roles); not written to the audit log. |
+| Team & Rules (users and company administration) | Download / export | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: CSV of the selected member or invitation rows (names, work emails, roles); recorded first as team.members.exported or team.invitations.exported (row count checked by the server). |
 | Team & Rules (users and company administration) | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Team & Rules (users and company administration) | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Team & Rules (users and company administration) | Soft delete | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Revoke a pending, unexpired invitation (kept as Revoked, token hash cleared). Removing a member is People › Offboard (extra action below). |
@@ -548,7 +548,7 @@ Roles: **Super Admin** = Platform Super Admin (`super`) · **Support** = Platfor
 | API, Webhooks & Custom Tests | Revoke an API key * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
 | API, Webhooks & Custom Tests | Send a test event to a webhook * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only an approved, active webhook. |
 | API, Webhooks & Custom Tests | Run a custom test or push a test event * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
-| API, Webhooks & Custom Tests | Call the company API with a key (/api/v1) * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only through a key the admin created, while they are still an active admin: Read keys list seven registers; Read/Write keys also push events; 600 calls an hour per key. |
+| API, Webhooks & Custom Tests | Call the company API with a key (/api/v1) * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only through a key the admin created, while they are still an active admin: Read keys list seven registers; Read/Write keys also push events; 600 calls an hour per key. Reads are audited per key and hour (api.records.read on the first read of an hour, api.records.read.hourly with the totals once it is over). |
 | API, Webhooks & Custom Tests | Withdraw own key or webhook request * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the requester, while pending. |
 | API, Webhooks & Custom Tests | Rotate a key or signing secret * | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | AI Assistant | View (list) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
@@ -811,7 +811,7 @@ Roles: **Super Admin** = Platform Super Admin (`super`) · **Support** = Platfor
 | Audit Logs (platform) | Reject / return | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Audit Logs (platform) | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Audit Logs (platform) | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Audit Logs (platform) | Download / export | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Client-side CSV of selected rows among the newest 300; no server export and no audit entry. · Platform Support: Same. |
+| Audit Logs (platform) | Download / export | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Server export of every platform entry of a range of days (paged, not only the newest 300), recorded as adminlog.exported with the range and row count; no elevation. · Platform Support: Same. |
 | Audit Logs (platform) | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Audit Logs (platform) | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Audit Logs (platform) | Soft delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |

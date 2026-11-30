@@ -743,18 +743,28 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Client-side CSV of the selected member or invitation rows already on screen (names, work emails, roles); not written to the audit log."
+        "admin": "CSV of the selected member or invitation rows (names, work emails, roles); recorded first as team.members.exported or team.invitations.exported (row count checked by the server)."
       },
       "sources": [
         {
-          "file": "front-end/src/features/team/ApiTeam.tsx",
-          "find": "exportName=\"members\"",
-          "what": "member table offers CSV export"
+          "file": "front-end/src/server/ws/routes.ts",
+          "find": "\"team.members.exported\": \"team\", \"team.invitations.exported\": \"team\"",
+          "what": "the export kinds"
         },
         {
-          "file": "front-end/src/components/ui/DataTable.tsx",
-          "find": "const ok = downloadText(",
-          "what": "export is built in the browser, no server call"
+          "file": "front-end/src/server/ws/routes.ts",
+          "find": "if (a.role !== \"admin\") refuse(\"Not permitted.\"); // the member and invitation lists are company admins' only",
+          "what": "company admins only, like the lists"
+        },
+        {
+          "file": "front-end/src/features/team/ApiTeam.tsx",
+          "find": "onExport={(rs, n) => recordTableExport(\"team.members.exported\", rs.length, n)}",
+          "what": "the member table records the export first"
+        },
+        {
+          "file": "front-end/src/features/team/ApiTeam.tsx",
+          "find": "onExport={(rs, n) => recordTableExport(\"team.invitations.exported\", rs.length, n)}",
+          "what": "the invitation table records the export first"
         }
       ]
     },
@@ -1293,21 +1303,32 @@
       "id": "GAP-066",
       "title": "Member list CSV export is not audit-logged",
       "category": "Not audit-logged",
-      "description": "The production member and invitation tables offer a CSV export of selected rows (names, work emails, roles). It is built in the browser and leaves no audit entry, although it exports personal data.",
+      "description": "Before this fix: The production member and invitation tables offer a CSV export of selected rows (names, work emails, roles). It is built in the browser and leaves no audit entry, although it exports personal data.",
       "evidence": [
         {
-          "file": "front-end/src/features/team/ApiTeam.tsx",
-          "find": "exportName=\"members\"",
-          "what": "export offered on the member table"
+          "file": "front-end/src/server/ws/routes.ts",
+          "find": "\"team.members.exported\": \"team\", \"team.invitations.exported\": \"team\"",
+          "what": "the export kinds"
         },
         {
-          "file": "front-end/src/components/ui/DataTable.tsx",
-          "find": "const ok = downloadText(",
-          "what": "client-side export with no server call"
+          "file": "front-end/src/server/ws/routes.ts",
+          "find": "if (a.role !== \"admin\") refuse(\"Not permitted.\"); // the member and invitation lists are company admins' only",
+          "what": "company admins only, like the lists"
+        },
+        {
+          "file": "front-end/src/features/team/ApiTeam.tsx",
+          "find": "onExport={(rs, n) => recordTableExport(\"team.members.exported\", rs.length, n)}",
+          "what": "the member table records the export first"
+        },
+        {
+          "file": "front-end/src/features/team/ApiTeam.tsx",
+          "find": "onExport={(rs, n) => recordTableExport(\"team.invitations.exported\", rs.length, n)}",
+          "what": "the invitation table records the export first"
         }
       ],
       "risk": "M",
-      "recommendation": "Record member and invitation exports through POST ws/exports (an allowed export kind) before the file is built."
+      "recommendation": "Record member and invitation exports through POST ws/exports (an allowed export kind) before the file is built.",
+      "fixed": "#PR (not yet released)"
     }
   ]
 }

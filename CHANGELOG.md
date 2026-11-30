@@ -4,6 +4,17 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+Security batch 1 from the access-control gap report: eight findings, all approved by the owner. No migration (the schema stays at 19), no new secret or setting.
+
+### Security
+- Table exports are audited: 'Export selected' on the risk register, People (workforce), the access inventory and the Team member and invitation lists records the export through `POST /api/ws/exports` before the file is built (`risk.selection.exported`, `people.workforce.exported`, `access.inventory.exported`, `team.members.exported`, `team.invitations.exported`). The server checks the row count against the records the person may see and words the entry itself; a refusal stops the download. Member and invitation exports are company admins' only (GAP-032, GAP-038, GAP-041, GAP-066).
+- The Admin Console audit log export goes through the server (`POST /api/admin/audit/export`): every platform entry of a range of days, paged rather than only the newest 300, recorded as `adminlog.exported` with the range and the row count (GAP-082).
+- Reads through the key-authenticated company API are audited per key and hour: `api.records.read` on the first read of each hour (in the read's own transaction), and `api.records.read.hourly` with the hour's calls, records per collection and addresses once the hour is over (GAP-067).
+- Evidence retention on deletion (owner decision): an approved deletion of evidence younger than the company's retention period is refused, at request and at approval, with the day it becomes deletable. An item uploaded by mistake (asked within 30 days of upload, as uploaded in error or as data that must not be kept) is still deleted with the second admin's approval and audited as `evidence.deleted.uploaded_in_error` (GAP-090).
+- A manual control Pass needs independent evidence (owner decision): at least one evidence item linked to the control and accepted by someone other than the control owner. Without it the owner may set Needs evidence or Fail. Evidence now records the controls it supports; changing them sends accepted evidence back to review (GAP-091).
+
+**Behaviour people will notice:** the evidence deletion dialog asks why (retention period over, uploaded in error, or data that must not be kept); recent evidence can no longer be deleted for other reasons. Controls without automated tests cannot be set to Pass by hand until linked evidence is accepted by someone other than the owner.
+
 ### Changed
 - Deploys of the production app check `/api/system/ready` after the header check (`.github/scripts/smoke-ready.sh`): a database missing a migration now fails the deploy instead of answering 503 unnoticed. The demonstration build has no database and is not checked.
 - HSTS now carries `preload` (every subdomain is HTTPS-only, the owner's decision), and the deploy header check requires `max-age` of at least a year, `includeSubDomains` and `preload`. Owner action: submit the production domain at hstspreload.org.

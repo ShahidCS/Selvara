@@ -866,7 +866,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Only the named control owner, only when no test is linked, reason of at least 10 characters.",
+        "admin": "Only the named control owner, only when no test is linked, reason of at least 10 characters. Pass also needs at least one evidence item linked to the control and accepted by someone other than its owner.",
         "owner": "Same as admin."
       },
       "sources": [
@@ -879,6 +879,16 @@
           "file": "front-end/src/lib/rulesWs.ts",
           "find": "export function setStatusBlock(role: string, isOwner: boolean, owner: string, linkedTests: number): string | null {",
           "what": "no linked tests; admin or owner role; the named owner"
+        },
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "const backing = status === \"Pass\" ? independentEvidence((await t.list<Evidence>(\"evidence\")).map((y) => y.data), id, (e) => e.review.byId === x.ownerId) : [];",
+          "what": "linked evidence accepted by someone other than the owner"
+        },
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "refuse(passEvidenceBlock(status, backing.length));",
+          "what": "Pass refused without it"
         }
       ],
       "extra": true
@@ -1197,26 +1207,32 @@
       "id": "GAP-091",
       "title": "A control's creator can name themselves owner and declare it Pass alone",
       "category": "Missing segregation of duties",
-      "description": "Since the fix for GAP-005, no one can take an existing control over by reassignment, test a control they own or deactivate its tests. Other routes still give a person a control they then declare Pass alone: creating a custom control or adopting library controls can name the acting admin or owner as the owner, and offboarding a non-privileged control owner (one admin, at once) can transfer their controls to the offboarding admin. The owner of a control without tests sets its status to Pass (with a reason) and attests it alone, as SOD_MATRIX's Control row allows; nothing independent confirms a manual Pass.",
+      "description": "Before this fix: Since the fix for GAP-005, no one can take an existing control over by reassignment, test a control they own or deactivate its tests. Other routes still give a person a control they then declare Pass alone: creating a custom control or adopting library controls can name the acting admin or owner as the owner, and offboarding a non-privileged control owner (one admin, at once) can transfer their controls to the offboarding admin. The owner of a control without tests sets its status to Pass (with a reason) and attests it alone, as SOD_MATRIX's Control row allows; nothing independent confirms a manual Pass.",
       "evidence": [
         {
           "file": "front-end/src/lib/rulesWs.ts",
-          "find": "export function setStatusBlock(role: string, isOwner: boolean, owner: string, linkedTests: number): string | null {",
-          "what": "the owner sets a manual status alone"
+          "find": "export const passEvidenceBlock = (status: string, independent: number): string | null =>",
+          "what": "the rule"
         },
         {
           "file": "front-end/src/server/ws/assurance.ts",
-          "find": "const owner = await memberRef(d, c.actor, { id: r.body.ownerId });",
-          "what": "adoption takes any member as owner, the actor included"
+          "find": "const backing = status === \"Pass\" ? independentEvidence((await t.list<Evidence>(\"evidence\")).map((y) => y.data), id, (e) => e.review.byId === x.ownerId) : [];",
+          "what": "linked evidence accepted by someone other than the owner"
         },
         {
-          "file": "front-end/src/server/ws/people.ts",
-          "find": "const to = pickOne(members.filter((m) => [\"admin\", \"owner\"].includes(m.role) && m.id !== pid)",
-          "what": "offboarding can transfer owned controls to the offboarding admin"
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "refuse(passEvidenceBlock(status, backing.length));",
+          "what": "Pass refused without it"
+        },
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "const links = await controlLinks(t, r.body.controls);",
+          "what": "evidence names the controls it supports; changing them sends it back to review"
         }
       ],
       "risk": "L",
-      "recommendation": "Require a second person (or accepted evidence) for a manual Pass, or a linked test recorded by someone else; or name someone other than the creator as owner when controls are created or adopted."
+      "recommendation": "Require a second person (or accepted evidence) for a manual Pass, or a linked test recorded by someone else; or name someone other than the creator as owner when controls are created or adopted.",
+      "fixed": "#PR (not yet released)"
     }
   ]
 }
