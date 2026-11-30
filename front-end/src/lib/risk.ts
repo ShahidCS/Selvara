@@ -42,8 +42,17 @@ const PRODUCTION = (process.env.NEXT_PUBLIC_API_MODE || "mock") === "http"; // p
 export interface RiskParty { id?: string; party: string; req: string; loc: string; links: string[] }
 /** Mutable (the prototype mutated this list in place). */
 export const RISK_PARTIES: RiskParty[] = PRODUCTION ? [] : clone(refs.RISK_PARTIES);
-export interface RiskSnapshot { id: string; at: string; count: number; scope: string; hash: string; by: string; shared: boolean; sha256?: string }
+/** `sharedWith`: the engagements management shared the snapshot with (production sends it; the demonstration reads its engagements). */
+export interface RiskSnapshot { id: string; at: string; count: number; scope: string; hash: string; by: string; shared?: boolean; sharedWith?: string[]; sha256?: string }
 export const RISK_SNAPSHOTS: RiskSnapshot[] = [];
+/** Production: engagements whose auditor's access is live (from the server, with the register). */
+export const RISK_LIVE_AUDITS: { id: string; name: string; auditor: string }[] = [];
+/** GAP-021: engagements whose auditor has live access now (the Risk screen warns before a snapshot is taken while there is one). */
+export const liveAudits = (): { id: string; name: string; auditor: string }[] =>
+  PRODUCTION ? RISK_LIVE_AUDITS : (DATA.audits || []).filter((a) => a.auditorAccess === "granted" && a.stage !== "Complete").map((a) => ({ id: String(a.id), name: String(a.name), auditor: String(a.auditor ?? "") }));
+/** GAP-021: the engagements a snapshot is shared with: only those management chose (never by time alone). */
+export const snapshotSharedWith = (s: RiskSnapshot): string[] =>
+  PRODUCTION ? s.sharedWith ?? [] : (DATA.audits || []).filter((a) => (a.sharedSnapshots || []).includes(s.id)).map((a) => `${a.id} ${a.name}`);
 
 const isoPlusDays = (ms: number) => new Date(Date.now() + ms).toISOString().slice(0, 10);
 export const isoInDays = (d: number) => isoPlusDays(d * 864e5);

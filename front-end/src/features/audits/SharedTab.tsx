@@ -1,11 +1,14 @@
 import Link from "next/link";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { Empty, Icon, Table } from "@/components/ui";
 import type { LayerApi } from "@/components/shell/LayerProvider";
 import { DATA } from "@/lib/data";
 import { bumpData } from "@/lib/store";
 import { useGo } from "@/lib/route";
 import * as svc from "@/services/audits";
+import { g4Meta } from "@/services/ws";
+import { RISK_SNAPSHOTS } from "@/lib/risk";
+import { API_ON } from "@/lib/rbac";
 import { attempt } from "./util";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -36,6 +39,40 @@ function ShareAdd({ L, id, kind, have }: { L: LayerApi; id: string; kind: svc.Sh
         </select></div>
       <button className="btn btn-secondary sm" disabled={!chosen} onClick={share}><Icon name="plus" />Share {k.one}</button>
     </div>
+  );
+}
+
+type Snap = { id: string; at: string; count: number; scope: string; hash: string };
+/** GAP-021: risk register snapshots are shared with this engagement only when management chooses one here (never by an access window). */
+function SnapshotShare({ L, a, editable, canManage }: { L: LayerApi; a: any; editable: boolean; canManage: boolean }) {
+  const metaSnaps = useSyncExternalStore(g4Meta.subscribe, () => g4Meta.get().riskSnapshots, () => g4Meta.get().riskSnapshots);
+  const all: Snap[] = API_ON ? metaSnaps ?? [] : RISK_SNAPSHOTS;
+  const ids = svc.sharedSnapshotsOf(a); const opts = all.filter((s) => !ids.includes(s.id));
+  const [pick, setPick] = useState(""); const chosen = opts.some((s) => s.id === pick) ? pick : opts[0]?.id ?? "";
+  const set = (sid: string, on: boolean) => attempt(L, async () => { await svc.setSnapshotShared(a.id, sid, on); L.toast(on ? `${sid} shared with the auditor` : `${sid} is no longer shared`); setPick(""); bumpData(); });
+  const shown: Snap[] = ids.map((x) => all.find((s) => s.id === x) ?? (a.snapshots || []).find((s: Snap) => s.id === x) ?? { id: x, at: "", count: 0, scope: "", hash: "" });
+  return (
+    <section aria-labelledby="sh-h-snapshots" style={{ marginBottom: 18 }}>
+      <div className="sectitle" id="sh-h-snapshots">Risk register snapshots <span className="tag" style={{ marginLeft: 4 }}>{ids.length}</span></div>
+      <p className="field help" style={{ margin: "0 0 8px" }}>A snapshot holds the register with owners, scores and acceptances. It is shared only with the engagements you choose.</p>
+      {editable ? (
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end", margin: "0 0 10px" }}>
+          <div className="field" style={{ margin: 0, flex: "2 1 220px" }}><label htmlFor="sh-pick-snapshots">Snapshot to share</label>
+            <select className="select" id="sh-pick-snapshots" value={chosen} onChange={(e) => setPick(e.target.value)} disabled={!opts.length}>
+              {opts.length ? opts.map((s) => <option key={s.id} value={s.id}>{s.id} — {s.at} · {s.count} risks · {s.scope}</option>) : <option value="">Nothing to add</option>}
+            </select></div>
+          <button className="btn btn-secondary sm" disabled={!chosen} onClick={() => set(chosen, true)}><Icon name="plus" />Share snapshot</button>
+        </div>
+      ) : null}
+      {ids.length ? (
+        <Table cols={[{ t: "ID" }, { t: "Taken" }, { t: "Content" }, ...(editable ? [{ t: "" }] : [])]}>
+          {shown.map((s) => (
+            <tr key={s.id}><td className="strong num">{s.id}</td><td>{s.at || <span style={{ color: "var(--muted)" }}>Not available</span>}</td><td>{s.count ? `${s.count} risks · ${s.scope}` : "—"}</td>
+              {editable ? <td className="r"><button className="btn btn-ghost sm" aria-label={`Stop sharing ${s.id}`} onClick={() => set(s.id, false)}><Icon name="x" />Remove</button></td> : null}</tr>
+          ))}
+        </Table>
+      ) : <Empty icon="risk" title="No snapshots shared">{canManage ? "Share a register snapshot only if this engagement needs it." : "Management has not shared any yet."}</Empty>}
+    </section>
   );
 }
 
@@ -70,6 +107,7 @@ export function SharedTab({ L, a, canManage }: { L: LayerApi; a: any; canManage:
           </section>
         );
       })}
+      <SnapshotShare L={L} a={a} editable={editable} canManage={canManage} />
     </>
   );
 }

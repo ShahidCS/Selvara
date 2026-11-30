@@ -355,8 +355,9 @@ export function takeSnapshot(scopeIn: string): Promise<Res<{ count: number; scop
     const pool = scope === "approved" ? DATA.risks.filter((r) => r.review === "Approved") : DATA.risks;
     const payload = pool.map((r) => [r.id, sInh(r), sCur(r), sRes(r), r.treat, r.status, r.review, r.reviewed].join("|")).join("\n");
     const hash = (hashStr(payload) + hashStr(payload.split("").reverse().join(""))).slice(0, 12);
-    const inAudit = !!DATA.audits && DATA.audits.some((a) => a.stage === "Fieldwork" || a.stage === "Planned");
-    RISK_SNAPSHOTS.unshift({ id: "RS-" + String(RISK_SNAPSHOTS.length + 1).padStart(3, "0"), at: nowStamp(), count: pool.length, scope: scope === "approved" ? "Approved risks" : "All risks", hash, by: getMe().name, shared: inAudit });
+    /* GAP-021: shared with no engagement until management shares it from the engagement (services/audits setSnapshotShared) */
+    const id = "RS-" + String(RISK_SNAPSHOTS.length + 1).padStart(3, "0");
+    RISK_SNAPSHOTS.unshift({ id, at: nowStamp(), count: pool.length, scope: scope === "approved" ? "Approved risks" : "All risks", hash, by: getMe().name });
     return { ok: true, count: pool.length, scope, hash };
   }, () => post<Res<{ count: number; scope: string; hash: string }>>("/risks/snapshots", { scope: scopeIn }));
 }

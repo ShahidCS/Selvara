@@ -15,6 +15,7 @@ import {
   riskScore, riskSubmitBlock, roleBlock,
 } from "@/lib/rulesWs";
 import type { Deps } from "../types";
+import { liveEngagements, sharedSnapshotsOf, type Audit } from "./audits";
 import { approvalsView, invalid, memberRef, membersOf, missing, modAllowed, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
 import { WsConflict, type Actor, type Rec, type WsTx } from "./store";
 
@@ -42,7 +43,8 @@ export interface Risk {
   /** Who approved the review (cleared when a material change sends it back to Draft, GAP-030). */ approvedBy?: string; approvedById?: string; approvedAt?: string;
 }
 export interface RiskParty { id: string; party: string; req: string; loc: string; links: string[] }
-export interface RiskSnapshot { id: string; at: string; count: number; scope: string; hash: string; sha256: string; by: string; byId: string; shared: boolean; content: unknown[] }
+/** `shared` is kept on older records only; whether a snapshot is shared, and with which engagements, is read from the engagements (GAP-021). */
+export interface RiskSnapshot { id: string; at: string; count: number; scope: string; hash: string; sha256: string; by: string; byId: string; shared?: boolean; content: unknown[] }
 interface ImportRow { id: string; title: string; cat: string; owner: string; l: number; i: number; rl: number; ri: number; treat: string; status: string; due: string; controls: string }
 interface StagedImport { id: string; fileName: string; rows: ImportRow[]; nNew: number; nUpd: number; importer: string; importerId: string; approvalId: string; applied: boolean }
 
@@ -143,11 +145,15 @@ export async function sweepRisk(t: WsTx) {
 export async function riskData(d: Deps, t: WsTx) {
   await sweepRisk(t);
   const names = new Map((await membersOf(d, t.actor)).map((m) => [m.id, m.name]));
-  const snapshots = (await t.list<RiskSnapshot>("risk-snapshot")).map((x) => { const { content: _c, ...s } = x.data; void _c; return s; }).reverse();
+  const audits = (await t.list<Audit>("audit")).map((x) => x.data);
+  /* GAP-021: a snapshot is shared only with the engagements management shared it with */
+  const sharedWith = (id: string) => audits.filter((a) => sharedSnapshotsOf(a).includes(id)).map((a) => `${a.id} ${a.name}`);
+  const snapshots = (await t.list<RiskSnapshot>("risk-snapshot")).map((x) => { const { content: _c, ...s } = x.data; void _c; const w = sharedWith(s.id); return { ...s, shared: w.length > 0, sharedWith: w }; }).reverse();
   return {
     risks: (await t.list<Risk>("risk")).map((x) => x.data),
     parties: (await t.list<RiskParty>("risk-party")).map((x) => x.data),
     snapshots, approvals: await approvalsView(t, RISK_KINDS, names),
+    /** engagements whose auditor has live access: the screen warns before a snapshot is taken */ liveAudits: liveEngagements(audits, t.now),
   };
 }
 
@@ -486,11 +492,9 @@ export function riskRoutes(h: WsHelpers) {
       const content = pool.map((x) => ({ id: x.id, title: x.title, cat: x.cat, owner: x.owner, l: x.l, i: x.i, cl: x.cl, ci: x.ci, rl: x.rl, ri: x.ri, treat: x.treat, status: x.status, review: x.review, reviewed: x.reviewed, linked: x.linked, acceptance: x.acceptance ? { by: x.acceptance.by, until: x.acceptance.until, board: x.acceptance.board?.ref ?? null } : null }));
       const sha256 = createHash("sha256").update(JSON.stringify(content)).digest("hex");
       const id = `RS-${String(await t.next("risk-snapshot", 0)).padStart(3, "0")}`;
-      // shared with the auditor of any engagement whose access is live now (they download it from the engagement, server/ws/audits.ts)
-      const today = isoDayOf(t.now);
-      const shared = (await t.list<{ access?: { status: string; until?: string; untilAt?: number } }>("audit")).some((x) => x.data.access?.status === "granted" && (x.data.access.untilAt ? t.now < x.data.access.untilAt : (x.data.access.until ?? "") >= today));
+      // GAP-021: shared with no engagement until management shares it from the engagement (server/ws/audits.ts), whatever access is live now
       const at = new Date(t.now).toISOString().slice(0, 16).replace("T", " ");
-      await t.insert("risk-snapshot", id, { id, at, count: pool.length, scope: scope === "approved" ? "Approved risks" : "All risks", hash: sha256.slice(0, 12), sha256, by: c.actor.name, byId: c.actor.id, shared, content } satisfies RiskSnapshot);
+      await t.insert("risk-snapshot", id, { id, at, count: pool.length, scope: scope === "approved" ? "Approved risks" : "All risks", hash: sha256.slice(0, 12), sha256, by: c.actor.name, byId: c.actor.id, content } satisfies RiskSnapshot);
       await t.audit("risk.register.snapshot", `${pool.length} risks (${scope}), SHA-256 ${sha256}`, "Risk");
       return ok({ ok: true, count: pool.length, scope, hash: sha256.slice(0, 12) });
     });

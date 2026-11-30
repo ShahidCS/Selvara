@@ -7,6 +7,7 @@ import { baseRole, getActor, SodError } from "@/lib/sod";
 import { guard, isoDay, reasonText, roleReason, samePerson } from "@/lib/grcSod";
 import { apiFetch, viaApi } from "./http";
 import { API_ON } from "@/lib/rbac";
+import { RISK_SNAPSHOTS } from "@/lib/risk";
 import { wsPost } from "./ws";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -268,6 +269,28 @@ export function scopedTests<T extends { controls: string[] }>(list: T[]): T[] {
   return list.filter((x) => x.controls.some((c) => s.controls.has(c))).map((x) => ({ ...x, controls: x.controls.filter((c) => s.controls.has(c)) }));
 }
 
+/* ---------- GAP-021: risk register snapshots, shared only by an explicit choice ---------- */
+/** The snapshots management shared with this engagement (missing: none). Nothing is shared by an access window alone. */
+export const sharedSnapshotsOf = (a: any): string[] => (Array.isArray(a?.sharedSnapshots) ? a.sharedSnapshots : []);
+/** Management shares (on) or stops sharing one risk register snapshot with the engagement's auditor. The server checks it again. */
+export function setSnapshotShared(id: string, snapshotId: string, on: boolean) {
+  return viaApi(() => {
+    const a = need(id); guard(whyCannotManage());
+    if (a.stage === "Complete") throw new SodError("This engagement is complete and locked.");
+    const ids = sharedSnapshotsOf(a); const has = ids.includes(snapshotId);
+    if (on) {
+      if (has) return true;
+      if (!RISK_SNAPSHOTS.some((s) => s.id === snapshotId)) throw new SodError("Unknown snapshot: choose one of the register's snapshots.");
+      if (ids.length >= SHARE_MAX) throw new SodError(`At most ${SHARE_MAX} snapshots can be shared with one engagement.`);
+      a.sharedSnapshots = [...ids, snapshotId];
+    } else {
+      if (!has) return true;
+      a.sharedSnapshots = ids.filter((x) => x !== snapshotId);
+    }
+    wsLog(on ? "audit.snapshot.shared" : "audit.snapshot.unshared", `${a.id} ${a.name}: risk register snapshot ${snapshotId} by ${getActor().name}`, "Audit");
+    return true;
+  }, () => post<boolean>(`/audits/${enc(id)}/snapshots`, { snapshotId, on }));
+}
 /** Production: a risk register snapshot shared with this engagement's auditor, as JSON text for download. */
 export async function sharedSnapshot(id: string, sid: string): Promise<string> {
   return JSON.stringify(await apiFetch<unknown>(`/ws/audits/${enc(id)}/snapshots/${enc(sid)}`), null, 2);

@@ -110,7 +110,7 @@ describe("audits", () => {
     for (const a of ["audit.created", "audit.auditor.access.granted", "audit.ir.raised", "audit.finding.drafted", "audit.ir.answered", "audit.finding.promoted", "audit.finding.rejected", "audit.pbc.added", "audit.stage.advanced", "audit.auditor.access.ended"]) expect(log(a).length, a).toBeGreaterThan(0);
   });
 
-  it("advancing to Complete without an auditor applies the same reason rule; access ends by itself; snapshots are shared while access runs", async () => {
+  it("advancing to Complete without an auditor applies the same reason rule; access ends by itself; a snapshot management shares is downloadable while access runs", async () => {
     const { jordan, mo } = await team();
     const { id } = body<{ id: string }>(await call("POST", "ws/audits", { name: "Internal GDPR review" }, jordan.cookie));
     await call("POST", `ws/audits/${id}/pbc`, { item: "RoPA" }, jordan.cookie);
@@ -121,7 +121,10 @@ describe("audits", () => {
     await call("POST", `ws/audits/${id2}/auditor-access`, { auditorId: mo.id, until: day(3) }, jordan.cookie);
     await call("POST", "ws/risks", { title: "Shared risk", ownerId: jordan.id }, jordan.cookie);
     const snap = body<{ hash: string }>(await call("POST", "ws/risks/snapshots", { scope: "all" }, jordan.cookie));
-    expect(body<{ snapshots: { shared: boolean }[] }>(await call("GET", "ws/data/risk", {}, jordan.cookie)).snapshots[0].shared).toBe(true);
+    expect(body<{ snapshots: { shared: boolean }[] }>(await call("GET", "ws/data/risk", {}, jordan.cookie)).snapshots[0].shared).toBe(false); // GAP-021: not by access alone
+    expect((await audit(mo.cookie, id2)).snapshots).toHaveLength(0);
+    const sid = body<{ snapshots: { id: string }[] }>(await call("GET", "ws/data/risk", {}, jordan.cookie)).snapshots[0].id;
+    expect((await call("POST", `ws/audits/${id2}/snapshots`, { snapshotId: sid }, jordan.cookie)).status).toBe(200);
     const a = await audit(mo.cookie, id2); expect(a.snapshots).toHaveLength(1);
     expect(JSON.stringify(a)).not.toContain(jordan.id); // no internal user ids for the external auditor
     const content = body<{ sha256: string; content: { title: string }[] }>(await call("GET", `ws/audits/${id2}/snapshots/${a.snapshots[0].id}`, {}, mo.cookie));

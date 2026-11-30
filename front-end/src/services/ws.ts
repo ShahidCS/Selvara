@@ -10,7 +10,7 @@ import { approvals, type Approval } from "@/lib/approvals";
 import { delegations } from "@/lib/delegation";
 import { setAcks, setTasks } from "@/lib/me";
 import { ACCESS_REQUESTS, ACCESS_REVIEWS, VENDOR_REQS } from "@/lib/requests";
-import { RISK_ENT, RISK_PARTIES, RISK_SNAPSHOTS } from "@/lib/risk";
+import { RISK_ENT, RISK_LIVE_AUDITS, RISK_PARTIES, RISK_SNAPSHOTS } from "@/lib/risk";
 import { riskNormRows } from "@/lib/riskData";
 import { sectionsOf } from "@/lib/trustSections";
 import { ANSWER_LIB, INCIDENT, KB_DOCS, SCHED_PACKS, STANDARD_TERMS, TRUST, TRUST_FAQ, TRUST_SUBPROC, TRUST_UPDATES } from "@/lib/trustData";
@@ -41,7 +41,8 @@ export interface WsAuditLog { firstBad: number | null; verifiedAt: string | null
 export const g4Meta = createStore<{ contacts: { id: string; name: string }[]; vendorQs: WsVendorQ[]; /** email is set up (the vendor portal can be used) */ mail?: boolean;
   /** The anonymous public Trust Center page (group 8b), for admins and owners. */ trustPage?: { on: boolean; ref: string; since: string; by: string; pending: string | null; mail: boolean } | null;
   /** The pending request to show the live control status (F1-02), for admins and owners. */ trustSectionsPending?: string | null; assigned: WsVendorQ[]; trustPublic: WsTrustPublic | null; incidents: any[]; subscribers: number;
-  auditors: { id: string; name: string }[]; auditlog: WsAuditLog }>({ contacts: [], vendorQs: [], assigned: [], trustPublic: null, incidents: [], subscribers: 0, auditors: [], auditlog: { firstBad: null, verifiedAt: null, packages: [] } });
+  auditors: { id: string; name: string }[]; auditlog: WsAuditLog;
+  /** GAP-021: the register's snapshots management may share with an engagement (not sent to an auditor). */ riskSnapshots?: { id: string; at: string; count: number; scope: string; hash: string }[] }>({ contacts: [], vendorQs: [], assigned: [], trustPublic: null, incidents: [], subscribers: 0, auditors: [], auditlog: { firstBad: null, verifiedAt: null, packages: [] }, riskSnapshots: [] });
 /** My Work as the server computes it for the signed-in person. */
 export interface WsWork {
   issues: { id: string; title: string; sev: string; status: string; dueDate: string; due: string }[];
@@ -94,7 +95,7 @@ const LOADERS: Record<string, (b: any) => void> = {
   },
   /** The risk register, its interested parties and snapshots; enterprise roll-ups are not kept in production yet. */
   risk(b) {
-    DATA.risks = riskNormRows(b.risks); fill(RISK_PARTIES, b.parties); fill(RISK_SNAPSHOTS, b.snapshots); fill(RISK_ENT, []);
+    DATA.risks = riskNormRows(b.risks); fill(RISK_PARTIES, b.parties); fill(RISK_SNAPSHOTS, b.snapshots); fill(RISK_ENT, []); fill(RISK_LIVE_AUDITS, b.liveAudits ?? []);
     setApprovals(["risk.board-evidence", "risk.import"], b.approvals);
   },
   issues(b) { DATA.issues = b.issues; setApprovals(["issue.close"], b.approvals); },
@@ -120,7 +121,7 @@ const LOADERS: Record<string, (b: any) => void> = {
     for (const k of Object.keys(INCIDENT)) delete (INCIDENT as any)[k];
     Object.assign(INCIDENT, b.incident); g4Meta.set({ incidents: b.incidents });
   },
-  audits(b) { DATA.audits = b.audits; DATA.auditStages = b.stages; g4Meta.set({ auditors: b.auditors }); },
+  audits(b) { DATA.audits = b.audits; DATA.auditStages = b.stages; g4Meta.set({ auditors: b.auditors, riskSnapshots: b.riskSnapshots ?? [] }); },
   /** The company's real audit log (newest 500), its verification and the evidence packages. */
   auditlog(b) {
     fill(WS_AUDIT, (b.entries as any[]).slice().reverse());
@@ -167,7 +168,7 @@ function clearAll() {
   TRUST.accounts = []; TRUST.requests = []; TRUST.decisions = []; TRUST.blocked = []; TRUST.chats = []; TRUST.activity = []; TRUST.modeHist = [];
   g4Meta.set({ contacts: [], vendorQs: [], assigned: [], trustPublic: null, incidents: [], subscribers: 0, auditors: [], auditlog: { firstBad: null, verifiedAt: null, packages: [] } });
   fill(ACCESS_REQUESTS, []); fill(ACCESS_REVIEWS, []); setAcks("", {}); setTasks([]); delegations.set({ list: [] });
-  fill(RISK_PARTIES, []); fill(RISK_SNAPSHOTS, []); fill(RISK_ENT, []); fill(SCHED_PACKS, []); fill(VENDOR_REQS, []);
+  fill(RISK_PARTIES, []); fill(RISK_SNAPSHOTS, []); fill(RISK_ENT, []); fill(RISK_LIVE_AUDITS, []); fill(SCHED_PACKS, []); fill(VENDOR_REQS, []);
   approvals.set((s) => ({ list: s.list.filter((a) => !SERVER_KINDS.includes(a.kind)) }));
   wsMeta.set({ members: [], library: [], loaded: {}, tasks: [], work: null });
 }
