@@ -196,7 +196,7 @@ From the [gap report](../../rbac-gap-report.md):
 
 | ID | Risk | Status | Finding |
 |---|---|---|---|
-| GAP-043 | Medium | Fixed in #162 (not yet released) | System-owner exclusion can be removed by reassigning ownership |
+| GAP-043 | Medium | Fixed in v0.4.7 (#162) | System-owner exclusion can be removed by reassigning ownership |
 | GAP-044 | Low | Open | Reclassification after approval keeps the system Approved |
 | GAP-045 | Low | Open | System-owner rule is unreachable and owners need not hold a usable role |
 | GAP-046 | Low | Open | AI inventory export is not audit-logged |

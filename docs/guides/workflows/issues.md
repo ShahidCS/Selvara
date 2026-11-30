@@ -189,6 +189,6 @@ From the [gap report](../../rbac-gap-report.md):
 
 | ID | Risk | Status | Finding |
 |---|---|---|---|
-| GAP-027 | Medium | Fixed in #162 (not yet released) | Severity can be lowered on a closed High/Critical issue, then reopened and closed without verification |
+| GAP-027 | Medium | Fixed in v0.4.7 (#162) | Severity can be lowered on a closed High/Critical issue, then reopened and closed without verification |
 | GAP-028 | Low | Open | Employees can own issues and treatment actions they cannot update |
 | GAP-029 | Low | Open | Issue list export is not audit-logged |

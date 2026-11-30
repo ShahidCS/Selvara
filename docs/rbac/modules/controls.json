@@ -1111,7 +1111,7 @@
       ],
       "risk": "M",
       "recommendation": "Refuse self-reassignment of controls, and require an independent reviewer (not the owner) to confirm a manual Pass or a manual test result, or at least for attestation.",
-      "fixed": "#162 (not yet released)"
+      "fixed": "v0.4.7 (#162)"
     },
     {
       "id": "GAP-006",

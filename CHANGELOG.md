@@ -4,8 +4,22 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [0.4.7] - 2026-11-30
+
+Eight segregation-of-duties fixes from the access-control gap report (pull request #162), and the production and user guide with the access-control documents it is built from (pull requests #160, #161).
+
+**Deploy notes (production):** no migration (the schema stays at 17), no new secret or setting, and no server route added. Behaviour people will notice:
+- Access: recording existing access at Admin level, or on a privileged system, waits for a second admin or owner before the grant exists. A company with a single admin or owner can no longer record privileged access this way.
+- Controls: no one can make themselves the owner of a control, and the owner of a control does not record or deactivate the manual tests that cover it.
+- Issues: a High or Critical issue cannot be lowered once closed either, and reopening it means verifying it again.
+- Policies: an emergency change that is rejected, or not approved within 5 business days, stops being the live version; the last approved version is live again. This also applies to emergency changes made before the release: one still awaiting retrospective approval after its due date is taken out of force the first time policies are read after the deploy, so decide any such request before deploying.
+- Reports: scheduling a pack to an auditor's or vendor's email domain needs a second admin's approval.
+- Staging has deployed this code since `66e94d4` (Deploy staging run 202: CI, security gates, staging demo and live all passed).
+
+Merge this version bump before pushing the signed tag `v0.4.7`: the release workflow refuses a tag whose commit is not versioned 0.4.7.
+
 ### Security
-Eight segregation-of-duties findings from the access-control gap report (`docs/rbac-gap-report.md`), fixed in production and the demonstration build alike. No migration, setting or route is added. Behaviour people will notice:
+Eight segregation-of-duties findings from the access-control gap report (`docs/rbac-gap-report.md`), fixed in production and the demonstration build alike:
 - Access: recording existing access at Admin level, or on a privileged system, now waits for a second admin or owner (not the recorder, not the person) before the grant exists; it appears under Requests as awaiting a second approval. Read or Write on an ordinary system is still recorded at once. A company with a single admin or owner cannot record privileged access this way any more, and a rejected recording leaves the access out of the inventory (remove it in the source system) (GAP-040). Offboarding now also closes any second approval still waiting for the leaver, so it can no longer grant access to someone who has left. A review of privileged systems at any access level is completed by someone other than its creator, as one with Admin-level accounts already was (GAP-089).
 - AI governance: whoever owned an AI system while a classification draft, an impact assessment or a review was open cannot decide it after handing ownership to someone else (GAP-043).
 - Controls: no one can make themselves the owner of a control (another admin or owner assigns it), and the owner of a control does not record the result of a manual test that covers it, nor deactivate it (GAP-005). A control created or adopted with the creator as owner, or transferred to the offboarding admin, can still be set to Pass by them alone; that is recorded as GAP-091 (Low).

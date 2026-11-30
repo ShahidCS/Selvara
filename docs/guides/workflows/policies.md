@@ -238,8 +238,8 @@ From the [gap report](../../rbac-gap-report.md):
 
 | ID | Risk | Status | Finding |
 |---|---|---|---|
-| GAP-016 | Medium | Fixed in #162 (not yet released) | Offboarding can make the named approver the policy owner |
-| GAP-017 | Medium | Fixed in #162 (not yet released) | Emergency publication stays live when retrospective approval is rejected or never given |
+| GAP-016 | Medium | Fixed in v0.4.7 (#162) | Offboarding can make the named approver the policy owner |
+| GAP-017 | Medium | Fixed in v0.4.7 (#162) | Emergency publication stays live when retrospective approval is rejected or never given |
 | GAP-018 | Low | Open | Acknowledgement count and reminders include people who cannot acknowledge |
 | GAP-019 | Low | Open | Readers receive approval and draft details through the change log |
 | GAP-020 | Low | Open | An approved but unpublished version can block the policy |

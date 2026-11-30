@@ -224,7 +224,7 @@ From the [gap report](../../rbac-gap-report.md):
 
 | ID | Risk | Status | Finding |
 |---|---|---|---|
-| GAP-005 | Medium | Fixed in #162 (not yet released) | One person can take ownership of a control and declare it Pass |
+| GAP-005 | Medium | Fixed in v0.4.7 (#162) | One person can take ownership of a control and declare it Pass |
 | GAP-006 | Low | Open | 'Run now' and 'Sync all tests' make tests look freshly run |
 | GAP-007 | Low | Open | Record result and Deactivate are offered on integration tests |
 | GAP-008 | Low | Open | Export records ignore an auditor's scope |

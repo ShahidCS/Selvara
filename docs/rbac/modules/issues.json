@@ -889,7 +889,7 @@
       ],
       "risk": "M",
       "recommendation": "Refuse severity lowering on closed High/Critical issues, or require verification for any issue that was ever High/Critical.",
-      "fixed": "#162 (not yet released)"
+      "fixed": "v0.4.7 (#162)"
     },
     {
       "id": "GAP-028",
