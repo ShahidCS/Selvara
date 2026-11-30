@@ -9,7 +9,11 @@ const post = <T,>(path: string, body: unknown) => apiFetch<T>(path, { method: "P
 
 export interface ServerElevation { id: string; reason: string; ticket: string; startedAt: number; expiresAt: number }
 export const getElevation = () => apiFetch<{ elevation: ServerElevation | null; canElevate: boolean }>("/admin/elevation");
-export const startElevation = (reason: string, ticket: string, minutes: number) => post<{ elevation: ServerElevation }>("/admin/elevation", { reason, ticket, minutes });
+/** GAP-084: the server's challenge for the passkey step-up before an elevation (this session, this purpose, once, 2 minutes). */
+export const elevationChallenge = () => post<{ challenge: string; rpId: string; allow: string[]; expiresAt: number }>("/admin/elevation/challenge", {});
+export interface PasskeyAssertion { id: string; authenticatorData: string; clientDataJSON: string; signature: string }
+/** Starts the elevation with the passkey's answer to that challenge (the server verifies it, with user verification). */
+export const startElevation = (reason: string, ticket: string, minutes: number, assertion: PasskeyAssertion) => post<{ elevation: ServerElevation }>("/admin/elevation", { reason, ticket, minutes, assertion });
 export const endElevation = () => post<void>("/admin/elevation/end", {});
 
 export interface PlatformCompany { id: string; ref: string; name: string; status: "Active" | "Suspended" | "Closed"; createdAt: number; members: number; admins: number; pendingInvites: number }

@@ -11,6 +11,7 @@ import type { Deps } from "@/server/types";
 import type { MailMessage } from "@/server/mail";
 import { totpAt } from "@/lib/totp";
 import { toB64u } from "@/lib/webauthn";
+import { testAuthenticator, type TestKey } from "./passkeyHelper";
 import { logSignInRefused, safeMessage, upstream } from "@/server/errors";
 
 /* The production auth API (src/server), run through `handle` exactly as /api does, against in-memory stand-ins for Supabase Auth and Postgres. */
@@ -542,15 +543,21 @@ describe("role changes, invitations and four-eyes requests (slice 2c)", () => {
 async function superAdmin(email: string, person: string) {
   const id = await auth.createUser(email, PW, person); await auth.confirmUser(id);
   await store.insertProfile({ id, email, person, status: "Active", requestedAt: clock }); dir.staff.set(id, "super");
-  const kp = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
-  const spki = new Uint8Array(await crypto.subtle.exportKey("spki", kp.publicKey));
+  const key = await testAuthenticator("app.example.test", ORIGIN);
   const st = (await call("POST", "auth/sign-in", { email, password: PW })).body as { ticket: string; challenge: string };
-  const cd = toB64u(new TextEncoder().encode(JSON.stringify({ type: "webauthn.create", challenge: st.challenge, origin: ORIGIN })));
-  const res = await call("POST", "auth/sign-in/passkey", { ticket: st.ticket, register: { id: toB64u(crypto.getRandomValues(new Uint8Array(16))), publicKey: toB64u(spki), clientDataJSON: cd } });
-  expect(res.status).toBe(200); return { id, cookie: cookieOf(res) };
+  const res = await call("POST", "auth/sign-in/passkey", { ticket: st.ticket, register: key.register(st.challenge) });
+  expect(res.status).toBe(200); KEYS.set(cookieOf(res), key); return { id, cookie: cookieOf(res), key };
+}
+/** GAP-084: each super admin's passkey by session cookie, to answer the elevation step-up. */
+const KEYS = new Map<string, TestKey>();
+/** The passkey step-up of an elevation: the server's challenge for this session, signed by the person's passkey (none for other accounts). */
+async function stepUp(cookie: string) {
+  const key = KEYS.get(cookie); if (!key) return undefined;
+  const ch = await call("POST", "admin/elevation/challenge", {}, { cookie }); if (ch.status !== 200) return undefined;
+  return key.assert((ch.body as { challenge: string }).challenge);
 }
 describe("Admin Console (slice 3a): elevation, companies through four-eyes, platform audit log", () => {
-  const elevate = (cookie: string, minutes = 30) => call("POST", "admin/elevation", { reason: "Customer onboarding for a new contract", ticket: "OPS-101", minutes }, { cookie });
+  const elevate = async (cookie: string, minutes = 30) => call("POST", "admin/elevation", { reason: "Customer onboarding for a new contract", ticket: "OPS-101", minutes, assertion: await stepUp(cookie) }, { cookie });
   const requests = async (cookie: string) => (await call("GET", "admin/approvals", {}, { cookie })).body as { id: string; status: string; block: string | null; mine: boolean }[];
 
   it("only platform staff reach the Admin Console; support reads but never elevates or changes; changes need a live elevation", async () => {
@@ -573,7 +580,7 @@ describe("Admin Console (slice 3a): elevation, companies through four-eyes, plat
     expect(((await call("GET", "admin/elevation", {}, { cookie: dana.cookie })).status)).toBe(401);
     expect(await plat.elevation(dana.id, clock)).toBeNull();
     const e = store.auditLog.find((x) => x.action === "platform.elevation.started")!;
-    expect([e.space, e.tenantId, e.actorId, e.target]).toEqual(["admin", null, dana.id, "15 minutes; ticket OPS-101; reason: Customer onboarding for a new contract"]);
+    expect([e.space, e.tenantId, e.actorId, e.target]).toEqual(["admin", null, dana.id, expect.stringMatching(/^15 minutes; ticket OPS-101; reason: Customer onboarding for a new contract; passkey confirmed with user verification \(/)]); // GAP-084
   });
 
   it("a company is created only when a second super admin approves; its first admin joins with a link from the platform", async () => {
@@ -787,9 +794,9 @@ describe("Support access (slice 3b): customer grants, read-only support sessions
     expect((await open(dana.cookie)).status).toBe(200);
     expect(((await call("GET", "admin/elevation", {}, { cookie: dana.cookie })).body as { elevation: unknown }).elevation).toBeNull();
     expect((await call("POST", "admin/companies/acme-eu/suspend", { reason: "Testing the separation" }, { cookie: dana.cookie })).body).toEqual({ error: "Elevate to make changes." });
-    expect((await call("POST", "admin/elevation", { reason: "Customer onboarding for a new contract", ticket: "OPS-101", minutes: 30 }, { cookie: dana.cookie })).status).toBe(409);
+    expect((await call("POST", "admin/elevation", { reason: "Customer onboarding for a new contract", ticket: "OPS-101", minutes: 30, assertion: await stepUp(dana.cookie) }, { cookie: dana.cookie })).status).toBe(409);
     await call("POST", "admin/support/close", {}, { cookie: dana.cookie });
-    expect((await call("POST", "admin/elevation", { reason: "Customer onboarding for a new contract", ticket: "OPS-101", minutes: 30 }, { cookie: dana.cookie })).status).toBe(200);
+    expect((await call("POST", "admin/elevation", { reason: "Customer onboarding for a new contract", ticket: "OPS-101", minutes: 30, assertion: await stepUp(dana.cookie) }, { cookie: dana.cookie })).status).toBe(200);
     expect((await open(dana.cookie)).status).toBe(409);
     expect((await call("POST", "admin/elevation/end", {}, { cookie: dana.cookie })).status).toBe(204);
   });

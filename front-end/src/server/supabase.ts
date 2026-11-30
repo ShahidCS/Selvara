@@ -107,6 +107,11 @@ export class SupabaseStore implements Store {
   async kvGet<X>(ns: string, key: string) { const d = check(await this.db.from("kv").select("value, expires_ms").eq("ns", ns).eq("key", key).maybeSingle(), "kv"); if (!d || (d.expires_ms && Number(d.expires_ms) <= this.now())) return null; return d.value as X; }
   async kvSet(ns: string, key: string, value: unknown, ttl?: number) { check(await this.db.from("kv").upsert({ ns, key, value, expires_ms: ttl ? this.now() + ttl : null }), "kv"); }
   async kvDel(ns: string, key: string) { check(await this.db.from("kv").delete().eq("ns", ns).eq("key", key), "kv"); }
+  /** One delete that returns the row it removed: of two requests at once, only one gets the value (single use). */
+  async kvTake<X>(ns: string, key: string) {
+    const d = check(await this.db.from("kv").delete().eq("ns", ns).eq("key", key).select("value, expires_ms"), "kv") as { value: unknown; expires_ms: unknown }[] | null;
+    const row = d?.[0]; if (!row || (row.expires_ms && Number(row.expires_ms) <= this.now())) return null; return row.value as X;
+  }
   async hit(ns: string, key: string, windowMs: number) { return Number(check(await this.db.rpc("rate_hit", { p_ns: ns, p_key: key, p_window_ms: windowMs, p_now: this.now() }), "rate_hit")); }
   async insertSession(s: SessionRow) { check(await this.db.from("sessions").insert(snake(s as unknown as Record<string, unknown>, SMAP)), "sessions"); }
   async sessionByHash(h: string) { const d = check(await this.db.from("sessions").select("*").eq("id_hash", h).maybeSingle(), "sessions"); return d ? S(d) : null; }

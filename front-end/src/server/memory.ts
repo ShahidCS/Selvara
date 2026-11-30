@@ -83,6 +83,7 @@ export class MemoryStore implements Store {
     this.kv.set(k, { v, exp: v.start + windowMs }); return v.n;
   }
   async kvDel(ns: string, key: string) { this.kv.delete(ns + "|" + key); }
+  async kvTake<T>(ns: string, key: string) { const k = ns + "|" + key; const x = this.kv.get(k); this.kv.delete(k); if (!x || (x.exp && x.exp <= this.now())) return null; return structuredClone(x.v) as T; }
   async insertSession(s: SessionRow) { this.sessions.set(s.idHash, { ...s }); }
   async sessionByHash(h: string) { const s = this.sessions.get(h); return s ? { ...s } : null; }
   async updateSession(h: string, patch: Partial<SessionRow>) { const s = this.sessions.get(h); if (s) Object.assign(s, patch); }
