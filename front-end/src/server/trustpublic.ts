@@ -21,7 +21,7 @@ import { checkCode, endVisitor, sendCode, visitorOf, workEmailBlock, type Visito
 import { onCommitted } from "./ws/common";
 import type { Answer } from "./ws/questionnaires";
 import { WsConflict, WsRefused, type Actor, type WsTx } from "./ws/store";
-import { accountFor, accountsOf, activity, blockedBy, botAnswer, labelOf, NEEDS_PERSON, pageView, settings, visitorKey, type Chat, type Resource, type Settings, type TrustRequest } from "./ws/trust";
+import { accountFor, accountsOf, activity, personAccess, blockedBy, botAnswer, labelOf, NEEDS_PERSON, pageView, settings, visitorKey, type Chat, type Resource, type Settings, type TrustRequest } from "./ws/trust";
 import { isNdaDoc, NDA_DOCS, sectionsOf } from "@/lib/trustSections";
 
 const ok = (body?: unknown, cookies?: string[]): Res => ({ status: body === undefined ? 204 : 200, body, cookies });
@@ -96,7 +96,7 @@ const request = guard(async (d, r) => {
     if (!sectionsOf((await settings(t)).data.sections).documents) bad(NO_DOC, 404);
     const rid = s(r.body.resourceId, 20); const rec = rid ? await t.get<Resource>("trust-resource", rid) : null;
     const mine = accountFor(await accountsOf(d, t), visitorKey(d, v.email));
-    if (rid && (!rec || (isNdaDoc(rec.data.access) && !mine?.acct.access.includes(rec.id)))) bad(NO_DOC, 404);
+    if (rid && (!rec || (isNdaDoc(rec.data.access) && !personAccess(mine?.person).includes(rec.id)))) bad(NO_DOC, 404); // GAP-061: per person
     const reqs = (await t.list<TrustRequest>("trust-request")).map((x) => x.data);
     if (reqs.filter((x) => x.who === v.email && x.atMs > t.now - HOUR).length >= 3) bad("Too many requests. Please wait an hour before trying again.", 429);
     if (rec) return { queued: false, why: rec.data.access === "Public" ? "This document is public: open it directly." : "You already have access to this document." };
@@ -132,7 +132,7 @@ const docLink = guard(async (d, r) => {
     const x = ((await t.get<Resource>("trust-resource", s(r.path[3], 20))) ?? bad(NO_DOC, 404)).data;
     if (x.access !== "Public") {
       const me = verified(v); const mine = accountFor(await accountsOf(d, t), visitorKey(d, me.email));
-      if (!mine || !mine.acct.access.includes(x.id)) bad(NO_DOC, 404);
+      if (!mine || !personAccess(mine.person).includes(x.id)) bad(NO_DOC, 404); // GAP-061: granted to this visitor
       if (!x.file) bad("No file has been attached to this document yet.", 404);
       if (!mine!.person.nda) bad("Accept the NDA first.", 403);
     }

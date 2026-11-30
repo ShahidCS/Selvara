@@ -1,9 +1,10 @@
 /* Governance tab (source renderRiskGov + riskSnapshot, lines 2740-2768). Snapshots: riskCanApprove (admin). */
-import { Chip, Empty } from "@/components/ui";
+import { Chip, Empty, Icon } from "@/components/ui";
 import { useLayer } from "@/components/shell/LayerProvider";
 import { DATA } from "@/lib/data";
 import { wsLog } from "@/lib/audit";
-import { RISK_ENT, RISK_SNAPSHOTS, expiresSoon, riskCanApprove, riskFindR, riskOpen, sCur, sRes, todayIso } from "@/lib/risk";
+import { RISK_ENT, RISK_SNAPSHOTS, expiresSoon, liveAudits, riskCanApprove, riskFindR, riskOpen, sCur, sRes, snapshotSharedWith, todayIso } from "@/lib/risk";
+import { askReason } from "@/components/kit/ReasonDialog";
 import { bumpData, useApp } from "@/lib/store";
 import { API_ON } from "@/lib/rbac";
 import { downloadText } from "@/lib/format";
@@ -18,10 +19,18 @@ const row: React.CSSProperties = { font: "inherit", textAlign: "left", display: 
 export default function RiskGov() {
   const L = useLayer();
   const admin = riskCanApprove(useApp((s) => s.role));
-  const snap = (scope: string) => attempt(L, async () => {
-    const res = await svc.takeSnapshot(scope); if (!res.ok) { L.toast(res.msg, false); return; }
-    wsLog("risk.register.snapshot", res.count + " risks (" + res.scope + "), hash " + res.hash, "Risk"); L.toast("Snapshot taken (" + res.count + " risks)"); bumpData();
-  });
+  const take = async (scope: string) => {
+    const res = await svc.takeSnapshot(scope); if (!res.ok) throw Object.assign(new Error(res.msg || "Something went wrong. Please try again."), { status: 400 });
+    wsLog("risk.register.snapshot", res.count + " risks (" + res.scope + "), hash " + res.hash, "Risk"); bumpData();
+    return "Snapshot taken (" + res.count + " risks). It is not shared with any auditor.";
+  };
+  /* GAP-021: while an auditor has live access, say so first: a snapshot is shared only with an engagement management chooses */
+  const live = liveAudits();
+  const snap = (scope: string) => live.length ? askReason(L, { title: "Take a register snapshot?", label: "", confirm: "Take snapshot",
+    intro: <>
+      <p style={{ margin: "0 0 8px" }}>{live.length === 1 ? "An external auditor has" : live.length + " external auditors have"} live access: {live.map((a) => `${a.id} ${a.name}${a.auditor ? ` (${a.auditor})` : ""}`).join("; ")}.</p>
+      <p style={{ margin: 0 }}>The snapshot holds the {scope === "approved" ? "approved" : "whole"} register, with owners, scores and acceptances. It is not shared with any auditor unless you share it from an engagement (Audits › Shared with the auditor).</p>
+    </>, run: () => take(scope) }) : attempt(L, async () => { L.toast(await take(scope)); });
   const download = (id: string) => attempt(L, async () => { downloadText(safeFileName(`risk-snapshot-${id}.json`), await svc.snapshotContent(id)); L.toast("Snapshot downloaded"); });
   const accs = DATA.risks.filter((r) => r.acceptance);
   /* production: the last review date is the newest one on the register, not today; the register owner is not recorded yet */
@@ -53,12 +62,13 @@ export default function RiskGov() {
         <section className="card"><div className="c-body">
           <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", alignItems: "center", marginBottom: 6 }}><h3 style={{ margin: 0 }}>Register snapshots</h3>
             {admin ? <div className="btngrp"><button className="btn btn-primary sm" onClick={() => snap("approved")}>Snapshot approved</button><button className="btn btn-secondary sm" onClick={() => snap("all")}>Snapshot all</button></div> : null}</div>
-          <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{API_ON ? "Locked point-in-time copies of the register, sealed with a SHA-256 hash over every score, decision, date and status. Download one to keep it with your audit evidence." : "Locked point-in-time copies with a content hash over every score, decision, date and status. Snapshots taken inside an audit window are shared with the auditor automatically."}</div>
+          <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{API_ON ? "Locked point-in-time copies of the register, sealed with a SHA-256 hash over every score, decision, date and status. Download one to keep it with your audit evidence." : "Locked point-in-time copies with a content hash over every score, decision, date and status."} A snapshot is shared with an auditor only when you share it from that engagement (Audits › Shared with the auditor).</div>
+          {admin && live.length ? <p className="field help" role="note" style={{ margin: "6px 0 0", color: "var(--warn-ink)" }}><Icon name="alert" /> {live.length === 1 ? "An external auditor has" : live.length + " external auditors have"} live access ({live.map((a) => a.id).join(", ")}). You are asked to confirm before a snapshot is taken.</p> : null}
           {!admin ? <p className="field help" style={{ margin: "6px 0 0" }}>Read-only: only a company admin can take snapshots.</p> : null}
           {RISK_SNAPSHOTS.length ? RISK_SNAPSHOTS.map((s) => (
             <div key={s.id} style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: 8, padding: "10px 0", borderTop: "1px solid var(--line)" }}>
               <span><span className="num strong">{s.id}</span> <span style={{ fontSize: ".8125rem" }}>{s.at} · {s.count} risks · {s.scope}</span><span style={{ display: "block", fontSize: ".75rem", color: "var(--muted)" }}>{s.sha256 ? "SHA-256 " : "Hash "}{s.hash} · by {s.by}</span></span>
-              <span style={{ display: "flex", gap: 6, alignItems: "center" }}>{API_ON && admin ? <button className="btn btn-ghost sm" onClick={() => download(s.id)}>Download</button> : null}{s.shared ? <Chip cls="info" icon="check">Shared with auditor</Chip> : <Chip cls="neutral" icon="dot">Not in audit window</Chip>}</span>
+              <span style={{ display: "flex", gap: 6, alignItems: "center" }}>{API_ON && admin ? <button className="btn btn-ghost sm" onClick={() => download(s.id)}>Download</button> : null}{(() => { const w = snapshotSharedWith(s); return w.length ? <span title={w.join("; ")}><Chip cls="info" icon="check">{w.length === 1 ? "Shared with " + w[0].split(" ")[0] : "Shared with " + w.length + " engagements"}</Chip></span> : <Chip cls="neutral" icon="dot">Not shared</Chip>; })()}</span>
             </div>
           )) : <Empty compact icon="risk" title="No snapshots taken yet" />}
         </div></section>

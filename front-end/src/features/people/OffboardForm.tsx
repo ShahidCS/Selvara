@@ -26,7 +26,7 @@ export function OffboardForm({ id, close }: { id: string; close: () => void }) {
   };
   return (
     <>
-      <p style={{ margin: "0 0 8px" }}>Offboarding runs the leaver checklist: all access is revoked, the device is reclaimed, and ownership of controls and policies is transferred.</p>
+      <p style={{ margin: "0 0 8px" }}>Offboarding runs the leaver checklist: all access is revoked, the device is reclaimed, and ownership of controls, policies, risks, risk treatment actions, issues and AI systems is transferred in the same step. An approved risk goes back to Draft for its new owner to submit.</p>
       <ul aria-label="Leaver checklist (always runs)" style={{ listStyle: "none", margin: "0 0 12px", padding: 0, display: "flex", flexDirection: "column", gap: 6 }}>
         <li style={{ display: "flex", gap: 6, alignItems: "center" }}><Icon name="check" style={{ color: "var(--ok-ink)" }} />Revoke {grants} access grant{grants === 1 ? "" : "s"}</li>
         <li style={{ display: "flex", gap: 6, alignItems: "center" }}><Icon name="check" style={{ color: "var(--ok-ink)" }} />{API_ON ? "Return the device (your IT team; no device integration is connected)" : "Reclaim device and wipe"}</li>

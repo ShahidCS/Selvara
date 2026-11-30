@@ -339,7 +339,7 @@
     },
     {
       "q": "Can company ownership be transferred?",
-      "a": "Not implemented. There is no company owner: a company has one or more Company Admins of equal rank ('owner' is the Control, Policy and Risk Owner role). Offboarding transfers a leaver's owned controls and policies, which is a People feature."
+      "a": "Not implemented. There is no company owner: a company has one or more Company Admins of equal rank ('owner' is the Control, Policy and Risk Owner role). Offboarding transfers a leaver's owned controls, policies, risks, risk treatment actions, issues and AI systems, which is a People feature."
     },
     {
       "q": "Can a company (tenant) be deleted, and by whom?",

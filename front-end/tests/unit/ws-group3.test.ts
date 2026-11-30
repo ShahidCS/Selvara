@@ -118,7 +118,7 @@ describe("risk register", () => {
     expect((await call("POST", "ws/risks/RK-01/close", {}, owen.cookie)).body).toEqual({ error: "Segregation of duties: you own this risk, so a different person must close it." });
     expect((await call("POST", "ws/risks/RK-01/close", { reason: "Vendor removed" }, jordan.cookie)).status).toBe(200);
     expect((await call("POST", "ws/risks/RK-01/close", {}, casey.cookie)).body).toEqual({ error: "This risk is already closed." });
-    expect((await call("POST", "ws/risks/RK-01/reopen", {}, casey.cookie)).body).toEqual({ error: "Only an accepted risk can be reopened." });
+    expect((await call("POST", "ws/risks/RK-01/reopen", {}, casey.cookie)).body).toEqual({ error: "This risk is closed, so it can no longer be changed." }); // GAP-030: final
     expect(log("risk.closed")[0].target).toBe("RK-01 — Vendor removed");
   });
 
@@ -161,7 +161,7 @@ describe("risk register", () => {
     // several fields in one save: one history line, one audit entry, the acceptance still holds (2x4 = 8 is still Medium)
     const s1 = await call("POST", "ws/risks/RK-01/scores", { scores: { l: 4, i: 5, rl: 2, ri: 4 } }, casey.cookie);
     expect(s1.status).toBe(200);
-    expect(body(s1)).toEqual({ ok: true, before: start, changed: ["l", "i", "ri"], invalidated: "", pendingCancelled: false });
+    expect(body(s1)).toEqual({ ok: true, before: start, changed: ["l", "i", "ri"], invalidated: "", pendingCancelled: false, reviewReset: false });
     expect(log("risk.scored").map((x) => x.target)).toEqual(["RK-01 l=4, i=5, ri=4"]);
     const saved = await riskOf(ana.cookie, "RK-01");
     expect(saved).toMatchObject({ l: 4, i: 5, ri: 4, status: "Accepted", lastEditedBy: "Casey Morgan" });

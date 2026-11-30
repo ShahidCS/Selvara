@@ -163,7 +163,7 @@ export function ApproveForm({ id, L }: { id: string; L: LayerApi }) {
           )) : <Empty compact icon="evidence" title="No documents are under NDA" />}
         </fieldset>
         <p className="field help" id="ta-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{svc.NO_GRANT}</p>
-        <p className="field help">The requester sees the names of these documents only, and accepts the NDA themselves before opening them.</p>
+        <p className="field help">These documents are granted to {r.who} only, not to colleagues on the same account. The requester sees the names of these documents only, and accepts the NDA themselves before opening them.</p>
       </div>
       <LayerFoot><button className="btn btn-secondary" onClick={() => L.closeLayer()}>Cancel</button><button className="btn btn-primary" onClick={submit}>Approve and share</button></LayerFoot>
     </>

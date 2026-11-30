@@ -63,7 +63,7 @@
     },
     {
       "name": "Offboarded",
-      "meaning": "Membership Removed (row kept), sessions ended, grants revoked, pending requests denied, delegations ended, controls and policies transferred; contractor record removed (soft)."
+      "meaning": "Membership Removed (row kept), sessions ended, grants revoked, pending requests denied, delegations ended, controls, policies, risks, risk treatment actions, issues and AI systems transferred; contractor record removed (soft)."
     }
   ],
   "transitions": [
@@ -113,7 +113,7 @@
   "steps": [
     "**Company Admin** confirms their password, checks identity three ways, enters reason and ticket and names an approver → the request (24 h) is logged and the named approver is told",
     "**Named approver** (or their live delegate), with password re-confirmed, approves with a reason → for a privileged member a second admin or owner must also approve → MFA factors and recovery codes are removed, every session ends, the member is told in-app and by email",
-    "**Company Admin or Owner** offboards a person, choosing an admin or owner to receive owned controls and policies → immediate for a non-privileged person; otherwise a second admin or owner approves within 72 h"
+    "**Company Admin or Owner** offboards a person, choosing an admin or owner to receive owned controls, policies, risks, risk treatment actions, issues and AI systems → immediate for a non-privileged person; otherwise a second admin or owner approves within 72 h"
   ],
   "sod": [
     "MFA reset: requester is an admin, never for themselves; approver is a different admin or owner, never the subject; the named approver (or delegate) must decide; two approvers for a privileged member with the named one among them; one vote per person; reason; step-up on approval; database refuses a vote by the requester or subject.",
@@ -160,13 +160,13 @@
     {
       "event": "person.offboard.requested, person.offboarded, member.removed, access.revoked, access.request.denied, delegation.revoked",
       "when": "offboarding",
-      "fields": "actor, time, person, transfer-to, counts of grants, requests, controls and policies"
+      "fields": "actor, time, person, transfer-to, counts of grants, requests, controls, policies, risks, risk treatment actions, issues and AI systems"
     }
   ],
   "edgeCases": [
     {
       "case": "Owner leaves the company",
-      "behaviour": "Offboarding moves the leaver's controls and policies to the chosen admin or owner; risks, risk treatment actions, issues and AI systems they own are not moved (see gap)."
+      "behaviour": "Offboarding moves the leaver's controls, policies, risks (not closed ones), open risk treatment actions, open issues and AI systems (not archived) to the chosen admin or owner in the same unit of work (GAP-037)."
     },
     {
       "case": "Role downgraded mid-workflow",
@@ -589,7 +589,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Offboarding: not themselves; password re-confirmed; owned controls and policies go to another admin or owner (a policy version naming them as approver returns to draft); never the last admin; a privileged person needs a second admin or owner. Membership ends (row kept), grants and contractor record are soft-removed.",
+        "admin": "Offboarding: not themselves; password re-confirmed; owned controls, policies, risks (not closed ones), open risk treatment actions, open issues and AI systems go to another admin or owner in the same unit of work (a policy version naming them as approver returns to draft; an approved risk returns to Draft); never the last admin; a privileged person needs a second admin or owner. Membership ends (row kept), grants and contractor record are soft-removed.",
         "owner": "As Company Admin."
       },
       "sources": [
@@ -648,7 +648,7 @@
         "viewer": "NI"
       },
       "notes": {
-        "admin": "Not applicable to people; offboarding transfers the leaver's controls and policies (see extra action)."
+        "admin": "Not applicable to people; offboarding transfers the leaver's controls, policies, risks, risk treatment actions, issues and AI systems (see extra action)."
       },
       "sources": [
         {
@@ -746,7 +746,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Immediate for a non-privileged person; a privileged person (admin/owner role or Admin-level grant) needs a second admin or owner within 72 h. The leaver's pending access requests are denied and any second approval still waiting on them is closed, so it cannot grant access later.",
+        "admin": "Immediate for a non-privileged person; a privileged person (admin/owner role or Admin-level grant) needs a second admin or owner within 72 h. The leaver's pending access requests are denied and any second approval still waiting on them is closed, so it cannot grant access later. Owned controls, policies, risks, open risk treatment actions, open issues and AI systems move to the chosen admin or owner in the same unit of work, counted in person.offboarded (GAP-037).",
         "owner": "As Company Admin."
       },
       "sources": [
@@ -764,6 +764,11 @@
           "file": "front-end/src/server/ws/people.ts",
           "find": "if (a?.status === \"Pending\") await t.setApproval(a.id, \"Rejected\", \"Offboarding\");",
           "what": "pending second approvals closed"
+        },
+        {
+          "file": "front-end/src/server/ws/people.ts",
+          "find": "// GAP-037: the leaver's risks (a closed risk is final and keeps its history), open treatment actions, open issues and AI systems",
+          "what": "risk work is handed over in the same unit of work"
         }
       ],
       "extra": true
@@ -800,26 +805,32 @@
       "id": "GAP-037",
       "title": "Offboarding leaves risks, issues and AI systems with the leaver",
       "category": "Missing server check",
-      "description": "Offboarding transfers only controls and policies. Risks, risk treatment actions, issues and AI systems keep the removed person as owner; acceptance-expiry notices and My Work items go to a removed account, and a risk's owner can only be changed through an approved import.",
+      "description": "Before this fix: Offboarding transfers only controls and policies. Risks, risk treatment actions, issues and AI systems keep the removed person as owner; acceptance-expiry notices and My Work items go to a removed account, and a risk's owner can only be changed through an approved import.",
       "evidence": [
         {
           "file": "front-end/src/server/ws/people.ts",
-          "find": "for (const c of await t.list<{ ownerId?: string; owner?: string }>(\"control\"))",
-          "what": "only controls (and policies) are transferred"
+          "find": "// GAP-037: the leaver's risks (a closed risk is final and keeps its history), open treatment actions, open issues and AI systems",
+          "what": "risks, actions, issues and AI systems move with controls and policies"
+        },
+        {
+          "file": "front-end/src/server/ws/risk.ts",
+          "find": "\"POST ws/risks/:id/owner\": owner",
+          "what": "a direct, audited risk owner change"
         },
         {
           "file": "front-end/src/features/people/OffboardForm.tsx",
-          "find": "ownership of controls and policies is transferred",
+          "find": "ownership of controls, policies, risks, risk treatment actions, issues and AI systems is transferred",
           "what": "UI states the scope"
         },
         {
-          "file": "docs/guides/checklist/people.md",
-          "find": "transfer ownership atomically",
-          "what": "documented expectation"
+          "file": "front-end/src/services/people.ts",
+          "find": "function transferOwnership(p: any, to: string): string {",
+          "what": "the demonstration build transfers the same"
         }
       ],
       "risk": "M",
-      "recommendation": "Transfer (or list for reassignment) owned risks, actions, issues and AI systems in the same unit of work, and add a direct, audited risk-owner change."
+      "recommendation": "Transfer (or list for reassignment) owned risks, actions, issues and AI systems in the same unit of work, and add a direct, audited risk-owner change.",
+      "fixed": "#171 (not yet released)"
     },
     {
       "id": "GAP-038",

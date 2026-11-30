@@ -168,7 +168,7 @@ describe("people", () => {
     expect((await call("POST", `ws/approvals/${id}/approve`, { reason: "Leaver confirmed by HR" }, casey.cookie)).status).toBe(403); // the requester
     expect((await call("POST", `ws/approvals/${id}/approve`, { reason: "Leaver confirmed by HR" }, jordan.cookie)).body).toEqual({ status: "Approved" });
     expect(body<{ controls: { ownerId: string }[] }>(await call("GET", "ws/data/controls", {}, jordan.cookie)).controls[0].ownerId).toBe(jordan.id);
-    expect(log("person.offboarded")[1].target).toMatch(/Owen Hart, items → Jordan Avery; .*1 control\(s\) and 0 policies transferred; approved by Jordan Avery/);
+    expect(log("person.offboarded")[1].target).toMatch(/Owen Hart, items → Jordan Avery; .*1 control\(s\) and 0 policies transferred; 0 risk\(s\), .* transferred; approved by Jordan Avery/);
   });
 });
 

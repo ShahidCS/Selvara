@@ -4,7 +4,7 @@ import { DATA } from "@/lib/data";
 import { nowStamp, } from "@/lib/format";
 import { clampText } from "@/lib/security";
 import type { Grid } from "./parse";
-import { riskCancelPending, riskLog as riskLogShared, riskNorm, riskOpenActions, riskRevalidateAcceptance } from "@/lib/risk";
+import { riskCancelPending, riskLog as riskLogShared, riskNorm, riskOpenActions, riskResetReview, riskRevalidateAcceptance } from "@/lib/risk";
 const riskLog = riskLogShared;
 
 export const CATS = ["Technology", "People", "Third party", "AI", "Operational", "Compliance", "AML"];
@@ -101,13 +101,14 @@ export function compute(g: Grid, map: Record<string, number>, conflict: "update"
 
 /* ---- run import (mutates DATA; caller does wsLog is done here, then toast/bumpData) ---- */
 export function applyImport(parsed: Parsed[], fileName: string, wsLog: (a: string, t: string, c?: string) => unknown, editor?: string): { nNew: number; nUpd: number } {
-  let nNew = 0, nUpd = 0; const fn = clampText(fileName, 120);
+  let nNew = 0, nUpd = 0, nClosed = 0; const fn = clampText(fileName, 120);
   const today = () => nowStamp().slice(0, 10);
   parsed.filter((p) => p.result !== "Skip").forEach((p) => {
     const a = p._apply as Apply;
     const found = DATA.risks.find((x) => x.id === a.id);
     if (a.mode === "Update") {
       const r = found; if (!r) return; // source: silently skipped when the id is gone
+      if (r.status === "Closed") { nClosed++; return; } // GAP-030: a closed risk is final, an import leaves it as it is
       r.title = a.title; r.cat = a.cat; r.owner = a.owner; r.l = a.l; r.i = a.i; r.rl = a.rl; r.ri = a.ri;
       r.cl = Math.max(a.rl, a.l - 1); r.ci = Math.max(a.ri, a.i - 1);
       /* an import never closes a risk that has open actions, never changes an accepted risk's status, and never records an acceptance (own workflow) */
@@ -120,6 +121,7 @@ export function applyImport(parsed: Parsed[], fileName: string, wsLog: (a: strin
       if (a.controls) r.desc = clampText((r.desc ? r.desc + " · " : "") + "Existing controls: " + a.controls, 2000);
       r.reviewed = today();
       riskLog(r, "Updated by import (" + fn + ")"); nUpd++;
+      riskResetReview(r, "content (import " + fn + ")");
       riskRevalidateAcceptance(r);
       if (r.pendingAcceptance && r.rl * r.ri !== r.pendingAcceptance.score) riskCancelPending(r, "residual score changed by import");
     } else {
@@ -129,6 +131,6 @@ export function applyImport(parsed: Parsed[], fileName: string, wsLog: (a: strin
       if (editor) r.lastEditedBy = editor; riskNorm(r); r.review = "Draft"; r.status = st; riskLog(r, "Imported from " + fn); DATA.risks.push(r); nNew++;
     }
   });
-  wsLog("risk.register.imported", nNew + " new, " + nUpd + " updated (" + fn + ")", "Risk");
+  wsLog("risk.register.imported", nNew + " new, " + nUpd + " updated (" + fn + ")" + (nClosed ? "; " + nClosed + " closed risk" + (nClosed === 1 ? "" : "s") + " left unchanged" : ""), "Risk");
   return { nNew, nUpd };
 }

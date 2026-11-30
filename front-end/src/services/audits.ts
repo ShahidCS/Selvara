@@ -7,6 +7,8 @@ import { baseRole, getActor, SodError } from "@/lib/sod";
 import { guard, isoDay, reasonText, roleReason, samePerson } from "@/lib/grcSod";
 import { apiFetch, viaApi } from "./http";
 import { API_ON } from "@/lib/rbac";
+import { RISK_SNAPSHOTS } from "@/lib/risk";
+import { frozenBlock, frozenBy, type FrozenKind } from "@/lib/rulesWs";
 import { wsPost } from "./ws";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -89,8 +91,9 @@ export function endAuditorAccess(id: string, reason = "") {
     return true;
   }, () => post<boolean>(`/audits/${enc(id)}/auditor-access/end`, { reason }));
 }
+/** GAP-025: from now until the engagement is complete, the controls, evidence and policies it shares cannot change. */
 export function freezePopulations(id: string) {
-  return viaApi(() => { const a = need(id); guard(whyCannotManage()); a.populationsFrozen = true; return true; }, () => post<boolean>(`/audits/${enc(id)}/populations/freeze`, {}));
+  return viaApi(() => { const a = need(id); guard(whyCannotManage()); if (a.populationsFrozen) throw new SodError("Populations are already frozen."); a.populationsFrozen = true; a.frozenBy = getActor().name; a.frozenAt = nowStamp(); return true; }, () => post<boolean>(`/audits/${enc(id)}/populations/freeze`, {}));
 }
 /** The stage after this one, or null once the engagement is complete (a stage not in the list restarts at Planned, as before). */
 export const nextStage = (a: any): string | null => DATA.auditStages[DATA.auditStages.indexOf(a.stage) + 1] ?? null;
@@ -268,6 +271,41 @@ export function scopedTests<T extends { controls: string[] }>(list: T[]): T[] {
   return list.filter((x) => x.controls.some((c) => s.controls.has(c))).map((x) => ({ ...x, controls: x.controls.filter((c) => s.controls.has(c)) }));
 }
 
+/* ---------- GAP-025: frozen populations are a lock ---------- */
+/** Why this record cannot change now: an engagement (not complete) with frozen populations shares it. Null when it may. Production: the
+ *  server decides (server/ws/audits.ts assertNotFrozen); the screens read the same rule from the engagements they have. */
+export function frozenReason(kind: FrozenKind, id: string): string | null {
+  const a = frozenBy((DATA.audits || []).map(auditInit), kind, id); return a ? frozenBlock(kind, id, a) : null;
+}
+/** The demonstration's lock: refuses (SodError) a change to a frozen record, naming the engagement, and logs the refused attempt. */
+export function assertNotFrozen(kind: FrozenKind, id: string, what: string): void {
+  const a = frozenBy((DATA.audits || []).map(auditInit), kind, id); if (!a) return;
+  wsLog("audit.populations.change_refused", `${kind} ${id}: ${what} by ${getActor().name} refused; populations frozen for ${a.id} ${a.name}`, "Audit");
+  throw new SodError(frozenBlock(kind, id, a));
+}
+
+/* ---------- GAP-021: risk register snapshots, shared only by an explicit choice ---------- */
+/** The snapshots management shared with this engagement (missing: none). Nothing is shared by an access window alone. */
+export const sharedSnapshotsOf = (a: any): string[] => (Array.isArray(a?.sharedSnapshots) ? a.sharedSnapshots : []);
+/** Management shares (on) or stops sharing one risk register snapshot with the engagement's auditor. The server checks it again. */
+export function setSnapshotShared(id: string, snapshotId: string, on: boolean) {
+  return viaApi(() => {
+    const a = need(id); guard(whyCannotManage());
+    if (a.stage === "Complete") throw new SodError("This engagement is complete and locked.");
+    const ids = sharedSnapshotsOf(a); const has = ids.includes(snapshotId);
+    if (on) {
+      if (has) return true;
+      if (!RISK_SNAPSHOTS.some((s) => s.id === snapshotId)) throw new SodError("Unknown snapshot: choose one of the register's snapshots.");
+      if (ids.length >= SHARE_MAX) throw new SodError(`At most ${SHARE_MAX} snapshots can be shared with one engagement.`);
+      a.sharedSnapshots = [...ids, snapshotId];
+    } else {
+      if (!has) return true;
+      a.sharedSnapshots = ids.filter((x) => x !== snapshotId);
+    }
+    wsLog(on ? "audit.snapshot.shared" : "audit.snapshot.unshared", `${a.id} ${a.name}: risk register snapshot ${snapshotId} by ${getActor().name}`, "Audit");
+    return true;
+  }, () => post<boolean>(`/audits/${enc(id)}/snapshots`, { snapshotId, on }));
+}
 /** Production: a risk register snapshot shared with this engagement's auditor, as JSON text for download. */
 export async function sharedSnapshot(id: string, sid: string): Promise<string> {
   return JSON.stringify(await apiFetch<unknown>(`/ws/audits/${enc(id)}/snapshots/${enc(sid)}`), null, 2);

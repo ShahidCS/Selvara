@@ -4,17 +4,17 @@ import { DATA } from "@/lib/data";
 import { appStore } from "@/lib/store";
 import { getMe, hashStr, wsLog } from "@/lib/audit";
 import { approve as approveReq, getApproval, reject as rejectReq, requestApproval, sweepExpired, withdraw as withdrawReq, whyCannotApprove } from "@/lib/approvals";
-import { SOD, SodError, assertNotSelf, assertRole, getActor, isMe } from "@/lib/sod";
+import { SOD, SodError, assertNotSelf, assertRole, getActor, isMe, isSamePerson } from "@/lib/sod";
 import { type BoardEvidence, type BoardEvidenceInput, riskNeedsBoard, validateAcceptExpiry, validateBoardEvidence } from "@/lib/riskBoard";
 import { csvCell, nowStamp } from "@/lib/format";
 import { clampText, isIsoDate } from "@/lib/security";
 import {
   ACCEPT_AUTH, ACCEPT_RANK, RISK_CATS, RISK_CSV_COLS, RISK_CSV_HEADERS, RISK_PARTIES, RISK_SCORE_FIELDS, RISK_SNAPSHOTS, RISK_TREATS,
   isoInDays, rband, riskAcceptState, riskCancelPending, riskCanApprove, riskCanEdit, riskCtrl, riskFindR, riskLog, riskNorm, riskNormAll, riskOpen, riskOpenActions,
-  riskPriority, riskRevalidateAcceptance, riskScoresOf, sCur, sInh, sRes, todayIso, type RiskScores,
+  riskPriority, riskResetReview, riskRevalidateAcceptance, riskScoresOf, sCur, sInh, sRes, todayIso, type RiskScores,
 } from "@/lib/risk";
 import { API_ON } from "@/lib/rbac";
-import { riskAcceptRoleBlock, riskCloseRoleBlock } from "@/lib/rulesWs";
+import { RISK_OWNER_SELF, riskAcceptRoleBlock, riskCloseRoleBlock, riskClosedBlock, riskOwnerRoleBlock } from "@/lib/rulesWs";
 /** Production only: the role and state rules the server adds for recording an acceptance (shown on the disabled form). */
 export const acceptRoleBlock = (r: { review?: string; l: number; i: number; rl: number; ri: number }): string | null => (!API_ON ? null : r.review === "Submitted" ? "The risk is awaiting approval. Decide the review first." : riskAcceptRoleBlock(appStore.get().role.replace(/2$/, ""), sRes(r)));
 import { apiFetch, viaApi } from "@/services/http";
@@ -35,6 +35,8 @@ const approve = () => riskCanApprove(role());
 const touch = (r: any) => { r.lastEditedBy = getActor().name; };
 const BOARD = "Board / CEO";
 const score = (v: unknown) => Math.max(1, Math.min(5, Math.trunc(Number(v)) || 1)); // 1..5 int (source: parseInt || 1)
+/** GAP-030: a closed risk is final; every change to it is refused (SodError, as the server refuses it). */
+const notClosed = (r: any) => { const why = riskClosedBlock(r.status); if (why) throw new SodError(why); };
 
 export interface RiskInput { title: string; desc: string; cat: string; owner: string; ownerId?: string; l: number; i: number; rl: number; ri: number; treat: string }
 
@@ -54,13 +56,13 @@ export function createRisk(f: RiskInput): Promise<Res<{ id: string }>> {
     return { ok: true, id };
   }, () => post<Res<{ id: string }>>("/risks", f));
 }
-export type ScoresSaved = { before: RiskScores; changed: string[]; invalidated: string; pendingCancelled: boolean };
+export type ScoresSaved = { before: RiskScores; changed: string[]; invalidated: string; pendingCancelled: boolean; reviewReset: boolean };
 /** A6 (owner decision): the scores are saved together, only with an explicit Save, and saving still makes the person the last editor (SOD_MATRIX).
  *  `expect` is for Undo: the scores the save left. If anyone changed them since, Undo is refused rather than overwriting their change. */
 export function saveScores(id: string, scores: Partial<RiskScores>, o: { expect?: RiskScores; undo?: boolean } = {}): Promise<Res<ScoresSaved>> {
   return viaApi<Res<ScoresSaved>>(() => {
     if (!edit()) return DENIED;
-    const r = riskFindR(id); if (!r) return NOT_FOUND;
+    const r = riskFindR(id); if (!r) return NOT_FOUND; notClosed(r);
     if (Object.keys(scores).some((f) => !RISK_SCORE_FIELDS.includes(f))) return { ok: false, msg: "Invalid score field" };
     const before = riskScoresOf(r);
     if (o.expect && RISK_SCORE_FIELDS.some((f) => (before as any)[f] !== (o.expect as any)[f])) return { ok: false, msg: "The scores were changed again after your save, so it cannot be undone. Check the current scores." };
@@ -70,35 +72,37 @@ export function saveScores(id: string, scores: Partial<RiskScores>, o: { expect?
     for (const f of changed) r[f] = next[f];
     r.reviewed = todayIso(); touch(r);
     riskLog(r, (o.undo ? "Score change undone (" : "Scores updated (") + changed.map((f) => f + "=" + r[f]).join(", ") + ")");
+    const reviewReset = riskResetReview(r, "scores");
     /* an acceptance only holds for the scores it was given on: re-check, and drop a pending acceptance whose evidence no longer matches */
     const invalidated = riskRevalidateAcceptance(r);
     const pendingCancelled = !!r.pendingAcceptance && sRes(r) !== r.pendingAcceptance.score && riskCancelPending(r, "residual score changed to " + sRes(r) + " before the evidence was verified");
-    return { ok: true, before, changed, invalidated: invalidated || "", pendingCancelled };
+    return { ok: true, before, changed, invalidated: invalidated || "", pendingCancelled, reviewReset };
   }, () => post<Res<ScoresSaved>>(`/risks/${enc(id)}/scores`, { scores, ...(o.expect ? { expect: o.expect } : {}), ...(o.undo ? { undo: true } : {}) }));
 }
-export function mapControl(id: string, cid: string): Promise<Res> {
-  return viaApi<Res>(() => {
+export function mapControl(id: string, cid: string): Promise<Res<{ reviewReset: boolean }>> {
+  return viaApi<Res<{ reviewReset: boolean }>>(() => {
     if (!edit()) return DENIED;
-    const r = riskFindR(id); if (!r) return NOT_FOUND;
+    const r = riskFindR(id); if (!r) return NOT_FOUND; notClosed(r);
     if (!cid || !riskCtrl(cid)) return { ok: false, msg: "Control not found" };
     r.linked = r.linked || [];
     if (r.linked.includes(cid)) return { ok: false, msg: "Control already mapped" };
     r.linked.push(cid); touch(r); riskLog(r, "Mapped control " + cid);
-    return { ok: true };
-  }, () => post<Res>(`/risks/${enc(id)}/controls`, { controlId: cid }));
+    return { ok: true, reviewReset: riskResetReview(r, "mapped controls") };
+  }, () => post<Res<{ reviewReset: boolean }>>(`/risks/${enc(id)}/controls`, { controlId: cid }));
 }
-export function unmapControl(id: string, cid: string): Promise<Res> {
-  return viaApi<Res>(() => {
+export function unmapControl(id: string, cid: string): Promise<Res<{ reviewReset: boolean }>> {
+  return viaApi<Res<{ reviewReset: boolean }>>(() => {
     if (!edit()) return DENIED;
-    const r = riskFindR(id); if (!r) return NOT_FOUND;
+    const r = riskFindR(id); if (!r) return NOT_FOUND; notClosed(r);
+    if (!(r.linked || []).includes(cid)) return { ok: false, msg: "That control is not mapped." };
     r.linked = (r.linked || []).filter((x: string) => x !== cid); touch(r); riskLog(r, "Unmapped control " + cid);
-    return { ok: true };
-  }, () => post<Res>(`/risks/${enc(id)}/controls/${enc(cid)}/delete`, {}));
+    return { ok: true, reviewReset: riskResetReview(r, "mapped controls") };
+  }, () => post<Res<{ reviewReset: boolean }>>(`/risks/${enc(id)}/controls/${enc(cid)}/delete`, {}));
 }
 export function toggleAction(id: string, ai: number): Promise<Res<{ done: boolean; text: string }>> {
   return viaApi<Res<{ done: boolean; text: string }>>(() => {
     if (!edit()) return DENIED;
-    const r = riskFindR(id); if (!r || !r.actions || !r.actions[ai]) return NOT_FOUND;
+    const r = riskFindR(id); if (!r || !r.actions || !r.actions[ai]) return NOT_FOUND; notClosed(r);
     if (r.actions[ai].cancelled) return { ok: false, msg: "This action was cancelled." };
     r.actions[ai].done = !r.actions[ai].done; touch(r);
     if (r.actions.every((a: any) => a.done || a.cancelled)) {
@@ -108,21 +112,21 @@ export function toggleAction(id: string, ai: number): Promise<Res<{ done: boolea
     return { ok: true, done: !!r.actions[ai].done, text: String(r.actions[ai].text) };
   }, () => post<Res<{ done: boolean; text: string }>>(`/risks/${enc(id)}/actions/${ai}/toggle`, {}));
 }
-export function addAction(id: string, a: { text: string; owner: string; ownerId?: string; due: string }): Promise<Res<{ text: string }>> {
-  return viaApi<Res<{ text: string }>>(() => {
+export function addAction(id: string, a: { text: string; owner: string; ownerId?: string; due: string }): Promise<Res<{ text: string; reviewReset: boolean }>> {
+  return viaApi<Res<{ text: string; reviewReset: boolean }>>(() => {
     if (!edit()) return DENIED;
-    const r = riskFindR(id); if (!r) return NOT_FOUND;
+    const r = riskFindR(id); if (!r) return NOT_FOUND; notClosed(r);
     const t = clampText(a.text, 300); if (!t) return { ok: false, msg: "Action is required." };
     r.actions = r.actions || [];
     r.actions.push({ text: t, owner: clampText(a.owner, 100), due: isIsoDate(a.due) ? a.due : "", done: false }); touch(r);
     riskLog(r, "Action added: " + t);
-    return { ok: true, text: t };
-  }, () => post<Res<{ text: string }>>(`/risks/${enc(id)}/actions`, a));
+    return { ok: true, text: t, reviewReset: riskResetReview(r, "treatment actions") };
+  }, () => post<Res<{ text: string; reviewReset: boolean }>>(`/risks/${enc(id)}/actions`, a));
 }
 export function submitRisk(id: string): Promise<Res> {
   return viaApi<Res>(() => {
     if (!edit()) return DENIED;
-    const r = riskFindR(id); if (!r) return NOT_FOUND;
+    const r = riskFindR(id); if (!r) return NOT_FOUND; notClosed(r);
     if (!(r.linked && r.linked.length)) return { ok: false, msg: "Map at least one control before submitting" };
     r.review = "Submitted"; r.status = r.status === "Open" ? "In review" : r.status; r.submittedBy = getActor().name; touch(r); riskLog(r, "Submitted for approval");
     return { ok: true };
@@ -134,7 +138,7 @@ export function approveRisk(id: string): Promise<Res> {
     if (!approve()) return DENIED;
     const r = riskFindR(id); if (!r) return NOT_FOUND;
     assertNotSelf("you edited or submitted this risk, so a different person must approve it", r.lastEditedBy, r.submittedBy);
-    r.review = "Approved"; if (r.status === "In review") r.status = "Open"; riskLog(r, "Approved");
+    r.review = "Approved"; r.approvedBy = getActor().name; r.approvedAt = todayIso(); if (r.status === "In review") r.status = "Open"; riskLog(r, "Approved");
     return { ok: true };
   }, () => post<Res>(`/risks/${enc(id)}/approve`, {}));
 }
@@ -256,21 +260,40 @@ export function syncBoardEvidence(): void {
 export function reopenRisk(id: string, reason = ""): Promise<Res> {
   return viaApi<Res>(() => {
     if (!edit()) return DENIED;
-    const r = riskFindR(id); if (!r) return NOT_FOUND;
+    const r = riskFindR(id); if (!r) return NOT_FOUND; notClosed(r);
     r.status = "Open"; r.treat = "Mitigate"; delete r.acceptance; touch(r); riskLog(r, "Risk reopened");
     return { ok: true };
   }, () => post<Res>(`/risks/${enc(id)}/reopen`, { reason }));
 }
+/** GAP-037: why the signed-in person cannot change a risk's owner (null = may): company admins and owners, on a risk that is not closed. */
+export const ownerChangeBlock = (r: { status: string }): string | null => riskOwnerRoleBlock(role().replace(/2$/, "")) || riskClosedBlock(r.status);
+/** GAP-037: a direct, audited change of the risk's owner, with a reason. The new owner is a current person (production: an active member whose
+ *  role can work on risks), never the person making the change. An approved risk goes back to Draft (GAP-030). Throws SodError. */
+export function changeRiskOwner(id: string, to: { name: string; id?: string }, reasonIn: string): Promise<Res<{ owner: string; reviewReset: boolean }>> {
+  return viaApi<Res<{ owner: string; reviewReset: boolean }>>(() => {
+    assertRole("changing a risk's owner", "admin", "owner");
+    const r = riskFindR(id); if (!r) return NOT_FOUND; notClosed(r);
+    const p = DATA.people.find((x) => isSamePerson(x.name, to.name));
+    if (!p) return { ok: false, msg: "Choose an active member of your company." };
+    if (isSamePerson(r.owner, p.name)) return { ok: false, msg: "That person already owns this risk." };
+    if (isMe(p.name)) throw new SodError(RISK_OWNER_SELF);
+    const why = clampText(reasonIn, 300); if (why.length < 10) return { ok: false, msg: "Give a reason of at least 10 characters." };
+    const from = r.owner; r.owner = p.name; touch(r); riskLog(r, "Owner changed: " + from + " → " + p.name + " (" + why + ")");
+    const reviewReset = riskResetReview(r, "owner");
+    wsLog("risk.owner.changed", r.id + ": " + from + " → " + p.name + " by " + getActor().name + ": " + why, "Risk");
+    return { ok: true, owner: String(p.name), reviewReset };
+  }, () => post<Res<{ owner: string; reviewReset: boolean }>>(`/risks/${enc(id)}/owner`, { ownerId: to.id, owner: to.name, reason: reasonIn }));
+}
 /** Cancel a treatment action that is no longer needed (counts as handled for closing). Reason required. */
-export function cancelAction(id: string, ai: number, whyIn: string): Promise<Res<{ text: string }>> {
-  return viaApi<Res<{ text: string }>>(() => {
+export function cancelAction(id: string, ai: number, whyIn: string): Promise<Res<{ text: string; reviewReset: boolean }>> {
+  return viaApi<Res<{ text: string; reviewReset: boolean }>>(() => {
     if (!edit()) return DENIED;
-    const r = riskFindR(id); if (!r || !r.actions || !r.actions[ai]) return NOT_FOUND;
+    const r = riskFindR(id); if (!r || !r.actions || !r.actions[ai]) return NOT_FOUND; notClosed(r);
     const a = r.actions[ai]; if (a.done || a.cancelled) return { ok: false, msg: "This action is already done or cancelled." };
     const why = clampText(whyIn, 300); if (why.length < 10) return { ok: false, msg: "Give a reason of at least 10 characters." };
     a.cancelled = true; a.cancelReason = why; touch(r); riskLog(r, "Action cancelled: " + a.text + " (" + why + ")");
-    return { ok: true, text: String(a.text) };
-  }, () => post<Res<{ text: string }>>(`/risks/${enc(id)}/actions/${ai}/cancel`, { reason: whyIn }));
+    return { ok: true, text: String(a.text), reviewReset: riskResetReview(r, "treatment actions") };
+  }, () => post<Res<{ text: string; reviewReset: boolean }>>(`/risks/${enc(id)}/actions/${ai}/cancel`, { reason: whyIn }));
 }
 /** Why the current person cannot close this risk (null = may close). Used by the UI and re-checked in closeRisk. */
 export function closeBlock(r: any): string | null {
@@ -285,6 +308,7 @@ export function closeRisk(id: string, whyIn: string): Promise<Res> {
   return viaApi<Res>(() => {
     if (!edit()) return DENIED;
     const r = riskFindR(id); if (!r) return NOT_FOUND;
+    if (r.status === "Closed") return { ok: false, msg: "This risk is already closed." };
     if (riskOpenActions(r).length) throw new SodError("Close or cancel the open actions first.");
     assertNotSelf("you last edited this risk, so a different person must close it", r.lastEditedBy);
     if ((r.actions || []).length) assertNotSelf("you own this risk and it has treatment actions, so a different person must close it", r.owner);
@@ -331,8 +355,9 @@ export function takeSnapshot(scopeIn: string): Promise<Res<{ count: number; scop
     const pool = scope === "approved" ? DATA.risks.filter((r) => r.review === "Approved") : DATA.risks;
     const payload = pool.map((r) => [r.id, sInh(r), sCur(r), sRes(r), r.treat, r.status, r.review, r.reviewed].join("|")).join("\n");
     const hash = (hashStr(payload) + hashStr(payload.split("").reverse().join(""))).slice(0, 12);
-    const inAudit = !!DATA.audits && DATA.audits.some((a) => a.stage === "Fieldwork" || a.stage === "Planned");
-    RISK_SNAPSHOTS.unshift({ id: "RS-" + String(RISK_SNAPSHOTS.length + 1).padStart(3, "0"), at: nowStamp(), count: pool.length, scope: scope === "approved" ? "Approved risks" : "All risks", hash, by: getMe().name, shared: inAudit });
+    /* GAP-021: shared with no engagement until management shares it from the engagement (services/audits setSnapshotShared) */
+    const id = "RS-" + String(RISK_SNAPSHOTS.length + 1).padStart(3, "0");
+    RISK_SNAPSHOTS.unshift({ id, at: nowStamp(), count: pool.length, scope: scope === "approved" ? "Approved risks" : "All risks", hash, by: getMe().name });
     return { ok: true, count: pool.length, scope, hash };
   }, () => post<Res<{ count: number; scope: string; hash: string }>>("/risks/snapshots", { scope: scopeIn }));
 }

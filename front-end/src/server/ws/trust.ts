@@ -22,7 +22,11 @@
    - Accounts hold document ids (a rename never changes access) and their viewers as stable keys: the member's user id, or a keyed hash of a
      visitor's normalised address (the address is kept for display and email only). The NDA is accepted by each viewer for themselves.
      Records from before are brought up to date when read: names become ids (a name matching no document is dropped, and the drop audited),
-     and an NDA accepted for the whole account counts for nobody until each viewer accepts it. */
+     and an NDA accepted for the whole account counts for nobody until each viewer accepts it.
+   - Granted documents are held per person (GAP-061): approving a request grants the chosen documents to the requester only; the account's
+     `access` is only the union, for display. A viewer opens, and sees named, only the documents granted to them. Viewers already on an
+     account when this rule came in keep what the account held then (recorded once, `trust.account.access.per_person`); nobody added
+     later receives it. */
 import { createHmac } from "node:crypto";
 import { DOMAIN_RE, isoDayOf, trustManageBlock } from "@/lib/rulesWs";
 import { isNdaDoc, isTrustSection, NDA_DOCS, sectionLabel, sectionsOf, visibleDocs, type TrustSection, type TrustSections } from "@/lib/trustSections";
@@ -39,8 +43,11 @@ import { mailConfigured, sendMail } from "../mail";
 export interface Resource { id: string; name: string; access: "Public" | "On request, NDA"; status: "Active"; editedBy: string; editedById: string; approvedBy?: string; at: string; file?: { path: string; name: string; size: number; type: string } }
 /** One viewer of an account: `key` is `u:<user id>` for a member or `e:<keyed hash of the address>` for a visitor; `email` is for display
  *  and email only. `nda`: when and by whom this viewer accepted the NDA. */
-export interface Person { key: string; email: string; nda?: { at: string; by: string } }
-/** `access` holds document ids; `viewers` the addresses (display). `nda`/`ndaBy` are from before F1-02 and open nothing any more. */
+export interface Person { key: string; email: string; nda?: { at: string; by: string }; /** GAP-061: the document ids granted to this person */ access?: string[] }
+/** The document ids granted to this viewer (GAP-061: per person, never the account's). */
+export const personAccess = (p: Person | undefined | null): string[] => (Array.isArray(p?.access) ? p!.access : []);
+/** `access` holds document ids: the union of what its people were granted (display only, GAP-061); `viewers` the addresses (display).
+ *  `nda`/`ndaBy` are from before F1-02 and open nothing any more. */
 export interface Account { id: string; company: string; domain: string; nda: string; ndaBy?: string; viewers: string[]; people?: Person[]; access: string[]; status: "Active" | "Revoked"; revokeReason?: string }
 /** `resourceId` "" with `resource` "Documents under NDA": a request that names no document; `granted`: the document ids the approver chose. */
 export interface TrustRequest { id: string; who: string; whoId: string; company: string; resource: string; resourceId: string; reason: string; at: string; atMs: number; status: "Pending" | "Approved" | "Denied"; by?: string; byId?: string; note?: string; decidedAt?: string; granted?: string[] }
@@ -98,7 +105,12 @@ export async function accountsOf(d: Deps, t: WsTx): Promise<Rec<Account>[]> {
       a.people = []; for (const em of a.viewers ?? []) { const key = await legacyKey(d, t.actor.tenantId, em); if (!a.people.some((p) => p.key === key)) a.people.push({ key, email: em }); }
       changed = true;
     }
-    if (changed) { a.access = access; a.viewers = a.people.map((p) => p.email); await t.update("trust-account", rec.id, a, rec.version); rec.version += 1; }
+    // GAP-061: grants are held per person. A viewer from before keeps what the account held then; nobody added later gets it.
+    const legacy = a.people.filter((p) => !Array.isArray(p.access));
+    for (const p of legacy) p.access = a.status === "Active" ? [...access] : [];
+    if (legacy.length) { changed = true; await t.audit("trust.account.access.per_person", `${a.company}: ${legacy.length} viewer(s) keep the ${a.status === "Active" ? access.length : 0} document(s) the account held; later viewers get only what is granted to them`, "Policy", true); }
+    for (const p of a.people) { const own = personAccess(p).filter((id) => ids.has(id)); if (own.length !== personAccess(p).length) { p.access = own; changed = true; } }
+    if (changed) { a.access = [...new Set(a.people.flatMap(personAccess))]; a.viewers = a.people.map((p) => p.email); await t.update("trust-account", rec.id, a, rec.version); rec.version += 1; }
   }
   return recs;
 }
@@ -117,7 +129,7 @@ export interface PageView {
 export async function pageView(d: Deps, t: WsTx, key: string | null) {
   const s = (await settings(t)).data; const sec = sectionsOf(s.sections);
   const docs = (await t.list<Resource>("trust-resource")).map((x) => x.data);
-  const mine = key ? accountFor(await accountsOf(d, t), key) : null; const granted = new Set(mine?.acct.access ?? []);
+  const mine = key ? accountFor(await accountsOf(d, t), key) : null; const granted = new Set(personAccess(mine?.person)); // GAP-061: this viewer's own
   const view: PageView = { chatbot: s.chatbot };
   if (sec.faq) view.faq = (await t.list<Answer>("answer")).map((x) => x.data).filter((x) => x.verified).map((x) => ({ q: x.q, a: x.a }));
   if (sec.subprocessors) view.subprocessors = (await t.list<Vendor>("vendor")).map((x) => x.data).filter((v) => v.data && v.gate === "Approved").map((v) => ({ name: v.name, purpose: v.cat }));
@@ -210,7 +222,7 @@ export function trustRoutes(h: WsHelpers) {
     return {
       resources, public: pub, filesConfigured: d.files.configured,
       accounts: (await accountsOf(d, t)).map(({ data: a }) => {
-        const people = (a.people ?? []).map((p) => ({ email: p.email, nda: p.nda ? `Accepted ${p.nda.at}` : "Pending" })); const n = people.filter((p) => p.nda !== "Pending").length;
+        const people = (a.people ?? []).map((p) => ({ email: p.email, nda: p.nda ? `Accepted ${p.nda.at}` : "Pending", access: personAccess(p).map(nameOf).filter(Boolean) })); const n = people.filter((p) => p.nda !== "Pending").length;
         return { id: a.id, company: a.company, domain: a.domain, status: a.status, revokeReason: a.revokeReason, viewers: people.map((p) => p.email), people,
           nda: n ? `Accepted by ${n} of ${people.length}` : "Pending", access: a.access.map(nameOf).filter(Boolean), accessIds: a.access };
       }),
@@ -251,15 +263,16 @@ export function trustRoutes(h: WsHelpers) {
       if (acc) {
         const a = acc.data; const people = a.people ?? [];
         if (a.status === "Revoked") { a.status = "Active"; a.nda = "Pending"; delete a.ndaBy; a.access = []; people.length = 0; } // a revoked account starts over
-        const p = people.find((x) => x.key === key); if (p) { fresh = !p.nda; p.email = q.who; } else people.push({ key, email: q.who });
-        for (const id of grant.ids) if (!a.access.includes(id)) a.access.push(id);
-        a.people = people; a.viewers = people.map((x) => x.email); await t.update("trust-account", acc.id, a, acc.version);
+        // GAP-061: the chosen documents go to the requester only; nobody else on the account receives them
+        const p = people.find((x) => x.key === key);
+        if (p) { fresh = !p.nda; p.email = q.who; p.access = [...new Set([...personAccess(p), ...grant.ids])]; } else people.push({ key, email: q.who, access: [...grant.ids] });
+        a.people = people; a.access = [...new Set(people.flatMap(personAccess))]; a.viewers = people.map((x) => x.email); await t.update("trust-account", acc.id, a, acc.version);
       } else {
         const id = `TA-${await t.next("trust-account", 0)}`;
-        await t.insert("trust-account", id, { id, company: q.company, domain: domainOf(q.who), nda: "Pending", viewers: [q.who], people: [{ key, email: q.who }], access: grant.ids, status: "Active" } satisfies Account);
+        await t.insert("trust-account", id, { id, company: q.company, domain: domainOf(q.who), nda: "Pending", viewers: [q.who], people: [{ key, email: q.who, access: [...grant.ids] }], access: grant.ids, status: "Active" } satisfies Account);
       }
       const names = grant.names.join(", ");
-      await t.audit("trust.access.approved", `${q.id}: ${q.company} → ${names}`, "Policy");
+      await t.audit("trust.access.approved", `${q.id}: ${q.company} → ${names}, granted to the requester only`, "Policy");
       await t.notify(q.whoId, `Your request for ${q.resource} was approved: ${names}.${fresh ? " Accept the NDA on the Trust Center to open them." : ""}`);
       return { who: q.who, visitor: !q.whoId, resource: names, page: (await settings(t)).data.publicPage };
     });
@@ -400,7 +413,7 @@ export function trustRoutes(h: WsHelpers) {
       if (!sectionsOf((await settings(t)).data.sections).documents) missing("Resource");
       if (x.access !== "Public") {
         const mine = accountFor(await accountsOf(d, t), memberKey(me.id));
-        if (!mine || !mine.acct.access.includes(x.id)) missing("Resource");
+        if (!mine || !personAccess(mine.person).includes(x.id)) missing("Resource"); // GAP-061: granted to this person
         if (!x.file) invalid("No file has been attached to this document yet.");
         if (!mine!.person.nda) refuse("Accept the NDA first.");
       }
@@ -416,7 +429,7 @@ export function trustRoutes(h: WsHelpers) {
     const rid = str(b.resourceId, 20); const rec = rid ? await t.get<Resource>("trust-resource", rid) : null;
     const mine = accountFor(await accountsOf(d, t), memberKey(me.id));
     // naming a document under NDA that is not granted to them answers as if it did not exist (no probing of ids or names)
-    if (rid && (!rec || (isNdaDoc(rec.data.access) && !mine?.acct.access.includes(rec.id)))) missing("Resource");
+    if (rid && (!rec || (isNdaDoc(rec.data.access) && !personAccess(mine?.person).includes(rec.id)))) missing("Resource");
     const em = await emailOf(d, me.id); if (!em) invalid("Your account has no email address.");
     const reqs = (await t.list<TrustRequest>("trust-request")).map((x) => x.data);
     if (reqs.filter((x) => x.whoId === me.id && x.atMs > t.now - 3600_000).length >= 3) invalid("Too many requests. Please wait an hour before trying again.");

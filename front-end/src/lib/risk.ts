@@ -8,6 +8,7 @@ import { approvals } from "./approvals";
 import { appStore } from "./store";
 import { SOD } from "./sod";
 import { riskNeedsBoard } from "./riskBoard";
+import { riskReviewResetNote, riskReviewResets } from "./rulesWs";
 /* The scores, bands, appetite and the normaliser live in the data layer (lib/riskData.ts), which runs it when risks load. */
 export { riskOpen, sInh, sCur, sRes, RISK_APPETITE, RBANDS, rband, CAT_TEAM, RISK_JUR, ACCEPT_AUTH, RISK_ENT, todayIso, riskNorm, aboveAppetite } from "./riskData";
 export type { BandName, RBand, RiskEnt } from "./riskData";
@@ -41,8 +42,17 @@ const PRODUCTION = (process.env.NEXT_PUBLIC_API_MODE || "mock") === "http"; // p
 export interface RiskParty { id?: string; party: string; req: string; loc: string; links: string[] }
 /** Mutable (the prototype mutated this list in place). */
 export const RISK_PARTIES: RiskParty[] = PRODUCTION ? [] : clone(refs.RISK_PARTIES);
-export interface RiskSnapshot { id: string; at: string; count: number; scope: string; hash: string; by: string; shared: boolean; sha256?: string }
+/** `sharedWith`: the engagements management shared the snapshot with (production sends it; the demonstration reads its engagements). */
+export interface RiskSnapshot { id: string; at: string; count: number; scope: string; hash: string; by: string; shared?: boolean; sharedWith?: string[]; sha256?: string }
 export const RISK_SNAPSHOTS: RiskSnapshot[] = [];
+/** Production: engagements whose auditor's access is live (from the server, with the register). */
+export const RISK_LIVE_AUDITS: { id: string; name: string; auditor: string }[] = [];
+/** GAP-021: engagements whose auditor has live access now (the Risk screen warns before a snapshot is taken while there is one). */
+export const liveAudits = (): { id: string; name: string; auditor: string }[] =>
+  PRODUCTION ? RISK_LIVE_AUDITS : (DATA.audits || []).filter((a) => a.auditorAccess === "granted" && a.stage !== "Complete").map((a) => ({ id: String(a.id), name: String(a.name), auditor: String(a.auditor ?? "") }));
+/** GAP-021: the engagements a snapshot is shared with: only those management chose (never by time alone). */
+export const snapshotSharedWith = (s: RiskSnapshot): string[] =>
+  PRODUCTION ? s.sharedWith ?? [] : (DATA.audits || []).filter((a) => (a.sharedSnapshots || []).includes(s.id)).map((a) => `${a.id} ${a.name}`);
 
 const isoPlusDays = (ms: number) => new Date(Date.now() + ms).toISOString().slice(0, 10);
 export const isoInDays = (d: number) => isoPlusDays(d * 864e5);
@@ -57,6 +67,15 @@ export const riskCanApprove = (role: string = appStore.get().role) => ["super", 
 export function riskLog(r: any, a: string) {
   r.history = r.history || [];
   r.history.push({ ts: todayIso(), by: getMe().name, a });
+}
+/** GAP-030 (demonstration, the same rule as server/ws/risk.ts): a material change to an approved risk sends its review back to Draft,
+ *  clears the approver and is logged. Returns whether it did. */
+export function riskResetReview(r: any, what: string): boolean {
+  if (!riskReviewResets(r.review)) return false;
+  const by = r.approvedBy; r.review = "Draft"; delete r.approvedBy; delete r.approvedAt;
+  riskLog(r, riskReviewResetNote(what, by));
+  wsLog("risk.review.reset", `${r.id}: ${what} changed after approval${by ? ` by ${by}` : ""}; review back to Draft`, "Risk");
+  return true;
 }
 /** Acceptance expires within 60 days (prototype `soon`). */
 export const expiresSoon = (exp?: string) => !!exp && exp < isoInDays(60);

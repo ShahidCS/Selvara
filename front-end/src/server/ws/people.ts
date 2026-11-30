@@ -3,7 +3,8 @@
    checks, a ticket and a named approver (two approvers for a privileged person), and when approved it really resets: the member's
    authenticators and recovery codes are removed and their sessions in this company end, so they enrol again at the next sign-in. Offboarding
    really offboards: the membership ends (never the last admin), sessions end, grants are revoked, pending access requests are denied,
-   delegations end, and owned controls and policies move to the chosen member. A privileged person needs a second admin or owner.
+   delegations end, and owned controls, policies, risks, risk treatment actions, issues and AI systems move to the chosen member in the same
+   unit of work (GAP-037). A privileged person needs a second admin or owner.
    Device posture has no source until the device integrations (group 7): it is shown as "Not connected", never invented. */
 import { recordMatch } from "../aliasMatch";
 import { sendMail } from "../mail";
@@ -11,8 +12,11 @@ import { MFA_RESET_TTL_H, OFFBOARD_TTL_H, isPrivilegedLevel, mfaResetFieldsBlock
 import { ROLE_LABEL, isPrivilegedRole as privRole } from "@/lib/rules";
 import type { Deps } from "../types";
 import { approvalsView, invalid, membersOf, missing, ok, pickOne, refuse, stepUp, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
+import { aiOwnerChanged, type AiSystem } from "./ai";
 import type { Delegation } from "./delegation";
+import type { Issue } from "./issues";
 import { policyOwnerChanged, type Policy } from "./policies";
+import { riskOwnerChanged, type Risk } from "./risk";
 import { WsConflict, type Actor, type WsTx } from "./store";
 
 export interface Contractor { id: string; name: string; role: string; dept: string; contractor: true; addedBy: string; addedAt: number }
@@ -54,8 +58,20 @@ export async function offboardRecords(t: WsTx, p: { id: string; name: string }, 
   for (const c of await t.list<{ ownerId?: string; owner?: string }>("control")) if (c.data.ownerId === p.id) { c.data.ownerId = to.id; c.data.owner = to.name; await t.update("control", c.id, c.data, c.version); controls++; }
   let returned = 0;
   for (const x of await t.list<Policy>("policy")) if (x.data.ownerId === p.id) { if (policyOwnerChanged(t, x.data, to, `${p.name} offboarded`)) returned++; await t.update("policy", x.id, x.data, x.version); policies++; }
+  // GAP-037: the leaver's risks (a closed risk is final and keeps its history), open treatment actions, open issues and AI systems
+  let risks = 0, actions = 0, issues = 0, ai = 0, reset = 0;
+  for (const x of await t.list<Risk>("risk")) {
+    const r = x.data; if (r.status === "Closed") continue; let changed = false;
+    if (r.ownerId === p.id) { if (await riskOwnerChanged(t, r, to, `${p.name} offboarded`)) reset++; risks++; changed = true; }
+    for (const a of r.actions ?? []) if (a.ownerId === p.id && !a.done && !a.cancelled) { a.owner = to.name; a.ownerId = to.id; actions++; changed = true; }
+    if (changed) await t.update("risk", x.id, r, x.version);
+  }
+  for (const x of await t.list<Issue>("issue")) if (x.data.ownerId === p.id && x.data.status !== "Closed") { x.data.owner = to.name; x.data.ownerId = to.id; await t.update("issue", x.id, x.data, x.version); issues++; }
+  for (const x of await t.list<AiSystem>("ai-system")) if (x.data.ownerId === p.id && x.data.status !== "Archived") { aiOwnerChanged(x.data, to); await t.update("ai-system", x.id, x.data, x.version); ai++; }
   const c = await t.get("contractor", p.id); if (c) await t.remove("contractor", p.id, c.version);
-  await t.audit("person.offboarded", `${p.name}, items → ${to.name}; ${revoked} access grant(s) revoked; ${denied} request(s) denied; ${controls} control(s) and ${policies} polic${policies === 1 ? "y" : "ies"} transferred${returned ? ` (${returned} returned to draft: ${to.name} was the named approver)` : ""}${note}`, "Access");
+  const more = `${risks} risk(s), ${actions} risk treatment action(s), ${issues} issue(s) and ${ai} AI system(s) transferred${reset ? ` (${reset} approved risk(s) back to Draft for the new owner)` : ""}`;
+  await t.audit("person.offboarded", `${p.name}, items → ${to.name}; ${revoked} access grant(s) revoked; ${denied} request(s) denied; ${controls} control(s) and ${policies} polic${policies === 1 ? "y" : "ies"} transferred${returned ? ` (${returned} returned to draft: ${to.name} was the named approver)` : ""}; ${more}${note}`, "Access");
+  if (risks + actions + issues + ai && to.id !== t.actor.id) await t.notify(to.id, `${p.name} was offboarded. You now own their open risk work: ${risks} risk(s), ${actions} treatment action(s), ${issues} issue(s), ${ai} AI system(s).`);
   return revoked;
 }
 /** Ends the person's sessions in this company (their next request signs them out). */

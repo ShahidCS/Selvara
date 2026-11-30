@@ -726,9 +726,9 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Draft engagement report (text) and the risk register snapshots taken during the access window.",
+        "admin": "Draft engagement report (text) and the risk register snapshots management shared with the engagement (GAP-021).",
         "owner": "As admin (including risk snapshots, which the Risk module itself limits to admins; see gap).",
-        "auditor": "Only for their own engagement while access is live: the draft report and risk snapshots taken inside their access window (member ids removed). Otherwise 404."
+        "auditor": "Only for their own engagement while access is live: the draft report and the risk snapshots management shared with that engagement (member ids removed). Otherwise 404."
       },
       "sources": [
         {
@@ -743,8 +743,8 @@
         },
         {
           "file": "front-end/src/server/ws/audits.ts",
-          "find": "if (!inWindow(a, s.data.at, t.now)) missing(\"Snapshot\");",
-          "what": "only snapshots inside the access window"
+          "find": "if (!sharedSnapshotsOf(a).includes(s.id)) missing(\"Snapshot\");",
+          "what": "only snapshots shared with the engagement"
         }
       ]
     },
@@ -916,7 +916,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Known control, evidence or policy ids only; at most 500 per kind; not on a completed engagement."
+        "admin": "Known control, evidence or policy ids, and risk register snapshots (shared only this way, GAP-021); at most 500 per kind; not on a completed engagement."
       },
       "sources": [
         {
@@ -928,6 +928,11 @@
           "file": "front-end/src/server/ws/audits.ts",
           "find": "if (!(await t.get(SHARE_KINDS[kind], id))) invalid(\"Unknown item: choose one of the company's records.\");",
           "what": "known ids only"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "\"POST ws/audits/:id/snapshots\": shareSnapshot",
+          "what": "share or unshare a snapshot"
         }
       ]
     },
@@ -1074,7 +1079,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Records who and when only; it does not lock evidence or controls (see gap)."
+        "admin": "Locks the controls, evidence and policies shared with the engagement until it is complete: changes and deletions are refused (409, naming the engagement) and each refusal is recorded as audit.populations.change_refused (GAP-025). No unfreeze; completing releases it."
       },
       "sources": [
         {
@@ -1084,8 +1089,8 @@
         },
         {
           "file": "front-end/src/server/ws/audits.ts",
-          "find": "a.populationsFrozen = true; a.frozenAt = new Date(t.now).toISOString(); a.frozenBy = t.actor.name;",
-          "what": "a flag only"
+          "find": "export async function assertNotFrozen(d: Deps, actor: Actor, kind: FrozenKind, id: string, what: string) {",
+          "what": "the lock, used by controls, evidence and policies"
         }
       ]
     },
@@ -1197,37 +1202,43 @@
       "id": "GAP-021",
       "title": "Risk register snapshots go to every auditor with live access",
       "category": "Missing server check",
-      "description": "When a Company Admin takes a risk register snapshot, it is shared with the auditor of every engagement whose access window covers that moment, whatever the engagement's framework or firm; management does not choose an engagement, and the production Risk screen does not say so before the snapshot is taken (only a \"Shared with auditor\" chip afterwards). The auditor can download the full register content (titles, owner names, scores, acceptances). CONTROLS ACC-21 describes it as shared \"only with the engagement's auditor\".",
+      "description": "Before this fix: When a Company Admin takes a risk register snapshot, it is shared with the auditor of every engagement whose access window covers that moment, whatever the engagement's framework or firm; management does not choose an engagement, and the production Risk screen does not say so before the snapshot is taken (only a \"Shared with auditor\" chip afterwards). The auditor can download the full register content (titles, owner names, scores, acceptances). CONTROLS ACC-21 describes it as shared \"only with the engagement's auditor\".",
       "evidence": [
         {
           "file": "front-end/src/server/ws/risk.ts",
-          "find": "// shared with the auditor of any engagement whose access is live now",
-          "what": "sharing decided by time window only"
+          "find": "// GAP-021: shared with no engagement until management shares it from the engagement",
+          "what": "a new snapshot is shared with nobody"
         },
         {
           "file": "front-end/src/server/ws/audits.ts",
-          "find": "const inWindow = (a: Audit, at: string, now: number) =>",
-          "what": "any snapshot inside the window is offered to that engagement's auditor"
+          "find": "const shareSnapshot = manage(async (_d, t, rec, b) => {",
+          "what": "management shares a snapshot with an engagement, audited"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "if (!sharedSnapshotsOf(a).includes(s.id)) missing(\"Snapshot\");",
+          "what": "the auditor downloads only what was shared"
         },
         {
           "file": "front-end/src/features/risk/RiskGov.tsx",
-          "find": "Download one to keep it with your audit evidence.",
-          "what": "production text omits the automatic sharing"
+          "find": "const snap = (scope: string) => live.length ? askReason(L, { title: \"Take a register snapshot?\"",
+          "what": "the Risk screen warns while an auditor has live access"
         },
         {
           "file": "docs/security/CONTROLS.md",
-          "find": "risk snapshots shared only with the engagement's auditor during access",
-          "what": "documented narrower"
+          "find": "risk register snapshots shared only with the engagements management shares them with",
+          "what": "documented"
         }
       ],
       "risk": "M",
-      "recommendation": "Share a snapshot only with engagements management selects (an explicit share, like controls and evidence), and warn on the Risk screen before taking a snapshot while auditors have access."
+      "recommendation": "Share a snapshot only with engagements management selects (an explicit share, like controls and evidence), and warn on the Risk screen before taking a snapshot while auditors have access.",
+      "fixed": "#171 (not yet released)"
     },
     {
       "id": "GAP-022",
       "title": "Owners download risk snapshots through Audits though Risk limits them to admins",
       "category": "Missing server check",
-      "description": "The Risk module lets only Company Admins read a stored register snapshot, but the Audits snapshot route lets any manager (Admin or Owner) download any snapshot inside an engagement's access window, including the stored content and the taker's user id.",
+      "description": "The Risk module lets only Company Admins read a stored register snapshot, but the Audits snapshot route lets any manager (Admin or Owner) download any snapshot shared with an engagement (before GAP-021: any inside its access window), including the stored content and the taker's user id.",
       "evidence": [
         {
           "file": "front-end/src/server/ws/risk.ts",
@@ -1287,21 +1298,37 @@
       "id": "GAP-025",
       "title": "Frozen populations are a label, not a lock",
       "category": "Not implemented",
-      "description": "Freezing populations records who and when, but nothing stops later changes to the controls, evidence or policies being sampled. The module checklist says the API must make sampled records immutable; the production screen says only that evidence keeps its version history.",
+      "description": "Before this fix: Freezing populations records who and when, but nothing stops later changes to the controls, evidence or policies being sampled. The module checklist says the API must make sampled records immutable; the production screen says only that evidence keeps its version history.",
       "evidence": [
         {
           "file": "front-end/src/server/ws/audits.ts",
-          "find": "a.populationsFrozen = true; a.frozenAt = new Date(t.now).toISOString(); a.frozenBy = t.actor.name;",
-          "what": "flag only"
+          "find": "export async function assertNotFrozen(d: Deps, actor: Actor, kind: FrozenKind, id: string, what: string) {",
+          "what": "refuses changes to records a frozen engagement shares, audited"
+        },
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "if (action !== \"evidence-request\") await assertNotFrozen(d, me, \"control\", id, `control ${action}`);",
+          "what": "controls"
+        },
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "await assertNotFrozen(d, c.actor, \"evidence\", id, \"edit\");",
+          "what": "evidence"
+        },
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "if (what !== \"acknowledge\" && what !== \"remind\") await assertNotFrozen(d, me, \"policy\", id, `policy ${what}`);",
+          "what": "policies"
         },
         {
           "file": "docs/guides/checklist/audits.md",
-          "find": "making sampled records immutable",
-          "what": "documented expectation"
+          "find": "Frozen populations are a lock (GAP-025, owner decision)",
+          "what": "documented"
         }
       ],
       "risk": "M",
-      "recommendation": "Either lock shared records while populations are frozen, or reword the documentation to describe it as a timestamp."
+      "recommendation": "Either lock shared records while populations are frozen, or reword the documentation to describe it as a timestamp.",
+      "fixed": "#171 (not yet released)"
     },
     {
       "id": "GAP-026",

@@ -304,6 +304,17 @@ export function riskAcceptRoleBlock(role: string, residual: number): string | nu
   return residual <= RISK_BOARD_THRESHOLD && (RISK_ROLE_RANK[role] ?? -1) < need ? `Not permitted: a ${riskBand(residual)} residual is accepted by an owner or admin.` : null;
 }
 export const riskCloseRoleBlock = (role: string) => roleBlock(role, "closing a risk", "admin", "owner");
+/** GAP-030 (owner decision): a closed risk is final. Its scores, mapped controls, treatment actions, owner and review no longer change. */
+export const RISK_CLOSED_BLOCK = "This risk is closed, so it can no longer be changed.";
+export const riskClosedBlock = (status: string): string | null => (status === "Closed" ? RISK_CLOSED_BLOCK : null);
+/** GAP-030: what a material change to an approved risk does to its review: it goes back to Draft (approver cleared) and is approved again
+ *  before an Approved-scope snapshot includes it. Material: scores, mapped controls, treatment actions added or cancelled, the owner, and
+ *  content an import changes. Ticking an action done is progress on the approved plan, not a change to it. */
+export const riskReviewResets = (review: string): boolean => review === "Approved";
+/** GAP-037: a direct change of a risk's owner: company admins and owners, never to oneself (as for controls and policies), with a reason. */
+export const riskOwnerRoleBlock = (role: string) => roleBlock(role, "changing a risk's owner", "admin", "owner");
+export const RISK_OWNER_SELF = "Segregation of duties: you cannot make yourself the owner of a risk. Ask another admin or owner to assign it to you.";
+export const riskReviewResetNote = (what: string, approvedBy?: string) => `Review returned to Draft: ${what} changed after approval${approvedBy ? ` by ${approvedBy}` : ""}`;
 export const riskAcceptSodBlock = (isOwnerEditorOrSubmitter: boolean) =>
   isOwnerEditorOrSubmitter ? "Segregation of duties: you own, edited or submitted this risk, so a different person must record its acceptance." : null;
 /** Closing: no open treatment actions; never the last editor; never the owner when the risk has actions. */
@@ -312,6 +323,19 @@ export function riskCloseBlock(p: { openActions: number; isLastEditor: boolean; 
   if (p.isLastEditor) return "Segregation of duties: you last edited this risk, so a different person must close it.";
   if (p.hasActions && p.isOwner) return "Segregation of duties: you own this risk, so a different person must close it.";
   return null;
+}
+
+/* ---------- audits: frozen populations (GAP-025) ---------- */
+export type FrozenKind = "control" | "evidence" | "policy";
+const FROZEN_LABEL: Record<FrozenKind, string> = { control: "Control", evidence: "Evidence", policy: "Policy" };
+/** GAP-025 (owner decision): while an engagement's populations are frozen, the controls, evidence and policies shared with it cannot be changed
+ *  or deleted. The lock ends when the engagement is complete. The refusal names the engagement. */
+export const frozenBlock = (kind: FrozenKind, id: string, a: { id: string; name: string }) =>
+  `${FROZEN_LABEL[kind]} ${id} is locked: populations are frozen for the engagement ${a.id} ${a.name}, which shares it with the auditor. It can change again once that engagement is complete.`;
+/** The engagement (not complete, populations frozen) that holds this record, by the lists it shares (`shared.controls|evidence|policies`). */
+export function frozenBy<A extends { id: string; name: string; stage: string; populationsFrozen?: boolean; shared?: Partial<Record<"controls" | "evidence" | "policies", string[]>> }>(audits: readonly A[], kind: FrozenKind, id: string): A | null {
+  const list = kind === "control" ? "controls" : kind === "evidence" ? "evidence" : "policies";
+  return audits.find((a) => a.populationsFrozen && a.stage !== "Complete" && (a.shared?.[list] ?? []).includes(id)) ?? null;
 }
 
 /* ---------- issues (group 3) ---------- */

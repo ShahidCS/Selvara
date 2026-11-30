@@ -8,7 +8,7 @@ import { approve as engineApprove, getApproval, reject as engineReject, requestA
 import { guard, iAm, isoDay, parseIso, reasonText, selfReason } from "@/lib/grcSod";
 import { viaApi } from "@/services/http";
 import { wsPost } from "@/services/ws";
-import { scoped } from "@/services/audits";
+import { assertNotFrozen, scoped } from "@/services/audits";
 import { attestBlock, decideExceptionBlock, exceptionStateOf, independentEvidence, manageControlsBlock, passEvidenceBlock, requestExceptionBlock, runTestsBlock, setStatusBlock, statusFromTests, ticketBlock } from "@/lib/rulesWs";
 import { API_ON } from "@/lib/rbac";
 
@@ -73,7 +73,7 @@ export function createControl(input: { title: string; domain: string; owner: str
 /** Attestation is always made by the signed-in control owner (the attester name cannot be typed). */
 export function attestControl(id: string, note: string) {
   return viaApi(() => {
-    const c = need(id); guard(whyCannotAttest(c));
+    const c = need(id); guard(whyCannotAttest(c)); assertNotFrozen("control", id, "control attestation");
     const n = reasonText(note, 1, "A statement");
     c.attestation = { by: getActor().name, at: nowStamp().slice(0, 10), note: n };
     wsLog("control.attested", `${c.id} by ${c.attestation.by}`, "Control");
@@ -83,7 +83,7 @@ export function attestControl(id: string, note: string) {
 /** Manual status change: only for controls WITHOUT automated tests, only by the control owner, with a reason. */
 export function setControlStatus(id: string, status: string, reason: string) {
   return viaApi(() => {
-    const c = need(id); guard(whyCannotSetStatus(c));
+    const c = need(id); guard(whyCannotSetStatus(c)); assertNotFrozen("control", id, "control status");
     if (!CONTROL_STATUSES.includes(status)) throw new SodError("Unknown status.");
     const r = reasonText(reason, 10, "A reason");
     const backing = status === "Pass" ? passEvidence(c) : []; guard(passEvidenceBlock(status, backing.length));
@@ -96,7 +96,7 @@ export function setControlStatus(id: string, status: string, reason: string) {
 /** Exception / waiver: needs an approver other than the requester (and the control owner), an expiry <= 12 months and a compensating-control note. */
 export function requestException(id: string, input: { reason: string; expires: string; compensating: string }) {
   return viaApi(() => {
-    const c = need(id); guard(whyCannotRequestException());
+    const c = need(id); guard(whyCannotRequestException()); assertNotFrozen("control", id, "control exceptions");
     const reason = reasonText(input.reason, 10, "A reason"), comp = reasonText(input.compensating, 20, "A compensating-control note");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(input.expires) || Number.isNaN(parseIso(input.expires).getTime())) throw new SodError("Enter a valid expiry date.");
     if (input.expires <= today()) throw new SodError("The expiry must be in the future.");
@@ -112,6 +112,7 @@ export function decideException(id: string, exId: string, decision: "approve" | 
   return viaApi(() => {
     const c = need(id); const x = exceptionsOf(c).find((e) => e.id === exId); if (!x) throw new SodError("Exception not found.");
     guard(whyCannotDecideException(c, x));
+    if (decision === "approve") assertNotFrozen("control", id, "exception approval");
     if (decision === "approve") engineApprove(x.approvalId, reason); else { reasonText(reason, 10, "A reason"); engineReject(x.approvalId, reason); }
     wsLog("control.exception." + (decision === "approve" ? "approved" : "rejected"), `${c.id} ${x.id} by ${getActor().name} (requester ${x.requestedBy}), expires ${x.expires}`, "Control");
     return true;
@@ -119,7 +120,7 @@ export function decideException(id: string, exId: string, decision: "approve" | 
 }
 export function addMapping(id: string, fw: string, ref: string) {
   return viaApi(() => {
-    const c = need(id); guard(whyCannotManage());
+    const c = need(id); guard(whyCannotManage()); assertNotFrozen("control", id, "control mappings");
     c.map = c.map || {};
     c.map[fw] = (c.map[fw] || []).concat(ref);
     return c.map;

@@ -7,22 +7,27 @@
    - Every path to Complete applies the same rules: no drafted finding waiting for a decision, no information request still open (an answered
      one is closed with the engagement), and a reason when findings or requests remain open. A completed engagement is locked.
    - Accepting a finding creates a real issue (owner, real due date, linked to the finding) in the same unit of work.
-   - Risk register snapshots taken while an auditor's access is live are shared with that engagement's auditor, who can download them here.
+   - A risk register snapshot is shared with an engagement's auditor only when management shares it with that engagement (GAP-021), as it
+     shares controls, evidence and policies; the auditor downloads it here while their access is live. Nothing is shared by time alone:
+     snapshots taken before this rule are shared with no engagement until management shares them.
    - The company audit log is the real, hash-chained server log: company admins read it, verify it (migration 0009), export it and build an
      evidence package with a SHA-256 manifest. Every export is recorded; at most 10 an hour.
    - Ids are unique per company. The report is a draft and is recorded in the company's own log only. People are compared by user id.
    - What an auditor may see outside this module is what management shares with the engagement (its framework, and the controls, evidence and
      policies listed in `shared`), only while their access is live: `auditorScope` is the one place that works it out, and the Frameworks,
-     Controls, Evidence and Policies routes use it (a record outside the scope does not exist for the auditor). */
+     Controls, Evidence and Policies routes use it (a record outside the scope does not exist for the auditor).
+   - Frozen populations are a lock (GAP-025): while an engagement's populations are frozen and it is not complete, the controls, evidence and
+     policies it shares cannot be changed or deleted (`assertNotFrozen`, used by those modules' routes; a refused attempt is recorded as
+     `audit.populations.change_refused`). Completing the engagement releases it; there is no unfreeze. */
 import { createHash } from "node:crypto";
-import { endOfLocalDay, isoDayOf, localDayOf, roleBlock } from "@/lib/rulesWs";
+import { endOfLocalDay, frozenBlock, frozenBy, isoDayOf, localDayOf, roleBlock, type FrozenKind } from "@/lib/rulesWs";
 import fwShort from "@/data/fwShort.json";
 import type { Deps } from "../types";
 import { LIB_FRAMEWORKS } from "./catalogue";
 import { invalid, membersOf, missing, ok, refuse, str, txt, wsRoute, type WsHelpers } from "./common";
 import { createIssueIn } from "./issues";
 import type { RiskSnapshot } from "./risk";
-import type { Actor, CompanyAuditEntry, Rec, WsTx } from "./store";
+import { WsRefused, type Actor, type CompanyAuditEntry, type Rec, type WsTx } from "./store";
 
 export const AUDIT_STAGES = ["Planned", "Fieldwork", "Reporting", "Complete"] as const;
 export const AUDIT_FWS = ["ISO 27001", "SOC 2", "GDPR", "PCI DSS", "NIST CSF", "-"] as const;
@@ -42,16 +47,19 @@ export interface Audit {
   id: string; name: string; fw: string; auditor: string; lead: string; stage: string; scope: string; period: string; progress: number; opened: string;
   pbc: Pbc[]; tests: unknown[]; findings: Finding[]; irs: Ir[]; access: Access; populationsFrozen: boolean; frozenAt?: string; frozenBy?: string; createdBy: string; createdById: string; closeReason?: string;
   /** Shared with the auditor (missing on older records: nothing shared). */ shared?: Partial<Shared>;
+  /** GAP-021: the risk register snapshots management shared with this engagement (missing: none). */ sharedSnapshots?: string[];
   /** The latest stage move short of Complete, so its Undo can put it back (who made it, by user id). Cleared by the undo. */ lastAdvance?: { from: string; to: string; byId: string };
 }
 const manageBlock = (role: string) => roleBlock(role, "managing an audit", "admin", "owner");
 const stamp = (ms: number) => new Date(ms).toISOString().slice(0, 16).replace("T", " "); // the same form as a snapshot's `at`
-/** The minutes a snapshot must fall in to be shared with this engagement's auditor: from the grant to the end of access. */
-const inWindow = (a: Audit, at: string, now: number) => !!a.access.fromAt && at >= a.access.fromAt && at <= (a.access.endedAtStamp ?? (a.access.until ? `${a.access.until} 23:59` : stamp(now)));
 const isOpenFinding = (f: Finding) => f.status !== "Closed" && f.status !== "Draft" && f.status !== "Rejected";
 /** Access is live until its end: a UTC instant when known (EDGE-16), else the end of the date in UTC. */
-const live = (a: Audit, today: string, now: number) => a.access.status === "granted" && !!a.access.until && (a.access.untilAt ? now < a.access.untilAt : a.access.until >= today);
+export const live = (a: Audit, today: string, now: number) => a.access.status === "granted" && !!a.access.until && (a.access.untilAt ? now < a.access.untilAt : a.access.until >= today);
 const sharedOf = (a: Audit): Shared => ({ controls: a.shared?.controls ?? [], evidence: a.shared?.evidence ?? [], policies: a.shared?.policies ?? [] });
+/** GAP-021: the snapshots shared with this engagement, by explicit choice only. */
+export const sharedSnapshotsOf = (a: Audit): string[] => (Array.isArray(a.sharedSnapshots) ? a.sharedSnapshots : []);
+/** GAP-021: engagements whose auditor's access is live now (the Risk screen warns before a snapshot is taken while there is one). */
+export const liveEngagements = (all: Audit[], now: number) => all.filter((a) => live(a, isoDayOf(now), now)).map((a) => ({ id: a.id, name: a.name, auditor: a.access.auditor ?? "" }));
 /** The audit as the screens read it (the demonstration's `auditorAccess` flag is derived). */
 export const auditView = (a: Audit) => ({ ...a, auditorAccess: a.access.status, shared: sharedOf(a) });
 /** What an external auditor receives: names, never the company's internal user ids. */
@@ -99,6 +107,18 @@ export function withoutMemberIds<T>(x: T): T {
 export async function scopeGuard(t: WsTx, kind: keyof AuditorScope, id: string, what: string) {
   const s = await auditorScope(t); if (s && !s[kind].has(id)) missing(what);
   return s;
+}
+/** GAP-025: the engagement whose frozen populations hold this record, or null. */
+export async function frozenIn(t: WsTx, kind: FrozenKind, id: string): Promise<Audit | null> { return frozenBy((await t.list<Audit>("audit")).map((x) => x.data), kind, id); }
+/** GAP-025: refuses (409) a change to a record an engagement holds frozen, naming the engagement. The refused attempt is recorded in its own
+ *  unit of work, so the refusal does not roll the entry back. `what` says what was attempted. */
+export async function assertNotFrozen(d: Deps, actor: Actor, kind: FrozenKind, id: string, what: string) {
+  const msg = await d.ws.tx(actor, d.now(), async (t) => {
+    const a = await frozenIn(t, kind, id); if (!a) return null;
+    await t.audit("audit.populations.change_refused", `${kind} ${id}: ${what} by ${actor.name} refused; populations frozen for ${a.id} ${a.name}`, "Audit");
+    return frozenBlock(kind, id, a);
+  });
+  if (msg) throw new WsRefused(msg, 409);
 }
 const needsReason = (a: Audit) => a.findings.some(isOpenFinding) || a.pbc.some((p) => p.status !== "Received");
 
@@ -154,11 +174,12 @@ export function auditRoutes(h: WsHelpers) {
     const isAuditor = c.actor.role === "auditor";
     const mine = isAuditor ? all.filter((a) => a.access.auditorId === c.actor.id && live(a, today, t.now)) : all;
     const snaps = (await t.list<RiskSnapshot>("risk-snapshot")).map((x) => x.data);
-    const shared = (a: Audit) => snaps.filter((s) => inWindow(a, s.at, t.now))
-      .map((s) => ({ id: s.id, at: s.at, count: s.count, scope: s.scope, hash: s.hash }));
+    const brief = (s: RiskSnapshot) => ({ id: s.id, at: s.at, count: s.count, scope: s.scope, hash: s.hash });
+    const shared = (a: Audit) => { const ids = sharedSnapshotsOf(a); return snaps.filter((s) => ids.includes(s.id)).map(brief); };
     return {
       audits: mine.map((a) => ({ ...(isAuditor ? forAuditor(a) : auditView(a)), snapshots: shared(a) })).reverse(), stages: AUDIT_STAGES, fws: AUDIT_FWS,
       auditors: isAuditor ? [] : (await membersOf(d, c.actor)).filter((m) => m.role === "auditor").map((m) => ({ id: m.id, name: m.name })),
+      /** management chooses from these which to share (an auditor gets none) */ riskSnapshots: isAuditor ? [] : snaps.map(brief).reverse(),
     };
   })));
   const create = wsRoute(h, "audits", async (d, r, c) => {
@@ -207,11 +228,30 @@ export function auditRoutes(h: WsHelpers) {
     if (a.access.auditorId && live(a, isoDayOf(t.now), t.now)) await t.notify(a.access.auditorId, on ? `${t.actor.name} shared ${id} with you on ${a.name}.` : `${t.actor.name} stopped sharing ${id} with you on ${a.name}.`);
     return { shared: sh };
   });
+  /** GAP-021: management shares (on) or stops sharing one risk register snapshot with the engagement's auditor. */
+  const shareSnapshot = manage(async (_d, t, rec, b) => {
+    const a = rec.data; const sid = str(b.snapshotId, 20); const on = b.on !== false; const ids = sharedSnapshotsOf(a);
+    if (!sid) invalid("Choose a snapshot to share.");
+    if (on) {
+      if (ids.includes(sid)) return { snapshots: ids };
+      if (!(await t.get("risk-snapshot", sid))) invalid("Unknown snapshot: choose one of the register's snapshots.");
+      if (ids.length >= SHARE_MAX) invalid(`At most ${SHARE_MAX} snapshots can be shared with one engagement.`);
+      a.sharedSnapshots = [...ids, sid];
+    } else {
+      if (!ids.includes(sid)) return { snapshots: ids };
+      a.sharedSnapshots = ids.filter((x) => x !== sid);
+    }
+    await save(t, rec);
+    await t.audit(on ? "audit.snapshot.shared" : "audit.snapshot.unshared", `${a.id} ${a.name}: risk register snapshot ${sid} by ${t.actor.name}`, "Audit");
+    if (a.access.auditorId && live(a, isoDayOf(t.now), t.now)) await t.notify(a.access.auditorId, on ? `${t.actor.name} shared risk register snapshot ${sid} with you on ${a.name}.` : `${t.actor.name} stopped sharing risk register snapshot ${sid} with you on ${a.name}.`);
+    return { snapshots: a.sharedSnapshots };
+  });
   const end = manage(async (_d, t, rec, b) => { if (rec.data.access.status !== "granted") invalid("Auditor access is not granted."); await complete(t, rec, txt(b.reason, 500), "complete and end auditor access"); return {}; });
   const freeze = manage(async (_d, t, rec) => {
     const a = rec.data; if (a.populationsFrozen) invalid("Populations are already frozen.");
     a.populationsFrozen = true; a.frozenAt = new Date(t.now).toISOString(); a.frozenBy = t.actor.name; await save(t, rec);
-    await t.audit("audit.populations.frozen", `${a.id} ${a.name}`, "Audit");
+    const sh = sharedOf(a); // GAP-025: what it holds until the engagement is complete
+    await t.audit("audit.populations.frozen", `${a.id} ${a.name}; locked until complete: ${sh.controls.length} control(s), ${sh.evidence.length} evidence item(s), ${sh.policies.length} polic${sh.policies.length === 1 ? "y" : "ies"}`, "Audit");
     return {};
   });
   const advance = manage(async (_d, t, rec, b) => {
@@ -321,12 +361,12 @@ export function auditRoutes(h: WsHelpers) {
     await t.audit("audit.report.generated", `${a.id} ${a.name}`, "Audit");
     return ok({ fileName: `${a.id}-report.txt`, content: lines.join("\n") + "\n" });
   }));
-  /** A risk register snapshot shared with this engagement's auditor (taken while their access ran). */
+  /** A risk register snapshot management shared with this engagement (GAP-021), for management and the assigned auditor while access is live. */
   const snapshot = wsRoute(h, "audits", async (d, r, c) => tx(d, c, async (t) => {
     const rec = await load(t, r.path[2]); const a = rec.data;
     if (c.actor.role === "auditor" ? a.access.auditorId !== c.actor.id || !live(a, isoDayOf(t.now), t.now) : !!manageBlock(c.actor.role)) missing("Audit");
     const s = (await t.get<RiskSnapshot>("risk-snapshot", str(r.path[4], 20))) ?? missing("Snapshot");
-    if (!inWindow(a, s.data.at, t.now)) missing("Snapshot");
+    if (!sharedSnapshotsOf(a).includes(s.id)) missing("Snapshot");
     await t.audit("risk.register.snapshot.downloaded", `${s.id} (SHA-256 ${s.data.sha256}) for ${a.id} by ${c.actor.name}`, "Risk");
     return ok(c.actor.role === "auditor" ? withoutMemberIds(s.data) : s.data); // the external auditor: names, never member ids
   }));
@@ -383,7 +423,7 @@ export function auditRoutes(h: WsHelpers) {
 
   return {
     "GET ws/data/audits": data, "POST ws/audits": create,
-    "POST ws/audits/:id/auditor-access": grant, "POST ws/audits/:id/shared": share, "POST ws/audits/:id/auditor-access/end": end, "POST ws/audits/:id/populations/freeze": freeze,
+    "POST ws/audits/:id/auditor-access": grant, "POST ws/audits/:id/shared": share, "POST ws/audits/:id/snapshots": shareSnapshot, "POST ws/audits/:id/auditor-access/end": end, "POST ws/audits/:id/populations/freeze": freeze,
     "POST ws/audits/:id/advance": advance, "POST ws/audits/:id/stage/undo": undoAdvance, "POST ws/audits/:id/pbc": addPbc, "POST ws/audits/:id/pbc/:pid/advance": advancePbc,
     "POST ws/audits/:id/findings": draft, "POST ws/audits/:id/findings/:fid/issue": promote, "POST ws/audits/:id/findings/:fid/reject": reject,
     "POST ws/audits/:id/information-requests": raiseIr, "POST ws/audits/:id/information-requests/:rid/respond": respond, "POST ws/audits/:id/information-requests/:rid/close": closeIr,

@@ -58,10 +58,11 @@ export function AuditDetail({ id }: { id: string }) {
     wsLog("audit.auditor.access.granted", a.name + " → " + a.auditor, "Audit"); L.toast("Auditor access granted for " + a.auditor); bumpData();
   });
   const end = () => openEndAccess(L, id, svc.needsCloseReason(a));
-  const freeze = () => attempt(L, async () => {
-    await svc.freezePopulations(id);
-    wsLog("audit.populations.frozen", a.name, "Audit"); L.toast("Populations frozen for " + a.name); bumpData();
-  });
+  /* GAP-025: freezing locks what the engagement shares until it is complete, so it is confirmed first */
+  const sh = svc.sharedOf(a);
+  const freeze = () => askReason(L, { title: `Freeze populations for ${a.name}?`, label: "", confirm: "Freeze populations",
+    intro: <p style={{ margin: 0 }}>The {sh.controls.length} control(s), {sh.evidence.length} evidence item(s) and {sh.policies.length} polic{sh.policies.length === 1 ? "y" : "ies"} shared with this engagement are locked: nobody can change or delete them until the engagement is complete. There is no unfreeze.</p>,
+    run: async () => { await svc.freezePopulations(id); wsLog("audit.populations.frozen", a.name, "Audit"); bumpData(); return "Populations frozen for " + a.name; } });
   const next = svc.nextStage(a); const nextIsComplete = next === "Complete";
   /* Completing locks the engagement, so it is confirmed first. Any other move happens at once and the toast offers Undo (the service checks
      and audits the undo as it does the move). */
@@ -125,7 +126,7 @@ export function AuditDetail({ id }: { id: string }) {
                 {a.auditorAccess === "ended" && a.populationsFrozen ? <span className="field help" style={{ margin: 0, alignSelf: "center" }}>Engagement closed and locked.</span> : null}
               </div>
               {a.auditorAccess === "granted" && a.stage !== "Complete" && completeWhy ? <p className="field help" style={{ margin: "8px 0 0" }}>Cannot complete yet: {completeWhy}</p> : null}
-              <p className="field help" style={{ margin: "8px 0 0" }}>{API_ON ? "Freezing populations records when the sampled populations were fixed; evidence keeps its version history, so later changes stay visible. Ending access completes the engagement and ends the auditor's access to it, including its framework and the items shared with them." : "Freezing populations locks the sampled records so evidence can’t change mid-audit. Ending access completes the engagement and revokes the external auditor’s read access, including the items shared with them."}</p>
+              <p className="field help" style={{ margin: "8px 0 0" }}>{a.populationsFrozen ? "Populations are frozen: the controls, evidence and policies shared with this engagement cannot be changed or deleted until it is complete. " : "Freezing populations locks the controls, evidence and policies shared with this engagement until it is complete, so the sampled records cannot change mid-audit. "}{API_ON ? "Ending access completes the engagement and ends the auditor's access to it, including its framework and the items shared with them." : "Ending access completes the engagement and revokes the external auditor’s read access, including the items shared with them."}</p>
             </>
           ) : <p className="field help" style={{ margin: 0 }}>Read-only for your role. Management (admin/owner) manages auditor access, populations, stages and requests. Auditors may raise information requests and draft findings.</p>}
         </div></div>

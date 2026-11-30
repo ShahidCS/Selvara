@@ -23,7 +23,7 @@ import { attemptR } from "./util";
 import * as svc from "@/features/risk/services/risks";
 import { riskOpenActions } from "@/lib/risk";
 import { BandPill, Req } from "./RiskBits";
-import { AddActionForm, CancelActionForm } from "./RiskForms";
+import { AddActionForm, CancelActionForm, ChangeOwnerForm, REVIEW_RESET_TOAST } from "./RiskForms";
 import { K_SEL } from "./nav";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -152,7 +152,9 @@ export default function RiskDetail({ id }: { id: string }) {
     return <section className="card"><div className="c-body" style={{ display: "flex", gap: 12, alignItems: "center", justifyContent: "space-between" }}>
       <span>Risk not found.</span><button className="btn btn-ghost sm" onClick={closePanel}><Icon name="x" />Close</button></div></section>;
   }
-  const canEdit = riskCanEdit(role), canApprove = riskCanApprove(role);
+  /* GAP-030: a closed risk is final (the service refuses every change); an approved one goes back to Draft on a material change */
+  const closed = r.status === "Closed";
+  const canEdit = riskCanEdit(role) && !closed, canApprove = riskCanApprove(role);
   const scInh = sInh(r), scCur = sCur(r), scRes = sRes(r);
   const flow = ["Draft", "Submitted", "Approved"]; const curStep = r.review === "Changes requested" ? 0 : flow.indexOf(r.review);
   const links = (r.linked || []).map((cid: string) => ({ cid, c: riskCtrl(cid) }));
@@ -202,17 +204,17 @@ export default function RiskDetail({ id }: { id: string }) {
           {lockNote ? <p style={{ margin: "0 0 8px" }}>{lockNote}</p> : null}
           <p style={{ margin: 0 }}><strong>This cannot be undone.</strong></p>
         </>,
-        run: async () => { await sendScores(); return "Scores saved for " + r.id + (effect.withdraws ? ". The acceptance was withdrawn and the risk is Open again." : ". The pending acceptance was cancelled."); } });
+        run: async () => { const res = await sendScores(); return "Scores saved for " + r.id + (effect.withdraws ? ". The acceptance was withdrawn and the risk is Open again." : ". The pending acceptance was cancelled.") + (res.reviewReset ? " " + REVIEW_RESET_TOAST : ""); } });
       return;
     }
     attemptR(L, async () => {
       const res = await sendScores();
       const after = { ...nx };
-      L.toast("Scores saved for " + r.id + (lockNote ? ". You are now its last editor." : ""), "ok", { action: { label: "Undo", run: () => undoScores(res.before as RiskScores, after) } });
+      L.toast("Scores saved for " + r.id + (lockNote ? ". You are now its last editor." : ".") + (res.reviewReset ? " " + REVIEW_RESET_TOAST : ""), "ok", { action: { label: "Undo", run: () => undoScores(res.before as RiskScores, after) } });
     });
   };
-  const doMap = () => { const cid = mapSel; if (!cid) return; run(() => svc.mapControl(r.id, cid), () => { wsLog("risk.control.mapped", r.id + " ← " + cid, "Risk"); L.toast(cid + " mapped"); setMapSel(""); }); };
-  const unmap = (cid: string) => run(() => svc.unmapControl(r.id, cid), () => { wsLog("risk.control.unmapped", r.id + " ✕ " + cid, "Risk"); L.toast(cid + " unmapped"); });
+  const doMap = () => { const cid = mapSel; if (!cid) return; run(() => svc.mapControl(r.id, cid), (res) => { wsLog("risk.control.mapped", r.id + " ← " + cid, "Risk"); L.toast(cid + " mapped" + (res.reviewReset ? ". " + REVIEW_RESET_TOAST : "")); setMapSel(""); }); };
+  const unmap = (cid: string) => run(() => svc.unmapControl(r.id, cid), (res) => { wsLog("risk.control.unmapped", r.id + " ✕ " + cid, "Risk"); L.toast(cid + " unmapped" + (res.reviewReset ? ". " + REVIEW_RESET_TOAST : "")); });
   const toggle = (ai: number) => run(() => svc.toggleAction(r.id, ai), (res) => wsLog("risk.action." + (res.done ? "done" : "reopened"), r.id + ": " + res.text, "Risk"));
   const submit = () => run(() => svc.submitRisk(r.id), () => { wsLog("risk.submitted", r.id, "Risk"); L.toast("Submitted for approval"); });
   const approve = () => run(() => svc.approveRisk(r.id), () => { wsLog("risk.approved", r.id, "Risk"); L.toast("Risk approved"); });
@@ -225,6 +227,8 @@ export default function RiskDetail({ id }: { id: string }) {
   const reopen = () => run(() => svc.reopenRisk(r.id), () => { wsLog("risk.reopened", r.id, "Risk"); L.toast("Risk " + r.id + " reopened"); });
   const closeRisk = () => run(() => svc.closeRisk(r.id, closeWhy), () => { L.toast("Risk " + r.id + " closed"); setCloseWhy(""); });
   const addAction = () => L.openModal("Add treatment action", (close) => <AddActionForm id={r.id} close={close} />);
+  const ownerBlock = svc.ownerChangeBlock(r);
+  const changeOwner = () => L.openModal("Change risk owner", (close) => <ChangeOwnerForm id={r.id} owner={String(r.owner)} approved={r.review === "Approved"} close={close} />);
 
   const mapOpts = DATA.controls.filter((c) => !(r.linked || []).includes(c.id));
   const reviewTone = r.review === "Approved" ? "ok" : r.review === "Submitted" ? "warn" : r.review === "Changes requested" ? "bad" : "neutral";
@@ -259,12 +263,13 @@ export default function RiskDetail({ id }: { id: string }) {
         <AcceptForm key={id + ":" + needAuth + ":" + riskNeedsBoard(scRes)} id={r.id} needAuth={needAuth} scRes={scRes} block={accBlock} onDone={bumpData} />
       </>
     );
-  } else if (!canEdit) {
+  } else if (!canEdit && !closed) {
     acceptBlock = <p className="field help" style={{ margin: 0 }}>Read-only: your role cannot record risk acceptance.</p>;
   }
 
   let wf: React.ReactNode = null;
-  if (r.review === "Draft" || r.review === "Changes requested") {
+  if (closed) wf = null;
+  else if (r.review === "Draft" || r.review === "Changes requested") {
     wf = canEdit ? <button className="btn btn-primary sm" onClick={submit}>Submit for approval</button> : <p className="field help" style={{ margin: 0 }}>Read-only: your role cannot submit risks for approval.</p>;
   } else if (r.review === "Submitted") {
     wf = canApprove ? (
@@ -288,6 +293,7 @@ export default function RiskDetail({ id }: { id: string }) {
         </div>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
           <div style={{ fontSize: ".8125rem", color: "var(--ink-2)", maxWidth: 280, textAlign: "right" }}>Accountable <strong>{r.owner}</strong> ({r.team}, {r.jur})</div>
+          {!ownerBlock ? <button className="btn btn-ghost sm" onClick={changeOwner}><Icon name="people" />Change owner</button> : null}
           <button className="btn btn-ghost sm" onClick={closePanel}><Icon name="x" />Close</button>
         </div>
       </div>
@@ -295,6 +301,8 @@ export default function RiskDetail({ id }: { id: string }) {
       {r.desc ? <p style={{ margin: 0, fontSize: ".8125rem", color: "var(--ink-2)" }}>{r.desc}</p> : null}
       {failing.length ? <div role="alert" style={{ background: "var(--bad-bg)", color: "var(--bad-ink)", borderRadius: 10, padding: "10px 14px", fontSize: ".8125rem", fontWeight: 600 }}>{failing.length} mapped control{failing.length > 1 ? "s are" : " is"} not passing ({failing.map((x: any) => x.cid).join(", ")}); current exposure relies on {failing.length > 1 ? "them" : "it"}.</div> : null}
       {checks.length ? <div style={{ background: "var(--warn-bg)", color: "var(--warn-ink)", borderRadius: 10, padding: "10px 14px", fontSize: ".8125rem" }}><strong>Data quality:</strong> {checks.join("; ")}.</div> : null}
+      {closed ? <p className="field help" role="note" style={{ margin: 0 }}><Icon name="check" /> This risk is closed, so it can no longer be changed. Its history stays.</p>
+        : r.review === "Approved" && riskCanEdit(role) ? <p className="field help" role="note" style={{ margin: 0 }}>Approved{r.approvedBy ? " by " + r.approvedBy : ""}. Changing its scores, mapped controls, treatment actions or owner sends the review back to Draft for approval again.</p> : null}
       {wf ? <div>{wf}</div> : null}
       <ExplainCard e={explainRisk(r)} record={{ mod: "risk", id: r.id }} />
       <div className="rgrid3">
