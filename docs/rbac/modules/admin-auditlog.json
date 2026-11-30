@@ -709,7 +709,7 @@
       ],
       "risk": "M",
       "recommendation": "Add a server export route (full range, paged) that writes an adminlog.exported entry with the range and row count, and use it from the page.",
-      "fixed": "#PR (not yet released)"
+      "fixed": "#170 (not yet released)"
     },
     {
       "id": "GAP-083",

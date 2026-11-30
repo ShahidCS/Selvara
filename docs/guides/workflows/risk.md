@@ -263,7 +263,7 @@ From the [gap report](../../rbac-gap-report.md):
 |---|---|---|---|
 | GAP-030 | Medium | Open | Edits after approval keep the risk 'Approved' |
 | GAP-031 | Low | Open | A new risk can be created with treatment 'Accept' and no acceptance |
-| GAP-032 | Medium | Fixed in #PR (not yet released) | 'Export selected' bypasses the audited register export |
+| GAP-032 | Medium | Fixed in #170 (not yet released) | 'Export selected' bypasses the audited register export |
 | GAP-033 | Low | Open | An expired acceptance leaves the risk 'Accepted' |
 | GAP-034 | Low | Open | Recorded accepting authority is a free label |
 | GAP-035 | Low | Open | Import assigns owners without the role check used elsewhere |

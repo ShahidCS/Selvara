@@ -224,4 +224,4 @@ From the [gap report](../../rbac-gap-report.md):
 
 | ID | Risk | Status | Finding |
 |---|---|---|---|
-| GAP-067 | Medium | Fixed in #PR (not yet released) | Reads through the company API are not written to the audit log |
+| GAP-067 | Medium | Fixed in #170 (not yet released) | Reads through the company API are not written to the audit log |

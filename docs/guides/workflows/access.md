@@ -195,6 +195,6 @@ From the [gap report](../../rbac-gap-report.md):
 | ID | Risk | Status | Finding |
 |---|---|---|---|
 | GAP-040 | Medium | Fixed in v0.4.7 (#162) | Privileged access can be recorded by one person |
-| GAP-041 | Medium | Fixed in #PR (not yet released) | Access inventory export is not audit-logged |
+| GAP-041 | Medium | Fixed in #170 (not yet released) | Access inventory export is not audit-logged |
 | GAP-042 | Low | Open | UI offers recording and revoking one's own access |
 | GAP-089 | Medium | Fixed in v0.4.7 (#162) | Access reviews of privileged systems can be completed by their creator |

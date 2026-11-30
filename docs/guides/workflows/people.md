@@ -185,5 +185,5 @@ From the [gap report](../../rbac-gap-report.md):
 | ID | Risk | Status | Finding |
 |---|---|---|---|
 | GAP-037 | Medium | Open | Offboarding leaves risks, issues and AI systems with the leaver |
-| GAP-038 | Medium | Fixed in #PR (not yet released) | Workforce export is not audit-logged |
+| GAP-038 | Medium | Fixed in #170 (not yet released) | Workforce export is not audit-logged |
 | GAP-039 | Low | Open | Owners see 'Reset MFA' but the server refuses them |

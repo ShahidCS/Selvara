@@ -141,5 +141,5 @@ From the [gap report](../../rbac-gap-report.md):
 
 | ID | Risk | Status | Finding |
 |---|---|---|---|
-| GAP-082 | Medium | Fixed in #PR (not yet released) | Exporting the platform audit log is not audited and covers only the newest 300 entries |
+| GAP-082 | Medium | Fixed in #170 (not yet released) | Exporting the platform audit log is not audited and covers only the newest 300 entries |
 | GAP-083 | Low | Open | Production has no RoPA register, evidence package or full-history view of the platform log |

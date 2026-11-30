@@ -217,4 +217,4 @@ From the [gap report](../../rbac-gap-report.md):
 | GAP-013 | Low | Open | Matrix says analysts accept evidence; code gives it to admins and owners |
 | GAP-014 | Low | Open | Register CSV exports are not recorded |
 | GAP-015 | Low | Open | Database lets a support session read workspace records |
-| GAP-090 | Low | Fixed in #PR (not yet released) | Approved evidence deletion does not check the retention minimum |
+| GAP-090 | Low | Fixed in #170 (not yet released) | Approved evidence deletion does not check the retention minimum |

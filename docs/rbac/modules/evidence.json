@@ -1130,7 +1130,7 @@
       ],
       "risk": "L",
       "recommendation": "Compliance to decide whether an approved deletion may remove evidence younger than the minimum; if not, refuse it with the date it becomes deletable.",
-      "fixed": "#PR (not yet released)"
+      "fixed": "#170 (not yet released)"
     }
   ]
 }

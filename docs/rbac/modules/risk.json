@@ -1296,7 +1296,7 @@
       ],
       "risk": "M",
       "recommendation": "Route table exports through POST ws/exports (or remove 'Export selected' on the register).",
-      "fixed": "#PR (not yet released)"
+      "fixed": "#170 (not yet released)"
     },
     {
       "id": "GAP-033",
