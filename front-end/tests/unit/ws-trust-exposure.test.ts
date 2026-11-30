@@ -154,7 +154,7 @@ describe("NDA per person and stable references (F1-02)", () => {
     expect(body<{ url: string }>(await call("GET", `trust-public/acme-eu/documents/${soc.id}/link`, {}, a)).url).toBeTruthy();
     expect(body<{ error: string }>(await call("GET", `trust-public/acme-eu/documents/${soc.id}/link`, {}, b))).toEqual({ error: "Accept the NDA first." });
     expect((await page(b)).visitor!.account!.nda).toBe("Pending");
-    expect((await data()).accounts[0].people).toEqual([{ email: "ana@customer.example", nda: expect.stringMatching(/^Accepted /) }, { email: "ben@customer.example", nda: "Pending" }]);
+    expect((await data()).accounts[0].people).toEqual([{ email: "ana@customer.example", nda: expect.stringMatching(/^Accepted /), access: ["SOC 2 report"] }, { email: "ben@customer.example", nda: "Pending", access: ["SOC 2 report"] }]); // each granted it (GAP-061)
     expect((await call("POST", "trust-public/acme-eu/nda", {}, b)).status).toBe(200);
     expect((await call("GET", `trust-public/acme-eu/documents/${soc.id}/link`, {}, b)).status).toBe(200);
     // the address is not the stored reference: the account keeps a keyed hash for each visitor
@@ -188,7 +188,7 @@ describe("NDA per person and stable references (F1-02)", () => {
     expect((await call("GET", `ws/trust/resources/${soc.id}/link`, {}, val.c)).body).toEqual({ error: "Accept the NDA first." });
     expect((await call("POST", "ws/trust/nda", {}, val.c)).status).toBe(200);
     expect((await call("GET", `ws/trust/resources/${soc.id}/link`, {}, val.c)).status).toBe(200);
-    expect((await data()).accounts[0].people).toEqual([{ email: "buyer@customer.example", nda: "Pending" }, { email: "val@customer.example", nda: expect.stringMatching(/^Accepted /) }]);
+    expect((await data()).accounts[0].people).toEqual([{ email: "buyer@customer.example", nda: "Pending", access: ["SOC 2 report"] }, { email: "val@customer.example", nda: expect.stringMatching(/^Accepted /), access: ["SOC 2 report"] }]); // viewers from before keep what the account held (GAP-061)
     expect(log("trust.account.access.dropped")).toHaveLength(1); // migrated once
   });
 });

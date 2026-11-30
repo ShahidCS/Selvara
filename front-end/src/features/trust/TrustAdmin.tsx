@@ -7,7 +7,7 @@ import { askReason } from "@/components/kit/ReasonDialog";
 import { wsLog } from "@/lib/audit";
 import { hasRole, SodError } from "@/lib/sod";
 import { bumpData, useApp, useData, useModState } from "@/lib/store";
-import { TRUST } from "@/lib/trustData";
+import { TRUST, viewersOf } from "@/lib/trustData";
 import * as svc from "@/features/trust/services/trust";
 import { ApprovalsPanel, WhyNot, attempt } from "@/components/kit/sodKit";
 import { ApproveForm, BlockDomainForm, DenyForm, PublishForm } from "./TrustModals";
@@ -103,14 +103,15 @@ export default function TrustAdmin({ L, setPublic }: { L: LayerApi; setPublic: (
           ) : <div className="empty" style={{ padding: 22 }}><div className="ei"><Icon name="check" /></div><h4>No requests waiting</h4></div>}
         </section>
         <section><div className="sectitle" style={SEC}>Customer trust accounts &amp; viewers with access</div>
-          <p className="field help" style={{ margin: "0 0 8px" }}>Each viewer accepts the NDA for themselves; one person&rsquo;s acceptance never covers a colleague.</p>
+          <p className="field help" style={{ margin: "0 0 8px" }}>Documents are granted to each viewer, and each viewer accepts the NDA for themselves; one person&rsquo;s grant or acceptance never covers a colleague. &ldquo;Access to&rdquo; lists what anyone on the account holds.</p>
           <Table cols={[{ t: "Account" }, { t: "Viewers and their NDA" }, { t: "Access to" }, { t: "Status" }, { t: "" }]}>
             {TRUST.accounts.map((a, i) => (
               <tr key={i}>
                 <td className="strong">{a.company}<div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{a.domain}</div></td>
-                <td style={{ fontSize: ".75rem" }}>{a.viewers.length ? (a.people ?? a.viewers.map((email) => ({ email, nda: "Pending" }))).map((v, j) => (
+                <td style={{ fontSize: ".75rem" }}>{a.viewers.length ? viewersOf(a).map((v, j) => (
                   <div key={j} style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", padding: "2px 0" }}>{v.email}
-                    {v.nda.startsWith("Accepted") ? <Chip cls="ok" icon="check">NDA {v.nda.toLowerCase()}</Chip> : <Chip cls="warn" icon="clock">NDA pending</Chip>}</div>
+                    {v.nda.startsWith("Accepted") ? <Chip cls="ok" icon="check">NDA {v.nda.toLowerCase()}</Chip> : <Chip cls="warn" icon="clock">NDA pending</Chip>}
+                    <span style={{ color: "var(--muted)", flexBasis: "100%" }}>Granted: {(v.access ?? []).join(", ") || "no documents"}</span></div>
                 )) : <span style={{ color: "var(--muted)" }}>None yet</span>}</td>
                 <td style={{ fontSize: ".75rem" }}>{Array.isArray(a.access) ? a.access.join(", ") || "—" : a.access}</td><td><StatusChip s={a.status} /></td>
                 <td className="r">{a.status === "Active" ? <button className="btn btn-ghost sm" disabled={!canAct} title={noRole || undefined} onClick={() => revoke(i)}>Revoke</button> : null}</td>

@@ -11,9 +11,16 @@ const demo = <T,>(x: T, empty: T): T => (PRODUCTION ? empty : clone(x));
 export const TRUST_FAQ: { q: string; a: string }[] = demo(seed.TRUST_FAQ, []);
 export const TRUST_SUBPROC: { name: string; purpose: string; region: string }[] = demo(seed.TRUST_SUBPROC, []);
 export const TRUST_UPDATES: { at: string; title: string }[] = demo(seed.TRUST_UPDATES, []);
-/** `people`: each viewer and their own NDA state (F1-02: the NDA is accepted per person, never for the whole account). Production sends
- *  `access` as document names for display and `accessIds` as the references. */
-export interface TrustAccount { id?: string; company: string; domain: string; nda: string; viewers: string[]; people?: { email: string; nda: string }[]; access: string | string[]; accessIds?: string[]; status: string }
+/** `people`: each viewer, their own NDA state (F1-02: the NDA is accepted per person, never for the whole account) and the documents granted
+ *  to them (GAP-061: per person; the account's `access` is only the union, for display). Production sends `access` as document names for
+ *  display and `accessIds` as the references. */
+export interface TrustViewer { email: string; nda: string; access?: string[] }
+export interface TrustAccount { id?: string; company: string; domain: string; nda: string; viewers: string[]; people?: TrustViewer[]; access: string | string[]; accessIds?: string[]; status: string }
+/** A document list as the seed and older records hold it ("A, B" or a list; "—" is none). */
+export const docList = (a: string | string[] | undefined): string[] => (Array.isArray(a) ? a : String(a ?? "").split(",").map((x) => x.trim())).filter((x) => x && x !== "—");
+/** GAP-061: the account's viewers, each with what is granted to them. A viewer from before per-person grants keeps what the account held. */
+export const viewersOf = (a: TrustAccount): TrustViewer[] =>
+  (a.people ?? a.viewers.map((email): TrustViewer => ({ email, nda: "Pending" }))).map((p) => ({ ...p, access: p.access ?? (a.status === "Active" ? docList(a.access) : []) }));
 /** `resourceId` empty and `resource` "Documents under NDA": a request that names no document; the approver chooses which to grant. */
 export interface TrustRequest { resourceId?: string; id: string; who: string; company: string; resource: string; reason: string; at: string; enteredBy?: string }
 export interface TrustDecision { at: string; who: string; resource: string; decision: string; by: string; note: string }

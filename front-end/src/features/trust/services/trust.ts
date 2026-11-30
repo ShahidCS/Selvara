@@ -11,7 +11,7 @@ import { payloadStr, registerApprovalHandler } from "@/lib/approvalKit";
 import { assertNotSelf, assertRole, getActor, SodError } from "@/lib/sod";
 import { nowStamp } from "@/lib/format";
 import { clampText, isEmail } from "@/lib/security";
-import { ANSWER_LIB, TRUST, TRUST_FAQ } from "@/lib/trustData";
+import { ANSWER_LIB, TRUST, TRUST_FAQ, viewersOf } from "@/lib/trustData";
 import { isNdaDoc, NDA_DOCS, sectionLabel, type TrustSection } from "@/lib/trustSections";
 import { apiFetch, viaApi } from "@/services/http";
 import { wsPost, wsUpload } from "@/services/ws";
@@ -105,13 +105,14 @@ export function approveRequest(id: string, docs: number[]) {
     TRUST.requests = TRUST.requests.filter((x) => x.id !== id);
     TRUST.decisions.unshift({ at: today(), who: r.who, resource: `${r.resource}: ${names.join(", ")}`, decision: "Approved", by: actor, note: "" });
     const acc = TRUST.accounts.find((a) => domainOf(r.who) === a.domain.toLowerCase());
-    const list = (a: string | string[]) => (Array.isArray(a) ? a : String(a).split(",").map((x) => x.trim())).filter((x) => x && x !== "—");
     if (acc) {
-      if (!acc.viewers.includes(r.who)) acc.viewers.push(r.who);
-      const people = acc.people ?? acc.viewers.filter((v) => v !== r.who).map((email) => ({ email, nda: "Pending" }));
-      if (!people.some((p) => p.email === r.who)) people.push({ email: r.who, nda: "Pending" });
-      acc.people = people; acc.access = [...new Set([...list(acc.access), ...names])]; acc.status = "Active";
-    } else TRUST.accounts.push({ company: r.company, domain: domainOf(r.who) || "—", nda: "Pending", viewers: [r.who], people: [{ email: r.who, nda: "Pending" }], access: names, status: "Active" });
+      /* GAP-061: the chosen documents go to the requester only; colleagues on the account keep exactly what was granted to them */
+      const revoked = acc.status !== "Active";
+      const people = revoked ? [] : viewersOf(acc);
+      const me = people.find((p) => p.email === r.who);
+      if (me) me.access = [...new Set([...(me.access ?? []), ...names])]; else people.push({ email: r.who, nda: "Pending", access: names });
+      acc.people = people; acc.viewers = people.map((p) => p.email); acc.access = [...new Set(people.flatMap((p) => p.access ?? []))]; acc.status = "Active";
+    } else TRUST.accounts.push({ company: r.company, domain: domainOf(r.who) || "—", nda: "Pending", viewers: [r.who], people: [{ email: r.who, nda: "Pending", access: names }], access: names, status: "Active" });
     return { ...r, resource: names.join(", ") };
   }, async () => {
     const r = TRUST.requests.find((x) => x.id === id) ?? null;
