@@ -1231,7 +1231,7 @@
       ],
       "risk": "M",
       "recommendation": "Add restrictive policies so tenants can be written only by the security-definer functions (or require app_elevated_super), and revoke application writes to platform_staff (staff are managed out of band).",
-      "fixed": "#PR (not yet released)"
+      "fixed": "#172 (not yet released)"
     }
   ]
 }

@@ -720,7 +720,7 @@
       ],
       "risk": "M",
       "recommendation": "Have audit_verify also check that the last entry's number and hash equal audit_chain's head, and anchor the head outside the database (for example in each evidence package or a periodic signed checkpoint).",
-      "fixed": "#PR (not yet released)"
+      "fixed": "#172 (not yet released)"
     },
     {
       "id": "GAP-070",
