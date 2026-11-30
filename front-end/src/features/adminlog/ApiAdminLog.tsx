@@ -1,13 +1,48 @@
 import { useEffect, useState } from "react";
-import { Chip, DataTable, Page, type DTColumn, Skeleton } from "@/components/ui";
+import { Chip, DataTable, Icon, Page, type DTColumn, Skeleton } from "@/components/ui";
 import { apiMessage, utcMin } from "@/components/kit/serverRequests";
+import { LayerFoot, useLayer } from "@/hooks/useLayer";
+import { toCsv } from "@/lib/dataTable";
+import { downloadText } from "@/lib/format";
 import { useData } from "@/lib/store";
 import * as svc from "@/services/platform";
 
 /* Audit Logs (Admin Console) in production (slice 3a): the platform's own entries (no company), newest first, with the database's SHA-256 chain checked
    on every load. Each company's own log stays in that company's workspace. */
+const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+const EXPORT_COLS = ["seq", "at", "actor", "action", "target", "ip", "chainN", "hash"] as const;
+
+/** GAP-082: the export is the server's: every entry of the chosen days (not only the newest shown here), recorded as adminlog.exported first. */
+function ExportForm({ close }: { close: () => void }) {
+  const L = useLayer(); const [today] = useState(() => isoDay(Date.now()));
+  const [from, setFrom] = useState(() => isoDay(Date.now() - 29 * 86400_000)); const [to, setTo] = useState(today);
+  const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
+  const go = async () => {
+    setBusy(true); setErr("");
+    try {
+      const { entries } = await svc.exportPlatformAudit(from, to);
+      const ok = downloadText(`platform-audit-${from}-to-${to}.csv`, toCsv([...EXPORT_COLS], entries.map((e) => EXPORT_COLS.map((k) => (k === "at" ? new Date(e.at).toISOString() : String(e[k] ?? ""))))), "text/csv;charset=utf-8");
+      L.toast(ok ? `Exported ${entries.length} entr${entries.length === 1 ? "y" : "ies"} (recorded in the platform log)` : "Download is not available in this browser", ok);
+      close();
+    } catch (e) { setErr(apiMessage(e, "Could not export the audit log")); }
+    finally { setBusy(false); }
+  };
+  return (
+    <>
+      <div className="field"><label htmlFor="ale-from">First day (UTC)</label><input className="input num" id="ale-from" type="date" value={from} max={to} onChange={(e) => { setFrom(e.target.value); setErr(""); }} aria-describedby="ale-help ale-err" /></div>
+      <div className="field"><label htmlFor="ale-to">Last day (UTC)</label><input className="input num" id="ale-to" type="date" value={to} min={from} max={today} onChange={(e) => { setTo(e.target.value); setErr(""); }} aria-describedby="ale-help ale-err" /></div>
+      <p className="field help" id="ale-help">Every platform entry of these days, as CSV. The export is recorded in the platform log with your name, the range and the number of entries.</p>
+      <p className="field help" id="ale-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <LayerFoot>
+        <button className="btn btn-secondary" onClick={close}>Cancel</button>
+        <button className="btn btn-primary" disabled={busy || !from || !to || from > to} onClick={go}>Export CSV</button>
+      </LayerFoot>
+    </>
+  );
+}
+
 export function ApiAdminLog() {
-  const v = useData();
+  const v = useData(); const L = useLayer();
   const [res, setRes] = useState<Awaited<ReturnType<typeof svc.platformAudit>> | null>(null); const [err, setErr] = useState("");
   useEffect(() => { let on = true; svc.platformAudit().then((x) => { if (on) { setRes(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load the audit log")); }); return () => { on = false; }; }, [v]);
   const cols: DTColumn<svc.PlatformAuditEntry>[] = [
@@ -21,11 +56,12 @@ export function ApiAdminLog() {
   return (
     <Page mod="adminlog" sub="Platform actions: sign-ins of platform staff, elevations, company requests and decisions.">
       <div className="card" data-tour="adminlog-table">
-        <div className="c-head"><h2>Platform log</h2><div className="r" data-tour={res ? "adminlog-chain" : undefined}>{res ? (res.verified ? <Chip cls="ok" icon="check">Chain verified</Chip> : <Chip cls="bad" icon="alert">{`Chain broken at entry ${res.firstBad}`}</Chip>) : null}</div></div>
+        <div className="c-head"><h2>Platform log</h2><div className="r" data-tour={res ? "adminlog-chain" : undefined}>{res ? (res.verified ? <Chip cls="ok" icon="check">Chain verified</Chip> : <Chip cls="bad" icon="alert">{`Chain broken at entry ${res.firstBad}`}</Chip>) : null}
+          <button className="btn btn-secondary sm" onClick={() => L.openModal("Export the platform log", (close) => <ExportForm close={close} />)}><Icon name="download" />Export</button></div></div>
         <div className="c-body flush scroll" style={{ padding: 0 }}>
           {err ? <p role="alert" style={{ padding: 12, color: "var(--bad-ink)" }}>{err}</p> : null}
           {res ? <DataTable<svc.PlatformAuditEntry> id="platform-audit-api" label="Platform audit log" rows={res.entries} rowKey={(e) => String(e.seq)} columns={cols} searchText={(e) => `${e.actor} ${e.action} ${e.target}`}
-            filters={[{ key: "action", label: "Action", options: Array.from(new Set(res.entries.map((e) => e.action.split(".").slice(0, 2).join(".")))).sort(), get: (e) => e.action.split(".").slice(0, 2).join(".") }]} exportName="platform-audit" />
+            filters={[{ key: "action", label: "Action", options: Array.from(new Set(res.entries.map((e) => e.action.split(".").slice(0, 2).join(".")))).sort(), get: (e) => e.action.split(".").slice(0, 2).join(".") }]} />
             : err ? null : <Skeleton />}
         </div>
       </div>
