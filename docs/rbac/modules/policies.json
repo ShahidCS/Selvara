@@ -1096,7 +1096,7 @@
       ],
       "risk": "M",
       "recommendation": "Apply the reassignment checks in offboarding (or return in-review versions to draft and clear the approver when ownership changes), and re-check approver ≠ owner at approve and publish.",
-      "fixed": "#162 (not yet released)"
+      "fixed": "v0.4.7 (#162)"
     },
     {
       "id": "GAP-017",
@@ -1132,7 +1132,7 @@
       ],
       "risk": "M",
       "recommendation": "On rejection or after the deadline, revert to the previous published version (or mark the policy as unapproved and escalate), and expire the request at the deadline.",
-      "fixed": "#162 (not yet released)"
+      "fixed": "v0.4.7 (#162)"
     },
     {
       "id": "GAP-018",
