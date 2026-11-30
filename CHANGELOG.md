@@ -4,6 +4,10 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Changed
+- Deploys of the production app check `/api/system/ready` after the header check (`.github/scripts/smoke-ready.sh`): a database missing a migration now fails the deploy instead of answering 503 unnoticed. The demonstration build has no database and is not checked.
+- HSTS now carries `preload` (every subdomain is HTTPS-only, the owner's decision), and the deploy header check requires `max-age` of at least a year, `includeSubDomains` and `preload`. Owner action: submit the production domain at hstspreload.org.
+
 ## [0.4.8] - 2026-11-30
 
 The database four-eyes check for account erasure and a general API rate limit (pull request #167), and dependency updates (pull request #166: `@supabase/supabase-js` 2.119.2, `vitest` 5.1.1, CodeQL actions 4.39.4). Staging has deployed this code since `85de341` with migrations 0018 and 0019 applied and `/api/system/ready` answering ready.
