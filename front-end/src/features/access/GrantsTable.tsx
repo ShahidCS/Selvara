@@ -1,4 +1,5 @@
 import { Chip, DataTable, Icon, type DTColumn } from "@/components/ui";
+import { recordTableExport } from "@/services/exports";
 import { useLayer } from "@/hooks/useLayer";
 import { API_ON } from "@/lib/rbac";
 import { useApp } from "@/lib/store";
@@ -27,6 +28,6 @@ export function GrantsTable() {
   const statuses = Array.from(new Set<string>(DATA.access.map((a: Grant) => String(a.status)))).sort();
   return (
     <DataTable<Grant> id="grants" label="Access grants" rows={DATA.access} rowKey={(a) => a.id ?? `${a.user}|${a.system}|${a.level}|${a.granted}`} columns={cols} searchText={(a) => `${a.user} ${a.system} ${a.level}`}
-      filters={[{ key: "system", label: "System", options: systems, get: (a: Grant) => a.system }, { key: "status", label: "Status", options: statuses, get: (a: Grant) => a.status }]} exportName="access-grants" />
+      filters={[{ key: "system", label: "System", options: systems, get: (a: Grant) => a.system }, { key: "status", label: "Status", options: statuses, get: (a: Grant) => a.status }]} exportName="access-grants" onExport={(rs, n) => recordTableExport("access.inventory.exported", rs.length, n)} />
   );
 }

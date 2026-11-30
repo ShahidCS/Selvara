@@ -1,4 +1,5 @@
 import { Chip, DataTable, Icon, KpiStrip, KpiTile, Page, type DTColumn, Avatar } from "@/components/ui";
+import { recordTableExport } from "@/services/exports";
 import { DATA } from "@/lib/data";
 import { useApp, useData, useModState } from "@/lib/store";
 import { canManagePeople } from "@/services/people";
@@ -62,7 +63,7 @@ function PeopleList() {
           {view === "People" ? (
             <DataTable<Person> id="people" label="People" rows={DATA.people} rowKey={(p) => p.id} columns={cols} searchText={(p) => `${p.name} ${p.role} ${p.dept}`}
               filters={[{ key: "dept", label: "Department", options: depts, get: (p: Person) => p.dept }, { key: "device", label: "Device", options: devices, get: (p: Person) => p.device, more: true }, { key: "mfa", label: "MFA", options: ["Enrolled", "Not enrolled"], get: (p: Person) => (p.mfa ? "Enrolled" : "Not enrolled") }]}
-              onOpen={(p) => go(`/ws/people/${encodeURIComponent(p.id)}`)} exportName="people" />
+              onOpen={(p) => go(`/ws/people/${encodeURIComponent(p.id)}`)} exportName="people" onExport={(rs, n) => recordTableExport("people.workforce.exported", rs.length, n)} />
           ) : <GrantsTable />}
         </div>
       </div>

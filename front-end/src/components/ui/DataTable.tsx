@@ -65,6 +65,9 @@ export interface DataTableProps<T> {
   sizes?: number[];
   /** Adds "Export selected" (CSV of the visible columns that have a `value`). */
   exportName?: string;
+  /** Runs before "Export selected" builds the file, with the picked rows and the number of rows the table holds: records the export in the
+   *  audit log (services/exports.ts). If it fails the file is not built and its message is shown. */
+  onExport?: (rows: T[], total: number) => Promise<void> | void;
   /** Shown when the list itself is empty (no search or filter on): say what will appear here, e.g. "No events yet". */
   emptyText?: string;
   /** Human name of a row for the "Select …" and "Actions for …" labels (a person's name rather than a user id). Defaults to `rowKey`. */
@@ -240,8 +243,12 @@ export function DataTable<T>(p: DataTableProps<T>) {
     ), { label: `Actions for ${nameOf(r)}` });
   };
 
-  const exportSelected = () => {
+  const exportSelected = async () => {
     const picked = p.rows.filter((r) => selected.includes(p.rowKey(r)));
+    if (p.onExport) {
+      try { await p.onExport(picked, p.rows.length); }
+      catch (e) { L.toast(`Not exported: ${e instanceof Error && e.message ? e.message : "the export could not be recorded"}`, false); return; }
+    }
     const ec = cols.filter((c) => c.value);
     const ok = downloadText(`${p.exportName || p.id}.csv`, toCsv(ec.map((c) => c.header), picked.map((r) => ec.map((c) => c.value!(r)))), "text/csv;charset=utf-8");
     L.toast(ok ? `Exported ${picked.length} row${picked.length === 1 ? "" : "s"}` : "Download is not available in this browser", ok);

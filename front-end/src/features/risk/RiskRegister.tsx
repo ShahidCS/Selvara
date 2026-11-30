@@ -1,4 +1,5 @@
 /* Risk register tab (source renderRiskReg, lines 2559-2603). */
+import { recordTableExport } from "@/services/exports";
 import { riskNextStep } from "@/lib/insights";
 import { DataTable, StatusChip, type DTColumn } from "@/components/ui";
 import { DATA } from "@/lib/data";
@@ -90,7 +91,7 @@ export default function RiskRegister() {
         {/* A3 (C-41): the shared table (sort, pages, columns, export). The filters above stay, because the risk dashboard's click-throughs set them. */}
         <div className="c-body flush" data-tour="risk-table" style={{ padding: 0 }}>
           <DataTable<Risk> id="risk-register" label="Risk register" rows={list} rowKey={(r) => r.id} rowLabel={(r) => `${r.id} ${r.title}`} columns={COLS}
-            onOpen={(r) => riskOpenDetail(r.id)} activeKey={sel || undefined} exportName="risk-register" sizes={[25, 50, 100]}
+            onOpen={(r) => riskOpenDetail(r.id)} activeKey={sel || undefined} exportName="risk-register" onExport={(rs, n) => recordTableExport("risk.selection.exported", rs.length, n)} sizes={[25, 50, 100]}
             emptyText={hasFilter ? "No risks match this view. Clear the filters to see every risk." : "No risks yet."} />
         </div>
       </div></section>
