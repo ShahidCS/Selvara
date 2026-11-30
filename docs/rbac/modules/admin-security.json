@@ -995,7 +995,7 @@
       ],
       "risk": "L",
       "recommendation": "Have erase_person require an Approved platform-account-erase request for that person with a vote by someone other than the requester, at least 14 days old.",
-      "fixed": "#PR (not yet released)"
+      "fixed": "#167 (not yet released)"
     }
   ]
 }
