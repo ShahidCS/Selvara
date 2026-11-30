@@ -6,7 +6,7 @@
    deletion of it: a request, an approval and a file removal. */
 import { randomUUID, createHash } from "node:crypto";
 import {
-  EVIDENCE_DELETE_TTL_H, EVIDENCE_FILES_PER_ITEM, EVIDENCE_HOLD_BLOCK, EVIDENCE_TYPES, evidenceDecideDeleteBlock, evidenceFileRemoveBlock, evidenceRequestDeleteBlock, evidenceReviewBlock,
+  EVIDENCE_DELETE_REASONS, EVIDENCE_DELETE_TTL_H, EVIDENCE_ERROR_DAYS, EVIDENCE_FILES_PER_ITEM, evidenceDeleteReason, evidenceRetentionBlock, EVIDENCE_HOLD_BLOCK, EVIDENCE_TYPES, evidenceDecideDeleteBlock, evidenceFileRemoveBlock, evidenceRequestDeleteBlock, evidenceReviewBlock,
   evidenceWriteBlock, isoDayOf, textBlock,
 } from "@/lib/rulesWs";
 import { resolveRetention } from "@/lib/retention";
@@ -22,14 +22,31 @@ export interface Evidence {
   id: string; name: string; type: string; updated: string; by: string; byId: string; note: string; ver: number; attachments: Attachment[];
   history: { ver: number; at: string; by: string; byId: string; note: string }[];
   review: { status: "Pending review" | "Accepted" | "Rejected"; by?: string; byId?: string; at?: string; note?: string };
-  deleteRequest?: { approvalId: string; by: string; byId: string; at: string; reason: string };
+  deleteRequest?: { approvalId: string; by: string; byId: string; at: string; reason: string; category?: string };
+  /** GAP-091: the controls this evidence supports. Part of what a reviewer accepts: changing the links sends it back to review. */
+  controls?: string[];
+}
+const MAX_LINKS = 20;
+/** The controls named, each an existing control of the company (unknown ids are refused). Undefined when the request does not send the list. */
+async function controlLinks(t: WsTx, v: unknown): Promise<string[] | undefined> {
+  if (v === undefined) return undefined;
+  if (!Array.isArray(v)) invalid("Controls must be a list of control ids.");
+  const ids = [...new Set((v as unknown[]).map((x) => str(x, 40)).filter(Boolean))];
+  if (ids.length > MAX_LINKS) invalid(`Link at most ${MAX_LINKS} controls.`);
+  for (const id of ids) if (!(await t.get("control", id))) invalid(`Control ${id} not found.`);
+  return ids;
 }
 const DEL = ["evidence.delete"];
 const kb = (n: number) => `${Math.max(1, Math.round(n / 1024))} KB`;
 const contributors = (e: Evidence) => new Set([e.byId, ...e.history.map((h) => h.byId), ...e.attachments.map((a) => a.byId)].filter(Boolean));
 async function item(t: WsTx, id: string) { return (await t.get<Evidence>("evidence", id)) ?? missing("Evidence"); }
-/** True while a legal hold covers control evidence (the company's retention settings, Team & Rules › Data retention). */
-async function evidenceHeld(d: Deps, tenantId: string, actorId: string) { return !!resolveRetention(await d.dir.retentionOf(tenantId, actorId)).find((x) => x.id === "evidence")?.hold; }
+/** The company's retention settings for control evidence (Team & Rules › Data retention): whether a legal hold covers it, and its period. */
+async function evidenceRetention(d: Deps, tenantId: string, actorId: string) {
+  const row = resolveRetention(await d.dir.retentionOf(tenantId, actorId)).find((x) => x.id === "evidence")!;
+  return { held: !!row.hold, months: row.months };
+}
+/** The day an item went in (its first version). */
+const uploadedOn = (e: Evidence) => e.history[0]?.at ?? e.updated;
 /** Any content change on reviewed evidence sends it back for review (audited). */
 async function touch(t: WsTx, e: Evidence) {
   if (e.review.status === "Pending review") return;
@@ -68,9 +85,10 @@ export function evidenceRoutes(h: WsHelpers) {
     refuse(evidenceWriteBlock(c.actor.role)); const x = input(r.body); const me = c.actor;
     return tx(d, c, async (t) => {
       const id = `EV-${await t.next("evidence", 208)}`; const day = isoDayOf(t.now);
+      const links = (await controlLinks(t, r.body.controls)) ?? [];
       await t.insert("evidence", id, { id, name: x.name, type: x.type ?? EVIDENCE_TYPES[0], updated: day, by: me.name, byId: me.id, note: x.note, ver: 1, attachments: [],
-        history: [{ ver: 1, at: day, by: me.name, byId: me.id, note: "Evidence created" }], review: { status: "Pending review" } } satisfies Evidence);
-      await t.audit("evidence.created", `${id} v1 collected by ${me.name}`);
+        history: [{ ver: 1, at: day, by: me.name, byId: me.id, note: "Evidence created" }], review: { status: "Pending review" }, controls: links } satisfies Evidence);
+      await t.audit("evidence.created", `${id} v1 collected by ${me.name}${links.length ? `; supports ${links.join(", ")}` : ""}`);
       return ok({ id });
     });
   });
@@ -80,14 +98,16 @@ export function evidenceRoutes(h: WsHelpers) {
     return tx(d, c, async (t) => {
       const rec = await item(t, id); const e = rec.data;
       e.name = x.name; if (x.type) e.type = x.type; e.note = x.note; e.updated = isoDayOf(t.now); // the collector never changes
-      await touch(t, e); await t.update("evidence", id, e, rec.version); await t.audit("evidence.updated", `${id} v${e.ver}`);
+      const links = await controlLinks(t, r.body.controls); const before = (e.controls ?? []).join(", ");
+      if (links) e.controls = links; const after = (e.controls ?? []).join(", ");
+      await touch(t, e); await t.update("evidence", id, e, rec.version); await t.audit("evidence.updated", `${id} v${e.ver}${after !== before ? `; supports ${after || "no control"} (was ${before || "none"})` : ""}`);
       return ok(e);
     });
   });
   const action = wsRoute(h, "evidence", async (d, r, c) => {
     const id = str(r.path[2], 40); const what = r.path[3]; const me = c.actor;
     await hide(d, c, id);
-    const held = what === "delete-requests" && await evidenceHeld(d, me.tenantId, me.id);
+    const ret = what === "delete-requests" ? await evidenceRetention(d, me.tenantId, me.id) : null; const held = !!ret?.held;
     return tx(d, c, async (t) => {
       const rec = await item(t, id); const e = rec.data;
       if (what === "review") {
@@ -111,9 +131,13 @@ export function evidenceRoutes(h: WsHelpers) {
         const pending = await pendingDelete(t, e);
         refuse(evidenceRequestDeleteBlock(me.role, !!pending), held ? EVIDENCE_HOLD_BLOCK : null);
         const reason = txt(r.body.reason, 500); const bad = textBlock(reason, 15); if (bad) invalid(bad);
-        const a = await t.request({ kind: "evidence.delete", title: `Delete evidence ${id} ${e.name}`, subject: id, payload: { evidenceId: id, reason }, needs: 1, approverRoles: ["admin"], forbid: [], ttlMs: EVIDENCE_DELETE_TTL_H * 3600_000 });
-        e.deleteRequest = { approvalId: a.id, by: me.name, byId: me.id, at: isoDayOf(t.now), reason };
-        await t.update("evidence", id, e, rec.version); await t.audit("evidence.delete.requested", `${id} v${e.ver} (${a.id}): ${reason}`);
+        // GAP-090: younger than the retention period only as the uploaded-by-mistake exception (checked again when a second admin approves)
+        const category = evidenceDeleteReason(r.body.category); const today = isoDayOf(t.now);
+        const rule = evidenceRetentionBlock({ uploaded: uploadedOn(e), asked: today, today, months: ret!.months, reason: category }); refuse(rule.block);
+        const a = await t.request({ kind: "evidence.delete", title: `Delete evidence ${id} ${e.name}`, subject: id, payload: { evidenceId: id, reason, category }, needs: 1, approverRoles: ["admin"], forbid: [], ttlMs: EVIDENCE_DELETE_TTL_H * 3600_000 });
+        e.deleteRequest = { approvalId: a.id, by: me.name, byId: me.id, at: today, reason, category };
+        await t.update("evidence", id, e, rec.version);
+        await t.audit("evidence.delete.requested", `${id} v${e.ver} (${a.id}): ${EVIDENCE_DELETE_REASONS[category]}${rule.exception ? ` within ${EVIDENCE_ERROR_DAYS} days of upload, before the retention period ends (${rule.deletableFrom})` : ""}: ${reason}`);
         return ok(a.id);
       }
       return missing("Action");
@@ -124,7 +148,7 @@ export function evidenceRoutes(h: WsHelpers) {
     const id = str(r.path[2], 40); const decision = str(r.path[4], 10); const me = c.actor;
     await hide(d, c, id);
     if (!["approve", "reject", "withdraw"].includes(decision)) return missing("Action");
-    const held = decision === "approve" && await evidenceHeld(d, me.tenantId, me.id);
+    const ret = decision === "approve" ? await evidenceRetention(d, me.tenantId, me.id) : null; const held = !!ret?.held;
     let gone: string[] = [];
     const res = await tx(d, c, async (t) => {
       const rec = await item(t, id); const e = rec.data;
@@ -145,10 +169,14 @@ export function evidenceRoutes(h: WsHelpers) {
         return ok(true);
       }
       refuse(held ? EVIDENCE_HOLD_BLOCK : null); // the request stays pending; it can still be rejected or withdrawn
+      // GAP-090: the retention period again, as it stands now (the exception counts from the day the deletion was asked)
+      const category = evidenceDeleteReason(e.deleteRequest?.category);
+      const rule = evidenceRetentionBlock({ uploaded: uploadedOn(e), asked: e.deleteRequest?.at ?? isoDayOf(t.now), today: isoDayOf(t.now), months: ret!.months, reason: category }); refuse(rule.block);
       await t.vote(a!.id, reason); await t.setApproval(a!.id, "Approved", reason); await t.audit("approval.evidence.delete.approved", `${a!.title} (${a!.id}); reason: ${reason}`, "Approval");
-      await t.insert("evidence-tombstone", id, { id, name: e.name, at: isoDayOf(t.now), requestedBy: a!.requestedByName, requestedById: a!.requestedBy, approvedBy: me.name, approvedById: me.id, reason: e.deleteRequest?.reason ?? "", files: e.attachments.map((f) => ({ name: f.name, sha256: f.sha256, bytes: f.bytes })) });
+      await t.insert("evidence-tombstone", id, { id, name: e.name, at: isoDayOf(t.now), requestedBy: a!.requestedByName, requestedById: a!.requestedBy, approvedBy: me.name, approvedById: me.id, reason: e.deleteRequest?.reason ?? "", category, files: e.attachments.map((f) => ({ name: f.name, sha256: f.sha256, bytes: f.bytes })) });
       await t.remove("evidence", id, rec.version);
-      await t.audit("evidence.deleted", `${id} v${e.ver}; requested by ${a!.requestedByName}, approved by ${me.name} (${a!.id})`);
+      if (rule.exception) await t.audit("evidence.deleted.uploaded_in_error", `${id} v${e.ver}; ${EVIDENCE_DELETE_REASONS[category]}, before the retention period ends (${rule.deletableFrom}); requested by ${a!.requestedByName}, approved by ${me.name} (${a!.id})`);
+      else await t.audit("evidence.deleted", `${id} v${e.ver}; requested by ${a!.requestedByName}, approved by ${me.name} (${a!.id})`);
       gone = e.attachments.map((f) => f.path);
       return ok(true);
     });
@@ -182,7 +210,7 @@ export function evidenceRoutes(h: WsHelpers) {
     const id = str(r.path[2], 40); const fileId = str(r.path[4], 40); const what = r.path[5];
     await hide(d, c, id);
     if (what !== "download" && what !== "remove") return missing("Action");
-    const held = what === "remove" && await evidenceHeld(d, c.actor.tenantId, c.actor.id);
+    const held = what === "remove" && (await evidenceRetention(d, c.actor.tenantId, c.actor.id)).held;
     let path = "";
     const res = await tx(d, c, async (t) => {
       const rec = await item(t, id); const e = rec.data; const f = e.attachments.find((x) => x.id === fileId) ?? missing("File");

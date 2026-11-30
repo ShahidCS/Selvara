@@ -1,4 +1,5 @@
 import { Chip, DataTable, Icon, Page, StatusChip, Table, type DTColumn, Avatar } from "@/components/ui";
+import { recordTableExport } from "@/services/exports";
 import { RulesTab } from "./RulesTab";
 import { RetentionTab } from "./RetentionTab";
 import { JoinRequests } from "./JoinRequests";
@@ -90,7 +91,7 @@ function TeamTabs() {
             </div>
             <DataTable<Member> id="team-members" label="Members" rows={DATA.people.slice(0, 8)} rowKey={(p) => p.id} columns={memberCols} searchText={(p) => `${p.name} ${p.role} ${memberRole(p)}`}
               filters={[{ key: "role", label: "Workspace role", options: Array.from(new Set(DATA.people.slice(0, 8).map((p: Member) => memberRole(p)))), get: (p: Member) => memberRole(p) }]}
-              onOpen={(p) => openPerson(p.id)} exportName="members" />
+              onOpen={(p) => openPerson(p.id)} exportName="members" onExport={(rs, n) => recordTableExport("team.members.exported", rs.length, n)} />
             </>
           ) : view === "rules" ? <><PendingApprovals kinds={["team-rule"]} title="Pending approvals (rules)" subjectLabel="Rule" /><RulesTab manage={manage} /></> : view === "retention" ? <><PendingApprovals kinds={["team-retention", "team-hold"]} title="Pending approvals (retention and holds)" subjectLabel="Records" /><RetentionTab manage={manage} /></> : view === "settings" ? <SettingsTab manage={manage} /> : view === "gates" ? (
             <div className="fields-cap">

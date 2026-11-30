@@ -47,3 +47,5 @@ Services throw `SodError`; `wsLog` calls kept (never the key); approvals use `li
 **Resolved open questions (owner decision):** OQ 1 (the "reveal" now exists, once, to the requester after approval). Still open: OQ 2-8.
 
 **Security notes (additions):** the one-time secret lives in an in-memory vault (`VAULT` in `features/api/services/api.ts`) until revealed; it is never in approval payloads, logs, props of other users or storage. The real API must generate and hash keys server-side, bind the reveal to the requester's session, and expire unrevealed keys.
+
+**Security batch 1 (docs/rbac-gap-report.md)**: reads through the company API (`GET /api/v1/<collection>`) are audited per key and hour. The first read of an hour writes `api.records.read` (key, collection, record count, address) in the read's own transaction, so an hour with reads always has an entry or the read is not served. Every read adds to the key's record of the hour (calls, records per collection, up to 10 addresses); once the hour is over its totals are written as `api.records.read.hourly`: at the key's next read, when an admin opens API, Webhooks & Custom Tests, or when the key is revoked (GAP-067).

@@ -510,19 +510,24 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "'Export selected' CSV of the workforce (names, roles, MFA status) built in the browser; not audit-logged.",
+        "admin": "'Export selected' CSV of the workforce (names, roles, MFA status); recorded first as people.workforce.exported (row count checked by the server).",
         "owner": "As Company Admin."
       },
       "sources": [
         {
-          "file": "front-end/src/features/people/PeopleModule.tsx",
-          "find": "exportName=\"people\"",
-          "what": "table export"
+          "file": "front-end/src/server/ws/routes.ts",
+          "find": "\"people.workforce.exported\": \"people\"",
+          "what": "the export kind, in the people module"
         },
         {
-          "file": "front-end/src/components/ui/DataTable.tsx",
-          "find": "const exportSelected = () => {",
-          "what": "'Export selected' builds a CSV in the browser from loaded rows; no server call, no audit entry"
+          "file": "front-end/src/server/ws/routes.ts",
+          "find": "if (action === \"people.workforce.exported\") return [(await d.dir.members(a.tenantId, a.id, \"Active\")).length + (await t.list(\"contractor\")).length, \"people\"];",
+          "what": "the count checked against members and contractors"
+        },
+        {
+          "file": "front-end/src/features/people/PeopleModule.tsx",
+          "find": "onExport={(rs, n) => recordTableExport(\"people.workforce.exported\", rs.length, n)}",
+          "what": "the workforce table records the export first"
         }
       ]
     },
@@ -820,21 +825,32 @@
       "id": "GAP-038",
       "title": "Workforce export is not audit-logged",
       "category": "Not audit-logged",
-      "description": "'Export selected' on People produces a CSV of names, roles and MFA enrolment in the browser without an audit entry.",
+      "description": "Before this fix: 'Export selected' on People produces a CSV of names, roles and MFA enrolment in the browser without an audit entry.",
       "evidence": [
         {
+          "file": "front-end/src/server/ws/routes.ts",
+          "find": "\"people.workforce.exported\": \"people\"",
+          "what": "the export kind, in the people module"
+        },
+        {
+          "file": "front-end/src/server/ws/routes.ts",
+          "find": "if (action === \"people.workforce.exported\") return [(await d.dir.members(a.tenantId, a.id, \"Active\")).length + (await t.list(\"contractor\")).length, \"people\"];",
+          "what": "the count checked against members and contractors"
+        },
+        {
           "file": "front-end/src/features/people/PeopleModule.tsx",
-          "find": "exportName=\"people\"",
-          "what": "table export"
+          "find": "onExport={(rs, n) => recordTableExport(\"people.workforce.exported\", rs.length, n)}",
+          "what": "the workforce table records the export first"
         },
         {
           "file": "front-end/src/components/ui/DataTable.tsx",
-          "find": "const exportSelected = () => {",
-          "what": "'Export selected' builds a CSV in the browser from loaded rows; no server call, no audit entry"
+          "find": "try { await p.onExport(picked, p.rows.length); }",
+          "what": "no file unless the entry was written"
         }
       ],
       "risk": "M",
-      "recommendation": "Record personal-data exports through POST ws/exports."
+      "recommendation": "Record personal-data exports through POST ws/exports.",
+      "fixed": "#170 (not yet released)"
     },
     {
       "id": "GAP-039",

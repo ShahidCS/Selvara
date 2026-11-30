@@ -706,7 +706,7 @@
         },
         {
           "file": "front-end/src/components/ui/DataTable.tsx",
-          "find": "const exportSelected = () => {",
+          "find": "const exportSelected = async () => {",
           "what": "table export is built in the browser from rows already loaded (no server call, no audit entry)"
         },
         {

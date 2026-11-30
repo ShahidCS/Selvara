@@ -40,7 +40,7 @@
   ],
   "steps": [
     "**Platform Support or Super Admin** opens Audit Logs → the server verifies the whole platform chain in the database and returns the newest 300 entries → the page shows 'Chain verified' or the first entry that does not verify",
-    "**Platform Support or Super Admin** selects rows and exports a CSV → built in the browser from the loaded rows (no server call, no audit entry)"
+    "**Platform Support or Super Admin** chooses Export and a range of days → the server pages through every platform entry of those days, records adminlog.exported (range and row count), and the browser saves the CSV"
   ],
   "sod": [
     "Read-only for every role; no route writes, edits or deletes entries; reading needs no elevation.",
@@ -78,7 +78,7 @@
     },
     {
       "case": "Plan limit reached",
-      "behaviour": "Only the newest 300 entries are listed; there is no paging or date filter in production."
+      "behaviour": "Only the newest 300 entries are listed; there is no paging or date filter on the screen. The export (a range of days) returns every entry of the range, at most 50,000, and is audited."
     },
     {
       "case": "File upload rejected",
@@ -88,7 +88,7 @@
   "specific": [
     {
       "q": "Who views and exports the platform audit log?",
-      "a": "Platform Super Admins and Platform Support, without elevation. The server returns the newest 300 platform entries; export is a client-side CSV of selected loaded rows and is not audited. Company roles cannot open it (the route refuses company sessions); they see their own company's log in the workspace, which also receives platform entries about them (tenant.*, billing, support access)."
+      "a": "Platform Super Admins and Platform Support, without elevation. The server returns the newest 300 platform entries; export is a server export of a range of days (every entry, paged) recorded as adminlog.exported with the range and row count. Company roles cannot open it (the route refuses company sessions); they see their own company's log in the workspace, which also receives platform entries about them (tenant.*, billing, support access)."
     },
     {
       "q": "Can anyone, including a Super Admin, edit or delete entries?",
@@ -175,7 +175,7 @@
       "sources": [
         {
           "file": "front-end/src/features/adminlog/ApiAdminLog.tsx",
-          "find": "exportName=\"platform-audit\"",
+          "find": "<DataTable<svc.PlatformAuditEntry> id=\"platform-audit-api\" label=\"Platform audit log\"",
           "what": "every field is a table column; no separate detail route"
         },
         {
@@ -414,24 +414,34 @@
         "viewer": "N"
       },
       "notes": {
-        "super": "Client-side CSV of selected rows among the newest 300; no server export and no audit entry.",
+        "super": "Server export of every platform entry of a range of days (paged, not only the newest 300), recorded as adminlog.exported with the range and row count; no elevation.",
         "support": "Same."
       },
       "sources": [
         {
-          "file": "front-end/src/features/adminlog/ApiAdminLog.tsx",
-          "find": "exportName=\"platform-audit\"",
-          "what": "export from the loaded table"
-        },
-        {
-          "file": "front-end/src/components/ui/DataTable.tsx",
-          "find": "const exportSelected = () => {",
-          "what": "table export is built in the browser from rows already loaded (no server call, no audit entry)"
+          "file": "front-end/src/server/admin.ts",
+          "find": "const auditExport = staff(async (d, r, c) => {",
+          "what": "the export route (platform staff, no elevation)"
         },
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? fn(d, r, c) : err(403, \"Not permitted.\")));",
-          "what": "Admin Console routes (admin.ts): platform staff only, 403 for any company session"
+          "find": "const page = await d.plat.auditPage(c.p.id, { from: start, to: end, before, limit: AUDIT_PAGE });",
+          "what": "pages through the whole range"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "await d.store.audit(h.entry(d, r, c.p, c.a, \"adminlog.exported\", `${rows.length} entries, ${from} to ${to} (UTC), CSV`));",
+          "what": "the entry: range and row count"
+        },
+        {
+          "file": "front-end/src/features/adminlog/ApiAdminLog.tsx",
+          "find": "const { entries } = await svc.exportPlatformAudit(from, to);",
+          "what": "the page exports through the server"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async ",
+          "what": "platform staff only"
         }
       ]
     },
@@ -674,31 +684,32 @@
       "id": "GAP-082",
       "title": "Exporting the platform audit log is not audited and covers only the newest 300 entries",
       "category": "Not audit-logged",
-      "description": "SOD_MATRIX says an Admin-log export needs no elevation but is audited. In production the export is a CSV the browser builds from rows already loaded (the newest 300), with no server call and no audit entry, so nobody can tell who exported platform audit data, and a complete export is impossible.",
+      "description": "Before this fix: SOD_MATRIX says an Admin-log export needs no elevation but is audited. In production the export is a CSV the browser builds from rows already loaded (the newest 300), with no server call and no audit entry, so nobody can tell who exported platform audit data, and a complete export is impossible.",
       "evidence": [
         {
-          "file": "front-end/src/features/adminlog/ApiAdminLog.tsx",
-          "find": "exportName=\"platform-audit\"",
-          "what": "client-side export"
-        },
-        {
-          "file": "front-end/src/components/ui/DataTable.tsx",
-          "find": "const exportSelected = () => {",
-          "what": "table export is built in the browser from rows already loaded (no server call, no audit entry)"
+          "file": "front-end/src/server/admin.ts",
+          "find": "const auditExport = staff(async (d, r, c) => {",
+          "what": "the export route (platform staff, no elevation)"
         },
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "return ok({ entries: await d.plat.auditLog(c.p.id, 300), verified: bad === null, firstBad: bad });",
-          "what": "300-entry cap"
+          "find": "const page = await d.plat.auditPage(c.p.id, { from: start, to: end, before, limit: AUDIT_PAGE });",
+          "what": "pages through the whole range"
         },
         {
-          "file": "docs/security/SOD_MATRIX.md",
-          "find": "Export needs elevation not required (read) but is audited.",
-          "what": "documented rule"
+          "file": "front-end/src/server/admin.ts",
+          "find": "await d.store.audit(h.entry(d, r, c.p, c.a, \"adminlog.exported\", `${rows.length} entries, ${from} to ${to} (UTC), CSV`));",
+          "what": "the entry: range and row count"
+        },
+        {
+          "file": "front-end/src/features/adminlog/ApiAdminLog.tsx",
+          "find": "const { entries } = await svc.exportPlatformAudit(from, to);",
+          "what": "the page exports through the server"
         }
       ],
       "risk": "M",
-      "recommendation": "Add a server export route (full range, paged) that writes an adminlog.exported entry with the range and row count, and use it from the page."
+      "recommendation": "Add a server export route (full range, paged) that writes an adminlog.exported entry with the range and row count, and use it from the page.",
+      "fixed": "#170 (not yet released)"
     },
     {
       "id": "GAP-083",

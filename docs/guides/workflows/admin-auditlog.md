@@ -47,7 +47,7 @@ stateDiagram-v2
 ## 4. Step-by-step workflow
 
 1. **Platform Support or Super Admin** opens Audit Logs → the server verifies the whole platform chain in the database and returns the newest 300 entries → the page shows 'Chain verified' or the first entry that does not verify
-2. **Platform Support or Super Admin** selects rows and exports a CSV → built in the browser from the loaded rows (no server call, no audit entry)
+2. **Platform Support or Super Admin** chooses Export and a range of days → the server pages through every platform entry of those days, records adminlog.exported (range and row count), and the browser saves the CSV
 
 ## 5. Permissions
 
@@ -66,7 +66,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Reject / return | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Download / export | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Client-side CSV of selected rows among the newest 300; no server export and no audit entry. · Platform Support: Same. |
+| Download / export | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Server export of every platform entry of a range of days (paged, not only the newest 300), recorded as adminlog.exported with the range and row count; no elevation. · Platform Support: Same. |
 | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Soft delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
@@ -107,14 +107,14 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | Owner leaves the company | Entries keep the actor's name and id; if the person is later erased, version-2 entries show a pseudonym and no address (the chain still verifies); version-1 entries are unchanged. |
 | Role downgraded mid-workflow | A person who stops being platform staff loses access at their next request; platform_audit_verify and the row policy require the platform flag. |
 | Record reassigned | Not applicable. |
-| Plan limit reached | Only the newest 300 entries are listed; there is no paging or date filter in production. |
+| Plan limit reached | Only the newest 300 entries are listed; there is no paging or date filter on the screen. The export (a range of days) returns every entry of the range, at most 50,000, and is audited. |
 | File upload rejected | No uploads in this module. |
 
 ## Questions this module must answer
 
 **Who views and exports the platform audit log?**
 
-Platform Super Admins and Platform Support, without elevation. The server returns the newest 300 platform entries; export is a client-side CSV of selected loaded rows and is not audited. Company roles cannot open it (the route refuses company sessions); they see their own company's log in the workspace, which also receives platform entries about them (tenant.*, billing, support access).
+Platform Super Admins and Platform Support, without elevation. The server returns the newest 300 platform entries; export is a server export of a range of days (every entry, paged) recorded as adminlog.exported with the range and row count. Company roles cannot open it (the route refuses company sessions); they see their own company's log in the workspace, which also receives platform entries about them (tenant.*, billing, support access).
 
 **Can anyone, including a Super Admin, edit or delete entries?**
 
@@ -141,5 +141,5 @@ From the [gap report](../../rbac-gap-report.md):
 
 | ID | Risk | Status | Finding |
 |---|---|---|---|
-| GAP-082 | Medium | Open | Exporting the platform audit log is not audited and covers only the newest 300 entries |
+| GAP-082 | Medium | Fixed in #170 (not yet released) | Exporting the platform audit log is not audited and covers only the newest 300 entries |
 | GAP-083 | Low | Open | Production has no RoPA register, evidence package or full-history view of the platform log |

@@ -43,3 +43,5 @@
 * Actor, role, IP, time and ticket must be set server-side; the elevation ticket here is client state.
 
 > Wave F update: the log is a data table with a summary strip; tenant and lawful-basis filters and search moved into the table, and the JSON and CSV exports cover the whole log.
+
+**Security batch 1 (docs/rbac-gap-report.md)**: production exports the platform log through the server (`POST /api/admin/audit/export`, a range of whole UTC days): every entry of the range, paged (not only the newest 300 the screen lists), at most 50,000; the server records `adminlog.exported` with the range and the row count before it answers. The table's own 'Export selected' is removed in production (GAP-082).

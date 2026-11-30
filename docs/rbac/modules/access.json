@@ -528,20 +528,25 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "'Export selected' of the grants table, built in the browser; not audit-logged.",
+        "admin": "'Export selected' of the grants table; recorded first as access.inventory.exported (row count checked against the grants the person sees).",
         "owner": "As Company Admin.",
         "employee": "Own grants only (what the server returned to them)."
       },
       "sources": [
         {
-          "file": "front-end/src/features/access/GrantsTable.tsx",
-          "find": "exportName=\"access-grants\"",
-          "what": "table export"
+          "file": "front-end/src/server/ws/routes.ts",
+          "find": "\"access.inventory.exported\": \"access\"",
+          "what": "the export kind, in the access module"
         },
         {
-          "file": "front-end/src/components/ui/DataTable.tsx",
-          "find": "const exportSelected = () => {",
-          "what": "'Export selected' builds a CSV in the browser from loaded rows; no server call, no audit entry"
+          "file": "front-end/src/server/ws/routes.ts",
+          "find": "return [[\"admin\", \"owner\"].includes(a.role) ? all.length : all.filter((g) => g.userId === a.id).length, \"access grants\"];",
+          "what": "counted as the person sees the grants"
+        },
+        {
+          "file": "front-end/src/features/access/GrantsTable.tsx",
+          "find": "onExport={(rs, n) => recordTableExport(\"access.inventory.exported\", rs.length, n)}",
+          "what": "the grants table records the export first"
         }
       ]
     },
@@ -900,21 +905,32 @@
       "id": "GAP-041",
       "title": "Access inventory export is not audit-logged",
       "category": "Not audit-logged",
-      "description": "'Export selected' produces a CSV of who has which access level without an audit entry.",
+      "description": "Before this fix: 'Export selected' produces a CSV of who has which access level without an audit entry.",
       "evidence": [
         {
+          "file": "front-end/src/server/ws/routes.ts",
+          "find": "\"access.inventory.exported\": \"access\"",
+          "what": "the export kind, in the access module"
+        },
+        {
+          "file": "front-end/src/server/ws/routes.ts",
+          "find": "return [[\"admin\", \"owner\"].includes(a.role) ? all.length : all.filter((g) => g.userId === a.id).length, \"access grants\"];",
+          "what": "counted as the person sees the grants"
+        },
+        {
           "file": "front-end/src/features/access/GrantsTable.tsx",
-          "find": "exportName=\"access-grants\"",
-          "what": "table export"
+          "find": "onExport={(rs, n) => recordTableExport(\"access.inventory.exported\", rs.length, n)}",
+          "what": "the grants table records the export first"
         },
         {
           "file": "front-end/src/components/ui/DataTable.tsx",
-          "find": "const exportSelected = () => {",
-          "what": "'Export selected' builds a CSV in the browser from loaded rows; no server call, no audit entry"
+          "find": "try { await p.onExport(picked, p.rows.length); }",
+          "what": "no file unless the entry was written"
         }
       ],
       "risk": "M",
-      "recommendation": "Record exports through POST ws/exports."
+      "recommendation": "Record exports through POST ws/exports.",
+      "fixed": "#170 (not yet released)"
     },
     {
       "id": "GAP-042",

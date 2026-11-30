@@ -81,3 +81,5 @@ Audit (`wsLog`, reference ids only, no file content): `risk.accepted` (ref, appr
 * **Snapshots:** the content hash is the demo FNV-1a (`lib/audit.ts`), not a cryptographic integrity control; real snapshots need server-side HMAC/immutable storage. Snapshots, interested parties and the `RISK_ENT` roll-up are in-memory only.
 * **Import:** only `openImportWizard` is called here, gated by `riskCanEdit` in the button and handler; upload validation belongs to the wizard.
 * **IDs from state/URL:** the selected risk id lives in module state; an unknown id shows "Risk not found".
+
+**Security batch 1 (docs/rbac-gap-report.md)**: 'Export selected' in a register table records the export before the file is built: production through `POST /api/ws/exports` (the server checks the row count against the records the person may see and words the entry itself; a refusal stops the download), the demonstration in its own log. The register table logs `risk.selection.exported` (GAP-032).

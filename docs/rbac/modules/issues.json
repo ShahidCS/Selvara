@@ -568,7 +568,7 @@
         },
         {
           "file": "front-end/src/components/ui/DataTable.tsx",
-          "find": "const exportSelected = () => {",
+          "find": "const exportSelected = async () => {",
           "what": "'Export selected' builds a CSV in the browser from loaded rows; no server call, no audit entry"
         }
       ]
@@ -924,7 +924,7 @@
         },
         {
           "file": "front-end/src/components/ui/DataTable.tsx",
-          "find": "const exportSelected = () => {",
+          "find": "const exportSelected = async () => {",
           "what": "'Export selected' builds a CSV in the browser from loaded rows; no server call, no audit entry"
         }
       ],

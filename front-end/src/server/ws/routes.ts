@@ -1,5 +1,7 @@
 /* Server-only. The workspace modules' routes (production programme), registered into core.ts's table. Each group adds its module here. */
 import { assuranceRoutes } from "./assurance";
+import type { Deps } from "../types";
+import type { Actor, WsTx } from "./store";
 import { invalid, modAllowed, ok, membersOf, refuse, txt, wsRoute, type WsHelpers } from "./common";
 import { evidenceRoutes } from "./evidence";
 import { accessRoutes } from "./access";
@@ -26,7 +28,23 @@ import { billingWsRoutes } from "./billingws";
 /** Export kinds the audit log accepts, and the module each belongs to. */
 const EXPORTS: Record<string, string> = {
   "controls.soa.exported": "controls", "controls.matrix.exported": "controls", "control.workpaper.exported": "controls", "framework.gap.exported": "frameworks", "risk.register.exported": "risk", "ropa.exported": "auditlog",
+  // "Export selected" in a table (GAP-032, 038, 041, 066): the browser sends how many rows it exports; the server checks the number against
+  // the records this person may see and writes the entry before the file is built
+  "risk.selection.exported": "risk", "people.workforce.exported": "people", "access.inventory.exported": "access", "team.members.exported": "team", "team.invitations.exported": "team",
 };
+const TABLE_EXPORTS = new Set(["risk.selection.exported", "people.workforce.exported", "access.inventory.exported", "team.members.exported", "team.invitations.exported"]);
+/** How many rows of a table export the person may see, from the server's own records (scoped as the list they were shown), and their noun. */
+async function visibleRows(d: Deps, t: WsTx, action: string, a: Actor): Promise<[number, string]> {
+  if (action === "risk.selection.exported") return [(await t.list("risk")).length, "risks"];
+  if (action === "people.workforce.exported") return [(await d.dir.members(a.tenantId, a.id, "Active")).length + (await t.list("contractor")).length, "people"];
+  if (action === "access.inventory.exported") {
+    const all = (await t.list<{ userId?: string }>("grant")).map((x) => x.data);
+    return [["admin", "owner"].includes(a.role) ? all.length : all.filter((g) => g.userId === a.id).length, "access grants"];
+  }
+  if (a.role !== "admin") refuse("Not permitted."); // the member and invitation lists are company admins' only (GET team/members, team/invitations)
+  if (action === "team.members.exported") return [(await d.dir.members(a.tenantId, a.id)).filter((m) => m.status !== "Removed").length, "members"];
+  return [(await d.dir.invitations(a.tenantId, a.id)).length, "invitations"];
+}
 export function workspaceRoutes(h: WsHelpers) {
   /** The company's active members (id, name, role) for owner and assignee pickers; any member may see them, except vendors, viewers and
    *  external auditors (who see only what is shared with their engagements). */
@@ -41,6 +59,11 @@ export function workspaceRoutes(h: WsHelpers) {
       if (action === "controls.soa.exported" || action === "controls.matrix.exported") target = `${(await t.list("control")).length} controls`;
       else if (action === "control.workpaper.exported") { const id = txt(r.body.target, 40); if (!(await t.get("control", id))) invalid("Control not found."); target = id; }
       else if (action === "risk.register.exported") target = `${(await t.list("risk")).length} risks`;
+      else if (TABLE_EXPORTS.has(action)) {
+        const n = Number(r.body.count); const [total, noun] = await visibleRows(d, t, action, c.actor);
+        if (!Number.isSafeInteger(n) || n < 1 || n > total) invalid("The number of exported rows does not match your records. Reload and try again.");
+        target = `${n} of ${total} ${noun}, selected rows (CSV)`;
+      }
       else if (action === "ropa.exported") { if (c.actor.role !== "admin") refuse("Not permitted."); target = `RoPA register, ${txt(r.body.target, 4) === "csv" ? "CSV" : "JSON"}`; }
       else { const m = /^(.{1,160}), (\d{1,5}) gaps$/.exec(txt(r.body.target, 200)); if (!m) invalid("Unknown export."); target = `${m![1]}, ${m![2]} gaps`; }
       await t.audit(action, target);

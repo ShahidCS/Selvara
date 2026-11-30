@@ -13,6 +13,12 @@ export function ReviewChip({ status }: { status: string }) {
   if (status === "Accepted" || status === "Rejected") return <StatusChip s={status} />;
   return <Chip cls="warn" icon="clock">Pending review</Chip>;
 }
+/** GAP-090: what the approver should know about the retention period (the service checks it again on approval; production: the server). */
+function deleteNote(e: { deleteRequest?: { category?: string; at?: string } }): string {
+  const r = svc.deleteRetention(e, e.deleteRequest?.category ?? "retention", e.deleteRequest?.at);
+  if (r.block) return `. ${r.block}`;
+  return r.exception ? `. Uploaded by mistake: deleted before the retention period ends (${r.deletableFrom}), recorded as uploaded in error.` : "";
+}
 
 /** An evidence item as a page (`/ws/evidence/:id`): review, attachments, version history and the two-person deletion. Same service calls as the old preview;
  *  the reason and choice dialogs (accept, reject, deletion request and decision, attach file, new version) remain dialogs. */
@@ -36,7 +42,7 @@ export function EvidenceDetail({ id }: { id: string }) {
   /** Production: a link valid for 60 seconds, served by the storage service as a download (never shown inline here). */
   const download = async (fileId: string) => { try { const { url } = await svc.attachmentLink(id, fileId); window.location.assign(url); } catch (x) { L.toast(uiMessage(x), false); } };
   const decide = (decision: "approve" | "reject") => L.openModal(decision === "approve" ? "Approve deletion" : "Reject deletion", (close) =>
-    <ReasonModal title={`Deletion of ${e.name} requested by ${pend?.requestedBy}: ${e.deleteRequest?.reason}`} label={decision === "approve" ? "Approval reason" : "Reason"} min={10} confirm={decision === "approve" ? "Approve and delete" : "Reject"} danger={decision === "approve"} close={close}
+    <ReasonModal title={`Deletion of ${e.name} requested by ${pend?.requestedBy} (${svc.EVIDENCE_DELETE_REASONS[e.deleteRequest?.category] ?? svc.EVIDENCE_DELETE_REASONS.retention}): ${e.deleteRequest?.reason}${deleteNote(e)}`} label={decision === "approve" ? "Approval reason" : "Reason"} min={10} confirm={decision === "approve" ? "Approve and delete" : "Reject"} danger={decision === "approve"} close={close}
       run={async (r) => { const done = await svc.decideDelete(id, decision, r); if (done) go("/ws/evidence"); return done ? "Evidence deleted (second admin approved)" : "Deletion rejected"; }} />);
   const review = (d: "Accepted" | "Rejected") => L.openModal(d === "Accepted" ? "Accept evidence" : "Reject evidence", (close) =>
     <ReasonModal title={`Collected by ${e.by}. You confirm you did not collect or change this evidence.`} label={d === "Accepted" ? "Review note (optional)" : "What needs fixing"} min={d === "Accepted" ? 0 : 10} confirm={d === "Accepted" ? "Accept" : "Reject"} close={close}

@@ -58,6 +58,38 @@ async function evaluate(t: WsTx, id: string, x: CustomTest, version: number, sys
   await t.update("custom-test", id, x, version); await t.audit("customtest.run", `${x.name} (${x.id}): ${x.result}${ev ? ` from ${ev.id}` : ""}`, "Control", system);
   return x;
 }
+/* GAP-067: reads through the company API, in the company's audit log per key and hour. Every read adds to the key's record of the hour
+   (written after the hourly call counter, whose row lock puts one key's calls of an hour in order, so the record never conflicts). The first
+   read of an hour is audited at once, in the read's own transaction (api.records.read): an hour with reads always has an entry, or the read
+   is not served. The hour's totals (calls, records per collection, addresses) are audited once the hour is over (api.records.read.hourly): at
+   the key's next read, when an admin opens API, Webhooks & Custom Tests, or when the key is revoked. Until then they stay in the record. */
+export interface ReadHour { id: string; keyId: string; label: string; hour: number; calls: number; records: number; collections: Record<string, number>; ips: string[] }
+const HOUR_MS = 3600_000; const READ_IPS = 10;
+const hourOf = (ms: number) => Math.floor(ms / HOUR_MS);
+const hourText = (h: number) => `${new Date(h * HOUR_MS).toISOString().slice(0, 13).replace("T", " ")}:00 UTC hour`;
+const collText = (c: Record<string, number>) => Object.entries(c).map(([k, n]) => `${k} ${n}`).join(", ");
+async function recordRead(t: WsTx, k: ApiKey, collection: string, records: number) {
+  const hour = hourOf(t.now); const id = `${k.id}-${hour}`;
+  await flushReadHours(t, k.id, hour); // earlier hours of this key are over
+  const rec = await t.get<ReadHour>("api-read-hour", id);
+  if (!rec) {
+    await t.insert("api-read-hour", id, { id, keyId: k.id, label: k.label, hour, calls: 1, records, collections: { [collection]: records }, ips: [t.actor.ip] } satisfies ReadHour);
+    await t.audit("api.records.read", `key ${k.label} (${k.id}): first read of the ${hourText(hour)}, ${collection} (${records} records) from ${t.actor.ip}; the hour's totals follow when it ends`, "System");
+    return;
+  }
+  const h = rec.data;
+  h.calls += 1; h.records += records; h.collections[collection] = (h.collections[collection] ?? 0) + records;
+  if (!h.ips.includes(t.actor.ip) && h.ips.length < READ_IPS) h.ips.push(t.actor.ip);
+  await t.update("api-read-hour", id, h, rec.version);
+}
+/** Audits the totals of read hours that are over (before `hour`), of one key or of all; each once (the record is then removed). */
+export async function flushReadHours(t: WsTx, keyId: string | null, hour = hourOf(t.now)) {
+  for (const rec of await t.list<ReadHour>("api-read-hour")) {
+    const h = rec.data; if (h.hour >= hour || (keyId && h.keyId !== keyId)) continue;
+    await t.audit("api.records.read.hourly", `key ${h.label} (${h.keyId}), ${hourText(h.hour)}: ${h.calls} read${h.calls === 1 ? "" : "s"}, ${h.records} records (${collText(h.collections)}) from ${h.ips.join(", ")}`, "System", true);
+    await t.remove("api-read-hour", rec.id, rec.version);
+  }
+}
 /** Approved keys not opened within the window expire unissued (once, audited as System). */
 async function sweepKeys(t: WsTx) {
   for (const rec of await t.list<ApiKey>("api-key")) {
@@ -89,7 +121,7 @@ export function apiRoutes(h: WsHelpers) {
   const hookOf = async (t: WsTx, id: unknown) => (await t.get<Webhook>("webhook", str(id, 20))) ?? missing("Webhook");
 
   const data = route(async (d, _r, c) => ok(await tx(d, c, async (t) => {
-    await sweepApprovals(t, API_KINDS); await sweepKeys(t);
+    await sweepApprovals(t, API_KINDS); await sweepKeys(t); await flushReadHours(t, null);
     for (const rec of await t.list<CustomTest>("custom-test")) { const x = rec.data; const every = EVERY[x.schedule]; if (every && (!x.lastAt || t.now - x.lastAt >= every)) await evaluate(t, rec.id, x, rec.version, true); }
     const pend = await pendingOf(t, API_KINDS); const p = (subject: string) => pend.find((x) => x.subject === subject)?.id;
     const names = new Map((await membersOf(d, c.actor)).map((m) => [m.id, m.name]));
@@ -144,6 +176,7 @@ export function apiRoutes(h: WsHelpers) {
     if (k.status === "Revoked" || k.status === "Expired" || (k.status === "Requested" && !pend)) invalid("This key is no longer active.");
     if (pend) { await t.setApproval(pend.id, "Withdrawn"); await t.audit("approval.api.key.withdrawn", `${pend.title} (${pend.id}); the key was revoked`, "Approval"); }
     k.status = "Revoked"; delete k.hash; await t.update("api-key", rec!.id, k, rec!.version); await t.audit("api.key.revoked", `${k.label} (${k.id})`, "System");
+    await flushReadHours(t, k.id, Infinity); // no more reads: the current hour's totals too
     return ok({ ...keyView(k, undefined, t.now, c.actor.id) });
   }));
 
@@ -268,7 +301,9 @@ export function v1Routes() {
     return retryable(() => d.ws.tx(a.actor, d.now(), async (t) => {
       if (!(await used(t, a.key))) return err(429, `At most ${V1_PER_HOUR} calls an hour per key.`);
       if (kind === "policy") await lapseEmergencies(t); // a lapsed emergency change is never served as the live version
-      return ok({ data: (await t.list<Record<string, unknown>>(kind)).map((x) => strip(x.data)) });
+      const data = (await t.list<Record<string, unknown>>(kind)).map((x) => strip(x.data));
+      await recordRead(t, a.key, str(r.path[1], 30), data.length);
+      return ok({ data });
     }));
   };
   const push = async (d: Deps, r: Req): Promise<Res> => {

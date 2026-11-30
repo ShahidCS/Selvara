@@ -39,6 +39,9 @@ export interface Platform {
   adminInviteLink(userId: string, companyId: string, tokenHash: string, at: number, entry: AuditRow): Promise<{ email: string; expiresAt: number } | null>;
   /** The platform's own audit entries (no company), newest first. */
   auditLog(userId: string, limit: number): Promise<PlatformAuditRow[]>;
+  /** GAP-082: one page of the platform's own entries recorded in [from, to) (ms), newest first, older than the position `before` (exclusive;
+   *  null for the newest). The export route pages through the whole range with it. */
+  auditPage(userId: string, q: { from: number; to: number; before: number | null; limit: number }): Promise<PlatformAuditRow[]>;
   /** Active platform super admins (to know whether a second one can approve). */
   superAdmins(userId: string): Promise<string[]>;
   /** The first chain position that does not verify, or null when the whole platform chain verifies. */
@@ -147,6 +150,11 @@ export class PgPlatform implements Platform {
   }
   async auditLog(userId: string, limit: number) {
     const r = await this.tx(userId, (q) => q.query(`select seq, at_ms, actor, action, target, ip, chain_n, hash from audit_log where tenant_id is null order by seq desc limit ${Math.min(Math.max(1, limit | 0), 500)}`));
+    return r.map((x) => ({ seq: Number(x.seq), at: Number(x.at_ms), actor: String(x.actor), action: String(x.action), target: String(x.target), ip: String(x.ip), chainN: x.chain_n == null ? null : Number(x.chain_n), hash: (x.hash as string | null) ?? null }));
+  }
+  async auditPage(userId: string, q: { from: number; to: number; before: number | null; limit: number }) {
+    const r = await this.tx(userId, (x) => x.query(`select seq, at_ms, actor, action, target, ip, chain_n, hash from audit_log where tenant_id is null and at_ms >= $1 and at_ms < $2 and ($3::bigint is null or seq < $3::bigint) order by seq desc limit $4`,
+      [q.from, q.to, q.before, Math.min(Math.max(1, q.limit | 0), 1000)]));
     return r.map((x) => ({ seq: Number(x.seq), at: Number(x.at_ms), actor: String(x.actor), action: String(x.action), target: String(x.target), ip: String(x.ip), chainN: x.chain_n == null ? null : Number(x.chain_n), hash: (x.hash as string | null) ?? null }));
   }
   async superAdmins(userId: string) {
@@ -274,6 +282,10 @@ export class MemoryPlatform implements Platform {
   async auditLog(_userId: string, limit: number) {
     return (this.store as unknown as { auditLog: AuditRow[] }).auditLog.map((x, i) => ({ x, i })).filter(({ x }) => !x.tenantId).reverse().slice(0, limit)
       .map(({ x, i }) => ({ seq: i + 1, at: x.at, actor: x.actor, action: x.action, target: x.target, ip: x.ip, chainN: null, hash: null }));
+  }
+  async auditPage(_userId: string, q: { from: number; to: number; before: number | null; limit: number }) {
+    return (this.store as unknown as { auditLog: AuditRow[] }).auditLog.map((x, i) => ({ x, seq: i + 1 })).filter(({ x, seq }) => !x.tenantId && x.at >= q.from && x.at < q.to && (q.before === null || seq < q.before))
+      .reverse().slice(0, q.limit).map(({ x, seq }) => ({ seq, at: x.at, actor: x.actor, action: x.action, target: x.target, ip: x.ip, chainN: null, hash: null }));
   }
   async superAdmins() { return [...this.dir.staff.entries()].filter(([, r]) => r === "super").map(([id]) => id); }
   async verifyAudit() { return null; }

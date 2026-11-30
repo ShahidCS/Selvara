@@ -6,7 +6,7 @@
    scope, only one exception request may be pending per control and its requester may withdraw it, custom control ids never take a library id. */
 import {
   endOfLocalDay, CONTROL_STATUSES, EXCEPTION_TTL_H, FW_KINDS, FW_MAX_LINES, TEST_RESULTS, attestBlock, decideExceptionBlock, exceptionInputBlock, exceptionStateOf, fwAddBlock,
-  fwAdminBlock, fwIdFor, fwNaBlock, isoDayOf, manageControlsBlock, requestExceptionBlock, runTestsBlock, setStatusBlock, statusFromTests, textBlock,
+  fwAdminBlock, fwIdFor, fwNaBlock, independentEvidence, isoDayOf, manageControlsBlock, passEvidenceBlock, requestExceptionBlock, runTestsBlock, setStatusBlock, statusFromTests, textBlock,
 } from "@/lib/rulesWs";
 import { approvalBlock, reasonBlock } from "@/lib/rules";
 import type { Deps } from "../types";
@@ -14,6 +14,7 @@ import { LIB_CONTROLS, LIB_FRAMEWORKS, LIB_REQS } from "./catalogue";
 import { auditorScope, scopeGuard, withoutMemberIds, type AuditorScope } from "./audits";
 import { approvalsView, invalid, memberRef, membersOf, missing, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
 import { WsConflict, type Actor, type Rec, type WsTx } from "./store";
+import type { Evidence } from "./evidence";
 
 export interface Exception { id: string; requestedBy: string; requestedById: string; at: string; reason: string; compensating: string; expires: string; /** EDGE-16: the UTC instant the expiry day ends where it was chosen */ expiresAt?: number; approvalId: string; expiryLogged?: boolean }
 export interface Control { id: string; title: string; domain: string; owner: string; ownerId: string; status: string; map: Record<string, string[]>; custom?: boolean; library?: boolean; attestation?: { by: string; byId: string; at: string; note: string }; exceptions?: Exception[] }
@@ -240,8 +241,12 @@ export function assuranceRoutes(h: WsHelpers) {
         refuse(setStatusBlock(me.role, isOwner, x.owner, linked));
         const status = str(r.body.status, 30); if (!(CONTROL_STATUSES as readonly string[]).includes(status)) invalid("Unknown status.");
         const reason = txt(r.body.reason, 500); const bad = textBlock(reason, 10); if (bad) invalid(bad);
+        // GAP-091: Pass only on evidence linked to this control and accepted by someone other than its owner
+        const backing = status === "Pass" ? independentEvidence((await t.list<Evidence>("evidence")).map((y) => y.data), id, (e) => e.review.byId === x.ownerId) : [];
+        refuse(passEvidenceBlock(status, backing.length));
         const from = x.status; x.status = status;
-        await t.update("control", id, x, rec.version); await t.audit("control.status.changed", `${id}: ${from} → ${status} by ${me.name}: ${reason}`);
+        const on = backing.length ? `; evidence ${backing.slice(0, 5).map((e) => `${e.id} accepted by ${e.review.by}`).join(", ")}` : "";
+        await t.update("control", id, x, rec.version); await t.audit("control.status.changed", `${id}: ${from} → ${status} by ${me.name}: ${reason}${on}`);
         return ok(true);
       }
       if (action === "exceptions") {

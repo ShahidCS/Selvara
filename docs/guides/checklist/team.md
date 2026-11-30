@@ -40,3 +40,5 @@ UI gate only: the API must authorize settings changes, approver changes and invi
 **Conflicts resolved by owner decision**: old Open question 2 (no wsLog on approver removal) done; the "no role gate" note replaced by admin-only.
 
 **Open questions**: (1) Seed people have job titles only; workspace roles are a demo mapping (U-01, U-05 Company Admin, U-02 Owner). The signed-in personas (Jordan A., Casey Morgan) are not rows in the workforce list, so the self-role rule is exercised by logic, not by demo data. (2) No UI to remove a member from Team (offboarding is in People). (3) Baseline list has no editor; if added it must follow the same admin + audit rule.
+
+**Security batch 1 (docs/rbac-gap-report.md)**: 'Export selected' in a register table records the export before the file is built: production through `POST /api/ws/exports` (the server checks the row count against the records the person may see and words the entry itself; a refusal stops the download), the demonstration in its own log. The member and invitation tables log `team.members.exported` and `team.invitations.exported`, for company admins only, like the lists (GAP-066).

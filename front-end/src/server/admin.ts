@@ -9,7 +9,7 @@ import { isEmail } from "@/lib/security";
 import type { Ctx, Req, Res } from "./core";
 import type { Log, Outcome } from "./directory";
 import type { AuditRow, Deps, Profile } from "./types";
-import type { PlatformKind } from "./platform";
+import type { PlatformAuditRow, PlatformKind } from "./platform";
 import { applyGroup8 } from "./admin8";
 
 type H = (d: Deps, r: Req) => Promise<Res>;
@@ -24,6 +24,8 @@ const err = (status: number, error: string): Res => ({ status, body: { error } }
 const s = (v: unknown, max = 300) => scalarText(v).slice(0, max);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HOUR = 3600_000;
+/** GAP-082: entries read per page, and the most one export returns. */
+const AUDIT_PAGE = 500; const AUDIT_EXPORT_MAX = 50_000;
 export const ELEVATE_FIRST = "Elevate to make changes.";
 /** What a request is about, for the screens: plain values only, never more than the title already says. */
 const summary = (p: Record<string, unknown>) => Object.fromEntries(Object.entries(p).filter(([k, v]) => ["invoiceId", "code", "ticket", "reason", "person", "company", "amount"].includes(k) && (typeof v === "string" || typeof v === "number")));
@@ -122,10 +124,29 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     const bad = await d.plat.verifyAudit(c.p.id);
     return ok({ entries: await d.plat.auditLog(c.p.id, 300), verified: bad === null, firstBad: bad });
   });
+  /** GAP-082: the platform log for a range of whole UTC days, every entry (paged through, not only the newest the screen shows), recorded as
+   *  adminlog.exported with the range and the row count before the rows go back. A read: no elevation, any platform staff who may see the log. */
+  const auditExport = staff(async (d, r, c) => {
+    const from = s(r.body.from, 10); const to = s(r.body.to, 10);
+    const day = (v: string) => (/^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) ? Date.parse(`${v}T00:00:00Z`) : NaN);
+    const start = day(from); const end = day(to) + 86400_000;
+    if (Number.isNaN(start) || Number.isNaN(end)) return err(400, "Choose the first and last day to export.");
+    if (start >= end) return err(400, "The first day must be on or before the last day.");
+    const rows: PlatformAuditRow[] = []; let before: number | null = null;
+    for (;;) {
+      const page = await d.plat.auditPage(c.p.id, { from: start, to: end, before, limit: AUDIT_PAGE });
+      rows.push(...page);
+      if (rows.length > AUDIT_EXPORT_MAX) return err(413, `More than ${AUDIT_EXPORT_MAX.toLocaleString("en-GB")} entries in this range. Export a shorter range.`);
+      if (page.length < AUDIT_PAGE) break;
+      before = page[page.length - 1].seq;
+    }
+    await d.store.audit(h.entry(d, r, c.p, c.a, "adminlog.exported", `${rows.length} entries, ${from} to ${to} (UTC), CSV`));
+    return ok({ entries: rows });
+  });
 
   return {
     "GET admin/elevation": elevationGet, "POST admin/elevation": elevationStart, "POST admin/elevation/end": elevationEnd,
     "GET admin/companies": companyList, "POST admin/companies": companyCreate, "POST admin/companies/:ref/:action": companyAction,
-    "GET admin/approvals": approvalList, "POST admin/approvals/:id/:decision": approvalDecide, "GET admin/audit": auditList,
+    "GET admin/approvals": approvalList, "POST admin/approvals/:id/:decision": approvalDecide, "GET admin/audit": auditList, "POST admin/audit/export": auditExport,
   };
 }

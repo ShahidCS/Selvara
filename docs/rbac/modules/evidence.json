@@ -131,7 +131,7 @@
   "deletion": [
     "Evidence item: soft delete only, through four-eyes; the row keeps deleted_ms and the database refuses any later change (no restore); a tombstone records requester, approver, reason and each file's name, size and SHA-256.",
     "Files: hard-deleted from storage when the item's deletion is approved, and immediately when an admin or owner removes one attachment from evidence not yet accepted (no approval, no tombstone). Accepted evidence keeps its files.",
-    "Retention purge (database job, off until two super admins switch deletion on) hard-deletes removed evidence and tombstones older than the evidence period (default 84 months, minimum 60), skipping kinds under legal hold. Since v0.4.6 a legal hold on evidence also refuses deletion requests, their approval and file removal (GAP-011, fixed). The manual deletion routes do not check the retention minimum (GAP-090).",
+    "Retention purge (database job, off until two super admins switch deletion on) hard-deletes removed evidence and tombstones older than the evidence period (default 84 months, minimum 60), skipping kinds under legal hold. Since v0.4.6 a legal hold on evidence also refuses deletion requests, their approval and file removal (GAP-011, fixed). Since GAP-090 an approved deletion is refused while the item is younger than the company's evidence period (request and approval both checked), with the day it becomes deletable; an item uploaded by mistake (deletion asked within 30 days of upload, as uploaded in error or as data that must not be kept) still goes through the second admin and is audited as evidence.deleted.uploaded_in_error.",
     "Restore: not implemented."
   ],
   "notifications": [
@@ -830,7 +830,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Reason of at least 15 characters; one pending request per item; refused while a legal hold covers evidence."
+        "admin": "Reason of at least 15 characters; one pending request per item; refused while a legal hold covers evidence; refused, with the day it becomes deletable, while the item is younger than the company's retention period, except an item uploaded by mistake (asked within 30 days of upload as uploaded in error or as data that must not be kept)."
       },
       "sources": [
         {
@@ -847,6 +847,11 @@
           "file": "front-end/src/server/ws/evidence.ts",
           "find": "refuse(evidenceRequestDeleteBlock(me.role, !!pending), held ? EVIDENCE_HOLD_BLOCK : null);",
           "what": "refused under a legal hold"
+        },
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "const rule = evidenceRetentionBlock({ uploaded: uploadedOn(e), asked: today, today, months: ret!.months, reason: category }); refuse(rule.block);",
+          "what": "checked at request"
         }
       ],
       "extra": true
@@ -865,7 +870,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "A different admin from the requester, within 72 hours, reason of at least 10 characters. Approving is refused while a legal hold covers evidence (rejecting still works)."
+        "admin": "A different admin from the requester, within 72 hours, reason of at least 10 characters. Approving is refused while a legal hold covers evidence (rejecting still works), and when the retention period, as it stands then, has not ended (except the uploaded-by-mistake exception, audited as evidence.deleted.uploaded_in_error)."
       },
       "sources": [
         {
@@ -887,6 +892,16 @@
           "file": "front-end/src/server/ws/evidence.ts",
           "find": "refuse(held ? EVIDENCE_HOLD_BLOCK : null); // the request stays pending",
           "what": "approval refused under a legal hold"
+        },
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "const rule = evidenceRetentionBlock({ uploaded: uploadedOn(e), asked: e.deleteRequest?.at ?? isoDayOf(t.now), today: isoDayOf(t.now), months: ret!.months, reason: category }); refuse(rule.block);",
+          "what": "checked again at approval"
+        },
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "if (rule.exception) await t.audit(\"evidence.deleted.uploaded_in_error\",",
+          "what": "the exception is audited apart"
         }
       ],
       "extra": true
@@ -983,7 +998,7 @@
       "evidence": [
         {
           "file": "front-end/src/server/ws/evidence.ts",
-          "find": "async function evidenceHeld(d: Deps, tenantId: string, actorId: string)",
+          "find": "async function evidenceRetention(d: Deps, tenantId: string, actorId: string)",
           "what": "the fix: the hold is read from the company's retention settings"
         },
         {
@@ -1054,7 +1069,7 @@
       "evidence": [
         {
           "file": "front-end/src/components/ui/DataTable.tsx",
-          "find": "const exportSelected = () => {",
+          "find": "const exportSelected = async () => {",
           "what": "browser-only export"
         },
         {
@@ -1090,26 +1105,32 @@
       "id": "GAP-090",
       "title": "Approved evidence deletion does not check the retention minimum",
       "category": "Missing server check",
-      "description": "Evidence has a retention minimum (draft: 60 months, reflecting record-keeping duties such as FATF Recommendation 11). The purge job respects it, but a deletion approved by two admins removes the item and its files whatever its age. Whether a manual, approved deletion may go below the minimum is not stated anywhere.",
+      "description": "Before this fix: Evidence has a retention minimum (draft: 60 months, reflecting record-keeping duties such as FATF Recommendation 11). The purge job respects it, but a deletion approved by two admins removes the item and its files whatever its age. Whether a manual, approved deletion may go below the minimum is not stated anywhere.",
       "evidence": [
         {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export function evidenceRetentionBlock(",
+          "what": "the rule: the day it becomes deletable, or the uploaded-by-mistake exception"
+        },
+        {
           "file": "front-end/src/server/ws/evidence.ts",
-          "find": "await t.insert(\"evidence-tombstone\", id,",
-          "what": "approved deletion: no retention check"
+          "find": "const rule = evidenceRetentionBlock({ uploaded: uploadedOn(e), asked: today, today, months: ret!.months, reason: category }); refuse(rule.block);",
+          "what": "checked at request"
         },
         {
-          "file": "front-end/src/lib/retention.ts",
-          "find": "{ id: \"evidence\", label: \"Control evidence\", months: 84, floor: 60",
-          "what": "evidence retention minimum"
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "const rule = evidenceRetentionBlock({ uploaded: uploadedOn(e), asked: e.deleteRequest?.at ?? isoDayOf(t.now), today: isoDayOf(t.now), months: ret!.months, reason: category }); refuse(rule.block);",
+          "what": "checked again at approval"
         },
         {
-          "file": "docs/security/SOD_MATRIX.md",
-          "find": "The minimum reflects record-keeping duties",
-          "what": "documented purpose of the minimum"
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "if (rule.exception) await t.audit(\"evidence.deleted.uploaded_in_error\",",
+          "what": "the exception is audited apart"
         }
       ],
       "risk": "L",
-      "recommendation": "Compliance to decide whether an approved deletion may remove evidence younger than the minimum; if not, refuse it with the date it becomes deletable."
+      "recommendation": "Compliance to decide whether an approved deletion may remove evidence younger than the minimum; if not, refuse it with the date it becomes deletable.",
+      "fixed": "#170 (not yet released)"
     }
   ]
 }

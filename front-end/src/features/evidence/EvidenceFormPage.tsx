@@ -4,6 +4,7 @@ import { useLayer } from "@/hooks/useLayer";
 import { useUnsavedGuard } from "@/hooks/useUnsavedGuard";
 import { getMe } from "@/lib/audit";
 import { bumpData, useApp, useData } from "@/lib/store";
+import { DATA } from "@/lib/data";
 import { useGo } from "@/lib/route";
 import { clampText } from "@/lib/security";
 import { FAIL_MSG, uiMessage } from "@/lib/grcSod";
@@ -15,10 +16,11 @@ export function EvidenceFormPage({ id }: { id?: string }) {
   useData(); useApp((s) => s.role);
   const L = useLayer(); const go = useGo();
   const e = id ? svc.findEvidence(id) : undefined;
-  const init = { name: e ? String(e.name) : "", type: e ? String(e.type) : svc.EVIDENCE_TYPES[0], note: e ? String(e.note ?? "") : "" };
+  const init = { name: e ? String(e.name) : "", type: e ? String(e.type) : svc.EVIDENCE_TYPES[0], note: e ? String(e.note ?? "") : "", controls: e && Array.isArray(e.controls) ? (e.controls as string[]) : [] };
   const [name, setName] = useState(init.name); const [type, setType] = useState(init.type); const [note, setNote] = useState(init.note);
+  const [controls, setControls] = useState<string[]>(init.controls);
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
-  const dirty = !busy && (name !== init.name || type !== init.type || note !== init.note);
+  const dirty = !busy && (name !== init.name || type !== init.type || note !== init.note || controls.join() !== init.controls.join());
   const { allowLeave } = useUnsavedGuard(dirty, L);
   const ref = useRef<HTMLInputElement>(null); useEffect(() => { ref.current?.focus(); }, []);
   const list = "/ws/evidence";
@@ -35,8 +37,8 @@ export function EvidenceFormPage({ id }: { id?: string }) {
     const t = svc.EVIDENCE_TYPES.includes(type) ? type : svc.EVIDENCE_TYPES[0]; // enum check
     setBusy(true);
     try {
-      if (id) { await svc.updateEvidence(id, { name: n, type: t, note: clampText(note, 2000) }); allowLeave(); L.toast("Changes saved"); bumpData(); go(`${list}/${encodeURIComponent(id)}`); }
-      else { const r = await svc.createEvidence({ name: n, type: t, note: clampText(note, 2000) }); allowLeave(); L.toast("Evidence added"); bumpData(); go(`${list}/${encodeURIComponent(r.id)}`); }
+      if (id) { await svc.updateEvidence(id, { name: n, type: t, note: clampText(note, 2000), controls }); allowLeave(); L.toast("Changes saved"); bumpData(); go(`${list}/${encodeURIComponent(id)}`); }
+      else { const r = await svc.createEvidence({ name: n, type: t, note: clampText(note, 2000), controls }); allowLeave(); L.toast("Evidence added"); bumpData(); go(`${list}/${encodeURIComponent(r.id)}`); }
     } catch (x) { setBusy(false); setErr(""); L.toast(uiMessage(x) || FAIL_MSG, false); }
   };
   return (
@@ -46,7 +48,19 @@ export function EvidenceFormPage({ id }: { id?: string }) {
           <div className="field"><label htmlFor="ev-name">Name <Req /></label><input ref={ref} className="input" id="ev-name" maxLength={160} value={name} onChange={(x) => setName(x.target.value)} placeholder="e.g. Access review Q4 sign-off" aria-invalid={!!err} aria-describedby={err ? "ev-err" : undefined} /></div>
           <div className="field"><label htmlFor="ev-type">Type</label><select className="select" id="ev-type" value={type} onChange={(x) => setType(x.target.value)}>{svc.EVIDENCE_TYPES.map((t) => <option key={t}>{t}</option>)}</select></div>
         </FormSection>
-        <FormSection n={2} title="Collection and notes" note="Who collected it and anything a reviewer should know.">
+        <FormSection n={2} title="Controls it supports" note="A control's owner can set it to Pass only with evidence linked here and accepted by someone else. Changing the links sends accepted evidence back to review.">
+          <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}><legend className="vh">Controls it supports</legend>
+            <div className="scroll" style={{ maxHeight: 220, border: "1px solid var(--line)", borderRadius: 8, padding: "6px 10px" }}>
+              {DATA.controls.length ? DATA.controls.map((c) => (
+                <label key={c.id} style={{ display: "flex", gap: 8, alignItems: "center", padding: "3px 0" }}>
+                  <input type="checkbox" checked={controls.includes(c.id)} onChange={(x) => setControls(x.target.checked ? [...controls, c.id] : controls.filter((k) => k !== c.id))} />
+                  <span className="num">{c.id}</span> {c.title}
+                </label>
+              )) : <p className="field help" style={{ margin: 0 }}>No controls yet.</p>}
+            </div>
+          </fieldset>
+        </FormSection>
+        <FormSection n={3} title="Collection and notes" note="Who collected it and anything a reviewer should know.">
           <div className="field"><label htmlFor="ev-by">Collected by</label><input className="input" id="ev-by" value={by} readOnly aria-describedby="ev-by-h" /><p className="field help" id="ev-by-h">Set automatically. A reviewer other than the collector must accept the evidence.</p></div>
           <div className="field"><label htmlFor="ev-note">Notes</label><textarea className="input" id="ev-note" rows={4} maxLength={2000} style={{ resize: "vertical" }} value={note} onChange={(x) => setNote(x.target.value)} /></div>
         </FormSection>

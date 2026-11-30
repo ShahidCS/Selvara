@@ -129,7 +129,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Bulk import | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Adopt up to 200 controls from the shared library at once (no file import). · Control, Policy & Risk Owner: Same as admin. |
 | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Attest control * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only when they are the control's named owner. · Control, Policy & Risk Owner: Only when they are the control's named owner. |
-| Change control status (manual) * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the named control owner, only when no test is linked, reason of at least 10 characters. · Control, Policy & Risk Owner: Same as admin. |
+| Change control status (manual) * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the named control owner, only when no test is linked, reason of at least 10 characters. Pass also needs at least one evidence item linked to the control and accepted by someone other than its owner. · Control, Policy & Risk Owner: Same as admin. |
 | Request exception * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: One pending request per control; reason, compensating control and expiry up to 12 months. · Control, Policy & Risk Owner: Same as admin. |
 | Withdraw exception request * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the requester, while pending. · Control, Policy & Risk Owner: Only the requester, while pending. |
 | Map control to a framework requirement * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
@@ -229,4 +229,4 @@ From the [gap report](../../rbac-gap-report.md):
 | GAP-007 | Low | Open | Record result and Deactivate are offered on integration tests |
 | GAP-008 | Low | Open | Export records ignore an auditor's scope |
 | GAP-009 | Low | Open | Control page says evidence is attached, but controls and evidence are not linked |
-| GAP-091 | Low | Open | A control's creator can name themselves owner and declare it Pass alone |
+| GAP-091 | Low | Fixed in #170 (not yet released) | A control's creator can name themselves owner and declare it Pass alone |

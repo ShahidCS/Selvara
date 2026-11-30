@@ -159,7 +159,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Reject / return | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Same people rules as approving (the requester cannot reject their own request; they withdraw it); a reason of 10+ characters; a rejection ends the request. |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Download / export | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Client-side CSV of the selected member or invitation rows already on screen (names, work emails, roles); not written to the audit log. |
+| Download / export | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: CSV of the selected member or invitation rows (names, work emails, roles); recorded first as team.members.exported or team.invitations.exported (row count checked by the server). |
 | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Soft delete | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Revoke a pending, unexpired invitation (kept as Revoked, token hash cleared). Removing a member is People › Offboard (extra action below). |
@@ -310,4 +310,4 @@ From the [gap report](../../rbac-gap-report.md):
 | GAP-063 | High | Fixed in v0.4.6 (#158) | One admin can demote, then offboard, another admin or owner without a second person |
 | GAP-064 | Low | Open | Trusted office networks are documented as server-enforced but exist only in the demonstration |
 | GAP-065 | Low | Open | Expiry of invitations and Team requests is not audited |
-| GAP-066 | Medium | Open | Member list CSV export is not audit-logged |
+| GAP-066 | Medium | Fixed in #170 (not yet released) | Member list CSV export is not audit-logged |

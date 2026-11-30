@@ -132,7 +132,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Reject / return | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Request changes on a Submitted risk only, with a note; the submitter is told. No self-exclusion on returning. |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Company Admin: Board minutes are recorded as a reference or file NAME only; no file is uploaded. |
-| Download / export | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | Company Admin: Export (whole register CSV) is recorded as risk.register.exported; 'Export selected' in the register table is built in the browser and not recorded. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
+| Download / export | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | Company Admin: Export (whole register CSV) is recorded as risk.register.exported; 'Export selected' in the register table is recorded first as risk.selection.exported (row count checked by the server). · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
 | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Soft delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
@@ -263,7 +263,7 @@ From the [gap report](../../rbac-gap-report.md):
 |---|---|---|---|
 | GAP-030 | Medium | Open | Edits after approval keep the risk 'Approved' |
 | GAP-031 | Low | Open | A new risk can be created with treatment 'Accept' and no acceptance |
-| GAP-032 | Medium | Open | 'Export selected' bypasses the audited register export |
+| GAP-032 | Medium | Fixed in #170 (not yet released) | 'Export selected' bypasses the audited register export |
 | GAP-033 | Low | Open | An expired acceptance leaves the risk 'Accepted' |
 | GAP-034 | Low | Open | Recorded accepting authority is a free label |
 | GAP-035 | Low | Open | Import assigns owners without the role check used elsewhere |
