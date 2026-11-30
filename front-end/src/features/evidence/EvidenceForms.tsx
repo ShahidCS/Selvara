@@ -1,4 +1,6 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
+import { Icon, Listbox } from "@/components/ui";
+import { getRetention } from "@/services/team";
 import { API_ON } from "@/lib/rbac";
 import { EVIDENCE_FILE_MAX, EVIDENCE_FILE_TYPES } from "@/lib/rulesWs";
 import { UPLOAD_DEFAULT } from "@/lib/security";
@@ -16,17 +18,25 @@ export const Req = () => <span style={{ color: "var(--bad-ink)" }}>*</span>;
 export function DeleteEvidence({ id, close }: { id: string; close: () => void }) {
   const L = useLayer();
   const e = svc.findEvidence(id);
-  const [reason, setReason] = useState(""); const [err, setErr] = useState("");
-  const why = e ? svc.whyCannotRequestDelete(e) : "Evidence not found.";
+  const [reason, setReason] = useState(""); const [err, setErr] = useState(""); const [category, setCategory] = useState("retention");
+  // GAP-090: the company's retention period for control evidence (production: the server's settings; the server checks again either way)
+  const [months, setMonths] = useState<number | undefined>(undefined);
+  useEffect(() => { if (!API_ON) return; let on = true; getRetention().then((rows) => { const m = rows.find((x) => x.id === "evidence")?.months; if (on && m) setMonths(m); }, () => undefined); return () => { on = false; }; }, []);
+  const rule = e ? svc.deleteRetention(e, category, undefined, months) : null;
+  const why = e ? svc.whyCannotRequestDelete(e) || rule?.block || null : "Evidence not found.";
   const submit = async () => {
     if (clampText(reason, 500).length < 15) { setErr("Give a reason of at least 15 characters."); return; }
-    try { await svc.requestDelete(id, clampText(reason, 500)); close(); L.toast("Deletion requested; a second admin must approve"); bumpData(); } catch (x) { L.toast(uiMessage(x), false); }
+    try { await svc.requestDelete(id, clampText(reason, 500), category); close(); L.toast("Deletion requested; a second admin must approve"); bumpData(); } catch (x) { L.toast(uiMessage(x), false); }
   };
   return (
     <>
       <div>
         <p style={{ margin: "0 0 8px" }}>{e ? <>Request deletion of <strong>{e.name}</strong> ({id}) with its attachments and history. Nothing is deleted until a second admin approves.</> : "Evidence not found."}</p>
-        {why ? <p className="field help" role="note">{why}</p> : null}
+        <div className="field"><label htmlFor="ev-del-c">Why delete it</label>
+          <Listbox id="ev-del-c" value={category} onChange={(v) => { setCategory(v); setErr(""); }} describedBy="ev-del-rule" options={Object.entries(svc.EVIDENCE_DELETE_REASONS).map(([value, label]) => ({ value, label }))} /></div>
+        {why ? <p className="field help" id="ev-del-rule" role="note"><Icon name="alert" /> {why}</p>
+          : rule?.exception ? <p className="field help" id="ev-del-rule" role="note"><Icon name="clock" /> This item is kept until {rule.deletableFrom} under the retention period. Because it went in by mistake and you ask within {svc.EVIDENCE_ERROR_DAYS} days of upload, it can be deleted now: a second admin still approves, and the deletion is recorded as uploaded in error.</p>
+          : rule ? <p className="field help" id="ev-del-rule" role="note"><Icon name="check" /> The retention period ended on {rule.deletableFrom}.</p> : null}
         <div className="field"><label htmlFor="ev-del-r">Reason <Req /></label><textarea className="input" id="ev-del-r" data-focus rows={3} maxLength={500} style={{ resize: "vertical" }} value={reason} onChange={(x) => setReason(x.target.value)} /></div>
         <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
       </div>

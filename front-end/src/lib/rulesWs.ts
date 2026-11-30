@@ -65,6 +65,14 @@ export function setStatusBlock(role: string, isOwner: boolean, owner: string, li
   if (linkedTests) return `Status follows ${linkedTests} automated test${linkedTests > 1 ? "s" : ""}; it cannot be overridden manually. Request an exception with a compensating control instead.`;
   return roleBlock(role, "changing control status", "admin", "owner") || (isOwner ? null : `Only the control owner (${owner}) can change the status.`);
 }
+/** GAP-091 (owner-approved): a manual Pass needs something independent of the owner: at least one evidence item linked to the control and
+ *  accepted by someone other than the control owner. Without it the owner may set Needs evidence or Fail, not Pass. */
+export const PASS_EVIDENCE_BLOCK = "Pass needs at least one evidence item linked to this control and accepted by someone other than the control owner. Link the evidence to the control (Evidence › Edit) and have it reviewed, or set Needs evidence or Fail.";
+export const passEvidenceBlock = (status: string, independent: number): string | null => (status === "Pass" && independent < 1 ? PASS_EVIDENCE_BLOCK : null);
+/** The evidence that supports a manual Pass of `controlId`: linked to it and accepted, by a reviewer who is not the control's owner. */
+export function independentEvidence<T extends { controls?: unknown; review?: { status?: string } }>(items: readonly T[], controlId: string, reviewerIsOwner: (e: T) => boolean): T[] {
+  return items.filter((e) => Array.isArray(e.controls) && e.controls.includes(controlId) && e.review?.status === "Accepted" && !reviewerIsOwner(e));
+}
 export const requestExceptionBlock = (role: string) => roleBlock(role, "requesting an exception", "admin", "owner");
 export const EXCEPTION_TTL_H = 24 * 14;
 export const EXCEPTION_MAX_DAYS = 366;
@@ -110,6 +118,30 @@ export function evidenceFileRemoveBlock(role: string, status: string, held: bool
     || (status === "Accepted" ? "Accepted evidence keeps its files. Attach a corrected file instead (the evidence goes back to review), or ask for the evidence to be deleted (a second admin approves)." : null);
 }
 export const EVIDENCE_DELETE_TTL_H = 72;
+/** GAP-090 (owner-approved): why a deletion is asked. Evidence younger than the company's retention period for control evidence is deleted only
+ *  when it went in by mistake: asked within EVIDENCE_ERROR_DAYS of its upload, as uploaded in error or as data that must not be kept. */
+export const EVIDENCE_DELETE_REASONS: Record<string, string> = {
+  retention: "Retention period over",
+  error: "Uploaded in error",
+  unlawful: "Contains data that must not be kept",
+};
+export const EVIDENCE_ERROR_DAYS = 30;
+export const evidenceDeleteReason = (v: unknown): string => (typeof v === "string" && v in EVIDENCE_DELETE_REASONS ? v : "retention");
+/** The retention rule for deleting one evidence item: refused (with the day it becomes deletable), allowed, or allowed as the uploaded-by-mistake
+ *  exception (audited as evidence.deleted.uploaded_in_error). `uploaded` is the item's first day (YYYY-MM-DD), `asked` the day the deletion was
+ *  requested, `today` the day it is checked (request or approval), `months` the company's period for control evidence. */
+export function evidenceRetentionBlock(x: { uploaded: string; asked: string; today: string; months: number; reason: string }): { block: string | null; exception: boolean; deletableFrom: string } {
+  const deletableFrom = addMonthsIso(x.uploaded, x.months);
+  if (x.today >= deletableFrom) return { block: null, exception: false, deletableFrom };
+  const errorUntil = addDaysIso(x.uploaded, EVIDENCE_ERROR_DAYS);
+  const mistake = x.reason === "error" || x.reason === "unlawful";
+  if (mistake && x.asked <= errorUntil) return { block: null, exception: true, deletableFrom };
+  const kept = `Control evidence is kept for ${x.months} months: this item can be deleted from ${deletableFrom}.`;
+  return { block: mistake
+    ? `${kept} The exception for an item uploaded by mistake applies only when deletion is requested within ${EVIDENCE_ERROR_DAYS} days of upload (until ${errorUntil}).`
+    : `${kept} An item uploaded by mistake can be deleted earlier if deletion is requested within ${EVIDENCE_ERROR_DAYS} days of upload (until ${errorUntil}), as "${EVIDENCE_DELETE_REASONS.error}" or "${EVIDENCE_DELETE_REASONS.unlawful}".`, exception: false, deletableFrom };
+}
+const addDaysIso = (iso: string, days: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + days * 86400_000).toISOString().slice(0, 10);
 export const evidenceRequestDeleteBlock = (role: string, pending: boolean) =>
   roleBlock(role, "requesting evidence deletion", "admin") || (pending ? "A deletion request is already pending." : null);
 export function evidenceDecideDeleteBlock(pending: boolean, role: string, isRequester: boolean): string | null {

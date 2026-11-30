@@ -114,6 +114,9 @@ describe("controls and tests", () => {
     expect((await call("POST", "ws/controls/GOV-1/attestation", { note: "Reviewed" }, twin.cookie)).body).toEqual({ error: "Only the control owner (Owen Hart) can attest." });
     expect((await call("POST", "ws/controls/GOV-1/attestation", { note: "Reviewed and in force" }, owen.cookie)).status).toBe(200);
     expect((await call("POST", "ws/controls/GOV-1/status", { status: "Pass", reason: "short" }, owen.cookie)).status).toBe(400);
+    // GAP-091: Pass needs evidence linked to the control and accepted by someone other than its owner
+    const ev = body<{ id: string }>(await call("POST", "ws/evidence", { name: "Board minutes", type: "PDF", controls: ["GOV-1"] }, owen.cookie)).id;
+    expect((await call("POST", `ws/evidence/${ev}/review`, { decision: "Accepted" }, jordan.cookie)).status).toBe(200);
     expect((await call("POST", "ws/controls/GOV-1/status", { status: "Pass", reason: "Policy approved by the board" }, owen.cookie)).status).toBe(200);
     // a test linked to it: the status now follows the test; a person records a manual result
     expect((await call("POST", "ws/tests", { name: "Board minutes check", control: "GOV-1" }, sam.cookie)).status).toBe(403);
@@ -208,17 +211,17 @@ describe("evidence", () => {
     await call("POST", `ws/evidence/${id}/files`, { name: "old.pdf" }, jordan.cookie, pdf);
     expect((await call("POST", `ws/evidence/${id}/delete-requests`, { reason: "Superseded by EV-300 entirely" }, owen.cookie)).status).toBe(403);
     expect((await call("POST", `ws/evidence/${id}/delete-requests`, { reason: "too short" }, jordan.cookie)).status).toBe(400);
-    expect((await call("POST", `ws/evidence/${id}/delete-requests`, { reason: "Superseded by a newer screenshot" }, jordan.cookie)).status).toBe(200);
-    expect((await call("POST", `ws/evidence/${id}/delete-requests`, { reason: "Superseded by a newer screenshot" }, casey.cookie)).body).toEqual({ error: "A deletion request is already pending." });
+    expect((await call("POST", `ws/evidence/${id}/delete-requests`, { reason: "Superseded by a newer screenshot", category: "error" }, jordan.cookie)).status).toBe(200);
+    expect((await call("POST", `ws/evidence/${id}/delete-requests`, { reason: "Superseded by a newer screenshot", category: "error" }, casey.cookie)).body).toEqual({ error: "A deletion request is already pending." });
     expect((await call("POST", `ws/evidence/${id}/delete-requests/approve`, { reason: "Checked the newer one" }, jordan.cookie)).status).toBe(403);
     expect((await call("POST", `ws/evidence/${id}/delete-requests/withdraw`, {}, casey.cookie)).status).toBe(403);
     expect((await call("POST", `ws/evidence/${id}/delete-requests/withdraw`, {}, jordan.cookie)).status).toBe(200);
-    await call("POST", `ws/evidence/${id}/delete-requests`, { reason: "Superseded by a newer screenshot" }, jordan.cookie);
+    await call("POST", `ws/evidence/${id}/delete-requests`, { reason: "Superseded by a newer screenshot", category: "error" }, jordan.cookie);
     expect((await call("POST", `ws/evidence/${id}/delete-requests/approve`, { reason: "Checked the newer one" }, casey.cookie)).status).toBe(200);
     expect(body<{ evidence: unknown[] }>(await call("GET", "ws/data/evidence", {}, jordan.cookie)).evidence).toEqual([]);
     expect([...ws.rows.values()].find((r) => r.kind === "evidence-tombstone")!.data).toEqual(expect.objectContaining({ id, requestedBy: "Jordan Avery", approvedBy: "Casey Morgan" }));
     expect(files.files.size).toBe(0);
-    expect(log("evidence.deleted")[0].target).toMatch(/requested by Jordan Avery, approved by Casey Morgan/);
+    expect(log("evidence.deleted.uploaded_in_error")[0].target).toMatch(/requested by Jordan Avery, approved by Casey Morgan/);
   });
   it("accepted evidence keeps its files: no one removes one alone; a corrected file sends it back to review", async () => {
     const jordan = await member("jordan@acme.example", "admin", "Jordan Avery");
@@ -244,14 +247,14 @@ describe("evidence", () => {
     const casey = await member("casey@acme.example", "admin", "Casey Morgan");
     const id = body<{ id: string }>(await call("POST", "ws/evidence", { name: "Old screenshot", type: "Screenshot" }, jordan.cookie)).id;
     const f = body<{ id: string }>(await call("POST", `ws/evidence/${id}/files`, { name: "old.pdf" }, jordan.cookie, pdf)).id;
-    expect((await call("POST", `ws/evidence/${id}/delete-requests`, { reason: "Superseded by a newer screenshot" }, jordan.cookie)).status).toBe(200);
+    expect((await call("POST", `ws/evidence/${id}/delete-requests`, { reason: "Superseded by a newer screenshot", category: "error" }, jordan.cookie)).status).toBe(200);
     expect((await call("POST", "team/retention/evidence/hold", { reason: "Regulator inquiry REF-1234 opened" }, casey.cookie)).status).toBe(200);
     const held = /^Control evidence is under a legal hold/;
     const approve = await call("POST", `ws/evidence/${id}/delete-requests/approve`, { reason: "Checked the newer one" }, casey.cookie);
     expect(approve.status).toBe(403); expect(body<{ error: string }>(approve).error).toMatch(held);
     expect(body<{ evidence: unknown[] }>(await call("GET", "ws/data/evidence", {}, jordan.cookie)).evidence).toHaveLength(1); // nothing deleted
     expect((await call("POST", `ws/evidence/${id}/delete-requests/reject`, { reason: "Kept for the inquiry" }, casey.cookie)).status).toBe(200);
-    const again = await call("POST", `ws/evidence/${id}/delete-requests`, { reason: "Superseded by a newer screenshot" }, jordan.cookie);
+    const again = await call("POST", `ws/evidence/${id}/delete-requests`, { reason: "Superseded by a newer screenshot", category: "error" }, jordan.cookie);
     expect(again.status).toBe(403); expect(body<{ error: string }>(again).error).toMatch(held);
     const rm = await call("POST", `ws/evidence/${id}/files/${f}/remove`, {}, jordan.cookie);
     expect(rm.status).toBe(403); expect(body<{ error: string }>(rm).error).toMatch(held);

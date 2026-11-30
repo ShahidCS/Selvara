@@ -10,8 +10,8 @@ import { guard, reasonText, selfReason } from "@/lib/grcSod";
 import { viaApi } from "@/services/http";
 import { wsPatch, wsPost, wsUpload } from "@/services/ws";
 import { inAuditorScope } from "@/services/audits";
-import { EVIDENCE_HOLD_BLOCK, evidenceDecideDeleteBlock, evidenceFileRemoveBlock, evidenceRequestDeleteBlock, evidenceReviewBlock, evidenceWriteBlock } from "@/lib/rulesWs";
-import { legalHoldOn } from "@/lib/legalHold";
+import { EVIDENCE_DELETE_REASONS, EVIDENCE_ERROR_DAYS, EVIDENCE_HOLD_BLOCK, evidenceDecideDeleteBlock, evidenceDeleteReason, evidenceFileRemoveBlock, evidenceRequestDeleteBlock, evidenceRetentionBlock, evidenceReviewBlock, evidenceWriteBlock } from "@/lib/rulesWs";
+import { legalHoldOn, retentionMonthsOf } from "@/lib/legalHold";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const EVIDENCE_TYPES = ["Screenshot", "PDF", "Report", "Record", "CSV"];
@@ -23,7 +23,7 @@ const send = <T,>(method: "POST" | "PATCH", path: string, body: unknown = {}) =>
 const enc = encodeURIComponent;
 
 /** Tombstones of deleted evidence (who, why, who approved). In a real system this is an immutable server-side record. */
-export const EVIDENCE_TOMBSTONES: { id: string; name: string; at: string; requestedBy: string; approvedBy: string; reason: string }[] = [];
+export const EVIDENCE_TOMBSTONES: { id: string; name: string; at: string; requestedBy: string; approvedBy: string; reason: string; category?: string }[] = [];
 
 /** Demo file size, derived from the file name so the same file always shows the same size (it is not read from a real file). */
 const demoSize = (name: string, base: number, span: number) => { let h = 0; for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return (base + (h % span)) + " KB"; };
@@ -60,6 +60,18 @@ export function whyCannotRequestDelete(e: any): string | null {
 export function whyCannotRemoveFile(e: any): string | null {
   return evidenceFileRemoveBlock(getActor().base, e?.review?.status ?? "", legalHoldOn("evidence"));
 }
+/** A day as YYYY-MM-DD: the demonstration's seed writes "28 Oct 2026"; one that cannot be read counts as today (the strictest reading). */
+const isoDay = (v: unknown): string => {
+  const s = String(v ?? ""); if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+  const t = Date.parse(s); if (Number.isNaN(t)) return today();
+  const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+/** GAP-090: the retention rule for deleting this item for this reason (the same rule the server applies at request and at approval): refused
+ *  with the day it becomes deletable, or allowed (as the uploaded-by-mistake exception when it is younger than the retention period). */
+export function deleteRetention(e: any, category: string, asked = today(), months = retentionMonthsOf("evidence")) {
+  return evidenceRetentionBlock({ uploaded: isoDay(e?.history?.[0]?.at ?? e?.updated), asked, today: today(), months, reason: evidenceDeleteReason(category) });
+}
+export { EVIDENCE_DELETE_REASONS, EVIDENCE_ERROR_DAYS };
 export function whyCannotDecideDelete(e: any): string | null {
   const a = pendingDelete(e);
   return evidenceDecideDeleteBlock(!!a, getActor().base, !!a && !!selfReason("", a.requestedBy)) || (a ? engineWhy(a) : null);
@@ -73,7 +85,15 @@ function touch(e: any, what: string) {
   }
 }
 
-export function createEvidence(input: { name: string; type: string; note: string }) {
+/** GAP-091: the controls an item supports (known control ids only, at most 20). */
+const links = (v: unknown): string[] | undefined => {
+  if (!Array.isArray(v)) return undefined;
+  const ids = [...new Set(v.map((x) => String(x)))];
+  if (ids.length > 20) throw new SodError("Link at most 20 controls.");
+  const bad = ids.find((x) => !DATA.controls.some((c) => c.id === x)); if (bad) throw new SodError(`Control ${bad} not found.`);
+  return ids;
+};
+export function createEvidence(input: { name: string; type: string; note: string; controls?: string[] }) {
   return viaApi(() => {
     guard(whyCannotWrite());
     const me = getActor();
@@ -82,18 +102,21 @@ export function createEvidence(input: { name: string; type: string; note: string
     while (DATA.evidence.some((e) => e.id === "EV-" + n)) n++;
     const id = "EV-" + n;
     // The collector is always the signed-in person (never a typed name): the reviewer must differ from them.
-    const e = evInit({ id, name: input.name, type: EVIDENCE_TYPES.includes(input.type) ? input.type : EVIDENCE_TYPES[0], updated: today(), by: me.name, note: input.note, attachments: [], history: [{ ver: 1, at: today(), by: me.name, note: "Evidence created" }], ver: 1 });
+    const ctl = links(input.controls) ?? [];
+    const e = evInit({ id, name: input.name, type: EVIDENCE_TYPES.includes(input.type) ? input.type : EVIDENCE_TYPES[0], updated: today(), by: me.name, note: input.note, attachments: [], history: [{ ver: 1, at: today(), by: me.name, note: "Evidence created" }], ver: 1, controls: ctl });
     DATA.evidence.unshift(e);
-    wsLog("evidence.created", `${id} v1 collected by ${me.name}`, "Control");
+    wsLog("evidence.created", `${id} v1 collected by ${me.name}${ctl.length ? `; supports ${ctl.join(", ")}` : ""}`, "Control");
     return { id };
   }, () => send<{ id: string }>("POST", "/evidence", input));
 }
-export function updateEvidence(id: string, input: { name: string; type: string; note: string }) {
+export function updateEvidence(id: string, input: { name: string; type: string; note: string; controls?: string[] }) {
   return viaApi(() => {
     const e = need(id); guard(whyCannotWrite());
+    const ctl = links(input.controls); const before = (e.controls || []).join(", ");
     e.name = input.name; e.type = EVIDENCE_TYPES.includes(input.type) ? input.type : e.type; e.note = input.note; // collector cannot be edited
-    touch(e, "edit");
-    wsLog("evidence.updated", `${e.id} v${e.ver}`, "Control");
+    if (ctl) e.controls = ctl; const after = (e.controls || []).join(", ");
+    touch(e, "edit"); // the links are part of what the reviewer accepted
+    wsLog("evidence.updated", `${e.id} v${e.ver}${after !== before ? `; supports ${after || "no control"} (was ${before || "none"})` : ""}`, "Control");
     return e;
   }, () => send<any>("PATCH", `/evidence/${enc(id)}`, input));
 }
@@ -108,15 +131,16 @@ export function reviewEvidence(id: string, decision: "Accepted" | "Rejected", no
   }, () => send<any>("POST", `/evidence/${enc(id)}/review`, { decision, note, seen: findEvidence(id)?._v }));
 }
 /** Step 1 of deletion: an admin requests it with a reason. Nothing is deleted until a DIFFERENT admin approves. */
-export function requestDelete(id: string, reason: string) {
+export function requestDelete(id: string, reason: string, category = "retention") {
   return viaApi(() => {
     const e = need(id); guard(whyCannotRequestDelete(e));
     const r = reasonText(reason, 15, "A deletion reason");
-    const a = requestApproval({ kind: "evidence.delete", title: `Delete evidence ${e.id} ${e.name}`, subject: e.id, payload: { evidenceId: e.id, reason: r }, needs: 1, approverRoles: ["admin"], ttlHours: 72 });
-    e.deleteRequest = { approvalId: a.id, by: a.requestedBy, at: today(), reason: r };
-    wsLog("evidence.delete.requested", `${e.id} v${e.ver} (${a.id}): ${r}`, "Control");
+    const cat = evidenceDeleteReason(category); const rule = deleteRetention(e, cat); guard(rule.block);
+    const a = requestApproval({ kind: "evidence.delete", title: `Delete evidence ${e.id} ${e.name}`, subject: e.id, payload: { evidenceId: e.id, reason: r, category: cat }, needs: 1, approverRoles: ["admin"], ttlHours: 72 });
+    e.deleteRequest = { approvalId: a.id, by: a.requestedBy, at: today(), reason: r, category: cat };
+    wsLog("evidence.delete.requested", `${e.id} v${e.ver} (${a.id}): ${EVIDENCE_DELETE_REASONS[cat]}${rule.exception ? ` within ${EVIDENCE_ERROR_DAYS} days of upload, before the retention period ends (${rule.deletableFrom})` : ""}: ${r}`, "Control");
     return a;
-  }, () => send<any>("POST", `/evidence/${enc(id)}/delete-requests`, { reason }));
+  }, () => send<any>("POST", `/evidence/${enc(id)}/delete-requests`, { reason, category }));
 }
 /** Step 2: a second admin approves (evidence is then removed and a tombstone kept) or rejects. */
 export function decideDelete(id: string, decision: "approve" | "reject", reason: string) {
@@ -125,10 +149,12 @@ export function decideDelete(id: string, decision: "approve" | "reject", reason:
     const me = getActor().name;
     if (decision === "reject") { engineReject(a.id, reason); wsLog("evidence.delete.rejected", `${e.id} (${a.id}) by ${me}`, "Control"); return false; }
     if (legalHoldOn("evidence")) throw new SodError(EVIDENCE_HOLD_BLOCK);
+    const cat = evidenceDeleteReason(e.deleteRequest?.category); const rule = deleteRetention(e, cat, isoDay(e.deleteRequest?.at)); guard(rule.block); // again, as it stands now
     engineApprove(a.id, reason);
-    EVIDENCE_TOMBSTONES.push({ id: e.id, name: e.name, at: today(), requestedBy: a.requestedBy, approvedBy: me, reason: e.deleteRequest.reason });
+    EVIDENCE_TOMBSTONES.push({ id: e.id, name: e.name, at: today(), requestedBy: a.requestedBy, approvedBy: me, reason: e.deleteRequest.reason, category: cat });
     DATA.evidence = DATA.evidence.filter((x) => x.id !== id);
-    wsLog("evidence.deleted", `${e.id} v${e.ver}; requested by ${a.requestedBy}, approved by ${me} (${a.id})`, "Control");
+    if (rule.exception) wsLog("evidence.deleted.uploaded_in_error", `${e.id} v${e.ver}; ${EVIDENCE_DELETE_REASONS[cat]}, before the retention period ends (${rule.deletableFrom}); requested by ${a.requestedBy}, approved by ${me} (${a.id})`, "Control");
+    else wsLog("evidence.deleted", `${e.id} v${e.ver}; requested by ${a.requestedBy}, approved by ${me} (${a.id})`, "Control");
     return true;
   }, () => send<boolean>("POST", `/evidence/${enc(id)}/delete-requests/${decision}`, { reason, seen: findEvidence(id)?._v }).then(() => decision === "approve"));
 }

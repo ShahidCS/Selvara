@@ -9,7 +9,7 @@ import { guard, iAm, isoDay, parseIso, reasonText, selfReason } from "@/lib/grcS
 import { viaApi } from "@/services/http";
 import { wsPost } from "@/services/ws";
 import { scoped } from "@/services/audits";
-import { attestBlock, decideExceptionBlock, exceptionStateOf, manageControlsBlock, requestExceptionBlock, runTestsBlock, setStatusBlock, statusFromTests, ticketBlock } from "@/lib/rulesWs";
+import { attestBlock, decideExceptionBlock, exceptionStateOf, independentEvidence, manageControlsBlock, passEvidenceBlock, requestExceptionBlock, runTestsBlock, setStatusBlock, statusFromTests, ticketBlock } from "@/lib/rulesWs";
 import { API_ON } from "@/lib/rbac";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -34,6 +34,10 @@ export const whyCannotRunTests = (): string | null => runTestsBlock(getActor().b
 export const whyCannotAttest = (c: any): string | null => attestBlock(getActor().base, iAm(c.owner), c.owner);
 /** Controls with linked automated tests take their status from the tests; a manual override is blocked (use an exception/waiver). */
 export const whyCannotSetStatus = (c: any): string | null => setStatusBlock(getActor().base, iAm(c.owner), c.owner, testsForControl(c.id).length);
+/** GAP-091: evidence linked to the control and accepted by someone other than its owner (what a manual Pass needs; the server checks the same). */
+export const passEvidence = (c: any): any[] => independentEvidence((DATA.evidence || []) as any[], c.id, (e) => !!e.review?.by && e.review.by === c.owner);
+/** Why this status cannot be set by hand (null when it can): the general rule, then Pass without independent evidence. */
+export const whyCannotSetStatusTo = (c: any, status: string): string | null => whyCannotSetStatus(c) || passEvidenceBlock(status, passEvidence(c).length);
 export const whyCannotRequestException = (): string | null => requestExceptionBlock(getActor().base);
 export function exceptionState(x: ControlException): "Pending" | "Active" | "Expired" | "Rejected" {
   const a = getApproval(x.approvalId);
@@ -81,8 +85,11 @@ export function setControlStatus(id: string, status: string, reason: string) {
   return viaApi(() => {
     const c = need(id); guard(whyCannotSetStatus(c));
     if (!CONTROL_STATUSES.includes(status)) throw new SodError("Unknown status.");
-    const r = reasonText(reason, 10, "A reason"); const from = c.status; c.status = status;
-    wsLog("control.status.changed", `${c.id}: ${from} → ${status} by ${getActor().name}: ${r}`, "Control");
+    const r = reasonText(reason, 10, "A reason");
+    const backing = status === "Pass" ? passEvidence(c) : []; guard(passEvidenceBlock(status, backing.length));
+    const from = c.status; c.status = status;
+    const on = backing.length ? `; evidence ${backing.slice(0, 5).map((e) => `${e.id} accepted by ${e.review.by}`).join(", ")}` : "";
+    wsLog("control.status.changed", `${c.id}: ${from} → ${status} by ${getActor().name}: ${r}${on}`, "Control");
     return true;
   }, () => post<boolean>(`/controls/${encodeURIComponent(id)}/status`, { status, reason }));
 }
