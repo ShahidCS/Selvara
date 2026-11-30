@@ -8,6 +8,7 @@ import { approvals } from "./approvals";
 import { appStore } from "./store";
 import { SOD } from "./sod";
 import { riskNeedsBoard } from "./riskBoard";
+import { riskReviewResetNote, riskReviewResets } from "./rulesWs";
 /* The scores, bands, appetite and the normaliser live in the data layer (lib/riskData.ts), which runs it when risks load. */
 export { riskOpen, sInh, sCur, sRes, RISK_APPETITE, RBANDS, rband, CAT_TEAM, RISK_JUR, ACCEPT_AUTH, RISK_ENT, todayIso, riskNorm, aboveAppetite } from "./riskData";
 export type { BandName, RBand, RiskEnt } from "./riskData";
@@ -57,6 +58,15 @@ export const riskCanApprove = (role: string = appStore.get().role) => ["super", 
 export function riskLog(r: any, a: string) {
   r.history = r.history || [];
   r.history.push({ ts: todayIso(), by: getMe().name, a });
+}
+/** GAP-030 (demonstration, the same rule as server/ws/risk.ts): a material change to an approved risk sends its review back to Draft,
+ *  clears the approver and is logged. Returns whether it did. */
+export function riskResetReview(r: any, what: string): boolean {
+  if (!riskReviewResets(r.review)) return false;
+  const by = r.approvedBy; r.review = "Draft"; delete r.approvedBy; delete r.approvedAt;
+  riskLog(r, riskReviewResetNote(what, by));
+  wsLog("risk.review.reset", `${r.id}: ${what} changed after approval${by ? ` by ${by}` : ""}; review back to Draft`, "Risk");
+  return true;
 }
 /** Acceptance expires within 60 days (prototype `soon`). */
 export const expiresSoon = (exp?: string) => !!exp && exp < isoInDays(60);

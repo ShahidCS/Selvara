@@ -71,6 +71,9 @@ export function AddRiskForm({ close }: { close: () => void }) {
   );
 }
 
+/** GAP-030: shown after a material change to an approved risk. */
+export const REVIEW_RESET_TOAST = "The risk was approved, so its review is back to Draft. Submit it for approval again.";
+
 export function AddActionForm({ id, close }: { id: string; close: () => void }) {
   const L = useLayer();
   const members = useMembers();
@@ -80,6 +83,7 @@ export function AddActionForm({ id, close }: { id: string; close: () => void }) 
     const res = await svc.addAction(id, { text, owner, ownerId: API_ON ? ownerId || myMemberId(members) : undefined, due });
     if (!res.ok) { L.toast(res.msg, false); return; }
     wsLog("risk.action.added", id + ": " + res.text, "Risk"); close(); bumpData();
+    if (res.reviewReset) L.toast(REVIEW_RESET_TOAST);
   });
   return (
     <>
@@ -105,6 +109,7 @@ export function CancelActionForm({ id, ai, text, close }: { id: string; ai: numb
     const res = await svc.cancelAction(id, ai, why);
     if (!res.ok) { setErr(res.msg || ""); return; }
     wsLog("risk.action.cancelled", id + ": " + res.text, "Risk"); close(); bumpData();
+    if (res.reviewReset) L.toast(REVIEW_RESET_TOAST);
   });
   return (
     <>
