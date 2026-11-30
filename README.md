@@ -156,7 +156,7 @@ flowchart LR
 |---|---|
 | Web app | One Next.js 16 application (Pages Router, React 19, TypeScript) in `front-end/`. The browser code only mirrors the rules; the server enforces them. |
 | Server API | Next.js API routes under `front-end/src/server`, one entry point (`src/pages/api/[...path].ts`). Every write is checked for the site's origin; every response passes a guard that strips credential fields. Without its required settings the API answers 503 and the demonstration is unaffected. |
-| Database | Supabase Postgres. Migrations `supabase/migrations/0001` to `0017`. Workspace records live in one generic table (`ws_records`, per company), platform records in `platform_records`. The server refuses to run on an older schema. |
+| Database | Supabase Postgres. Migrations `supabase/migrations/0001` to `0019`. Workspace records live in one generic table (`ws_records`, per company), platform records in `platform_records`. The server refuses to run on an older schema. |
 | Authentication | Supabase Auth for passwords and TOTP; passkeys (WebAuthn) for platform super admins; sessions in an HttpOnly, Secure, SameSite=Strict `__Host-` cookie. |
 | File storage | One private Supabase Storage bucket. Paths start with the company's id; downloads are signed links valid for 60 seconds. |
 | Background jobs | One: the daily retention purge (`/api/cron/purge`, Vercel Cron, `CRON_SECRET`). It is report-only for its first 30 days; switching deletion on needs two platform super admins. Agent schedules, integration syncs, automatic invoicing, rate refresh and email digests are **not implemented**. |
@@ -220,7 +220,7 @@ The full list with comments is [`front-end/.env.example`](front-end/.env.example
 ### 3.4 Database
 
 - **One database per environment**, shared by all companies, with row level security per company (section 1). There are no per-tenant databases to migrate.
-- **Migrations:** run `supabase/migrations/0001` to `0017` in order (SQL editor, or `supabase db push`). A release that needs a new migration says so in its CHANGELOG deploy notes; run it **before** approving that release.
+- **Migrations:** run `supabase/migrations/0001` to `0019` in order (SQL editor, or `supabase db push`). A release that needs a new migration says so in its CHANGELOG deploy notes; run it **before** approving that release.
 - **Schema check:** the server reads the schema version and answers 503 (`SCHEMA_OUTDATED`) if the database is older than it needs.
 - **Least privilege:** the app connects as `selvara_app`, which cannot bypass row level security; platform writes to company data are refused by restrictive policies.
 - **Connection pooling:** connect through the provider's transaction pooler (port 6543), as `selvara_app.<project-ref>`.
@@ -267,7 +267,7 @@ Details: [`docs/security/PIPELINE.md`](docs/security/PIPELINE.md).
 | Item | As built |
 |---|---|
 | Backups | The database provider's backups (paid plan). Policy: keep at most 35 days ([`docs/security/DATA_RETENTION.md`](docs/security/DATA_RETENTION.md)); the provider setting is still to be confirmed. Storage objects follow the provider's own durability. |
-| RPO / RTO | `<RPO>` / `<RTO>`: to be set by the owner from the plan chosen. |
+| RPO / RTO | **RPO** (data that can be lost): **24 hours** with the provider's daily backups, which is the current setup; **about 2 minutes** once point-in-time recovery (PITR) is enabled on the production project, the lowest the setup allows (a paid add-on: enable it before the first company). Uploaded files are in the provider's storage, outside database backups. **RTO** (time to recover): target **4 hours**, following the restore test below; confirm it with a timed restore test and record the measured time. |
 | Restore one company | **Not implemented**: all companies share one database, so a restore is of the whole database. |
 | Restore test (procedure) | Restore the latest backup into a **separate** project; point a staging deployment at it; check `/api/system/ready`; verify the platform chain (Admin Console › Audit Logs) and one company's chain (Settings › Audit Logs › Verify); run the purge job in report-only mode before any restored data is used, so data deleted after the backup is removed again. Record the time taken against the RTO. |
 
@@ -282,10 +282,10 @@ Details: [`docs/security/PIPELINE.md`](docs/security/PIPELINE.md).
 
 | Area | Status |
 |---|---|
-| TLS | HTTPS only through the hosting provider; `__Host-` session cookie. HSTS is not set by the application: confirm the provider sends it for your domain. |
+| TLS | HTTPS only through the hosting provider; `__Host-` session cookie. HSTS is sent by the application on every response (`Strict-Transport-Security: max-age=63072000; includeSubDomains`, two years, in `front-end/next.config.js`) and checked on every staging and production deploy (`.github/scripts/smoke-headers.sh`; confirmed on production for v0.4.7). `preload` is not set: submitting the domain to the browsers' preload list is the owner's decision and hard to undo. |
 | Security headers | Content-Security-Policy (no inline script), X-Frame-Options `DENY`, Referrer-Policy, Permissions-Policy, Cross-Origin-Opener-Policy and Cross-Origin-Resource-Policy (`front-end/next.config.js`). |
 | CORS | Same origin only; every write must come from `SITE_URL` (cross-site writes are refused). |
-| Rate limiting | Per action: sign-in lockout, network-address blocking, requests to join, password resets, evidence packages. There is no general API rate limit. |
+| Rate limiting | A general limit on every API request, per session when signed in (600 reads and 120 writes a minute) and per network address otherwise (300 and 60): above it the server answers 429 with `Retry-After` (migration 0019, an atomic counter in the database; people behind one company network are not limited together). Stricter limits per action on top: sign-in lockout, network-address blocking, requests to join, password resets, codes, the Trust Center, the vendor portal and evidence packages. The key-authenticated company API has its own limit per key and hour. |
 | File uploads | Type allow-list, 4 MB per file, content must match the extension, active content refused. Malware signature scanning is **not implemented**. |
 | Dependency scanning | `npm audit`, OSV, dependency review, Trivy and licence policy in CI; Dependabot. |
 | Database | Least-privilege `selvara_app` role bound by row level security; append-only audit log. |
@@ -519,7 +519,7 @@ Next.js 16 (Pages Router), React 19, TypeScript, Tailwind CSS 4 (utilities only)
 Selvara/
 ├── front-end/            the Next.js app: src/pages, src/features (one folder per module), src/components, src/server (API),
 │                         src/lib and src/services (rules, deny by default), src/data (synthetic seed), tests/, e2e/
-├── supabase/migrations/  schema, row level security and functions (0001 to 0017)
+├── supabase/migrations/  schema, row level security and functions (0001 to 0019)
 ├── docs/                 architecture/, guides/ (including workflows/), security/, rbac-*.md and rbac/modules/ (see docs/ORGANIZATION.md)
 └── .github/              workflows, the deploy action, pipeline scripts (including generate-rbac.mjs), rulesets
 ```

@@ -69,6 +69,11 @@ export class MemoryStore implements Store {
   async pendingProfiles() { return [...this.profiles.values()].filter((p) => p.status === "Pending"); }
   async kvGet<T>(ns: string, key: string) { const x = this.kv.get(ns + "|" + key); if (!x || (x.exp && x.exp <= this.now())) return null; return structuredClone(x.v) as T; }
   async kvSet(ns: string, key: string, v: unknown, ttl?: number) { this.kv.set(ns + "|" + key, { v: structuredClone(v), exp: ttl ? this.now() + ttl : 0 }); }
+  async hit(ns: string, key: string, windowMs: number) { // as rate_hit (0019): a fixed window that starts with its first request
+    const k = ns + "|" + key; const now = this.now(); const x = this.kv.get(k) as { v: { start: number; n: number } } | undefined;
+    const v = x && x.v.start + windowMs > now ? { start: x.v.start, n: x.v.n + 1 } : { start: now, n: 1 };
+    this.kv.set(k, { v, exp: v.start + windowMs }); return v.n;
+  }
   async kvDel(ns: string, key: string) { this.kv.delete(ns + "|" + key); }
   async insertSession(s: SessionRow) { this.sessions.set(s.idHash, { ...s }); }
   async sessionByHash(h: string) { const s = this.sessions.get(h); return s ? { ...s } : null; }
