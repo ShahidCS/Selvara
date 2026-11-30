@@ -10,10 +10,10 @@
 [![Deploy staging](https://github.com/ShahidCS/Selvara/actions/workflows/deploy-staging.yml/badge.svg?branch=staging)](https://github.com/ShahidCS/Selvara/actions/workflows/deploy-staging.yml)
 ![Licence: proprietary](https://img.shields.io/badge/licence-proprietary%20(all%20rights%20reserved)-lightgrey)
 ![Node 20.9+](https://img.shields.io/badge/node-%E2%89%A520.9-339933)
-![Release: v0.4.7](https://img.shields.io/badge/release-v0.4.7-5b36e0)
+![Release: v0.4.8](https://img.shields.io/badge/release-v0.4.8-5b36e0)
 ![Status: server built, in review](https://img.shields.io/badge/status-server%20built%2C%20in%20review-blue)
 
-> **Status: v0.4.7 released (30 Nov 2026); v0.4.6 in production; owner setup and review pending.** Every module runs on the server (Next.js API routes on Supabase Postgres with row level security per company, Supabase Auth with MFA). The same app also builds as a demonstration on synthetic in-browser data. See [Project status](#project-status).
+> **Status: v0.4.8 released (30 Nov 2026); v0.4.7 in production; owner setup and review pending.** Every module runs on the server (Next.js API routes on Supabase Postgres with row level security per company, Supabase Auth with MFA). The same app also builds as a demonstration on synthetic in-browser data. See [Project status](#project-status).
 
 ![Overview dashboard](docs/screenshots/01-overview.png)
 
@@ -112,7 +112,7 @@ All screenshots use synthetic data. Workspace screens are from the demonstration
 | Server (API, database, authentication, sessions, tenant isolation) | **Built**: every module ([production programme](docs/architecture/PRODUCTION_PROGRAMME.md)) |
 | Segregation of duties | Enforced on the server and in the database; mirrored in the UI. Findings and fixes: [gap report](docs/rbac-gap-report.md) |
 | Automated tests and CI/CD | Unit, database-isolation and end-to-end suites; security gates; staging previews; signed-tag releases |
-| Production | **v0.4.6 deployed** (29 Nov 2026). v0.4.7 (eight segregation-of-duties fixes, and this guide with the access-control documents) deploys when its signed tag is approved; it needs no migration and no new secret ([CHANGELOG](CHANGELOG.md)); owner setup and review pending |
+| Production | **v0.4.7 deployed** (30 Nov 2026). v0.4.8 (database four-eyes for account erasure, a general API rate limit, dependency updates) deploys when its signed tag is approved; **run migrations 0018 and 0019 on the production database first** ([CHANGELOG](CHANGELOG.md)); owner setup and review pending |
 | Back-end v2 (redesign) | Design approved through an independent audit; readiness gate **No-Go** until budget, vendor facts, open decisions and legal assumptions are settled ([backend-v2](docs/architecture/backend-v2/README.md)) |
 
 What production still needs: the owner setup in section 3 (production reviewer, platform super admins, the first company, an email provider, a separate staging database), the technical, security and management review, and the items listed as **Not implemented** in this guide and in the [gap report](docs/rbac-gap-report.md).
@@ -453,6 +453,7 @@ This section states what the product supports. It does not claim compliance with
 
 | Date | Version | Change |
 |---|---|---|
+| 2026-11-30 | v0.4.8 | Account erasure four-eyes checked in the database (#167, GAP-088); general API rate limit; HSTS, RPO and RTO documented. |
 | 2026-11-30 | v0.4.7 | Eight segregation-of-duties findings fixed (#162); roles, module workflow pages and the gap report updated to match. |
 | 2026-11-29 | v0.4.6 | README restructured as the production and user guide: architecture, production setup, roles and permissions, module workflows (36 generated pages), data protection notes, glossary. Access-control matrix, source map and gap report added (#160). |
 | Earlier | v0.1 to v0.4.6 | See [`CHANGELOG.md`](CHANGELOG.md) for every release. |

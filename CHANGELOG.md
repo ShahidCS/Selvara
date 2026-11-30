@@ -4,6 +4,12 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [0.4.8] - 2026-11-30
+
+The database four-eyes check for account erasure and a general API rate limit (pull request #167), and dependency updates (pull request #166: `@supabase/supabase-js` 2.119.2, `vitest` 5.1.1, CodeQL actions 4.39.4). Staging has deployed this code since `85de341` with migrations 0018 and 0019 applied and `/api/system/ready` answering ready.
+
+Merge this version bump before pushing the signed tag `v0.4.8`: the release workflow refuses a tag whose commit is not versioned 0.4.8.
+
 **Deploy notes (staging and production):** two new migrations, `0018_erasure_four_eyes.sql` and `0019_rate_limit.sql`; the server now needs schema 19 and refuses to serve an older database (503 from `/api/system/ready`). Run both, in order, on the staging database before staging deploys this code, and on the production database before approving the release. Both are safe to run while the previous version is live. No new secret or setting.
 
 ### Security
