@@ -204,13 +204,13 @@ export default function RiskDetail({ id }: { id: string }) {
           {lockNote ? <p style={{ margin: "0 0 8px" }}>{lockNote}</p> : null}
           <p style={{ margin: 0 }}><strong>This cannot be undone.</strong></p>
         </>,
-        run: async () => { await sendScores(); return "Scores saved for " + r.id + (effect.withdraws ? ". The acceptance was withdrawn and the risk is Open again." : ". The pending acceptance was cancelled."); } });
+        run: async () => { const res = await sendScores(); return "Scores saved for " + r.id + (effect.withdraws ? ". The acceptance was withdrawn and the risk is Open again." : ". The pending acceptance was cancelled.") + (res.reviewReset ? " " + REVIEW_RESET_TOAST : ""); } });
       return;
     }
     attemptR(L, async () => {
       const res = await sendScores();
       const after = { ...nx };
-      L.toast("Scores saved for " + r.id + (res.reviewReset ? ". " + REVIEW_RESET_TOAST : lockNote ? ". You are now its last editor." : ""), "ok", { action: { label: "Undo", run: () => undoScores(res.before as RiskScores, after) } });
+      L.toast("Scores saved for " + r.id + (lockNote ? ". You are now its last editor." : ".") + (res.reviewReset ? " " + REVIEW_RESET_TOAST : ""), "ok", { action: { label: "Undo", run: () => undoScores(res.before as RiskScores, after) } });
     });
   };
   const doMap = () => { const cid = mapSel; if (!cid) return; run(() => svc.mapControl(r.id, cid), (res) => { wsLog("risk.control.mapped", r.id + " ← " + cid, "Risk"); L.toast(cid + " mapped" + (res.reviewReset ? ". " + REVIEW_RESET_TOAST : "")); setMapSel(""); }); };
