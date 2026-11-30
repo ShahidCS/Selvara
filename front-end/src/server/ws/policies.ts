@@ -15,7 +15,7 @@ import { approvalBlock, reasonBlock } from "@/lib/rules";
 import { unwindEmergency, unwoundText } from "@/lib/policyEmergency";
 import type { Deps } from "../types";
 import { approvalsView, invalid, membersOf, modAllowed, missing, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
-import { auditorScope, scopeGuard, withoutMemberIds } from "./audits";
+import { assertNotFrozen, auditorScope, scopeGuard, withoutMemberIds } from "./audits";
 import { actsAs, delegationsOf, sweepDelegations } from "./delegation";
 import type { Actor, Rec, WsTx } from "./store";
 
@@ -161,7 +161,7 @@ export function policyRoutes(h: WsHelpers) {
       return ok({ id });
     });
   });
-  const edit = wsRoute(h, "policies", async (d, r, c) => { await hide(d, c, str(r.path[2], 20)); return tx(d, c, async (t) => {
+  const edit = wsRoute(h, "policies", async (d, r, c) => { await hide(d, c, str(r.path[2], 20)); await assertNotFrozen(d, c.actor, "policy", str(r.path[2], 20), "edit"); return tx(d, c, async (t) => { // GAP-025
     await lapseEmergencies(t);
     const rec = await policy(t, str(r.path[2], 20)); const p = rec.data; const me = c.actor; let w = work(p); const fresh = !w;
     refuse(policyEditBlock(me.role, p.ownerId === me.id, p.owner, w?.status ?? null));
@@ -185,6 +185,8 @@ export function policyRoutes(h: WsHelpers) {
     await hide(d, c, id);
     // an external auditor reviews policies; acknowledging them is for the company's own people
     if (what === "acknowledge" && me.role === "auditor") refuse("Auditors do not acknowledge policies: acknowledgement is for the company's own members.");
+    // GAP-025: a frozen policy does not change; people still acknowledge the published version and are reminded to
+    if (what !== "acknowledge" && what !== "remind") await assertNotFrozen(d, me, "policy", id, `policy ${what}`);
     // people chosen in a dialog are resolved before the unit of work
     const named = what === "submit" || what === "approver" ? await adminOrOwner(d, me, { id: r.body.approverId, name: r.body.approver }, "Choose an approver with the admin or owner role.")
       : what === "owner" ? await adminOrOwner(d, me, { id: r.body.successorId, name: r.body.successor }, "Choose a successor with the admin or owner role.") : null;
@@ -292,6 +294,7 @@ export function policyRoutes(h: WsHelpers) {
     await hide(d, c, str(r.path[2], 20));
     const decision = str(r.body.decision, 10); if (decision !== "approve" && decision !== "reject") invalid("Choose approve or reject.");
     const me = c.actor;
+    if (decision === "approve") await assertNotFrozen(d, me, "policy", str(r.path[2], 20), "exception approval"); // GAP-025
     return tx(d, c, async (t) => {
       await lapseEmergencies(t); // past the deadline there is nothing left to decide
       const rec = await policy(t, str(r.path[2], 20)); const p = rec.data; const x = p.exceptions.find((e) => e.id === str(r.path[4], 20)) ?? missing("Exception");

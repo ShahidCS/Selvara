@@ -325,6 +325,19 @@ export function riskCloseBlock(p: { openActions: number; isLastEditor: boolean; 
   return null;
 }
 
+/* ---------- audits: frozen populations (GAP-025) ---------- */
+export type FrozenKind = "control" | "evidence" | "policy";
+const FROZEN_LABEL: Record<FrozenKind, string> = { control: "Control", evidence: "Evidence", policy: "Policy" };
+/** GAP-025 (owner decision): while an engagement's populations are frozen, the controls, evidence and policies shared with it cannot be changed
+ *  or deleted. The lock ends when the engagement is complete. The refusal names the engagement. */
+export const frozenBlock = (kind: FrozenKind, id: string, a: { id: string; name: string }) =>
+  `${FROZEN_LABEL[kind]} ${id} is locked: populations are frozen for the engagement ${a.id} ${a.name}, which shares it with the auditor. It can change again once that engagement is complete.`;
+/** The engagement (not complete, populations frozen) that holds this record, by the lists it shares (`shared.controls|evidence|policies`). */
+export function frozenBy<A extends { id: string; name: string; stage: string; populationsFrozen?: boolean; shared?: Partial<Record<"controls" | "evidence" | "policies", string[]>> }>(audits: readonly A[], kind: FrozenKind, id: string): A | null {
+  const list = kind === "control" ? "controls" : kind === "evidence" ? "evidence" : "policies";
+  return audits.find((a) => a.populationsFrozen && a.stage !== "Complete" && (a.shared?.[list] ?? []).includes(id)) ?? null;
+}
+
 /* ---------- issues (group 3) ---------- */
 export const ISSUE_SEVERITIES = ["Critical", "High", "Medium", "Low"] as const;
 export const ISSUE_STATES = ["Open", "In progress", "Closed"] as const;

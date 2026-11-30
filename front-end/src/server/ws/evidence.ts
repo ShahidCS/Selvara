@@ -13,7 +13,7 @@ import { resolveRetention } from "@/lib/retention";
 import { approvalBlock, reasonBlock } from "@/lib/rules";
 import type { Deps } from "../types";
 import { approvalsView, invalid, membersOf, missing, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers, refuseFile } from "./common";
-import { auditorScope, scopeGuard, withoutMemberIds } from "./audits";
+import { assertNotFrozen, auditorScope, scopeGuard, withoutMemberIds } from "./audits";
 import { checkFile } from "./files";
 import { WsConflict, WsRefused, type Rec, type WsTx } from "./store";
 
@@ -95,6 +95,7 @@ export function evidenceRoutes(h: WsHelpers) {
   const update = wsRoute(h, "evidence", async (d, r, c) => {
     const id = str(r.path[2], 40); await hide(d, c, id);
     refuse(evidenceWriteBlock(c.actor.role)); const x = input(r.body);
+    await assertNotFrozen(d, c.actor, "evidence", id, "edit"); // GAP-025
     return tx(d, c, async (t) => {
       const rec = await item(t, id); const e = rec.data;
       e.name = x.name; if (x.type) e.type = x.type; e.note = x.note; e.updated = isoDayOf(t.now); // the collector never changes
@@ -107,6 +108,7 @@ export function evidenceRoutes(h: WsHelpers) {
   const action = wsRoute(h, "evidence", async (d, r, c) => {
     const id = str(r.path[2], 40); const what = r.path[3]; const me = c.actor;
     await hide(d, c, id);
+    if (["review", "versions", "delete-requests"].includes(what)) await assertNotFrozen(d, me, "evidence", id, what === "delete-requests" ? "deletion request" : what === "versions" ? "new version" : "review"); // GAP-025
     const ret = what === "delete-requests" ? await evidenceRetention(d, me.tenantId, me.id) : null; const held = !!ret?.held;
     return tx(d, c, async (t) => {
       const rec = await item(t, id); const e = rec.data;
@@ -148,6 +150,7 @@ export function evidenceRoutes(h: WsHelpers) {
     const id = str(r.path[2], 40); const decision = str(r.path[4], 10); const me = c.actor;
     await hide(d, c, id);
     if (!["approve", "reject", "withdraw"].includes(decision)) return missing("Action");
+    if (decision === "approve") await assertNotFrozen(d, me, "evidence", id, "deletion"); // GAP-025: rejecting or withdrawing the request leaves it as it was
     const ret = decision === "approve" ? await evidenceRetention(d, me.tenantId, me.id) : null; const held = !!ret?.held;
     let gone: string[] = [];
     const res = await tx(d, c, async (t) => {
@@ -187,6 +190,7 @@ export function evidenceRoutes(h: WsHelpers) {
   const upload = wsRoute(h, "evidence", async (d, r, c) => {
     await hide(d, c, str(r.path[2], 40));
     refuse(evidenceWriteBlock(c.actor.role));
+    await assertNotFrozen(d, c.actor, "evidence", str(r.path[2], 40), "file upload"); // GAP-025
     if (!d.files.configured) refuse("File storage is not configured yet. Ask the platform owner to create the evidence bucket (SUPABASE.md section 4d).");
     const id = str(r.path[2], 40); const bytes = r.raw ?? new Uint8Array();
     const f = checkFile(r.body.name, bytes); if ("error" in f) await refuseFile(d, c.actor, f, r.body.name);
@@ -210,6 +214,7 @@ export function evidenceRoutes(h: WsHelpers) {
     const id = str(r.path[2], 40); const fileId = str(r.path[4], 40); const what = r.path[5];
     await hide(d, c, id);
     if (what !== "download" && what !== "remove") return missing("Action");
+    if (what === "remove") await assertNotFrozen(d, c.actor, "evidence", id, "file removal"); // GAP-025: downloading changes nothing
     const held = what === "remove" && (await evidenceRetention(d, c.actor.tenantId, c.actor.id)).held;
     let path = "";
     const res = await tx(d, c, async (t) => {

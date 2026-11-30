@@ -13,7 +13,7 @@ import {
 } from "@/lib/grcSod";
 import { viaApi } from "@/services/http";
 import { wsPatch, wsPost } from "@/services/ws";
-import { inAuditorScope } from "@/services/audits";
+import { assertNotFrozen, inAuditorScope } from "@/services/audits";
 import { unwindEmergency, unwoundText } from "@/lib/policyEmergency";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -180,7 +180,7 @@ export function createPolicy(input: { name: string; body: string; cycle: number 
 /** Save content. Only the policy owner. On an Active policy this starts a NEW draft version (the published one stays untouched). */
 export function savePolicy(id: string, input: { name: string; body: string; cycle: number; note: string }) {
   return viaApi(() => {
-    const p = need(id); guard(whyCannotEdit(p));
+    const p = need(id); guard(whyCannotEdit(p)); assertNotFrozen("policy", id, "edit");
     const me = getActor(); const live = liveVersion(p); let w = workVersion(p); const fresh = !w;
     const name = clean(input.name, 160); if (!name) throw new SodError("Policy name is required.");
     const note = fresh ? reasonText(input.note, 10, "A change reason") : clean(input.note, 300) || "Draft edited";
@@ -199,7 +199,7 @@ export function savePolicy(id: string, input: { name: string; body: string; cycl
 
 export function submitForReview(id: string, approverName: string) {
   return viaApi(() => {
-    const p = need(id); guard(whyCannotSubmit(p)); const w = workVersion(p) as PolicyVersion;
+    const p = need(id); guard(whyCannotSubmit(p)); assertNotFrozen("policy", id, "policy submit"); const w = workVersion(p) as PolicyVersion;
     const person = personByName(approverName, "admin", "owner"); if (!person) throw new SodError("Choose an approver with the admin or owner role.");
     if (editorsOf(w).some((e) => samePerson(e, person.name))) throw new SodError("Segregation of duties: the approver cannot be the author or a last editor.");
     w.status = "In review"; w.approver = person.name; w.approverRole = person.roleName; w.submittedAt = today();
@@ -212,7 +212,7 @@ export function submitForReview(id: string, approverName: string) {
 /** Owner changes or names the approver of a version that is in review (same eligibility rules). */
 export function setApprover(id: string, approverName: string) {
   return viaApi(() => {
-    const p = need(id); const w = workVersion(p);
+    const p = need(id); assertNotFrozen("policy", id, "policy change"); const w = workVersion(p);
     if (!w || w.status !== "In review") throw new SodError("Only a version in review has an approver.");
     guard(roleReason("naming an approver", "admin", "owner"), isPolicyOwner(p) ? null : `Only the policy owner (${p.owner}) can name the approver.`);
     const person = personByName(approverName, "admin", "owner"); if (!person) throw new SodError("Choose an approver with the admin or owner role.");
@@ -226,7 +226,7 @@ export function setApprover(id: string, approverName: string) {
 /** Named approver returns a version to draft with remarks, or the owner withdraws it. */
 export function returnToDraft(id: string, reason: string) {
   return viaApi(() => {
-    const p = need(id); const w = workVersion(p);
+    const p = need(id); assertNotFrozen("policy", id, "policy change"); const w = workVersion(p);
     if (!w || w.status !== "In review") throw new SodError("Only a version in review can be returned to draft.");
     const isApprover = !!w.approver && actsAs(w.approver);
     if (!isApprover) guard(roleReason("returning a policy to draft", "admin", "owner"), isPolicyOwner(p) ? null : "Only the named approver or the policy owner can return it to draft.");
@@ -241,7 +241,7 @@ export function returnToDraft(id: string, reason: string) {
 /** Approval (separate from publication). Named approver only; never the author or a last editor. Freezes the version. */
 export function approveVersion(id: string, input: { reason: string; effective?: string }) {
   return viaApi(() => {
-    const p = need(id); guard(whyCannotApprove(p)); const w = workVersion(p) as PolicyVersion;
+    const p = need(id); guard(whyCannotApprove(p)); assertNotFrozen("policy", id, "policy approve"); const w = workVersion(p) as PolicyVersion;
     const reason = reasonText(input.reason, 10, "An approval reason");
     const eff = input.effective || today();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(eff) || Number.isNaN(parseIso(eff).getTime())) throw new SodError("Enter a valid effective date.");
@@ -258,7 +258,7 @@ export function approveVersion(id: string, input: { reason: string; effective?: 
 
 export function publishVersion(id: string) {
   return viaApi(() => {
-    const p = need(id); guard(whyCannotPublish(p)); const w = workVersion(p) as PolicyVersion;
+    const p = need(id); guard(whyCannotPublish(p)); assertNotFrozen("policy", id, "policy publish"); const w = workVersion(p) as PolicyVersion;
     const prev = liveVersion(p); if (prev) { prev.status = "Superseded"; prev.supersededAt = today(); }
     const proxy = w.approver ? onBehalfOf(w.approver) : null;
     w.status = "Published"; w.publishedBy = getActor().name; w.publishedAt = today();
@@ -274,7 +274,7 @@ export function publishVersion(id: string) {
 /** Emergency change: admin publishes immediately; an exception record needs retrospective approval within 5 business days by a different person. */
 export function emergencyPublish(id: string, reason: string) {
   return viaApi(() => {
-    const p = need(id); guard(whyCannotEmergency(p)); const w = workVersion(p) as PolicyVersion;
+    const p = need(id); guard(whyCannotEmergency(p)); assertNotFrozen("policy", id, "policy emergency"); const w = workVersion(p) as PolicyVersion;
     const r = reasonText(reason, 20, "An emergency justification");
     const me = getActor();
     const due = addBusinessDays(new Date(), EMERGENCY_DAYS);
@@ -299,7 +299,7 @@ export function decideException(id: string, exId: string, decision: "approve" | 
   return viaApi(() => {
     lapseEmergencies(); // past the deadline there is nothing left to decide
     const p = need(id); const x = (p.exceptions as PolicyException[]).find((e) => e.id === exId); if (!x) throw new SodError("Exception not found.");
-    guard(whyCannotDecideException(p, x));
+    guard(whyCannotDecideException(p, x)); if (decision === "approve") assertNotFrozen("policy", id, "exception approval");
     const me = getActor().name;
     if (decision === "approve") engineApprove(x.approvalId, reason); else { reasonText(reason, 10, "A reason"); engineReject(x.approvalId, reason); }
     x.status = decision === "approve" ? "Approved" : "Rejected"; x.decidedBy = me; x.decidedAt = today();
@@ -314,7 +314,7 @@ export function decideException(id: string, exId: string, decision: "approve" | 
 /** Admin reassigns ownership to a role successor with a reason. The previous owner loses edit rights immediately. */
 export function reassignOwner(id: string, successor: string, reason: string) {
   return viaApi(() => {
-    const p = need(id); guard(whyCannotReassign(p));
+    const p = need(id); guard(whyCannotReassign(p)); assertNotFrozen("policy", id, "policy owner");
     const person = personByName(successor, "admin", "owner"); if (!person) throw new SodError("Choose a successor with the admin or owner role.");
     const r = reasonText(reason, 10, "A reason");
     if (samePerson(person.name, p.owner)) throw new SodError("The successor is already the owner.");
@@ -335,7 +335,7 @@ export function reassignOwner(id: string, successor: string, reason: string) {
 
 export function mapControl(id: string, control: string) {
   return viaApi(() => {
-    const p = need(id); guard(roleReason("mapping controls", "admin", "owner"));
+    const p = need(id); guard(roleReason("mapping controls", "admin", "owner")); assertNotFrozen("policy", id, "policy controls");
     if (!DATA.controls.some((c) => c.id === control)) throw new SodError("Unknown control.");
     if (!p.mappedControls.includes(control)) p.mappedControls.push(control);
     wsLog("policy.control.mapped", `${p.id} v${p.ver} → ${control}`, "Policy");

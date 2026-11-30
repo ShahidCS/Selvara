@@ -11,7 +11,7 @@ import {
 import { approvalBlock, reasonBlock } from "@/lib/rules";
 import type { Deps } from "../types";
 import { LIB_CONTROLS, LIB_FRAMEWORKS, LIB_REQS } from "./catalogue";
-import { auditorScope, scopeGuard, withoutMemberIds, type AuditorScope } from "./audits";
+import { assertNotFrozen, auditorScope, frozenIn, scopeGuard, withoutMemberIds, type AuditorScope } from "./audits";
 import { approvalsView, invalid, memberRef, membersOf, missing, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
 import { WsConflict, type Actor, type Rec, type WsTx } from "./store";
 import type { Evidence } from "./evidence";
@@ -47,6 +47,7 @@ export async function followTests(t: WsTx, ids: string[]) {
   const tests = (await t.list<Test>("test")).map((x) => x.data);
   for (const id of new Set(ids)) {
     const c = await t.get<Control>("control", id); if (!c) continue;
+    if (await frozenIn(t, "control", id)) continue; // GAP-025: held as frozen; the tests move it again once the engagement is complete
     const next = statusFromTests(tests.filter((x) => x.controls.includes(id)).map((x) => x.result));
     if (next && next !== c.data.status) {
       const from = c.data.status; c.data.status = next; await t.update("control", id, c.data, c.version);
@@ -163,6 +164,7 @@ export function assuranceRoutes(h: WsHelpers) {
     await hide(d, c, "frameworks", fw, "Framework");
     refuse(fwAdminBlock(c.actor.role));
     if (!ctrl) invalid("Choose a control first.");
+    await assertNotFrozen(d, c.actor, "control", ctrl, `requirement mapping ${fw} ${req}`); // GAP-025: the control's mappings are part of it
     return tx(d, c, async (t) => {
       const reqs = await reqsOf(t, fw); if (!reqs) missing("Framework");
       if (!reqs!.some((x) => x[0] === req)) missing("Requirement");
@@ -227,6 +229,7 @@ export function assuranceRoutes(h: WsHelpers) {
   const ctrlAction = wsRoute(h, "controls", async (d, r, c) => {
     const id = str(r.path[2], 40); const action = r.path[3]; const me = c.actor;
     await hide(d, c, "controls", id, "Control");
+    if (action !== "evidence-request") await assertNotFrozen(d, me, "control", id, `control ${action}`); // GAP-025: asking for evidence changes nothing
     return tx(d, c, async (t) => {
       const rec = await control(t, id); const x = rec.data; const isOwner = x.ownerId === me.id;
       if (action === "attestation") {
@@ -295,6 +298,7 @@ export function assuranceRoutes(h: WsHelpers) {
     const id = str(r.path[2], 40); const exId = str(r.path[4], 60); const decision = str(r.body.decision, 10); const me = c.actor;
     await hide(d, c, "controls", id, "Control");
     if (!["approve", "reject", "withdraw"].includes(decision)) invalid("Choose approve, reject or withdraw.");
+    if (decision === "approve") await assertNotFrozen(d, me, "control", id, "exception approval"); // GAP-025: rejecting or withdrawing leaves it as it was
     return tx(d, c, async (t) => {
       const rec = await control(t, id); const x = (rec.data.exceptions ?? []).find((e) => e.id === exId) ?? missing("Exception");
       const a = (await t.approval(x.approvalId, EXC)) ?? missing("Request");

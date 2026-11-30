@@ -9,7 +9,7 @@ import { approve as engineApprove, getApproval, reject as engineReject, requestA
 import { guard, reasonText, selfReason } from "@/lib/grcSod";
 import { viaApi } from "@/services/http";
 import { wsPatch, wsPost, wsUpload } from "@/services/ws";
-import { inAuditorScope } from "@/services/audits";
+import { assertNotFrozen, inAuditorScope } from "@/services/audits";
 import { EVIDENCE_DELETE_REASONS, EVIDENCE_ERROR_DAYS, EVIDENCE_HOLD_BLOCK, evidenceDecideDeleteBlock, evidenceDeleteReason, evidenceFileRemoveBlock, evidenceRequestDeleteBlock, evidenceRetentionBlock, evidenceReviewBlock, evidenceWriteBlock } from "@/lib/rulesWs";
 import { legalHoldOn, retentionMonthsOf } from "@/lib/legalHold";
 
@@ -111,7 +111,7 @@ export function createEvidence(input: { name: string; type: string; note: string
 }
 export function updateEvidence(id: string, input: { name: string; type: string; note: string; controls?: string[] }) {
   return viaApi(() => {
-    const e = need(id); guard(whyCannotWrite());
+    const e = need(id); guard(whyCannotWrite()); assertNotFrozen("evidence", id, "edit");
     const ctl = links(input.controls); const before = (e.controls || []).join(", ");
     e.name = input.name; e.type = EVIDENCE_TYPES.includes(input.type) ? input.type : e.type; e.note = input.note; // collector cannot be edited
     if (ctl) e.controls = ctl; const after = (e.controls || []).join(", ");
@@ -123,7 +123,7 @@ export function updateEvidence(id: string, input: { name: string; type: string; 
 /** Reviewer accepts (or rejects) collected evidence. Reviewer must not be the collector or any contributor. */
 export function reviewEvidence(id: string, decision: "Accepted" | "Rejected", note: string) {
   return viaApi(() => {
-    const e = need(id); guard(whyCannotReview(e));
+    const e = need(id); guard(whyCannotReview(e)); assertNotFrozen("evidence", id, "review");
     const n = reasonText(note, decision === "Rejected" ? 10 : 0, "A review note");
     e.review = { status: decision, by: getActor().name, at: today(), note: n };
     wsLog("evidence." + (decision === "Accepted" ? "accepted" : "rejected"), `${e.id} v${e.ver} by ${e.review.by} (collector ${e.by})`, "Control");
@@ -133,7 +133,7 @@ export function reviewEvidence(id: string, decision: "Accepted" | "Rejected", no
 /** Step 1 of deletion: an admin requests it with a reason. Nothing is deleted until a DIFFERENT admin approves. */
 export function requestDelete(id: string, reason: string, category = "retention") {
   return viaApi(() => {
-    const e = need(id); guard(whyCannotRequestDelete(e));
+    const e = need(id); guard(whyCannotRequestDelete(e)); assertNotFrozen("evidence", id, "deletion request");
     const r = reasonText(reason, 15, "A deletion reason");
     const cat = evidenceDeleteReason(category); const rule = deleteRetention(e, cat); guard(rule.block);
     const a = requestApproval({ kind: "evidence.delete", title: `Delete evidence ${e.id} ${e.name}`, subject: e.id, payload: { evidenceId: e.id, reason: r, category: cat }, needs: 1, approverRoles: ["admin"], ttlHours: 72 });
@@ -149,6 +149,7 @@ export function decideDelete(id: string, decision: "approve" | "reject", reason:
     const me = getActor().name;
     if (decision === "reject") { engineReject(a.id, reason); wsLog("evidence.delete.rejected", `${e.id} (${a.id}) by ${me}`, "Control"); return false; }
     if (legalHoldOn("evidence")) throw new SodError(EVIDENCE_HOLD_BLOCK);
+    assertNotFrozen("evidence", id, "deletion");
     const cat = evidenceDeleteReason(e.deleteRequest?.category); const rule = deleteRetention(e, cat, isoDay(e.deleteRequest?.at)); guard(rule.block); // again, as it stands now
     engineApprove(a.id, reason);
     EVIDENCE_TOMBSTONES.push({ id: e.id, name: e.name, at: today(), requestedBy: a.requestedBy, approvedBy: me, reason: e.deleteRequest.reason, category: cat });
@@ -166,7 +167,7 @@ export function withdrawDelete(id: string) {
 }
 export function addAttachment(id: string, name: string) {
   return viaApi(() => {
-    const e = need(id); guard(whyCannotWrite());
+    const e = need(id); guard(whyCannotWrite()); assertNotFrozen("evidence", id, "file upload");
     e.attachments.push({ name, size: demoSize(name, 60, 700), by: getActor().name });
     touch(e, "attachment added");
     wsLog("evidence.attachment.added", `${e.id} v${e.ver}: ${name}`, "Control");
@@ -175,7 +176,7 @@ export function addAttachment(id: string, name: string) {
 }
 export function removeAttachment(id: string, index: number) {
   return viaApi(() => {
-    const e = need(id); guard(whyCannotRemoveFile(e));
+    const e = need(id); guard(whyCannotRemoveFile(e)); assertNotFrozen("evidence", id, "file removal");
     const f = e.attachments[index];
     e.attachments.splice(index, 1);
     touch(e, "attachment removed");
@@ -188,7 +189,7 @@ export function removeAttachment(id: string, index: number) {
 }
 export function createVersion(id: string, note: string) {
   return viaApi(() => {
-    const e = need(id); guard(whyCannotWrite());
+    const e = need(id); guard(whyCannotWrite()); assertNotFrozen("evidence", id, "new version");
     e.ver++; e.updated = today();
     e.history.push({ ver: e.ver, at: e.updated, by: getActor().name, note });
     touch(e, "new version");

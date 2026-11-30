@@ -15,16 +15,19 @@
    - Ids are unique per company. The report is a draft and is recorded in the company's own log only. People are compared by user id.
    - What an auditor may see outside this module is what management shares with the engagement (its framework, and the controls, evidence and
      policies listed in `shared`), only while their access is live: `auditorScope` is the one place that works it out, and the Frameworks,
-     Controls, Evidence and Policies routes use it (a record outside the scope does not exist for the auditor). */
+     Controls, Evidence and Policies routes use it (a record outside the scope does not exist for the auditor).
+   - Frozen populations are a lock (GAP-025): while an engagement's populations are frozen and it is not complete, the controls, evidence and
+     policies it shares cannot be changed or deleted (`assertNotFrozen`, used by those modules' routes; a refused attempt is recorded as
+     `audit.populations.change_refused`). Completing the engagement releases it; there is no unfreeze. */
 import { createHash } from "node:crypto";
-import { endOfLocalDay, isoDayOf, localDayOf, roleBlock } from "@/lib/rulesWs";
+import { endOfLocalDay, frozenBlock, frozenBy, isoDayOf, localDayOf, roleBlock, type FrozenKind } from "@/lib/rulesWs";
 import fwShort from "@/data/fwShort.json";
 import type { Deps } from "../types";
 import { LIB_FRAMEWORKS } from "./catalogue";
 import { invalid, membersOf, missing, ok, refuse, str, txt, wsRoute, type WsHelpers } from "./common";
 import { createIssueIn } from "./issues";
 import type { RiskSnapshot } from "./risk";
-import type { Actor, CompanyAuditEntry, Rec, WsTx } from "./store";
+import { WsRefused, type Actor, type CompanyAuditEntry, type Rec, type WsTx } from "./store";
 
 export const AUDIT_STAGES = ["Planned", "Fieldwork", "Reporting", "Complete"] as const;
 export const AUDIT_FWS = ["ISO 27001", "SOC 2", "GDPR", "PCI DSS", "NIST CSF", "-"] as const;
@@ -104,6 +107,18 @@ export function withoutMemberIds<T>(x: T): T {
 export async function scopeGuard(t: WsTx, kind: keyof AuditorScope, id: string, what: string) {
   const s = await auditorScope(t); if (s && !s[kind].has(id)) missing(what);
   return s;
+}
+/** GAP-025: the engagement whose frozen populations hold this record, or null. */
+export async function frozenIn(t: WsTx, kind: FrozenKind, id: string): Promise<Audit | null> { return frozenBy((await t.list<Audit>("audit")).map((x) => x.data), kind, id); }
+/** GAP-025: refuses (409) a change to a record an engagement holds frozen, naming the engagement. The refused attempt is recorded in its own
+ *  unit of work, so the refusal does not roll the entry back. `what` says what was attempted. */
+export async function assertNotFrozen(d: Deps, actor: Actor, kind: FrozenKind, id: string, what: string) {
+  const msg = await d.ws.tx(actor, d.now(), async (t) => {
+    const a = await frozenIn(t, kind, id); if (!a) return null;
+    await t.audit("audit.populations.change_refused", `${kind} ${id}: ${what} by ${actor.name} refused; populations frozen for ${a.id} ${a.name}`, "Audit");
+    return frozenBlock(kind, id, a);
+  });
+  if (msg) throw new WsRefused(msg, 409);
 }
 const needsReason = (a: Audit) => a.findings.some(isOpenFinding) || a.pbc.some((p) => p.status !== "Received");
 
@@ -235,7 +250,8 @@ export function auditRoutes(h: WsHelpers) {
   const freeze = manage(async (_d, t, rec) => {
     const a = rec.data; if (a.populationsFrozen) invalid("Populations are already frozen.");
     a.populationsFrozen = true; a.frozenAt = new Date(t.now).toISOString(); a.frozenBy = t.actor.name; await save(t, rec);
-    await t.audit("audit.populations.frozen", `${a.id} ${a.name}`, "Audit");
+    const sh = sharedOf(a); // GAP-025: what it holds until the engagement is complete
+    await t.audit("audit.populations.frozen", `${a.id} ${a.name}; locked until complete: ${sh.controls.length} control(s), ${sh.evidence.length} evidence item(s), ${sh.policies.length} polic${sh.policies.length === 1 ? "y" : "ies"}`, "Audit");
     return {};
   });
   const advance = manage(async (_d, t, rec, b) => {

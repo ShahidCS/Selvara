@@ -8,6 +8,7 @@ import { guard, isoDay, reasonText, roleReason, samePerson } from "@/lib/grcSod"
 import { apiFetch, viaApi } from "./http";
 import { API_ON } from "@/lib/rbac";
 import { RISK_SNAPSHOTS } from "@/lib/risk";
+import { frozenBlock, frozenBy, type FrozenKind } from "@/lib/rulesWs";
 import { wsPost } from "./ws";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -90,8 +91,9 @@ export function endAuditorAccess(id: string, reason = "") {
     return true;
   }, () => post<boolean>(`/audits/${enc(id)}/auditor-access/end`, { reason }));
 }
+/** GAP-025: from now until the engagement is complete, the controls, evidence and policies it shares cannot change. */
 export function freezePopulations(id: string) {
-  return viaApi(() => { const a = need(id); guard(whyCannotManage()); a.populationsFrozen = true; return true; }, () => post<boolean>(`/audits/${enc(id)}/populations/freeze`, {}));
+  return viaApi(() => { const a = need(id); guard(whyCannotManage()); if (a.populationsFrozen) throw new SodError("Populations are already frozen."); a.populationsFrozen = true; a.frozenBy = getActor().name; a.frozenAt = nowStamp(); return true; }, () => post<boolean>(`/audits/${enc(id)}/populations/freeze`, {}));
 }
 /** The stage after this one, or null once the engagement is complete (a stage not in the list restarts at Planned, as before). */
 export const nextStage = (a: any): string | null => DATA.auditStages[DATA.auditStages.indexOf(a.stage) + 1] ?? null;
@@ -267,6 +269,19 @@ export function scoped<T extends { id: string }>(kind: keyof AuditorScope, list:
 export function scopedTests<T extends { controls: string[] }>(list: T[]): T[] {
   const s = auditorScope(); if (!s) return list;
   return list.filter((x) => x.controls.some((c) => s.controls.has(c))).map((x) => ({ ...x, controls: x.controls.filter((c) => s.controls.has(c)) }));
+}
+
+/* ---------- GAP-025: frozen populations are a lock ---------- */
+/** Why this record cannot change now: an engagement (not complete) with frozen populations shares it. Null when it may. Production: the
+ *  server decides (server/ws/audits.ts assertNotFrozen); the screens read the same rule from the engagements they have. */
+export function frozenReason(kind: FrozenKind, id: string): string | null {
+  const a = frozenBy((DATA.audits || []).map(auditInit), kind, id); return a ? frozenBlock(kind, id, a) : null;
+}
+/** The demonstration's lock: refuses (SodError) a change to a frozen record, naming the engagement, and logs the refused attempt. */
+export function assertNotFrozen(kind: FrozenKind, id: string, what: string): void {
+  const a = frozenBy((DATA.audits || []).map(auditInit), kind, id); if (!a) return;
+  wsLog("audit.populations.change_refused", `${kind} ${id}: ${what} by ${getActor().name} refused; populations frozen for ${a.id} ${a.name}`, "Audit");
+  throw new SodError(frozenBlock(kind, id, a));
 }
 
 /* ---------- GAP-021: risk register snapshots, shared only by an explicit choice ---------- */

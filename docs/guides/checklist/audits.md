@@ -41,7 +41,7 @@ Source: `Assurance-GRC-Portal.html` lines 2286-2368 (`REND.audits`, `auditDetail
 ## Security notes
 **UI-enforced only (the real API must enforce):**
 - All role gates (`auditCanManage`, auditor pool filter `/External/`). The auditor pool filter is a visibility rule on the client; the API must scope audits to the auditor's engagements (IDOR: any id typed in `/ws/audits/<id>` is looked up in `DATA`, so the API must authorize per audit).
-- "Ending auditor access" and "freeze populations" must be enforced server-side (revoking the external auditor's session/read grants, making sampled records immutable); the UI flag is cosmetic.
+- "Ending auditor access" and "freeze populations" are enforced server-side: ending access revokes the external auditor's reads, and frozen populations are a lock (GAP-025, see "Security batch 2" below), not a label.
 - Ungated actions listed in Open question 2 are destructive/state-changing; the API must apply policy.
 **Source behaviour handled without changing what users see:**
 - Source built `onclick` strings with ids/names (`onclick="...adminLog('...','${esc(a.name)}'...)"`), an injection vector for names containing quotes. React handlers use closures; nothing is string-built.
@@ -68,7 +68,11 @@ Files: `services/audits.ts`, `audits/AuditDetail.tsx`, `audits/AuditModals.tsx`,
 Prototype let any role in the module advance stages or create issues, and the auditor intro text contradicted it. The matrix makes auditors read-only except IRs and draft findings.
 
 ### Security notes
-Everything above is UI + service (mock) only; the API must authorise per audit and per role, scope auditors to their engagements (IDOR), make frozen populations immutable and revoke the auditor's session on end. The report export remains plain text.
+Everything above is UI + service (mock) only; the API must authorise per audit and per role, scope auditors to their engagements (IDOR), make frozen populations immutable and revoke the auditor's session on end. The report export remains plain text. (Production does all of this in `server/ws/audits.ts`; frozen populations since security batch 2.)
+
+**Security batch 2 (docs/rbac-gap-report.md)**:
+* Frozen populations are a lock (GAP-025, owner decision). While an engagement's populations are frozen and it is not complete, the controls, evidence and policies it shares with its auditor (`shared.controls|evidence|policies`) cannot be changed or deleted: control attestation, status, exceptions (request and approval), mappings (also from a framework requirement) and owner; evidence edits, reviews, new versions, file uploads and removals, deletion requests and approved deletions; policy edits and every workflow step (submit, approver, return, approve, publish, emergency, owner, mapped controls, exception approval). The refusal names the engagement (409 in production) and the refused attempt is recorded as `audit.populations.change_refused`. Still allowed: reading, downloading, asking for evidence, acknowledging a policy and reminders, and rejecting or withdrawing a pending request (it leaves the record as it was). Automated test results do not move a frozen control's status until the engagement is complete. Offboarding still moves ownership of a frozen control or policy to the successor (the leaver must not keep it; the move is in `person.offboarded`). There is no unfreeze: completing the engagement releases the lock. Freezing is confirmed first and names what it locks. Server: `assertNotFrozen` in `server/ws/audits.ts`, used by `assurance.ts`, `evidence.ts` and `policies.ts`; demonstration: `assertNotFrozen` in `services/audits.ts`; the rule (`frozenBy`, `frozenBlock`) in `lib/rulesWs.ts`.
+* Risk register snapshots are shared only with engagements management chooses (GAP-021): the "Shared with the auditor" tab has a snapshots section (`POST ws/audits/:id/snapshots`, `audit.snapshot.shared|unshared`). Nothing is shared by an access window alone; earlier snapshots are shared with no engagement until management shares them.
 
 ### Open questions
 1. Auditors can only act on engagements whose lead is them; seed has M. Blake on AUD-01/AUD-04. Intended, or any external auditor of the firm?
