@@ -3,6 +3,7 @@
    the choice. */
 import { apiFetch } from "./http";
 import type { ApprovalItem } from "./team";
+import type { ChainCheck, ChainHead, ExpectedHead } from "@/lib/auditHead";
 
 const post = <T,>(path: string, body: unknown) => apiFetch<T>(path, { method: "POST", body: JSON.stringify(body) });
 
@@ -26,4 +27,6 @@ export interface PlatformAuditEntry { seq: number; at: number; actor: string; ac
 export const platformAudit = () => apiFetch<{ entries: PlatformAuditEntry[]; verified: boolean; firstBad: number | null }>("/admin/audit");
 /** GAP-082: every platform entry recorded from the first to the last day (UTC, YYYY-MM-DD), not only the newest the screen shows; the server
  *  records the export (adminlog.exported, with the range and the row count) before it answers. */
-export const exportPlatformAudit = (from: string, to: string) => post<{ entries: PlatformAuditEntry[] }>("/admin/audit/export", { from, to });
+export const exportPlatformAudit = (from: string, to: string) => post<{ entries: PlatformAuditEntry[]; chainHead: ChainHead }>("/admin/audit/export", { from, to });
+/** GAP-069: verifies the platform chain (and the newest entry against its head) and, when given, whether an exported head is still in it. */
+export const verifyPlatformAudit = (expectedHead?: ExpectedHead) => post<ChainCheck & { intact: boolean }>("/admin/audit/verify", expectedHead ? { expectedHead } : {});

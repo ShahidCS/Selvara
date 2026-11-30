@@ -2,8 +2,16 @@
    They behave like the real services where the handlers depend on it: unconfirmed users cannot sign in, TOTP is verified with a used-step check,
    and recovery sessions come from a reset email. */
 import { newSecret, otpauthUri, verifyTotp } from "@/lib/totp";
+import { createHash } from "node:crypto";
+import { anchorCheck, headCheck, type ChainCheck, type ExpectedHead } from "@/lib/auditHead";
 import { randomId, sha256Hex } from "./crypto";
 import type { AuthProvider, NoticeRow, PasskeyRow, Profile, RecoveryRow, SessionRow, Store, AuditRow } from "./types";
+
+const ZERO = "0".repeat(64);
+/** The stand-in's chain hash (SHA-256 over the entry's fields and the previous hash; the database's own formula is in migrations 0003 and 0014). */
+const sealOf = (scope: string, n: number, prev: string, a: AuditRow) =>
+  createHash("sha256").update(JSON.stringify([scope, n, prev, a.at, a.actorId ?? "", a.actor, a.action, a.target, a.cat, a.space, a.ip])).digest("hex");
+const scopeOf = (a: AuditRow) => a.tenantId ?? "platform";
 
 type MFactor = { id: string; secret: string; verified: boolean; lastStep: number; label: string; createdAt: number };
 interface MUser { id: string; email: string; salt: string; hash: string; confirmed: boolean; factors: MFactor[]; banned?: boolean; name?: string }
@@ -81,7 +89,43 @@ export class MemoryStore implements Store {
   async sessionsOf(u: string) { return [...this.sessions.values()].filter((s) => s.userId === u).map((s) => ({ ...s })); }
   async insertNotice(n: NoticeRow) { this.notices.push(n); }
   async noticesOf(u: string, limit: number) { return this.notices.filter((n) => n.userId === u).sort((a, b) => b.at - a.at).slice(0, limit); }
-  async audit(a: AuditRow) { this.auditLog.push(a); }
+  async audit(a: AuditRow) { this.auditLog.push(a); this.seal(a); }
+  /* A hash chain per scope as the database keeps it (GAP-069): each entry's number and hash, and the head (audit_chain). Removing entries
+     from auditLog leaves the head where it was, as deleting rows leaves audit_chain; a rolled-back unit of work uses truncateAudit. */
+  private sealed = new WeakMap<AuditRow, { n: number; hash: string; prev: string }>();
+  heads = new Map<string, { n: number; hash: string }>();
+  private seal(a: AuditRow) {
+    const scope = scopeOf(a); const h = this.heads.get(scope) ?? { n: 0, hash: ZERO }; const n = h.n + 1; const hash = sealOf(scope, n, h.hash, a);
+    this.sealed.set(a, { n, hash, prev: h.hash }); this.heads.set(scope, { n, hash });
+  }
+  /** Undoes the entries of a failed unit of work (the stand-ins' rollback): the head goes back with them. */
+  truncateAudit(len: number) {
+    this.auditLog.length = len; this.heads.clear();
+    for (const a of this.auditLog) { const x = this.sealed.get(a); if (x) this.heads.set(scopeOf(a), { n: x.n, hash: x.hash }); }
+  }
+  /** The chain number and hash of an entry (undefined for one that was never sealed). */
+  sealOfEntry(a: AuditRow) { const x = this.sealed.get(a); return x ? { ...x } : undefined; }
+  auditHead(scope: string) { return { ...(this.heads.get(scope) ?? { n: 0, hash: ZERO }) }; }
+  /** As audit_chain_status (0020): every entry recomputed in order, then the newest against the head; and an exported head, when given. */
+  auditStatus(scope: string, expect?: ExpectedHead | null): ChainCheck {
+    let prev = ZERO; let last = { n: 0, hash: ZERO }; let entries = 0; let bad: number | null = null; let reason: "entry" | "gap" = "entry";
+    for (const a of this.auditLog) {
+      if (scopeOf(a) !== scope) continue;
+      const x = this.sealed.get(a);
+      if (x && x.n !== last.n + 1) { bad = last.n + 1; reason = "gap"; break; }
+      if (!x || x.prev !== prev || x.hash !== sealOf(scope, x.n, prev, a)) { bad = x?.n ?? last.n + 1; break; }
+      prev = x.hash; last = { n: x.n, hash: x.hash }; entries += 1;
+    }
+    const head = this.heads.get(scope) ?? null;
+    const h = bad !== null ? { firstBad: bad, reason } : headCheck(last, head);
+    const out: ChainCheck = { ...h, entries, head: head ? { ...head } : { n: 0, hash: ZERO } };
+    if (expect) {
+      const found = new Map<number, string>();
+      for (const a of this.auditLog) { const x = this.sealed.get(a); if (x && scopeOf(a) === scope) found.set(x.n, x.hash); }
+      out.anchor = anchorCheck((n) => found.get(n), head?.n ?? 0, expect);
+    }
+    return out;
+  }
   async passkeysOf(u: string) { return this.passkeys.filter((p) => p.userId === u).map((p) => ({ ...p })); }
   async insertPasskey(p: PasskeyRow) { this.passkeys.push({ ...p }); }
   async updatePasskey(id: string, patch: Partial<PasskeyRow>) { const p = this.passkeys.find((x) => x.id === id); if (p) Object.assign(p, patch); }

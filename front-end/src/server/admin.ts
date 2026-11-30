@@ -11,6 +11,7 @@ import type { Log, Outcome } from "./directory";
 import type { AuditRow, Deps, Profile } from "./types";
 import type { PlatformAuditRow, PlatformKind } from "./platform";
 import { applyGroup8 } from "./admin8";
+import { EXPECTED_HEAD_FORMAT, anchorText, chainText, parseExpectedHead } from "@/lib/auditHead";
 
 type H = (d: Deps, r: Req) => Promise<Res>;
 export interface AdminHelpers {
@@ -140,13 +141,22 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
       if (page.length < AUDIT_PAGE) break;
       before = page[page.length - 1].seq;
     }
-    await d.store.audit(h.entry(d, r, c.p, c.a, "adminlog.exported", `${rows.length} entries, ${from} to ${to} (UTC), CSV`));
-    return ok({ entries: rows });
+    const chainHead = await d.plat.auditHead(c.p.id, d.now()); // GAP-069: the head goes out with the file, to check the log against later
+    await d.store.audit(h.entry(d, r, c.p, c.a, "adminlog.exported", `${rows.length} entries, ${from} to ${to} (UTC), CSV; chain head ${chainHead.n} ${chainHead.hash.slice(0, 16)}`));
+    return ok({ entries: rows, chainHead });
+  });
+  /** GAP-069: verifies the platform chain (every entry, then the newest against the head) and, when given, whether the head recorded in an
+   *  earlier export is still in it. Any platform staff who may see the log; recorded as adminlog.chain.verified. */
+  const auditVerify = staff(async (d, r, c) => {
+    const expect = parseExpectedHead(r.body.expectedHead); if (expect === "invalid") return err(400, EXPECTED_HEAD_FORMAT);
+    const check = await d.plat.checkAudit(c.p.id, expect);
+    await d.store.audit(h.entry(d, r, c.p, c.a, "adminlog.chain.verified", chainText(check) + (check.anchor ? `; ${anchorText(check.anchor)}` : "")));
+    return ok({ intact: check.firstBad === null && (!check.anchor || check.anchor.contained), ...check });
   });
 
   return {
     "GET admin/elevation": elevationGet, "POST admin/elevation": elevationStart, "POST admin/elevation/end": elevationEnd,
     "GET admin/companies": companyList, "POST admin/companies": companyCreate, "POST admin/companies/:ref/:action": companyAction,
-    "GET admin/approvals": approvalList, "POST admin/approvals/:id/:decision": approvalDecide, "GET admin/audit": auditList, "POST admin/audit/export": auditExport,
+    "GET admin/approvals": approvalList, "POST admin/approvals/:id/:decision": approvalDecide, "GET admin/audit": auditList, "POST admin/audit/export": auditExport, "POST admin/audit/verify": auditVerify,
   };
 }

@@ -13,6 +13,7 @@ import { API_ON, modAllowed } from "@/lib/rbac";
 import { g4Meta, wsPost } from "@/services/ws";
 import { safeFileName } from "@/lib/security";
 import { ApiError, apiFetch, viaApi } from "@/services/http";
+import { EXPECTED_HEAD_FORMAT, anchorCheck, anchorText, chainText, headCsvLine, parseExpectedHead, type AnchorResult, type ChainHead, type HeadReason } from "@/lib/auditHead";
 
 /** Production adds the categories the server writes (audits, approvals, evidence, issues, incidents, sign-in security). */
 export const AUDIT_CATS = ["All", "RoPA", "Control", "Access", "Policy", "Vendor", "Risk", "System", ...(API_ON ? ["Audit", "Approval", "Evidence", "Issue", "Incident", "Security"] : [])];
@@ -38,6 +39,27 @@ export function linkOk(l: WsEntry, i: number): boolean {
   return l.prev === prev && l.hash === hashStr(wsChainBody(l, l.prev, l.seq));
 }
 
+/** GAP-069: the head an export records. The demonstration build's chain lives in this browser (FNV-1a, 8-character hashes). */
+export const demoHead = (): ChainHead => ({ scope: "workspace (demo)", n: WS_AUDIT.length, hash: wsLastHash(), at: new Date().toISOString() });
+const DEMO_HASH = /^[0-9a-f]{8}$/;
+export interface HeadCheckResult { intact: boolean; text: string }
+/** GAP-069: checks the chain against the head recorded in an earlier export, package or engagement report: the chain verifies (the newest
+ *  entry against the head included) and still contains that entry with that hash. Recorded as auditlog.chain.verified. */
+export function checkExportedHead(n: string, hash: string): Promise<HeadCheckResult> {
+  const e = parseExpectedHead({ n, hash }, API_ON ? undefined : DEMO_HASH);
+  if (e === "invalid" || e === null) return Promise.reject(new ApiError(400, API_ON ? EXPECTED_HEAD_FORMAT : "Enter the entry number and the 8-character hash from the export's chain head."));
+  return viaApi<HeadCheckResult>(() => {
+    guard();
+    const ok = verifyWsChain(); const a = anchorCheck((k) => WS_AUDIT.find((x) => x.seq === k)?.hash, WS_AUDIT.length, e);
+    const text = (ok ? "intact, " + WS_AUDIT.length + " entries" : "BROKEN") + "; " + anchorText(a);
+    wsLog("auditlog.chain.verified", text, "System");
+    return { intact: ok && a.contained, text: "Chain " + text + "." };
+  }, async () => {
+    const r = await wsPost<{ intact: boolean; firstBad: number | null; reason: HeadReason | null; entries: number; anchor?: AnchorResult }>("/ws/auditlog/verify", { expectedHead: e });
+    return { intact: r.intact, text: `Chain ${chainText(r)}${r.anchor ? `; ${anchorText(r.anchor)}` : ""}.` };
+  });
+}
+
 export function verifyChain() {
   return viaApi<boolean>(() => { guard(); const ok = verifyWsChain(); wsLog("auditlog.chain.verified", ok ? "intact, " + WS_AUDIT.length + " entries" : "BROKEN", "System"); return ok; }, async () => (await wsPost<{ intact: boolean }>("/ws/auditlog/verify", {})).intact);
 }
@@ -46,10 +68,10 @@ export function exportLog(fmt: "json" | "csv") {
   return viaApi<boolean>(() => {
     guard();
     if (fmt !== "json" && fmt !== "csv") throw new ApiError(400, "Bad format");
-    const rows = WS_AUDIT.slice();
+    const rows = WS_AUDIT.slice(); const chainHead = demoHead(); // GAP-069: the head goes out with the file, as the server's export does
     const ok = fmt === "json"
-      ? downloadText(safeFileName("workspace-audit-log.json"), JSON.stringify(rows, null, 2))
-      : downloadText(safeFileName("workspace-audit-log.csv"), [LOG_COLS.join(",")].concat(rows.map((r) => LOG_COLS.map((c) => csvCell(r[c])).join(","))).join("\n"));
+      ? downloadText(safeFileName("workspace-audit-log.json"), JSON.stringify({ chainHead, entries: rows }, null, 2))
+      : downloadText(safeFileName("workspace-audit-log.csv"), [LOG_COLS.join(",")].concat(rows.map((r) => LOG_COLS.map((c) => csvCell(r[c])).join(",")), headCsvLine(chainHead)).join("\n"));
     wsLog("auditlog.exported", WS_AUDIT.length + " entries, " + fmt.toUpperCase(), "System");
     return ok;
   }, async () => { await fetchFile("/ws/auditlog/exports", { format: fmt }); return true; });
@@ -70,7 +92,7 @@ export function generatePackage() {
     const id = "WEXP-" + String(EXPORTS.length + 1).padStart(3, "0");
     const payload = JSON.stringify({ entries: WS_AUDIT, ropa: ROPA });
     const sha = hashStr(payload) + hashStr(payload.split("").reverse().join("")) + hashStr(id);
-    const manifest = { package: id, generated: nowStamp(), generatedBy: getMe().name, entries: WS_AUDIT.length, ropaActivities: ROPA.length, anchoredHead: wsLastHash(), hash: sha, algorithm: "FNV-1a (demo, not cryptographic)", note: "Sample evidence package for illustration. Requires reviewer sign-off." };
+    const manifest = { package: id, generated: nowStamp(), generatedBy: getMe().name, entries: WS_AUDIT.length, ropaActivities: ROPA.length, anchoredHead: wsLastHash(), chainHead: demoHead(), hash: sha, algorithm: "FNV-1a (demo, not cryptographic)", note: "Sample evidence package for illustration. Requires reviewer sign-off." };
     EXPORTS.push({ id, at: nowStamp(), by: getMe().name, entries: WS_AUDIT.length, sha });
     downloadText(safeFileName(id + "-manifest.json"), JSON.stringify(manifest, null, 2));
     wsLog("evidence.package.generated", id + ", " + WS_AUDIT.length + " entries", "System"); bumpData();

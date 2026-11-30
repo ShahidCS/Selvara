@@ -8,7 +8,7 @@ import type { Db, Tx } from "./db";
 import { auditArgs, auditSql } from "./directory";
 import { UpstreamError } from "./errors";
 import type { AuditRow, Store } from "./types";
-import { WsConflict } from "./ws/store";
+import { WsConflict, rewindAudit } from "./ws/store";
 
 export interface PActor { id: string | null; name: string; ip: string; system?: "billing-webhook" | "retention-purge" }
 export interface PRec<T = Record<string, unknown>> { id: string; tenantId: string | null; data: T; version: number }
@@ -103,7 +103,7 @@ export class MemoryPlatStore implements PlatStore {
   async tx<T>(actor: PActor, now: number, work: (t: PTx) => Promise<T>): Promise<T> { // reads need no special path in memory
     const snap = { rows: structuredClone([...this.rows]), counters: new Map(this.counters), log: (this.store as unknown as { auditLog: AuditRow[] }).auditLog.length };
     try { return await work(this.over(null, actor, now)); }
-    catch (e) { this.rows = new Map(snap.rows); this.counters = snap.counters; (this.store as unknown as { auditLog: AuditRow[] }).auditLog.length = snap.log; throw e; }
+    catch (e) { this.rows = new Map(snap.rows); this.counters = snap.counters; rewindAudit(this.store, snap.log); throw e; }
   }
   over(_q: Tx | null, actor: PActor, now: number): PTx {
     const { rows, counters, key, store } = this; const self = { rows, counters, key, store };

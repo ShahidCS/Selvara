@@ -1,7 +1,32 @@
+import { useState } from "react";
 import { Chip, Icon, Table } from "@/components/ui";
 import { WS_AUDIT, wsLastHash } from "@/lib/audit";
 import { API_ON } from "@/lib/rbac";
-import { DEMO_HASH_NOTE, linkOk } from "@/features/auditlog/services/auditlog";
+import { DEMO_HASH_NOTE, checkExportedHead, linkOk } from "@/features/auditlog/services/auditlog";
+import { uiMessage } from "@/lib/grcSod";
+
+/** GAP-069: checks the chain against the head an earlier export, evidence package or engagement report recorded (kept outside Selvara). */
+function CheckHead({ can }: { can: boolean }) {
+  const [n, setN] = useState(""); const [hash, setHash] = useState(""); const [busy, setBusy] = useState(false);
+  const [out, setOut] = useState<{ ok: boolean; text: string } | null>(null);
+  const go = async () => {
+    setBusy(true); setOut(null);
+    try { const r = await checkExportedHead(n, hash); setOut({ ok: r.intact, text: r.text }); }
+    catch (e) { setOut({ ok: false, text: API_ON ? uiMessage(e) : e instanceof Error ? e.message : "Could not check the chain" }); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className="card" data-tour="auditlog-head-check"><div className="c-head"><h2>Check an exported head</h2></div><div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <p className="field help" style={{ margin: 0, maxWidth: "none" }}>Every export, evidence package and engagement report records the chain head it was taken from (entry number and hash). Keep it outside Selvara. Entering it here checks that the log still contains that entry with that hash, which shows whether entries were removed or rewritten since. The check is recorded in the log.</p>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "flex-end" }}>
+        <div className="field" style={{ margin: 0, maxWidth: 160 }}><label htmlFor="headN">Entry number</label><input className="input num" id="headN" inputMode="numeric" autoComplete="off" value={n} onChange={(e) => { setN(e.target.value); setOut(null); }} aria-describedby="headOut" /></div>
+        <div className="field" style={{ margin: 0, flex: "1 1 260px", maxWidth: 560 }}><label htmlFor="headHash">Hash</label><input className="input num" id="headHash" autoComplete="off" spellCheck={false} value={hash} onChange={(e) => { setHash(e.target.value); setOut(null); }} aria-describedby="headOut" /></div>
+        <button className="btn btn-secondary sm" disabled={!can || busy || !n.trim() || !hash.trim()} onClick={go}><Icon name="check" />Check</button>
+      </div>
+      <p id="headOut" role="status" className="field help" style={{ margin: 0, maxWidth: "none", display: out ? "flex" : "none", gap: 6, color: out?.ok ? "var(--ok-ink)" : "var(--bad-ink)" }}>{out ? <><Icon name={out.ok ? "check" : "alert"} />{out.text}</> : null}</p>
+    </div></div>
+  );
+}
 
 /** Hashes in the links table: 8 characters (the full value is in the cell's title). */
 const short = (h: string) => (h && h.length > 8 ? h.slice(0, 8) + "…" : h);
@@ -22,11 +47,12 @@ export function ChainView({ ok, onVerify, can }: { ok: boolean; onVerify: () => 
         </div>
       </div>
       <p className="field help" style={{ margin: 0, maxWidth: "none" }}>{API_ON ? "The server seals every entry with SHA-256 over its fields and the previous entry's hash, per company, and the database refuses any change or deletion. Verify chain asks the database to recompute the whole chain." : DEMO_HASH_NOTE}</p>
+      <CheckHead can={can} />
       <div className="panels" style={{ gridTemplateColumns: "1.5fr 1fr", alignItems: "stretch" }}>
         <div className="card"><div className="c-head"><h2>How the chain of evidence works</h2></div><div className="c-body"><ul style={{ margin: 0, paddingLeft: 18, lineHeight: 1.7, color: "var(--ink-2)", fontSize: ".8125rem" }}>
           <li>Each workspace event records the time, actor, action, target and category, and the GDPR Article 30 processing activity it belongs to.</li>
           <li>Each entry is sealed by hashing its fields plus the previous entry&apos;s hash, so any later edit or deletion breaks every hash after it.</li>
-          <li>The log is append-only. Verifying walks the chain from the genesis hash to the anchored head.</li>
+          <li>The log is append-only. Verifying walks the chain from the genesis hash to the newest entry and checks that it is the head the log keeps, so removing the newest entries is detected too.</li>
         </ul></div></div>
         <div className="card"><div className="c-head"><h2>Chain summary</h2></div><div className="c-body"><dl className="meta-grid">
           <dt>Status</dt><dd>{ok ? <Chip cls="ok" icon="check">Intact</Chip> : <Chip cls="bad" icon="x">Broken</Chip>}</dd>

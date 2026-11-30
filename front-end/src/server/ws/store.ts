@@ -7,6 +7,21 @@ import type { Db, Tx } from "../db";
 import { auditArgs, auditSql, loadApprovals, type ApprovalRow, type ApprovalStatus } from "../directory";
 import { PassThrough, UpstreamError } from "../errors";
 import type { AuditRow, Store } from "../types";
+import type { MemoryStore } from "../memory";
+import type { ChainCheck, ChainHead, ExpectedHead } from "@/lib/auditHead";
+
+/** The database's chain check (0020) as the server returns it. */
+export const chainCheckOf = (c: Record<string, unknown>): ChainCheck => {
+  const head = (c.head ?? {}) as { n?: unknown; hash?: unknown }; const a = c.anchor as { n: unknown; hash: unknown; contained: unknown; reason: unknown } | undefined;
+  return { firstBad: c.firstBad == null ? null : Number(c.firstBad), reason: (c.reason ?? null) as ChainCheck["reason"], entries: Number(c.entries ?? 0), head: { n: Number(head.n ?? 0), hash: String(head.hash ?? "") },
+    ...(a ? { anchor: { n: Number(a.n), hash: String(a.hash), contained: a.contained === true, reason: String(a.reason) as NonNullable<ChainCheck["anchor"]>["reason"] } } : {}) };
+};
+export const isoUtc = (ms: number) => new Date(ms).toISOString();
+/** The stand-ins' rollback of the audit entries a failed unit of work wrote (the chain's head goes back with them). */
+export const rewindAudit = (store: Store, len: number) => {
+  const ms = store as unknown as MemoryStore;
+  if (typeof ms.truncateAudit === "function") ms.truncateAudit(len); else ms.auditLog.length = len;
+};
 
 /** Who acts: always from the session, never from the request. `role` is the base company role (admin, owner, analyst, ...). */
 export interface Actor { id: string; name: string; role: string; tenantId: string; ip: string; /** EDGE-18: the version of the record named in the path that the person loaded (X-Record-Version); checked once per request. */ expect?: { id: string; version: number; done?: boolean }; /** EDGE-16: the viewer's IANA time zone (validated), for "today"; undefined means UTC. */ tz?: string; /** Filled after a commit with what was audited (webhook events, server/ws/webhooks.ts). */ committed?: { action: string; target: string }[] }
@@ -45,6 +60,10 @@ export interface WsTx {
   auditPage(before: number | null, limit: number): Promise<CompanyAuditEntry[]>;
   /** The first chain number of the company's log that does not verify, or null when every entry does (0009). */
   auditVerify(): Promise<number | null>;
+  /** GAP-069: the head of the company's chain (entry number and hash), to record in an export or package. Any active member (0020). */
+  auditHead(): Promise<ChainHead>;
+  /** GAP-069: the full check (every entry, then the newest against the head), and whether an exported head is still contained. Admins (0020). */
+  auditCheck(expect: ExpectedHead | null): Promise<ChainCheck>;
 }
 /** `v` 2 (migration 0014): the hash covers `piiHash` in place of actor, target and ip; `redacted`: the person was erased (EDGE-19). */
 export interface CompanyAuditEntry { chainN: number; at: number; actor: string; action: string; target: string; cat: string; hash: string; prevHash: string; v?: number; piiHash?: string; redacted?: boolean }
@@ -121,6 +140,8 @@ export class PgWsStore implements WsStore {
               v: Number(x.hash_v ?? 1), ...(x.pii_hash ? { piiHash: String(x.pii_hash) } : {}), ...(x.redacted_ms != null ? { redacted: true } : {}) }));
           },
           async auditVerify() { const r = await q.query<{ v: string | null }>("select public.company_audit_verify() as v"); return r[0]?.v == null ? null : Number(r[0].v); },
+          async auditHead() { const r = await q.query<{ h: { scope: string; n: number; hash: string } }>("select public.company_audit_head() as h"); return { scope: String(r[0].h.scope), n: Number(r[0].h.n), hash: String(r[0].h.hash), at: isoUtc(now) }; },
+          async auditCheck(expect) { const r = await q.query<{ c: Record<string, unknown> }>("select public.company_audit_check($1, $2) as c", [expect?.n ?? null, expect?.hash ?? null]); return chainCheckOf(r[0].c); },
         };
         return work(versioned(t));
       });
@@ -178,12 +199,15 @@ export class MemoryWsStore implements WsStore {
       },
       async setApproval(id, status, reason) { const r = st.requests.find((x) => x.id === id)!; r.status = status; if (reason) r.decidedReason = reason; },
       async notify(userId, text) { pending2.push({ userId, text }); },
-      async auditPage(before, limit) { // the stand-in has no hash chain: numbered in order, no hashes
-        const log = (store as unknown as { auditLog: AuditRow[] }).auditLog.map((e, i) => ({ e, n: i + 1 })).filter((x) => x.e.tenantId === actor.tenantId)
-          .map((x, i) => ({ chainN: i + 1, at: x.e.at, actor: x.e.actor, action: x.e.action, target: x.e.target, cat: x.e.cat, hash: "", prevHash: "" }));
+      async auditPage(before, limit) { // the stand-in's chain (MemoryStore): numbered in order, with its own hashes
+        const ms = store as unknown as MemoryStore;
+        const log = ms.auditLog.filter((e) => e.tenantId === actor.tenantId)
+          .map((e, i) => { const s = ms.sealOfEntry?.(e); return { chainN: s?.n ?? i + 1, at: e.at, actor: e.actor, action: e.action, target: e.target, cat: e.cat, hash: s?.hash ?? "", prevHash: s?.prev ?? "" }; });
         return log.filter((x) => before == null || x.chainN < before).reverse().slice(0, limit);
       },
-      async auditVerify() { return null; },
+      async auditVerify() { return (store as unknown as MemoryStore).auditStatus?.(actor.tenantId).firstBad ?? null; },
+      async auditHead() { const h = (store as unknown as MemoryStore).auditHead?.(actor.tenantId) ?? { n: 0, hash: "0".repeat(64) }; return { scope: actor.tenantId, ...h, at: isoUtc(now) }; },
+      async auditCheck(expect) { return (store as unknown as MemoryStore).auditStatus(actor.tenantId, expect); },
     };
     try {
       const out = await work(versioned(t));
@@ -193,7 +217,7 @@ export class MemoryWsStore implements WsStore {
       return out;
     } catch (e) {
       st.rows = new Map(snap.rows); st.counters = snap.counters; st.requests = snap.requests;
-      (store as unknown as { auditLog: AuditRow[] }).auditLog.length = snap.log;
+      rewindAudit(store, snap.log);
       throw e;
     }
   }
