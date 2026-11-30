@@ -297,9 +297,9 @@ From the [gap report](../../rbac-gap-report.md):
 
 | ID | Risk | Status | Finding |
 |---|---|---|---|
-| GAP-021 | Medium | Fixed in #PR (not yet released) | Risk register snapshots go to every auditor with live access |
+| GAP-021 | Medium | Fixed in #171 (not yet released) | Risk register snapshots go to every auditor with live access |
 | GAP-022 | Low | Open | Owners download risk snapshots through Audits though Risk limits them to admins |
 | GAP-023 | Low | Open | Findings never reach Closed when remediation is done |
 | GAP-024 | Low | Open | Auditor access cannot be ended without completing the engagement |
-| GAP-025 | Medium | Fixed in #PR (not yet released) | Frozen populations are a label, not a lock |
+| GAP-025 | Medium | Fixed in #171 (not yet released) | Frozen populations are a label, not a lock |
 | GAP-026 | Low | Open | Management buttons stay enabled on a completed engagement |

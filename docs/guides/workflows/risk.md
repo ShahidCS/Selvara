@@ -261,7 +261,7 @@ From the [gap report](../../rbac-gap-report.md):
 
 | ID | Risk | Status | Finding |
 |---|---|---|---|
-| GAP-030 | Medium | Fixed in #PR (not yet released) | Edits after approval keep the risk 'Approved' |
+| GAP-030 | Medium | Fixed in #171 (not yet released) | Edits after approval keep the risk 'Approved' |
 | GAP-031 | Low | Open | A new risk can be created with treatment 'Accept' and no acceptance |
 | GAP-032 | Medium | Fixed in #170 (not yet released) | 'Export selected' bypasses the audited register export |
 | GAP-033 | Low | Open | An expired acceptance leaves the risk 'Accepted' |

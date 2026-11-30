@@ -830,7 +830,7 @@
       ],
       "risk": "M",
       "recommendation": "Transfer (or list for reassignment) owned risks, actions, issues and AI systems in the same unit of work, and add a direct, audited risk-owner change.",
-      "fixed": "#PR (not yet released)"
+      "fixed": "#171 (not yet released)"
     },
     {
       "id": "GAP-038",

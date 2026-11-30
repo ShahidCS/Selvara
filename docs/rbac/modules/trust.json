@@ -1219,7 +1219,7 @@
       ],
       "risk": "M",
       "recommendation": "Hold granted documents per person (or show the approver the account's existing access and the people who will receive the new documents before they approve).",
-      "fixed": "#PR (not yet released)"
+      "fixed": "#171 (not yet released)"
     },
     {
       "id": "GAP-062",

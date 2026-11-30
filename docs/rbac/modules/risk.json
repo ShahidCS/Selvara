@@ -1274,7 +1274,7 @@
       ],
       "risk": "M",
       "recommendation": "Reset review to Draft (or Changes requested) on any material edit of an Approved risk, and refuse edits to Closed risks.",
-      "fixed": "#PR (not yet released)"
+      "fixed": "#171 (not yet released)"
     },
     {
       "id": "GAP-031",
