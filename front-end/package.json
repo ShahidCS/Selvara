@@ -16,7 +16,7 @@
     "ci": "npm run typecheck && npm test && npm run build"
   },
   "dependencies": {
-    "@supabase/supabase-js": "2.119.0",
+    "@supabase/supabase-js": "2.119.2",
     "next": "^16.4.6",
     "pg": "8.23.1",
     "react": "^19.3.1",
@@ -36,7 +36,7 @@
     "postcss": "8.5.33",
     "tailwindcss": "4.3.5",
     "typescript": "5.9.3",
-    "vitest": "5.1.0"
+    "vitest": "5.1.1"
   },
   "browserslist": [
     "last 2 Chrome versions",
