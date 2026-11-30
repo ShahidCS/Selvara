@@ -24,7 +24,7 @@
 
 | Package | Used for | Declared | Installed |
 | --- | --- | --- | --- |
-| `@supabase/supabase-js` | Server-side client for Supabase Auth (and the sign-in tables), used only by the authentication API in src/server (never shipped to the browser) | `2.119.0` | `2.119.0` |
+| `@supabase/supabase-js` | Server-side client for Supabase Auth (and the sign-in tables), used only by the authentication API in src/server (never shipped to the browser) | `2.119.2` | `2.119.2` |
 | `next` | Web framework: Pages Router, server rendering, build and dev server | `^16.4.6` | `16.4.6` |
 | `pg` | Server-side Postgres driver for the module APIs, connecting as the row-level-security-bound selvara_app role (src/server/db.ts; never shipped to the browser) | `8.23.1` | `8.23.1` |
 | `react` | UI library | `^19.3.1` | `19.3.1` |
@@ -49,7 +49,7 @@
 | `postcss` | CSS processing engine that the Tailwind plugin runs on | `8.5.33` | `8.5.33` |
 | `tailwindcss` | Utility CSS (v4), mapped to the original design tokens; utilities only, no reset (preflight is not imported) | `4.3.5` | `4.3.5` |
 | `typescript` | Type checking (tsc --noEmit); the build does not emit with it | `5.9.3` | `5.9.3` |
-| `vitest` | Unit tests | `5.1.0` | `5.1.0` |
+| `vitest` | Unit tests | `5.1.1` | `5.1.1` |
 
 ## Deploy tooling
 

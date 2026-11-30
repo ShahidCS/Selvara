@@ -67,13 +67,13 @@ https://github.com/libvips/libvips.
 | @next/swc-win32-arm64-msvc | 16.4.6 | MIT | yes |
 | @next/swc-win32-x64-msvc | 16.4.6 | MIT | yes |
 | @playwright/test | 1.65.1 | Apache-2.0 |  |
-| @supabase/auth-js | 2.119.0 | MIT |  |
-| @supabase/functions-js | 2.119.0 | MIT |  |
+| @supabase/auth-js | 2.119.2 | MIT |  |
+| @supabase/functions-js | 2.119.2 | MIT |  |
 | @supabase/phoenix | 0.4.5 | MIT |  |
-| @supabase/postgrest-js | 2.119.0 | MIT |  |
-| @supabase/realtime-js | 2.119.0 | MIT |  |
-| @supabase/storage-js | 2.119.0 | MIT |  |
-| @supabase/supabase-js | 2.119.0 | MIT |  |
+| @supabase/postgrest-js | 2.119.2 | MIT |  |
+| @supabase/realtime-js | 2.119.2 | MIT |  |
+| @supabase/storage-js | 2.119.2 | MIT |  |
+| @supabase/supabase-js | 2.119.2 | MIT |  |
 | @swc/helpers | 0.5.23 | Apache-2.0 |  |
 | baseline-browser-mapping | 2.11.35 | Apache-2.0 |  |
 | caniuse-lite | 1.0.30001823 | CC-BY-4.0 |  |
