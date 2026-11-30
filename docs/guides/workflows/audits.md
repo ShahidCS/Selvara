@@ -166,7 +166,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Reject / return | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Decline a drafted finding with a reason of at least 10 characters; the auditor is notified. |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Download / export | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Company Admin: Draft engagement report (text) and the risk register snapshots taken during the access window. · Control, Policy & Risk Owner: As admin (including risk snapshots, which the Risk module itself limits to admins; see gap). · External Auditor: Only for their own engagement while access is live: the draft report and risk snapshots taken inside their access window (member ids removed). Otherwise 404. |
+| Download / export | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Company Admin: Draft engagement report (text) and the risk register snapshots management shared with the engagement (GAP-021). · Control, Policy & Risk Owner: As admin (including risk snapshots, which the Risk module itself limits to admins; see gap). · External Auditor: Only for their own engagement while access is live: the draft report and the risk snapshots management shared with that engagement (member ids removed). Otherwise 404. |
 | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Soft delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
@@ -175,12 +175,12 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Grant auditor access * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: One active member with the Auditor role; end date a real day, not past, at most 180 days ahead; not while already granted; not on a completed engagement. · Control, Policy & Risk Owner: As admin. |
-| Share records with the auditor * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Known control, evidence or policy ids only; at most 500 per kind; not on a completed engagement. |
+| Share records with the auditor * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Known control, evidence or policy ids, and risk register snapshots (shared only this way, GAP-021); at most 500 per kind; not on a completed engagement. |
 | Raise information request * | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Company Admin: Auditor-only route; management uses PBC requests instead. · External Auditor: Only the assigned auditor, access live, engagement not Complete; at least 5 characters. |
 | Respond to information request * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Open requests only; response of at least 5 characters; the auditor is notified. |
 | Close information request * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Company Admin: Only an Answered request (so an unanswered one cannot be closed by management). · Control, Policy & Risk Owner: As admin. · External Auditor: Any non-closed request on their own engagement while access is live; another engagement answers 404. |
 | Add or advance a PBC request * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Status cycles Requested → Outstanding → Received → Requested; not on a completed engagement. |
-| Freeze populations * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Records who and when only; it does not lock evidence or controls (see gap). |
+| Freeze populations * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Locks the controls, evidence and policies shared with the engagement until it is complete: changes and deletions are refused (409, naming the engagement) and each refusal is recorded as audit.populations.change_refused (GAP-025). No unfreeze; completing releases it. |
 | Advance stage (short of Complete) * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Planned → Fieldwork → Reporting; the move is remembered for Undo. |
 | Undo stage move * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the latest move, only by the person who made it, only while the engagement is still at that stage, never back to Planned while access is live; a completed engagement stays locked. · Control, Policy & Risk Owner: As admin. |
 | Complete engagement (ends auditor access) * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Refused while a drafted finding awaits a decision or an information request is Open; reason of 10+ characters when findings are open or PBC items not Received; with live access it must be "Complete & end auditor access". · Control, Policy & Risk Owner: As admin. |
@@ -297,9 +297,9 @@ From the [gap report](../../rbac-gap-report.md):
 
 | ID | Risk | Status | Finding |
 |---|---|---|---|
-| GAP-021 | Medium | Open | Risk register snapshots go to every auditor with live access |
+| GAP-021 | Medium | Fixed in #PR (not yet released) | Risk register snapshots go to every auditor with live access |
 | GAP-022 | Low | Open | Owners download risk snapshots through Audits though Risk limits them to admins |
 | GAP-023 | Low | Open | Findings never reach Closed when remediation is done |
 | GAP-024 | Low | Open | Auditor access cannot be ended without completing the engagement |
-| GAP-025 | Medium | Open | Frozen populations are a label, not a lock |
+| GAP-025 | Medium | Fixed in #PR (not yet released) | Frozen populations are a label, not a lock |
 | GAP-026 | Low | Open | Management buttons stay enabled on a completed engagement |

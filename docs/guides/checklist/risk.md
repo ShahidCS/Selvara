@@ -83,3 +83,8 @@ Audit (`wsLog`, reference ids only, no file content): `risk.accepted` (ref, appr
 * **IDs from state/URL:** the selected risk id lives in module state; an unknown id shows "Risk not found".
 
 **Security batch 1 (docs/rbac-gap-report.md)**: 'Export selected' in a register table records the export before the file is built: production through `POST /api/ws/exports` (the server checks the row count against the records the person may see and words the entry itself; a refusal stops the download), the demonstration in its own log. The register table logs `risk.selection.exported` (GAP-032).
+
+**Security batch 2 (docs/rbac-gap-report.md)**:
+* Approved and closed risks (GAP-030, owner decision): see Open question 3 above. Production `reviewReset` and the `edit` wrapper in `server/ws/risk.ts`; demonstration `riskResetReview` in `lib/risk.ts`; the rule in `lib/rulesWs.ts`. The risk record says before a change that an approved risk goes back to Draft, and shows a closed risk as final.
+* Change owner (GAP-037): admins and owners change a risk's owner on the risk record (`POST ws/risks/:id/owner`): a reason of at least 10 characters, an active member whose role opens Risk or My Work (a removed person is not one), never themselves; they become its last editor; audited `risk.owner.changed`; an approved risk returns to Draft. Offboarding moves a leaver's risks and open treatment actions to the successor.
+* Snapshots (GAP-021): a snapshot is shared with no auditor until management shares it from an engagement (Audits › Shared with the auditor). Each snapshot shows the engagements it is shared with. While any auditor has live access, taking a snapshot asks for confirmation first and names the engagements.

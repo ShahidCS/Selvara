@@ -50,7 +50,7 @@ The company's workforce: its active members (with MFA enrolment from the authent
 |---|---|
 | Active | Member or contractor on record. |
 | MFA reset pending / offboarding pending | A four-eyes request waits for its approver(s). |
-| Offboarded | Membership Removed (row kept), sessions ended, grants revoked, pending requests denied, delegations ended, controls and policies transferred; contractor record removed (soft). |
+| Offboarded | Membership Removed (row kept), sessions ended, grants revoked, pending requests denied, delegations ended, controls, policies, risks, risk treatment actions, issues and AI systems transferred; contractor record removed (soft). |
 
 ```mermaid
 stateDiagram-v2
@@ -85,7 +85,7 @@ stateDiagram-v2
 
 1. **Company Admin** confirms their password, checks identity three ways, enters reason and ticket and names an approver → the request (24 h) is logged and the named approver is told
 2. **Named approver** (or their live delegate), with password re-confirmed, approves with a reason → for a privileged member a second admin or owner must also approve → MFA factors and recovery codes are removed, every session ends, the member is told in-app and by email
-3. **Company Admin or Owner** offboards a person, choosing an admin or owner to receive owned controls and policies → immediate for a non-privileged person; otherwise a second admin or owner approves within 72 h
+3. **Company Admin or Owner** offboards a person, choosing an admin or owner to receive owned controls, policies, risks, risk treatment actions, issues and AI systems → immediate for a non-privileged person; otherwise a second admin or owner approves within 72 h
 
 ## 5. Permissions
 
@@ -107,13 +107,13 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Download / export | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: 'Export selected' CSV of the workforce (names, roles, MFA status); recorded first as people.workforce.exported (row count checked by the server). · Control, Policy & Risk Owner: As Company Admin. |
 | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Soft delete | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Offboarding: not themselves; password re-confirmed; owned controls and policies go to another admin or owner (a policy version naming them as approver returns to draft); never the last admin; a privileged person needs a second admin or owner. Membership ends (row kept), grants and contractor record are soft-removed. · Control, Policy & Risk Owner: As Company Admin. |
+| Soft delete | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Offboarding: not themselves; password re-confirmed; owned controls, policies, risks (not closed ones), open risk treatment actions, open issues and AI systems go to another admin or owner in the same unit of work (a policy version naming them as approver returns to draft; an approved risk returns to Draft); never the last admin; a privileged person needs a second admin or owner. Membership ends (row kept), grants and contractor record are soft-removed. · Control, Policy & Risk Owner: As Company Admin. |
 | Hard delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Platform Super Admin: Account erasure is a platform action in the Admin Console (two super admins), not part of this module. |
-| Change owner | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Company Admin: Not applicable to people; offboarding transfers the leaver's controls and policies (see extra action). |
+| Change owner | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Company Admin: Not applicable to people; offboarding transfers the leaver's controls, policies, risks, risk treatment actions, issues and AI systems (see extra action). |
 | Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Request member MFA reset * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not for themselves; member must have MFA; three identity checks, reason from the list, details, ticket such as SEC-1234, named approver among other admins/owners; 24 h; two approvers for a privileged member. |
-| Offboard * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Immediate for a non-privileged person; a privileged person (admin/owner role or Admin-level grant) needs a second admin or owner within 72 h. The leaver's pending access requests are denied and any second approval still waiting on them is closed, so it cannot grant access later. · Control, Policy & Risk Owner: As Company Admin. |
+| Offboard * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Immediate for a non-privileged person; a privileged person (admin/owner role or Admin-level grant) needs a second admin or owner within 72 h. The leaver's pending access requests are denied and any second approval still waiting on them is closed, so it cannot grant access later. Owned controls, policies, risks, open risk treatment actions, open issues and AI systems move to the chosen admin or owner in the same unit of work, counted in person.offboarded (GAP-037). · Control, Policy & Risk Owner: As Company Admin. |
 | Withdraw own MFA reset or offboarding request * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the requester, while pending. · Control, Policy & Risk Owner: Only the requester (offboarding requests), while pending. |
 
 ## 6. Approval and segregation of duties
@@ -144,13 +144,13 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 |---|---|---|
 | contractor.added | contractor added | actor, time, name, IP &lt;IP&gt; |
 | person.mfa.reset.requested, approval.mfa-reset-member.requested / approval.recorded / approved / rejected / withdrawn / on_behalf, person.mfa.reset (applied), person.mfa.reset.expired | MFA reset flow | actor, time, person, ticket, named approver, approvers, reason, request id |
-| person.offboard.requested, person.offboarded, member.removed, access.revoked, access.request.denied, delegation.revoked | offboarding | actor, time, person, transfer-to, counts of grants, requests, controls and policies |
+| person.offboard.requested, person.offboarded, member.removed, access.revoked, access.request.denied, delegation.revoked | offboarding | actor, time, person, transfer-to, counts of grants, requests, controls, policies, risks, risk treatment actions, issues and AI systems |
 
 ## 10. Edge cases
 
 | Case | What happens |
 |---|---|
-| Owner leaves the company | Offboarding moves the leaver's controls and policies to the chosen admin or owner; risks, risk treatment actions, issues and AI systems they own are not moved (see gap). |
+| Owner leaves the company | Offboarding moves the leaver's controls, policies, risks (not closed ones), open risk treatment actions, open issues and AI systems (not archived) to the chosen admin or owner in the same unit of work (GAP-037). |
 | Role downgraded mid-workflow | Roles are read at every request. A named approver who is no longer admin or owner is refused (approver roles) and the request expires; a delegate who loses the role cannot use the delegation. |
 | Record reassigned | Not applicable; people records have no owner. A pending MFA reset keeps its named approver; delegation is the way to hand the slot over. |
 | Plan limit reached | No plan limit in code; the member list reads at most 500 members. |
@@ -184,6 +184,6 @@ From the [gap report](../../rbac-gap-report.md):
 
 | ID | Risk | Status | Finding |
 |---|---|---|---|
-| GAP-037 | Medium | Open | Offboarding leaves risks, issues and AI systems with the leaver |
+| GAP-037 | Medium | Fixed in #PR (not yet released) | Offboarding leaves risks, issues and AI systems with the leaver |
 | GAP-038 | Medium | Fixed in #170 (not yet released) | Workforce export is not audit-logged |
 | GAP-039 | Low | Open | Owners see 'Reset MFA' but the server refuses them |

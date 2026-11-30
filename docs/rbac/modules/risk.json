@@ -260,7 +260,7 @@
   "edgeCases": [
     {
       "case": "Owner leaves the company",
-      "behaviour": "Offboarding transfers controls and policies only. The risk keeps the departed owner's id and name; treatment actions keep their owner; expiry notices go to the removed account. There is no route to reassign a risk except an import update approved by another admin."
+      "behaviour": "Offboarding moves the leaver's risks (not a closed one, which is final), their open treatment actions, open issues and AI systems to the successor in the same unit of work (GAP-037); an approved risk returns to Draft for its new owner. A risk's owner can also be changed directly by an admin or owner (Change owner)."
     },
     {
       "case": "Role downgraded mid-workflow",
@@ -347,7 +347,7 @@
         "super": "Platform staff are refused by every workspace route (wsRoute: platform sessions have no company). A support session reads only a company's members, sign-in setting and audit log, never this module.",
         "support": "Same as Platform Super Admin: no workspace module access; a support session does not open this module.",
         "employee": "Not in the risk module (ROLE_MODS). My Work lists treatment actions assigned to them (risk title hidden); Overview receives anonymised risk rows (no id, title or owner).",
-        "auditor": "Not in the risk module. A register snapshot taken while their engagement access is live can be downloaded from Audits (not here)."
+        "auditor": "Not in the risk module. A register snapshot management shared with their engagement can be downloaded from Audits while their access is live (not here)."
       },
       "sources": [
         {
@@ -392,7 +392,7 @@
       },
       "notes": {
         "employee": "Not in the risk module (ROLE_MODS). My Work lists treatment actions assigned to them (risk title hidden); Overview receives anonymised risk rows (no id, title or owner).",
-        "auditor": "Not in the risk module. A register snapshot taken while their engagement access is live can be downloaded from Audits (not here)."
+        "auditor": "Not in the risk module. A register snapshot management shared with their engagement can be downloaded from Audits while their access is live (not here)."
       },
       "sources": [
         {
@@ -447,7 +447,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Scores (six together, explicit Save; saving makes the person last editor), mapped controls, treatment actions, interested parties. Title, description, category and owner have no edit route (only an import update).",
+        "admin": "Scores (six together, explicit Save; saving makes the person last editor), mapped controls, treatment actions, interested parties; the owner through Change owner. Title, description and category have no edit route (only an import update). A Closed risk is final (GAP-030).",
         "owner": "As Company Admin.",
         "analyst": "As Company Admin."
       },
@@ -483,20 +483,25 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "An Approved (or Accepted, or Closed) risk is edited directly; the review stays Approved. A residual change re-checks an acceptance and may withdraw it (risk back to Open).",
+        "admin": "A material change to an Approved risk (scores, mapped controls, treatment actions added or cancelled, the owner, content an import changes) returns its review to Draft and clears the approver (risk.review.reset); ticking an action done does not. A Closed risk cannot be changed. A residual change also re-checks an acceptance and may withdraw it (risk back to Open).",
         "owner": "As Company Admin.",
         "analyst": "As Company Admin."
       },
       "sources": [
         {
           "file": "front-end/src/server/ws/risk.ts",
-          "find": "async function revalidate(t: WsTx, r: Risk): Promise<string | null> {",
-          "what": "only acceptance is re-checked after a score change; review state untouched"
+          "find": "export async function reviewReset(t: WsTx, r: Risk, what: string): Promise<boolean> {",
+          "what": "a material change sends an approved review back to Draft"
         },
         {
-          "file": "docs/guides/checklist/risk.md",
-          "find": "Changing any score does not reset",
-          "what": "documented: review is not reset"
+          "file": "front-end/src/server/ws/risk.ts",
+          "find": "if (!closedOk) refuse(riskClosedBlock(rec.data.status));",
+          "what": "a closed risk is refused before any change"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const riskReviewResets = (review: string): boolean => review === \"Approved\";",
+          "what": "the shared rule"
         }
       ]
     },
@@ -514,7 +519,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Assigns the risk owner when creating a risk and an owner for each new treatment action (a member whose role opens Risk or My Work). An existing risk's owner changes only through an import update approved by another admin; an action's owner cannot be changed.",
+        "admin": "Assigns the risk owner when creating a risk and an owner for each new treatment action (a member whose role opens Risk or My Work). An existing risk's owner is changed through Change owner (admins and owners) or an import update approved by another admin; offboarding moves a leaver's risks and open actions to the successor. An action's owner cannot otherwise be changed.",
         "owner": "As Company Admin.",
         "analyst": "As Company Admin."
       },
@@ -811,20 +816,30 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Only by importing a file whose row updates the risk's owner (exact, unique member name); the import is staged until a different admin approves.",
+        "admin": "Directly (POST ws/risks/:id/owner): a reason of 10+ characters; an active member whose role opens Risk or My Work (never a removed person), never oneself; audited as risk.owner.changed; the person becomes last editor; an Approved risk returns to Draft (GAP-030). Also by an import update a different admin approves. Not on a Closed risk.",
         "owner": "As Company Admin.",
-        "analyst": "As Company Admin."
+        "analyst": "Only by an import update approved by a different admin; the direct change is for admins and owners."
       },
       "sources": [
         {
           "file": "front-end/src/server/ws/risk.ts",
-          "find": "if (o) { r.owner = o.name; r.ownerId = o.id; }",
-          "what": "import update sets the owner"
+          "find": "\"POST ws/risks/:id/owner\": owner",
+          "what": "direct owner change route"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const riskOwnerRoleBlock = (role: string) => roleBlock(role, \"changing a risk's owner\", \"admin\", \"owner\");",
+          "what": "admins and owners"
         },
         {
           "file": "front-end/src/server/ws/risk.ts",
-          "find": "kind: \"risk.import\", title:",
-          "what": "updates are staged as a four-eyes request"
+          "find": "if (to.id === me.id) refuse(RISK_OWNER_SELF);",
+          "what": "never to oneself"
+        },
+        {
+          "file": "front-end/src/server/ws/risk.ts",
+          "find": "if (o) { r.owner = o.name; r.ownerId = o.id; }",
+          "what": "import update sets the owner"
         }
       ]
     },
@@ -1229,21 +1244,37 @@
       "id": "GAP-030",
       "title": "Edits after approval keep the risk 'Approved'",
       "category": "Missing server check",
-      "description": "Scores, mapped controls and treatment actions can be changed on an Approved (and on a Closed) risk; the review stays Approved and no re-approval is required. Approved-scope snapshots then include content nobody approved.",
+      "description": "Before this fix: Scores, mapped controls and treatment actions can be changed on an Approved (and on a Closed) risk; the review stays Approved and no re-approval is required. Approved-scope snapshots then include content nobody approved.",
       "evidence": [
         {
           "file": "front-end/src/server/ws/risk.ts",
-          "find": "const scoresR = edit(async (_d, t, rec, b) => {",
-          "what": "score save does not touch the review state"
+          "find": "export async function reviewReset(t: WsTx, r: Risk, what: string): Promise<boolean> {",
+          "what": "a material change returns an approved review to Draft and clears the approver, audited"
+        },
+        {
+          "file": "front-end/src/server/ws/risk.ts",
+          "find": "const reviewWasReset = await reviewReset(t, r, \"scores\");",
+          "what": "score saves reset it"
+        },
+        {
+          "file": "front-end/src/server/ws/risk.ts",
+          "find": "if (!closedOk) refuse(riskClosedBlock(rec.data.status));",
+          "what": "every change to a closed risk is refused"
+        },
+        {
+          "file": "front-end/src/lib/risk.ts",
+          "find": "export function riskResetReview(r: any, what: string): boolean {",
+          "what": "the demonstration build follows the same rule"
         },
         {
           "file": "docs/guides/checklist/risk.md",
-          "find": "Changing any score does not reset",
-          "what": "known open question"
+          "find": "sends the review back to Draft, clears the approver and logs `risk.review.reset`",
+          "what": "documented"
         }
       ],
       "risk": "M",
-      "recommendation": "Reset review to Draft (or Changes requested) on any material edit of an Approved risk, and refuse edits to Closed risks."
+      "recommendation": "Reset review to Draft (or Changes requested) on any material edit of an Approved risk, and refuse edits to Closed risks.",
+      "fixed": "#PR (not yet released)"
     },
     {
       "id": "GAP-031",

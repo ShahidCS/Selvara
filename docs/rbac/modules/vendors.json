@@ -280,7 +280,7 @@
   "edgeCases": [
     {
       "case": "Owner leaves the company",
-      "behaviour": "Vendors have no owner. The leaver's user id stays in the vendor's requester or adder field, so they stay excluded from its approvals; others decide. Offboarding (people.ts offboardRecords) transfers controls and policies only and changes nothing here. A four-eyes request the leaver raised stays decidable by others until it expires (24 h, or 72 h for Critical); nobody else can withdraw it. A Vendor-role contact who leaves cannot answer, and the open questionnaire cannot be cancelled or re-sent to someone else (see gaps)."
+      "behaviour": "Vendors have no owner. The leaver's user id stays in the vendor's requester or adder field, so they stay excluded from its approvals; others decide. Offboarding (people.ts offboardRecords) transfers controls, policies, risks, risk treatment actions, issues and AI systems, and changes nothing here. A four-eyes request the leaver raised stays decidable by others until it expires (24 h, or 72 h for Critical); nobody else can withdraw it. A Vendor-role contact who leaves cannot answer, and the open questionnaire cannot be cancelled or re-sent to someone else (see gaps)."
     },
     {
       "case": "Role downgraded mid-workflow",

@@ -261,7 +261,7 @@ Not implemented. Sign-in is email and password with an authenticator app (passke
 
 **Can company ownership be transferred?**
 
-Not implemented. There is no company owner: a company has one or more Company Admins of equal rank ('owner' is the Control, Policy and Risk Owner role). Offboarding transfers a leaver's owned controls and policies, which is a People feature.
+Not implemented. There is no company owner: a company has one or more Company Admins of equal rank ('owner' is the Control, Policy and Risk Owner role). Offboarding transfers a leaver's owned controls, policies, risks, risk treatment actions, issues and AI systems, which is a People feature.
 
 **Can a company (tenant) be deleted, and by whom?**
 

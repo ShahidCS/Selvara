@@ -278,7 +278,7 @@
     },
     {
       "q": "What can a verified visitor do?",
-      "a": "Request documents under NDA, accept the NDA for themselves once on an account, open the documents granted to their account after accepting, subscribe to update emails, see their own requests, sign out (Public Trust Center module)."
+      "a": "Request documents under NDA, accept the NDA for themselves once on an account, open the documents granted to them after accepting, subscribe to update emails, see their own requests, sign out (Public Trust Center module)."
     },
     {
       "q": "Customer viewer accounts?",
@@ -526,8 +526,8 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Four-eyes: not the requester, not the document's last editor; reason of 10+ characters; within 24 h. Access requests: not the requester (or their own address), not a member's address from the public page, not the domain's unblocker, never a blocked domain; choose at least one document under NDA. Approving an access request adds the chosen documents to the requester's whole email-domain account: everyone on it receives them and the requester receives the account's earlier grants; each person must still accept the NDA (GAP-061).",
-        "owner": "Four-eyes: not the requester, not the document's last editor; reason of 10+ characters; within 24 h. Access requests: not the requester (or their own address), not a member's address from the public page, not the domain's unblocker, never a blocked domain; choose at least one document under NDA. Approving an access request adds the chosen documents to the requester's whole email-domain account: everyone on it receives them and the requester receives the account's earlier grants; each person must still accept the NDA (GAP-061)."
+        "admin": "Four-eyes: not the requester, not the document's last editor; reason of 10+ characters; within 24 h. Access requests: not the requester (or their own address), not a member's address from the public page, not the domain's unblocker, never a blocked domain; choose at least one document under NDA. Approving an access request grants the chosen documents to the requester only (held per person, GAP-061); colleagues on the same account receive nothing; each person accepts the NDA themselves.",
+        "owner": "Four-eyes: not the requester, not the document's last editor; reason of 10+ characters; within 24 h. Access requests: not the requester (or their own address), not a member's address from the public page, not the domain's unblocker, never a blocked domain; choose at least one document under NDA. Approving an access request grants the chosen documents to the requester only (held per person, GAP-061); colleagues on the same account receive nothing; each person accepts the NDA themselves."
       },
       "sources": [
         {
@@ -559,6 +559,11 @@
           "file": "front-end/src/server/ws/foureyes.ts",
           "find": "\"POST ws/four-eyes/:id/:decision\": decide",
           "what": "four-eyes decisions"
+        },
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "// GAP-061: the chosen documents go to the requester only; nobody else on the account receives them",
+          "what": "grants per person"
         }
       ]
     },
@@ -665,8 +670,8 @@
       "notes": {
         "admin": "Any document that has a file (60-second link, audited).",
         "owner": "Any document that has a file (60-second link, audited).",
-        "vendor": "Public documents while the documents section is published; documents under NDA only once granted to their account and after accepting the NDA themselves.",
-        "viewer": "Public documents while the documents section is published; documents under NDA only once granted to their account and after accepting the NDA themselves."
+        "vendor": "Public documents while the documents section is published; documents under NDA only once granted to them (per person) and after accepting the NDA themselves.",
+        "viewer": "Public documents while the documents section is published; documents under NDA only once granted to them (per person) and after accepting the NDA themselves."
       },
       "sources": [
         {
@@ -676,8 +681,8 @@
         },
         {
           "file": "front-end/src/server/ws/trust.ts",
-          "find": "if (!mine || !mine.acct.access.includes(x.id)) missing(\"Resource\");",
-          "what": "NDA documents only when granted"
+          "find": "if (!mine || !personAccess(mine.person).includes(x.id)) missing(\"Resource\");",
+          "what": "NDA documents only when granted to this person"
         },
         {
           "file": "front-end/src/server/ws/trust.ts",
@@ -1184,35 +1189,37 @@
       "id": "GAP-061",
       "title": "Approving one request grants everything the customer account already holds",
       "category": "UI/API mismatch",
-      "description": "Document access is held per customer account, one account per email domain. Approving a request adds the requester to that account and the chosen documents to the whole account. The requester therefore also gets every document granted earlier to others on the account, and everyone already on the account gets the newly chosen documents, without any approval for them. The approval form says the requester sees only the documents chosen, and CONTROLS ACC-25 says documents under NDA are named only once granted 'to the person'. The NDA gate itself still holds per person: no document under NDA opens until that viewer has accepted the NDA themselves. Pooled document names are shown before acceptance. Workspace requests have no work-email check: they come from Vendor-role members, and invitations accept any address. The public page does have one (workEmailBlock). So members who share a personal mail domain land in one account with unrelated people. A better category is 'control weaker than documented' rather than 'UI/API mismatch'.",
+      "description": "Before this fix: Document access is held per customer account, one account per email domain. Approving a request adds the requester to that account and the chosen documents to the whole account. The requester therefore also gets every document granted earlier to others on the account, and everyone already on the account gets the newly chosen documents, without any approval for them. The approval form says the requester sees only the documents chosen, and CONTROLS ACC-25 says documents under NDA are named only once granted 'to the person'. The NDA gate itself still holds per person: no document under NDA opens until that viewer has accepted the NDA themselves. Pooled document names are shown before acceptance. Workspace requests have no work-email check: they come from Vendor-role members, and invitations accept any address. The public page does have one (workEmailBlock). So members who share a personal mail domain land in one account with unrelated people. A better category is 'control weaker than documented' rather than 'UI/API mismatch'.",
       "evidence": [
         {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "// GAP-061: the chosen documents go to the requester only; nobody else on the account receives them",
+          "what": "approval grants to the requester only"
+        },
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "const granted = new Set(personAccess(mine?.person));",
+          "what": "names and opening follow the person's own grants"
+        },
+        {
+          "file": "front-end/src/server/trustpublic.ts",
+          "find": "if (!mine || !personAccess(mine.person).includes(x.id)) bad(NO_DOC, 404);",
+          "what": "the public page too"
+        },
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "// GAP-061: grants are held per person. A viewer from before keeps what the account held then; nobody added later gets it.",
+          "what": "existing pooled grants do not reach people added later"
+        },
+        {
           "file": "docs/security/CONTROLS.md",
-          "find": "lists documents under NDA as a count until they are granted to the person"
-        },
-        {
-          "file": "front-end/src/server/ws/trust.ts",
-          "find": "if (!mine!.person.nda) refuse(\"Accept the NDA first.\");"
-        },
-        {
-          "file": "front-end/src/server/trustpublic.ts",
-          "find": "if (!mine!.person.nda) bad(\"Accept the NDA first.\", 403);"
-        },
-        {
-          "file": "front-end/src/server/ws/trust.ts",
-          "find": "const em = await emailOf(d, me.id); if (!em) invalid(\"Your account has no email address.\");"
-        },
-        {
-          "file": "front-end/src/server/trustpublic.ts",
-          "find": "const block = workEmailBlock(email); if (block) return err(400, block);"
-        },
-        {
-          "file": "front-end/src/lib/rules.ts",
-          "find": "export const ASSIGNABLE_ROLES = [\"admin\", \"owner\", \"analyst\", \"employee\", \"auditor\", \"vendor\"] as const;"
+          "find": "lists documents under NDA as a count until they are granted to the person",
+          "what": "documented, now as built"
         }
       ],
       "risk": "M",
-      "recommendation": "Hold granted documents per person (or show the approver the account's existing access and the people who will receive the new documents before they approve)."
+      "recommendation": "Hold granted documents per person (or show the approver the account's existing access and the people who will receive the new documents before they approve).",
+      "fixed": "#PR (not yet released)"
     },
     {
       "id": "GAP-062",
