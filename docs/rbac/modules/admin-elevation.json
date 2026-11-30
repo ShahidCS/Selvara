@@ -5,7 +5,7 @@
   "routes": [
     "/admin/elevation"
   ],
-  "purpose": "A platform super admin starts a time-boxed elevation (reason, ticket, 60 minutes at most) before any Admin Console change; without one the console is read-only. Signing out, ending it or reaching its end time drops back to read-only. An elevation never opens a company's workspace (that is a separate read-only support session on a customer's grant).",
+  "purpose": "A platform super admin starts a time-boxed elevation (reason, ticket, 60 minutes at most, confirmed with their passkey) before any Admin Console change; without one the console is read-only. Signing out, ending it or reaching its end time drops back to read-only. An elevation never opens a company's workspace (that is a separate read-only support session on a customer's grant).",
   "objects": [
     {
       "name": "Elevation",
@@ -55,7 +55,7 @@
     }
   ],
   "steps": [
-    "**Platform Super Admin** enters a reason (>= 15 characters), a ticket and 15, 30 or 60 minutes → the server checks the rules and that no elevation or support session is live → the elevation is stored (the database also enforces the 60-minute cap and one live row) and platform.elevation.started is logged with the ticket and reason",
+    "**Platform Super Admin** enters a reason (>= 15 characters), a ticket and 15, 30 or 60 minutes → the console asks the server for a challenge (for this session and this purpose, single use, 2 minutes) and the browser asks for the person's passkey (fingerprint, face, PIN or security key) → the server checks the rules, takes the challenge, verifies the assertion (the person's own passkey, this site, user presence and verification, signature, counter) and that no elevation or support session is live → the elevation is stored (the database also enforces the 60-minute cap and one live row) and platform.elevation.started is logged with the ticket, reason and the passkey confirmation; a refused assertion is logged as platform.elevation.refused",
     "**Platform Super Admin** makes changes in the console → every change route checks the role and the live elevation; database functions and row policies check app_elevated_super again",
     "**Platform Super Admin** presses End now or signs out → platform.elevation.ended is logged; a run-out elevation just stops working"
   ],
@@ -78,7 +78,12 @@
     {
       "event": "platform.elevation.started",
       "when": "start",
-      "fields": "actor, minutes, ticket, reason, IP <IP>"
+      "fields": "actor, minutes, ticket, reason, 'passkey confirmed with user verification (passkey label, time)', IP <IP>"
+    },
+    {
+      "event": "platform.elevation.refused",
+      "when": "a start whose passkey step-up is not accepted (no live challenge for this session, not the person's passkey, or the assertion does not verify)",
+      "fields": "actor, reason it was not accepted, ticket, IP <IP>"
     },
     {
       "event": "platform.elevation.ended",
@@ -111,7 +116,7 @@
   "specific": [
     {
       "q": "Who can elevate, and with what?",
-      "a": "Only an active Platform Super Admin (staff role super). A reason of at least 15 characters, a ticket reference matching [A-Z]{2,6}-digits, and 1 to 60 minutes (the screen offers 15, 30, 60). The database enforces the reason length, a ticket, the 60-minute cap and one live elevation (or support session) per person. No fresh passkey or other step-up is asked at elevation time; the passkey is required only at sign-in."
+      "a": "Only an active Platform Super Admin (staff role super). A reason of at least 15 characters, a ticket reference matching [A-Z]{2,6}-digits, and 1 to 60 minutes (the screen offers 15, 30, 60). The database enforces the reason length, a ticket, the 60-minute cap and one live elevation (or support session) per person. Starting one also needs a fresh WebAuthn assertion with user verification from the person's own registered passkey, over a challenge the server issued for this session and this purpose (POST admin/elevation/challenge; single use, 2 minutes); the server verifies it with the sign-in verifier and records it in platform.elevation.started (GAP-084). There is no other fallback: platform super admins always sign in and elevate with a passkey, in every environment."
     },
     {
       "q": "What does an elevation unlock?",
@@ -131,7 +136,7 @@
     }
   ],
   "demoDifferences": [
-    "The demo elevation is browser state with a simulated hardware-key prompt and logs admin.elevated / admin.elevation.expired; production stores it on the server and does not ask for a key at elevation.",
+    "The demo elevation is browser state with a simulated hardware-key prompt and logs admin.elevated / admin.elevation.expired; production stores it on the server and verifies a real passkey assertion (user verification) before it starts.",
     "The demo page lists synthetic customer support grants; production does this in Customers & Usage."
   ],
   "actions": [
@@ -152,7 +157,7 @@
       "sources": [
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
+          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation/challenge\": elevationChallenge, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
           "what": "elevation routes: read own, start, end"
         }
       ]
@@ -280,7 +285,7 @@
       "sources": [
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
+          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation/challenge\": elevationChallenge, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
           "what": "elevation routes: read own, start, end"
         }
       ]
@@ -302,7 +307,7 @@
       "sources": [
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
+          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation/challenge\": elevationChallenge, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
           "what": "elevation routes: read own, start, end"
         }
       ]
@@ -324,7 +329,7 @@
       "sources": [
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
+          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation/challenge\": elevationChallenge, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
           "what": "elevation routes: read own, start, end"
         }
       ]
@@ -346,7 +351,7 @@
       "sources": [
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
+          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation/challenge\": elevationChallenge, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
           "what": "elevation routes: read own, start, end"
         }
       ]
@@ -368,7 +373,7 @@
       "sources": [
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
+          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation/challenge\": elevationChallenge, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
           "what": "elevation routes: read own, start, end"
         }
       ]
@@ -390,7 +395,7 @@
       "sources": [
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
+          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation/challenge\": elevationChallenge, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
           "what": "elevation routes: read own, start, end"
         }
       ]
@@ -412,7 +417,7 @@
       "sources": [
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
+          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation/challenge\": elevationChallenge, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
           "what": "elevation routes: read own, start, end"
         }
       ]
@@ -434,7 +439,7 @@
       "sources": [
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
+          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation/challenge\": elevationChallenge, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
           "what": "elevation routes: read own, start, end"
         }
       ]
@@ -456,7 +461,7 @@
       "sources": [
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
+          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation/challenge\": elevationChallenge, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
           "what": "elevation routes: read own, start, end"
         }
       ]
@@ -478,7 +483,7 @@
       "sources": [
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
+          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation/challenge\": elevationChallenge, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
           "what": "elevation routes: read own, start, end"
         }
       ]
@@ -500,7 +505,7 @@
       "sources": [
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
+          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation/challenge\": elevationChallenge, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
           "what": "elevation routes: read own, start, end"
         }
       ]
@@ -522,7 +527,7 @@
       "sources": [
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
+          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation/challenge\": elevationChallenge, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
           "what": "elevation routes: read own, start, end"
         }
       ]
@@ -544,7 +549,7 @@
       "sources": [
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
+          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation/challenge\": elevationChallenge, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
           "what": "elevation routes: read own, start, end"
         }
       ]
@@ -566,7 +571,7 @@
       "sources": [
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
+          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation/challenge\": elevationChallenge, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
           "what": "elevation routes: read own, start, end"
         }
       ]
@@ -588,7 +593,7 @@
       "sources": [
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
+          "find": "\"GET admin/elevation\": elevationGet, \"POST admin/elevation/challenge\": elevationChallenge, \"POST admin/elevation\": elevationStart, \"POST admin/elevation/end\": elevationEnd,",
           "what": "elevation routes: read own, start, end"
         }
       ]
@@ -679,26 +684,37 @@
       "id": "GAP-084",
       "title": "Starting an elevation asks for no passkey or other step-up",
       "category": "Missing server check",
-      "description": "CONTROLS ACC-04 lists 'hardware key in production' for every elevation and SOD_MATRIX section 6 asks for step-up on sensitive actions. The server starts an elevation on reason, ticket and duration only; the passkey is checked at sign-in, so a hijacked signed-in session of a super admin (idle limit 15 minutes, absolute 12 hours) can elevate without the key.",
+      "description": "Before this fix: CONTROLS ACC-04 lists 'hardware key in production' for every elevation and SOD_MATRIX section 6 asks for step-up on sensitive actions. The server starts an elevation on reason, ticket and duration only; the passkey is checked at sign-in, so a hijacked signed-in session of a super admin (idle limit 15 minutes, absolute 12 hours) can elevate without the key.",
       "evidence": [
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "if (c.a.role !== \"super\") return err(403, \"Only platform super admins can elevate.\");",
-          "what": "elevation start checks"
+          "find": "const ch = await d.store.kvTake<{ challenge: string; userId: string; purpose: string }>(ELEVATION_KEY.NS, c.s.idHash);",
+          "what": "the server's challenge, for this session and purpose, taken once (2 minutes)"
         },
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "\"platform.elevation.started\"",
-          "what": "no re-authentication before the elevation is recorded"
+          "find": "const count = await verifyAssertion(a, { ...key }, { challenge: ch.challenge, origin: d.site.origin, rpId: d.site.rpId }); // user presence and verification, signature, counter",
+          "what": "the person's own passkey, verified with the sign-in verifier"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "passkey confirmed with user verification",
+          "what": "recorded in platform.elevation.started"
+        },
+        {
+          "file": "front-end/src/features/elevation/ApiElevation.tsx",
+          "find": "const assertion = await getAssertion({ challenge: ch.challenge, rpId: ch.rpId, allow: ch.allow });",
+          "what": "the console asks for the passkey before starting"
         },
         {
           "file": "docs/security/CONTROLS.md",
-          "find": "hardware key in production",
-          "what": "documented control"
+          "find": "a fresh passkey assertion with user verification",
+          "what": "documented, now as built"
         }
       ],
       "risk": "M",
-      "recommendation": "Require a fresh WebAuthn assertion (user verification) for the super admin's passkey in POST admin/elevation, and record that it was given."
+      "recommendation": "Require a fresh WebAuthn assertion (user verification) for the super admin's passkey in POST admin/elevation, and record that it was given.",
+      "fixed": "#PR (not yet released)"
     },
     {
       "id": "GAP-085",

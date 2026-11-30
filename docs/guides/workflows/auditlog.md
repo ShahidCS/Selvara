@@ -8,7 +8,7 @@
 
 ## 1. Purpose
 
-Shows the company's own hash-chained audit log (newest 500 entries on screen), lets a Company Admin verify the chain in the database, export the newest 5,000 entries as JSON or CSV, and build an evidence package with a SHA-256 manifest for auditors. It also hosts the RoPA tab (see the RoPA module).
+Shows the company's own hash-chained audit log (newest 500 entries on screen), lets a Company Admin verify the chain in the database, export the newest 5,000 entries as JSON or CSV, and build an evidence package with a SHA-256 manifest for auditors. It also hosts the RoPA tab (see the RoPA module). Verifying also compares the newest entry with the chain's head; every export, evidence package and engagement report carries the head it was taken from, and Chain integrity checks such a head against the log later (GAP-069).
 
 ## 2. Key objects and fields
 
@@ -67,7 +67,7 @@ stateDiagram-v2
 
 1. **Any member** makes a change in any module → the server writes the entry in the same transaction → the database trigger numbers it, links it to the previous hash and seals it with SHA-256 (per company).
 2. **Company Admin** opens Audit Logs → the server returns the newest 500 entries, the last verification and the package register → the browser filters by category and searches.
-3. **Company Admin** presses Verify chain → the database (company_audit_verify, admins only) recomputes the whole company chain and returns the first bad entry or none → result stored and `auditlog.chain.verified` written.
+3. **Company Admin** presses Verify chain → the database (company_audit_check, admins only) recomputes the whole company chain and compares the newest entry with the chain's head (migration 0020), and, when an exported head (entry number and hash) is entered under Chain integrity, whether the log still contains it → the first bad entry or none, and the reason, is stored and `auditlog.chain.verified` written.
 4. **Company Admin** exports JSON/CSV or generates an evidence package → at most 10 per company per hour → the server builds the newest 5,000 entries (package: SHA-256 manifest plus the database verification) → `auditlog.exported` / `evidence.package.generated` written.
 5. **Platform Super Admin or Support**, only in a read-only support session on a live company grant → reads the newest 200 entries (time, actor, action, target) from the Admin Console → `support.viewed` is written to the company's log.
 
@@ -97,7 +97,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Filter / search * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: In the browser over the newest 500 entries loaded (category tabs, text search); no server-side filter. |
-| Verify chain * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: The database recomputes the whole company chain (company_audit_verify also checks the caller is an active admin); result stored and logged. |
+| Verify chain * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: The database recomputes the whole company chain and compares the newest entry with the head (company_audit_check also checks the caller is an active admin); an exported head can be checked too; result stored and logged. |
 | Generate evidence package (SHA-256) * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Same hourly limit as exports (10 per company); newest 5,000 entries; manifest = SHA-256 of the entries JSON plus the database verification; package recorded (WEXP-nnn) and logged. |
 
 ## 6. Approval and segregation of duties
@@ -125,7 +125,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 
 | Event | When | Fields captured |
 |---|---|---|
-| auditlog.chain.verified | Verify chain | actor, time, target "intact, N entries" or "BROKEN at entry N", category System, &lt;IP&gt; |
+| auditlog.chain.verified | Verify chain | actor, time, target "intact, N entries" or "BROKEN at entry N", category System, &lt;IP&gt;; the result names a missing newest entry or head mismatch, and whether an exported head is still in the chain |
 | auditlog.exported | JSON or CSV export | actor, time, number of entries and format |
 | evidence.package.generated | evidence package built | actor, time, package id, entries, SHA-256 |
 | support.viewed | platform staff read the log in a support session | actor "&lt;name&gt; ({{PRODUCT_NAME}} platform)", actor id, time, target "audit", &lt;IP&gt; |
@@ -177,6 +177,6 @@ From the [gap report](../../rbac-gap-report.md):
 
 | ID | Risk | Status | Finding |
 |---|---|---|---|
-| GAP-069 | Medium | Open | Chain verification does not detect removal of the newest entries |
+| GAP-069 | Medium | Fixed in #PR (not yet released) | Chain verification does not detect removal of the newest entries |
 | GAP-070 | Low | Open | Redaction matches a name as plain text in every company's log |
 | GAP-071 | Low | Open | Documents say auditors may read the audit log; the code does not allow it |

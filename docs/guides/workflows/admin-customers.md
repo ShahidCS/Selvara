@@ -144,7 +144,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 ## 6. Approval and segregation of duties
 
 - Create, suspend and reactivate are four-eyes between two different platform super admins, each in a live elevation: the requester can never approve or reject (server rule and database trigger on approval_votes); one vote decides; reason &gt;= 10 characters; requests expire after 24 hours.
-- The database applies the change only inside the approving transaction and re-checks that the approver is an elevated super admin (platform_create_company, platform_set_company_status, platform_admin_invite_link).
+- The database applies the change only inside the approving transaction and re-checks that the approver is an elevated super admin (platform_create_company, platform_set_company_status, platform_admin_invite_link). Row level security also refuses the application role any direct write to companies without a live elevation of an active platform super admin, and any write to platform staff (migration 0021, GAP-079).
 - Emailing the first admin's invitation link is a single elevated super admin action; the link goes only by email.
 - A request is refused when no second active super admin exists. Platform staff can never be a company admin (checked on request and in the database).
 - Support sessions are not elevations for changes: read-only, customer-granted, logged in the customer's own log; one live elevation or session per person.
@@ -233,4 +233,4 @@ From the [gap report](../../rbac-gap-report.md):
 |---|---|---|---|
 | GAP-077 | Medium | Open | A company can never be closed or deleted; end-of-contract deletion is not built |
 | GAP-078 | Low | Open | No way to re-issue an expired first-admin invitation |
-| GAP-079 | Medium | Open | Database lets any platform-flagged transaction write companies and platform staff without the elevation check |
+| GAP-079 | Medium | Fixed in #PR (not yet released) | Database lets any platform-flagged transaction write companies and platform staff without the elevation check |
