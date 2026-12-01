@@ -219,11 +219,11 @@
     },
     {
       "q": "File type and size limits?",
-      "a": "pdf, png, jpg, jpeg, txt, csv, md, json, docx, xlsx; at most 4 MB per file; at most 20 files per item; the content must match the extension (magic bytes, or valid UTF-8 text with no NUL byte); the file name is sanitised. Downloads are served from the storage domain as attachments, never from Selvara's origin."
+      "a": "Documents, spreadsheets, presentations and email (pdf, doc, docx, odt, txt, xls, xlsx, ods, csv, ppt, pptx, odp, eml, msg) and pictures (png, jpg, jpeg); md and json are no longer accepted. At most 4 MB per file, or less if a company admin lowered the company's limit (1 to 4 MB, Team & Rules > Uploads, audited); at most 20 files per item. The file name must be clean (no path, control, bidirectional or zero-width characters, no blocked inner extension such as invoice.pdf.exe); the content must match the extension; macros, scripts, embedded objects and encryption are refused; pictures are decoded and saved again without metadata. Downloads are served from the storage domain as attachments, never from Selvara's origin."
     },
     {
       "q": "Malware scanning?",
-      "a": "No, and that is an accepted risk (owner's decision, GAP-012: no scanning now; CONTROLS DATA-09). Before a file is stored, the server checks it: an allowed extension, at most 4 MB, content that matches the extension (magic bytes, or valid UTF-8 text), and active content (the EICAR test string; in docx/xlsx macros, ActiveX, OLE objects, embedded non-document files, external relationships other than hyperlinks, DDE; in PDF JavaScript, launch actions, attached files, rich media and XFA; CSV formulas; decompression bombs), which is refused with 422 and audited as file.refused. Stored files keep the content type of the allow-list, sit in a private bucket under the company's folder with generated names, and are only downloaded through 60-second signed links on the storage domain, as attachments."
+      "a": "Phase 1a (WS5, owner's decision D2): when SCANNER_URL and SCANNER_API_KEY are set, every upload is sent to the owner's scanner (POST {SCANNER_URL}/scan) before it is stored; infected or a failed scan refuses the file (422, file.refused), and the stored file records scan: Clean with the time. Without a scanner, files are stored as Not scanned, each upload logs upload.scan.skipped and /api/system/ready reports scanner: not configured. A scanner is required before production go-live (CONTROLS DATA-09, SUPABASE.md 4k). Before that, the server's own checks apply to every file: the name, the allow-list, the size, content that matches the extension, active content (the EICAR test string; macros, ActiveX, OLE objects, embedded non-document files, external relationships, altChunk, DDE; PDF JavaScript, additional and launch actions, attached files, rich media, XFA; CSV formulas; decompression bombs), encryption, and every attachment of an email or Outlook message, each refused with 422 and audited as file.refused."
     },
     {
       "q": "Can auditors download it and how?",
@@ -560,9 +560,9 @@
           "what": "upload"
         },
         {
-          "file": "front-end/src/server/ws/files.ts",
-          "find": "export function checkFile(name: unknown, bytes: Uint8Array)",
-          "what": "type, size, content and active-content checks"
+          "file": "front-end/src/server/upload/validate.ts",
+          "find": "export async function checkUpload(input: UploadInput, scanner: Scanner | null, now: number): Promise<UploadResult> {",
+          "what": "name, type, size, content, active-content, encryption and malware checks (WS5)"
         },
         {
           "file": "front-end/src/lib/rulesWs.ts",
@@ -1020,32 +1020,37 @@
       "id": "GAP-012",
       "title": "No anti-virus scanning of uploaded evidence",
       "category": "Not implemented",
-      "description": "Before this decision: uploads got type, size, magic-byte and active-content checks only, while the evidence checklist required malware scanning before real uploads and CONTROLS named a scanner phase that was not built. The owner decided not to scan now: an accepted risk, documented with the compensating controls as built (CONTROLS DATA-09, SOD_MATRIX, the evidence and vendor portal checklists, SECURITY.md, README).",
+      "description": "Before phase 1a: uploads got type, size, magic-byte and active-content checks only, while the evidence checklist required malware scanning; the owner first accepted the risk (v0.4.9), then reversed that decision (D2). Now: one upload module checks every file and sends it to the owner's scanner before it is stored when SCANNER_URL is set; without one, files are recorded as Not scanned and readiness says so. Configuring the scanner is a go-live item.",
       "evidence": [
         {
-          "file": "docs/security/CONTROLS.md",
-          "find": "**Uploaded files are not scanned for malware signatures: an accepted risk**",
-          "what": "the accepted risk and its compensating controls"
+          "file": "front-end/src/server/upload/validate.ts",
+          "find": "const s = await scanner.scan(bytes);",
+          "what": "every upload scanned before it is stored when a scanner is configured"
         },
         {
-          "file": "docs/guides/checklist/evidence.md",
-          "find": "(malware scanning: not done, an accepted risk, see the batch 4 note below)",
-          "what": "the checklist no longer requires a scan"
+          "file": "front-end/src/server/upload/scanner.ts",
+          "find": "if (!res.ok) throw new Error(`scanner answered ${res.status}`);",
+          "what": "a failed scan refuses the file (fails closed)"
         },
         {
-          "file": "front-end/src/server/ws/files.ts",
-          "find": "if (bytes.length > EVIDENCE_FILE_MAX) return { error: `File is too large (max ${EVIDENCE_FILE_MAX / 1024 / 1024} MB).` };",
-          "what": "compensating control: size limit (with the allow-list and content checks around it)"
+          "file": "front-end/src/server/upload/route.ts",
+          "find": "if (!scanner) logSecurityEvent({ event: \"upload.scan.skipped\"",
+          "what": "no scanner: logged on every upload"
         },
         {
-          "file": "front-end/src/server/ws/files.ts",
-          "find": "const threat = activeContent(ext, bytes);",
-          "what": "compensating control: active content refused"
+          "file": "front-end/src/server/core.ts",
+          "find": "return ok({ ready: true, scanner:",
+          "what": "readiness reports the scanner"
+        },
+        {
+          "file": "docs/guides/SUPABASE.md",
+          "find": "| **Malware scanner (required before go-live)** |",
+          "what": "go-live checklist requires a scanner"
         }
       ],
       "risk": "M",
-      "recommendation": "Add signature scanning (or quarantine until scanned) before files become downloadable.",
-      "fixed": "Accepted risk, documented in v0.4.9 (#173)"
+      "recommendation": "Configure SCANNER_URL and SCANNER_API_KEY in production (SUPABASE.md 4k) before customer data; check /api/system/ready says scanner: configured.",
+      "fixed": "#182 (not yet released) (scanner adapter built; owner's decision D2 replaced the accepted risk; scanner configuration is a go-live item)"
     },
     {
       "id": "GAP-013",

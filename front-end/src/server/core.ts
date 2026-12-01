@@ -285,10 +285,12 @@ async function afterPasskey(d: Deps, r: Req, tid: string, t: Ticket): Promise<Re
   t.method = "totp"; t.factorId = apps[0].id; delete t.challenge; await saveTicket(d, tid, t);
   return ok({ step: "mfa", ticket: tid, method: "totp" });
 }
-/** Readiness of the module database: 200 when DATABASE_URL works and the schema is current, 503 otherwise (the reason goes to the log only). */
+/** Readiness of the module database: 200 when DATABASE_URL works and the schema is current, 503 otherwise (the reason goes to the log only).
+ *  WS5: `scanner` says whether uploads are scanned for malware ("configured", "not configured" or "misconfigured"); it never makes the app
+ *  not ready (the deploy check, .github/scripts/smoke-ready.sh, reads only `ready`), the production go-live checklist requires "configured". */
 const ready: H = async (d, r) => {
   if (!d.db) return err(503, "The database is not configured.");
-  try { await d.db.ensureSchema(); return ok({ ready: true }); }
+  try { await d.db.ensureSchema(); return ok({ ready: true, scanner: d.scannerState ?? (d.scanner ? "configured" : "not configured") }); }
   catch (e) { logFailure("GET system/ready", e, r.headers["x-vercel-id"]); return err(503, "The database is not ready."); }
 };
 /** The session's person, role and company, and the other companies they may switch to. */

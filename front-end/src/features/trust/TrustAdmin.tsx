@@ -16,6 +16,7 @@ import { approvals } from "@/lib/approvals";
 import { useSyncExternalStore } from "react";
 import { g4Meta } from "@/services/ws";
 import { useLayer } from "@/hooks/useLayer";
+import { UploadHint, uploadAccept, uploadProblem, useUploadLimit } from "@/components/kit/UploadHint";
 
 const TABS: [string, string][] = [["resources", "Resources"], ["access", "Access & requests"], ["activity", "Activity & history"], ["chat", "Chatbot"]];
 const SEC = { margin: "0 0 8px" } as const;
@@ -26,7 +27,7 @@ const shortName = (s: string) => { const m = /^([A-Z])[a-z]+ (\S+)$/.exec(String
 /** Trust Center admin (source trustAdminView, lines 3369-3399). */
 export default function TrustAdmin({ L, setPublic }: { L: LayerApi; setPublic: () => void }) {
   useData();
-  const [tab, setTab] = useModState("trust.adm", "resources");
+  const [tab, setTab] = useModState("trust.adm", "resources"); const uploadMax = useUploadLimit();
   const reqCount = TRUST.requests.length;
   const canAct = hasRole(useApp((s) => s.role), "admin", "owner");
   const noRole = canAct ? null : "Only admin or owner can do this.";
@@ -61,6 +62,7 @@ export default function TrustAdmin({ L, setPublic }: { L: LayerApi; setPublic: (
       <>
       <ApprovalsPanel prefix="trust." title="Publishing approvals (four-eyes)" />
       <SectionsCard canAct={canAct} noRole={noRole} preview={setPublic} />
+      {API_ON && canAct ? <UploadHint surface="trust" id="trust-upload-hint" note="Document files are checked before they are stored." /> : null}
       <div className="panels" data-tour="trust-resources" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))", gridAutoRows: "min-content", alignContent: "start" }}>
         {DATA.trust.map((t, i) => (
           <div className="card" key={i}><div className="c-body">
@@ -70,7 +72,7 @@ export default function TrustAdmin({ L, setPublic }: { L: LayerApi; setPublic: (
               {API_ON ? <>
                 <button className="btn btn-secondary sm" disabled={!t.file} title={t.file ? undefined : "No file attached yet"} onClick={() => attempt(L, async () => { const { url } = await svc.resourceLink(i); window.open(url, "_blank", "noopener"); })}><Icon name="ext" />View</button>
                 {canAct ? <label className="btn btn-ghost sm" style={{ cursor: "pointer" }}><Icon name="plus" />{t.file ? "Replace file" : "Attach file"}
-                  <input type="file" style={{ display: "none" }} aria-label={"Attach file to " + t.name} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) attempt(L, async () => { await svc.uploadResourceFile(i, f); L.toast("File attached to " + t.name); bumpData(); }); }} /></label> : null}
+                  <input type="file" style={{ display: "none" }} aria-label={"Attach file to " + t.name} aria-describedby="trust-upload-hint" {...uploadAccept("trust")} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (!f) return; const bad = uploadProblem(f, "trust", uploadMax); if (bad) { L.toast(bad, false); return; } attempt(L, async () => { await svc.uploadResourceFile(i, f); L.toast("File attached to " + t.name); bumpData(); }); }} /></label> : null}
               </> : <button className="btn btn-secondary sm" onClick={() => L.toast("Opened " + t.name + " (demo)")}><Icon name="ext" />View</button>}
               <button className="btn btn-ghost sm" disabled={!canAct || !!t.publishPending} title={noRole || undefined} onClick={() => toggleVis(i)}>{t.access === "Public" ? "Make private" : t.publishPending ? "Awaiting approval" : "Request to make public"}</button>
             </div>

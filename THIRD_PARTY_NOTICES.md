@@ -25,7 +25,7 @@ project does not use (no `next/image`). They are not modified, are dynamically l
 sharp or libvips file or reference appears in what is shipped. Licence and source: https://github.com/lovell/sharp and
 https://github.com/libvips/libvips.
 
-## Production dependencies (85)
+## Production dependencies (87)
 
 | Package | Version | Licence | Optional |
 |---|---|---|---|
@@ -80,6 +80,7 @@ https://github.com/libvips/libvips.
 | client-only | 0.0.1 | MIT |  |
 | detect-libc | 2.1.2 | Apache-2.0 |  |
 | iceberg-js | 0.8.1 | MIT |  |
+| jpeg-js | 0.4.4 | BSD-3-Clause |  |
 | nanoid | 3.3.20 | MIT |  |
 | next | 16.4.6 | MIT |  |
 | pg | 8.23.1 | MIT |  |
@@ -93,6 +94,7 @@ https://github.com/libvips/libvips.
 | picocolors | 1.1.1 | ISC |  |
 | playwright | 1.65.1 | Apache-2.0 |  |
 | playwright-core | 1.65.1 | Apache-2.0 |  |
+| pngjs | 7.0.0 | MIT |  |
 | postcss | 8.5.23 | MIT |  |
 | postgres-array | 2.0.0 | MIT |  |
 | postgres-bytea | 1.0.1 | MIT |  |

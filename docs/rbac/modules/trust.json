@@ -256,7 +256,7 @@
     },
     {
       "case": "File upload rejected",
-      "behaviour": "Document files are checked (allowed type, at most 4 MB, content matches the extension, active content scan). Active content: 422, audited as file.refused and logged as a security event; other problems: 400. A file cannot be changed while the document's publication awaits approval (400)."
+      "behaviour": "Document files go through the platform's upload check (server/upload, WS5): a clean file name, documents, spreadsheets, presentations or email only (no pictures), the company's size limit (4 MB at most), content matching the extension, no active content or encryption (email attachments checked the same way), and the malware scanner when one is configured. Every refusal: 422 in plain words, audited as file.refused (with the surface and a reason code) and logged as a security event. A file cannot be changed while the document's publication awaits approval (400)."
     }
   ],
   "specific": [
@@ -637,8 +637,8 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "A document's file: storage configured; type, 4 MB, content and active content checked; replaces (and deletes) the previous file.",
-        "owner": "A document's file: storage configured; type, 4 MB, content and active content checked; replaces (and deletes) the previous file."
+        "admin": "A document's file: storage configured; name, type (documents, spreadsheets, presentations, email), the company's size limit, content, active content and encryption checked, and scanned when a scanner is configured; replaces (and deletes) the previous file.",
+        "owner": "A document's file: storage configured; name, type (documents, spreadsheets, presentations, email), the company's size limit, content, active content and encryption checked, and scanned when a scanner is configured; replaces (and deletes) the previous file."
       },
       "sources": [
         {
@@ -652,9 +652,9 @@
           "what": "administration needs admin or owner"
         },
         {
-          "file": "front-end/src/server/ws/files.ts",
-          "find": "export function checkFile(name: unknown, bytes: Uint8Array)",
-          "what": "file checks"
+          "file": "front-end/src/server/upload/validate.ts",
+          "find": "export async function checkUpload(input: UploadInput, scanner: Scanner | null, now: number): Promise<UploadResult> {",
+          "what": "name, type, size, content, active-content, encryption and malware checks (WS5)"
         }
       ]
     },

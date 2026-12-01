@@ -708,7 +708,11 @@ describe("database readiness (GET /api/system/ready)", () => {
   it("is 200 when the schema is current, and 503 with the reason only in the log when it is not", async () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     d.db = { ensureSchema: async () => {} } as unknown as Deps["db"];
-    expect(await call("GET", "system/ready")).toEqual(expect.objectContaining({ status: 200, body: { ready: true } }));
+    // WS5: the answer also says whether uploads are scanned for malware; it never makes the app not ready (smoke-ready.sh reads only `ready`)
+    expect(await call("GET", "system/ready")).toEqual(expect.objectContaining({ status: 200, body: { ready: true, scanner: "not configured" } }));
+    d.scannerState = "misconfigured";
+    expect(await call("GET", "system/ready")).toEqual(expect.objectContaining({ status: 200, body: { ready: true, scanner: "misconfigured" } }));
+    delete d.scannerState;
     d.db = { ensureSchema: async () => { throw upstream("db.schema", { code: "SCHEMA_OUTDATED", message: "database schema 2, this server needs 3: run the missing migrations" }, 503); } } as unknown as Deps["db"];
     expect(await call("GET", "system/ready")).toEqual(expect.objectContaining({ status: 503, body: { error: "The database is not ready." } }));
     expect(JSON.stringify(spy.mock.calls)).toContain("SCHEMA_OUTDATED");

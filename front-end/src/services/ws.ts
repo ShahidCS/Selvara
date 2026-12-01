@@ -53,7 +53,7 @@ export interface WsWork {
   reviews: { t: string; m: string; sev: string; path: string }[];
   kpis: { assigned: number; overdue: number; dueWeek: number; approvals: number };
 }
-export const wsMeta = createStore<{ members: WsMember[]; library: any[]; filesConfigured: boolean; loaded: Record<string, boolean>; error: string; tasks: WsTask[]; work: WsWork | null; /** C2: true while the records are being fetched (screens show their skeleton). */ loading?: boolean }>({ members: [], library: [], filesConfigured: false, loaded: {}, error: "", tasks: [], work: null });
+export const wsMeta = createStore<{ members: WsMember[]; library: any[]; filesConfigured: boolean; loaded: Record<string, boolean>; error: string; tasks: WsTask[]; work: WsWork | null; /** C2: true while the records are being fetched (screens show their skeleton). */ loading?: boolean; /** WS5: the company's upload limit in bytes, as the server last sent it (0: not yet known, 4 MB is shown) */ uploadMax?: number }>({ members: [], library: [], filesConfigured: false, loaded: {}, error: "", tasks: [], work: null });
 const fill = (arr: any[], items: any[]) => { arr.length = 0; arr.push(...items); };
 const setDelegations = (list: any[]) => delegations.set({ list: list.map((x) => ({ ...x, fromRoleId: "", toRoleId: "" })) });
 
@@ -93,7 +93,7 @@ const LOADERS: Record<string, (b: any) => void> = {
   access(b) { DATA.access = b.grants; fill(ACCESS_REQUESTS, b.requests); fill(ACCESS_REVIEWS, b.reviews); setApprovals(["access-request"], b.approvals); },
   evidence(b) {
     DATA.evidence = b.evidence;
-    wsMeta.set({ filesConfigured: !!b.filesConfigured });
+    wsMeta.set({ filesConfigured: !!b.filesConfigured, ...(b.uploadMax ? { uploadMax: b.uploadMax } : {}) });
     setApprovals(["evidence.delete"], b.approvals);
   },
   /** The risk register, its interested parties and snapshots; enterprise roll-ups are not kept in production yet. */
@@ -107,7 +107,7 @@ const LOADERS: Record<string, (b: any) => void> = {
   vendors(b) { DATA.vendors = b.vendors; fill(VENDOR_REQS, b.requests); setApprovals(["vendor.request.critical", "vendor.gate", "vendor.tier", "vendor.waiver", "vendor.portal.mfa-reset"], b.approvals); g4Meta.set({ contacts: b.contacts, vendorQs: b.questionnaires, mail: !!b.mail, portalContacts: b.portalContacts ?? [] }); },
   questionnaires(b) {
     DATA.questionnaires = b.questionnaires; fill(ANSWER_LIB, b.answers); fill(KB_DOCS, b.docs); setApprovals(["q.send"], b.approvals);
-    g4Meta.set({ assigned: b.assigned }); if (b.filesConfigured) wsMeta.set({ filesConfigured: true });
+    g4Meta.set({ assigned: b.assigned }); if (b.filesConfigured) wsMeta.set({ filesConfigured: true, ...(b.uploadMax ? { uploadMax: b.uploadMax } : {}) });
   },
   trust(b) {
     DATA.trust = b.resources; const p = b.public; g4Meta.set({ trustPublic: p, subscribers: b.subscribers ?? 0, trustPage: b.publicPage ?? null, trustSectionsPending: b.sectionsPending ?? null });
@@ -117,7 +117,7 @@ const LOADERS: Record<string, (b: any) => void> = {
     TRUST.accounts = b.accounts ?? []; TRUST.requests = b.requests ?? []; TRUST.decisions = b.decisions ?? []; TRUST.blocked = b.blocked ?? []; TRUST.chats = b.chats ?? [];
     TRUST.chatbot = b.chatbot ?? p.chatbot; TRUST.activity = b.activity ?? []; TRUST.modeHist = b.modeHist ?? [];
     if (b.approvals) setApprovals(["trust.publish", "trust.public-page", "trust.section-controls"], b.approvals);
-    if (b.filesConfigured) wsMeta.set({ filesConfigured: true });
+    if (b.filesConfigured) wsMeta.set({ filesConfigured: true, ...(b.uploadMax ? { uploadMax: b.uploadMax } : {}) });
   },
   commitments(b) {
     DATA.commitments = b.commitments; fill(STANDARD_TERMS, b.terms);

@@ -1,7 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { handle, RESPONSE_HEADERS } from "@/server/core";
 import { clientAddress, deps } from "@/server/env";
-import { EVIDENCE_FILE_MAX } from "@/lib/rulesWs";
+import { UPLOAD_MAX_BYTES } from "@/lib/uploadPolicy";
 
 /* The production API (/api/...), contract in docs/security/CONTROLS.md. Off (503) unless the Supabase environment is set.
    Bodies are read here, not by Next.js: JSON up to 16 KB everywhere, and the raw bytes of a file (at most 4 MB) only on
@@ -31,8 +31,8 @@ export default async function api(req: NextApiRequest, res: NextApiResponse) {
   const hook = isWebhook(req.method, path);
   let body: Record<string, unknown> = {}; let raw: Uint8Array | undefined;
   if (req.method !== "GET" && req.method !== "HEAD") {
-    const buf = await readBody(req, upload ? EVIDENCE_FILE_MAX : hook ? 512 * 1024 : LARGE_JSON[`${req.method} ${path.join("/")}`] ?? JSON_MAX);
-    if (!buf) { res.status(413).json({ error: upload ? `File is too large (max ${EVIDENCE_FILE_MAX / 1024 / 1024} MB).` : "Request too large." }); return; }
+    const buf = await readBody(req, upload ? UPLOAD_MAX_BYTES : hook ? 512 * 1024 : LARGE_JSON[`${req.method} ${path.join("/")}`] ?? JSON_MAX);
+    if (!buf) { res.status(413).json({ error: upload ? `This file is larger than the ${UPLOAD_MAX_BYTES / 1024 / 1024} MB limit.` : "Request too large." }); return; }
     if (upload) { raw = new Uint8Array(buf); body = { name: String(req.query.name ?? "").slice(0, 200) }; }
     else if (hook) raw = new Uint8Array(buf);
     else if (buf.length) {

@@ -4,6 +4,7 @@
 import questions from "@/data/vendorQuestions.json";
 import invite from "@/features/vendorportal/data/vendorInviteSeed.json";
 import { randInt, safeFileName, type UploadRule } from "@/lib/security";
+import { SURFACE_TYPES, UPLOAD_MAX_BYTES, precheckUpload } from "@/lib/uploadPolicy";
 
 export type Answer = "Y" | "P" | "N" | "NA";
 export const ANSWERS: { value: Answer; label: string }[] = [
@@ -24,7 +25,8 @@ export const INVITE = { customerName: invite.customerName, vendorSubject: invite
 export const MAX_COMMENT = 2000;
 export const IDLE_MS = 15 * 60 * 1000;
 export const SCAN_MS = 1200;
-export const VENDOR_UPLOAD_RULE: UploadRule = { maxBytes: 25 * 1024 * 1024, exts: ["pdf", "docx", "xlsx", "png", "jpg"] };
+/** WS5: the vendor portal surface of the platform's upload policy (lib/uploadPolicy.ts): documents, spreadsheets, presentations and email, 4 MB. */
+export const VENDOR_UPLOAD_RULE: UploadRule = { maxBytes: UPLOAD_MAX_BYTES, exts: [...SURFACE_TYPES["vendor-portal"]] };
 export const PREFILL_UPLOAD_RULE: UploadRule = { maxBytes: 5 * 1024 * 1024, exts: ["xlsx", "csv"] };
 
 /** Board copy (verbatim). Unknown invite, wrong address and expired link all share MSG.unverified (no account enumeration). */
@@ -107,11 +109,7 @@ export function clarReadiness(ids: string[], ans: Answers, notes: Record<string,
 /** The file types a rule accepts, for people: "PDF, DOCX, XLSX, PNG or JPG". */
 export const allowedTypes = (rule: UploadRule) => { const t = rule.exts.map((x) => x.toUpperCase()); return t.length > 1 ? `${t.slice(0, -1).join(", ")} or ${t[t.length - 1]}` : t.join(""); };
 export const maxMb = (rule: UploadRule) => Math.round(rule.maxBytes / 1024 / 1024);
-/** Why validateUpload refused a file and how to fix it, the sentence after "<name> can't be attached." */
-export function blockReason(file: { name: string; size: number }, rule: UploadRule): string {
-  const ext = (file.name.split(".").pop() || "").toLowerCase();
-  if (!rule.exts.includes(ext)) return `Use ${allowedTypes(rule)}.`;
-  if (file.size > rule.maxBytes) return `It is larger than ${maxMb(rule)} MB. Use a smaller file.`;
-  return "The file is empty. Choose another file.";
-}
+/** WS5: why the vendor portal refuses an evidence file (name, type or size, as the server would say it), the sentence after
+ *  "<name> can't be attached.", or null. The demonstration never reads the file's content. */
+export const evidenceProblem = (file: { name: string; size: number }): string | null => precheckUpload(file, "vendor-portal", VENDOR_UPLOAD_RULE.maxBytes);
 export const displayName = (n: string) => safeFileName(n, "file");

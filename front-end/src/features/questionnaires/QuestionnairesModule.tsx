@@ -7,6 +7,7 @@ import { ANSWER_LIB, KB_DOCS } from "@/lib/trustData";
 import * as svc from "@/features/questionnaires/services/questionnaires";
 import { ApprovalsPanel, WhyNot, attempt } from "@/components/kit/sodKit";
 import { askReason } from "@/components/kit/ReasonDialog";
+import { UploadHint, uploadAccept, uploadProblem, useUploadLimit } from "@/components/kit/UploadHint";
 import type { Approval } from "@/lib/approvals";
 import { QuestionnaireAnswers } from "./QuestionnaireAnswers";
 import { useGo, useRoute } from "@/lib/route";
@@ -42,7 +43,7 @@ type Answer = (typeof ANSWER_LIB)[number];
 
 function QuestionnairesList() {
   useData();
-  const L = useLayer(); const go = useGo();
+  const L = useLayer(); const go = useGo(); const uploadMax = useUploadLimit();
   const [view, setView] = useModState("questionnaires.view", "flight");
   const narrow = useNarrow();
   DATA.questionnaires.forEach((q: Quest) => svc.qidOf(q));
@@ -93,7 +94,7 @@ function QuestionnairesList() {
     : view === "library"
       ? <button className="btn btn-primary" data-tour="questionnaires-add-answer" onClick={() => go("/ws/questionnaires/answer")}><Icon name="plus" />Add answer</button>
       : API_ON ? <label className="btn btn-secondary" data-tour="questionnaires-upload" style={{ cursor: "pointer" }}><Icon name="plus" />Upload document
-          <input type="file" style={{ display: "none" }} aria-label="Upload document" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) attempt(L, async () => { const r = await svc.uploadKbDoc(f); L.toast(`${r.name} added to the knowledge base`); bumpData(); }); }} /></label>
+          <input type="file" style={{ display: "none" }} aria-label="Upload document" aria-describedby="kb-upload-hint" {...uploadAccept("kb")} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (!f) return; const bad = uploadProblem(f, "kb", uploadMax); if (bad) { L.toast(bad, false); return; } attempt(L, async () => { const r = await svc.uploadKbDoc(f); L.toast(`${r.name} added to the knowledge base`); bumpData(); }); }} /></label>
       : <button className="btn btn-secondary" data-tour="questionnaires-upload" onClick={() => L.toast("Upload document (demo)")}><Icon name="plus" />Upload document</button>;
 
   let body;
@@ -114,6 +115,7 @@ function QuestionnairesList() {
   } else {
     body = (
       <div style={{ padding: 12 }} data-tour="questionnaires-kb">
+        <div style={{ marginBottom: 8 }}><UploadHint surface="kb" id="kb-upload-hint" note={API_ON ? "Each document's name and content are checked before it is stored." : undefined} /></div>
         <Table cols={[{ t: "Document" }, { t: "Type" }, { t: "" }]}>
           {!KB_DOCS.length ? <tr><td colSpan={3} style={{ color: "var(--muted)" }}>No documents yet. Upload policies and reports you use to answer questionnaires.</td></tr> : null}
           {KB_DOCS.map((d, i) => (

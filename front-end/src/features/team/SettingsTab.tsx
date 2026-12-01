@@ -8,6 +8,7 @@ import { clampText } from "@/lib/security";
 import * as svc from "@/services/team";
 import { CredentialPolicy } from "./CredentialPolicy";
 import { SignInProtection } from "./SignInProtection";
+import { UploadLimit } from "./UploadLimit";
 
 /** Prototype: "settings" view. Every control applies as soon as it changes and confirms with a toast; the button records the settings in the audit log. */
 export function SettingsTab({ manage }: { manage: boolean }) {
@@ -68,6 +69,7 @@ export function SettingsTab({ manage }: { manage: boolean }) {
         <Segmented<string> label="AI agent track record" value={String(T.agentTrackRecord)} onChange={pickTrack}
           options={svc.TRACK_RECORD_CHOICES.map((c) => ({ value: String(c.value), label: c.label }))} />
       ) : <p style={{ margin: 0 }}>{svc.TRACK_RECORD_CHOICES.find((c) => c.value === T.agentTrackRecord)?.label ?? "3 suggestions"}. Only an admin can change it.</p>}
+      <div style={{ marginTop: 20 }}><UploadLimit manage={manage} /></div>
       <SignInProtection manage={manage} />
       <CredentialPolicy manage={manage} />
       {manage ? <button className="btn btn-primary sm" style={{ marginTop: 10 }} onClick={save}><Icon name="log" />Record settings in audit log</button> : <p className="field help" style={{ marginTop: 10 }}>Read-only for your role.</p>}

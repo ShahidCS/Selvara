@@ -129,10 +129,10 @@ One **private** Supabase Storage bucket holds every file Selvara stores: evidenc
 | Allowed MIME types (under additional configuration) | On, and paste the list below |
 
 ```text
-application/pdf, image/png, image/jpeg, text/plain, text/csv, text/markdown, application/json, application/vnd.openxmlformats-officedocument.wordprocessingml.document, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+application/pdf, application/msword, application/vnd.openxmlformats-officedocument.wordprocessingml.document, application/vnd.oasis.opendocument.text, text/plain, application/vnd.ms-excel, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/vnd.oasis.opendocument.spreadsheet, text/csv, application/vnd.ms-powerpoint, application/vnd.openxmlformats-officedocument.presentationml.presentation, application/vnd.oasis.opendocument.presentation, message/rfc822, application/vnd.ms-outlook, image/png, image/jpeg
 ```
 
-This is the list Selvara itself accepts (`.pdf`, `.png`, `.jpg`/`.jpeg`, `.txt`, `.csv`, `.md`, `.json`, `.docx`, `.xlsx`). Selvara also checks that each file's content matches its extension before storing it. Choose **Save** (or **Create bucket**).
+This is the list Selvara itself stores (since the phase 1a upload checks, WS5; `front-end/src/lib/uploadPolicy.ts`): documents `.pdf`, `.doc`, `.docx`, `.odt`, `.txt`; spreadsheets `.xls`, `.xlsx`, `.ods`, `.csv`; presentations `.ppt`, `.pptx`, `.odp`; email `.eml`, `.msg`; and pictures `.png`, `.jpg`/`.jpeg` (evidence only). `text/markdown` and `application/json` are no longer stored: remove them from an existing bucket. Selvara checks each file's name and content (and, when a scanner is set up, scans it, section 4k) before storing it. Choose **Save** (or **Create bucket**). **An existing bucket:** update its allowed MIME types to this list **before** deploying the release with the phase 1a upload checks, otherwise uploads of the new types fail with "mime type ... is not supported".
 
 **Step 3. Leave the policies empty.** In Storage, **Policies**, the `evidence` bucket must have **no** policies for the `anon` or `authenticated` roles. The browser never talks to Storage directly; the server uses the service role, which does not need a policy. If the dashboard offers a policy template, decline it.
 
@@ -310,6 +310,34 @@ The email copy needs the mail settings (4h). Then **destroy the private key file
 | "the storage bucket is not configured" | Set up the bucket (4d) |
 | Verify says "names a signing key this server does not know" | The checkpoint is from the other environment, or its public key was removed from the list |
 
+### 4k. Malware scanner (you, per project; required before go-live)
+
+Selvara checks every uploaded file's name and content itself (macros, scripts, embedded files, encryption, files that are not what their extension says; CONTROLS DATA-09). Recognising known malware needs a signature scanner, which you host: Selvara sends each upload to it before storing the file. Without one, uploads still work but are stored as **Not scanned**, each upload logs `upload.scan.skipped`, and `GET /api/system/ready` answers `"scanner": "not configured"` (it stays `"ready": true`). **A production deployment that holds customer data must have a scanner** (section 6).
+
+**What Selvara expects (the contract).** One HTTPS endpoint:
+
+| | |
+|---|---|
+| Request | `POST <SCANNER_URL>/scan`, header `Authorization: Bearer <SCANNER_API_KEY>`, header `Content-Type: application/octet-stream`, body: the file's bytes (at most 4 MB) |
+| Answer | `200` with JSON `{ "clean": true }` or `{ "clean": false, "signature": "<name of what was found>" }`; optionally `"engine": "<name and version>"` (recorded on the stored file) |
+| Failure | Any other status, any other body, a network error or no answer within `SCANNER_TIMEOUT_MS` (20 seconds by default): the upload is **refused** ("The file could not be scanned; try again later"), never stored unscanned |
+
+**Reference setup (one option; no credentials here).** A small container next to ClamAV:
+1. Run ClamAV's daemon (`clamd`) with `freshclam` updating its signatures at least hourly, on a host or container service you control in the EU (for example a small VM or a managed container in Frankfurt, near the Vercel functions). Do not expose `clamd`'s own port (3310) to the internet.
+2. In front of it, a minimal HTTP service (any language) that: accepts only `POST /scan` over HTTPS (TLS from your load balancer or a reverse proxy); compares the bearer token with its configured key in constant time and answers 401 otherwise; refuses bodies over 5 MB; streams the body to `clamd` with `INSTREAM`; answers `{ "clean": true }` for `OK`, `{ "clean": false, "signature": "<name>" }` for `FOUND`, and a 5xx for anything else (including `clamd` errors and size limits); logs no file content.
+3. Keep the wrapper's key in its own secret store; give it to Vercel as `SCANNER_API_KEY`. Rotate it by setting a second key in the wrapper, updating Vercel, redeploying, then removing the old key.
+4. Allow it enough capacity for your upload rate (each upload waits for its scan; Vercel functions stop after 60 seconds).
+
+**Set it in Vercel** (Production, and Preview with a staging scanner), then redeploy:
+
+| Name | Value | Secret |
+|---|---|---|
+| `SCANNER_URL` | the base address, for example `https://scanner.example.com` (Selvara calls `<SCANNER_URL>/scan`; https only) | no |
+| `SCANNER_API_KEY` | the wrapper's bearer token | **yes** |
+| `SCANNER_TIMEOUT_MS` | optional, 1000 to 55000; default 20000 | no |
+
+**Check it.** `GET /api/system/ready` answers `"scanner": "configured"` (`"misconfigured"` means the URL is not https or the key is missing: every upload is refused until you fix it). Upload a small PDF to an evidence item: the audit log entry `evidence.attachment.added` ends with `malware scan: Clean`. Upload a text file whose content is the EICAR test string: Selvara refuses it ("This file was flagged by the malware scanner"); Selvara also refuses that string itself, with or without a scanner. Team & Rules, **Uploads**, shows "Every upload is scanned".
+
 ## 5. First accounts (you, per project)
 
 Requests to join need a company admin to approve them, so create the first admin by hand (5a), then their company (5b).
@@ -418,6 +446,7 @@ Sign-in answers 409 "not an active member of any company": run section 5b for th
 | **Data processing agreement and security report** | Sign Supabase's DPA. Supabase's SOC 2 report is offered on higher plans, so check which plan you need for your vendor-risk file. |
 | **File storage, email and a production reviewer** | The `evidence` bucket (4d) holds every uploaded file; email (4h) is needed for password resets to reach real users; a required reviewer on the GitHub `production` environment makes each production deploy wait for approval. |
 | **Signed audit checkpoint** | The checkpoint signing key and public keys (4j), so the audit logs are protected against a rewrite inside the database; without them no checkpoint is made. |
+| **Malware scanner (required before go-live)** | `SCANNER_URL` and `SCANNER_API_KEY` set for production (4k), and `GET /api/system/ready` answering `"scanner": "configured"`. Without it uploads are stored unscanned (CONTROLS DATA-09). Also check the bucket's allowed MIME types match the list in 4d. |
 | **Human security review** | Review `front-end/src/server` and the migrations before go-live: all generated code, configuration and security controls need technical, security and management review. |
 
 ## What I need from you

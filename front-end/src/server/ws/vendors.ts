@@ -15,7 +15,8 @@
    confirmed (four-eyes `vendor.portal.mfa-reset`; never the requester). The approval empties the contact's authenticator record in the same
    unit of work (server/vendorportal.ts resetContactMfa: key and recovery codes gone, open portal sessions end) and the contact is emailed
    once it committed, without any secret. */
-import { isLogoDataUrl } from "@/lib/logoImage";
+import { isLogoDataUrl, LOGO_MAX_BYTES } from "@/lib/logoImage";
+import { cleanLogo } from "../upload";
 import { MFA_RESET_TTL_H, VENDOR_CRITICAL_TTL_H, VENDOR_FINDING_SEVS, VENDOR_OUTCOMES, VENDOR_TIER_LIST, VENDOR_TIER_MONTHS, addMonthsIso, certStateOf, isoDayOf, roleBlock, vendorManageBlock, vendorScore } from "@/lib/rulesWs";
 import { reasonBlock } from "@/lib/rules";
 import seed from "@/data/trustSeed.json";
@@ -272,11 +273,14 @@ export function vendorRoutes(h: WsHelpers) {
     await t.audit("vendor.reassessed", `${v.name}, score ${sc}, ${out}`, "Vendor");
     return { name: v.name, score: sc, outcome: out };
   });
-  /** R14: set or remove the vendor's logo (a small PNG, checked again here); no approval: it changes how the vendor looks, not its risk. */
+  /** R14: set or remove the vendor's logo (a small PNG, checked again here); no approval: it changes how the vendor looks, not its risk.
+   *  WS5: the logo is its own upload surface (PNG only); its pixels are decoded and encoded again here and only the new PNG is kept. */
   const logo = manage(async (_d, t, rec, b) => {
-    const v = rec.data; const next = b.logo === null ? null : b.logo;
-    if (next !== null && !isLogoDataUrl(next)) invalid("The logo must be a PNG image of at most 64 KB.");
-    if (next === null) delete v.logo; else v.logo = next as string;
+    const v = rec.data; const given = b.logo === null ? null : b.logo;
+    if (given !== null && !isLogoDataUrl(given)) invalid("The logo must be a PNG image of at most 64 KB.");
+    const next = given === null ? null : cleanLogo(given as string, LOGO_MAX_BYTES);
+    if (given !== null && next === null) invalid("The logo could not be read as a PNG picture. Choose another image.");
+    if (next === null) delete v.logo; else v.logo = next;
     await save(t, rec);
     await t.audit(next === null ? "vendor.logo.removed" : "vendor.logo.changed", v.name, "Vendor");
     return { name: v.name, logo: next };

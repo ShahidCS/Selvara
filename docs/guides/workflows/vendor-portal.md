@@ -112,7 +112,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Approve | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Company Admin: There is no accept step for the vendor's answers; the result is recorded as a reassessment in Third Parties. |
 | Reject / return | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Ask for a clarification on a submitted questionnaire: note of 10+ characters; portal: chosen questions, a new link is emailed. · Control, Policy & Risk Owner: Ask for a clarification on a submitted questionnaire: note of 10+ characters; portal: chosen questions, a new link is emailed. |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Upload attachment | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ⚠️ | ❌ | Vendor Contact: Only the account-less portal visitor, on questions still editable: pdf, docx, xlsx, png, jpg; 4 MB; content and active content checked; 60 an hour. Vendor-role members answer in text without files. |
+| Upload attachment | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ⚠️ | ❌ | Vendor Contact: Only the account-less portal visitor, on questions still editable: documents, spreadsheets, presentations and email (no pictures); the company's limit, 4 MB at most; name, content, active content and encryption checked, and the malware scan when configured; 60 an hour. Vendor-role members answer in text without files. |
 | Download / export | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Evidence through 60-second links, each audited (vendor.portal.file_opened). · Control, Policy & Risk Owner: Evidence through 60-second links, each audited (vendor.portal.file_opened). · Vendor Contact: File names are shown; there is no route for the vendor to download files. |
 | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
@@ -176,7 +176,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | Role downgraded mid-workflow | A Vendor-role member whose role changes to Employee keeps seeing and answering the questionnaire sent to them (the answer route checks only the contact's user id); changed to Risk Analyst or External Auditor they lose it (no Questionnaires module). A downgraded Admin or Owner loses the company-side actions at once. Portal visitors have no role. |
 | Record reassigned | Not implemented: the contact or invited address cannot be changed after sending. |
 | Plan limit reached | No plan limit. Fixed limits: one open questionnaire per vendor; link 30 days; 5 codes an hour per address and 30 per network address; 60 code checks an hour per network address; 60 evidence files an hour per address; 4 MB per file; 2,000 characters per comment. |
-| File upload rejected | Portal evidence must be pdf, docx, xlsx, png or jpg, at most 4 MB, with content matching the type, and is scanned for active content (scan.ts); active content: 422, recorded as file.refused in the customer's audit log; other problems: 400; too many: 429; a question that is not editable now: 409. Nothing is kept from a refused or failed upload. There is no malware signature scan: an accepted risk (owner's decision, CONTROLS DATA-09). |
+| File upload rejected | Portal evidence goes through the platform's upload check (server/upload, WS5): a clean file name; documents, spreadsheets, presentations or email only (pdf, doc, docx, odt, txt, xls, xlsx, ods, csv, ppt, pptx, odp, eml, msg; no pictures since phase 1a); the customer company's size limit (4 MB at most); content matching the type; no active content or encryption; every attachment of an email checked the same way; and the malware scanner when one is configured. Every refusal: 422, recorded as file.refused in the customer's audit log (attributed to the vendor contact, with the question id); too many: 429; a question that is not editable now: 409. Nothing is kept from a refused or failed upload. |
 
 ## Questions this module must answer
 
@@ -194,7 +194,7 @@ Portal: a 6-digit code by email, single use, 10 minutes, 5 tries; then a session
 
 **Upload limits?**
 
-Portal only: pdf, docx, xlsx, png, jpg; 4 MB; content must match the type; active content refused (macros, JavaScript, embedded objects, external links, oversized images); 60 files an hour per address; stored privately; served to the company only through 60-second links. Not scanned for malware signatures: an accepted risk (owner's decision, CONTROLS DATA-09). Members answer in free text with no files.
+Portal only: pdf, doc, docx, odt, txt, xls, xlsx, ods, csv, ppt, pptx, odp, eml, msg (no pictures since phase 1a); the customer company's limit, 4 MB at most; a clean file name; content must match the type; active content and encryption refused (macros, JavaScript, embedded objects, external links, oversized images; email attachments checked the same way); 60 files an hour per address; stored privately; served to the company only through 60-second links. Phase 1a (WS5, owner's decision D2): when SCANNER_URL and SCANNER_API_KEY are set, every upload is sent to the owner's scanner (POST {SCANNER_URL}/scan) before it is stored; infected or a failed scan refuses the file (422, file.refused), and the stored file records scan: Clean with the time. Without a scanner, files are stored as Not scanned, each upload logs upload.scan.skipped and /api/system/ready reports scanner: not configured. A scanner is required before production go-live (CONTROLS DATA-09, SUPABASE.md 4k). Members answer in free text with no files.
 
 **Who reviews the answers?**
 
@@ -223,7 +223,7 @@ From the [gap report](../../rbac-gap-report.md):
 | ID | Risk | Status | Finding |
 |---|---|---|---|
 | GAP-054 | Low | Open | A clarification link can never start a sign-in |
-| GAP-055 | Medium | Fixed in v0.4.9 (#173) (authenticator app built; malware scanning an accepted risk, documented) | Vendor portal has no MFA and no malware signature scan, which its checklist requires |
+| GAP-055 | Medium | Fixed in v0.4.9 (#173) (authenticator app built); #182, not yet released (malware scanning through the owner's scanner; configuring it is a go-live item) | Vendor portal has no MFA and no malware signature scan, which its checklist requires |
 | GAP-056 | Low | Open | Draft answers and views in the portal are not audit-logged |
 | GAP-057 | Low | Open | Answer rights follow the user id, not the Vendor role |
 | GAP-093 | Low | Fixed in #181 (not yet released) | An ordinary suspension leaves the vendor portal open |

@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import { Chip, Empty, Icon, Page, StatusChip, Table , SeverityBars, VendorTile } from "@/components/ui";
 import { useRef, useState } from "react";
-import { LOGO_ACCEPT, makeLogo } from "@/lib/logoImage";
+import { LOGO_ACCEPT, LOGO_UPLOAD_MAX, makeLogo } from "@/lib/logoImage";
+import { UploadHint } from "@/components/kit/UploadHint";
 import { addMonths, fmtDay, parseDay } from "@/lib/grcSod";
 import { useLayer } from "@/hooks/useLayer";
 import { wsLog } from "@/lib/audit";
@@ -179,7 +180,7 @@ function VendorLogo({ id, name, logo, can }: { id: string; name: string; logo?: 
           <button className="btn btn-secondary sm" disabled={busy} onClick={() => input.current?.click()}><Icon name="upload" />{logo ? "Change logo" : "Add logo"}</button>
           {logo ? <button className="btn btn-ghost sm" disabled={busy} onClick={() => void save(null)}><Icon name="trash" />Remove</button> : null}
         </div> : null}
-        {can ? <span className="cell-sub">PNG, JPEG or WebP, up to 2 MB. Stored as a small PNG.</span> : null}
+        {can ? <UploadHint surface="logo" maxBytes={LOGO_UPLOAD_MAX} compact note="Stored as a 128-pixel PNG, without metadata." /> : null}
         {err ? <p className="advisory" role="alert" style={{ margin: 0 }}><Icon name="alert" /><span>{err}</span></p> : null}
       </div>
     </div></div>

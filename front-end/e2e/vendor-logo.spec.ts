@@ -14,7 +14,7 @@ test("vendor logo: add, shown in the list, refused for other types, then removed
   const card = p.locator(".card").filter({ has: p.getByRole("heading", { level: 2, name: "Logo" }) });
   await expect(card).toContainText("A letter tile is shown");
   await card.locator('input[type="file"]').setInputFiles({ name: "logo.svg", mimeType: "image/svg+xml", buffer: Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'/>") });
-  await expect(card.getByRole("alert")).toContainText("Choose a PNG, JPEG or WebP image.");
+  await expect(card.getByRole("alert")).toContainText("Choose a PNG image."); // WS5: the logo surface takes PNG only
   await card.locator('input[type="file"]').setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: PNG_1PX });
   await expect(card).toContainText("Shown in lists and on this page.");
   await expect(card.locator(".vendor-tile.img")).toBeVisible();

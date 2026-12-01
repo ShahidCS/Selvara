@@ -10,6 +10,7 @@ import { compose, mailerFromEnv, type Mailer, type MailMessage } from "@/server/
 import { VCOOKIE } from "@/server/visitor";
 import type { Deps } from "@/server/types";
 import { totpAt } from "@/lib/totp";
+import { png } from "./uploadFixtures";
 
 /* Production programme, group 8b (email; the standalone vendor portal) through `handle`, against the in-memory stand-ins and a stand-in mailer
    that keeps what would be sent (nothing leaves the test). Checked against docs/architecture/inventory/group8-admin-billing-email.md,
@@ -126,12 +127,19 @@ describe("standalone vendor portal", () => {
     const items = Object.fromEntries(Q.map((id) => [id, { answer: "Y", comment: `Answer for ${id}` }]));
     await call("POST", "vendor-portal/draft", { items }, vc);
     expect(body<{ error: string }>(await call("POST", "vendor-portal/submit", {}, vc)).error).toBe(`${CRIT.length} "Yes" answers on required items still need evidence attached.`);
-    expect((await call("POST", "vendor-portal/files/G1", { name: "cert.pdf" }, vc, new TextEncoder().encode("not a pdf"))).status).toBe(400); // content checked
-    // SEC-18: active content is refused (422) and recorded in the customer's audit log; nothing is stored
+    // WS5: every refusal is a 422 in plain words, recorded in the customer's audit log (attributed to the vendor contact); nothing is stored
+    expect((await call("POST", "vendor-portal/files/G1", { name: "cert.pdf" }, vc, new TextEncoder().encode("not a pdf"))).body).toEqual({ error: "File contents don't match its extension." }); // content checked
     const js = new TextEncoder().encode("%PDF-1.7\n1 0 obj<< /S /JavaScript /JS (app.alert(1)) >>endobj\n");
     const refused = await call("POST", "vendor-portal/files/G1", { name: "cert.pdf" }, vc, js);
-    expect(refused.status).toBe(422); expect(body<{ error: string }>(refused).error).toMatch(/^This file was refused because it contains JavaScript/);
-    expect(log("file.refused").map((x) => x.target)).toEqual(["Vendor portal G1: cert.pdf: it contains JavaScript"]);
+    expect(refused.status).toBe(422); expect(body<{ error: string }>(refused).error).toMatch(/^This file contains macros, scripts/);
+    // WS5: the vendor portal no longer takes pictures (documents, spreadsheets, presentations and email only)
+    expect((await call("POST", "vendor-portal/files/G1", { name: "badge.png" }, vc, png())).body).toEqual({ error: expect.stringMatching(/^This file type isn't allowed here/) });
+    expect(log("file.refused").map((x) => [x.actor, x.target])).toEqual([
+      ["Vendor contact c•••@vendor.example", "Vendor portal G1: cert.pdf: mismatch (no %PDF- header)"],
+      ["Vendor contact c•••@vendor.example", "Vendor portal G1: cert.pdf: active-content (JavaScript)"],
+      ["Vendor contact c•••@vendor.example", "Vendor portal G1: badge.png: type-not-allowed (.png on vendor-portal)"],
+    ]);
+    expect(body<{ uploadMax: number }>(await call("GET", "vendor-portal/questionnaire", {}, vc)).uploadMax).toBe(4 * 1024 * 1024);
     for (const id of CRIT) expect((await call("POST", `vendor-portal/files/${id}`, { name: `${id}.pdf` }, vc, PDF)).status).toBe(200);
     expect((await call("POST", "vendor-portal/submit", {}, vc)).status).toBe(200);
     expect(log("vendor.questionnaire.submitted")[0].actor).toBe("Vendor contact c•••@vendor.example");

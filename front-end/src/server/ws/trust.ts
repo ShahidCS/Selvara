@@ -31,9 +31,10 @@ import { createHmac } from "node:crypto";
 import { DOMAIN_RE, isoDayOf, trustManageBlock } from "@/lib/rulesWs";
 import { isNdaDoc, isTrustSection, NDA_DOCS, sectionLabel, sectionsOf, visibleDocs, type TrustSection, type TrustSections } from "@/lib/trustSections";
 import type { Deps } from "../types";
-import { approvalsView, err, invalid, membersOf, missing, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers, refuseFile } from "./common";
+import { approvalsView, err, invalid, membersOf, missing, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
 import type { Control } from "./assurance";
-import { checkFile } from "./files";
+import { acceptUpload, uploadLimitMb, type ScanRecord } from "../upload";
+import { uploadLimitBytes } from "@/lib/uploadPolicy";
 import { pendingOf, registerFourEyes } from "./foureyes";
 import type { Answer } from "./questionnaires";
 import type { Actor, Rec, WsTx } from "./store";
@@ -41,7 +42,7 @@ import type { Vendor } from "./vendors";
 import { mailConfigured, sendMail } from "../mail";
 import { companyClosing, NOT_AVAILABLE } from "../closing";
 
-export interface Resource { id: string; name: string; access: "Public" | "On request, NDA"; status: "Active"; editedBy: string; editedById: string; approvedBy?: string; at: string; file?: { path: string; name: string; size: number; type: string } }
+export interface Resource { id: string; name: string; access: "Public" | "On request, NDA"; status: "Active"; editedBy: string; editedById: string; approvedBy?: string; at: string; file?: { path: string; name: string; size: number; type: string; /** WS5 */ sha256?: string; scan?: ScanRecord } }
 /** One viewer of an account: `key` is `u:<user id>` for a member or `e:<keyed hash of the address>` for a visitor; `email` is for display
  *  and email only. `nda`: when and by whom this viewer accepted the NDA. */
 export interface Person { key: string; email: string; nda?: { at: string; by: string }; /** GAP-061: the document ids granted to this person */ access?: string[] }
@@ -226,7 +227,7 @@ export function trustRoutes(h: WsHelpers) {
     const nameOf = (id: string) => resources.find((x) => x.id === id)?.name ?? "";
     const grantText = (q: TrustRequest) => (q.granted?.length ? `${q.resource}: ${q.granted.map(nameOf).filter(Boolean).join(", ")}` : q.resource);
     return {
-      resources, public: pub, filesConfigured: d.files.configured,
+      resources, public: pub, filesConfigured: d.files.configured, uploadMax: uploadLimitBytes(await uploadLimitMb(t)),
       accounts: (await accountsOf(d, t)).map(({ data: a }) => {
         const people = (a.people ?? []).map((p) => ({ email: p.email, nda: p.nda ? `Accepted ${p.nda.at}` : "Pending", access: personAccess(p).map(nameOf).filter(Boolean) })); const n = people.filter((p) => p.nda !== "Pending").length;
         return { id: a.id, company: a.company, domain: a.domain, status: a.status, revokeReason: a.revokeReason, viewers: people.map((p) => p.email), people,
@@ -395,14 +396,13 @@ export function trustRoutes(h: WsHelpers) {
   const upload = wsRoute(h, "trust", async (d, r, c) => {
     refuse(trustManageBlock(c.actor.role));
     if (!d.files.configured) invalid("File storage is not set up yet. Ask your administrator to configure it.");
-    const chk = checkFile(r.body.name, r.raw ?? new Uint8Array()); if ("error" in chk) await refuseFile(d, c.actor, chk, r.body.name);
-    const f = chk as { name: string; ext: string; type: string };
+    const f = await acceptUpload(d, c.actor, r, "trust"); // WS5: name, type, size, content, malware scan
     return tx(d, c, async (t) => {
       const rec = (await t.get<Resource>("trust-resource", str(r.path[3], 20))) ?? missing("Resource"); const x = rec.data;
       if ((await pendingOf(t, TRUST_KINDS)).some((a) => a.payload.resourceId === x.id)) invalid("Publishing is awaiting approval. Withdraw it before changing the file.");
       const wasPublic = x.access === "Public"; if (wasPublic) { x.access = "On request, NDA"; delete x.approvedBy; } // a new file is approved again before it is public
-      const path = `${c.actor.tenantId}/TRUST/${crypto.randomUUID()}.${f.ext}`; await d.files.put(path, r.raw!, f.type);
-      const old = x.file?.path; x.file = { path, name: f.name, size: r.raw!.length, type: f.type }; x.editedBy = c.actor.name; x.editedById = c.actor.id;
+      const path = `${c.actor.tenantId}/TRUST/${crypto.randomUUID()}.${f.ext}`; await d.files.put(path, f.bytes, f.type);
+      const old = x.file?.path; x.file = { path, name: f.name, size: f.size, type: f.type, sha256: f.sha256, scan: f.scan }; x.editedBy = c.actor.name; x.editedById = c.actor.id;
       await t.update("trust-resource", rec.id, x, rec.version);
       if (old) await d.files.remove([old]).catch(() => undefined);
       await t.audit("trust.resource.file", `${x.name}: ${f.name}${wasPublic ? "; back to on request until its publication is approved again" : ""}`, "Policy");

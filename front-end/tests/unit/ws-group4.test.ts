@@ -8,6 +8,7 @@ import { MemoryWsStore } from "@/server/ws/store";
 import { MemoryFileStore } from "@/server/ws/files";
 import type { Deps } from "@/server/types";
 import { totpAt } from "@/lib/totp";
+import { enc, png } from "./uploadFixtures";
 
 /* Production programme, group 4 (Vendors, the Vendor role's questionnaires, Questionnaires, Trust Center, Commitments) through `handle`, as /api runs it, against the in-memory stand-ins.
    Checked against the inventory in docs/architecture/inventory/group4-vendors-portal-questionnaires-trust-commitments.md. Synthetic people only. */
@@ -184,7 +185,9 @@ describe("questionnaires", () => {
     expect((await call("POST", `ws/answer-library/${id}/verify`, {}, casey.cookie)).status).toBe(403);
     // knowledge base files
     const kb = await call("POST", "ws/kb-docs", {}, priya.cookie, new TextEncoder().encode("policy text"));
-    expect(kb.status).toBe(400); // no name
+    expect(kb.status).toBe(422); // no name (WS5: refused by the upload check, audited)
+    expect((await call("POST", "ws/kb-docs", { name: "chart.png" }, priya.cookie, png())).body).toEqual({ error: expect.stringMatching(/^This file type isn't allowed here/) }); // WS5: no pictures in the knowledge base
+    expect((await call("POST", "ws/kb-docs", { name: "policy.txt" }, priya.cookie, enc("Synthetic policy text"))).status).toBe(200);
   });
 });
 
@@ -308,16 +311,20 @@ describe("commitments", () => {
 });
 
 describe("vendor logos (reference review R14)", () => {
-  const PNG = "data:image/png;base64," + Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40)]).toString("base64");
+  // WS5: a real (synthetic) PNG with a text chunk: the server decodes and encodes it again, so the stored logo has the pixels only
+  const PNG = "data:image/png;base64," + Buffer.from(png(4, 4, { type: "tEXt", data: enc("Comment\u0000synthetic note") })).toString("base64");
+  const SIG_ONLY = "data:image/png;base64," + Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40)]).toString("base64");
   it("accepts only a small PNG data URL, lets admins and owners set or remove it, and logs the change", async () => {
     const { jordan, owen, ana } = await team();
     await call("POST", "ws/vendors", { name: "Ledgerly", tier: "Low", score: "70" }, jordan.cookie);
     const set = (logo: unknown, c = jordan.cookie) => call("POST", "ws/vendors/V-001/logo", { logo }, c);
     for (const bad of ["data:image/svg+xml;base64,PHN2Zy8+", "data:image/png;base64," + Buffer.from("<script>alert(1)</script>").toString("base64"), "https://cdn.example.test/logo.png", 42,
-      "data:image/png;base64," + Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(70 * 1024)]).toString("base64")]) expect((await set(bad)).status).toBe(400);
+      "data:image/png;base64," + Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(70 * 1024)]).toString("base64"),
+      SIG_ONLY /* WS5: the PNG signature alone is no longer enough: the picture must decode */]) expect((await set(bad)).status).toBe(400);
     expect((await set(PNG, ana.cookie)).status).toBe(403);
     expect((await set(PNG, owen.cookie)).status).toBe(200);
-    expect((await vdata(jordan.cookie)).vendors[0].logo).toBe(PNG);
+    const stored = (await vdata(jordan.cookie)).vendors[0].logo as string;
+    expect(stored.startsWith("data:image/png;base64,")).toBe(true); expect(stored).not.toBe(PNG); expect(Buffer.from(stored.slice(22), "base64").includes("synthetic")).toBe(false);
     expect(log("vendor.logo.changed").at(-1)?.target).toBe("Ledgerly");
     expect((await set(null)).status).toBe(200);
     expect((await vdata(jordan.cookie)).vendors[0].logo).toBeUndefined();
