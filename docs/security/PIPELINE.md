@@ -164,6 +164,16 @@ git tag -s v1.2.3 -m "v1.2.3"
 git push origin v1.2.3
 ```
 
+**The version bump pull request** changes `front-end/package.json` (and its lockfile) and turns `## [Unreleased]` in `CHANGELOG.md` into `## [x.y.z] - YYYY-MM-DD`, in the same pull request. Then run `node .github/scripts/generate-rbac.mjs`: it regenerates the README's release badge, status, Production row, migration range and framework figures, and refuses to run if the two versions differ or if the newest migration differs from `SCHEMA_VERSION`. The README's hand-written parts are not generated, so the same pull request also reviews them against the release notes and corrects what the release changed:
+
+- section 1, Project status: the other rows, and "What production still needs";
+- section 2, Architecture: components, background jobs, authentication, the audit log and its limits;
+- section 3, Production setup: variables, provisioning, sign-in and MFA, backups, the hardening checklist and troubleshooting;
+- section 6, Data protection: the "Not implemented or open" column;
+- section 8, Document history: a row for the release.
+
+Anything a release fixes that the README still lists as **Not implemented** or as a limit is a defect in the bump.
+
 `release.yml` then verifies that the tag is annotated, that GitHub reports its signature as verified, that its commit is on `main`, and that the tag equals the `package.json` version. After CI and the security gates pass, the production deployment **waits for approval** in the `production` environment. A reviewer should open the run first and check that every gate is green. After deployment the GitHub Release is created with the SBOM, the checksum and the signature.
 
 **Rollback:** promote the previous deployment from the Vercel dashboard, or tag a new patch release. Do not delete or move tags (the ruleset prevents it).
