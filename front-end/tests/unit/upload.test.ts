@@ -325,6 +325,10 @@ describe("WS5: the documentation matches the policy", () => {
   it("the storage bucket's allowed MIME types (SUPABASE.md 4d) are exactly the content types Selvara stores", () => {
     const md = readFileSync(resolve(__dirname, "../../../docs/guides/SUPABASE.md"), "utf8");
     const list = md.match(/```text\n(application\/pdf, [^\n]+)\n```/)![1].split(", ");
-    expect(new Set(list)).toEqual(new Set(Object.values(FILE_TYPES)));
+    // The server also stores the daily signed audit checkpoint (src/server/checkpoint.ts) as application/json under platform/; user uploads
+    // of .json are refused by the upload check before they reach the bucket.
+    const checkpoint = readFileSync(resolve(__dirname, "../../src/server/checkpoint.ts"), "utf8");
+    expect(checkpoint).toContain('"application/json"');
+    expect(new Set(list)).toEqual(new Set([...Object.values(FILE_TYPES), "application/json"]));
   });
 });
