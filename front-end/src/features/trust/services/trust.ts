@@ -13,7 +13,7 @@ import { nowStamp } from "@/lib/format";
 import { clampText, isEmail } from "@/lib/security";
 import { ANSWER_LIB, TRUST, TRUST_FAQ, viewersOf } from "@/lib/trustData";
 import { isNdaDoc, NDA_DOCS, sectionLabel, type TrustSection } from "@/lib/trustSections";
-import { apiFetch, viaApi } from "@/services/http";
+import { viaApi } from "@/services/http";
 import { wsPost, wsUpload } from "@/services/ws";
 
 const enc = encodeURIComponent;
@@ -211,6 +211,4 @@ export function requestAccess(email: string, reason: string) {
 
 /* ---- production only: document files, links and the NDA (server/ws/trust.ts) ---- */
 export const uploadResourceFile = (i: number, file: File) => wsUpload<{ name: string }>(`/ws/trust/resources/${enc(DATA.trust[i]?.id ?? "")}/file`, file);
-export const resourceLink = (i: number) => apiFetch<{ url: string }>(`/ws/trust/resources/${enc(DATA.trust[i]?.id ?? "")}/link`);
-export const resourceLinkById = (id: string) => apiFetch<{ url: string }>(`/ws/trust/resources/${enc(id)}/link`);
 export const acceptNda = () => wsPost<{ ok: boolean }>("/ws/trust/nda", {});

@@ -1,4 +1,6 @@
 import { AIPanel, Chip, Icon, Page, StatusChip, Switch, Table, Empty } from "@/components/ui";
+import { AttachmentActions } from "@/components/kit/Attachment";
+import { memberFile } from "@/services/files";
 import { fmtDay, parseDay } from "@/lib/grcSod";
 import type { LayerApi } from "@/components/shell/LayerProvider";
 import { DATA } from "@/lib/data";
@@ -70,10 +72,10 @@ export default function TrustAdmin({ L, setPublic }: { L: LayerApi; setPublic: (
             <div style={{ fontSize: ".78125rem", color: "var(--muted)", marginTop: 8 }}><Icon name={t.access === "Public" ? "check" : "access"} /> {t.access}{API_ON && t.file ? ` · ${t.file.name}` : ""}</div>
             <div className="btngrp" style={{ marginTop: 12 }}>
               {API_ON ? <>
-                <button className="btn btn-secondary sm" disabled={!t.file} title={t.file ? undefined : "No file attached yet"} onClick={() => attempt(L, async () => { const { url } = await svc.resourceLink(i); window.open(url, "_blank", "noopener"); })}><Icon name="ext" />View</button>
+                {t.file ? <AttachmentActions file={{ name: t.file.name, base: memberFile("trust", String(t.id), String(t.id)), can: t.file.can }} /> : <span className="field help" style={{ margin: 0 }}>No file attached yet</span>}
                 {canAct ? <label className="btn btn-ghost sm" style={{ cursor: "pointer" }}><Icon name="plus" />{t.file ? "Replace file" : "Attach file"}
                   <input type="file" style={{ display: "none" }} aria-label={"Attach file to " + t.name} aria-describedby="trust-upload-hint" {...uploadAccept("trust")} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (!f) return; const bad = uploadProblem(f, "trust", uploadMax); if (bad) { L.toast(bad, false); return; } attempt(L, async () => { await svc.uploadResourceFile(i, f); L.toast("File attached to " + t.name); bumpData(); }); }} /></label> : null}
-              </> : <button className="btn btn-secondary sm" onClick={() => L.toast("Opened " + t.name + " (demo)")}><Icon name="ext" />View</button>}
+              </> : <AttachmentActions file={{ name: t.name }} />}
               <button className="btn btn-ghost sm" disabled={!canAct || !!t.publishPending} title={noRole || undefined} onClick={() => toggleVis(i)}>{t.access === "Public" ? "Make private" : t.publishPending ? "Awaiting approval" : "Request to make public"}</button>
             </div>
           </div></div>

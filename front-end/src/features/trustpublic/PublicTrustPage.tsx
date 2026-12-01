@@ -4,6 +4,8 @@ import Link from "next/link";
 import { Chip, Icon, StatusChip, Empty, Skeleton } from "@/components/ui";
 import { ApiError, apiFetch, API_MODE } from "@/services/http";
 import { NDA_DOCS, ndaCountText } from "@/lib/trustSections";
+import { AttachmentActions } from "@/components/kit/Attachment";
+import { publicTrustFile } from "@/services/files";
 
 /* The public Trust Center for visitors without an account (production programme group 8b; server/trustpublic.ts). Anyone sees what the
    company publishes and opens public documents; to request the others, accept the NDA or subscribe, a visitor confirms a work email with a
@@ -34,7 +36,6 @@ export default function PublicTrustPage({ code }: { code: string }) {
   }, [base]);
   const say = (text: string, ok = true) => setNote({ text, ok });
   const act = async (fn: () => Promise<unknown>, done: string) => { try { await fn(); say(done); await reload(); } catch (e) { say(msg(e), false); } };
-  const open = async (d: Doc) => { try { const r = await apiFetch<{ url: string }>(`${base}/documents/${encodeURIComponent(d.id)}/link`); window.open(r.url, "_blank", "noopener"); } catch (e) { say(msg(e), false); } };
   if (API_MODE !== "http") return <Shell title="Trust Center"><Card title="Public Trust Center"><p style={{ margin: 0 }}>This page is part of the production build. In this demonstration, preview the public page from Trust Center in the workspace.</p><p style={{ margin: 0, display: "flex", gap: 8, flexWrap: "wrap" }}><Link className="btn btn-primary sm" href="/ws/trust">Open Trust Center in the workspace</Link><Link className="btn btn-secondary sm" href="/login">Sign in</Link></p></Card></Shell>;
   if (state === "loading") return <Shell title="Trust Center"><Skeleton /></Shell>;
   if (state === "missing" || !v) return <Shell title="Trust Center"><Card title="This Trust Center is not public">Check the address, or ask your contact at the company for their Trust Center link.</Card></Shell>;
@@ -50,7 +51,7 @@ export default function PublicTrustPage({ code }: { code: string }) {
               <div key={d.id} style={{ display: "flex", gap: 10, alignItems: "center", padding: "8px 0", borderTop: "1px solid var(--line)", flexWrap: "wrap" }}>
                 <span style={{ flex: "1 1 200px" }} className="strong">{d.name}</span>
                 {d.access === "Public" ? <Chip cls="ok" icon="check">Public</Chip> : <Chip cls="neutral" icon="access">Shared with you, NDA</Chip>}
-                {d.open && d.file ? <button className="btn btn-ghost sm" aria-label={`Open ${d.name}`} onClick={() => open(d)}><Icon name="ext" />Open</button>
+                {d.open && d.file ? <AttachmentActions file={{ name: d.name, base: publicTrustFile(code, d.id) }} />
                   : !d.file ? <span className="field help" style={{ margin: 0 }}>No file yet</span> : <span className="field help" style={{ margin: 0 }}>Accept the NDA to open it</span>}
               </div>
             ))}

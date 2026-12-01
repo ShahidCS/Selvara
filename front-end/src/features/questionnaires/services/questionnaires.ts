@@ -166,6 +166,5 @@ export function submitVendorQuestionnaire(answers: string[]) {
 
 /* ---- production only: knowledge-base files and the Vendor-role member's own questionnaires (server/ws/questionnaires.ts, vendors.ts) ---- */
 export const uploadKbDoc = (file: File) => wsUpload<{ id: string; name: string }>("/ws/kb-docs", file);
-export const kbDocLink = (id: string) => apiFetch<{ url: string }>(`/ws/kb-docs/${encodeURIComponent(id)}/link`);
 export const saveAssigned = (id: string, answers: string[]) => wsPost<number>(`/ws/vendor-questionnaires/${encodeURIComponent(id)}/answers`, { answers });
 export const submitAssigned = (id: string, answers: string[]) => wsPost<number>(`/ws/vendor-questionnaires/${encodeURIComponent(id)}/submit`, { answers });

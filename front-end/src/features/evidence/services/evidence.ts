@@ -3,6 +3,8 @@
  * (not yet existing) API, which must re-validate every field, enforce authorization, scan/store uploaded files and own review/deletion state. */
 import { DATA } from "@/lib/data";
 import { nowStamp } from "@/lib/format";
+import { sizeText } from "@/lib/uploadPolicy";
+import { dropDemoFile } from "@/lib/demoFiles";
 import { wsLog } from "@/lib/audit";
 import { getActor, SodError } from "@/lib/sod";
 import { approve as engineApprove, getApproval, reject as engineReject, requestApproval, sweepExpired, whyCannotApprove as engineWhy, withdraw as engineWithdraw } from "@/lib/approvals";
@@ -165,10 +167,11 @@ export function withdrawDelete(id: string) {
     engineWithdraw(a.id); wsLog("evidence.delete.withdrawn", `${e.id} (${a.id})`, "Control"); return true;
   }, () => send<boolean>("POST", `/evidence/${enc(id)}/delete-requests/withdraw`));
 }
-export function addAttachment(id: string, name: string) {
+/** The demonstration: a file name, or a file chosen in this tab (`local`: its id in lib/demoFiles.ts and its size), kept in the browser only. */
+export function addAttachment(id: string, name: string, local?: { id: string; bytes: number }) {
   return viaApi(() => {
     const e = need(id); guard(whyCannotWrite()); assertNotFrozen("evidence", id, "file upload");
-    e.attachments.push({ name, size: demoSize(name, 60, 700), by: getActor().name });
+    e.attachments.push({ name, size: local ? sizeText(local.bytes) : demoSize(name, 60, 700), by: getActor().name, ...(local ? { localId: local.id } : {}) });
     touch(e, "attachment added");
     wsLog("evidence.attachment.added", `${e.id} v${e.ver}: ${name}`, "Control");
     return e;
@@ -178,7 +181,7 @@ export function removeAttachment(id: string, index: number) {
   return viaApi(() => {
     const e = need(id); guard(whyCannotRemoveFile(e)); assertNotFrozen("evidence", id, "file removal");
     const f = e.attachments[index];
-    e.attachments.splice(index, 1);
+    e.attachments.splice(index, 1); dropDemoFile(f?.localId);
     touch(e, "attachment removed");
     wsLog("evidence.attachment.removed", `${e.id} v${e.ver}: ${f ? f.name : ""}`, "Control");
     return f as { name: string; size: string } | undefined;
@@ -202,4 +205,3 @@ export function createVersion(id: string, note: string) {
 /** Uploads a file (at most 4 MB; the server checks its type and content and stores it privately for the company). */
 export const uploadAttachment = (id: string, file: File) => wsUpload<{ id: string }>(`/ws/evidence/${enc(id)}/files`, file);
 /** A short-lived download link for a stored file (the download is recorded in the audit log). */
-export const attachmentLink = (id: string, fileId: string) => wsPost<{ url: string }>(`/ws/evidence/${enc(id)}/files/${enc(fileId)}/download`);

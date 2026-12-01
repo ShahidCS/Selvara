@@ -40,7 +40,7 @@ export const TRUST: {
 /** `author`/`editedBy`: who wrote or last changed the answer (never allowed to verify it); `verifiedBy`: the different admin/owner who did. */
 export interface AnswerLibEntry { id?: string; q: string; a: string; verified: boolean; uses: number; author?: string; editedBy?: string; verifiedBy?: string }
 export const ANSWER_LIB: AnswerLibEntry[] = demo(seed.ANSWER_LIB, []);
-export const KB_DOCS: { id?: string; name: string; type: string }[] = demo(seed.KB_DOCS, []);
+export const KB_DOCS: { id?: string; name: string; type: string; /** WS2: what the server lets this person do with the file */ can?: import("@/lib/fileAccess").FileCan }[] = demo(seed.KB_DOCS, []);
 /** Records a vendor's answer to question `i` (the source mutated VENDOR_Q on every input event). */
 export function setVendorAnswer(i: number, answer: string) { VENDOR_Q[i].a = answer; }
 export const VENDOR_Q: { q: string; a: string; required: boolean }[] = demo(seed.VENDOR_Q, []);
