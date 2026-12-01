@@ -38,7 +38,10 @@ export interface WsTrustPublic { company: string; chatbot: boolean; faq?: { q: s
   account: { company: string; nda: string; access: string[] } | null; myRequests: { resource: string; status: string; at: string }[]; subscribed: boolean }
 /** Group 5: auditors who can be given access, and the company audit log's verification and evidence packages. */
 export interface WsAuditLog { firstBad: number | null; verifiedAt: string | null; verifiedBy?: string; packages: { id: string; at: string; by: string; entries: number; sha: string }[] }
+/** A vendor portal contact as admins and owners see them: the vendors they answer for, whether an authenticator app is set up, a pending reset. */
+export interface WsPortalContact { email: string; vendors: string[]; mfa: boolean; resetPending: string | null }
 export const g4Meta = createStore<{ contacts: { id: string; name: string }[]; vendorQs: WsVendorQ[]; /** email is set up (the vendor portal can be used) */ mail?: boolean;
+  /** Vendor portal contacts (admins and owners). */ portalContacts?: WsPortalContact[];
   /** The anonymous public Trust Center page (group 8b), for admins and owners. */ trustPage?: { on: boolean; ref: string; since: string; by: string; pending: string | null; mail: boolean } | null;
   /** The pending request to show the live control status (F1-02), for admins and owners. */ trustSectionsPending?: string | null; assigned: WsVendorQ[]; trustPublic: WsTrustPublic | null; incidents: any[]; subscribers: number;
   auditors: { id: string; name: string }[]; auditlog: WsAuditLog;
@@ -101,7 +104,7 @@ const LOADERS: Record<string, (b: any) => void> = {
   issues(b) { DATA.issues = b.issues; setApprovals(["issue.close"], b.approvals); },
   reports(b) { DATA.reports = b.reports.map((x: any) => ({ ...x })); fill(SCHED_PACKS, b.schedules); setApprovals(["report.distribution"], b.approvals); },
   work(b) { wsMeta.set({ work: b }); },
-  vendors(b) { DATA.vendors = b.vendors; fill(VENDOR_REQS, b.requests); setApprovals(["vendor.request.critical", "vendor.gate", "vendor.tier", "vendor.waiver"], b.approvals); g4Meta.set({ contacts: b.contacts, vendorQs: b.questionnaires, mail: !!b.mail }); },
+  vendors(b) { DATA.vendors = b.vendors; fill(VENDOR_REQS, b.requests); setApprovals(["vendor.request.critical", "vendor.gate", "vendor.tier", "vendor.waiver", "vendor.portal.mfa-reset"], b.approvals); g4Meta.set({ contacts: b.contacts, vendorQs: b.questionnaires, mail: !!b.mail, portalContacts: b.portalContacts ?? [] }); },
   questionnaires(b) {
     DATA.questionnaires = b.questionnaires; fill(ANSWER_LIB, b.answers); fill(KB_DOCS, b.docs); setApprovals(["q.send"], b.approvals);
     g4Meta.set({ assigned: b.assigned }); if (b.filesConfigured) wsMeta.set({ filesConfigured: true });
@@ -166,7 +169,7 @@ function clearAll() {
   DATA.risks = []; DATA.issues = []; DATA.reports = []; DATA.audits = []; fill(WS_AUDIT, []); DATA.vendors = []; DATA.questionnaires = []; DATA.trust = []; DATA.commitments = []; DATA.ai = []; clearG6(); clearG7();
   fill(ANSWER_LIB, []); fill(KB_DOCS, []); fill(TRUST_FAQ, []); fill(TRUST_SUBPROC, []); fill(TRUST_UPDATES, []); fill(STANDARD_TERMS, []);
   TRUST.accounts = []; TRUST.requests = []; TRUST.decisions = []; TRUST.blocked = []; TRUST.chats = []; TRUST.activity = []; TRUST.modeHist = [];
-  g4Meta.set({ contacts: [], vendorQs: [], assigned: [], trustPublic: null, incidents: [], subscribers: 0, auditors: [], auditlog: { firstBad: null, verifiedAt: null, packages: [] } });
+  g4Meta.set({ contacts: [], vendorQs: [], portalContacts: [], assigned: [], trustPublic: null, incidents: [], subscribers: 0, auditors: [], auditlog: { firstBad: null, verifiedAt: null, packages: [] } });
   fill(ACCESS_REQUESTS, []); fill(ACCESS_REVIEWS, []); setAcks("", {}); setTasks([]); delegations.set({ list: [] });
   fill(RISK_PARTIES, []); fill(RISK_SNAPSHOTS, []); fill(RISK_ENT, []); fill(RISK_LIVE_AUDITS, []); fill(SCHED_PACKS, []); fill(VENDOR_REQS, []);
   approvals.set((s) => ({ list: s.list.filter((a) => !SERVER_KINDS.includes(a.kind)) }));

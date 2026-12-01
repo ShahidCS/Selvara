@@ -6,7 +6,8 @@
 import { isLogoDataUrl } from "@/lib/logoImage";
 import { DATA } from "@/lib/data";
 import { getMe, wsLog } from "@/lib/audit";
-import { getApproval, requestApproval, type Approval } from "@/lib/approvals";
+import { approvals, getApproval, requestApproval, type Approval } from "@/lib/approvals";
+import { demoPortalContact, demoResetContactMfa } from "@/features/vendorportal";
 import { payloadStr, registerApprovalHandler } from "@/lib/approvalKit";
 import { assertNotSelf, assertRole, getActor, SOD, SodError } from "@/lib/sod";
 import { nowStamp } from "@/lib/format";
@@ -221,6 +222,35 @@ export function changeTier(id: string, tier: string) {
     v.tierPending = ap.id;
     return { ok: true, changed: true, pending: true, name: v.name as string, from, to: nt };
   }, () => post<Res<{ changed: boolean; pending: boolean; name: string; from: string; to: string }>>(`/vendors/${enc(id)}/tier`, { tier }));
+}
+
+/* ---- a vendor portal contact's authenticator reset (four-eyes; server/ws/vendors.ts in production) ---- */
+export const MFA_RESET_KIND = "vendor.portal.mfa-reset";
+const maskOf = (e: string) => { const [u, d] = e.split("@"); return d ? `${u.slice(0, 1)}•••@${d}` : "•••"; };
+registerApprovalHandler(MFA_RESET_KIND, {
+  apply: (a) => {
+    const email = payloadStr(a, "email");
+    if (!demoResetContactMfa(email)) throw new SodError("This contact has no authenticator app to reset any more. Reject this request.");
+    const who = `Vendor contact ${maskOf(email)} (${payloadStr(a, "vendors")})`;
+    wsLog("vendor.portal.mfa.reset_approved", `${who}; requested by ${a.requestedBy}; approved by ${approversOf(a)}; request ${a.id}`, "Vendor");
+    wsLog("vendor.portal.mfa.reset", `${who}: authenticator app and recovery codes removed, open portal sessions ended; they add an app at their next sign-in; request ${a.id}`, "Vendor");
+  },
+  closed: (a, how) => wsLog(how === "rejected" ? "vendor.portal.mfa.reset_rejected" : "vendor.portal.mfa.reset_withdrawn", `Vendor contact ${maskOf(payloadStr(a, "email"))} (${payloadStr(a, "vendors")}); request ${a.id}${a.decidedReason ? `; reason: ${a.decidedReason}` : ""}`, "Vendor"),
+});
+/** A company admin asks to reset a vendor portal contact's authenticator app (they lost it and their recovery codes). A different company admin
+ *  or owner approves it; never the requester. On approval the app's key and recovery codes are removed and the contact's portal sessions end. */
+export function requestContactMfaReset(email: string, reason: string) {
+  return viaApi<{ id: string }>(() => {
+    assertRole("asking to reset a vendor contact's authenticator app", "admin");
+    const em = String(email).trim().toLowerCase(); const why = clampText(reason, 300);
+    if (why.length < 10) throw new SodError("Give a reason of at least 10 characters.");
+    const c = demoPortalContact(); if (c.email !== em) throw new SodError("Vendor contact not found.");
+    if (!c.mfa) throw new SodError("This contact has no authenticator app yet. They add one at their next sign-in.");
+    if (approvals.get().list.some((a) => a.kind === MFA_RESET_KIND && a.status === "Pending" && payloadStr(a, "email") === em)) throw new SodError("A reset is already waiting for approval for this contact.");
+    const ap = requestApproval({ kind: MFA_RESET_KIND, title: `Reset the authenticator app of vendor contact ${em} (${c.vendor})`, subject: em, payload: { email: em, vendors: c.vendor, reason: why }, needs: 1, approverRoles: APPROVERS, forbid: [], ttlHours: 24 });
+    wsLog("vendor.portal.mfa.reset_requested", `Vendor contact ${maskOf(em)} (${c.vendor}); reason: ${why}; request ${ap.id}`, "Vendor");
+    return { id: ap.id };
+  }, () => post<{ id: string }>("/vendor-contacts/mfa-reset", { email, reason }));
 }
 
 /** Production: reopen a submitted vendor questionnaire with a note (a clarification round); by email, only the chosen questions reopen. */

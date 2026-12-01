@@ -15,6 +15,7 @@ import { ApprovalsPanel, WhyNot, attempt } from "@/components/kit/sodKit";
 import { useGo, useRoute } from "@/lib/route";
 import { ScoreChip, VendorDetail, scoreColor } from "./VendorDetail";
 import { ReassessFormPage, VendorFormPage, WaiverFormPage } from "./VendorForms";
+import { PortalContacts } from "./PortalContacts";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Vendor = any;
@@ -62,6 +63,7 @@ function VendorsList() {
   return (
     <Page mod="vendors" acts={<button className="btn btn-primary" data-tour="vendors-add" disabled={!canManage} title={canManage ? undefined : "Only admin or owner can add vendors"} onClick={() => go("/ws/vendors/new")}><Icon name="plus" />Add vendor</button>}>
       {canManage ? <ApprovalsPanel prefix="vendor." title="Vendor approvals (four-eyes)" /> : null}
+      {canManage ? <PortalContacts /> : null}
       <div className="kpis" data-tour="vendors-tiers" style={{ marginBottom: 12 }} role="group" aria-label="Vendors by tier">
         {VENDOR_TIERS.map((t) => {
           const vs = DATA.vendors.filter((v) => v.tier === t); const due = vs.filter((v) => /Overdue/.test(v.due)).length;
