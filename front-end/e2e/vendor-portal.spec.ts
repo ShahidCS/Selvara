@@ -53,13 +53,14 @@ test("upload gate: disallowed type, oversize and valid file", async ({ browser }
   const s = await openAs(browser, ti, "admin");
   const p = s.page;
   await toQuestionnaire(p);
-  await expect(evidenceInput(p)).toHaveAttribute("accept", ".pdf,.docx,.xlsx,.png,.jpg");
+  // WS5: the vendor portal surface of the platform's upload policy (documents, spreadsheets, presentations, email; no pictures; 4 MB)
+  await expect(evidenceInput(p)).toHaveAttribute("accept", ".pdf,.doc,.docx,.odt,.txt,.xls,.xlsx,.ods,.csv,.ppt,.pptx,.odp,.eml,.msg");
 
   await evidenceInput(p).setInputFiles({ name: "evil.exe", mimeType: "application/octet-stream", buffer: Buffer.from("MZ\u0090\u0000") });
-  await expect(p.locator("body")).toContainText("evil.exe can't be attached. Use PDF, DOCX, XLSX, PNG or JPG.");
+  await expect(p.locator("body")).toContainText("evil.exe can't be attached. This file type isn't allowed for security reasons.");
 
   await evidenceInput(p).setInputFiles({ name: "huge.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(26 * 1024 * 1024) });
-  await expect(p.locator("body")).toContainText("huge.pdf can't be attached. It is larger than 25 MB.");
+  await expect(p.locator("body")).toContainText("huge.pdf can't be attached. This file is larger than the 4 MB limit.");
 
   await evidenceInput(p).setInputFiles({ name: "ok.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 minimal") });
   await expect(p.locator("body")).toContainText("ok.pdf — checking type and size");

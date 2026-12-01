@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { validateUpload, type UploadRule } from "@/lib/security";
-import { blockReason, displayName, PREFILL_UPLOAD_RULE, QUESTIONS, SCAN_MS, VENDOR_UPLOAD_RULE, MAX_COMMENT, type Answer, type Answers, type Files } from "@/features/vendorportal/lib/vendorSubmission";
+import { displayName, evidenceProblem, PREFILL_UPLOAD_RULE, QUESTIONS, SCAN_MS, MAX_COMMENT, type Answer, type Answers, type Files } from "@/features/vendorportal/lib/vendorSubmission";
 
 /** In-memory vendor answers (never written to storage). Scan timers are cleared on unmount. */
 export function useAnswers() {
@@ -17,11 +17,11 @@ export function useAnswers() {
   }, []);
   const setNote = useCallback((id: string, v: string) => setNotes((n) => ({ ...n, [id]: v.slice(0, MAX_COMMENT) })), []);
 
-  /** Evidence gate: validateUpload (25 MB, pdf/docx/xlsx/png/jpg). Content is never read; the check is simulated (1.2 s). Files are not
-   *  scanned for malware, here or on the server (owner's decision: an accepted risk, docs/security/CONTROLS.md DATA-09). */
+  /** Evidence gate: the vendor portal surface of the upload policy (WS5: name, type, 4 MB). Content is never read; the check is simulated (1.2 s).
+   *  The production server checks the content too and, when one is configured, scans it for malware (docs/security/CONTROLS.md DATA-09). */
   const pickFile = useCallback((id: string, file: File) => {
     const name = displayName(file.name);
-    if (validateUpload(file, VENDOR_UPLOAD_RULE)) { setFiles((f) => ({ ...f, [id]: { name, status: "blocked", why: blockReason(file, VENDOR_UPLOAD_RULE) } })); return; }
+    const why = evidenceProblem(file); if (why) { setFiles((f) => ({ ...f, [id]: { name, status: "blocked", why } })); return; }
     setFiles((f) => ({ ...f, [id]: { name, status: "scanning" } }));
     const t = window.setTimeout(() => setFiles((f) => (f[id] && f[id].name === name ? { ...f, [id]: { name, status: "clean" } } : f)), SCAN_MS);
     timers.current.push(t);

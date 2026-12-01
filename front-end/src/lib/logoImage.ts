@@ -1,11 +1,11 @@
 /* Vendor logos (reference review R14). A logo is stored as a small PNG data URL on the vendor record. In the browser, any accepted image
-   (PNG, JPEG or WebP, up to 2 MB) is decoded and redrawn onto a 128 by 128 canvas and saved as a new PNG: metadata is dropped and anything that is
+   (PNG only since WS5, up to 2 MB) is decoded and redrawn onto a 128 by 128 canvas and saved as a new PNG: metadata is dropped and anything that is
    not a picture (an SVG with script, a polyglot file) never survives. The server accepts only a PNG data URL of at most 64 KB that starts
-   with the PNG signature. SVG is never accepted. */
+   with the PNG signature, then decodes it and encodes it again (server/upload, WS5). SVG is never accepted. */
 export const LOGO_PX = 128;
 export const LOGO_MAX_BYTES = 64 * 1024;
 export const LOGO_UPLOAD_MAX = 2 * 1024 * 1024;
-export const LOGO_ACCEPT = "image/png,image/jpeg,image/webp";
+export const LOGO_ACCEPT = "image/png,.png"; // WS5: the logo surface takes PNG only (lib/uploadPolicy.ts)
 const PREFIX = "data:image/png;base64,";
 const PNG_SIG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
@@ -20,7 +20,7 @@ export function isLogoDataUrl(v: unknown): v is string {
 
 /** Browser only: the picked image redrawn as a 128px PNG data URL, or an Error that says why it was refused. */
 export async function makeLogo(file: File): Promise<string> {
-  if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) throw new Error("Choose a PNG, JPEG or WebP image.");
+  if (file.type !== "image/png" || !/\.png$/i.test(file.name)) throw new Error("Choose a PNG image.");
   if (file.size > LOGO_UPLOAD_MAX) throw new Error("The image is larger than 2 MB.");
   let bmp: ImageBitmap;
   try { bmp = await createImageBitmap(file); } catch { throw new Error("The image could not be read."); }

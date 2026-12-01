@@ -148,12 +148,7 @@ export function evidenceDecideDeleteBlock(pending: boolean, role: string, isRequ
   if (!pending) return "No pending deletion request.";
   return roleBlock(role, "approving evidence deletion", "admin") || (isRequester ? "Segregation of duties: the requesting admin cannot approve the deletion." : null);
 }
-/** Evidence files: what may be stored and how big (the upload route enforces it; Vercel caps a request at 4.5 MB). */
-export const EVIDENCE_FILE_TYPES: Record<string, string> = {
-  pdf: "application/pdf", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", txt: "text/plain", csv: "text/csv", md: "text/markdown", json: "application/json",
-  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-};
-export const EVIDENCE_FILE_MAX = 4 * 1024 * 1024;
+/** Evidence files: which types and how big are the platform's upload policy (lib/uploadPolicy.ts, WS5); this is how many per item. */
 export const EVIDENCE_FILES_PER_ITEM = 20;
 
 /* ---------- policies (group 2) ---------- */

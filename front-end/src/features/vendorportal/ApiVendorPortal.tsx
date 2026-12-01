@@ -6,6 +6,8 @@ import OtpStep from "./OtpStep";
 import MfaStep, { RecoveryCodesStep } from "./MfaStep";
 import * as svc from "@/features/vendorportal/services/vendorPortal";
 import { SecurityPanel, Toast, type VpToast, type VpTone } from "./parts";
+import { UploadHint, uploadAccept, uploadProblem } from "@/components/kit/UploadHint";
+import { UPLOAD_MAX_BYTES } from "@/lib/uploadPolicy";
 
 /* The standalone vendor assessment portal in production (programme group 8b): the vendor contact opens the link from their email, confirms
    the invited address, enters the code emailed to it, gives the code of their authenticator app (added at the first sign-in, GAP-055), and
@@ -15,7 +17,7 @@ import { SecurityPanel, Toast, type VpToast, type VpTone } from "./parts";
 type Answer = "" | "Y" | "P" | "N" | "NA";
 interface Question { domain: string; id: string; text: string; critical: boolean; evidence: string }
 interface Item { answer: Answer; comment: string; file: { name: string } | null }
-interface Portal { id: string; customer: string; vendor: string; due: string; status: "Sent" | "Submitted" | "Reopened"; version: number; clarify: string[]; clarifyNote: string; questions: Question[]; items: Record<string, Item>; readiness: { unanswered: number; noEvidence: number; clar: number; ready: boolean } }
+interface Portal { id: string; customer: string; vendor: string; due: string; status: "Sent" | "Submitted" | "Reopened"; version: number; clarify: string[]; clarifyNote: string; questions: Question[]; items: Record<string, Item>; readiness: { unanswered: number; noEvidence: number; clar: number; ready: boolean }; /** WS5: the company's upload limit (bytes), sent with the questionnaire */ uploadMax?: number }
 type Step = "loading" | "verify" | "otp" | "mfa" | "codes" | "portal" | "done" | "dead" | "nomail";
 const ANSWERS: [Answer, string][] = [["Y", "Yes"], ["P", "Partially"], ["N", "No"], ["NA", "Not applicable"]];
 const STAGES = [{ key: "verify", label: "Confirm email" }, { key: "otp", label: "Enter code" }, { key: "mfa", label: "Authenticator app" }, { key: "portal", label: "Questionnaire" }, { key: "done", label: "Submitted" }];
@@ -138,6 +140,7 @@ function Notice({ title, children }: { title: string; children: React.ReactNode 
 
 function Answers({ p, setP, onSubmit, busy, onToast }: { p: Portal; setP: (x: Portal) => void; onSubmit: () => void; busy: boolean; onToast: (m: string, tone?: VpTone) => void }) {
   const editable = p.status === "Reopened" ? p.clarify : p.questions.map((q) => q.id);
+  const [limit] = useState(() => p.uploadMax || UPLOAD_MAX_BYTES);
   const [items, setItems] = useState(p.items); const timer = useRef(0); const [saving, setSaving] = useState<"" | "saving" | "saved">("");
   const save = (next: Record<string, Item>) => {
     setItems(next); setSaving("saving"); window.clearTimeout(timer.current);
@@ -149,7 +152,7 @@ function Answers({ p, setP, onSubmit, busy, onToast }: { p: Portal; setP: (x: Po
   useEffect(() => () => window.clearTimeout(timer.current), []);
   const upload = async (id: string, f: File | undefined) => {
     if (!f) return;
-    if (f.size > 4 * 1024 * 1024) { onToast(`${f.name} is larger than 4 MB.`, "bad"); return; }
+    const bad = uploadProblem(f, "vendor-portal", limit); if (bad) { onToast(`${f.name}: ${bad}`, "bad"); return; }
     try {
       const res = await fetch(`${API_BASE}/vendor-portal/files/${encodeURIComponent(id)}?name=${encodeURIComponent(f.name)}`, { method: "POST", credentials: "same-origin", headers: { "content-type": "application/octet-stream" }, body: f });
       const j = await res.json().catch(() => ({})); if (!res.ok) { onToast(j.error || "The file could not be added.", "bad"); return; }
@@ -163,6 +166,7 @@ function Answers({ p, setP, onSubmit, busy, onToast }: { p: Portal; setP: (x: Po
       <section className="card" style={{ padding: "18px 20px", gap: 6 }}>
         <h2 style={{ fontSize: "1.125rem", margin: 0 }}>{p.status === "Reopened" ? "Clarification requested" : "Security questionnaire"}</h2>
         <p style={{ margin: 0, color: "var(--ink-2)" }}>{p.customer} asks {p.vendor} to answer{p.due ? ` by ${p.due}` : ""}. Required items are marked; a &ldquo;Yes&rdquo; on them needs evidence. Answers are saved as you go{saving === "saving" ? " (saving…)" : saving === "saved" ? " (saved)" : ""}.</p>
+        <UploadHint surface="vendor-portal" maxBytes={limit} id="vp-upload-hint" note="Evidence files are checked before they are stored." />
         {p.status === "Reopened" ? <div className="banner warn" role="status" style={{ marginTop: 6 }}><b>Note from {p.customer}:</b> {p.clarifyNote} Only the {p.clarify.length} questions marked below can change.</div> : null}
       </section>
       {domains.map((dom) => (
@@ -181,7 +185,7 @@ function Answers({ p, setP, onSubmit, busy, onToast }: { p: Portal; setP: (x: Po
                 <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginTop: 8, fontSize: ".78125rem" }}>
                   <span style={{ color: "var(--muted)" }}>Evidence: {q.evidence}</span>
                   {it.file ? <span className="chip ok"><Icon name="check" />{it.file.name}</span> : q.critical && it.answer === "Y" ? <span className="chip warn"><Icon name="alert" />Evidence needed</span> : null}
-                  {can ? <label className="btn btn-ghost sm" style={{ cursor: "pointer" }}><Icon name="plus" />{it.file ? "Replace file" : "Add file"}<input type="file" className="vh" accept=".pdf,.docx,.xlsx,.png,.jpg,.jpeg" aria-label={`Evidence for ${q.id}`} onChange={(e) => { upload(q.id, e.target.files?.[0]); e.target.value = ""; }} /></label> : null}
+                  {can ? <label className="btn btn-ghost sm" style={{ cursor: "pointer" }}><Icon name="plus" />{it.file ? "Replace file" : "Add file"}<input type="file" className="vh" {...uploadAccept("vendor-portal")} aria-label={`Evidence for ${q.id}`} aria-describedby="vp-upload-hint" onChange={(e) => { upload(q.id, e.target.files?.[0]); e.target.value = ""; }} /></label> : null}
                 </div>
               </fieldset>
             );
