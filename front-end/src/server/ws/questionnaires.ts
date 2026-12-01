@@ -15,8 +15,9 @@
 import { createHash } from "node:crypto";
 import { answerVerifyBlock, isoDayOf, questionnaireWorkBlock } from "@/lib/rulesWs";
 import type { Deps } from "../types";
-import { approvalsView, invalid, membersOf, missing, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers, refuseFile } from "./common";
-import { checkFile } from "./files";
+import { approvalsView, invalid, membersOf, missing, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
+import { acceptUpload, uploadLimitMb, type ScanRecord } from "../upload";
+import { uploadLimitBytes } from "@/lib/uploadPolicy";
 import { pendingOf, registerFourEyes } from "./foureyes";
 import { WsRefused, type Actor, type Rec, type WsTx } from "./store";
 import type { VendorQuestionnaire } from "./vendors";
@@ -30,7 +31,7 @@ export interface Questionnaire { qid: string; name: string; total: number; answe
   /** GAP-051: the answers, question by question (absent on questionnaires created before this release). */ answers?: QAnswer[];
   /** The fingerprint of the answers that were approved and sent. */ sentHash?: string }
 export interface Answer { id: string; q: string; a: string; verified: boolean; uses: number; author: string; authorId: string; editedBy?: string; editedById?: string; editorIds?: string[]; verifiedBy?: string; verifiedById?: string }
-export interface KbDoc { id: string; name: string; type: string; size: number; path: string; by: string; at: string }
+export interface KbDoc { id: string; name: string; type: string; size: number; path: string; by: string; at: string; /** WS5 */ sha256?: string; scan?: ScanRecord }
 export const Q_KINDS = ["q.send"];
 const sourceTag = (x: QSource) => (x.kind === "library" ? `library:${x.id}@${x.version}` : x.kind === "written" ? `written:${x.byId}` : "none");
 /** GAP-051: the fingerprint the review binds to: every answer's number, question, text and source, in order. */
@@ -76,7 +77,7 @@ export function questionnaireRoutes(h: WsHelpers) {
       questionnaires: (await t.list<Questionnaire>("questionnaire")).map((x) => qView(x.data, pending)).reverse(),
       answers: (await t.list<Answer>("answer")).map((x) => x.data).reverse(),
       docs: (await t.list<KbDoc>("kb-doc")).map((x) => x.data).reverse(),
-      approvals: await approvalsView(t, Q_KINDS, names), assigned, filesConfigured: d.files.configured,
+      approvals: await approvalsView(t, Q_KINDS, names), assigned, filesConfigured: d.files.configured, uploadMax: uploadLimitBytes(await uploadLimitMb(t)),
     };
   })));
   const create = wsRoute(h, "questionnaires", async (d, r, c) => {
@@ -179,14 +180,13 @@ export function questionnaireRoutes(h: WsHelpers) {
   const upload = wsRoute(h, "questionnaires", async (d, r, c) => {
     refuse(questionnaireWorkBlock(c.actor.role));
     if (!d.files.configured) invalid("File storage is not set up yet. Ask your administrator to configure it.");
-    const chk = checkFile(r.body.name, r.raw ?? new Uint8Array()); if ("error" in chk) await refuseFile(d, c.actor, chk, r.body.name);
-    const f = chk as { name: string; ext: string; type: string };
+    const f = await acceptUpload(d, c.actor, r, "kb"); // WS5: name, type, size, content, malware scan
     return tx(d, c, async (t) => {
       if ((await t.list("kb-doc")).length >= 500) invalid("The knowledge base holds at most 500 documents.");
       const id = `KB-${await t.next("kb-doc", 0)}`; const path = `${c.actor.tenantId}/KB/${crypto.randomUUID()}.${f.ext}`;
-      await d.files.put(path, r.raw!, f.type);
-      await t.insert("kb-doc", id, { id, name: f.name, type: f.ext.toUpperCase(), size: r.raw!.length, path, by: c.actor.name, at: isoDayOf(t.now) } satisfies KbDoc);
-      await t.audit("kb.document.uploaded", `${f.name} (${id})`, "Vendor");
+      await d.files.put(path, f.bytes, f.type);
+      await t.insert("kb-doc", id, { id, name: f.name, type: f.ext.toUpperCase(), size: f.size, path, by: c.actor.name, at: isoDayOf(t.now), sha256: f.sha256, scan: f.scan } satisfies KbDoc);
+      await t.audit("kb.document.uploaded", `${f.name} (${id}; malware scan: ${f.scan.status})`, "Vendor");
       return ok({ id, name: f.name });
     });
   });

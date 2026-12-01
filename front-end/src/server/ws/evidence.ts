@@ -4,7 +4,7 @@
    different admin (four-eyes, 72 hours); the record keeps its row as removed, a tombstone records who and why, and its files are deleted.
    Accepted evidence keeps its files (a single file can be removed only before acceptance), and a legal hold on control evidence stops every
    deletion of it: a request, an approval and a file removal. */
-import { randomUUID, createHash } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import {
   EVIDENCE_DELETE_REASONS, EVIDENCE_DELETE_TTL_H, EVIDENCE_ERROR_DAYS, EVIDENCE_FILES_PER_ITEM, evidenceDeleteReason, evidenceRetentionBlock, EVIDENCE_HOLD_BLOCK, EVIDENCE_TYPES, evidenceDecideDeleteBlock, evidenceFileRemoveBlock, evidenceRequestDeleteBlock, evidenceReviewBlock,
   evidenceWriteBlock, isoDayOf, textBlock,
@@ -12,12 +12,13 @@ import {
 import { resolveRetention } from "@/lib/retention";
 import { approvalBlock, reasonBlock } from "@/lib/rules";
 import type { Deps } from "../types";
-import { approvalsView, invalid, membersOf, missing, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers, refuseFile } from "./common";
+import { approvalsView, invalid, membersOf, missing, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
 import { assertNotFrozen, auditorScope, scopeGuard, withoutMemberIds } from "./audits";
-import { checkFile } from "./files";
+import { acceptUpload, uploadLimitMb, type ScanRecord } from "../upload";
+import { uploadLimitBytes } from "@/lib/uploadPolicy";
 import { WsConflict, WsRefused, type Rec, type WsTx } from "./store";
 
-export interface Attachment { id: string; name: string; size: string; bytes: number; by: string; byId: string; at: string; path: string; sha256: string; type: string }
+export interface Attachment { id: string; name: string; size: string; bytes: number; by: string; byId: string; at: string; path: string; sha256: string; type: string; /** WS5: the malware scan of the file (absent before phase 1a) */ scan?: ScanRecord }
 export interface Evidence {
   id: string; name: string; type: string; updated: string; by: string; byId: string; note: string; ver: number; attachments: Attachment[];
   history: { ver: number; at: string; by: string; byId: string; note: string }[];
@@ -78,7 +79,7 @@ export function evidenceRoutes(h: WsHelpers) {
     const scope = await auditorScope(t); const sees = (id: string) => !scope || scope.evidence.has(id); // an auditor: only what is shared with them
     // newest first, as the register shows them; file paths stay on the server
     const items = (await t.list<Evidence>("evidence")).filter((x) => sees(x.id)).map((x) => ({ ...x.data, _v: x.version, attachments: x.data.attachments.map(({ path: _p, ...a }) => (void _p, a)) })).reverse();
-    const out = { evidence: items, approvals: (await approvalsView(t, DEL, names)).filter((a) => sees(String(a.subject ?? ""))), filesConfigured: d.files.configured };
+    const out = { evidence: items, approvals: (await approvalsView(t, DEL, names)).filter((a) => sees(String(a.subject ?? ""))), filesConfigured: d.files.configured, uploadMax: uploadLimitBytes(await uploadLimitMb(t)) };
     return scope ? withoutMemberIds(out) : out; // an external auditor: collector and reviewer names stay, member ids do not
   })));
   const create = wsRoute(h, "evidence", async (d, r, c) => {
@@ -192,19 +193,19 @@ export function evidenceRoutes(h: WsHelpers) {
     refuse(evidenceWriteBlock(c.actor.role));
     await assertNotFrozen(d, c.actor, "evidence", str(r.path[2], 40), "file upload"); // GAP-025
     if (!d.files.configured) refuse("File storage is not configured yet. Ask the platform owner to create the evidence bucket (SUPABASE.md section 4d).");
-    const id = str(r.path[2], 40); const bytes = r.raw ?? new Uint8Array();
-    const f = checkFile(r.body.name, bytes); if ("error" in f) await refuseFile(d, c.actor, f, r.body.name);
-    const ok1 = f as { name: string; ext: string; type: string };
+    const id = str(r.path[2], 40);
     await tx(d, c, async (t) => { const e = (await item(t, id)).data; if (e.attachments.length >= EVIDENCE_FILES_PER_ITEM) invalid(`At most ${EVIDENCE_FILES_PER_ITEM} files per evidence item.`); });
+    const ok1 = await acceptUpload(d, c.actor, r, "evidence"); // WS5: name, type, size, content, re-encoded pictures, malware scan
+    const bytes = ok1.bytes; // what is stored (a picture encoded again), with its own size and hash
     const fileId = randomUUID(); const path = `${c.actor.tenantId}/${id}/${fileId}.${ok1.ext}`;
     await d.files.put(path, bytes, ok1.type);
     try {
       return await tx(d, c, async (t) => {
         const rec = await item(t, id); const e = rec.data; const me = c.actor;
         if (e.attachments.length >= EVIDENCE_FILES_PER_ITEM) invalid(`At most ${EVIDENCE_FILES_PER_ITEM} files per evidence item.`); // again, under the row lock
-        e.attachments.push({ id: fileId, name: ok1.name, size: kb(bytes.length), bytes: bytes.length, by: me.name, byId: me.id, at: isoDayOf(t.now), path, sha256: createHash("sha256").update(bytes).digest("hex"), type: ok1.type });
+        e.attachments.push({ id: fileId, name: ok1.name, size: kb(bytes.length), bytes: bytes.length, by: me.name, byId: me.id, at: isoDayOf(t.now), path, sha256: ok1.sha256, type: ok1.type, scan: ok1.scan });
         await touch(t, e); await t.update("evidence", id, e, rec.version);
-        await t.audit("evidence.attachment.added", `${id} v${e.ver}: ${ok1.name} (${kb(bytes.length)})`);
+        await t.audit("evidence.attachment.added", `${id} v${e.ver}: ${ok1.name} (${kb(bytes.length)}; malware scan: ${ok1.scan.status})`);
         return ok({ id: fileId });
       });
     } catch (x) { await d.files.remove([path]).catch(() => undefined); throw x; }

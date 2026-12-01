@@ -22,8 +22,10 @@
    - Answers: Yes, Partially, No, Not applicable, a comment (2,000 characters), and evidence files checked like evidence (type, size,
      content). Critical questions answered Yes need evidence. Submitting locks the answers; the company may ask for clarification on chosen
      questions, which reopens only those (each needs a new comment, and a "Yes" new evidence) and makes a new version.
-   - Files are not scanned for malware (owner's decision, GAP-012 and GAP-055: an accepted risk, docs/security/CONTROLS.md DATA-09): their
-     type, size and content are checked, they are stored privately and served to the company only through 60-second download links.
+   - Files go through the platform's upload check (server/upload, WS5): name, the vendor portal's allowlist (documents, spreadsheets,
+     presentations and email; no pictures), the company's size limit, content and active content, and the malware scanner when one is
+     configured (owner's decision D2, docs/security/CONTROLS.md DATA-09). They are stored privately and served to the company only through
+     60-second download links.
    - Everything the vendor does is written to the company's audit log, attributed to the vendor contact (masked address). */
 import { scalarText } from "@/server/text";
 import { createHash, randomBytes } from "node:crypto";
@@ -31,7 +33,8 @@ import questions from "@/data/vendorQuestions.json";
 import type { Req, Res } from "./core";
 import { mailConfigured, maskEmail, sendMail } from "./mail";
 import type { Deps } from "./types";
-import { checkFile } from "./ws/files";
+import { acceptUpload, uploadLimitMb, type ScanRecord } from "./upload";
+import { uploadLimitBytes } from "@/lib/uploadPolicy";
 import type { VendorQuestionnaire } from "./ws/vendors";
 import { WsConflict, WsRefused, type Actor, type Rec, type WsTx } from "./ws/store";
 import { checkCode, dropVisitor, endVisitor, sendCode, upgradeVisitor, visitorOf, workEmailBlock } from "./visitor";
@@ -45,7 +48,7 @@ import { companyStopped, NOT_AVAILABLE } from "./closing";
 export interface PortalQuestion { domain: string; id: string; text: string; critical: boolean; evidence: string }
 export const PORTAL_QUESTIONS = (questions as { questions: PortalQuestion[] }).questions;
 export type PortalAnswer = "" | "Y" | "P" | "N" | "NA";
-export interface PortalItem { answer: PortalAnswer; comment: string; file?: { name: string; path: string; at: number } }
+export interface PortalItem { answer: PortalAnswer; comment: string; file?: { name: string; path: string; at: number; /** WS5 */ size?: number; sha256?: string; scan?: ScanRecord } }
 export interface Portal {
   email: string; tokenHash: string; expiresAt: number; due: string; fails: number; dead: boolean; /** the link cannot start a new sign-in after a submission */ linkUsed?: boolean;
   items: Record<string, PortalItem>; version: number; clarify: string[]; clarifyNote?: string; base?: Record<string, PortalItem>; history: { version: number; at: number }[];
@@ -270,7 +273,7 @@ const view = (rec: Rec<PortalQuestionnaire>, p: Portal) => ({
   questions: PORTAL_QUESTIONS, items: Object.fromEntries(Object.entries(p.items).map(([k, i]) => [k, { answer: i.answer, comment: i.comment, file: i.file ? { name: i.file.name } : null }])), readiness: portalReadiness(p),
 });
 const get = signedIn(async (d, r, v) => {
-  const out = await withQ(d, v.tenantId, v.subject, visitorActor(v.tenantId, v.email, r.ip), async (_t, rec, p) => (live(p, d.now()) && p.email === v.email ? view(rec, p) : null));
+  const out = await withQ(d, v.tenantId, v.subject, visitorActor(v.tenantId, v.email, r.ip), async (t, rec, p) => (live(p, d.now()) && p.email === v.email ? { ...view(rec, p), uploadMax: uploadLimitBytes(await uploadLimitMb(t)) } : null));
   return out ? ok(out) : err(404, DEAD);
 });
 /** What the vendor may change now: everything before the first submission, only the questions reopened for clarification afterwards. */
@@ -289,22 +292,17 @@ const draft = signedIn(async (d, r, v) => {
 const upload = signedIn(async (d, r, v) => {
   if (!d.files.configured) return err(409, "File uploads are not set up yet. Describe the evidence in the comment instead.");
   const qid = s(r.path[2], 10); if (!PORTAL_QUESTIONS.some((q) => q.id === qid)) return err(404, "Question not found.");
-  const bytes = r.raw ?? new Uint8Array(); const f = checkFile(r.body.name, bytes);
-  if ("error" in f) {
-    if (!f.threat) return err(400, f.error);
-    // SEC-18: recorded in the customer's audit log, refused with 422 (also a security event, core.ts)
-    await d.ws.tx(visitorActor(v.tenantId, v.email, r.ip), d.now(), (t) => t.audit("file.refused", `Vendor portal ${qid}: ${s(r.body.name, 120) || "file"}: ${f.threat}`, "Security"));
-    return err(422, f.error);
-  }
-  if (!["pdf", "docx", "xlsx", "png", "jpg", "jpeg"].includes(f.ext)) return err(400, "Allowed: pdf, docx, xlsx, png, jpg.");
   if (!(await under(d, `vupload-${v.tenantId}`, h(v.email).slice(0, 32), 60))) return err(429, "Too many files in the last hour. Please wait, then try again.");
+  // WS5: the platform's upload check for the vendor portal surface (documents, spreadsheets, presentations and email; no pictures). A
+  // refusal is recorded in the customer's audit log, attributed to the vendor contact, and answered 422 (also a security event, core.ts).
+  const f = await acceptUpload(d, visitorActor(v.tenantId, v.email, r.ip), r, "vendor-portal", qid); const bytes = f.bytes;
   const path = `${v.tenantId}/vendor-q/${v.subject}/${qid}-${randomBytes(6).toString("hex")}.${f.ext}`; let replaced = ""; let stored = false;
   const out = await withQ(d, v.tenantId, v.subject, visitorActor(v.tenantId, v.email, r.ip), async (t, rec, p) => {
     if (!live(p, t.now) || p.email !== v.email) return null;
     if (!editable(rec, p).includes(qid)) throw new WsRefused("This answer cannot change now.", 409);
     await d.files.put(path, bytes, f.type); stored = true;
     const old = p.items[qid]?.file?.path; replaced = old && old !== p.base?.[qid]?.file?.path ? old : ""; // a submitted version's file stays
-    p.items[qid] = { ...p.items[qid], file: { name: f.name, path, at: t.now } };
+    p.items[qid] = { ...p.items[qid], file: { name: f.name, path, at: t.now, size: f.size, sha256: f.sha256, scan: f.scan } };
     await t.update("vendor-questionnaire", rec.id, rec.data, rec.version);
     await t.audit("vendor.portal.file_added", `${rec.data.vendor} (${rec.id}) ${qid}: ${f.name}`, "Vendor");
     return view(rec, p);

@@ -188,15 +188,23 @@ describe("evidence", () => {
     const jordan = await member("jordan@acme.example", "admin", "Jordan Avery");
     const id = body<{ id: string }>(await call("POST", "ws/evidence", { name: "Firewall config", type: "PDF" }, jordan.cookie)).id;
     const up = (name: string, bytes: Uint8Array) => call("POST", `ws/evidence/${id}/files`, { name }, jordan.cookie, bytes);
-    expect((await up("run.exe", pdf)).status).toBe(400);
-    expect((await up("fake.pdf", new TextEncoder().encode("<html>not a pdf</html>"))).body).toEqual({ error: "The file's content is not a valid .pdf file." });
-    expect((await up("big.pdf", new Uint8Array(4 * 1024 * 1024 + 1))).status).toBe(400);
+    // WS5: every refusal is now a 422 in plain words, audited as file.refused (was a plain 400 unless the content was active)
+    expect((await up("run.exe", pdf)).status).toBe(422);
+    expect((await up("fake.pdf", new TextEncoder().encode("<html>not a pdf</html>"))).body).toEqual({ error: "File contents don't match its extension." });
+    expect((await up("big.pdf", new Uint8Array(4 * 1024 * 1024 + 1))).body).toEqual({ error: "This file is larger than the 4 MB limit." });
     expect((await call("POST", `ws/evidence/${id}/files`, { name: "x.pdf" }, jordan.cookie)).status).toBe(415); // JSON, not bytes
-    const f = body<{ id: string }>(await up("../../etc/firewall.pdf", pdf)).id;
+    // WS5: a name with a path in it is refused, no longer repaired (was stored as ".._.._etc_firewall.pdf")
+    expect((await up("../../etc/firewall.pdf", pdf)).body).toEqual({ error: expect.stringMatching(/^This file name isn't allowed/) });
+    expect(log("file.refused").map((x) => x.target.split(":").slice(0, 2).join(":"))).toEqual(["Evidence: run.exe", "Evidence: fake.pdf", "Evidence: big.pdf", "Evidence: ../../etc/firewall.pdf"]);
+    expect(files.files.size).toBe(0);
+    const f = body<{ id: string }>(await up("firewall.pdf", pdf)).id;
     const [path] = [...files.files.keys()];
-    expect(path.startsWith(`${ACME}/${id}/`)).toBe(true);
-    const ev = body<{ evidence: { attachments: Record<string, unknown>[] }[] }>(await call("GET", "ws/data/evidence", {}, jordan.cookie)).evidence[0].attachments[0];
-    expect(ev.name).toBe(".._.._etc_firewall.pdf".replace(/^\.+/, "")); expect(ev.path).toBeUndefined(); // the storage path stays on the server
+    expect(path.startsWith(`${ACME}/${id}/`)).toBe(true); expect(path).not.toContain("firewall"); // a random object name; the original name is in the record only
+    const ev = body<{ evidence: { attachments: Record<string, unknown>[] }[]; uploadMax: number }>(await call("GET", "ws/data/evidence", {}, jordan.cookie));
+    expect(ev.uploadMax).toBe(4 * 1024 * 1024);
+    const att = ev.evidence[0].attachments[0];
+    expect(att.name).toBe("firewall.pdf"); expect(att.path).toBeUndefined(); // the storage path stays on the server
+    expect(att.scan).toEqual({ status: "Not scanned" }); // WS5: no scanner configured in this test
     const link = body<{ url: string }>(await call("POST", `ws/evidence/${id}/files/${f}/download`, {}, jordan.cookie));
     expect(link.url).toMatch(/expires=60/);
     expect(log("evidence.attachment.downloaded").length).toBe(1);
