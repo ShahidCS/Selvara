@@ -9,6 +9,7 @@ import { PassThrough, UpstreamError } from "../errors";
 import type { AuditRow, Store } from "../types";
 import type { MemoryStore } from "../memory";
 import type { ChainCheck, ChainHead, ExpectedHead } from "@/lib/auditHead";
+import { Tracker, type AuditExtra } from "./structured";
 
 /** The database's chain check (0020) as the server returns it. */
 export const chainCheckOf = (c: Record<string, unknown>): ChainCheck => {
@@ -25,7 +26,12 @@ export const rewindAudit = (store: Store, len: number) => {
 
 /** Who acts: always from the session, never from the request. `role` is the base company role (admin, owner, analyst, ...). */
 export interface Actor { id: string; name: string; role: string; tenantId: string; ip: string; /** EDGE-18: the version of the record named in the path that the person loaded (X-Record-Version); checked once per request. */ expect?: { id: string; version: number; done?: boolean }; /** EDGE-16: the viewer's IANA time zone (validated), for "today"; undefined means UTC. */ tz?: string; /** Filled after a commit with what was audited (webhook events, server/ws/webhooks.ts). */ committed?: { action: string; target: string }[] }
-export interface Rec<T = Record<string, unknown>> { id: string; data: T; version: number }
+export interface Rec<T = Record<string, unknown>> { id: string; data: T; version: number; /** WS7: when and by whom the record was created and last changed, from the row (server-set; migration 0025) */ stamps?: RecStamps }
+/** A record's server stamps: ISO 8601 UTC instants; people by user id and display name (null: someone without an account, or "System"). */
+export interface RecStamps { createdAt: string; createdBy: string | null; createdByName: string | null; updatedAt: string; updatedBy: string | null; updatedByName: string | null; /** created before 0025: the creator was derived from the audit log, or is unknown */ backfilled: boolean }
+/** The stamps as the screens receive them on every record (`_stamps`; names only, never member ids). Never stored: removed from any write. */
+export interface ClientStamps { createdAt: string; createdBy: string | null; updatedAt: string; updatedBy: string | null; backfilled?: boolean }
+export const clientStamps = (s: RecStamps): ClientStamps => ({ createdAt: s.createdAt, createdBy: s.createdByName, updatedAt: s.updatedAt, updatedBy: s.updatedByName, ...(s.backfilled ? { backfilled: true } : {}) });
 export interface NewWsApproval { kind: string; title: string; subject: string; payload: Record<string, unknown>; needs: 1 | 2; approverRoles: string[]; forbid: string[]; ttlMs: number }
 
 /** A change that cannot be made as asked (stale copy, taken id, request decided meanwhile). Becomes a 409 with this message. */
@@ -45,8 +51,9 @@ export interface WsTx {
   remove(kind: string, id: string, version: number): Promise<void>;
   /** The next number of a per-company sequence, starting after `start`. */
   next(kind: string, start: number): Promise<number>;
-  /** An entry in the company's log; `system` attributes it to "System" (an expiry noticed during someone else's action). */
-  audit(action: string, target: string, cat?: string, system?: boolean): Promise<void>;
+  /** An entry in the company's log; `system` attributes it to "System" (an expiry noticed during someone else's action). WS7: the entry
+   *  also names its record and what changed (structured.ts: from what this unit of work wrote, or as `extra` says), and the delegator. */
+  audit(action: string, target: string, cat?: string, system?: boolean, extra?: AuditExtra): Promise<void>;
   /* four-eyes requests of this module (approvals and approval_votes, migration 0003) */
   request(a: NewWsApproval): Promise<ApprovalRow>;
   approvals(kinds: string[]): Promise<ApprovalRow[]>;
@@ -64,52 +71,75 @@ export interface WsTx {
   auditHead(): Promise<ChainHead>;
   /** GAP-069: the full check (every entry, then the newest against the head), and whether an exported head is still contained. Admins (0020). */
   auditCheck(expect: ExpectedHead | null): Promise<ChainCheck>;
+  /** WS7: one record's entries, newest first (0024's record columns and index). Entries written before 0024 have no record: those whose
+   *  target starts with the record id and whose action is one of the kind's are taken instead. The caller decides who may read them. */
+  recordAudit(q: RecordAuditQuery): Promise<RecordAuditEntry[]>;
 }
+export interface RecordAuditQuery { kind: string; id: string; /** action prefixes for the older entries' text match */ legacy: string[]; /** a control: also the requirement mappings that name it */ mappedControl?: boolean; before: number | null; limit: number }
+export interface RecordAuditEntry { chainN: number; at: number; actor: string; actorId: string | null; action: string; target: string; cat: string; onBehalfOf: string | null; changes: AuditRow["changes"] | null; recordKind: string | null; recordId: string | null; v: number; redacted?: boolean }
 /** `v` 2 (migration 0014): the hash covers `piiHash` in place of actor, target and ip; `redacted`: the person was erased (EDGE-19). */
 export interface CompanyAuditEntry { chainN: number; at: number; actor: string; action: string; target: string; cat: string; hash: string; prevHash: string; v?: number; piiHash?: string; redacted?: boolean }
 export interface WsStore { tx<T>(actor: Actor, now: number, work: (t: WsTx) => Promise<T>): Promise<T> }
 
 const isUuid = (v: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 /** People without an account (API keys, vendor contacts, public Trust Center visitors) act with an empty id: stored as null, never as text. */
-const entry = (a: Actor, at: number, action: string, target: string, cat = "Control", system = false): AuditRow =>
-  ({ at, actor: system ? "System" : a.name, actorId: system || !isUuid(a.id) ? null : a.id, tenantId: a.tenantId, action, target: target.slice(0, 1000), cat, space: "ws", ip: system ? "system" : a.ip });
 const KIND_RE = /^[a-z][a-z0-9.-]{1,39}$/;
+type Structured = { record: { kind: string; id: string } | null; changes: AuditRow["changes"]; onBehalfOf?: string | null };
+const entry = (a: Actor, at: number, action: string, target: string, cat = "Control", system = false, s?: Structured): AuditRow =>
+  ({ at, actor: system ? "System" : a.name, actorId: system || !isUuid(a.id) ? null : a.id, tenantId: a.tenantId, action, target: target.slice(0, 1000), cat, space: "ws", ip: system ? "system" : a.ip,
+    ...(s?.record && KIND_RE.test(s.record.kind) && s.record.id && s.record.id.length <= 160 && !/[\u0000-\u001f]/.test(s.record.id) ? { recordKind: s.record.kind, recordId: s.record.id } : {}),
+    ...(s?.onBehalfOf && isUuid(s.onBehalfOf) ? { onBehalfOf: s.onBehalfOf } : {}), ...(s?.changes && Object.keys(s.changes).length ? { changes: s.changes } : {}) });
+/** An entry written before 0024 is about the record when its target starts with the id as a whole word (as RecordHistory matched it). */
+const legacyRe = (id: string) => `^${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^A-Za-z0-9_-]|$)`;
+/** Ms to the stamps' ISO 8601 UTC form. */
+const isoOf = (v: unknown) => new Date(Number(v)).toISOString();
+const SEL = `select w.id, w.data, w.version, w.created_ms, w.created_by, w.created_backfilled, w.updated_ms, w.updated_by, cp.person as created_name, up.person as updated_name
+  from ws_records w left join profiles cp on cp.id = w.created_by left join profiles up on up.id = w.updated_by`;
+const recOf = <R,>(x: Record<string, unknown>): Rec<R> => ({ id: String(x.id), data: x.data as R, version: Number(x.version), stamps: {
+  createdAt: isoOf(x.created_ms), createdBy: x.created_by == null ? null : String(x.created_by), createdByName: x.created_name == null ? null : String(x.created_name),
+  updatedAt: isoOf(x.updated_ms), updatedBy: x.updated_by == null ? null : String(x.updated_by), updatedByName: x.updated_name == null ? null : String(x.updated_name), backfilled: x.created_backfilled === true } });
 const checkKind = (k: string) => { if (!KIND_RE.test(k)) throw new Error("bad kind"); };
 
 export class PgWsStore implements WsStore {
   constructor(private db: Db, private store: Store) {}
   async tx<T>(actor: Actor, now: number, work: (t: WsTx) => Promise<T>): Promise<T> {
     const store = this.store; const notices: { userId: string; text: string }[] = []; const done: { action: string; target: string }[] = [];
-    const by = isUuid(actor.id) ? actor.id : null; // the record's last writer (null for someone without an account)
+    const by = isUuid(actor.id) ? actor.id : null; // the record's last writer (null for someone without an account); the database sets it again (0025)
+    const track = new Tracker();
     try {
       const out = await this.db.tx({ tenantId: actor.tenantId, userId: actor.id }, async (q: Tx) => {
         const t: WsTx = {
           actor, now,
           async get<R>(kind: string, id: string) {
             checkKind(kind);
-            const r = await q.query("select id, data, version from ws_records where tenant_id = $1 and kind = $2 and id = $3 and deleted_ms is null for update", [actor.tenantId, kind, id]);
-            return r[0] ? { id: String(r[0].id), data: r[0].data as R, version: Number(r[0].version) } : null;
+            const r = await q.query(`${SEL} where w.tenant_id = $1 and w.kind = $2 and w.id = $3 and w.deleted_ms is null for update of w`, [actor.tenantId, kind, id]);
+            if (r[0]) track.read(kind, id);
+            return r[0] ? recOf<R>(r[0]) : null;
           },
           async list<R>(kind: string) {
             checkKind(kind);
-            const r = await q.query("select id, data, version from ws_records where tenant_id = $1 and kind = $2 and deleted_ms is null order by created_ms, id limit 5000", [actor.tenantId, kind]);
-            return r.map((x) => ({ id: String(x.id), data: x.data as R, version: Number(x.version) }));
+            const r = await q.query(`${SEL} where w.tenant_id = $1 and w.kind = $2 and w.deleted_ms is null order by w.created_ms, w.id limit 5000`, [actor.tenantId, kind]);
+            return r.map((x) => recOf<R>(x));
           },
           async insert(kind, id, data) {
             checkKind(kind);
             const r = await q.query(`insert into ws_records (tenant_id, kind, id, data, created_ms, updated_ms, updated_by) values ($1, $2, $3, $4, $5, $5, $6)
               on conflict (tenant_id, kind, id) do nothing returning id`, [actor.tenantId, kind, id, JSON.stringify(data), now, by]);
             if (!r.length) throw new WsConflict("That id is already taken. Reload and try again.");
+            track.write(kind, id, null, structuredClone(data));
           },
-          async update(kind, id, data, version) {
-            const r = await q.query(`update ws_records set data = $4, version = version + 1, updated_ms = $5, updated_by = $6
-              where tenant_id = $1 and kind = $2 and id = $3 and version = $7 and deleted_ms is null returning id`, [actor.tenantId, kind, id, JSON.stringify(data), now, by, version]);
+          async update(kind, id, data, version) { // the copy it replaces comes back, for the entry's changes
+            const r = await q.query(`with old as (select data from ws_records where tenant_id = $1 and kind = $2 and id = $3 and version = $7 and deleted_ms is null for update)
+              update ws_records w set data = $4, version = w.version + 1, updated_ms = $5, updated_by = $6 from old
+              where w.tenant_id = $1 and w.kind = $2 and w.id = $3 and w.version = $7 and w.deleted_ms is null returning old.data as before`, [actor.tenantId, kind, id, JSON.stringify(data), now, by, version]);
             if (!r.length) throw new WsConflict("Someone changed this record meanwhile. Reload and try again.");
+            track.write(kind, id, r[0].before, structuredClone(data));
           },
           async remove(kind, id, version) {
             const r = await q.query(`update ws_records set deleted_ms = $4, version = version + 1, updated_ms = $4, updated_by = $5
-              where tenant_id = $1 and kind = $2 and id = $3 and version = $6 and deleted_ms is null returning id`, [actor.tenantId, kind, id, now, by, version]);
+              where tenant_id = $1 and kind = $2 and id = $3 and version = $6 and deleted_ms is null returning data`, [actor.tenantId, kind, id, now, by, version]);
             if (!r.length) throw new WsConflict("Someone changed this record meanwhile. Reload and try again.");
+            track.write(kind, id, r[0].data, null);
           },
           async next(kind, start) {
             checkKind(kind);
@@ -117,12 +147,15 @@ export class PgWsStore implements WsStore {
               on conflict (tenant_id, kind) do update set n = greatest(ws_counters.n, $3) + 1 returning n`, [actor.tenantId, kind, start]);
             return Number(r[0].n);
           },
-          async audit(action, target, cat, system) { await q.query(auditSql, auditArgs(entry(actor, now, action, target, cat, system))); done.push({ action, target }); },
+          async audit(action, target, cat, system, extra) {
+            await q.query(auditSql, auditArgs(entry(actor, now, action, target, cat, system, { ...track.claim(action, target, extra), onBehalfOf: extra?.onBehalfOf })));
+            done.push({ action, target });
+          },
           async request(a) {
             const r = await q.query<{ id: string }>(`insert into approvals (tenant_id, kind, title, subject_ref, payload, needs, approver_roles, forbid, requested_by, created_ms, expires_ms, domain)
               values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'ws') returning id`,
               [actor.tenantId, a.kind, a.title.slice(0, 300), a.subject, JSON.stringify(a.payload), a.needs, a.approverRoles, a.forbid.filter(isUuid), actor.id, now, now + a.ttlMs]);
-            await q.query(auditSql, auditArgs(entry(actor, now, `approval.${a.kind}.requested`, `${a.title} (${r[0].id})`, "Approval")));
+            await q.query(auditSql, auditArgs(entry(actor, now, `approval.${a.kind}.requested`, `${a.title} (${r[0].id})`, "Approval", false, track.claim(`approval.${a.kind}.requested`, `${a.title} (${r[0].id})`))));
             return (await loadApprovals(q, actor.tenantId, r[0].id, [a.kind]))[0];
           },
           approvals: (kinds) => loadApprovals(q, actor.tenantId, undefined, kinds),
@@ -142,6 +175,19 @@ export class PgWsStore implements WsStore {
           async auditVerify() { const r = await q.query<{ v: string | null }>("select public.company_audit_verify() as v"); return r[0]?.v == null ? null : Number(r[0].v); },
           async auditHead() { const r = await q.query<{ h: { scope: string; n: number; hash: string } }>("select public.company_audit_head() as h"); return { scope: String(r[0].h.scope), n: Number(r[0].h.n), hash: String(r[0].h.hash), at: isoUtc(now) }; },
           async auditCheck(expect) { const r = await q.query<{ c: Record<string, unknown> }>("select public.company_audit_check($1, $2) as c", [expect?.n ?? null, expect?.hash ?? null]); return chainCheckOf(r[0].c); },
+          async recordAudit(x) {
+            checkKind(x.kind);
+            const r = await q.query(`select chain_n, at_ms, actor, actor_id, action, target, cat, on_behalf_of, changes, record_kind, record_id, hash_v, redacted_ms from audit_log
+              where tenant_id = $1 and chain_n is not null and ($6::bigint is null or chain_n < $6) and (
+                (record_kind = $2 and record_id = $3)
+                or (hash_v < 3 and cardinality($5::text[]) > 0 and target ~ $4 and action like any ($5::text[]))
+                or ($7 and record_kind = 'fw-req' and (changes -> 'controls' -> 'from' ? $3 or changes -> 'controls' -> 'to' ? $3)))
+              order by chain_n desc limit $8`,
+            [actor.tenantId, x.kind, x.id, legacyRe(x.id), x.legacy.map((p) => `${p}%`), x.before, !!x.mappedControl, Math.min(200, Math.max(1, x.limit))]);
+            return r.map((e) => ({ chainN: Number(e.chain_n), at: Number(e.at_ms), actor: String(e.actor), actorId: e.actor_id == null ? null : String(e.actor_id), action: String(e.action), target: String(e.target), cat: String(e.cat),
+              onBehalfOf: e.on_behalf_of == null ? null : String(e.on_behalf_of), changes: (e.changes ?? null) as RecordAuditEntry["changes"], recordKind: e.record_kind == null ? null : String(e.record_kind), recordId: e.record_id == null ? null : String(e.record_id),
+              v: Number(e.hash_v ?? 1), ...(e.redacted_ms != null ? { redacted: true } : {}) }));
+          },
         };
         return work(versioned(t));
       });
@@ -155,10 +201,12 @@ export class PgWsStore implements WsStore {
   }
 }
 
+/** A stand-in row, with the stamps the database keeps (0008, 0025). */
+interface MemRow { tenantId: string; kind: string; id: string; data: unknown; version: number; created: number; createdBy?: string | null; updated?: number; updatedBy?: string | null; deleted?: number; backfilled?: boolean }
 /** In-memory workspace storage for the server tests. A unit of work that throws leaves nothing behind (its company's state is restored). */
 export class MemoryWsStore implements WsStore {
   private st = {
-    rows: new Map<string, { tenantId: string; kind: string; id: string; data: unknown; version: number; created: number; deleted?: number }>(),
+    rows: new Map<string, MemRow>(),
     counters: new Map<string, number>(),
     requests: [] as (ApprovalRow & { tenantId: string; forbidIds: string[] })[],
   };
@@ -171,23 +219,37 @@ export class MemoryWsStore implements WsStore {
     const store = this.store;
     const person = async (id: string) => (await store.profileById(id))?.person ?? "";
     const pending: AuditRow[] = []; const pending2: { userId: string; text: string }[] = [];
+    const track = new Tracker(); const by = isUuid(actor.id) ? actor.id : null; // as the database's stamp trigger (0025): the session's person
+    const nameOf = async (id: string | null | undefined) => (id ? (await store.profileById(id))?.person ?? null : null);
+    const recOfRow = async <R,>(r: MemRow): Promise<Rec<R>> => ({
+      id: r.id, data: structuredClone(r.data) as R, version: r.version, stamps: { createdAt: isoUtc(r.created), createdBy: r.createdBy ?? null, createdByName: await nameOf(r.createdBy),
+        updatedAt: isoUtc(r.updated ?? r.created), updatedBy: r.updatedBy ?? null, updatedByName: await nameOf(r.updatedBy), backfilled: !!r.backfilled } });
     const t: WsTx = {
       actor, now,
-      async get<R>(kind: string, id: string) { const r = st.rows.get(key(actor.tenantId, kind, id)); return r && !r.deleted ? { id, data: structuredClone(r.data) as R, version: r.version } : null; },
+      async get<R>(kind: string, id: string) { const r = st.rows.get(key(actor.tenantId, kind, id)); if (!r || r.deleted) return null; track.read(kind, id); return recOfRow<R>(r); },
       async list<R>(kind: string) {
-        return [...st.rows.values()].filter((r) => r.tenantId === actor.tenantId && r.kind === kind && !r.deleted).sort((a, b) => a.created - b.created || a.id.localeCompare(b.id))
-          .map((r) => ({ id: r.id, data: structuredClone(r.data) as R, version: r.version }));
+        const rows = [...st.rows.values()].filter((r) => r.tenantId === actor.tenantId && r.kind === kind && !r.deleted).sort((a, b) => a.created - b.created || a.id.localeCompare(b.id));
+        const out: Rec<R>[] = []; for (const r of rows) out.push(await recOfRow<R>(r)); return out;
       },
-      async insert(kind, id, data) { checkKind(kind); const k = key(actor.tenantId, kind, id); if (st.rows.has(k)) throw new WsConflict("That id is already taken. Reload and try again."); st.rows.set(k, { tenantId: actor.tenantId, kind, id, data: structuredClone(data), version: 1, created: now }); },
-      async update(kind, id, data, version) { const r = st.rows.get(key(actor.tenantId, kind, id)); if (!r || r.deleted || r.version !== version) throw new WsConflict("Someone changed this record meanwhile. Reload and try again."); r.data = structuredClone(data); r.version += 1; },
-      async remove(kind, id, version) { const r = st.rows.get(key(actor.tenantId, kind, id)); if (!r || r.deleted || r.version !== version) throw new WsConflict("Someone changed this record meanwhile. Reload and try again."); r.deleted = now; r.version += 1; },
+      async insert(kind, id, data) {
+        checkKind(kind); const k = key(actor.tenantId, kind, id); if (st.rows.has(k)) throw new WsConflict("That id is already taken. Reload and try again.");
+        st.rows.set(k, { tenantId: actor.tenantId, kind, id, data: structuredClone(data), version: 1, created: now, createdBy: by, updated: now, updatedBy: by }); track.write(kind, id, null, structuredClone(data));
+      },
+      async update(kind, id, data, version) {
+        const r = st.rows.get(key(actor.tenantId, kind, id)); if (!r || r.deleted || r.version !== version) throw new WsConflict("Someone changed this record meanwhile. Reload and try again.");
+        const before = r.data; r.data = structuredClone(data); r.version += 1; r.updated = Math.max(now, r.updated ?? r.created); r.updatedBy = by; track.write(kind, id, before, structuredClone(data));
+      },
+      async remove(kind, id, version) {
+        const r = st.rows.get(key(actor.tenantId, kind, id)); if (!r || r.deleted || r.version !== version) throw new WsConflict("Someone changed this record meanwhile. Reload and try again.");
+        r.deleted = now; r.version += 1; r.updated = Math.max(now, r.updated ?? r.created); r.updatedBy = by; track.write(kind, id, r.data, null);
+      },
       async next(kind, start) { const k = `${actor.tenantId}\u0000${kind}`; const n = Math.max(st.counters.get(k) ?? 0, start) + 1; st.counters.set(k, n); return n; },
-      async audit(action, target, cat, system) { pending.push(entry(actor, now, action, target, cat, system)); },
+      async audit(action, target, cat, system, extra) { pending.push(entry(actor, now, action, target, cat, system, { ...track.claim(action, target, extra), onBehalfOf: extra?.onBehalfOf })); },
       async request(a) {
         const id = randomUUID();
         const row = { tenantId: actor.tenantId, forbidIds: a.forbid, id, kind: a.kind, title: a.title, subject: a.subject, payload: a.payload, needs: a.needs, approverRoles: a.approverRoles, forbid: a.forbid,
           requestedBy: actor.id, requestedByName: actor.name, status: "Pending" as ApprovalStatus, createdAt: now, expiresAt: now + a.ttlMs, votes: [] };
-        st.requests.unshift(row); pending.push(entry(actor, now, `approval.${a.kind}.requested`, `${a.title} (${id})`, "Approval"));
+        st.requests.unshift(row); pending.push(entry(actor, now, `approval.${a.kind}.requested`, `${a.title} (${id})`, "Approval", false, track.claim(`approval.${a.kind}.requested`, `${a.title} (${id})`)));
         return structuredClone(row);
       },
       async approvals(kinds) { return structuredClone(st.requests.filter((r) => r.tenantId === actor.tenantId && kinds.includes(r.kind))); },
@@ -208,6 +270,16 @@ export class MemoryWsStore implements WsStore {
       async auditVerify() { return (store as unknown as MemoryStore).auditStatus?.(actor.tenantId).firstBad ?? null; },
       async auditHead() { const h = (store as unknown as MemoryStore).auditHead?.(actor.tenantId) ?? { n: 0, hash: "0".repeat(64) }; return { scope: actor.tenantId, ...h, at: isoUtc(now) }; },
       async auditCheck(expect) { return (store as unknown as MemoryStore).auditStatus(actor.tenantId, expect); },
+      async recordAudit(x) { // as the database: the record's own entries, entries from before 0024 (`legacyV`) by their text, and mappings naming a control
+        checkKind(x.kind); const ms = store as unknown as MemoryStore; const re = new RegExp(legacyRe(x.id));
+        const hit = (e: AuditRow) => (e.recordKind === x.kind && e.recordId === x.id)
+          || (!!e.legacyV && x.legacy.some((p) => e.action.startsWith(p)) && re.test(e.target))
+          || (!!x.mappedControl && e.recordKind === "fw-req" && [e.changes?.controls?.from, e.changes?.controls?.to].some((v) => Array.isArray(v) && v.includes(x.id)));
+        return ms.auditLog.filter((e) => e.tenantId === actor.tenantId).map((e, i) => ({ e, n: ms.sealOfEntry?.(e)?.n ?? i + 1 }))
+          .filter(({ e, n }) => hit(e) && (x.before == null || n < x.before)).reverse().slice(0, Math.min(200, Math.max(1, x.limit)))
+          .map(({ e, n }) => ({ chainN: n, at: e.at, actor: e.actor, actorId: e.actorId ?? null, action: e.action, target: e.target, cat: e.cat, onBehalfOf: e.onBehalfOf ?? null,
+            changes: e.changes ?? null, recordKind: e.recordKind ?? null, recordId: e.recordId ?? null, v: e.legacyV ?? 3 }));
+      },
     };
     try {
       const out = await work(versioned(t));
@@ -227,11 +299,13 @@ export class MemoryWsStore implements WsStore {
    stored. When the request names the version the person loaded (X-Record-Version, for the record whose id is in the path), the first change to
    that record compares it: a save made from an older copy is refused (409) instead of silently replacing a newer change. */
 export const STALE_COPY = "This record changed since you opened it. Reload to see the latest version, then make your change again.";
+/* WS7: every record also carries its server stamps as `_stamps` (clientStamps). Like `_v` they are never stored: a write drops them, so a
+   time or a name sent by a browser is ignored (the database sets the real ones, 0025). */
 const withVersion = <R,>(rec: Rec<R> | null): Rec<R> | null =>
-  rec && rec.data && typeof rec.data === "object" && !Array.isArray(rec.data) ? { ...rec, data: { ...(rec.data as object), _v: rec.version } as R } : rec;
+  rec && rec.data && typeof rec.data === "object" && !Array.isArray(rec.data) ? { ...rec, data: { ...(rec.data as object), _v: rec.version, ...(rec.stamps ? { _stamps: clientStamps(rec.stamps) } : {}) } as R } : rec;
 const withoutVersion = (data: object): object => {
-  if (!data || typeof data !== "object" || Array.isArray(data) || !("_v" in data)) return data;
-  const { _v, ...rest } = data as Record<string, unknown>; void _v; return rest;
+  if (!data || typeof data !== "object" || Array.isArray(data) || (!("_v" in data) && !("_stamps" in data))) return data;
+  const { _v, _stamps, ...rest } = data as Record<string, unknown>; void _v; void _stamps; return rest;
 };
 export function versioned(t: WsTx): WsTx {
   const check = (id: string, version: number) => {
