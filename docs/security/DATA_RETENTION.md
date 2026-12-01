@@ -103,6 +103,8 @@ decision, 2026-11-26: this design in place of per-person encryption keys):
    and address, and `audit_redact_person` rewrites the person's name and address in it exactly as in the target (JSON-escaped, so it stays
    valid JSON). The record, the delegator's id and the hash itself are not personal and are kept, so the chain still verifies after an
    erasure. Values are clipped (300 characters a field, 40 fields).
+6. **Display preferences (WS7):** a person's chosen time zone is kept with their other preferences (as the guided tours setting) until the
+   account is erased; the company's default zone is a workspace record and goes with the company.
 
 ## 6. Implementation status and gaps
 

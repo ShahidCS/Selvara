@@ -1265,6 +1265,48 @@
           "what": "last admin refused, membership kept as Removed"
         }
       ]
+    },
+    {
+      "action": "Set company time zone",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Platform staff are refused by every workspace route (no company in the session).",
+        "support": "Platform staff are refused by every workspace route (no company in the session).",
+        "owner": "Sees the company's default (with the session and on Team & Rules); only a company admin sets it.",
+        "analyst": "Sees the company's default with the session; cannot set it.",
+        "employee": "Sees the company's default with the session; cannot set it.",
+        "auditor": "Sees the company's default with the session; cannot set it.",
+        "vendor": "Sees the company's default with the session; cannot set it.",
+        "viewer": "Sees the company's default with the session; cannot set it."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/timezone.ts",
+          "find": "refuse(c.actor.role === \"admin\" ? null : \"Only a company admin can set the company's time zone.\");",
+          "what": "POST ws/time-zone: company admins only (deny by default)"
+        },
+        {
+          "file": "front-end/src/server/ws/timezone.ts",
+          "find": "const tz = zoneOf(r.body.timeZone);",
+          "what": "an IANA zone name the server knows, or null to clear it"
+        },
+        {
+          "file": "front-end/src/server/ws/timezone.ts",
+          "find": "await t.audit(\"team.time_zone.changed\",",
+          "what": "audited with the value before and after"
+        }
+      ]
     }
   ],
   "gaps": [

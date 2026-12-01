@@ -37,6 +37,8 @@ UI gate only: the API must authorize settings changes, approver changes and invi
 
 **Security notes (additions)**: invitation tokens must be single-use, hashed at rest and expire server-side; this demo creates no token. Role changes and the last-admin rule must be enforced atomically by the API.
 
+**Company time zone (WS7)**: Team & Rules has a Time zone setting (production: its own tab; the demonstration: Settings). A company admin sets the company's default IANA zone or clears it; the server refuses other roles (403) and unknown names (400) and audits `team.time_zone.changed` with before and after; every member receives it with the session. Each person may choose their own on Your account (`PUT /api/me/time-zone`, audited `account.time_zone.changed`).
+
 **Conflicts resolved by owner decision**: old Open question 2 (no wsLog on approver removal) done; the "no role gate" note replaced by admin-only.
 
 **Open questions**: (1) Seed people have job titles only; workspace roles are a demo mapping (U-01, U-05 Company Admin, U-02 Owner). The signed-in personas (Jordan A., Casey Morgan) are not rows in the workforce list, so the self-role rule is exercised by logic, not by demo data. (2) No UI to remove a member from Team (offboarding is in People). (3) Baseline list has no editor; if added it must follow the same admin + audit rule.

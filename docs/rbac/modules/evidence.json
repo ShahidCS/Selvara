@@ -772,7 +772,7 @@
       "sources": [
         {
           "file": "front-end/src/server/ws/evidence.ts",
-          "find": "e.name = x.name; if (x.type) e.type = x.type; e.note = x.note; e.updated = isoDayOf(t.now); // the collector never changes",
+          "find": "e.name = x.name; if (x.type) e.type = x.type; e.note = x.note; e.updated = isoUtc(t.now); // the collector never changes",
           "what": "the collector is fixed. The collector never changes; there is no owner."
         }
       ]
