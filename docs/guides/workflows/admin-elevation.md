@@ -8,7 +8,7 @@
 
 ## 1. Purpose
 
-A platform super admin starts a time-boxed elevation (reason, ticket, 60 minutes at most) before any Admin Console change; without one the console is read-only. Signing out, ending it or reaching its end time drops back to read-only. An elevation never opens a company's workspace (that is a separate read-only support session on a customer's grant).
+A platform super admin starts a time-boxed elevation (reason, ticket, 60 minutes at most, confirmed with their passkey) before any Admin Console change; without one the console is read-only. Signing out, ending it or reaching its end time drops back to read-only. An elevation never opens a company's workspace (that is a separate read-only support session on a customer's grant).
 
 ## 2. Key objects and fields
 
@@ -50,7 +50,7 @@ stateDiagram-v2
 
 ## 4. Step-by-step workflow
 
-1. **Platform Super Admin** enters a reason (&gt;= 15 characters), a ticket and 15, 30 or 60 minutes → the server checks the rules and that no elevation or support session is live → the elevation is stored (the database also enforces the 60-minute cap and one live row) and platform.elevation.started is logged with the ticket and reason
+1. **Platform Super Admin** enters a reason (&gt;= 15 characters), a ticket and 15, 30 or 60 minutes → the console asks the server for a challenge (for this session and this purpose, single use, 2 minutes) and the browser asks for the person's passkey (fingerprint, face, PIN or security key) → the server checks the rules, takes the challenge, verifies the assertion (the person's own passkey, this site, user presence and verification, signature, counter) and that no elevation or support session is live → the elevation is stored (the database also enforces the 60-minute cap and one live row) and platform.elevation.started is logged with the ticket, reason and the passkey confirmation; a refused assertion is logged as platform.elevation.refused
 2. **Platform Super Admin** makes changes in the console → every change route checks the role and the live elevation; database functions and row policies check app_elevated_super again
 3. **Platform Super Admin** presses End now or signs out → platform.elevation.ended is logged; a run-out elevation just stops working
 
@@ -104,7 +104,8 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 
 | Event | When | Fields captured |
 |---|---|---|
-| platform.elevation.started | start | actor, minutes, ticket, reason, IP &lt;IP&gt; |
+| platform.elevation.started | start | actor, minutes, ticket, reason, 'passkey confirmed with user verification (passkey label, time)', IP &lt;IP&gt; |
+| platform.elevation.refused | a start whose passkey step-up is not accepted (no live challenge for this session, not the person's passkey, or the assertion does not verify) | actor, reason it was not accepted, ticket, IP &lt;IP&gt; |
 | platform.elevation.ended | ended early or at sign-out while live | actor, 'ended early' or 'signed out' |
 
 ## 10. Edge cases
@@ -121,7 +122,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 
 **Who can elevate, and with what?**
 
-Only an active Platform Super Admin (staff role super). A reason of at least 15 characters, a ticket reference matching [A-Z]{2,6}-digits, and 1 to 60 minutes (the screen offers 15, 30, 60). The database enforces the reason length, a ticket, the 60-minute cap and one live elevation (or support session) per person. No fresh passkey or other step-up is asked at elevation time; the passkey is required only at sign-in.
+Only an active Platform Super Admin (staff role super). A reason of at least 15 characters, a ticket reference matching [A-Z]{2,6}-digits, and 1 to 60 minutes (the screen offers 15, 30, 60). The database enforces the reason length, a ticket, the 60-minute cap and one live elevation (or support session) per person. Starting one also needs a fresh WebAuthn assertion with user verification from the person's own registered passkey, over a challenge the server issued for this session and this purpose (POST admin/elevation/challenge; single use, 2 minutes); the server verifies it with the sign-in verifier and records it in platform.elevation.started (GAP-084). There is no other fallback: platform super admins always sign in and elevate with a passkey, in every environment.
 
 **What does an elevation unlock?**
 
@@ -143,7 +144,7 @@ No: the admin/elevation routes refuse any company session, and company roles hav
 
 The public demonstration runs on synthetic data in the browser. Where it differs from production:
 
-- The demo elevation is browser state with a simulated hardware-key prompt and logs admin.elevated / admin.elevation.expired; production stores it on the server and does not ask for a key at elevation.
+- The demo elevation is browser state with a simulated hardware-key prompt and logs admin.elevated / admin.elevation.expired; production stores it on the server and verifies a real passkey assertion (user verification) before it starts.
 - The demo page lists synthetic customer support grants; production does this in Customers & Usage.
 
 ## Known gaps
@@ -152,6 +153,6 @@ From the [gap report](../../rbac-gap-report.md):
 
 | ID | Risk | Status | Finding |
 |---|---|---|---|
-| GAP-084 | Medium | Open | Starting an elevation asks for no passkey or other step-up |
+| GAP-084 | Medium | Fixed in #172 (not yet released) | Starting an elevation asks for no passkey or other step-up |
 | GAP-085 | Medium | Open | Deputy alert and combined-role controls are not implemented |
 | GAP-086 | Low | Open | An elevation that runs out is not recorded as expired |

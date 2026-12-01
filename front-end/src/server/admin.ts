@@ -11,6 +11,9 @@ import type { Log, Outcome } from "./directory";
 import type { AuditRow, Deps, Profile } from "./types";
 import type { PlatformAuditRow, PlatformKind } from "./platform";
 import { applyGroup8 } from "./admin8";
+import { logSecurityEvent } from "./errors";
+import { verifyAssertion } from "@/lib/webauthn";
+import { EXPECTED_HEAD_FORMAT, anchorText, chainText, parseExpectedHead } from "@/lib/auditHead";
 
 type H = (d: Deps, r: Req) => Promise<Res>;
 export interface AdminHelpers {
@@ -27,6 +30,11 @@ const HOUR = 3600_000;
 /** GAP-082: entries read per page, and the most one export returns. */
 const AUDIT_PAGE = 500; const AUDIT_EXPORT_MAX = 50_000;
 export const ELEVATE_FIRST = "Elevate to make changes.";
+/** GAP-084: the passkey step-up before an elevation. The challenge is the server's, for one session and this purpose only, used once, and
+ *  short-lived (the browser's own prompt waits up to 2 minutes). */
+export const ELEVATION_KEY = { NS: "elevation-key", PURPOSE: "platform.elevation", TTL_MS: 2 * 60_000 } as const;
+export const STEP_UP_NEEDED = "Confirm with your passkey to elevate.";
+export const STEP_UP_FAILED = "Your passkey could not be verified. Try again.";
 /** What a request is about, for the screens: plain values only, never more than the title already says. */
 const summary = (p: Record<string, unknown>) => Object.fromEntries(Object.entries(p).filter(([k, v]) => ["invoiceId", "code", "ticket", "reason", "person", "company", "amount"].includes(k) && (typeof v === "string" || typeof v === "number")));
 const outcome = (o: Outcome): Res => ("error" in o ? err(o.code, o.error) : ok({ status: o.status }));
@@ -44,11 +52,38 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
 
   /* ---------- elevation ---------- */
   const elevationGet = staff(async (d, _r, c) => ok({ elevation: await d.plat.elevation(c.p.id, d.now()), canElevate: c.a.role === "super" }));
+  /** GAP-084: a challenge for the passkey step-up, bound to this session and to starting an elevation; it replaces any earlier one. */
+  const elevationChallenge = staff(async (d, _r, c) => {
+    if (c.a.role !== "super") return err(403, "Only platform super admins can elevate.");
+    const keys = await d.store.passkeysOf(c.p.id); if (!keys.length) return err(409, "Add a passkey to your account first (Your account).");
+    const challenge = h.randomId(32);
+    await d.store.kvSet(ELEVATION_KEY.NS, c.s.idHash, { challenge, userId: c.p.id, purpose: ELEVATION_KEY.PURPOSE }, ELEVATION_KEY.TTL_MS);
+    return ok({ challenge, rpId: d.site.rpId, allow: keys.map((k) => k.id), expiresAt: d.now() + ELEVATION_KEY.TTL_MS });
+  });
+  /** Starts an elevation: reason, ticket, duration, and a fresh assertion with user verification from the person's own passkey, signed over
+   *  the challenge this session was given for this purpose (GAP-084). The challenge is taken (removed) before it is checked: one try. */
   const elevationStart = staff(async (d, r, c) => {
     if (c.a.role !== "super") return err(403, "Only platform super admins can elevate.");
     const e = { reason: s(r.body.reason).trim(), ticket: s(r.body.ticket, 20).trim(), minutes: Number(r.body.minutes) };
     const why = elevationBlock(e); if (why) return err(400, why);
-    const row = await d.plat.startElevation(c.p.id, e, d.now(), h.entry(d, r, c.p, c.a, "platform.elevation.started", `${e.minutes} minutes; ticket ${e.ticket}; reason: ${e.reason}`));
+    const as = r.body.assertion as { id?: unknown; authenticatorData?: unknown; clientDataJSON?: unknown; signature?: unknown } | undefined;
+    const given = !!as && typeof as === "object" && [as.id, as.authenticatorData, as.clientDataJSON, as.signature].every((v) => typeof v === "string" && v.length > 0 && v.length <= 4096);
+    const ch = await d.store.kvTake<{ challenge: string; userId: string; purpose: string }>(ELEVATION_KEY.NS, c.s.idHash);
+    if (!given) return err(403, STEP_UP_NEEDED);
+    const refused = async (detail: string) => {
+      logSecurityEvent({ event: "platform.elevation.step_up_failed", route: "POST admin/elevation", status: 403, ip: r.ip, userId: c.p.id }, d.now());
+      await d.store.audit(h.entry(d, r, c.p, c.a, "platform.elevation.refused", `passkey step-up not accepted (${detail}); ticket ${e.ticket}`));
+      return err(403, STEP_UP_FAILED);
+    };
+    if (!ch || ch.userId !== c.p.id || ch.purpose !== ELEVATION_KEY.PURPOSE) return refused("no live challenge for this session");
+    const a = as as { id: string; authenticatorData: string; clientDataJSON: string; signature: string };
+    const key = (await d.store.passkeysOf(c.p.id)).find((k) => k.id === a.id); if (!key) return refused("not a passkey of this account");
+    const count = await verifyAssertion(a, { ...key }, { challenge: ch.challenge, origin: d.site.origin, rpId: d.site.rpId }); // user presence and verification, signature, counter
+    if (count === null) return refused("the assertion did not verify");
+    await d.store.updatePasskey(key.id, { signCount: count });
+    const at = d.now();
+    const row = await d.plat.startElevation(c.p.id, e, at, h.entry(d, r, c.p, c.a, "platform.elevation.started",
+      `${e.minutes} minutes; ticket ${e.ticket}; reason: ${e.reason}; passkey confirmed with user verification (${key.label || "passkey"}, ${new Date(at).toISOString().slice(0, 19)}Z)`));
     return row ? ok({ elevation: row }) : err(409, "This account is already elevated, or has a support session open. End it first.");
   });
   const elevationEnd = staff(async (d, r, c) => {
@@ -140,13 +175,22 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
       if (page.length < AUDIT_PAGE) break;
       before = page[page.length - 1].seq;
     }
-    await d.store.audit(h.entry(d, r, c.p, c.a, "adminlog.exported", `${rows.length} entries, ${from} to ${to} (UTC), CSV`));
-    return ok({ entries: rows });
+    const chainHead = await d.plat.auditHead(c.p.id, d.now()); // GAP-069: the head goes out with the file, to check the log against later
+    await d.store.audit(h.entry(d, r, c.p, c.a, "adminlog.exported", `${rows.length} entries, ${from} to ${to} (UTC), CSV; chain head ${chainHead.n} ${chainHead.hash.slice(0, 16)}`));
+    return ok({ entries: rows, chainHead });
+  });
+  /** GAP-069: verifies the platform chain (every entry, then the newest against the head) and, when given, whether the head recorded in an
+   *  earlier export is still in it. Any platform staff who may see the log; recorded as adminlog.chain.verified. */
+  const auditVerify = staff(async (d, r, c) => {
+    const expect = parseExpectedHead(r.body.expectedHead); if (expect === "invalid") return err(400, EXPECTED_HEAD_FORMAT);
+    const check = await d.plat.checkAudit(c.p.id, expect);
+    await d.store.audit(h.entry(d, r, c.p, c.a, "adminlog.chain.verified", chainText(check) + (check.anchor ? `; ${anchorText(check.anchor)}` : "")));
+    return ok({ intact: check.firstBad === null && (!check.anchor || check.anchor.contained), ...check });
   });
 
   return {
-    "GET admin/elevation": elevationGet, "POST admin/elevation": elevationStart, "POST admin/elevation/end": elevationEnd,
+    "GET admin/elevation": elevationGet, "POST admin/elevation/challenge": elevationChallenge, "POST admin/elevation": elevationStart, "POST admin/elevation/end": elevationEnd,
     "GET admin/companies": companyList, "POST admin/companies": companyCreate, "POST admin/companies/:ref/:action": companyAction,
-    "GET admin/approvals": approvalList, "POST admin/approvals/:id/:decision": approvalDecide, "GET admin/audit": auditList, "POST admin/audit/export": auditExport,
+    "GET admin/approvals": approvalList, "POST admin/approvals/:id/:decision": approvalDecide, "GET admin/audit": auditList, "POST admin/audit/export": auditExport, "POST admin/audit/verify": auditVerify,
   };
 }

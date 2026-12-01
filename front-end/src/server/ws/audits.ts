@@ -11,7 +11,9 @@
      shares controls, evidence and policies; the auditor downloads it here while their access is live. Nothing is shared by time alone:
      snapshots taken before this rule are shared with no engagement until management shares them.
    - The company audit log is the real, hash-chained server log: company admins read it, verify it (migration 0009), export it and build an
-     evidence package with a SHA-256 manifest. Every export is recorded; at most 10 an hour.
+     evidence package with a SHA-256 manifest. Every export is recorded; at most 10 an hour. Verifying also compares the newest entry with
+     the chain's head, and every export, package and engagement report carries the head it was taken from (GAP-069, migration 0020): given
+     back to verify, it says whether the log still contains it, which a rewrite inside the database cannot fake up to that head.
    - Ids are unique per company. The report is a draft and is recorded in the company's own log only. People are compared by user id.
    - What an auditor may see outside this module is what management shares with the engagement (its framework, and the controls, evidence and
      policies listed in `shared`), only while their access is live: `auditorScope` is the one place that works it out, and the Frameworks,
@@ -28,6 +30,7 @@ import { invalid, membersOf, missing, ok, refuse, str, txt, wsRoute, type WsHelp
 import { createIssueIn } from "./issues";
 import type { RiskSnapshot } from "./risk";
 import { WsRefused, type Actor, type CompanyAuditEntry, type Rec, type WsTx } from "./store";
+import { EXPECTED_HEAD_FORMAT, anchorText, chainText, headCsvLine, parseExpectedHead } from "@/lib/auditHead";
 
 export const AUDIT_STAGES = ["Planned", "Fieldwork", "Reporting", "Complete"] as const;
 export const AUDIT_FWS = ["ISO 27001", "SOC 2", "GDPR", "PCI DSS", "NIST CSF", "-"] as const;
@@ -358,7 +361,9 @@ export function auditRoutes(h: WsHelpers) {
       "Requests (PBC)", ...a.pbc.map((p) => `  ${p.id} ${p.item} — ${p.owner}, ${p.status}`), "", "Information requests", ...a.irs.map((x) => `  ${x.id} ${x.item} — ${x.status}${x.response ? `: ${x.response}` : ""}`),
       "", "Findings", ...a.findings.filter((f) => f.status !== "Draft").map((f) => `  ${f.id} [${f.sev}] ${f.title} — ${f.status}${f.issue ? `, issue ${f.issue}` : ""}${f.rec ? `. Recommendation: ${f.rec}` : ""}`),
       "", `Generated ${new Date(t.now).toISOString().slice(0, 16).replace("T", " ")} UTC by ${c.actor.name}. Draft only: requires review by qualified personnel before use.`];
-    await t.audit("audit.report.generated", `${a.id} ${a.name}`, "Audit");
+    const head = await t.auditHead(); // GAP-069: the company log's head when the report was made, to check the log against later
+    lines.push(`Company audit log chain head: entry ${head.n}, SHA-256 ${head.hash}, recorded ${head.at}. Keep it: an admin can check the log still contains it (Audit log, Chain integrity).`);
+    await t.audit("audit.report.generated", `${a.id} ${a.name}; chain head ${head.n}`, "Audit");
     return ok({ fileName: `${a.id}-report.txt`, content: lines.join("\n") + "\n" });
   }));
   /** A risk register snapshot management shared with this engagement (GAP-021), for management and the assigned auditor while access is live. */
@@ -382,12 +387,15 @@ export function auditRoutes(h: WsHelpers) {
     entries: (await t.auditPage(null, 500)).map(shape), verification: (await t.get<{ at: string; by: string; firstBad: number | null; entries: number }>("audit-verify", "last"))?.data ?? null,
     packages: (await t.list<{ id: string; at: string; by: string; entries: number; sha: string }>("audit-package")).map((x) => x.data).reverse(),
   }));
-  const verify = logRoute(async (_d, t) => {
-    const bad = await t.auditVerify(); const n = (await t.auditPage(null, 1))[0]?.chainN ?? 0;
-    const last = { at: stamp(t.now), by: t.actor.name, firstBad: bad, entries: n }; const prev = await t.get("audit-verify", "last");
+  /** Verifies every entry, then the newest against the chain's head; with `expectedHead` ({n, hash} from an earlier export, package or
+   *  report), also whether the log still contains it (GAP-069). */
+  const verify = logRoute(async (_d, t, b) => {
+    const expect = parseExpectedHead(b.expectedHead); if (expect === "invalid") return invalid(EXPECTED_HEAD_FORMAT);
+    const check = await t.auditCheck(expect); const bad = check.firstBad; const n = check.entries;
+    const last = { at: stamp(t.now), by: t.actor.name, firstBad: bad, entries: n, reason: check.reason }; const prev = await t.get("audit-verify", "last");
     if (prev) await t.update("audit-verify", "last", last, prev.version); else await t.insert("audit-verify", "last", last);
-    await t.audit("auditlog.chain.verified", bad == null ? `intact, ${n} entries` : `BROKEN at entry ${bad}`, "System");
-    return { intact: bad == null, entries: n, firstBad: bad };
+    await t.audit("auditlog.chain.verified", chainText(check) + (check.anchor ? `; ${anchorText(check.anchor)}` : ""), "System");
+    return { intact: bad == null && (!check.anchor || check.anchor.contained), entries: n, firstBad: bad, reason: check.reason, head: check.head, ...(check.anchor ? { anchor: check.anchor } : {}) };
   });
   /** At most 10 exports an hour per company (application security spec). */
   const exportLimit = async (t: WsTx) => { // an hourly counter taken under the counter's row lock, so parallel requests cannot all pass
@@ -403,22 +411,23 @@ export function auditRoutes(h: WsHelpers) {
   const exportLog = logRoute(async (_d, t, b) => {
     const format = str(b.format, 4); if (format !== "json" && format !== "csv") invalid("Choose JSON or CSV.");
     await exportLimit(t);
-    const rows = await newest(t);
+    const rows = await newest(t); const chainHead = await t.auditHead(); // GAP-069: the head the file was taken from
     const cell = (v: unknown) => { let s = String(v ?? ""); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-    const content = format === "json" ? JSON.stringify(rows.map(shape), null, 2)
-      : ["chain_n,at,actor,action,target,cat,hash,prev_hash,hash_v,pii_hash,redacted", ...rows.map((e) => [e.chainN, new Date(e.at).toISOString(), e.actor, e.action, e.target, e.cat, e.hash, e.prevHash, e.v ?? 1, e.piiHash ?? "", e.redacted ? "yes" : ""].map(cell).join(","))].join("\r\n");
-    await t.audit("auditlog.exported", `${rows.length} entries, ${format.toUpperCase()}`, "System");
-    return { fileName: `workspace-audit-log.${format}`, type: format === "json" ? "application/json" : "text/csv", content };
+    const content = format === "json" ? JSON.stringify({ chainHead, entries: rows.map(shape) }, null, 2)
+      : ["chain_n,at,actor,action,target,cat,hash,prev_hash,hash_v,pii_hash,redacted", ...rows.map((e) => [e.chainN, new Date(e.at).toISOString(), e.actor, e.action, e.target, e.cat, e.hash, e.prevHash, e.v ?? 1, e.piiHash ?? "", e.redacted ? "yes" : ""].map(cell).join(",")), headCsvLine(chainHead)].join("\r\n");
+    await t.audit("auditlog.exported", `${rows.length} entries, ${format.toUpperCase()}; chain head ${chainHead.n}`, "System");
+    return { fileName: `workspace-audit-log.${format}`, type: format === "json" ? "application/json" : "text/csv", content, chainHead };
   });
   const pack = logRoute(async (_d, t) => {
     await exportLimit(t);
     const rows = (await newest(t)).map(shape).reverse();
     const body = JSON.stringify(rows); const sha = createHash("sha256").update(body).digest("hex");
     const id = `WEXP-${String(await t.next("audit-package", 0)).padStart(3, "0")}`; const at = new Date(t.now).toISOString();
-    await t.insert("audit-package", id, { id, at: at.slice(0, 16).replace("T", " "), by: t.actor.name, entries: rows.length, sha });
-    await t.audit("evidence.package.generated", `${id}, ${rows.length} entries, SHA-256 ${sha}`, "System");
-    return { fileName: `${id}.json`, content: JSON.stringify({ package: id, generated: at, generatedBy: t.actor.name, entries: rows, manifest: { algorithm: "SHA-256", entries: rows.length, sha256: sha, firstBad: await t.auditVerify() },
-      note: "Evidence package for an auditor. manifest.sha256 is the SHA-256 of JSON.stringify(entries) (compact, no spaces); each entry also carries the server's own hash chain. Entries with v 2 hash piiHash (a salted hash of actor, target and client address) in place of those fields; redacted entries had a person erased (EDGE-19)." }, null, 2) };
+    const chainHead = await t.auditHead(); // GAP-069
+    await t.insert("audit-package", id, { id, at: at.slice(0, 16).replace("T", " "), by: t.actor.name, entries: rows.length, sha, head: { n: chainHead.n, hash: chainHead.hash } });
+    await t.audit("evidence.package.generated", `${id}, ${rows.length} entries, SHA-256 ${sha}; chain head ${chainHead.n}`, "System");
+    return { fileName: `${id}.json`, chainHead, content: JSON.stringify({ package: id, generated: at, generatedBy: t.actor.name, entries: rows, manifest: { algorithm: "SHA-256", entries: rows.length, sha256: sha, firstBad: await t.auditVerify(), chainHead },
+      note: "Evidence package for an auditor. manifest.sha256 is the SHA-256 of JSON.stringify(entries) (compact, no spaces); each entry also carries the server's own hash chain. Entries with v 2 hash piiHash (a salted hash of actor, target and client address) in place of those fields; redacted entries had a person erased (EDGE-19). manifest.chainHead is the head of the company's chain when the package was made: keep it outside Selvara; a company admin can later check the log still contains it (Audit log, Chain integrity), which detects entries removed or rewritten since." }, null, 2) };
   });
 
   return {

@@ -619,7 +619,7 @@ Roles: **Super Admin** = Platform Super Admin (`super`) · **Support** = Platfor
 | Audit Logs (workspace) | Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Audit Logs (workspace) | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Audit Logs (workspace) | Filter / search * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: In the browser over the newest 500 entries loaded (category tabs, text search); no server-side filter. |
-| Audit Logs (workspace) | Verify chain * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: The database recomputes the whole company chain (company_audit_verify also checks the caller is an active admin); result stored and logged. |
+| Audit Logs (workspace) | Verify chain * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: The database recomputes the whole company chain and compares the newest entry with the head (company_audit_check also checks the caller is an active admin); an exported head can be checked too; result stored and logged. |
 | Audit Logs (workspace) | Generate evidence package (SHA-256) * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Same hourly limit as exports (10 per company); newest 5,000 entries; manifest = SHA-256 of the entries JSON plus the database verification; package recorded (WEXP-nnn) and logged. |
 | Records of Processing (RoPA) | View (list) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: No RoPA tab in the production Admin Console; no workspace access. · Platform Support: As super. · Company Admin: Static data shown on the Audit Logs RoPA tab; no server read (gate = module access). |
 | Records of Processing (RoPA) | View (detail) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Each activity card shows every field. |
@@ -819,7 +819,7 @@ Roles: **Super Admin** = Platform Super Admin (`super`) · **Support** = Platfor
 | Audit Logs (platform) | Change owner | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Audit Logs (platform) | Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Audit Logs (platform) | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Audit Logs (platform) | Verify the platform chain * | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Runs on every load; result shown, not logged. · Platform Support: Same. |
+| Audit Logs (platform) | Verify the platform chain * | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Runs on every load (result shown, not logged); 'Check an export' checks an exported head and is logged as adminlog.chain.verified. · Platform Support: Same. |
 | Audit Logs (platform) | RoPA register (tab) * | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Elevated Access | View (list) | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Elevated Access | View (detail) | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Own live elevation only. · Platform Support: Elevated Access is not one of Platform Support's modules; the server answers "no elevation" and support never elevates. |

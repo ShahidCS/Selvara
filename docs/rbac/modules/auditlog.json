@@ -5,7 +5,7 @@
   "routes": [
     "/ws/auditlog"
   ],
-  "purpose": "Shows the company's own hash-chained audit log (newest 500 entries on screen), lets a Company Admin verify the chain in the database, export the newest 5,000 entries as JSON or CSV, and build an evidence package with a SHA-256 manifest for auditors. It also hosts the RoPA tab (see the RoPA module).",
+  "purpose": "Shows the company's own hash-chained audit log (newest 500 entries on screen), lets a Company Admin verify the chain in the database, export the newest 5,000 entries as JSON or CSV, and build an evidence package with a SHA-256 manifest for auditors. It also hosts the RoPA tab (see the RoPA module). Verifying also compares the newest entry with the chain's head; every export, evidence package and engagement report carries the head it was taken from, and Chain integrity checks such a head against the log later (GAP-069).",
   "objects": [
     {
       "name": "Audit entry (audit_log row)",
@@ -69,7 +69,7 @@
   "steps": [
     "**Any member** makes a change in any module → the server writes the entry in the same transaction → the database trigger numbers it, links it to the previous hash and seals it with SHA-256 (per company).",
     "**Company Admin** opens Audit Logs → the server returns the newest 500 entries, the last verification and the package register → the browser filters by category and searches.",
-    "**Company Admin** presses Verify chain → the database (company_audit_verify, admins only) recomputes the whole company chain and returns the first bad entry or none → result stored and `auditlog.chain.verified` written.",
+    "**Company Admin** presses Verify chain → the database (company_audit_check, admins only) recomputes the whole company chain and compares the newest entry with the chain's head (migration 0020), and, when an exported head (entry number and hash) is entered under Chain integrity, whether the log still contains it → the first bad entry or none, and the reason, is stored and `auditlog.chain.verified` written.",
     "**Company Admin** exports JSON/CSV or generates an evidence package → at most 10 per company per hour → the server builds the newest 5,000 entries (package: SHA-256 manifest plus the database verification) → `auditlog.exported` / `evidence.package.generated` written.",
     "**Platform Super Admin or Support**, only in a read-only support session on a live company grant → reads the newest 200 entries (time, actor, action, target) from the Admin Console → `support.viewed` is written to the company's log."
   ],
@@ -95,7 +95,7 @@
     {
       "event": "auditlog.chain.verified",
       "when": "Verify chain",
-      "fields": "actor, time, target \"intact, N entries\" or \"BROKEN at entry N\", category System, <IP>"
+      "fields": "actor, time, target \"intact, N entries\" or \"BROKEN at entry N\", category System, <IP>; the result names a missing newest entry or head mismatch, and whether an exported head is still in the chain"
     },
     {
       "event": "auditlog.exported",
@@ -634,7 +634,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "The database recomputes the whole company chain (company_audit_verify also checks the caller is an active admin); result stored and logged."
+        "admin": "The database recomputes the whole company chain and compares the newest entry with the head (company_audit_check also checks the caller is an active admin); an exported head can be checked too; result stored and logged."
       },
       "sources": [
         {
@@ -651,6 +651,11 @@
           "file": "front-end/src/server/ws/store.ts",
           "find": "async auditVerify() { const r = await q.query<{ v: string | null }>(\"select public.company_audit_verify() as v\");",
           "what": "server calls the database function"
+        },
+        {
+          "file": "supabase/migrations/0020_audit_chain_head.sql",
+          "find": "create or replace function public.company_audit_check(expect_n bigint, expect_hash text) returns jsonb",
+          "what": "database: admins only, head and exported head"
         }
       ]
     },
@@ -690,26 +695,32 @@
       "id": "GAP-069",
       "title": "Chain verification does not detect removal of the newest entries",
       "category": "Missing server check",
-      "description": "audit_verify walks the existing entries from the genesis hash and never compares the last one with audit_chain's head (n, last_hash) or any outside anchor. Deleting the newest entries is caught only when a later entry is appended (it links to the deleted head through audit_chain; the verify route itself appends auditlog.chain.verified after checking), unless the database owner also rewinds audit_chain, which owner rights allow. More generally the chain is an unkeyed SHA-256 over row contents (the PII salt is stored in the row), so a database owner can rewrite any entry and recompute every later hash and the head. Comparing with audit_chain alone therefore does not meet CONTROLS LOG-05; the outside anchor (signed checkpoints, the head recorded outside the database or in each delivered evidence package) is the necessary part of the fix.",
+      "description": "Before this fix: audit_verify walks the existing entries from the genesis hash and never compares the last one with audit_chain's head (n, last_hash) or any outside anchor. Deleting the newest entries is caught only when a later entry is appended (it links to the deleted head through audit_chain; the verify route itself appends auditlog.chain.verified after checking), unless the database owner also rewinds audit_chain, which owner rights allow. More generally the chain is an unkeyed SHA-256 over row contents (the PII salt is stored in the row), so a database owner can rewrite any entry and recompute every later hash and the head. Comparing with audit_chain alone therefore does not meet CONTROLS LOG-05; the outside anchor (signed checkpoints, the head recorded outside the database or in each delivered evidence package) is the necessary part of the fix.",
       "evidence": [
         {
-          "file": "supabase/migrations/0014_audit_pii_hash.sql",
-          "find": "for r in select * from public.audit_log where chain_n is not null and coalesce(tenant_id::text, 'platform') = scope_name order by chain_n loop",
-          "what": "verify walks existing rows only"
+          "file": "supabase/migrations/0020_audit_chain_head.sql",
+          "find": "elsif hn > last_n then bad := last_n + 1; why := 'head-ahead';",
+          "what": "the newest entry is compared with audit_chain's head"
         },
         {
-          "file": "supabase/migrations/0003_tenancy_foundation.sql",
-          "find": "create table if not exists public.audit_chain (scope text primary key, n bigint not null, last_hash text not null);",
-          "what": "head is stored but not compared"
+          "file": "supabase/migrations/0020_audit_chain_head.sql",
+          "find": "why := case when expect_n > coalesce(hn, 0) then 'beyond-head' when got is null then 'missing' when got <> expect_hash then 'hash-differs' else 'ok' end;",
+          "what": "an exported head is checked against the chain"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "const rows = await newest(t); const chainHead = await t.auditHead(); // GAP-069: the head the file was taken from",
+          "what": "exports, packages and engagement reports carry the head"
         },
         {
           "file": "docs/security/CONTROLS.md",
-          "find": "including after tampering by a database administrator",
-          "what": "documented stronger"
+          "find": "signed periodic checkpoint stored outside the database is an owner follow-up",
+          "what": "documented as built; the signed checkpoint is open"
         }
       ],
       "risk": "M",
-      "recommendation": "Have audit_verify also check that the last entry's number and hash equal audit_chain's head, and anchor the head outside the database (for example in each evidence package or a periodic signed checkpoint)."
+      "recommendation": "Have audit_verify also check that the last entry's number and hash equal audit_chain's head, and anchor the head outside the database (for example in each evidence package or a periodic signed checkpoint).",
+      "fixed": "#172 (not yet released)"
     },
     {
       "id": "GAP-070",

@@ -147,7 +147,7 @@
   ],
   "sod": [
     "Create, suspend and reactivate are four-eyes between two different platform super admins, each in a live elevation: the requester can never approve or reject (server rule and database trigger on approval_votes); one vote decides; reason >= 10 characters; requests expire after 24 hours.",
-    "The database applies the change only inside the approving transaction and re-checks that the approver is an elevated super admin (platform_create_company, platform_set_company_status, platform_admin_invite_link).",
+    "The database applies the change only inside the approving transaction and re-checks that the approver is an elevated super admin (platform_create_company, platform_set_company_status, platform_admin_invite_link). Row level security also refuses the application role any direct write to companies without a live elevation of an active platform super admin, and any write to platform staff (migration 0021, GAP-079).",
     "Emailing the first admin's invitation link is a single elevated super admin action; the link goes only by email.",
     "A request is refused when no second active super admin exists. Platform staff can never be a company admin (checked on request and in the database).",
     "Support sessions are not elevations for changes: read-only, customer-granted, logged in the customer's own log; one live elevation or session per person.",
@@ -1211,26 +1211,27 @@
       "id": "GAP-079",
       "title": "Database lets any platform-flagged transaction write companies and platform staff without the elevation check",
       "category": "Missing server check",
-      "description": "The row level security policy on tenants allows insert and update whenever the platform flag is set, and the platform_staff policy does the same; neither is in 0007's restrictive read-only list nor requires app_elevated_super. The server only writes them through the checked functions, so this is not reachable through the API, but it contradicts 0006's claim that a server bug cannot skip the elevation check (a support or non-elevated session could change a company's status or a staff role).",
+      "description": "Before this fix: The row level security policy on tenants allows insert and update whenever the platform flag is set, and the platform_staff policy does the same; neither is in 0007's restrictive read-only list nor requires app_elevated_super. The server only writes them through the checked functions, so this is not reachable through the API, but it contradicts 0006's claim that a server bug cannot skip the elevation check (a support or non-elevated session could change a company's status or a staff role).",
       "evidence": [
         {
-          "file": "supabase/migrations/0003_tenancy_foundation.sql",
-          "find": "create policy app_tenants on public.tenants to selvara_app using (id = public.app_tenant() or public.app_platform()) with check (public.app_platform());",
-          "what": "tenants writable with the platform flag"
+          "file": "supabase/migrations/0021_platform_tables_elevated.sql",
+          "find": "create policy app_tenants_elevated_upd on public.tenants as restrictive for update to selvara_app",
+          "what": "companies written only with app_elevated_super (insert and update)"
         },
         {
-          "file": "supabase/migrations/0003_tenancy_foundation.sql",
-          "find": "create policy app_platform_staff on public.platform_staff to selvara_app using (public.app_platform() or user_id = public.app_user()) with check (public.app_platform());",
-          "what": "platform staff writable with the platform flag"
+          "file": "supabase/migrations/0021_platform_tables_elevated.sql",
+          "find": "revoke insert, update, delete, truncate on public.platform_staff from selvara_app;",
+          "what": "the application role never writes platform staff"
         },
         {
-          "file": "supabase/migrations/0007_support_access.sql",
-          "find": "foreach t in array array['memberships', 'tenant_settings', 'invitations', 'delegations', 'support_grants'] loop",
-          "what": "restrictive read-only list omits tenants and platform_staff"
+          "file": "supabase/migrations/0021_platform_tables_elevated.sql",
+          "find": "create policy app_platform_staff_no_ins on public.platform_staff as restrictive for insert to selvara_app with check (false);",
+          "what": "restrictive policies too, should a grant come back"
         }
       ],
       "risk": "M",
-      "recommendation": "Add restrictive policies so tenants can be written only by the security-definer functions (or require app_elevated_super), and revoke application writes to platform_staff (staff are managed out of band)."
+      "recommendation": "Add restrictive policies so tenants can be written only by the security-definer functions (or require app_elevated_super), and revoke application writes to platform_staff (staff are managed out of band).",
+      "fixed": "#172 (not yet released)"
     }
   ]
 }

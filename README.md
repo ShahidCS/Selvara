@@ -156,7 +156,7 @@ flowchart LR
 |---|---|
 | Web app | One Next.js 16 application (Pages Router, React 19, TypeScript) in `front-end/`. The browser code only mirrors the rules; the server enforces them. |
 | Server API | Next.js API routes under `front-end/src/server`, one entry point (`src/pages/api/[...path].ts`). Every write is checked for the site's origin; every response passes a guard that strips credential fields. Without its required settings the API answers 503 and the demonstration is unaffected. |
-| Database | Supabase Postgres. Migrations `supabase/migrations/0001` to `0019`. Workspace records live in one generic table (`ws_records`, per company), platform records in `platform_records`. The server refuses to run on an older schema. |
+| Database | Supabase Postgres. Migrations `supabase/migrations/0001` to `0021`. Workspace records live in one generic table (`ws_records`, per company), platform records in `platform_records`. The server refuses to run on an older schema. |
 | Authentication | Supabase Auth for passwords and TOTP; passkeys (WebAuthn) for platform super admins; sessions in an HttpOnly, Secure, SameSite=Strict `__Host-` cookie. |
 | File storage | One private Supabase Storage bucket. Paths start with the company's id; downloads are signed links valid for 60 seconds. |
 | Background jobs | One: the daily retention purge (`/api/cron/purge`, Vercel Cron, `CRON_SECRET`). It is report-only for its first 30 days; switching deletion on needs two platform super admins. Agent schedules, integration syncs, automatic invoicing, rate refresh and email digests are **not implemented**. |
@@ -220,7 +220,7 @@ The full list with comments is [`front-end/.env.example`](front-end/.env.example
 ### 3.4 Database
 
 - **One database per environment**, shared by all companies, with row level security per company (section 1). There are no per-tenant databases to migrate.
-- **Migrations:** run `supabase/migrations/0001` to `0019` in order (SQL editor, or `supabase db push`). A release that needs a new migration says so in its CHANGELOG deploy notes; run it **before** approving that release.
+- **Migrations:** run `supabase/migrations/0001` to `0021` in order (SQL editor, or `supabase db push`). A release that needs a new migration says so in its CHANGELOG deploy notes; run it **before** approving that release.
 - **Schema check:** the server reads the schema version and answers 503 (`SCHEMA_OUTDATED`) if the database is older than it needs.
 - **Least privilege:** the app connects as `selvara_app`, which cannot bypass row level security; platform writes to company data are refused by restrictive policies.
 - **Connection pooling:** connect through the provider's transaction pooler (port 6543), as `selvara_app.<project-ref>`.
@@ -520,7 +520,7 @@ Next.js 16 (Pages Router), React 19, TypeScript, Tailwind CSS 4 (utilities only)
 Selvara/
 ├── front-end/            the Next.js app: src/pages, src/features (one folder per module), src/components, src/server (API),
 │                         src/lib and src/services (rules, deny by default), src/data (synthetic seed), tests/, e2e/
-├── supabase/migrations/  schema, row level security and functions (0001 to 0019)
+├── supabase/migrations/  schema, row level security and functions (0001 to 0021)
 ├── docs/                 architecture/, guides/ (including workflows/), security/, rbac-*.md and rbac/modules/ (see docs/ORGANIZATION.md)
 └── .github/              workflows, the deploy action, pipeline scripts (including generate-rbac.mjs), rulesets
 ```

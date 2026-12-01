@@ -10,6 +10,9 @@ import type { AuditRow, Store } from "./types";
 import { WsConflict, WsRefused } from "./ws/store";
 import type { PlatStore } from "./platstore";
 import { NOT_ON, PURGE_SYSTEM, purgeState, type PurgeReport } from "./purge";
+import type { MemoryStore } from "./memory";
+import { chainCheckOf, isoUtc } from "./ws/store";
+import type { ChainCheck, ChainHead, ExpectedHead } from "@/lib/auditHead";
 
 export interface ElevationRow { id: string; reason: string; ticket: string; startedAt: number; expiresAt: number }
 export type CompanyStatus = "Active" | "Suspended" | "Closed";
@@ -46,6 +49,10 @@ export interface Platform {
   superAdmins(userId: string): Promise<string[]>;
   /** The first chain position that does not verify, or null when the whole platform chain verifies. */
   verifyAudit(userId: string): Promise<number | null>;
+  /** GAP-069: the head of the platform chain (entry number and hash), to record in an export. Platform staff (0020). */
+  auditHead(userId: string, at: number): Promise<ChainHead>;
+  /** GAP-069: the full check of the platform chain (every entry, then the newest against the head), with an exported head when given. */
+  checkAudit(userId: string, expect: ExpectedHead | null): Promise<ChainCheck>;
   /** EDGE-19: the database part of an approved erasure (migration 0015 erase_person); an elevated super admin. */
   erasePerson(userId: string, person: string, pseudonym: string): Promise<{ auditEntries: number; records: number; companies: number }>;
   /** EDGE-19 step 2: one run of the retention purge job (migration 0017 retention_purge, as the job: no person). Deletes only when the
@@ -165,6 +172,14 @@ export class PgPlatform implements Platform {
     const r = await this.tx(userId, (q) => q.query<{ bad: string | null }>("select platform_audit_verify() as bad"));
     return r[0]?.bad == null ? null : Number(r[0].bad);
   }
+  async auditHead(userId: string, at: number) {
+    const r = await this.tx(userId, (q) => q.query<{ h: { scope: string; n: number; hash: string } }>("select platform_audit_head() as h"));
+    return { scope: String(r[0].h.scope), n: Number(r[0].h.n), hash: String(r[0].h.hash), at: isoUtc(at) };
+  }
+  async checkAudit(userId: string, expect: ExpectedHead | null) {
+    const r = await this.tx(userId, (q) => q.query<{ c: Record<string, unknown> }>("select platform_audit_check($1, $2) as c", [expect?.n ?? null, expect?.hash ?? null]));
+    return chainCheckOf(r[0].c);
+  }
   async erasePerson(userId: string, person: string, pseudonym: string) {
     const r = await this.tx(userId, (q) => q.query<{ r: { auditEntries: number; records: number; companies: number } }>("select public.erase_person($1, $2) as r", [person, pseudonym]));
     return r[0].r;
@@ -205,6 +220,8 @@ export class MemoryPlatform implements Platform {
   requests: ApprovalRow[] = [];
   constructor(private store: Store, private dir: MemoryDirectory) {}
   private async person(id: string) { return (await this.store.profileById(id))?.person ?? ""; }
+  /** The stand-in's chain number and hash of an entry (MemoryStore), or none. */
+  private sealOf(x: AuditRow) { const s = (this.store as MemoryStore).sealOfEntry?.(x); return { chainN: s?.n ?? null, hash: s?.hash ?? null }; }
   private live(userId: string, at: number) { return this.elevations.find((e) => e.userId === userId && !e.tenantId && !e.endedAt && e.expiresAt > at) ?? null; }
   /** Any live elevation, platform or support session (the database's one-live-per-person index). */
   anyLive(userId: string, at: number) { return this.elevations.find((e) => e.userId === userId && !e.endedAt && e.expiresAt > at) ?? null; }
@@ -281,14 +298,16 @@ export class MemoryPlatform implements Platform {
   }
   async auditLog(_userId: string, limit: number) {
     return (this.store as unknown as { auditLog: AuditRow[] }).auditLog.map((x, i) => ({ x, i })).filter(({ x }) => !x.tenantId).reverse().slice(0, limit)
-      .map(({ x, i }) => ({ seq: i + 1, at: x.at, actor: x.actor, action: x.action, target: x.target, ip: x.ip, chainN: null, hash: null }));
+      .map(({ x, i }) => ({ seq: i + 1, at: x.at, actor: x.actor, action: x.action, target: x.target, ip: x.ip, ...this.sealOf(x) }));
   }
   async auditPage(_userId: string, q: { from: number; to: number; before: number | null; limit: number }) {
     return (this.store as unknown as { auditLog: AuditRow[] }).auditLog.map((x, i) => ({ x, seq: i + 1 })).filter(({ x, seq }) => !x.tenantId && x.at >= q.from && x.at < q.to && (q.before === null || seq < q.before))
-      .reverse().slice(0, q.limit).map(({ x, seq }) => ({ seq, at: x.at, actor: x.actor, action: x.action, target: x.target, ip: x.ip, chainN: null, hash: null }));
+      .reverse().slice(0, q.limit).map(({ x, seq }) => ({ seq, at: x.at, actor: x.actor, action: x.action, target: x.target, ip: x.ip, ...this.sealOf(x) }));
   }
   async superAdmins() { return [...this.dir.staff.entries()].filter(([, r]) => r === "super").map(([id]) => id); }
-  async verifyAudit() { return null; }
+  async verifyAudit() { return (this.store as MemoryStore).auditStatus?.("platform").firstBad ?? null; }
+  async auditHead(_userId: string, at: number) { return { scope: "platform", ...((this.store as MemoryStore).auditHead?.("platform") ?? { n: 0, hash: "0".repeat(64) }), at: isoUtc(at) }; }
+  async checkAudit(_userId: string, expect: ExpectedHead | null) { return (this.store as MemoryStore).auditStatus("platform", expect); }
   /** The stand-in does what erase_person does to the data it keeps (profiles, credentials, the audit list); workspace records are covered
    *  by the database tests. */
   async erasePerson(userId: string, person: string, pseudonym: string) {

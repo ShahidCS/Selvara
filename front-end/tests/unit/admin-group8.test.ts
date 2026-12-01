@@ -12,7 +12,7 @@ import { MemoryWsStore } from "@/server/ws/store";
 import { MemoryFileStore } from "@/server/ws/files";
 import type { Deps } from "@/server/types";
 import { totpAt } from "@/lib/totp";
-import { toB64u } from "@/lib/webauthn";
+import { testAuthenticator, type TestKey } from "./passkeyHelper";
 /* Production programme group 8a (Admin Console billing ledger, rates and tax, admin-level MFA resets, sign-in blocks; a company's own
    billing; the payment provider's webhook) through `handle`, against the in-memory stand-ins, stand-in rate feeds and a stand-in provider.
    Checked against docs/architecture/inventory/group8-admin-billing-email.md. Synthetic people, companies and amounts only. */
@@ -55,14 +55,20 @@ async function account(email: string, role = "employee", person = "Alex Kim", co
 async function superAdmin(email: string, person: string) {
   const id = await auth.createUser(email, PW, person); await auth.confirmUser(id);
   await store.insertProfile({ id, email, person, status: "Active", requestedAt: clock }); dir.staff.set(id, "super");
-  const kp = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
-  const spki = new Uint8Array(await crypto.subtle.exportKey("spki", kp.publicKey));
+  const key = await testAuthenticator("app.example.test", ORIGIN);
   const st = (await call("POST", "auth/sign-in", { email, password: PW })).body as { ticket: string; challenge: string };
-  const cd = toB64u(new TextEncoder().encode(JSON.stringify({ type: "webauthn.create", challenge: st.challenge, origin: ORIGIN })));
-  const res = await call("POST", "auth/sign-in/passkey", { ticket: st.ticket, register: { id: toB64u(crypto.getRandomValues(new Uint8Array(16))), publicKey: toB64u(spki), clientDataJSON: cd } });
-  expect(res.status).toBe(200); return { id, cookie: cookieOf(res) };
+  const res = await call("POST", "auth/sign-in/passkey", { ticket: st.ticket, register: key.register(st.challenge) });
+  expect(res.status).toBe(200); KEYS.set(cookieOf(res), key); return { id, cookie: cookieOf(res), key };
 }
-const elevate = (cookie: string) => call("POST", "admin/elevation", { reason: "Monthly billing run for customers", ticket: "FIN-101", minutes: 60 }, { cookie });
+/** GAP-084: each super admin's passkey by session cookie, to answer the elevation step-up. */
+const KEYS = new Map<string, TestKey>();
+/** The passkey step-up of an elevation: the server's challenge for this session, signed by the person's passkey (none for other accounts). */
+async function stepUp(cookie: string) {
+  const key = KEYS.get(cookie); if (!key) return undefined;
+  const ch = await call("POST", "admin/elevation/challenge", {}, { cookie }); if (ch.status !== 200) return undefined;
+  return key.assert((ch.body as { challenge: string }).challenge);
+}
+const elevate = async (cookie: string) => call("POST", "admin/elevation", { reason: "Monthly billing run for customers", ticket: "FIN-101", minutes: 60, assertion: await stepUp(cookie) }, { cookie });
 const body = <T,>(r: Res) => r.body as T;
 const log = (a: string) => store.auditLog.filter((x) => x.action === a);
 const M = { reason: "Agreed with the customer on the phone", ticket: "FIN-1234" };

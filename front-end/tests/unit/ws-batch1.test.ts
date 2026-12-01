@@ -117,7 +117,7 @@ describe("the platform audit log export (GAP-082)", () => {
     expect(body<{ entries: { target: string }[] }>(res).entries.map((e) => e.target)).not.toContain("a company's own entry");
     const entry = log("adminlog.exported");
     expect(entry).toHaveLength(1); expect(entry[0]).toMatchObject({ actor: "Sam Hayes", tenantId: null });
-    expect(entry[0].target).toMatch(new RegExp(`^\\d+ entries, ${from} to ${to} \\(UTC\\), CSV$`));
+    expect(entry[0].target).toMatch(new RegExp(`^\\d+ entries, ${from} to ${to} \\(UTC\\), CSV; chain head \\d+ [0-9a-f]{16}$`)); // GAP-069 (batch 3): the head the export carries
     expect(Number(entry[0].target.split(" ")[0])).toBe(body<{ entries: unknown[] }>(res).entries.length);
   });
   it("refuses company members and a bad range, and writes nothing then", async () => {

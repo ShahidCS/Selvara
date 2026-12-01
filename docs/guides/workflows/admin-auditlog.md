@@ -47,7 +47,8 @@ stateDiagram-v2
 ## 4. Step-by-step workflow
 
 1. **Platform Support or Super Admin** opens Audit Logs → the server verifies the whole platform chain in the database and returns the newest 300 entries → the page shows 'Chain verified' or the first entry that does not verify
-2. **Platform Support or Super Admin** chooses Export and a range of days → the server pages through every platform entry of those days, records adminlog.exported (range and row count), and the browser saves the CSV
+2. **Platform Support or Super Admin** chooses Export and a range of days → the server pages through every platform entry of those days, records adminlog.exported (range, row count and the chain's head), and the browser saves the CSV, whose last line is the platform chain's head (GAP-069)
+3. **Platform Support or Super Admin** chooses Check an export and enters the head an earlier export recorded → the server verifies the platform chain (the newest entry against the head included) and whether it still contains that entry with that hash, and records adminlog.chain.verified
 
 ## 5. Permissions
 
@@ -74,7 +75,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Change owner | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Verify the platform chain * | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Runs on every load; result shown, not logged. · Platform Support: Same. |
+| Verify the platform chain * | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Runs on every load (result shown, not logged); 'Check an export' checks an exported head and is logged as adminlog.chain.verified. · Platform Support: Same. |
 | RoPA register (tab) * | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 
 ## 6. Approval and segregation of duties
@@ -98,7 +99,9 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 
 | Event | When | Fields captured |
 |---|---|---|
-| (none for this module) | Viewing, verifying and exporting the platform log write no entry | n/a |
+| adminlog.exported | Export (a range of days) | actor, number of entries, range, chain head |
+| adminlog.chain.verified | Check an export (POST admin/audit/verify) | actor, result (intact or the first bad entry and why), whether the exported head is still in the chain |
+| (none) | Viewing the log and the verification on every load | n/a |
 
 ## 10. Edge cases
 
@@ -122,7 +125,7 @@ No. There is no route; the database trigger refuses UPDATE and DELETE on audit_l
 
 **How is the platform chain verified?**
 
-On every load the server calls platform_audit_verify (platform staff only), which runs audit_verify over the 'platform' scope: it recomputes each entry's SHA-256 hash in chain order (version-2 entries via the salted personal-field hash) and returns the first position that does not verify; the page shows 'Chain verified' or 'Chain broken at entry N'. Verification itself is not logged.
+On every load the server calls platform_audit_verify (platform staff only), which runs audit_verify over the 'platform' scope: it recomputes each entry's SHA-256 hash in chain order (version-2 entries via the salted personal-field hash), then compares the newest entry with the chain's head in audit_chain (migration 0020), and returns the first position that does not verify; the page shows 'Chain verified' or 'Chain broken at entry N'. That load is not logged. Each export ends with the chain's head; 'Check an export' (POST admin/audit/verify, platform_audit_check) says whether the chain still contains that head, and is logged as adminlog.chain.verified (GAP-069).
 
 **Is there a RoPA tab?**
 
@@ -133,7 +136,7 @@ Only in the demonstration build. Production has no RoPA register, evidence packa
 The public demonstration runs on synthetic data in the browser. Where it differs from production:
 
 - The demo has tabs for the log, chain integrity (Verify writes an entry), RoPA register and evidence export packages, plus tenant and lawful-basis filters; exports and verification are audited; the chain is a 32-bit FNV-1a demonstration and 'Reset demo data' needs elevation.
-- Production shows only the platform log (newest 300) with the database's SHA-256 chain status.
+- Production shows only the platform log (newest 300) with the database's SHA-256 chain status, a server export that carries the chain's head, and a check of an exported head.
 
 ## Known gaps
 

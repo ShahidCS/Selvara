@@ -55,3 +55,5 @@
 * Elevation is UI state in this demo; the API must hold its own elevation record and reject every mutation without it. The same applies to the downgrade block, reason requirement and the MFA-reset redirect.
 * Support: module read access only; never an elevated session.
 * Conflicts resolved by owner decision: standing super-admin access to everything is replaced by elevation-gated mutation; MFA reset must use the request/approval flow.
+
+**Security batch 3 (docs/rbac-gap-report.md)**: migration 0021 (GAP-079). Row level security lets the application role insert or update `tenants` only while `app_elevated_super()` is true and never delete one; `platform_staff` is not writable by the application role at all (grants revoked, restrictive policies). The server writes companies only through the security-definer functions of 0006 and reads staff in `directory.ts` and `platform.ts`, so nothing in the console changes; staff are added and changed by the owner in the SQL editor (docs/guides/SUPABASE.md section 5).

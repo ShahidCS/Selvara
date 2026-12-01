@@ -51,6 +51,8 @@ export interface Store {
   kvGet<T>(ns: string, key: string): Promise<T | null>;
   kvSet(ns: string, key: string, value: unknown, ttlMs?: number): Promise<void>;
   kvDel(ns: string, key: string): Promise<void>;
+  /** Reads and removes an entry in one step (null when absent or expired): a value that must be used once, such as a step-up challenge. */
+  kvTake<T>(ns: string, key: string): Promise<T | null>;
   /** Counts one request in a fixed window (atomic in the database, migration 0019 rate_hit) and returns the window's count so far. */
   hit(ns: string, key: string, windowMs: number): Promise<number>;
   insertSession(s: SessionRow): Promise<void>;
