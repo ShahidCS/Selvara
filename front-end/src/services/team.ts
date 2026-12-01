@@ -17,6 +17,8 @@ import { bumpData } from "@/lib/store";
 import { ADMIN_ROLE, adminCount, isPrivilegedRoleName, memberRole } from "@/lib/teamRoles";
 import { eligibleApprovers } from "./mfa";
 import { apiFetch, viaApi } from "./http";
+import { wsMeta } from "./ws";
+import { UPLOAD_MAX_MB, UPLOAD_MIN_MB, uploadLimitBytes } from "@/lib/uploadPolicy";
 
 export interface TeamSettings { reviewCycle: string; appetite: string; controlSla: string; critSla: string; approvers: string[]; baseline: string[]; /** Workspace brand preset id (`@/lib/brand`). */ brand: string; /** Agent track record before raising autonomy: approved suggestions needed (and the clean window), 0 = no track record required. */ agentTrackRecord: number }
 export const TEAM_SETTINGS: TeamSettings = { brand: DEFAULT_BRAND, agentTrackRecord: 3, ...JSON.parse(JSON.stringify(seed.TEAM_SETTINGS)) };
@@ -181,6 +183,21 @@ export function setLockoutPreset(v: string, custom?: { attempts: number; minutes
   }, () => post<void>("/team/settings", { lockout: v, custom }));
 }
 export const lockoutPreset = () => acct().lockout;
+
+/* ---------- WS5: the company's upload size limit (owner's decision D3) ---------- */
+/** 4 MB unless a company admin lowered it (1 to 4 MB, never above 4). Production: GET / POST /ws/upload-settings, company admins only, audited
+ *  with before and after; the server enforces it on every upload. The demonstration keeps it in memory and shows it next to its upload controls. */
+export interface UploadLimit { maxMb: number; min: number; max: number; scanner?: string }
+let demoUploadMb = UPLOAD_MAX_MB;
+export const getUploadLimit = () => viaApi<UploadLimit>(() => ({ maxMb: demoUploadMb, min: UPLOAD_MIN_MB, max: UPLOAD_MAX_MB, scanner: "not configured" }), () => apiFetch<UploadLimit>("/ws/upload-settings"));
+export function setUploadLimit(mb: number) {
+  return viaApi<void>(() => {
+    assertRole("change the upload limit", "admin");
+    if (!Number.isInteger(mb) || mb < UPLOAD_MIN_MB || mb > UPLOAD_MAX_MB) throw new SodError(`Choose a whole number of megabytes from ${UPLOAD_MIN_MB} to ${UPLOAD_MAX_MB}.`);
+    if (mb === demoUploadMb) return;
+    wsLog("uploads.limit.changed", `${demoUploadMb} MB → ${mb} MB`, "Security"); demoUploadMb = mb; wsMeta.set({ uploadMax: uploadLimitBytes(mb) }); bumpData();
+  }, async () => { await post<unknown>("/ws/upload-settings", { maxMb: mb }); wsMeta.set({ uploadMax: uploadLimitBytes(mb) }); });
+}
 
 /* ---------- production (NEXT_PUBLIC_API_MODE=http): the company's data from the server ---------- */
 /** A member of the session's company. Production: GET /team/members (company admins only; the server scopes it to the session's company). */
