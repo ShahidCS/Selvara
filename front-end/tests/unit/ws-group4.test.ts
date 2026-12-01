@@ -165,6 +165,7 @@ describe("questionnaires", () => {
     const { jordan, casey, owen, priya } = await team();
     const { qid } = body<{ qid: string }>(await call("POST", "ws/questionnaires", { name: "Globex, CAIQ", total: 15, due: day(20) }, priya.cookie));
     expect((await call("POST", `ws/questionnaires/${qid}/send-for-review`, {}, priya.cookie)).status).toBe(400); // not all answered
+    await call("POST", "ws/answer-library", { q: "Do you have an incident response plan?", a: "Yes, tested yearly." }, owen.cookie); // drafts come from the library (GAP-051)
     await call("POST", `ws/questionnaires/${qid}/advance`, {}, priya.cookie); await call("POST", `ws/questionnaires/${qid}/advance`, {}, casey.cookie);
     const qs = async () => body<{ questionnaires: { qid: string; prog: string; status: string; pendingSend?: string }[]; approvals: { id: string }[]; answers: { id: string; verified: boolean }[] }>(await call("GET", "ws/data/questionnaires", {}, jordan.cookie));
     expect((await qs()).questionnaires[0]).toMatchObject({ prog: "15 / 15", status: "In progress" }); // never Complete by answering

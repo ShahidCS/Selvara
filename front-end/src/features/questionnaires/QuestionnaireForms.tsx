@@ -19,9 +19,9 @@ const back = { href: LIST, label: "Questionnaires" };
 export function ImportFormPage() {
   const L = useLayer(); const go = useGo();
   const [due0] = useState(() => (API_ON ? new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 10) : "2026-11-30")); // a real date in both modes
-  const [name, setName] = useState(""); const [total, setTotal] = useState("120"); const [due, setDue] = useState(due0);
+  const [name, setName] = useState(""); const [total, setTotal] = useState("120"); const [due, setDue] = useState(due0); const [questions, setQuestions] = useState("");
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
-  const dirty = !busy && (name !== "" || total !== "120" || due !== due0);
+  const dirty = !busy && (name !== "" || total !== "120" || due !== due0 || questions !== "");
   const { allowLeave } = useUnsavedGuard(dirty, L);
   const ref = useRef<HTMLInputElement>(null); useEffect(() => { ref.current?.focus(); }, []);
   const submit = async (e: FormEvent) => {
@@ -32,7 +32,9 @@ export function ImportFormPage() {
     setBusy(true);
     try {
       const dd = parseDay(due); // the demo stores dates as "30 Nov 2026", like its seeded rows
-      await svc.importQuestionnaire(n, tot, clampText(API_ON || !dd ? due : fmtDay(dd), 40));
+      const qs = questions.split(/\r?\n/).map((x) => clampText(x, 300)).filter(Boolean).slice(0, 1000);
+      if (qs.length > tot) { setBusy(false); setErr(`You gave ${qs.length} questions for a questionnaire of ${tot}.`); return; }
+      await svc.importQuestionnaire(n, tot, clampText(API_ON || !dd ? due : fmtDay(dd), 40), qs);
       wsLog("questionnaire.imported", n, "Vendor"); allowLeave(); L.toast("Questionnaire imported"); bumpData();
       const made = DATA.questionnaires[0]; go(made ? `${LIST}/${encodeURIComponent(svc.qidOf(made))}` : LIST);
     } catch (x) { setBusy(false); setErr(""); L.toast(uiMessage(x) || FAIL_MSG, false); }
@@ -46,6 +48,8 @@ export function ImportFormPage() {
             <div className="field"><label htmlFor="qi-total">Total questions</label><input className="input" id="qi-total" type="number" min={1} max={100000} value={total} onChange={(e) => setTotal(e.target.value)} /></div>
             <div className="field"><label htmlFor="qi-due">Due</label><input className="input" id="qi-due" type="date" value={due} onChange={(e) => setDue(e.target.value)} /></div>
           </div>
+          {API_ON ? <div className="field"><label htmlFor="qi-qs">Questions (optional, one per line)</label><textarea className="input" id="qi-qs" rows={5} maxLength={300000} style={{ resize: "vertical" }} value={questions} onChange={(e) => setQuestions(e.target.value)} aria-describedby="qi-qs-help" />
+            <p className="field help" id="qi-qs-help">Each answer is drafted from the library answer to the same question. Without questions, the library&apos;s answers are drafted in order.</p></div> : null}
         </FormSection>
         <FormActions><button type="button" className="btn btn-secondary" onClick={() => go(LIST)}>Cancel</button><button type="submit" className="btn btn-primary" disabled={busy}>Import</button></FormActions>
       </form></div>
