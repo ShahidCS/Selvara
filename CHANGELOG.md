@@ -4,6 +4,23 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+Batch 4 follow-ups, approved by the owner. No migration (the schema stays at 22), no new secret or setting.
+
+### Security
+- A vendor portal contact who lost both their authenticator app and their recovery codes can be reset with four eyes: a company admin asks (Vendors › Vendor portal contacts, `POST /api/ws/vendor-contacts/mfa-reset`: the address the company sent a questionnaire to, a reason of at least 10 characters, the password confirmed) and a different company admin or owner approves under Vendor approvals (`vendor.portal.mfa-reset`, password confirmed; never the requester). The approval removes the key and every recovery code from the contact's record in the same unit of work, every open portal session of the contact ends, and the contact is emailed without any secret; they add an app again at their next sign-in. Audited `vendor.portal.mfa.reset_requested`, `_approved`, `_rejected`, `_withdrawn` and `vendor.portal.mfa.reset`. The demonstration build mirrors it.
+- While a company is closing (an approved closure's 30-day export window) nothing outside the workspace speaks for it: the vendor portal (every step and questionnaire route), the public Trust Center (page, codes, requests, NDA, documents, questions), Trust Center documents, requests, NDA and questions for members outside administration, the company's API keys and its webhook deliveries answer "not available" (403). Cancelling the closure gives everything back. An ordinary suspension (no closure) is unchanged; the vendor portal still works under it, recorded as GAP-093 for the owner's decision.
+
+- Billing stops for a closing or closed company: the invoice run skips it (`invoice.refused`), payment links and the company's own payment page are refused (`invoice.payment_link.refused`, `invoice.payment_refused`). Invoices already issued are kept, with their credits, refunds, voids and recorded payments; a cancelled closure bills normally again. The demonstration build mirrors it.
+
+### Added
+- During the export window the company's admins and owners see a banner on every workspace page: "This company is closing. You can read and export data until <date>." (the end of the window from their session; an icon and the label "Closing", not colour alone).
+
+**Deploy notes (staging and production):** no migration, no new secret or setting; one new route (`POST /api/ws/vendor-contacts/mfa-reset`) and one new email (`vendor-mfa-reset`). Behaviour changes:
+- Vendor portal sessions open at the deploy end at their next request (they carry no authenticator generation yet: deny by default); the contact opens the link again and signs in as usual.
+- For a company in its closure export window at the deploy: its vendor portal, public Trust Center, Trust Center documents for members outside administration, API keys and webhooks become unavailable and it is no longer invoiced or charged, from the first request after the deploy, until the closure is cancelled or the company deleted.
+
+**Behaviour people will notice:** Vendors has a "Vendor portal contacts" card with "Reset authenticator"; vendor contacts of a closing company see "This is not available."; the Admin Console's invoice run lists a closing company as skipped.
+
 ### Changed
 - Documentation uses the product name Selvara throughout: the README names the product as Selvara everywhere (it used a product-name placeholder), and the access-control generator (`.github/scripts/generate-rbac.mjs`) writes "Selvara" in the module workflow pages and their diagrams.
 - README brought up to date with v0.4.9: production status, company closure (no longer "not implemented"), the audit chain head check and export anchor, the passkey step-up for elevation, vendor portal MFA, evidence retention on deletion, and the database test coverage.

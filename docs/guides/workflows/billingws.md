@@ -110,6 +110,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Pay an invoice on the provider's page * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only when card payment is configured and something is still due; the payment counts only when the provider confirms it. |
 | Update the payment method * | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Withdraw a plan change request * | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Pay an invoice while the company is closing * | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Refused during the closure's export window; issued invoices stay readable. |
 
 ## 6. Approval and segregation of duties
 
@@ -167,6 +168,10 @@ Not implemented in production: there is no 'update payment method' form. The met
 **Does anything need a second person?**
 
 Nothing on the company side. A plan decision is one elevated super admin. On the platform side, credits, refunds and manual paid marks above USD 1,000 (or in a currency without an applied rate), every write-off and every price-list change need a second elevated super admin.
+
+**Paying while the company is closing?**
+
+Refused ("Billing has stopped for this company"), audited as invoice.payment_refused; a closing company's admins can only read and export anyway. Issued invoices stay visible.
 
 ## In the demonstration build
 

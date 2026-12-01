@@ -153,6 +153,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Ask the chatbot * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ | ✅ | Company Admin: 20 questions an hour per member; answered only from verified answers, otherwise passed to the security team (the chat log). · Control, Policy & Risk Owner: 20 questions an hour per member; answered only from verified answers, otherwise passed to the security team (the chat log). · Vendor Contact: 20 questions an hour per member; answered only from verified answers, otherwise passed to the security team (the chat log). · Trust Center Viewer: 20 questions an hour per member; answered only from verified answers, otherwise passed to the security team (the chat log). |
 | Preview the public page * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Shows what someone without access sees. · Control, Policy & Risk Owner: Shows what someone without access sees. |
 | Withdraw a four-eyes request * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only their own pending request. · Control, Policy & Risk Owner: Only their own pending request. |
+| Open documents, request, accept the NDA or ask while the company is closing * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Read only during the export window: opening and previewing documents still work; every change is refused (core.ts). · Control, Policy & Risk Owner: Read only during the export window: opening and previewing documents still work; every change is refused (core.ts). · Trust Center Viewer: Refused with "not available" during the closure's export window. |
 
 ## 6. Approval and segregation of duties
 
@@ -230,6 +231,10 @@ Request documents under NDA, accept the NDA for themselves once on an account, o
 **Customer viewer accounts?**
 
 Created automatically when the first request from an email domain is approved: one account per domain, holding document ids and its people (members by user id, visitors by a keyed hash of the address), each with their own NDA acceptance. Admins and Owners see them with their viewers and NDA state, and can revoke an account with a reason (people and access cleared at once). The Viewer company role exists in the database but cannot be given in-app (invitations and role changes accept only admin, owner, analyst, employee, auditor, vendor; join requests are Employee), so customers normally use the public page as verified visitors.
+
+**Documents while the company is closing?**
+
+Members outside administration (Viewer, Vendor and others who see the page) cannot open documents, request documents, accept the NDA, subscribe or ask during the closure's export window ("not available"). Admins and Owners keep reading (and previewing) as the window allows: read and export only.
 
 ## In the demonstration build
 

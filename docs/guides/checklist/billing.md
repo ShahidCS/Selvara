@@ -51,3 +51,5 @@
 * Dual control, elevation, USD conversion and the threshold are UI/demo enforcement: the API must re-check actor identity (user ids, not names), both elevation records, the rate source (server-side) and apply the change atomically with the audit entry; amounts as integer minor units.
 * Approvals live in the in-memory approvals store (lost on reload); the real API must persist and authorise them.
 * Conflicts resolved by owner decision: single-person "mark paid" removed; write-offs and large credits/refunds always need a second elevated super admin.
+
+**Batch 4 follow-ups (owner-approved)**: no new invoice or charge for a closing (closure export window open) or closed company. Production: `issueFor` (`server/billing.ts`, `billingStop`) refuses it and the issue run lists it as skipped with `invoice.refused` in the platform log; a payment link is refused with `invoice.payment_link.refused`. Issued invoices stay (credits, refunds, voids and provider payments still recorded). Demonstration: closing or closed customers leave the invoice run (audited `invoice.refused`) and a payment retry is refused (`invoice.payment_retry.refused`). A cancelled closure bills again.

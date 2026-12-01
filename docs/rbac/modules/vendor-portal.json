@@ -43,7 +43,8 @@
         "subject (the questionnaire id)",
         "email",
         "created and last use",
-        "second step given (the authenticator code), after which the session is replaced"
+        "second step given (the authenticator code), after which the session is replaced",
+        "the generation of the contact's authenticator it belongs to (a reset or a new app ends it at its next request)"
       ],
       "ownedBy": "the verified visitor (cookie __Host-vv, HttpOnly, Secure, SameSite=Strict)"
     },
@@ -54,7 +55,9 @@
         "TOTP key, sealed with the server's secret",
         "last step used (a code is never accepted twice)",
         "10 recovery codes as salted hashes, each used once",
-        "added at"
+        "added at",
+        "generation, raised by each new app and each reset",
+        "after an approved reset: no key and no recovery codes (the record is kept, emptied, so the contact can add an app again)"
       ],
       "ownedBy": "the vendor contact who proved the invited address"
     }
@@ -108,13 +111,17 @@
     "**Vendor Contact** opens the link → confirms the invited address (a wrong address gets the same answer and counts; three end the link) → receives a 6-digit code → enters it (10 minutes, 5 tries) → adds an authenticator app at the first sign-in (scan the key, confirm a code, save 10 recovery codes shown once) or enters its code (or a recovery code) → a session for that one questionnaire (15 minutes idle, 8 hours at most). Nothing of the questionnaire is shown before the authenticator step.",
     "**Vendor Contact** answers the 12 questions (answer and comment), attaches evidence (pdf, docx, xlsx, png, jpg; 4 MB; content checked) → submits when every question is answered and every required Yes has evidence → answers lock (version 1) and the sender is told in-app.",
     "**Admin or Owner** reads the answers and opens evidence through 60-second links (audited) → may ask for a clarification on chosen questions → a new link is emailed → the vendor changes only those questions → version 2.",
-    "Member path: **Admin or Owner** sends to a member with the Vendor role → in-app notice → the **Vendor Contact** answers 5 questions in Questionnaires and submits → the Admin or Owner may reopen it with a note."
+    "Member path: **Admin or Owner** sends to a member with the Vendor role → in-app notice → the **Vendor Contact** answers 5 questions in Questionnaires and submits → the Admin or Owner may reopen it with a note.",
+    "**Company Admin** (Vendors › Vendor portal contacts) asks to reset the authenticator app of a contact who lost both the app and the recovery codes: the address the company sent a questionnaire to, a reason of 10+ characters, the password confirmed → the company's other admins and owners are told in-app → **a different Admin or Owner** approves in Vendor approvals (password confirmed; never the requester) → the key and every recovery code are removed in the same unit of work, every open portal session of the contact ends, the contact is emailed (no secret) → at their next sign-in they add an app again.",
+    "While the company is closing (its closure's 30-day export window) every portal step and questionnaire route answers \"not available\"; a cancelled closure gives the portal back."
   ],
   "sod": [
     "SOD_MATRIX: sending, a new link and a clarification need one Admin or Owner and no second person (the vendor answers; the company reviews).",
     "The vendor sees only its own questionnaire: no company data, no other vendors, no risk rating; the company's browser never receives the link token or the evidence file locations.",
     "Submitted answers lock; only a Company Admin or Owner can reopen them, and in the portal only the chosen questions.",
-    "There is no accept step for the answers: an Admin or Owner records the outcome as a reassessment in Third Parties."
+    "There is no accept step for the answers: an Admin or Owner records the outcome as a reassessment in Third Parties.",
+    "SOD_MATRIX: resetting a vendor contact's authenticator app is four-eyes: a Company Admin asks, a different Admin or Owner approves (kind vendor.portal.mfa-reset, 24 h), both with the password confirmed; never the requester; one open request per contact.",
+    "While the company is closing, nothing of the portal is available (deny by default: a failed check of the closure fails the request)."
   ],
   "deletion": [
     "No delete, cancel or withdraw route for a vendor questionnaire; an open one blocks sending another to the same vendor.",
@@ -146,6 +153,16 @@
       "trigger": "The vendor submits or sends a clarification",
       "recipients": "the Admin or Owner who sent it",
       "channel": "in-app"
+    },
+    {
+      "trigger": "A reset of a contact's authenticator app is asked",
+      "recipients": "the company's other Admins and Owners",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "The reset is approved",
+      "recipients": "the contact's address",
+      "channel": "email (no secret, no link)"
     }
   ],
   "auditEvents": [
@@ -183,6 +200,11 @@
       "event": "vendor.portal.file_opened",
       "when": "an Admin or Owner opens evidence",
       "fields": "actor, time, vendor, question id, file name, IP <IP>"
+    },
+    {
+      "event": "vendor.portal.mfa.reset_requested / reset_approved / reset_rejected / reset_withdrawn / vendor.portal.mfa.reset; approval.vendor.portal.mfa-reset.*",
+      "when": "a reset of a contact's authenticator app is asked, decided, withdrawn and applied",
+      "fields": "actor, time, \"Vendor contact <masked address>\", vendors, reason, requester and approver, request id, IP <IP>"
     }
   ],
   "edgeCases": [
@@ -227,11 +249,20 @@
     {
       "q": "Who reviews the answers?",
       "a": "Company Admins and Owners on the vendor's page in Third Parties; they can ask for a clarification (note of 10+ characters; portal: chosen questions). There is no formal accept or reject of the answers; the result is recorded as a reassessment."
+    },
+    {
+      "q": "A contact lost both the authenticator app and the recovery codes?",
+      "a": "A Company Admin asks to reset it from Vendors › Vendor portal contacts (the contact's address as the company holds it, a reason, the password confirmed); a different Admin or Owner approves it (password confirmed; never the requester). The approval removes the key and the recovery codes in the same unit of work and every open portal session of the contact ends; the contact is emailed and adds an app again at the next sign-in."
+    },
+    {
+      "q": "What happens while the company is closing?",
+      "a": "During the 30-day export window of an approved closure the link, the address check, the emailed code, the authenticator steps and every questionnaire route answer \"not available\" (403), open sessions included. Cancelling the closure gives everything back. An ordinary suspension (no closure) does not stop the portal (GAP-093, an owner decision)."
     }
   ],
   "demoDifferences": [
     "The demonstration portal checks a real authenticator code in the browser (and shows the code an app would show, since a demo has no phone), has 25 MB uploads with a simulated type check, a CAIQ/SIG prefill stub and client-side attempt counters; production checks everything on the server, with 4 MB uploads.",
-    "The demonstration's in-workspace Vendor view answers one global questionnaire for \"ACME Ltd\"; production shows the questionnaires actually sent to the member."
+    "The demonstration's in-workspace Vendor view answers one global questionnaire for \"ACME Ltd\"; production shows the questionnaires actually sent to the member.",
+    "The demonstration's authenticator reset covers its one portal contact, keeps the four-eyes rules (an admin asks, a different admin or owner approves) and asks for no password confirmation."
   ],
   "actions": [
     {
@@ -846,6 +877,87 @@
           "what": "three wrong addresses end the link"
         }
       ]
+    },
+    {
+      "action": "Reset a contact's authenticator app (four-eyes)",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Asks: the contact's address as the company holds it (a questionnaire was emailed to it), a reason of 10+ characters, the password confirmed; the contact must have an app; one open request per contact. May approve another admin's request (password confirmed), never their own.",
+        "owner": "Approves or rejects an admin's request (password confirmed for an approval); never asks."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/vendors.ts",
+          "find": "\"POST ws/vendor-contacts/mfa-reset\": contactMfaReset",
+          "what": "the request"
+        },
+        {
+          "file": "front-end/src/server/ws/vendors.ts",
+          "find": "const me = c.actor; refuse(roleBlock(me.role, \"asking to reset a vendor contact's authenticator app\", \"admin\"));",
+          "what": "company admins ask"
+        },
+        {
+          "file": "front-end/src/server/ws/vendors.ts",
+          "find": "registerFourEyes(VENDOR_MFA_RESET, { mod: \"vendors\", stepUp: true, apply: async (d, t, a, by) => {",
+          "what": "applied on a different admin's or owner's approval"
+        },
+        {
+          "file": "front-end/src/server/ws/foureyes.ts",
+          "find": "if (decision === \"approve\" && k.stepUp) await stepUp(d, c);",
+          "what": "the approver confirms the password"
+        },
+        {
+          "file": "front-end/src/server/vendorportal.ts",
+          "find": "export async function resetContactMfa(t: WsTx, email: string): Promise<boolean> {",
+          "what": "key and recovery codes removed, generation raised"
+        },
+        {
+          "file": "front-end/src/server/vendorportal.ts",
+          "find": "async function sameAuthenticator(d: Deps, r: Req, v: V): Promise<boolean> {",
+          "what": "no open session survives a reset"
+        }
+      ]
+    },
+    {
+      "action": "Any portal step while the company is closing",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "vendor": "Refused with \"not available\" during the closure's export window, open sessions included; back when the closure is cancelled."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/vendorportal.ts",
+          "find": "const closingRes = async (d: Deps, tenantId: string): Promise<Res | null> =>",
+          "what": "every step and route"
+        },
+        {
+          "file": "front-end/src/server/closing.ts",
+          "find": "export async function companyClosing(d: Deps, tenantId: string): Promise<boolean> {",
+          "what": "the closure's export window, read in the company's own context"
+        }
+      ]
     }
   ],
   "gaps": [
@@ -952,6 +1064,26 @@
       ],
       "risk": "L",
       "recommendation": "Also require the Vendor role when answering, or close the questionnaire when the contact's role changes."
+    },
+    {
+      "id": "GAP-093",
+      "title": "An ordinary suspension leaves the vendor portal open",
+      "category": "Missing server check",
+      "description": "The vendor portal never looks at the company's status: while a company is suspended without a closure, its vendor contacts can still open their link, sign in and answer (a closure's export window refuses all of it since the batch 4 follow-ups). The public Trust Center and the API already refuse a suspended company, and its members lose access. The owner has not decided whether a plain suspension should stop the portal too.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/vendorportal.ts",
+          "find": "const k = await byToken(d, r.body.token); if (!k) return err(404, DEAD);",
+          "what": "no status check before the portal opens"
+        },
+        {
+          "file": "front-end/src/server/trustpublic.ts",
+          "find": "async function companyOf(d: Deps, ref: unknown): Promise<string | null> {",
+          "what": "the public page resolves only an active company"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Owner decision: if a suspension should stop vendors too, refuse the portal for a company that is not Active in vendorportal.ts, as the closure check does, and say so in the suspension dialog."
     }
   ]
 }

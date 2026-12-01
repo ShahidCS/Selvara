@@ -145,6 +145,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Call the company API with a key (/api/v1) * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only through a key the admin created, while they are still an active admin: Read keys list seven registers; Read/Write keys also push events; 600 calls an hour per key. Reads are audited per key and hour (api.records.read on the first read of an hour, api.records.read.hourly with the totals once it is over). |
 | Withdraw own key or webhook request * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the requester, while pending. |
 | Rotate a key or signing secret * | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Call the API or receive webhooks while the company is closing * | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Keys answer "not available" and webhooks deliver nothing during the closure's export window. |
 
 ## 6. Approval and segregation of duties
 
@@ -210,6 +211,10 @@ Generated on the server when a second admin approves the webhook (whsec_ plus 32
 **What can the /api/v1 API do and as whom?**
 
 Authenticated only by a key in the Authorization header (never the session cookie). A call acts as the key's creator (a Company Admin) in the key's company: Read keys list seven registers; Read/Write keys also push events that custom tests evaluate. Reads are audited per key and hour (the first read of an hour at once, the hour's totals once it is over); pushes are audited.
+
+**API keys and webhooks while the company is closing?**
+
+During a closure's 30-day export window every call with the company's API keys answers "not available" (403) and no webhook delivery is sent, tests included; nothing is queued. A cancelled closure gives both back. (A plain suspension already refuses the keys, as for an unknown company.)
 
 ## In the demonstration build
 

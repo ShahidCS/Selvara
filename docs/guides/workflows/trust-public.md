@@ -54,6 +54,7 @@ The anonymous public Trust Center at /trust/&lt;company code&gt;, off until a co
 | Anonymous visitor | Reads the page, opens public documents, asks the chatbot. |
 | Verified visitor | Proved a work address with a code for this company; can request, accept the NDA, open granted documents and subscribe. |
 | Request Pending / Approved / Denied | Decided by an Admin or Owner in Trust Center (admin); the visitor is emailed. |
+| Company closing | During a closure's 30-day export window every route answers "This Trust Center is not available." (403), unsubscribing included; a cancelled closure gives the page back. |
 
 ```mermaid
 stateDiagram-v2
@@ -62,15 +63,16 @@ stateDiagram-v2
     state "Anonymous visitor" as s1
     state "Verified visitor" as s2
     state "Request Pending / Approved / Denied" as s3
-    state "Anonymous" as s4
-    state "Verified" as s5
-    state "Request Pending" as s6
-    state "Approved, NDA pending" as s7
-    state "NDA accepted" as s8
-    s4 --> s5 : Enter a work email, then the 6-digit code (the visitor (email must be set up))
-    s5 --> s4 : Sign out, 15 minutes idle or 8 hours (the visitor or the system)
-    [*] --> s6 : Request documents under NDA (a verified visitor)
-    s7 --> s8 : Accept the NDA (the verified visitor, for themselves)
+    state "Company closing" as s4
+    state "Anonymous" as s5
+    state "Verified" as s6
+    state "Request Pending" as s7
+    state "Approved, NDA pending" as s8
+    state "NDA accepted" as s9
+    s5 --> s6 : Enter a work email, then the 6-digit code (the visitor (email must be set up))
+    s6 --> s5 : Sign out, 15 minutes idle or 8 hours (the visitor or the system)
+    [*] --> s7 : Request documents under NDA (a verified visitor)
+    s8 --> s9 : Accept the NDA (the verified visitor, for themselves)
 ```
 
 | From | To | Action | Who can do it |
@@ -119,6 +121,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Unsubscribe * | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | Platform Super Admin: Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Anyone holding the token from an update email; works even when the page is off. · Platform Support: Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Anyone holding the token from an update email; works even when the page is off. · Company Admin: Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Anyone holding the token from an update email; works even when the page is off. · Control, Policy & Risk Owner: Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Anyone holding the token from an update email; works even when the page is off. · Risk Analyst: Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Anyone holding the token from an update email; works even when the page is off. · Employee: Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Anyone holding the token from an update email; works even when the page is off. · External Auditor: Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Anyone holding the token from an update email; works even when the page is off. · Vendor Contact: Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Anyone holding the token from an update email; works even when the page is off. · Trust Center Viewer: Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Anyone holding the token from an update email; works even when the page is off. |
 | Ask the chatbot * | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | Platform Super Admin: Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. While the page is on; 20 an hour per network address and 300 per company; answered only from verified answers. · Platform Support: Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. While the page is on; 20 an hour per network address and 300 per company; answered only from verified answers. · Company Admin: Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. While the page is on; 20 an hour per network address and 300 per company; answered only from verified answers. · Control, Policy & Risk Owner: Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. While the page is on; 20 an hour per network address and 300 per company; answered only from verified answers. · Risk Analyst: Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. While the page is on; 20 an hour per network address and 300 per company; answered only from verified answers. · Employee: Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. While the page is on; 20 an hour per network address and 300 per company; answered only from verified answers. · External Auditor: Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. While the page is on; 20 an hour per network address and 300 per company; answered only from verified answers. · Vendor Contact: Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. While the page is on; 20 an hour per network address and 300 per company; answered only from verified answers. · Trust Center Viewer: Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. While the page is on; 20 an hour per network address and 300 per company; answered only from verified answers. |
 | Sign out * | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | Platform Super Admin: Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Ends the visitor session. · Platform Support: Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Ends the visitor session. · Company Admin: Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Ends the visitor session. · Control, Policy & Risk Owner: Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Ends the visitor session. · Risk Analyst: Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Ends the visitor session. · Employee: Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Ends the visitor session. · External Auditor: Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Ends the visitor session. · Vendor Contact: Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Ends the visitor session. · Trust Center Viewer: Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Ends the visitor session. |
+| Any route while the company is closing * | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Trust Center Viewer: Refused with "not available" during the closure's export window; back when it is cancelled. |
 
 ## 6. Approval and segregation of duties
 
@@ -180,6 +183,10 @@ After proving a work address with a 6-digit code (personal and temporary domains
 **Who approves NDA or access for visitors?**
 
 A Company Admin or Owner in Trust Center (admin): not the requester's own address, never any member's address, never a blocked domain, never the person who unblocked the domain; they must choose at least one document under NDA. The visitor is emailed the decision.
+
+**What does a visitor see while the company is closing?**
+
+Nothing: the page, codes, requests, the NDA, documents, questions and unsubscribing answer "This Trust Center is not available." The company is also suspended, which already hides it; the closure check holds even if it were not.
 
 ## In the demonstration build
 

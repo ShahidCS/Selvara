@@ -241,6 +241,10 @@
     {
       "q": "Can company roles reach this module?",
       "a": "No: every admin/billing route refuses a company session (platform: false) and ROLE_MODS gives company roles no admin space. Indirectly, a Company Admin (only) uses workspace Billing to read its own invoices, ask for a plan change and pay on the provider's page; the request lands in this module's plan-request list for the platform to decide."
+    },
+    {
+      "q": "Is a closing or closed company billed?",
+      "a": "No. While a company's closure is open (its export window) or after it was deleted, the issue run skips it (\"the company is closing\" or \"closed\", audited as invoice.refused) and a payment link for its invoices is refused (invoice.payment_link.refused). Invoices already issued stay, with their credits, refunds, voids and recorded payments. A cancelled closure bills normally again."
     }
   ],
   "demoDifferences": [
@@ -1061,6 +1065,41 @@
         }
       ],
       "extra": true
+    },
+    {
+      "action": "Issue an invoice or a payment link for a closing or closed company",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Refused even when elevated: skipped by the issue run and refused for payment links, both audited."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/billing.ts",
+          "find": "export async function billingStop(t: PTx, tenantId: string): Promise<string | null> {",
+          "what": "closing or deleted"
+        },
+        {
+          "file": "front-end/src/server/billing.ts",
+          "find": "const stop = closed ? \"the company is closed\" : await billingStop(t, acc.data.tenantId);",
+          "what": "no invoice"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "if (stop) { await t.audit(\"invoice.payment_link.refused\",",
+          "what": "no payment link"
+        }
+      ]
     }
   ],
   "gaps": []

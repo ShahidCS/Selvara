@@ -22,3 +22,5 @@
 
 ## Security notes
 UI gate only. The real API must authorize plan/payment changes (billing admin), tokenise cards with the payment provider's hosted fields (this UI only edits display values: brand, last 4, expiry, name and must never collect PAN/CVC; PCI scope), compute prices and seat limits server-side, and generate/serve invoices itself (the text invoice here is a synthetic sample). Amounts and text render as React text; the download name is sanitised.
+
+**Batch 4 follow-ups (owner-approved)**: paying an invoice on the provider's page is refused while the company is closing ("Billing has stopped for this company", audited `invoice.payment_refused`); issued invoices stay readable.

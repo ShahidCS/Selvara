@@ -70,3 +70,5 @@ Services throw `SodError` (the UI shows only its message); every step still call
 * Names are compared with `isSamePerson`; seed vendors have no `requestedBy`/`addedBy`, so only the engine's "not the initiator" rule applies to them.
 * The initiator of a Critical request/gate cannot also be one of the two approvers (engine rule: requester never approves), so Critical onboarding takes three people (initiator + two). Decide whether the initiator should count as the first approver.
 * `VendorRequestForm` (Work) is not edited: it stores `requester` as the full persona name; `pendingApproval` is added to the request object by this module.
+
+**Batch 4 follow-ups (owner-approved)**: Vendors shows "Vendor portal contacts" to admins and owners (each address the company sent a questionnaire to, its vendors, whether an authenticator app is set up, a pending reset) with "Reset authenticator": a company admin asks with a reason (password confirmed), a different admin or owner approves under Vendor approvals (`vendor.portal.mfa-reset`, never the requester). See the vendor portal checklist.

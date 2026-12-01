@@ -73,6 +73,10 @@
     {
       "name": "Request Pending / Approved / Denied",
       "meaning": "Decided by an Admin or Owner in Trust Center (admin); the visitor is emailed."
+    },
+    {
+      "name": "Company closing",
+      "meaning": "During a closure's 30-day export window every route answers \"This Trust Center is not available.\" (403), unsubscribing included; a cancelled closure gives the page back."
     }
   ],
   "transitions": [
@@ -209,6 +213,10 @@
     {
       "q": "Who approves NDA or access for visitors?",
       "a": "A Company Admin or Owner in Trust Center (admin): not the requester's own address, never any member's address, never a blocked domain, never the person who unblocked the domain; they must choose at least one document under NDA. The visitor is emailed the decision."
+    },
+    {
+      "q": "What does a visitor see while the company is closing?",
+      "a": "Nothing: the page, codes, requests, the NDA, documents, questions and unsubscribing answer \"This Trust Center is not available.\" The company is also suspended, which already hides it; the closure check holds even if it were not."
     }
   ],
   "demoDifferences": [
@@ -927,6 +935,36 @@
           "file": "front-end/src/server/trustpublic.ts",
           "find": "\"POST trust-public/:ref/sign-out\": (d, r) => endVisitor(d, r)",
           "what": "route"
+        }
+      ]
+    },
+    {
+      "action": "Any route while the company is closing",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "viewer": "Refused with \"not available\" during the closure's export window; back when it is cancelled."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/trustpublic.ts",
+          "find": "if (id && (await companyClosing(d, id))) throw new WsRefused(NOT_AVAILABLE_PAGE, 403);",
+          "what": "every public route"
+        },
+        {
+          "file": "front-end/src/server/closing.ts",
+          "find": "export async function companyClosing(d: Deps, tenantId: string): Promise<boolean> {",
+          "what": "the closure's export window, read in the company's own context"
         }
       ]
     }
