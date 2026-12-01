@@ -84,4 +84,15 @@ describe("demonstration: billing stops for a closing customer", () => {
     expect(await invoiceAction("cust-102", past.id, "Retry")).toMatchObject({ id: past.id });
     delete c.closure;
   });
+  it("an ordinary suspension stops billing too, and reactivation bills again (owner decision)", async () => {
+    as("super"); expect(startElevation("super", "Month-end billing for the customers", 15, "FIN-77")).toMatchObject({ ok: true });
+    const c = CUSTOMERS["cust-102"] as { status: string; invoices: { id: string; status: string }[] };
+    const past = c.invoices.find((i) => i.status === "Past due")!; const before = c.status;
+    c.status = "Suspended";
+    expect(dueCustomers()).not.toContain(c);
+    await expect(invoiceAction("cust-102", past.id, "Retry")).rejects.toThrow(BILLING_STOPPED);
+    c.status = before;
+    expect(dueCustomers()).toContain(c);
+    expect(await invoiceAction("cust-102", past.id, "Retry")).toMatchObject({ id: past.id });
+  });
 });

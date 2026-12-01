@@ -222,18 +222,26 @@ describe("follow-up 2: while a company is closing, nothing outside the workspace
     expect((await call("POST", "ws/trust/questions", { q: "Do you encrypt data at rest?" }, vera.c)).status).toBe(200);
   });
 
-  it("an ordinary suspension (no closure) is not changed: what it allows today, for the owner's decision", async () => {
+  it("an ordinary suspension (no closure) also stops the vendor portal, open sessions included; reactivation gives it back (owner decision)", async () => {
     const jordan = await member("jordan@acme.example", "admin", "Jordan Avery");
     const key = body<{ full: string }>(await call("POST", "ws/api-keys", { label: "Reporting", scope: "Read", days: 30 }, jordan.c)).full;
-    const q = await invite(jordan); const s = await enrol(await emailed(q.token));
-    dir.companies.get(ACME)!.status = "Suspended";
-    // the vendor portal still works (it never looked at the company's status)
-    expect((await call("POST", "vendor-portal/open", { token: q.token })).status).toBe(200);
-    expect((await call("GET", "vendor-portal/questionnaire", {}, s.c)).status).toBe(200);
-    // the public Trust Center and the API answer as for an unknown company; members lose access
+    const q = await invite(jordan); const s = await enrol(await emailed(q.token)); const p = await emailed(q.token);
+    dir.companies.get(ACME)!.status = "Suspended"; // no closure record
+    for (const [path, b, c] of [["vendor-portal/open", { token: q.token }, {}], ["vendor-portal/verify-email", { token: q.token, email: EMAIL }, {}], ["vendor-portal/verify-code", { token: q.token, email: EMAIL, code: "123456" }, {}],
+      ["vendor-portal/mfa/verify", { code: "123456" }, p.c], ["vendor-portal/mfa/enroll", {}, p.c], ["vendor-portal/mfa/confirm", { code: "123456" }, p.c], ["vendor-portal/draft", { items: {} }, s.c], ["vendor-portal/submit", {}, s.c]] as const) {
+      const r = await call("POST", path, b as Record<string, unknown>, c as Record<string, string>); expect(r.status, path).toBe(403); expect(err(r), path).toBe(NA);
+    }
+    const g = await call("GET", "vendor-portal/questionnaire", {}, s.c); expect(g.status).toBe(403); expect(err(g)).toBe(NA);
+    // the public Trust Center and the API answer as for an unknown company; members lose access (unchanged)
     expect(err(await call("GET", "trust-public/acme-eu"))).toBe("This Trust Center is not public.");
     expect((await call("GET", "v1/issues", {}, {}, { authorization: `Bearer ${key}` })).status).toBe(401);
     expect((await call("GET", "ws/data/vendors", {}, jordan.c)).status).toBe(401);
+    // a company whose status is anything but Active is refused (deny by default)
+    dir.companies.get(ACME)!.status = "Closed";
+    expect(err(await call("POST", "vendor-portal/open", { token: q.token }))).toBe(NA);
+    dir.companies.get(ACME)!.status = "Active"; // reactivated
+    expect((await call("POST", "vendor-portal/open", { token: q.token })).status).toBe(200);
+    expect((await call("GET", "vendor-portal/questionnaire", {}, s.c)).status).toBe(200);
   });
 });
 
@@ -274,12 +282,38 @@ describe("follow-up 3: billing stops for a closing or closed company", () => {
     expect((await call("POST", `admin/billing/invoices/${first[0]}/payment-link/create`, {}, dana.c)).status).toBe(200);
   });
 
+  it("an ordinary suspension stops billing too (refusals audited, issued invoices and corrections kept); reactivation bills again (owner decision)", async () => {
+    const dana = await superAdmin("dana@platform.example", "Dana Whitfield"); const eli = await superAdmin("eli@platform.example", "Eli Brandt");
+    expect((await call("POST", "admin/billing/accounts", { tenantId: ACME, plan: "Professional", cycle: "Monthly", currency: "USD", country: "US", method: "Invoice and bank transfer", contactName: "Accounts Team", contactEmail: "accounts@acme.example", address: "1 Test Street", ...M }, dana.c)).status).toBe(200);
+    const first = body<{ issued: string[] }>(await call("POST", "admin/billing/issue", { upTo: day(clock) }, dana.c)).issued; expect(first).toHaveLength(1);
+    // suspended (Dana asks, Eli approves); no closure
+    const sid = body<{ id: string }>(await call("POST", "admin/companies/acme-eu/suspend", { reason: "Unpaid invoices for three months" }, dana.c)).id;
+    expect(body(await decideAdmin(eli.c, sid))).toEqual({ status: "Approved" }); expect(dir.companies.get(ACME)!.status).toBe("Suspended");
+    const during = body<{ issued: string[]; skipped: string[] }>(await call("POST", "admin/billing/issue", { upTo: day(clock + 31 * DAY) }, dana.c));
+    expect(during.issued).toEqual([]); expect(during.skipped).toEqual(["acme-eu: the company is suspended"]);
+    expect(log("invoice.refused")[0].target).toBe(`acme-eu: no invoice issued up to ${day(clock + 31 * DAY)}, the company is suspended; requested by Dana Whitfield`);
+    const link = await call("POST", `admin/billing/invoices/${first[0]}/payment-link/create`, {}, dana.c);
+    expect(link.status).toBe(409); expect(err(link)).toMatch(/^Billing has stopped for this company/); expect(checkouts).toEqual([]);
+    expect(log("invoice.payment_link.refused")[0].target).toMatch(/: the company is suspended; requested by Dana Whitfield$/);
+    // corrections on an issued invoice stay allowed (a small credit, by one elevated super admin)
+    expect((await call("POST", `admin/billing/invoices/${first[0]}/credit`, { amount: "10", ...M }, dana.c)).status).toBe(200);
+    // reactivated (Eli asks, Dana approves): billing as before
+    const rid = body<{ id: string }>(await call("POST", "admin/companies/acme-eu/reactivate", { reason: "Customer paid the outstanding invoices" }, eli.c)).id;
+    expect(body(await decideAdmin(dana.c, rid))).toEqual({ status: "Approved" }); expect(dir.companies.get(ACME)!.status).toBe("Active");
+    expect(body<{ issued: string[] }>(await call("POST", "admin/billing/issue", { upTo: day(clock + 31 * DAY) }, dana.c)).issued).toHaveLength(1);
+    expect((await call("POST", `admin/billing/invoices/${first[0]}/payment-link/create`, {}, dana.c)).status).toBe(200);
+  });
+
   it("a closed (deleted) company is never billed again", async () => {
     await d.pstore!.tx({ id: null, name: "Test", ip: "system" }, clock, async (t) => {
       await t.insert(CLOSURE_REC, ACME, ACME, { tenantId: ACME, status: "Deleted" });
       expect(await billingStop(t, ACME)).toBe("the company is closed");
       await t.update(CLOSURE_REC, ACME, { tenantId: ACME, status: "Cancelled" }, 1);
       expect(await billingStop(t, ACME)).toBeNull();
+      expect(await billingStop(t, ACME, "Active")).toBeNull();
+      expect(await billingStop(t, ACME, "Suspended")).toBe("the company is suspended");
+      expect(await billingStop(t, ACME, "Closed")).toBe("the company is closed");
+      expect(await billingStop(t, ACME, null)).toBe("the company is not active"); // not listed: deny by default
     });
   });
 });
