@@ -149,12 +149,15 @@ export function renderSources(mods) {
   return parts.join("\n").replace(/\n{3,}/g, "\n\n");
 }
 
+/* "fixed" names the fixing release or PR; a value starting "Accepted risk" records a documented owner decision instead and is shown as written. */
+const fixedText = (f, esc) => (/^Accepted risk/.test(f) ? esc(f) : `Fixed in ${esc(f)}`);
+
 export function renderGaps(mods) {
   const all = mods.flatMap((m) => (m.gaps || []).map((g) => ({ ...g, module: g.withheld ? "—" : m.name, category: g.withheld ? "Withheld until fixed" : g.category })));
   const rank = { H: 0, M: 1, L: 2 };
   // open findings first, then those fixed since (with the release that fixed them), each by risk
   all.sort((a, b) => Number(!!a.fixed) - Number(!!b.fixed) || rank[a.risk] - rank[b.risk] || a.id.localeCompare(b.id));
-  const status = (g) => (g.fixed ? `Fixed in ${cell(g.fixed)}` : "Open");
+  const status = (g) => (g.fixed ? fixedText(g.fixed, cell) : "Open");
   const count = (f) => all.filter(f).length;
   const cats = [...new Set(all.map((g) => g.category))].sort();
   const held = count((g) => g.withheld);
@@ -209,7 +212,7 @@ export function renderWorkflow(m) {
   P.push(`## Questions this module must answer\n\n${m.specific.map((x) => `**${guide(x.q)}**\n\n${guide(x.a)}`).join("\n\n")}\n`);
   if ((m.demoDifferences || []).length) P.push(`## In the demonstration build\n\nThe public demonstration runs on synthetic data in the browser. Where it differs from production:\n\n${m.demoDifferences.map((x) => `- ${guide(x)}`).join("\n")}\n`);
   const gaps = (m.gaps || []).filter((g) => !g.withheld);
-  P.push(`## Known gaps\n\n${gaps.length ? `From the [gap report](../../rbac-gap-report.md):\n\n| ID | Risk | Status | Finding |\n|---|---|---|---|\n${gaps.map((g) => `| ${g.id} | ${RISK[g.risk]} | ${g.fixed ? `Fixed in ${gcell(g.fixed)}` : "Open"} | ${gcell(g.title)} |`).join("\n")}` : "None recorded in the [gap report](../../rbac-gap-report.md)."}\n`);
+  P.push(`## Known gaps\n\n${gaps.length ? `From the [gap report](../../rbac-gap-report.md):\n\n| ID | Risk | Status | Finding |\n|---|---|---|---|\n${gaps.map((g) => `| ${g.id} | ${RISK[g.risk]} | ${g.fixed ? fixedText(g.fixed, gcell) : "Open"} | ${gcell(g.title)} |`).join("\n")}` : "None recorded in the [gap report](../../rbac-gap-report.md)."}\n`);
   return P.join("\n");
 }
 export function renderWorkflowIndex(mods) {
