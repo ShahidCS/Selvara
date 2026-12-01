@@ -1050,7 +1050,7 @@
       ],
       "risk": "M",
       "recommendation": "Configure SCANNER_URL and SCANNER_API_KEY in production (SUPABASE.md 4k) before customer data; check /api/system/ready says scanner: configured.",
-      "fixed": "Phase 1a, WS5 (scanner adapter built; owner's decision D2 replaced the accepted risk; scanner configuration is a go-live item)"
+      "fixed": "#182 (not yet released) (scanner adapter built; owner's decision D2 replaced the accepted risk; scanner configuration is a go-live item)"
     },
     {
       "id": "GAP-013",

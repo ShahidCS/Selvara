@@ -1025,7 +1025,7 @@
       ],
       "risk": "M",
       "recommendation": "Decide and record whether MFA and signature scanning are required for vendors; implement them or update the checklist and SOD_MATRIX to the controls as built.",
-      "fixed": "v0.4.9 (#173) (authenticator app built); phase 1a, WS5 (malware scanning through the owner's scanner; configuring it is a go-live item)"
+      "fixed": "v0.4.9 (#173) (authenticator app built); #182, not yet released (malware scanning through the owner's scanner; configuring it is a go-live item)"
     },
     {
       "id": "GAP-056",
