@@ -11,6 +11,7 @@ import type { Log, Outcome } from "./directory";
 import type { AuditRow, Deps, Profile } from "./types";
 import type { PlatformAuditRow, PlatformKind } from "./platform";
 import { applyGroup8 } from "./admin8";
+import { openClosure, pstoreOf as closurePstore } from "./closure";
 import { logSecurityEvent } from "./errors";
 import { verifyAssertion } from "@/lib/webauthn";
 import { EXPECTED_HEAD_FORMAT, anchorText, chainText, parseExpectedHead } from "@/lib/auditHead";
@@ -122,6 +123,8 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     }
     const kind: PlatformKind = action === "suspend" ? "platform-company-suspend" : "platform-company-reactivate";
     if (action === "suspend" ? co.status !== "Active" : co.status !== "Suspended") return err(409, `The company is ${co.status.toLowerCase()}.`);
+    // GAP-077: a closing company gets its access back only through the closure's cancellation (four eyes), never a reactivation
+    if (await closurePstore(d).tx({ id: c.p.id, name: c.p.person, ip: r.ip }, now, (t) => openClosure(t, co.id), { read: true })) return err(409, "This company is closing. Cancel the closure instead (Closures).");
     const reason = s(r.body.reason).trim(); const short = reasonBlock(reason); if (short) return err(400, short);
     if (await d.plat.pendingApproval(c.p.id, kind, co.id, now)) return err(409, "A request for this company is already pending.");
     const none = await needSecond(d, c); if (none) return err(409, none);

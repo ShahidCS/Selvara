@@ -22,6 +22,12 @@ export const listCompanies = () => apiFetch<PlatformCompany[]>("/admin/companies
 export const requestCompany = (ref: string, name: string, adminEmail: string) => post<{ pending: true; id: string }>("/admin/companies", { ref, name, adminEmail });
 export const requestStatus = (ref: string, action: "suspend" | "reactivate", reason: string) => post<{ pending: true; id: string }>(`/admin/companies/${encodeURIComponent(ref)}/${action}`, { reason });
 /** Emails the first admin's invitation link (only its hash is stored; a new one replaces the old). The link never comes back to the browser. */
+/** GAP-077: closing a company. A request another elevated super admin approves; the company is then suspended, its admins and owners may export
+ *  for 30 days, and the daily purge job deletes it. A cancellation during those 30 days is a request too. */
+export interface CompanyClosure { tenantId: string; ref: string; name: string; status: "Window" | "Cancelled" | "Deleted"; reason: string; ticket: string; requestedBy: string; approvedBy: string; approvedAt: number; exportUntil: number; msLeft: number; due: boolean; cancelledAt?: number; cancelledBy?: string; cancelReason?: string; deletedAt?: number; result?: Record<string, number> }
+export const listClosures = () => apiFetch<CompanyClosure[]>("/admin/closures");
+export const requestClose = (ref: string, reason: string, ticket: string) => post<{ pending: true; id: string }>("/admin/closures", { ref, reason, ticket });
+export const requestCancelClose = (tenantId: string, reason: string, ticket: string) => post<{ pending: true; id: string }>(`/admin/closures/${encodeURIComponent(tenantId)}/cancel`, { reason, ticket });
 export const adminLink = (ref: string) => post<{ emailed?: boolean; mail?: string; email: string; expiresAt: number }>(`/admin/companies/${encodeURIComponent(ref)}/admin-link`, {});
 
 export const listPlatformRequests = () => apiFetch<ApprovalItem[]>("/admin/approvals");

@@ -4,6 +4,7 @@ import { useModState } from "@/lib/store";
 import * as svc from "@/services/customers";
 import { Meter, PlanTab } from "./PlanTab";
 import { UsersTab } from "./UsersTab";
+import { ClosePanel } from "./ClosePanel";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /** Prototype: custProfile / custTab / custTabRender. */
@@ -29,10 +30,12 @@ export function CustomerProfile({ c }: { c: any }) {
         </div>
         <div className="c-body" id="custTabBody" role="tabpanel" aria-labelledby={`custTab-${t}`}>
           {t === "plan" ? <PlanTab c={c} /> : t === "users" ? <UsersTab cid={c.id} /> : t === "over" ? (
+<>
             <div className="grid2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
               <div><div className="sectitle">API calls (7 months, thousands)</div><Spark data={u.apiCalls} w={300} h={56} /></div>
               <dl className="meta-grid"><dt>Billing cycle</dt><dd>{c.cycle}</dd><dt>Region</dt><dd>{c.region}</dd><dt>Billing contact</dt><dd>{c.contact.name}</dd><dt>Next invoice</dt><dd>{c.next}</dd></dl>
             </div>
+            <ClosePanel c={c} /></>
           ) : (
             <div className="fields-cap">
               <div className="sectitle" style={{ marginTop: 0 }}>This month against plan limits</div>

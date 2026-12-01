@@ -34,8 +34,9 @@ import { CSP_PER_HOUR, rawReports, reduceReport } from "./cspReport";
 import type { Company, Lockout, Log, Outcome } from "./directory";
 import type { Deps, Profile, SessionRow } from "./types";
 import { cronPurge } from "./purge";
+import { CLOSING_WRITES, closingOnly, type ClosingAccess } from "./closure";
 
-export interface Req { method: string; path: string[]; body: Record<string, unknown>; headers: Record<string, string | undefined>; cookies: Record<string, string>; ip: string; /** Raw bytes, only for the upload routes (RAW_ROUTES). */ raw?: Uint8Array }
+export interface Req { method: string; path: string[]; body: Record<string, unknown>; headers: Record<string, string | undefined>; cookies: Record<string, string>; ip: string; /** Raw bytes, only for the upload routes (RAW_ROUTES). */ raw?: Uint8Array; /** The matched route pattern ("POST ws/exports"), set by handle(). */ route?: string }
 /** headers: response headers a handler may add; the API route passes on only those named in RESPONSE_HEADERS. */
 export interface Res { status: number; body?: unknown; cookies?: string[]; headers?: Record<string, string> }
 export const RESPONSE_HEADERS = new Set(["clear-site-data", "retry-after"]);
@@ -54,11 +55,12 @@ const subjectOf = (d: Deps, email: string) => createHmac("sha256", d.secret).upd
 
 /* ---------- access: which company and role a person works with ---------- */
 /** What a session may do: a company role (in `company`) or a platform role (no company). Never taken from the request. */
-export interface Access { role: string; platform: boolean; company: Company | null }
+export interface Access { role: string; platform: boolean; company: Company | null; /** GAP-077: the company is closing; until then its admins and owners may only read and export. */ closing?: { exportUntil: number } }
 /** At sign-in: platform staff work on the platform; everyone else in the company they used last, or the first of their active companies. */
 async function accessAtSignIn(d: Deps, userId: string): Promise<Access | null> {
   const pr = await d.dir.platformRole(userId); if (pr) return { role: pr, platform: true, company: null };
-  const list = await d.dir.companiesOf(userId); if (!list.length) return null;
+  const list = await d.dir.companiesOf(userId);
+  if (!list.length) { const cl = (await d.plat.closingAccess(userId, d.now()))[0]; return cl ? closingOf(cl) : null; } // GAP-077: the export window
   const last = await d.store.kvGet<string>("lastCompany", userId);
   const pick = list.find((c) => c.company.id === last) || list[0];
   return { role: pick.role, platform: false, company: pick.company };
@@ -67,8 +69,11 @@ async function accessAtSignIn(d: Deps, userId: string): Promise<Access | null> {
 async function accessOf(d: Deps, userId: string, tenantId: string | null | undefined): Promise<Access | null> {
   if (!tenantId) { const pr = await d.dir.platformRole(userId); return pr ? { role: pr, platform: true, company: null } : null; }
   const m = await d.dir.membership(tenantId, userId);
-  return m && m.status === "Active" ? { role: m.role, platform: false, company: m.company } : null;
+  if (m && m.status === "Active") return { role: m.role, platform: false, company: m.company };
+  const cl = (await d.plat.closingAccess(userId, d.now())).find((x) => x.tenantId === tenantId); // GAP-077: a closing company's export window
+  return cl ? closingOf(cl) : null;
 }
+const closingOf = (cl: ClosingAccess): Access => ({ role: cl.role, platform: false, company: { id: cl.tenantId, ref: cl.ref, name: cl.name }, closing: { exportUntil: cl.exportUntil } });
 const isSuper = (a: Access) => a.platform && a.role === "super";
 const companyView = (c: Company | null) => (c ? { ref: c.ref, name: c.name } : null);
 
@@ -169,7 +174,7 @@ async function finish(d: Deps, r: Req, ticketId: string, t: Ticket, extra: Recor
   await d.store.insertSession({ idHash: await sha256Hex(sid), userId: p.id, device: device(r), ip: r.ip, createdAt: now, lastSeen: now, expiresAt: now + absolute, tenantId: acc.company?.id ?? null });
   await d.store.kvSet("reauth", await sha256Hex(sid), now, REAUTH_MS);
   await audit(d, r, actorOf(p, acc), "auth.signed_in", `Signed in with ${"recoveryLeft" in extra ? "a recovery code" : SIGN_IN_METHOD[t.method] ?? "a second step"} · ${device(r)}`);
-  return ok({ roleId: acc.role, who: p.person, person: p.person, company: companyView(acc.company), previous, failedSince, ...extra }, [cookie(sid, absolute / 1000)]);
+  return ok({ roleId: acc.role, who: p.person, person: p.person, company: companyView(acc.company), previous, failedSince, ...(acc.closing ? { closing: acc.closing } : {}), ...extra }, [cookie(sid, absolute / 1000)]);
 }
 /** The signed-in session, person and access, enforcing the idle limit (15 minutes for privileged roles, 30 otherwise), the absolute limit and the
  *  membership: a session whose person is no longer an active member of its company (or no longer platform staff) ends. */
@@ -290,7 +295,7 @@ const ready: H = async (d, r) => {
 const sessionInfo: H = async (d, r) => {
   const c = await current(d, r); if (!c) return err(401, "Signed out.");
   const companies = c.a.platform ? [] : (await d.dir.companiesOf(c.p.id)).map((x) => ({ ...companyView(x.company), role: x.role }));
-  return ok({ roleId: c.a.role, who: c.p.person, company: companyView(c.a.company), companies });
+  return ok({ roleId: c.a.role, who: c.p.person, company: companyView(c.a.company), companies, ...(c.a.closing ? { closing: c.a.closing } : {}) }); // GAP-077: the export window
 };
 const signOut: H = async (d, r) => {
   const c = await current(d, r);
@@ -412,7 +417,12 @@ const resetDo: H = async (d, r) => {
 };
 
 /* ---------- signed-in endpoints ---------- */
-const signed = (h: (d: Deps, r: Req, c: Ctx) => Promise<Res>): H => async (d, r) => { const c = await current(d, r); return c ? h(d, r, c) : err(401, "Sign in first."); };
+/** A signed-in route. GAP-077: in a closing company's export window a session may read (GET) and use the export routes, nothing else. */
+const signed = (h: (d: Deps, r: Req, c: Ctx) => Promise<Res>): H => async (d, r) => {
+  const c = await current(d, r); if (!c) return err(401, "Sign in first.");
+  if (c.a.closing && r.method !== "GET" && !CLOSING_WRITES.has(r.route ?? "")) return err(403, closingOnly(c.a.closing.exportUntil));
+  return h(d, r, c);
+};
 const security = signed(async (d, r, { s: me, p, a }) => {
   const sessions = (await d.store.sessionsOf(p.id)).filter((x) => !x.revokedAt && x.expiresAt > d.now());
   const recovery = await d.store.recoveryOf(p.id); const mfa = await d.store.kvGet<{ enrolledAt: number }>("mfa", p.id); const apps = await d.auth.listTotp(p.id);
@@ -847,7 +857,7 @@ function match(method: string, path: string[]): [string, H] | null {
 /** Origin check for every state-changing request (the cookie is SameSite=Strict too): a request from another site is refused. */
 export async function handle(d: Deps, r: Req): Promise<Res> {
   const found = match(r.method, r.path); if (!found) return err(404, "Not found.");
-  const [key, h] = found;
+  const [key, h] = found; r.route = key; // the matched pattern, for the checks that depend on the route (GAP-077)
   if (r.method !== "GET") {
     if (REPORT_ROUTES.has(key)) {
       if (r.raw || !/^application\/(csp-report|reports\+json)/.test(r.headers["content-type"] || "")) return err(415, "Send a CSP report.");

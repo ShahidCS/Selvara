@@ -13,7 +13,7 @@ import { SupportQuestions } from "./SupportQuestions";
    super admin asks to create, suspend or reactivate a company; another super admin approves under Requests, and only then does it happen. A
    new company's first admin joins with a link the platform creates once the company exists. Support access (slice 3b): read-only sessions in a
    company that gave a support grant. Billing, plans and usage are later slices. */
-const VIEWS: [string, string][] = [["companies", "Companies"], ["requests", "Requests"], ["support", "Support access"], ["questions", "Support questions"]];
+const VIEWS: [string, string][] = [["companies", "Companies"], ["requests", "Requests"], ["closures", "Closures"], ["support", "Support access"], ["questions", "Support questions"]];
 
 export function ApiCustomers() {
   const s = useServerElevation();
@@ -27,9 +27,9 @@ export function ApiCustomers() {
       <div className="card">
         <div className="c-head"><div className="seg" role="tablist" data-tour="customers-views">{VIEWS.map((x) => <button key={x[0]} role="tab" aria-selected={view === x[0]} onClick={() => setV(x[0])}>{x[1]}</button>)}</div></div>
         <div className="c-body scroll">
-          {view === "companies" ? <Companies s={s} /> : view === "support" ? <ApiSupportSessions /> : view === "questions" ? <SupportQuestions /> : (
+          {view === "companies" ? <Companies s={s} /> : view === "closures" ? <Closures s={s} /> : view === "support" ? <ApiSupportSessions /> : view === "questions" ? <SupportQuestions /> : (
             <RequestsTable id="platform-requests-api" load={svc.listPlatformRequests} decide={svc.decidePlatformRequest}
-              note="Creating, suspending or reactivating a company needs a second platform super admin, each in an elevated session. Nobody approves their own request. A request expires after 24 hours." />
+              note="Creating, suspending, reactivating or closing a company, and cancelling a closure, need a second platform super admin, each in an elevated session. Nobody approves their own request. A request expires after 24 hours." />
           )}
         </div>
       </div>
@@ -58,6 +58,7 @@ function Companies({ s }: { s: ElevationState }) {
         c.admins === 0 && c.pendingInvites > 0 && { label: "Email first admin", icon: "user", name: `Email the first admin invitation: ${c.name}`, whyNot: s.locked ? gate || "Not available" : null, run: () => link(c) },
         c.status === "Active" && { label: "Suspend", icon: "x", name: `Suspend: ${c.name}`, whyNot: s.locked ? gate || "Not available" : null, run: () => L.openModal(`Suspend ${c.name}`, (close) => <StatusForm c={c} action="suspend" close={close} />) },
         c.status === "Suspended" && { label: "Reactivate", icon: "check", name: `Reactivate: ${c.name}`, whyNot: s.locked ? gate || "Not available" : null, run: () => L.openModal(`Reactivate ${c.name}`, (close) => <StatusForm c={c} action="reactivate" close={close} />) },
+        c.status !== "Closed" && { label: "Close company", icon: "trash", name: `Close: ${c.name}`, whyNot: s.locked ? gate || "Not available" : null, run: () => L.openModal(`Close ${c.name}`, (close) => <CloseForm c={c} close={close} />) },
       ]} />) },
   ];
   return (
@@ -93,6 +94,68 @@ function CreateForm({ locked }: { locked: boolean }) {
       <div className="form-acts"><button type="submit" className="btn btn-primary" disabled={busy || locked} title={locked ? ELEVATE_TEXT : undefined}>Request</button></div>
     </form>
   );
+}
+
+/** GAP-077: the closures, with the export window's countdown, and Cancel (a request a second super admin approves) while it is open. */
+function Closures({ s }: { s: ElevationState }) {
+  const v = useData(); const L = useLayer();
+  const [rows, setRows] = useState<svc.CompanyClosure[] | null>(null); const [err, setErr] = useState("");
+  useEffect(() => { let on = true; svc.listClosures().then((x) => { if (on) { setRows(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load the closures")); }); return () => { on = false; }; }, [v]);
+  const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  const left = (c: svc.CompanyClosure) => (c.status !== "Window" ? "—" : c.due ? "Ended: deleted at the next daily run" : `${Math.ceil(c.msLeft / 86_400_000)} day${Math.ceil(c.msLeft / 86_400_000) === 1 ? "" : "s"} left (until ${day(c.exportUntil)})`);
+  const chip = (c: svc.CompanyClosure) => c.status === "Window" ? <StatusChip s="Suspended" /> : c.status === "Cancelled" ? <StatusChip s="Active" /> : <StatusChip s="Closed" />;
+  const cols: DTColumn<svc.CompanyClosure>[] = [
+    { key: "name", header: "Company", value: (c) => c.name, locked: true, render: (c) => <span className="strong">{c.name} <span className="num" style={{ color: "var(--muted)" }}>{c.ref}</span></span> },
+    { key: "status", header: "Closure", value: (c) => c.status, render: (c) => <span style={{ display: "inline-flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>{chip(c)}<span>{c.status === "Window" ? "Export window" : c.status}</span></span> },
+    { key: "left", header: "Export window", value: (c) => (c.status === "Window" ? c.msLeft : -1), render: (c) => <span>{left(c)}</span> },
+    { key: "by", header: "Requested and approved by", value: (c) => `${c.requestedBy} ${c.approvedBy}`, render: (c) => <span>{c.requestedBy}; {c.approvedBy} ({day(c.approvedAt)})</span> },
+    { key: "reason", header: "Reason", value: (c) => c.reason, render: (c) => <span>{c.reason} <span className="num" style={{ color: "var(--muted)" }}>{c.ticket}</span></span> },
+    { key: "act", header: "Actions", render: (c) => (
+      <RowActions of={c.name} actions={[
+        c.status === "Window" && !c.due && { label: "Cancel closure", icon: "refresh", name: `Cancel the closure: ${c.name}`, whyNot: s.locked ? ELEVATE_TEXT : null, run: () => L.openModal(`Cancel the closure of ${c.name}`, (close) => <CancelCloseForm c={c} close={close} />) },
+      ]} />) },
+  ];
+  return (
+    <>
+      <p className="field help" style={{ marginTop: 0 }}>A closed company is suspended at once; for 30 days its admins and owners can still sign in to read and export its data. Then the daily purge job deletes its workspace, files, settings, memberships and audit log. Billing records are kept, as the law requires.</p>
+      {err ? <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p> : null}
+      {rows ? <DataTable<svc.CompanyClosure> id="platform-closures-api" label="Closures" rows={rows} rowKey={(c) => `${c.tenantId}-${c.approvedAt}`} rowLabel={(c) => c.name} columns={cols} searchText={(c) => `${c.name} ${c.ref} ${c.status}`} exportName="closures" />
+        : err ? null : <p style={{ color: "var(--muted)" }}>Loading closures…</p>}
+    </>
+  );
+}
+/** A reason and a ticket for a closure request or its cancellation. */
+function ReasonTicket({ intro, button, danger, send, close }: { intro: string; button: string; danger?: boolean; send: (reason: string, ticket: string) => Promise<unknown>; close: () => void }) {
+  const L = useLayer();
+  const [reason, setReason] = useState(""); const [ticket, setTicket] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const go = async () => {
+    if (busy) return;
+    if (reason.trim().length < 15) { setErr("Give a reason of at least 15 characters."); return; }
+    if (!/^[A-Z]{2,6}-\d{1,6}$/.test(ticket.trim().toUpperCase())) { setErr("Enter a ticket reference such as OPS-1234."); return; }
+    setBusy(true);
+    try { await send(reason.trim(), ticket.trim().toUpperCase()); close(); bumpData(); L.toast("Request sent: another platform super admin approves it under Requests"); }
+    catch (e) { setErr(apiMessage(e, "Could not send the request")); setBusy(false); }
+  };
+  return (
+    <>
+      <p className="field help" style={{ marginTop: 0 }}>{intro}</p>
+      <div className="field"><label htmlFor="ct-reason">Reason (at least 15 characters)</label><textarea className="input" id="ct-reason" data-focus rows={3} maxLength={300} style={{ resize: "vertical" }} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "ct-err" : undefined} /></div>
+      <div className="field"><label htmlFor="ct-ticket">Ticket</label><input className="input num" id="ct-ticket" maxLength={12} placeholder="OPS-1234" value={ticket} onChange={(e) => { setTicket(e.target.value); setErr(""); }} aria-describedby={err ? "ct-err" : undefined} /></div>
+      <p className="field help" id="ct-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <div className="btngrp" style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
+        <button className="btn btn-secondary" onClick={close}>Cancel</button>
+        <button className={`btn ${danger ? "btn-danger" : "btn-primary"}`} disabled={busy} onClick={go}>{button}</button>
+      </div>
+    </>
+  );
+}
+function CloseForm({ c, close }: { c: svc.PlatformCompany; close: () => void }) {
+  return <ReasonTicket close={close} danger button="Request closure" send={(r, t) => svc.requestClose(c.ref, r, t)}
+    intro={`When another platform super admin approves, ${c.name} is suspended at once: its people lose access. For 30 days its admins and owners can still sign in to read and export its data; the closure can be cancelled in that time. After that its workspace, files, settings, memberships and audit log are deleted. Billing records are kept.`} />;
+}
+function CancelCloseForm({ c, close }: { c: svc.CompanyClosure; close: () => void }) {
+  return <ReasonTicket close={close} button="Request cancellation" send={(r, t) => svc.requestCancelClose(c.tenantId, r, t)}
+    intro={`When another platform super admin approves, ${c.name} gets its access back (status ${c.status === "Window" ? "as before the closure" : c.status}) and nothing is deleted.`} />;
 }
 
 function StatusForm({ c, action, close }: { c: svc.PlatformCompany; action: "suspend" | "reactivate"; close: () => void }) {

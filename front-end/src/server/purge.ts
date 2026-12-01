@@ -12,6 +12,7 @@ import type { ApprovalRow } from "./directory";
 import { MemoryPlatform } from "./platform";
 import { MemoryPlatStore, type PTx } from "./platstore";
 import type { Deps } from "./types";
+import { deleteDueClosures } from "./closure";
 import { WsRefused } from "./ws/store";
 
 export const PURGE_KIND = "platform-purge-delete";
@@ -40,7 +41,8 @@ export async function cronPurge(d: Deps, r: { headers: Record<string, string | u
   if (secret.length < 32) return { status: 503, body: { error: "The purge job is not configured." } };
   if (!cronAuthorized(r.headers.authorization, secret)) return { status: 403, body: { error: "Not permitted." } };
   const x = await runPurge(d);
-  return { status: 200, body: { id: x.id, mode: x.mode, due: x.due, deleted: x.deleted, files: x.files, filesFailed: x.filesFailed, ...(x.refused ? { refused: x.refused } : {}) } };
+  return { status: 200, body: { id: x.id, mode: x.mode, due: x.due, deleted: x.deleted, files: x.files, filesFailed: x.filesFailed, ...(x.refused ? { refused: x.refused } : {}),
+    companiesDeleted: x.closures?.companies ?? 0, ...(x.closures?.refused.length ? { closuresRefused: x.closures.refused } : {}) } };
 }
 
 /** Constant-time check of the cron header. */
@@ -50,7 +52,7 @@ export function cronAuthorized(header: string | undefined, secret: string): bool
 }
 
 /** One run: the database's report (or deletion), then the files of deleted records. */
-export async function runPurge(d: Deps): Promise<PurgeReport & { filesFailed: number; refused?: string }> {
+export async function runPurge(d: Deps): Promise<PurgeReport & { filesFailed: number; refused?: string; closures?: Awaited<ReturnType<typeof deleteDueClosures>> }> {
   if (d.plat instanceof MemoryPlatform) d.plat.pstore ??= (d.pstore ??= new MemoryPlatStore(d.store)); // the tests' stand-in
   const { report, block, paths } = await d.plat.retentionPurge(d.now());
   let filesFailed = 0;
@@ -60,7 +62,9 @@ export async function runPurge(d: Deps): Promise<PurgeReport & { filesFailed: nu
       try { await d.files.remove(part); } catch { filesFailed += part.length; }
     }
   }
-  return { ...report, filesFailed, ...(block && block !== NOT_ON ? { refused: block } : {}) };
+  // GAP-077: companies whose closure's 30-day export window has ended are deleted (the database checks the approval and the 30 days again)
+  const closures = await deleteDueClosures(d); filesFailed += closures.filesFailed;
+  return { ...report, filesFailed, closures, ...(block && block !== NOT_ON ? { refused: block } : {}) };
 }
 
 /** The first recorded run, and from when deletion may be switched on. */

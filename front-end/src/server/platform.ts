@@ -11,6 +11,7 @@ import { WsConflict, WsRefused } from "./ws/store";
 import type { PlatStore } from "./platstore";
 import { NOT_ON, PURGE_SYSTEM, purgeState, type PurgeReport } from "./purge";
 import type { MemoryStore } from "./memory";
+import { CANCEL_CLOSE_KIND, CLOSE_SYSTEM, CLOSURE_REC, EXPORT_WINDOW_MS, memoryApprovedAt, memoryDeleteCompany } from "./closure";
 import { chainCheckOf, isoUtc } from "./ws/store";
 import type { ChainCheck, ChainHead, ExpectedHead } from "@/lib/auditHead";
 
@@ -58,6 +59,14 @@ export interface Platform {
   /** EDGE-19 step 2: one run of the retention purge job (migration 0017 retention_purge, as the job: no person). Deletes only when the
    *  database allows it (retention_deletion_block is null); otherwise reports. `now` is used by the stand-in only (the database uses its clock). */
   retentionPurge(now: number): Promise<import("./purge").PurgeOutcome>;
+  /** GAP-077 (0022 platform_close_company): in the approval of a closure request, the company is suspended. Returns the status it had. */
+  closeCompany(q: Tx | null, deciderId: string, tenantId: string, approvalId: string, at: number): Promise<string>;
+  /** GAP-077 (0022 platform_cancel_company_close): in the approval of a cancellation, the company gets back its earlier status (returned). */
+  cancelCompanyClose(q: Tx | null, deciderId: string, tenantId: string, approvalId: string, at: number): Promise<string>;
+  /** GAP-077 (0022 closing_company_access): the closing companies whose data this person (an active admin or owner) may still export. */
+  closingAccess(userId: string, at: number): Promise<import("./closure").ClosingAccess[]>;
+  /** GAP-077 (0022 close_company_delete): the deletion of a company whose export window ended, as the purge job (no person). */
+  deleteClosedCompany(tenantId: string, at: number): Promise<import("./closure").CloseDeletion>;
   /** Every company's admins and owners (for admin-level MFA resets, 0010): no other member. */
   companyAdmins(userId: string): Promise<{ tenantId: string; ref: string; company: string; userId: string; person: string; email: string; role: string }[]>;
 }
@@ -193,6 +202,22 @@ export class PgPlatform implements Platform {
       return { report, block, paths };
     });
   }
+  async closeCompany(q: Tx | null, _deciderId: string, tenantId: string, approvalId: string) {
+    const r = await q!.query<{ prev: string }>("select public.platform_close_company($1, $2) as prev", [tenantId, approvalId]); return String(r[0].prev);
+  }
+  async cancelCompanyClose(q: Tx | null, _deciderId: string, tenantId: string, approvalId: string) {
+    const r = await q!.query<{ back: string }>("select public.platform_cancel_company_close($1, $2) as back", [tenantId, approvalId]); return String(r[0].back);
+  }
+  async closingAccess(userId: string) {
+    const r = await this.db.tx({ tenantId: null, userId }, (q) => q.query("select * from public.closing_company_access($1)", [userId]));
+    return r.map((x) => ({ tenantId: String(x.tenant_id), ref: String(x.ref), name: String(x.name), role: String(x.role), exportUntil: Number(x.export_until) }));
+  }
+  async deleteClosedCompany(tenantId: string) {
+    return this.db.tx({ tenantId: null, userId: null, platform: true, system: "retention-purge" }, async (q) => {
+      const r = await q.query<{ r: { tenantId: string; ref?: string; deleted: boolean; already: boolean; result?: Record<string, number>; paths: string[] } }>("select public.close_company_delete($1) as r", [tenantId]);
+      return { ...r[0].r, paths: r[0].r.paths ?? [] };
+    });
+  }
   async companyAdmins(userId: string) {
     const r = await this.tx(userId, (q) => q.query("select * from platform_company_admins()"));
     return r.map((x) => ({ tenantId: String(x.tenant_id), ref: String(x.ref), company: String(x.company), userId: String(x.user_id), person: String(x.person), email: String(x.email), role: String(x.role) }));
@@ -274,7 +299,8 @@ export class MemoryPlatform implements Platform {
       };
     } else {
       const to = a.kind === "platform-company-suspend" ? "Suspended" : "Active"; const c = this.dir.companies.get(String(p.companyId));
-      if (!c || c.status === to || c.status === "Closed") return { ok: false, code: 409, error: `The company is no longer ${to === "Suspended" ? "active" : "suspended"}. Reject this request.` };
+      const closing = c && this.pstore ? (await this.pstore.tx(CLOSE_SYSTEM, at, (t) => t.get<{ status: string }>(CLOSURE_REC, c.id), { read: true }))?.data.status === "Window" : false; // as 0022
+      if (!c || c.status === to || c.status === "Closed" || closing) return { ok: false, code: 409, error: `The company is no longer ${to === "Suspended" ? "active" : "suspended"}. Reject this request.` };
       after = async () => {
         c.status = to;
         await this.store.audit({ ...log(to === "Suspended" ? "tenant.suspended" : "tenant.reactivated", `${p.ref}; reason: ${p.reason}`), actor: "Platform", actorId: null, tenantId: c.id, space: "ws" });
@@ -331,7 +357,42 @@ export class MemoryPlatform implements Platform {
   }
   /** The stand-in records a run and applies the same switch (settings and the 30 days); what is past its period is covered by the
    *  database tests of 0017, so its report is empty. */
-  pstore?: PlatStore; private runs = 0;
+  pstore?: PlatStore; /** GAP-077: the workspace records' stand-in, for a closed company's deletion. */ ws?: unknown; private runs = 0;
+  async closeCompany(_q: Tx | null, deciderId: string, tenantId: string, approvalId: string, at: number) {
+    if (!this.elevatedSuper(deciderId, at)) throw new UpstreamError("db.platform_close_company", "42501", 403, "an elevated platform super admin is required");
+    if (memoryApprovedAt(this, tenantId, approvalId) === null) throw new UpstreamError("db.platform_close_company", "42501", 403, "closure refused");
+    const c = this.dir.companies.get(tenantId); if (!c) throw new UpstreamError("db.platform_close_company", "P0002", 404, "no such company");
+    if (c.status === "Closed") throw new UpstreamError("db.platform_close_company", "55000", 409, "the company is already closed");
+    const open = this.pstore ? await this.pstore.tx(CLOSE_SYSTEM, at, (t) => t.get<{ status: string }>(CLOSURE_REC, tenantId), { read: true }) : null;
+    if (open?.data.status === "Window") throw new UpstreamError("db.platform_close_company", "55000", 409, "a closure is already open");
+    const prev = c.status; c.status = "Suspended";
+    await this.store.audit({ at, actor: "Platform", actorId: null, tenantId, action: "tenant.closing", target: `${c.ref}: closure approved; access suspended; admins and owners may export the data for 30 days, then it is deleted`, cat: "Access", space: "ws", ip: "database" });
+    return prev;
+  }
+  async cancelCompanyClose(_q: Tx | null, deciderId: string, tenantId: string, approvalId: string, at: number) {
+    if (!this.elevatedSuper(deciderId, at)) throw new UpstreamError("db.platform_cancel_company_close", "42501", 403, "an elevated platform super admin is required");
+    const a = this.requests.find((x) => x.id === approvalId && x.kind === CANCEL_CLOSE_KIND && x.status === "Approved" && x.payload.companyId === tenantId);
+    if (!a || !a.votes.some((v) => v.by !== a.requestedBy)) throw new UpstreamError("db.platform_cancel_company_close", "42501", 403, "cancellation refused");
+    const rec = this.pstore ? await this.pstore.tx(CLOSE_SYSTEM, at, (t) => t.get<{ status: string; previousStatus: string }>(CLOSURE_REC, tenantId), { read: true }) : null;
+    if (rec?.data.status !== "Window") throw new UpstreamError("db.platform_cancel_company_close", "55000", 409, "no closure is open");
+    const c = this.dir.companies.get(tenantId)!; const back = rec.data.previousStatus === "Suspended" ? "Suspended" : "Active";
+    if (c.status === "Suspended") c.status = back;
+    await this.store.audit({ at, actor: "Platform", actorId: null, tenantId, action: "tenant.closure_cancelled", target: `${c.ref}: closure cancelled; status ${back}`, cat: "Access", space: "ws", ip: "database" });
+    return back;
+  }
+  async closingAccess(userId: string, at: number) {
+    if (!this.pstore) return [];
+    const recs = await this.pstore.tx(CLOSE_SYSTEM, at, (t) => t.list<{ status: string; approvalId: string }>(CLOSURE_REC), { read: true });
+    const out: import("./closure").ClosingAccess[] = [];
+    for (const r of recs) {
+      const c = this.dir.companies.get(r.id); if (r.data.status !== "Window" || c?.status !== "Suspended") continue;
+      const m = this.dir.memberships.find((x) => x.tenantId === r.id && x.userId === userId && x.status === "Active" && (x.role === "admin" || x.role === "owner")); if (!m) continue;
+      const approved = memoryApprovedAt(this, r.id, r.data.approvalId); if (approved === null || approved + EXPORT_WINDOW_MS <= at) continue;
+      out.push({ tenantId: c.id, ref: c.ref, name: c.name, role: m.role, exportUntil: approved + EXPORT_WINDOW_MS });
+    }
+    return out.sort((a, b) => a.name.localeCompare(b.name));
+  }
+  async deleteClosedCompany(tenantId: string, at: number) { return memoryDeleteCompany(this, this.dir, this.store as MemoryStore, this.ws, tenantId, at); }
   async retentionPurge(now: number) {
     const ps = this.pstore; if (!ps) throw new Error("the stand-in needs the platform store");
     return ps.tx(PURGE_SYSTEM, now, async (t) => {

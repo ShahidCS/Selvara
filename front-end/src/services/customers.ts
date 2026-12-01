@@ -6,9 +6,11 @@
 import plans from "@/data/plans.json";
 import { CUSTOMERS, REGION_TREE, TENANT_ADMINS, custList } from "@/lib/platform";
 import { adminLog } from "@/lib/adminAudit";
-import { ELEV_REASON_MIN, assertElevated, ticketNote } from "@/lib/elevation";
+import { ELEV_REASON_MIN, assertElevated, ticketNote, validTicket } from "@/lib/elevation";
+import { createAdminApproval, decideAdminApproval } from "@/lib/adminApprovals";
+import { getApproval } from "@/lib/approvals";
 import { modAllowed } from "@/lib/rbac";
-import { SodError, assertRole } from "@/lib/sod";
+import { SodError, assertRole, isSamePerson } from "@/lib/sod";
 import { appStore } from "@/lib/store";
 import { USERS, nextUserId, usersFor, type TenantUser } from "@/lib/tenantUsers";
 import { clampText, isEmail } from "@/lib/security";
@@ -178,4 +180,72 @@ export function changeUserRole(cid: string, uid: string, role: string) {
 export function auditUserExport(cid: string, n: number) {
   assertRole("user export", "super", "support");
   adminLog("users.exported", n + " users, " + must(cid).name, { tenant: cid, categories: ["Account"] });
+}
+
+/* ---- GAP-077: closing a company (demonstration build; the server does this with migration 0022, src/server/closure.ts) ----
+ * An elevated super admin asks with a reason and a ticket; a different elevated super admin approves (four eyes, the shared admin
+ * approvals). The company is then suspended, its admins may export for 30 days, and a cancellation in that time (four eyes too) restores it.
+ * After the 30 days the daily job deletes the company's users and workspace; its invoices are kept. Deny by default throughout. */
+export const CLOSE_KIND = "company.close";
+export const CANCEL_CLOSE_KIND = "company.close.cancel";
+export const CLOSE_WINDOW_MS = 30 * 86_400_000;
+export interface DemoClosure { status: "Window" | "Cancelled" | "Deleted"; approvalId: string; approvedAt: number; exportUntil: number; previousStatus: string; reason: string; ticket: string; requestedBy: string; approvedBy: string; deletedAt?: number }
+const closureOf = (c: any): DemoClosure | null => c.closure ?? null;
+export function requestCloseCompany(id: string, reason: string, ticket: string) {
+  return viaApi(() => {
+    guard("closing a company"); const c = must(id); const why = reasonOf(reason);
+    if (!validTicket(ticket)) throw new SodError("Enter a ticket reference such as OPS-1234.");
+    if (c.status === "Closed") throw new SodError("This company is already closed.");
+    if (closureOf(c)?.status === "Window") throw new SodError("A closure is already open for this company.");
+    return createAdminApproval({ kind: CLOSE_KIND, title: `Close company ${c.name}: suspend now, delete after a 30-day export window`, subject: id, payload: { id, reason: why }, ticket: ticket.trim() });
+  }, () => post<any>("/admin/closures", { ref: id, reason, ticket }));
+}
+export function requestCancelClose(id: string, reason: string, ticket: string) {
+  return viaApi(() => {
+    guard("cancelling a closure"); const c = must(id); const why = reasonOf(reason); const cl = closureOf(c);
+    if (!validTicket(ticket)) throw new SodError("Enter a ticket reference such as OPS-1234.");
+    if (!cl || cl.status !== "Window") throw new SodError("No closure is open for this company.");
+    if (Date.now() >= cl.exportUntil) throw new SodError("The export window has ended; the company is being deleted.");
+    return createAdminApproval({ kind: CANCEL_CLOSE_KIND, title: `Cancel the closure of ${c.name}: give access back`, subject: id, payload: { id, reason: why }, ticket: ticket.trim() });
+  }, () => post<any>(`/admin/closures/${encodeURIComponent(id)}/cancel`, { reason, ticket }));
+}
+/** Approves or rejects a closure or its cancellation: a different elevated super admin (the shared engine refuses the requester). */
+export function decideClosure(approvalId: string, approveIt: boolean, reason: string) {
+  return decideAdminApproval(CLOSE_KIND, approvalId, approveIt, reason, (a) => {
+    const c = must(String(a.payload.id)); const cl = closureOf(c);
+    if (a.kind === CLOSE_KIND && (c.status === "Closed" || cl?.status === "Window")) throw new SodError("The company can no longer be closed as requested. Reject this request.");
+    if (a.kind === CANCEL_CLOSE_KIND && (!cl || cl.status !== "Window" || Date.now() >= cl.exportUntil)) throw new SodError("No closure can be cancelled any more. Reject this request.");
+  }, (a) => {
+    const c = must(String(a.payload.id)); const now = Date.now(); const approvedBy = a.approvals.map((x) => x.by).join(", ");
+    if (a.kind === CLOSE_KIND) {
+      c.closure = { status: "Window", approvalId: a.id, approvedAt: now, exportUntil: now + CLOSE_WINDOW_MS, previousStatus: c.status, reason: String(a.payload.reason), ticket: a.ticket ?? "", requestedBy: a.requestedBy, approvedBy } satisfies DemoClosure;
+      c.status = "Suspended";
+      audit("customer.closing", c.name, { tenant: c.id, after: `Suspended; export window until ${new Date(now + CLOSE_WINDOW_MS).toISOString().slice(0, 10)}, then deleted; requested by ${a.requestedBy}; approved by ${approvedBy}`, categories: ["Account"] });
+    } else {
+      const cl = closureOf(c)!; c.status = cl.previousStatus; cl.status = "Cancelled";
+      audit("customer.closure.cancelled", c.name, { tenant: c.id, after: `Status ${c.status} again; requested by ${a.requestedBy}; approved by ${approvedBy}`, categories: ["Account"] });
+    }
+  });
+}
+/** Time left in the export window (0 when none is open or it ended). */
+export const closureLeft = (c: any, now = Date.now()) => { const cl = closureOf(c); return cl && cl.status === "Window" ? Math.max(0, cl.exportUntil - now) : 0; };
+/** The daily job's part: each company whose window ended is deleted, after checking its approval again (approved, by someone other than the
+ *  requester, at least 30 days ago). The platform log gets an entry first; invoices are kept. Returns how many were deleted. */
+export function runClosureDeletion(now = Date.now()): number {
+  let n = 0;
+  for (const c of Object.values(CUSTOMERS) as any[]) {
+    const cl = closureOf(c); if (!cl || cl.status !== "Window" || now < cl.exportUntil) continue;
+    const a = getApproval(cl.approvalId);
+    const by = (a?.approvals ?? []).filter((x) => !isSamePerson(x.by, a!.requestedBy));
+    if (!a || a.kind !== CLOSE_KIND || a.status !== "Approved" || !by.length || c.status !== "Suspended") continue; // deny by default
+    adminLog("platform.company.deleting", c.name, { tenant: c.id, after: "Export window ended; deleting the workspace, users and settings; invoices kept", categories: ["Account"] });
+    const users = USERS.filter((u) => u.custId === c.id).length;
+    for (let i = USERS.length - 1; i >= 0; i--) if (USERS[i].custId === c.id) USERS.splice(i, 1);
+    for (let i = TENANT_ADMINS.length - 1; i >= 0; i--) if (TENANT_ADMINS[i].custId === c.id) TENANT_ADMINS.splice(i, 1);
+    c.modules = []; c.usage = { ...c.usage, seatsUsed: 0, storageGB: 0 }; c.seats = "0 / " + (c.seatLimit ?? 0);
+    c.status = "Closed"; cl.status = "Deleted"; cl.deletedAt = now;
+    adminLog("platform.company.deleted", c.name, { tenant: c.id, after: `${users} user(s) and the workspace deleted; ${(c.invoices ?? []).length} invoice(s) kept`, categories: ["Account"] });
+    n++;
+  }
+  return n;
 }
