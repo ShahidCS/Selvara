@@ -17,7 +17,6 @@ export interface ReviewAccount { id: string; grantId: string; userId: string | n
 export interface AccessReview { id: string; name: string; scope: string; status: "Open" | "Complete"; createdBy: string; createdById: string; completedBy?: string; at: number; accounts: ReviewAccount[] }
 export const ACCESS_KINDS = ["access-request"];
 const SCOPES = ["All accounts", "Privileged accounts only"];
-const day = (ms: number) => new Date(ms).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
 const privilegedRequest = (r: { system: string; level: string }, grants: Grant[]) =>
   isPrivilegedLevel(r.level) || isPrivilegedSystem(r.system) || grants.some((g) => g.system.toLowerCase() === r.system.toLowerCase() && isPrivilegedLevel(g.level));
 
@@ -34,7 +33,7 @@ async function personRef(d: Deps, t: WsTx, v: { id?: unknown; name?: unknown }) 
 export async function grantFor(t: WsTx, r: { userId: string; user: string; system: string; level: string; id?: string }, source: string) {
   if ((await t.list<Grant>("grant")).some((g) => g.data.userId === r.userId && g.data.system.toLowerCase() === r.system.toLowerCase() && g.data.level === r.level)) return;
   const id = `G-${await t.next("grant", 0)}`;
-  await t.insert("grant", id, { id, userId: r.userId, user: r.user, system: r.system, level: r.level, status: "Active", granted: day(t.now), source } satisfies Grant);
+  await t.insert("grant", id, { id, userId: r.userId, user: r.user, system: r.system, level: r.level, status: "Active", granted: new Date(t.now).toISOString(), source } satisfies Grant); // WS7: the instant
   await t.audit("access.granted", `${r.user} → ${r.system} (${r.level}); ${source}`, "Access");
 }
 
