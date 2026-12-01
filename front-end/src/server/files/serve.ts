@@ -39,7 +39,7 @@ const err = (status: number, error: string): Res => ({ status, body: { error } }
 /** The file name for Content-Disposition: control, bidirectional, zero-width and path characters removed; an ASCII fallback and the
  *  RFC 5987 UTF-8 form (RFC 6266). */
 export function disposition(kind: "attachment" | "inline", name: string): string {
-  const clean = name.normalize("NFC").replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁠-⁩﻿᠎]/g, "").replace(/[\\/"]/g, "_").trim().slice(0, 150) || "file";
+  const clean = name.normalize("NFC").replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\u180e]/g, "").replace(/[\\/"]/g, "_").trim().slice(0, 150) || "file";
   const ascii = clean.replace(/[^\x20-\x7e]/g, "_").replace(/[%;]/g, "_");
   const utf8 = encodeURIComponent(clean).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
   return `${kind}; filename="${ascii}"; filename*=UTF-8''${utf8}`;

@@ -67,7 +67,7 @@ function expectFileHeaders(r: Res, type: string, inline: boolean, name: string) 
 const HTML_ONLY = "<html><head><title>t</title><style>p{color:red}</style><script>alert('steal')</script></head><body><p>Hello <b>team</b>,</p><p>The review is attached.<br>Thanks</p>"
   + "<img src=\"https://tracker.example.test/p.gif\" onerror=\"alert(1)\"><a href=\"javascript:alert(2)\">link</a><!-- <script>alert(3)</script> --></body></html>";
 /** An email whose only body is HTML with a script in it, a tricky subject (a right-to-left override and a control character) and a PDF attachment. */
-const htmlEmail = () => enc(`From: Jordan Avery <jordan@acme.example>\r\nTo: Priya Nair <priya@acme.example>\r\nCc: audit@acme.example\r\nSubject: =?utf-8?B?${Buffer.from("Access review ‮fdp.exe\u0007 (synthetic)").toString("base64")}?=\r\nDate: Tue, 1 Dec 2026 09:00:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary="B1"\r\n\r\n`
+const htmlEmail = () => enc(`From: Jordan Avery <jordan@acme.example>\r\nTo: Priya Nair <priya@acme.example>\r\nCc: audit@acme.example\r\nSubject: =?utf-8?B?${Buffer.from("Access review \u202efdp.exe\u0007 (synthetic)").toString("base64")}?=\r\nDate: Tue, 1 Dec 2026 09:00:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary="B1"\r\n\r\n`
   + `--B1\r\nContent-Type: text/html; charset=utf-8\r\n\r\n${HTML_ONLY}\r\n--B1\r\nContent-Type: application/pdf; name="review.pdf"\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename="review.pdf"\r\n\r\n${Buffer.from(PLAIN_PDF).toString("base64")}\r\n--B1--\r\n`);
 const utf16 = (s: string) => new Uint8Array(Buffer.from(s + "\u0000", "utf16le"));
 /** An Outlook message with only an HTML body (a script in it), a sender, recipients and one attachment. */
@@ -84,7 +84,7 @@ async function evidenceSetup() {
   const ev = body<{ id: string }>(await call("POST", "ws/evidence", { name: "Access review Q3", type: "Report", note: "Synthetic" }, jordan.c)).id;
   const up = async (name: string, bytes: Uint8Array) => { const r = await call("POST", `ws/evidence/${ev}/files`, { name }, jordan.c, bytes); expect(r.status, name).toBe(200); return body<{ id: string }>(r).id; };
   const f = { pdf: await up("minutes.pdf", PLAIN_PDF), png: await up("rack.png", png()), docx: await up("policy.docx", docx()), eml: await up("review.eml", htmlEmail()),
-    msg: await up("vendor.msg", htmlMsg()), plainMsg: await up("plain.msg", msg([{ name: "notes.txt", data: enc("Synthetic notes") }])), csv: await up("export.csv", enc(CSV)), txt: await up("notes.txt", enc("Line one\nLine two ‮")) };
+    msg: await up("vendor.msg", htmlMsg()), plainMsg: await up("plain.msg", msg([{ name: "notes.txt", data: enc("Synthetic notes") }])), csv: await up("export.csv", enc(CSV)), txt: await up("notes.txt", enc("Line one\nLine two \u202e")) };
   return { jordan, ev, f, path: (fileId: string) => `files/evidence/${ev}/${fileId}` };
 }
 const pathOf = (fileId: string) => [...files.files.keys()].find((k) => k.includes(fileId))!;
@@ -117,7 +117,7 @@ describe("WS2: evidence files through GET files/evidence/<id>/<file>/<as>", () =
     for (const x of [f.pdf, f.png]) expect((await get(`${path(x)}/preview`, jordan.c)).status).toBe(415); // drawn from their bytes instead
     expect(served()).toHaveLength(n0); // nothing served, nothing audited
     const txt = body<FilePreview>(await get(`${path(f.txt)}/preview`, jordan.c));
-    expect(txt).toEqual({ kind: "text", name: "notes.txt", content: { text: "Line one\nLine two ‮", truncated: false } });
+    expect(txt).toEqual({ kind: "text", name: "notes.txt", content: { text: "Line one\nLine two \u202e", truncated: false } });
     expect(log("file.viewed").at(-1)!.target).toMatch(/notes\.txt .*\(preview\)$/);
   });
   it("an email's preview never contains HTML or script: the HTML-only body becomes plain text on the server, headers are cleaned, attachments are names and sizes", async () => {
@@ -361,6 +361,6 @@ describe("WS2: the public Trust Center", () => {
 describe("WS2: Content-Disposition names", () => {
   it("are cleaned and carry an ASCII fallback and the UTF-8 form", () => {
     expect(disposition("attachment", "Rapport d'accès Q3.pdf")).toBe(`attachment; filename="Rapport d'acc_s Q3.pdf"; filename*=UTF-8''Rapport%20d%27acc%C3%A8s%20Q3.pdf`);
-    expect(disposition("inline", "a\"b\\c/d\r\n‮exe.pdf")).toBe(`inline; filename="a_b_c_dexe.pdf"; filename*=UTF-8''a_b_c_dexe.pdf`);
+    expect(disposition("inline", "a\"b\\c/d\r\n\u202eexe.pdf")).toBe(`inline; filename="a_b_c_dexe.pdf"; filename*=UTF-8''a_b_c_dexe.pdf`);
   });
 });

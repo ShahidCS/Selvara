@@ -11,8 +11,8 @@ import { decodeText } from "../upload/text";
 
 // C0 and C1 controls (tab and newline kept in bodies), bidirectional controls and zero-width characters
 const CONTROLS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g;
-const BIDI = /[‎‏‪-‮⁦-⁩؜]/g;
-const ZERO_WIDTH = /[​-‍⁠﻿᠎]/g;
+const BIDI = /[\u200e\u200f\u202a-\u202e\u2066-\u2069\u061c]/g;
+const ZERO_WIDTH = /[\u200b-\u200d\u2060\ufeff\u180e]/g;
 /** A header value: one line of plain text, capped. */
 export const cleanHeader = (v: string, max: number = L.HEADER_CHARS) =>
   v.replace(/[\r\n\t]+/g, " ").replace(CONTROLS, "").replace(BIDI, "").replace(ZERO_WIDTH, "").replace(/\s{2,}/g, " ").trim().slice(0, max);
