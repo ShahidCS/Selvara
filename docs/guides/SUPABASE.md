@@ -66,7 +66,7 @@ The script:
 | Authentication → Sign In / Providers → Email | Email provider **on**; **Confirm email on** (unconfirmed users cannot sign in: Selvara confirms a person when a company admin approves the request to join); **Allow new users to sign up off** (Selvara creates users itself) |
 | Authentication → Multi-Factor | **TOTP (App Authenticator) enabled**. Leave phone off (no SMS factors). |
 | Authentication → URL Configuration | Site URL: your Vercel URL for that environment. Redirect URLs: add `<site>/login`. |
-| Authentication → Policies (passwords) | Minimum length **12**. Leaked-password protection is **Pro only**; until then Selvara's own common-password check applies. |
+| Authentication → Policies (passwords) | Minimum length **12**. Leaked-password protection is **Pro only**; until then Selvara's own common-password check applies. Switch it on before go-live (section 6): it is the breached-password check of CONTROLS AUTH-11 (GAP-075). |
 | Authentication → Emails | Built-in email for now. **Limits:** it delivers only to members of your Supabase organisation, at 2 emails per hour. So password-reset emails to real users will not arrive. This is fine for staging; production needs your own SMTP provider (Authentication → SMTP Settings). |
 
 ## 4. Vercel environment variables (you)
@@ -370,6 +370,7 @@ Sign-in answers 409 "not an active member of any company": run section 5b for th
 | Item | Why |
 |---|---|
 | **Pro plan for production** | The Free plan has no backups, pauses after 7 days without activity, and has no leaked-password protection. A regulated customer will ask about backups and availability. |
+| **Leaked-password protection on (before go-live)** | On the Pro plan, **Authentication → Policies (passwords)**: switch on leaked-password protection in the production project (and staging, to test it). Until it is on, breached passwords are not refused: Selvara checks only its common-password list (CONTROLS AUTH-11, gap report GAP-075). Record the date it was switched on in the release notes. |
 | **Your own SMTP** (Resend, Postmark, Amazon SES or Microsoft 365) | Built-in email reaches only your Supabase team, at 2 emails per hour. |
 | **Data processing agreement and security report** | Sign Supabase's DPA. Supabase's SOC 2 report is offered on higher plans, so check which plan you need for your vendor-risk file. |
 | **File storage, email and a production reviewer** | The `evidence` bucket (4d) holds every uploaded file; email (4h) is needed for password resets to reach real users; a required reviewer on the GitHub `production` environment makes each production deploy wait for approval. |

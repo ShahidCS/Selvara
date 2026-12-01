@@ -58,7 +58,7 @@ Platform staff see the companies (tenants) on the platform with member, admin an
 | Requested | A create, suspend or reactivate request is pending a second super admin (24 h); nothing has changed yet. |
 | Active | Members can sign in and work; support sessions possible on a live grant. |
 | Suspended | Every member loses access at their next request (membership lookups require an Active company); data is kept; no support session can open. |
-| Closed | Allowed by the schema and shown as a filter, but no route or database function sets it (not implemented). |
+| Closed | Set when a closed company's workspace has been deleted after its closure (GAP-077); its code and name stay, with its billing records. During the 30-day export window before that, the company is Suspended with an open closure. |
 | Question: Open / Answered / Closed | Support inbox question lifecycle; nothing is deleted. |
 
 ```mermaid
@@ -70,21 +70,29 @@ stateDiagram-v2
     state "Closed" as s3
     state "Question, Open / Answered / Closed" as s4
     state "(no company)" as s5
-    state "Question Open" as s6
-    state "Answered" as s7
-    state "Question Answered" as s8
-    state "Open" as s9
-    state "Question Open/Answered" as s10
-    state "Question Closed" as s11
+    state "Suspended (closure open, 30-day export window)" as s6
+    state "Suspended (closure open)" as s7
+    state "Active or Suspended (as before)" as s8
+    state "Suspended (closure open, 30 days passed)" as s9
+    state "Question Open" as s10
+    state "Answered" as s11
+    state "Question Answered" as s12
+    state "Open" as s13
+    state "Question Open/Answered" as s14
+    state "Question Closed" as s15
     [*] --> s0 : Create (request a company with its first admin) (an elevated Platform Super Admin)
     s0 --> s1 : Approve (a second elevated Platform Super Admin (never the requester…)
     s0 --> s5 : Reject / withdraw / expire (24 h) (reject, a second elevated super admin, withdraw, the reques…)
     s1 --> s2 : Suspend (request + approve) (elevated super admin asks with a reason, a second elevated…)
     s2 --> s1 : Reactivate (request + approve) (elevated super admin asks with a reason, a second elevated…)
-    s6 --> s7 : Comment (answer) (Platform Support or Super Admin (no elevation))
-    s8 --> s9 : Follow up (the asker)
-    s10 --> s3 : Close (the asker, or platform staff)
-    s11 --> s9 : Reopen (platform staff)
+    s1 --> s6 : Close company (request + approve) (an elevated platform super admin asks with a reason and a t…)
+    s2 --> s6 : Close company (request + approve) (an elevated platform super admin asks with a reason and a t…)
+    s7 --> s8 : Cancel the closure (request + approve) (two different elevated platform super admins, within the 30…)
+    s9 --> s3 : Deletion by the purge job (the system (cron/purge, the database checks the approval an…)
+    s10 --> s11 : Comment (answer) (Platform Support or Super Admin (no elevation))
+    s12 --> s13 : Follow up (the asker)
+    s14 --> s3 : Close (the asker, or platform staff)
+    s15 --> s13 : Reopen (platform staff)
 ```
 
 | From | To | Action | Who can do it |
@@ -94,6 +102,9 @@ stateDiagram-v2
 | Requested | (no company) | Reject / withdraw / expire (24 h) | reject: a second elevated super admin; withdraw: the requester while elevated; expiry: time |
 | Active | Suspended | Suspend (request + approve) | elevated super admin asks with a reason; a second elevated super admin approves |
 | Suspended | Active | Reactivate (request + approve) | elevated super admin asks with a reason; a second elevated super admin approves |
+| Active or Suspended | Suspended (closure open, 30-day export window) | Close company (request + approve) | an elevated platform super admin asks with a reason and a ticket; a different elevated super admin approves |
+| Suspended (closure open) | Active or Suspended (as before) | Cancel the closure (request + approve) | two different elevated platform super admins, within the 30 days |
+| Suspended (closure open, 30 days passed) | Closed | Deletion by the purge job | the system (cron/purge; the database checks the approval and the 30 days) |
 | Question Open | Answered | Comment (answer) | Platform Support or Super Admin (no elevation) |
 | Question Answered | Open | Follow up | the asker |
 | Question Open/Answered | Closed | Close | the asker, or platform staff |
@@ -129,7 +140,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Soft delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Hard delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Hard delete | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Only through a closure (Close company, four-eyes between elevated super admins); the deletion itself is done by the purge job after the 30-day export window, and the database checks the approval and the 30 days. |
 | Change owner | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
@@ -140,6 +151,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Open a read-only support session * | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Only on a live support grant the company's admin gave (&lt;= 8 h); reason &gt;= 15, ticket, &lt;= 60 min and never beyond the grant; one live elevation or session at a time; read-only (database refuses every platform write to company data). · Platform Support: Same conditions; support may open sessions although it can never elevate. |
 | Close or reopen a support question * | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
 | Ask {{PRODUCT_NAME}} support (Help centre, company side of the inbox) * | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | Company Admin: Any active member of an active company, from their own company session; reads and follows up only their own questions; at most 10 open questions. · Control, Policy & Risk Owner: Any active member of an active company, from their own company session; reads and follows up only their own questions; at most 10 open questions. · Risk Analyst: Any active member of an active company, from their own company session; reads and follows up only their own questions; at most 10 open questions. · Employee: Any active member of an active company, from their own company session; reads and follows up only their own questions; at most 10 open questions. · External Auditor: Any active member of an active company, from their own company session; reads and follows up only their own questions; at most 10 open questions. · Vendor Contact: Any active member of an active company, from their own company session; reads and follows up only their own questions; at most 10 open questions. Needs a signed-in vendor membership (not the account-less vendor-portal visitor). · Trust Center Viewer: Any active member of an active company, from their own company session; reads and follows up only their own questions; at most 10 open questions. Only if a viewer membership exists (not assignable in-app). |
+| Close a company, or cancel its closure (four-eyes) * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated; reason of 15+ characters and a ticket; Active or Suspended company with no open closure (cancel: only during the 30 days); applied when a different elevated super admin approves (never the requester); suspends at once, or restores the earlier status. |
 
 ## 6. Approval and segregation of duties
 
@@ -152,8 +164,8 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 
 ## 7. Delete and retention
 
-- No company can be deleted or closed: no route or database function does it, the application role has no DELETE privilege on tenants, and the 'Closed' status is never set. Suspension keeps all data.
-- After suspension the company's data stays as it is; the daily retention purge still runs per company (closed records past their period, legal holds skipped) but nothing deletes a whole company (end-of-contract deletion in DATA_RETENTION.md section 4 is not built).
+- A company is deleted only through a closure (GAP-077): two elevated super admins close it, it is suspended at once, its admins and owners may read and export for 30 days, and then the purge job has the database delete its workspace records, files named in them, settings, memberships, invitations, requests and audit chain (close_company_delete, after a platform audit entry). The company row (code, name, status Closed) and its billing records are kept; the application role still has no DELETE on tenants. Suspension alone keeps all data.
+- After a plain suspension the company's data stays as it is; the daily retention purge still runs per company (closed records past their period, legal holds skipped). The same job deletes closed companies whose export window has ended.
 - Platform requests, support grants, elevations and help questions/messages are never deleted (status changes only; messages frozen by trigger).
 
 ## 8. Notifications
@@ -176,6 +188,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | approval.platform-company-create.requested / .approved / .rejected / .withdrawn / .expired | each step of a platform request (also -suspend, -reactivate) | actor, actor id, time, request title and id, reason, platform log, IP &lt;IP&gt;, chain position and hash |
 | platform.company.created (platform) + tenant.created (company, actor Platform) | a create request is approved | company code and name, first admin email, requester and approver names |
 | platform.company.suspended / reactivated + tenant.suspended / tenant.reactivated (company) | a status request is approved | company code, reason, requester and approver |
+| approval.platform-company-close.* / approval.platform-company-close-cancel.*; platform.company.closing / closure_cancelled / deleting / deleted (platform); tenant.closing / tenant.closure_cancelled (company) | a closure is asked, approved or cancelled; the purge job deletes the company (deleting is written first) | company code and name, reason, ticket, requester and approver, export window end, what was deleted and the files to remove |
 | platform.company.admin_link_created | first admin invitation emailed | actor, company code, IP &lt;IP&gt; |
 | platform.support.started / ended (platform); support.access.started / ended, support.viewed (company) | support session lifecycle and each view | staff name and id, company, ticket, reason, what was viewed, IP &lt;IP&gt; |
 | help.question.asked / followed_up / closed (company); platform.help.answered / closed / reopened (platform) | help inbox steps | actor, question reference, subject |
@@ -202,7 +215,7 @@ An elevated super admin asks with a reason (&gt;= 10 characters, no ticket field
 
 **Can a company be deleted, and what happens to its data?**
 
-Not implemented. There is no close or delete route, the database grants no DELETE on tenants, and the 'Closed' status exists in the schema and UI filter but nothing sets it. A suspended company's data stays indefinitely except what the per-company retention purge removes (closed records past their period, never audit entries). DATA_RETENTION.md section 4 (export for 30 days then delete at end of contract) is not built.
+Yes, at the end of its contract (GAP-077, DATA_RETENTION.md section 4): an elevated super admin asks to close it (reason, ticket) and a different one approves; it is suspended at once; for 30 days its admins and owners can sign in to read and export, nothing else; a cancellation in that time (also four eyes) restores it; after it the daily purge job has the database delete the workspace, files, settings, memberships and audit chain, keeping billing, with a platform audit entry first.
 
 **What does 'usage' show?**
 
@@ -231,6 +244,6 @@ From the [gap report](../../rbac-gap-report.md):
 
 | ID | Risk | Status | Finding |
 |---|---|---|---|
-| GAP-077 | Medium | Open | A company can never be closed or deleted; end-of-contract deletion is not built |
+| GAP-077 | Medium | Fixed in #PR (not yet released) | A company can never be closed or deleted; end-of-contract deletion is not built |
 | GAP-078 | Low | Open | No way to re-issue an expired first-admin invitation |
 | GAP-079 | Medium | Fixed in #172 (not yet released) | Database lets any platform-flagged transaction write companies and platform staff without the elevation check |

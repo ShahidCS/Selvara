@@ -74,7 +74,7 @@
     },
     {
       "name": "Closed",
-      "meaning": "Allowed by the schema and shown as a filter, but no route or database function sets it (not implemented)."
+      "meaning": "Set when a closed company's workspace has been deleted after its closure (GAP-077); its code and name stay, with its billing records. During the 30-day export window before that, the company is Suspended with an open closure."
     },
     {
       "name": "Question: Open / Answered / Closed",
@@ -111,6 +111,24 @@
       "to": "Active",
       "action": "Reactivate (request + approve)",
       "by": "elevated super admin asks with a reason; a second elevated super admin approves"
+    },
+    {
+      "from": "Active or Suspended",
+      "to": "Suspended (closure open, 30-day export window)",
+      "action": "Close company (request + approve)",
+      "by": "an elevated platform super admin asks with a reason and a ticket; a different elevated super admin approves"
+    },
+    {
+      "from": "Suspended (closure open)",
+      "to": "Active or Suspended (as before)",
+      "action": "Cancel the closure (request + approve)",
+      "by": "two different elevated platform super admins, within the 30 days"
+    },
+    {
+      "from": "Suspended (closure open, 30 days passed)",
+      "to": "Closed",
+      "action": "Deletion by the purge job",
+      "by": "the system (cron/purge; the database checks the approval and the 30 days)"
     },
     {
       "from": "Question Open",
@@ -154,8 +172,8 @@
     "Help inbox answers and status changes need no elevation and no second person (read-mostly support work)."
   ],
   "deletion": [
-    "No company can be deleted or closed: no route or database function does it, the application role has no DELETE privilege on tenants, and the 'Closed' status is never set. Suspension keeps all data.",
-    "After suspension the company's data stays as it is; the daily retention purge still runs per company (closed records past their period, legal holds skipped) but nothing deletes a whole company (end-of-contract deletion in DATA_RETENTION.md section 4 is not built).",
+    "A company is deleted only through a closure (GAP-077): two elevated super admins close it, it is suspended at once, its admins and owners may read and export for 30 days, and then the purge job has the database delete its workspace records, files named in them, settings, memberships, invitations, requests and audit chain (close_company_delete, after a platform audit entry). The company row (code, name, status Closed) and its billing records are kept; the application role still has no DELETE on tenants. Suspension alone keeps all data.",
+    "After a plain suspension the company's data stays as it is; the daily retention purge still runs per company (closed records past their period, legal holds skipped). The same job deletes closed companies whose export window has ended.",
     "Platform requests, support grants, elevations and help questions/messages are never deleted (status changes only; messages frozen by trigger)."
   ],
   "notifications": [
@@ -207,6 +225,11 @@
       "fields": "company code, reason, requester and approver"
     },
     {
+      "event": "approval.platform-company-close.* / approval.platform-company-close-cancel.*; platform.company.closing / closure_cancelled / deleting / deleted (platform); tenant.closing / tenant.closure_cancelled (company)",
+      "when": "a closure is asked, approved or cancelled; the purge job deletes the company (deleting is written first)",
+      "fields": "company code and name, reason, ticket, requester and approver, export window end, what was deleted and the files to remove"
+    },
+    {
       "event": "platform.company.admin_link_created",
       "when": "first admin invitation emailed",
       "fields": "actor, company code, IP <IP>"
@@ -255,7 +278,7 @@
     },
     {
       "q": "Can a company be deleted, and what happens to its data?",
-      "a": "Not implemented. There is no close or delete route, the database grants no DELETE on tenants, and the 'Closed' status exists in the schema and UI filter but nothing sets it. A suspended company's data stays indefinitely except what the per-company retention purge removes (closed records past their period, never audit entries). DATA_RETENTION.md section 4 (export for 30 days then delete at end of contract) is not built."
+      "a": "Yes, at the end of its contract (GAP-077, DATA_RETENTION.md section 4): an elevated super admin asks to close it (reason, ticket) and a different one approves; it is suspended at once; for 30 days its admins and owners can sign in to read and export, nothing else; a cancellation in that time (also four eyes) restores it; after it the daily purge job has the database delete the workspace, files, settings, memberships and audit chain, keeping billing, with a platform audit entry first."
     },
     {
       "q": "What does 'usage' show?",
@@ -317,7 +340,7 @@
         },
         {
           "file": "front-end/src/server/core.ts",
-          "find": "return m && m.status === \"Active\" ? { role: m.role, platform: false, company: m.company } : null;",
+          "find": "if (m && m.status === \"Active\") return { role: m.role, platform: false, company: m.company };",
           "what": "a company session always carries platform: false (role from the active membership), so every platform-staff gate refuses company roles"
         },
         {
@@ -785,22 +808,34 @@
     {
       "action": "Hard delete",
       "cells": {
-        "super": "NI",
-        "support": "NI",
-        "admin": "NI",
-        "owner": "NI",
-        "analyst": "NI",
-        "employee": "NI",
-        "auditor": "NI",
-        "vendor": "NI",
-        "viewer": "NI"
+        "super": "C",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
       },
-      "notes": {},
+      "notes": {
+        "super": "Only through a closure (Close company, four-eyes between elevated super admins); the deletion itself is done by the purge job after the 30-day export window, and the database checks the approval and the 30 days."
+      },
       "sources": [
         {
-          "file": "supabase/migrations/0003_tenancy_foundation.sql",
-          "find": "grant select, insert, update on public.tenants, public.memberships, public.platform_staff, public.elevations, public.approvals, public.delegations to selvara_app;",
-          "what": "the application role has no DELETE privilege on tenants; no route deletes a company"
+          "file": "supabase/migrations/0022_company_closure.sql",
+          "find": "if blocked is not null then raise exception 'company deletion refused: %', blocked using errcode = '42501'; end if;",
+          "what": "the database refuses unless the closure was approved by a second super admin 30 days ago"
+        },
+        {
+          "file": "supabase/migrations/0022_company_closure.sql",
+          "find": "if not (public.app_platform() and public.app_system() = 'retention-purge') then",
+          "what": "only the purge job deletes"
+        },
+        {
+          "file": "front-end/src/server/closure.ts",
+          "find": "try { out = await d.plat.deleteClosedCompany(c.id, now); }",
+          "what": "run by the daily purge job for due closures"
         }
       ]
     },
@@ -1149,6 +1184,46 @@
         }
       ],
       "extra": true
+    },
+    {
+      "action": "Close a company, or cancel its closure (four-eyes)",
+      "cells": {
+        "super": "C",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Elevated; reason of 15+ characters and a ticket; Active or Suspended company with no open closure (cancel: only during the 30 days); applied when a different elevated super admin approves (never the requester); suspends at once, or restores the earlier status."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const closeRequest = elevated(async (d, r, c) => {",
+          "what": "elevated platform super admins only"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "return request(d, r, c, CLOSE_KIND, co.id,",
+          "what": "a platform request another super admin approves"
+        },
+        {
+          "file": "supabase/migrations/0022_company_closure.sql",
+          "find": "raise exception 'closure refused: no request approved by a second super admin' using errcode = '42501'; end if;",
+          "what": "the database checks the second super admin's vote"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "if (c.a.closing && r.method !== \"GET\" && !CLOSING_WRITES.has(r.route ?? \"\")) return err(403, closingOnly(c.a.closing.exportUntil));",
+          "what": "in the export window: read and export only"
+        }
+      ],
+      "extra": true
     }
   ],
   "gaps": [
@@ -1156,31 +1231,32 @@
       "id": "GAP-077",
       "title": "A company can never be closed or deleted; end-of-contract deletion is not built",
       "category": "Not implemented",
-      "description": "There is no route or database function to close or delete a company: the 'Closed' status exists in the schema and the UI filter but nothing sets it, and the application role has no DELETE on tenants. DATA_RETENTION.md section 4 says a company's workspace, files, settings and audit log are deleted after a 30-day export window when its contract ends; only suspension exists, which keeps everything.",
+      "description": "Before this fix: there was no route or database function to close or delete a company: the 'Closed' status existed in the schema and the UI filter but nothing set it, and the application role had no DELETE on tenants. DATA_RETENTION.md section 4 said a company's workspace, files, settings and audit log are deleted after a 30-day export window when its contract ends; only suspension existed, which kept everything.",
       "evidence": [
         {
-          "file": "supabase/migrations/0006_platform_console.sql",
-          "find": "if prev is null or prev = 'Closed' or prev = new_status then return false; end if;",
-          "what": "status function never sets Closed"
+          "file": "front-end/src/server/closure.ts",
+          "find": "export async function applyClose(d: Deps, q: Tx | null, t: PTx, a: ApprovalRow, approvers: string, deciderId: string) {",
+          "what": "an approved closure suspends the company and opens the export window"
         },
         {
-          "file": "supabase/migrations/0003_tenancy_foundation.sql",
-          "find": "grant select, insert, update on public.tenants, public.memberships, public.platform_staff, public.elevations, public.approvals, public.delegations to selvara_app;",
-          "what": "no DELETE privilege"
+          "file": "supabase/migrations/0022_company_closure.sql",
+          "find": "create or replace function public.close_company_delete(p_tenant uuid) returns jsonb",
+          "what": "deletion by a security-definer function, re-checking the approval and the 30 days"
+        },
+        {
+          "file": "supabase/migrations/0022_company_closure.sql",
+          "find": "insert into public.audit_log (at_ms, actor, action, target, cat, space, ip, tenant_id, actor_id)\n    values (now_ms, 'System', 'platform.company.deleting',",
+          "what": "platform audit entry first"
         },
         {
           "file": "front-end/src/features/customers/ApiCustomers.tsx",
-          "find": "options: [\"Active\", \"Suspended\", \"Closed\"]",
-          "what": "UI offers a Closed filter that never matches"
-        },
-        {
-          "file": "docs/security/DATA_RETENTION.md",
-          "find": "When a company's contract ends: export offered for 30 days (data portability), then the company's workspace, files, settings and audit log",
-          "what": "documented end-of-contract deletion"
+          "find": "function Closures({ s }: { s: ElevationState }) {",
+          "what": "Admin Console: closures and the countdown"
         }
       ],
       "risk": "M",
-      "recommendation": "Add a four-eyes 'close company' request (two elevated super admins) that suspends access, opens a 30-day export window, then deletes the workspace, files, settings and audit chain with a platform-level audit entry, keeping billing records as the law requires."
+      "recommendation": "Add a four-eyes 'close company' request (two elevated super admins) that suspends access, opens a 30-day export window, then deletes the workspace, files, settings and audit chain with a platform-level audit entry, keeping billing records as the law requires.",
+      "fixed": "#PR (not yet released)"
     },
     {
       "id": "GAP-078",

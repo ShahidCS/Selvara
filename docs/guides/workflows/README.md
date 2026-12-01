@@ -51,7 +51,7 @@ Each page stands on its own and follows the same template: purpose, key objects,
 
 | Module | Route | What it is for |
 |---|---|---|
-| [Vendor portal](vendor-portal.md) | `/vendor-portal`, `/ws/questionnaires (Vendor role)` | How a vendor's contact answers the company's security questionnaire: account-less through the standalone portal at /vendor-portal (emailed link, confirm the invited work address, one-time code, a short session that open… |
+| [Vendor portal](vendor-portal.md) | `/vendor-portal`, `/ws/questionnaires (Vendor role)` | How a vendor's contact answers the company's security questionnaire: account-less through the standalone portal at /vendor-portal (emailed link, confirm the invited work address, one-time code, then the code of an authe… |
 | [Public Trust Center](trust-public.md) | `/trust/[ref]` | The anonymous public Trust Center at /trust/&lt;company code&gt;, off until a company turns it on with a second approver. |
 
 ## Workspace › Settings

@@ -6,7 +6,7 @@
     "/vendor-portal",
     "/ws/questionnaires (Vendor role)"
   ],
-  "purpose": "How a vendor's contact answers the company's security questionnaire: account-less through the standalone portal at /vendor-portal (emailed link, confirm the invited work address, one-time code, a short session that opens one questionnaire), or as a member with the Vendor role inside the workspace (Questionnaires). The company side (send, new link, clarification, evidence download) is done by Company Admins and Owners from the vendor's page in Third Parties.",
+  "purpose": "How a vendor's contact answers the company's security questionnaire: account-less through the standalone portal at /vendor-portal (emailed link, confirm the invited work address, one-time code, then the code of an authenticator app added at the first sign-in, a short session that opens one questionnaire), or as a member with the Vendor role inside the workspace (Questionnaires). The company side (send, new link, clarification, evidence download) is done by Company Admins and Owners from the vendor's page in Third Parties.",
   "objects": [
     {
       "name": "Portal questionnaire",
@@ -42,9 +42,21 @@
         "purpose vendor-portal",
         "subject (the questionnaire id)",
         "email",
-        "created and last use"
+        "created and last use",
+        "second step given (the authenticator code), after which the session is replaced"
       ],
       "ownedBy": "the verified visitor (cookie __Host-vv, HttpOnly, Secure, SameSite=Strict)"
+    },
+    {
+      "name": "Vendor contact authenticator",
+      "fields": [
+        "one per contact address and company (kind vendor-mfa)",
+        "TOTP key, sealed with the server's secret",
+        "last step used (a code is never accepted twice)",
+        "10 recovery codes as salted hashes, each used once",
+        "added at"
+      ],
+      "ownedBy": "the vendor contact who proved the invited address"
     }
   ],
   "states": [
@@ -93,7 +105,7 @@
   ],
   "steps": [
     "**Admin or Owner** sends the assessment by email from the vendor's page (work address, due in 3 to 60 days) → the link is emailed; only the token's hash is stored.",
-    "**Vendor Contact** opens the link → confirms the invited address (a wrong address gets the same answer and counts; three end the link) → receives a 6-digit code → enters it (10 minutes, 5 tries) → a session for that one questionnaire (15 minutes idle, 8 hours at most).",
+    "**Vendor Contact** opens the link → confirms the invited address (a wrong address gets the same answer and counts; three end the link) → receives a 6-digit code → enters it (10 minutes, 5 tries) → adds an authenticator app at the first sign-in (scan the key, confirm a code, save 10 recovery codes shown once) or enters its code (or a recovery code) → a session for that one questionnaire (15 minutes idle, 8 hours at most). Nothing of the questionnaire is shown before the authenticator step.",
     "**Vendor Contact** answers the 12 questions (answer and comment), attaches evidence (pdf, docx, xlsx, png, jpg; 4 MB; content checked) → submits when every question is answered and every required Yes has evidence → answers lock (version 1) and the sender is told in-app.",
     "**Admin or Owner** reads the answers and opens evidence through 60-second links (audited) → may ask for a clarification on chosen questions → a new link is emailed → the vendor changes only those questions → version 2.",
     "Member path: **Admin or Owner** sends to a member with the Vendor role → in-app notice → the **Vendor Contact** answers 5 questions in Questionnaires and submits → the Admin or Owner may reopen it with a note."
@@ -148,9 +160,14 @@
       "fields": "actor \"Vendor contact\" (no address), time, vendor, attempt n of 3, IP <IP>"
     },
     {
+      "event": "vendor.portal.code_verified / vendor.portal.mfa.enrolled / vendor.portal.mfa.failed / vendor.portal.mfa.locked / vendor.portal.mfa.recovery_used",
+      "when": "the emailed code is accepted; an authenticator app is added; a wrong authenticator or recovery code (the fifth in 15 minutes ends the session); a recovery code is used",
+      "fields": "actor \"Vendor contact <masked address>\", time, vendor or attempt n of 5 or codes left, IP <IP>"
+    },
+    {
       "event": "vendor.portal.signed_in",
-      "when": "a code is accepted",
-      "fields": "actor \"Vendor contact <masked address>\", time, vendor, questionnaire id, IP <IP>"
+      "when": "the authenticator code, a recovery code or a newly added app is accepted (after the emailed code)",
+      "fields": "actor \"Vendor contact <masked address>\", time, vendor, questionnaire id, method, IP <IP>"
     },
     {
       "event": "vendor.portal.file_added / file.refused",
@@ -187,7 +204,7 @@
     },
     {
       "case": "File upload rejected",
-      "behaviour": "Portal evidence must be pdf, docx, xlsx, png or jpg, at most 4 MB, with content matching the type, and is scanned for active content (scan.ts); active content: 422, recorded as file.refused in the customer's audit log; other problems: 400; too many: 429; a question that is not editable now: 409. Nothing is kept from a refused or failed upload. There is no malware signature scan."
+      "behaviour": "Portal evidence must be pdf, docx, xlsx, png or jpg, at most 4 MB, with content matching the type, and is scanned for active content (scan.ts); active content: 422, recorded as file.refused in the customer's audit log; other problems: 400; too many: 429; a question that is not editable now: 409. Nothing is kept from a refused or failed upload. There is no malware signature scan: an accepted risk (owner's decision, CONTROLS DATA-09)."
     }
   ],
   "specific": [
@@ -201,11 +218,11 @@
     },
     {
       "q": "Session limits?",
-      "a": "Portal: a 6-digit code by email, single use, 10 minutes, 5 tries; then a session cookie bound to that company and questionnaire, 15 minutes idle and 8 hours at most, ended by signing out. The link token lasts 30 days, is replaced by a new link, ends after three wrong addresses and cannot start a new sign-in after a submission. No MFA. Members: their normal workspace session."
+      "a": "Portal: a 6-digit code by email, single use, 10 minutes, 5 tries; then a session cookie bound to that company and questionnaire, 15 minutes idle and 8 hours at most, ended by signing out. The link token lasts 30 days, is replaced by a new link, ends after three wrong addresses and cannot start a new sign-in after a submission. Then an authenticator app (GAP-055): added at the first sign-in (the key shown once, 10 recovery codes shown once), its code at every later sign-in (never a code already used) or a recovery code (once); five wrong codes in 15 minutes end the session. Members: their normal workspace session."
     },
     {
       "q": "Upload limits?",
-      "a": "Portal only: pdf, docx, xlsx, png, jpg; 4 MB; content must match the type; active content refused (macros, JavaScript, embedded objects, external links, oversized images); 60 files an hour per address; stored privately; served to the company only through 60-second links. Not scanned for malware signatures. Members answer in free text with no files."
+      "a": "Portal only: pdf, docx, xlsx, png, jpg; 4 MB; content must match the type; active content refused (macros, JavaScript, embedded objects, external links, oversized images); 60 files an hour per address; stored privately; served to the company only through 60-second links. Not scanned for malware signatures: an accepted risk (owner's decision, CONTROLS DATA-09). Members answer in free text with no files."
     },
     {
       "q": "Who reviews the answers?",
@@ -213,7 +230,7 @@
     }
   ],
   "demoDifferences": [
-    "The demonstration portal has an MFA enrolment step (a stub), 25 MB uploads with a simulated malware scan, a CAIQ/SIG prefill stub and client-side attempt counters; production has none of these, 4 MB uploads and server-side counters.",
+    "The demonstration portal checks a real authenticator code in the browser (and shows the code an app would show, since a demo has no phone), has 25 MB uploads with a simulated type check, a CAIQ/SIG prefill stub and client-side attempt counters; production checks everything on the server, with 4 MB uploads.",
     "The demonstration's in-workspace Vendor view answers one global questionnaire for \"ACME Ltd\"; production shows the questionnaires actually sent to the member."
   ],
   "actions": [
@@ -866,31 +883,37 @@
       "id": "GAP-055",
       "title": "Vendor portal has no MFA and no malware signature scan, which its checklist requires",
       "category": "Not implemented",
-      "description": "The portal checklist lists, as what the server must enforce, MFA enrolment before any questionnaire data is returned and a malware scan before a file is treated as clean. Production uses a link plus an emailed code only, and stores evidence after type, content and active-content checks without a signature scan (the portal tells the vendor so). SOD_MATRIX describes only the emailed code.",
+      "description": "Before this fix: the portal checklist listed, as what the server must enforce, MFA enrolment before any questionnaire data is returned and a malware scan before a file is treated as clean. Production used a link plus an emailed code only, and stored evidence after type, content and active-content checks without a signature scan (the portal told the vendor so). SOD_MATRIX described only the emailed code. Now: an authenticator app (TOTP) before any data, as for members; malware scanning is an accepted risk, documented (owner's decision).",
       "evidence": [
         {
-          "file": "docs/guides/checklist/vendorportal.md",
-          "find": "MFA enrolment: WebAuthn (preferred) or TOTP enrolled before any questionnaire data is returned",
-          "what": "checklist requirement"
-        },
-        {
-          "file": "docs/guides/checklist/vendorportal.md",
-          "find": "malware scan before \"clean\"",
-          "what": "checklist requirement"
+          "file": "front-end/src/server/vendorportal.ts",
+          "find": "if (!v.mfa) return err(403, \"Enter the code from your authenticator app first.\");",
+          "what": "no questionnaire data or change before the authenticator step"
         },
         {
           "file": "front-end/src/server/vendorportal.ts",
-          "find": "Files are not scanned for malware (no scanner is configured)",
-          "what": "as built"
+          "find": "const step = await verifyTotp(secret, code, m.lastStep, t.now); if (step === null) return { bad: true };",
+          "what": "the authenticator code, never a step already used"
         },
         {
           "file": "front-end/src/server/vendorportal.ts",
-          "find": "receives a one-time code by email, and answers in a verified-visitor session",
-          "what": "no MFA step"
+          "find": "const codes = generateRecoveryCodes(MFA.RECOVERY_CODES);",
+          "what": "recovery codes issued once at enrolment"
+        },
+        {
+          "file": "front-end/src/server/vendorportal.ts",
+          "find": "Files are not scanned for malware (owner's decision, GAP-012 and GAP-055: an accepted risk, docs/security/CONTROLS.md DATA-09)",
+          "what": "scanning: accepted risk"
+        },
+        {
+          "file": "docs/guides/checklist/vendorportal.md",
+          "find": "No malware scan (accepted risk, batch 4 note below).",
+          "what": "the checklist corrected"
         }
       ],
       "risk": "M",
-      "recommendation": "Decide and record whether MFA and signature scanning are required for vendors; implement them or update the checklist and SOD_MATRIX to the controls as built."
+      "recommendation": "Decide and record whether MFA and signature scanning are required for vendors; implement them or update the checklist and SOD_MATRIX to the controls as built.",
+      "fixed": "#PR (not yet released) (authenticator app built; malware scanning an accepted risk, documented)"
     },
     {
       "id": "GAP-056",

@@ -223,7 +223,7 @@
     },
     {
       "q": "Malware scanning?",
-      "a": "There is no anti-virus (signature) scanning. Before a file is stored, the server runs active-content checks only: the EICAR test string; in docx/xlsx macros, ActiveX, OLE objects, embedded non-document files, external relationships, DDE and ZIP bombs; in PDFs JavaScript, launch actions, attached files, rich media and XFA (also inside compressed object streams; encrypted compressed PDFs are refused); PNG/JPEG decompression bombs; CSV formula cells. ClamAV signature scanning is described as phase B and is not built."
+      "a": "No, and that is an accepted risk (owner's decision, GAP-012: no scanning now; CONTROLS DATA-09). Before a file is stored, the server checks it: an allowed extension, at most 4 MB, content that matches the extension (magic bytes, or valid UTF-8 text), and active content (the EICAR test string; in docx/xlsx macros, ActiveX, OLE objects, embedded non-document files, external relationships other than hyperlinks, DDE; in PDF JavaScript, launch actions, attached files, rich media and XFA; CSV formulas; decompression bombs), which is refused with 422 and audited as file.refused. Stored files keep the content type of the allow-list, sit in a private bucket under the company's folder with generated names, and are only downloaded through 60-second signed links on the storage domain, as attachments."
     },
     {
       "q": "Can auditors download it and how?",
@@ -1020,21 +1020,32 @@
       "id": "GAP-012",
       "title": "No anti-virus scanning of uploaded evidence",
       "category": "Not implemented",
-      "description": "Uploads get type, size, magic-byte and active-content checks only; signature scanning (ClamAV) is deferred to a phase B that is not built. The evidence checklist requires malware scanning before real uploads.",
+      "description": "Before this decision: uploads got type, size, magic-byte and active-content checks only, while the evidence checklist required malware scanning before real uploads and CONTROLS named a scanner phase that was not built. The owner decided not to scan now: an accepted risk, documented with the compensating controls as built (CONTROLS DATA-09, SOD_MATRIX, the evidence and vendor portal checklists, SECURITY.md, README).",
       "evidence": [
         {
-          "file": "front-end/src/server/scan.ts",
-          "find": "Signature scanning (ClamAV) is phase B, on a separate host",
-          "what": "not built"
+          "file": "docs/security/CONTROLS.md",
+          "find": "**Uploaded files are not scanned for malware signatures: an accepted risk**",
+          "what": "the accepted risk and its compensating controls"
         },
         {
           "file": "docs/guides/checklist/evidence.md",
-          "find": "scan for malware",
-          "what": "required by the checklist"
+          "find": "(malware scanning: not done, an accepted risk, see the batch 4 note below)",
+          "what": "the checklist no longer requires a scan"
+        },
+        {
+          "file": "front-end/src/server/ws/files.ts",
+          "find": "if (bytes.length > EVIDENCE_FILE_MAX) return { error: `File is too large (max ${EVIDENCE_FILE_MAX / 1024 / 1024} MB).` };",
+          "what": "compensating control: size limit (with the allow-list and content checks around it)"
+        },
+        {
+          "file": "front-end/src/server/ws/files.ts",
+          "find": "const threat = activeContent(ext, bytes);",
+          "what": "compensating control: active content refused"
         }
       ],
       "risk": "M",
-      "recommendation": "Add signature scanning (or quarantine until scanned) before files become downloadable."
+      "recommendation": "Add signature scanning (or quarantine until scanned) before files become downloadable.",
+      "fixed": "Accepted risk, documented in #PR (not yet released)"
     },
     {
       "id": "GAP-013",

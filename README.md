@@ -156,7 +156,7 @@ flowchart LR
 |---|---|
 | Web app | One Next.js 16 application (Pages Router, React 19, TypeScript) in `front-end/`. The browser code only mirrors the rules; the server enforces them. |
 | Server API | Next.js API routes under `front-end/src/server`, one entry point (`src/pages/api/[...path].ts`). Every write is checked for the site's origin; every response passes a guard that strips credential fields. Without its required settings the API answers 503 and the demonstration is unaffected. |
-| Database | Supabase Postgres. Migrations `supabase/migrations/0001` to `0021`. Workspace records live in one generic table (`ws_records`, per company), platform records in `platform_records`. The server refuses to run on an older schema. |
+| Database | Supabase Postgres. Migrations `supabase/migrations/0001` to `0022`. Workspace records live in one generic table (`ws_records`, per company), platform records in `platform_records`. The server refuses to run on an older schema. |
 | Authentication | Supabase Auth for passwords and TOTP; passkeys (WebAuthn) for platform super admins; sessions in an HttpOnly, Secure, SameSite=Strict `__Host-` cookie. |
 | File storage | One private Supabase Storage bucket. Paths start with the company's id; downloads are signed links valid for 60 seconds. |
 | Background jobs | One: the daily retention purge (`/api/cron/purge`, Vercel Cron, `CRON_SECRET`). It is report-only for its first 30 days; switching deletion on needs two platform super admins. Agent schedules, integration syncs, automatic invoicing, rate refresh and email digests are **not implemented**. |
@@ -220,7 +220,7 @@ The full list with comments is [`front-end/.env.example`](front-end/.env.example
 ### 3.4 Database
 
 - **One database per environment**, shared by all companies, with row level security per company (section 1). There are no per-tenant databases to migrate.
-- **Migrations:** run `supabase/migrations/0001` to `0021` in order (SQL editor, or `supabase db push`). A release that needs a new migration says so in its CHANGELOG deploy notes; run it **before** approving that release.
+- **Migrations:** run `supabase/migrations/0001` to `0022` in order (SQL editor, or `supabase db push`). A release that needs a new migration says so in its CHANGELOG deploy notes; run it **before** approving that release.
 - **Schema check:** the server reads the schema version and answers 503 (`SCHEMA_OUTDATED`) if the database is older than it needs.
 - **Least privilege:** the app connects as `selvara_app`, which cannot bypass row level security; platform writes to company data are refused by restrictive policies.
 - **Connection pooling:** connect through the provider's transaction pooler (port 6543), as `selvara_app.<project-ref>`.
@@ -260,7 +260,7 @@ Details: [`docs/security/PIPELINE.md`](docs/security/PIPELINE.md).
 | MFA | Mandatory for everyone and not a company setting: an authenticator app (TOTP, at most two per person, ten recovery codes) for company members and platform support; a passkey for platform super admins. Enable TOTP in Supabase Auth; turn phone factors off. |
 | Sessions | 15 minutes idle for Company Admins and platform staff, 30 minutes for everyone else, 12 hours at most; sensitive changes ask for the password again within 5 minutes. Sign-out ends the server session and clears the site's storage. |
 | Sign-in protection | Per-company lockout preset (Standard, Strict, PCI DSS v4 or Custom), a proof-of-work check after failures, and network-address blocking that escalates up to 24 hours. |
-| Passwords | 12 to 128 characters, no composition rules, common-password list. The breached-password lookup is **not implemented** on the server (gap report, GAP-075). |
+| Passwords | 12 to 128 characters, no composition rules, common-password list. Breached passwords are **not refused yet**: Supabase leaked-password protection (Pro plan) provides that check and is switched on before go-live ([SUPABASE.md](docs/guides/SUPABASE.md) section 6; gap report GAP-075). |
 
 ### 3.9 Backups and restore
 
@@ -286,7 +286,7 @@ Details: [`docs/security/PIPELINE.md`](docs/security/PIPELINE.md).
 | Security headers | Content-Security-Policy (no inline script), X-Frame-Options `DENY`, Referrer-Policy, Permissions-Policy, Cross-Origin-Opener-Policy and Cross-Origin-Resource-Policy (`front-end/next.config.js`). |
 | CORS | Same origin only; every write must come from `SITE_URL` (cross-site writes are refused). |
 | Rate limiting | A general limit on every API request, per session when signed in (600 reads and 120 writes a minute) and per network address otherwise (300 and 60): above it the server answers 429 with `Retry-After` (migration 0019, an atomic counter in the database; people behind one company network are not limited together). Stricter limits per action on top: sign-in lockout, network-address blocking, requests to join, password resets, codes, the Trust Center, the vendor portal and evidence packages. The key-authenticated company API has its own limit per key and hour. |
-| File uploads | Type allow-list, 4 MB per file, content must match the extension, active content refused. Malware signature scanning is **not implemented**. |
+| File uploads | Type allow-list, 4 MB per file, content must match the extension, active content refused, private storage, downloads only as 60-second signed attachment links. Malware signature scanning is **not done**: an accepted risk (owner's decision; CONTROLS DATA-09). |
 | Dependency scanning | `npm audit`, OSV, dependency review, Trivy and licence policy in CI; Dependabot. |
 | Database | Least-privilege `selvara_app` role bound by row level security; append-only audit log. |
 | Secrets | Never in the repository; secret scanning in CI; response guard strips credential fields. |
@@ -520,7 +520,7 @@ Next.js 16 (Pages Router), React 19, TypeScript, Tailwind CSS 4 (utilities only)
 Selvara/
 ├── front-end/            the Next.js app: src/pages, src/features (one folder per module), src/components, src/server (API),
 │                         src/lib and src/services (rules, deny by default), src/data (synthetic seed), tests/, e2e/
-├── supabase/migrations/  schema, row level security and functions (0001 to 0021)
+├── supabase/migrations/  schema, row level security and functions (0001 to 0022)
 ├── docs/                 architecture/, guides/ (including workflows/), security/, rbac-*.md and rbac/modules/ (see docs/ORGANIZATION.md)
 └── .github/              workflows, the deploy action, pipeline scripts (including generate-rbac.mjs), rulesets
 ```

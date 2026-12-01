@@ -276,7 +276,7 @@
         },
         {
           "file": "front-end/src/server/core.ts",
-          "find": "return m && m.status === \"Active\" ? { role: m.role, platform: false, company: m.company } : null;",
+          "find": "if (m && m.status === \"Active\") return { role: m.role, platform: false, company: m.company };",
           "what": "a company session always carries platform: false (role from the active membership), so every platform-staff gate refuses company roles"
         },
         {

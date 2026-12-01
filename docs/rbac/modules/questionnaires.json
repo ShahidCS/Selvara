@@ -16,12 +16,14 @@
         "qid Q-n",
         "name (required, 160)",
         "total questions (1 to 100,000)",
-        "answered (a count)",
+        "answers, question by question: question, answer, source (the library answer's id and the version of its record, or the person who wrote it); answered is the count of non-empty answers",
         "status (Not started, In progress, Complete)",
         "due date (optional, real date)",
         "author and authorId",
         "editors (everyone who answered or submitted it)",
-        "sentBy, reviewedBy"
+        "sentBy, reviewedBy",
+        "questions given at import (optional, one per line)",
+        "sentHash: the fingerprint of the answers that were approved and sent"
       ],
       "ownedBy": "the author (authorId), the person who imported it"
     },
@@ -74,7 +76,7 @@
     },
     {
       "name": "In progress",
-      "meaning": "Being answered (the count moves 10 at a time)."
+      "meaning": "Being answered: drafts from the library 10 at a time, each answer changeable (typed or from the library) until it is submitted."
     },
     {
       "name": "Awaiting review (derived)",
@@ -139,8 +141,8 @@
   ],
   "steps": [
     "**Admin, Owner or Employee** imports a questionnaire (name, number of questions, due date) → Not started.",
-    "**Admin, Owner or Employee** presses Answer next 10 (the answered count moves by 10; they become an editor) → In progress. Production keeps only the count, not the answer text.",
-    "When every question is counted as answered, one of them submits it for review → four-eyes request q.send (24 h) → an **Admin or Owner** who is not the author and never edited it approves with a reason of 10+ characters → Complete, with sentBy and reviewedBy recorded. Edits are refused while it waits.",
+    "**Admin, Owner or Employee** presses Answer next 10 (the next ten questions are drafted from the answer library, each with its source; they become an editor) and changes any answer (typed: written by them; or another library answer) → In progress.",
+    "When every question has an answer, one of them submits it for review → four-eyes request q.send (24 h) → an **Admin or Owner** who is not the author and never edited it reads every answer with its source and approves with a reason of 10+ characters (the approval sends exactly the answers it was asked for: a SHA-256 fingerprint is in the request) → Complete, with sentBy and reviewedBy recorded. Edits are refused while it waits.",
     "**Admin, Owner or Employee** adds answers to the library → an **Admin or Owner** who did not write or edit an answer verifies it → it is published to the Trust Center FAQ and chatbot; any later edit unverifies it.",
     "**Admin, Owner or Employee** uploads knowledge-base documents (type, size, content and active content checked; stored privately) → opens them through 60-second links (audited).",
     "**Vendor Contact** (Vendor-role member) opens Questionnaires → sees only what a customer sent them → saves drafts and submits → locked until an admin or owner of that customer reopens it."
@@ -186,9 +188,9 @@
       "fields": "actor, time, name, number of questions, IP <IP>"
     },
     {
-      "event": "questionnaire.updated",
-      "when": "Answer next 10",
-      "fields": "actor, time, name, answered / total, IP <IP>"
+      "event": "questionnaire.updated / questionnaire.answer.changed",
+      "when": "Answer next 10; one answer changed",
+      "fields": "actor, time, name, drafted and answered counts, question number and source, IP <IP>"
     },
     {
       "event": "questionnaire.send_requested, approval.q.send.requested / .approved / .rejected / .withdrawn / .expired, q.send.applied",
@@ -246,11 +248,11 @@
   "specific": [
     {
       "q": "Who answers inbound questionnaires?",
-      "a": "Company Admins, Owners and Employees (questionnaireWorkBlock). In production, Answer next 10 only moves the answered count by 10 and adds the person to the editors; the answer text is not stored question by question, so neither the author nor the reviewer can read the answers in Selvara (see gaps). Risk Analysts, External Auditors, Viewers and platform staff cannot open the module."
+      "a": "Company Admins, Owners and Employees (questionnaireWorkBlock). Answer next 10 drafts the next ten answers from the library and keeps each with its source; POST ws/questionnaires/:id/answers/:n changes one answer, typed or from the library. Everyone who drafts or changes an answer becomes an editor and can never review the send."
     },
     {
       "q": "Who approves an answer set before it is sent?",
-      "a": "One Company Admin or Owner who is not the requester, not the author and not anyone who advanced or submitted it, with a reason of at least 10 characters, within 24 hours (four-eyes q.send, decided at POST ws/four-eyes/:id/:decision). It can be submitted only when every question is counted as answered. On approval the questionnaire becomes Complete with sentBy and reviewedBy; nothing is actually transmitted by Selvara."
+      "a": "One Company Admin or Owner who is not the requester, not the author and not anyone who advanced or submitted it, with a reason of at least 10 characters, within 24 hours (four-eyes q.send, decided at POST ws/four-eyes/:id/:decision). It can be submitted only when every question is counted as answered. On approval the questionnaire becomes Complete with sentBy and reviewedBy; nothing is actually transmitted by Selvara. They approve the answers themselves (GAP-051): every answer is shown with its source, the request carries a SHA-256 fingerprint of them, and the send is refused if they differ, if one is missing, or if the request has none (made before answers were kept). No answer changes while the review is pending or after the send."
     },
     {
       "q": "Can authors approve their own?",
@@ -266,8 +268,7 @@
     }
   ],
   "demoDifferences": [
-    "In the demonstration Answer next 10 drafts answers from the library, so the reviewer reads text; production keeps only a count.",
-    "In the demonstration advancing to the last question sets the questionnaire Complete without the review; production never completes it except through the approved review.",
+    "The demonstration drafts every answered question from the library (cycling through it, as production does without imported questions) and accepts a send review before every question is answered; production requires an answer to every question.",
     "The demonstration compares authors and editors by name; production by user id, and the database refuses forbidden votes.",
     "The demonstration's Upload document is a toast; production stores real, checked files.",
     "The demonstration's Vendor-role view answers one global questionnaire for \"ACME Ltd\"; production shows the questionnaires actually sent to the member."
@@ -396,9 +397,9 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Answer next 10 only while not Complete and not awaiting review. Library answers can be edited at any time through the server route (not offered on the production screen); the answer becomes unverified.",
-        "owner": "Answer next 10 only while not Complete and not awaiting review. Library answers can be edited at any time through the server route (not offered on the production screen); the answer becomes unverified.",
-        "employee": "Answer next 10 only while not Complete and not awaiting review. Library answers can be edited at any time through the server route (not offered on the production screen); the answer becomes unverified.",
+        "admin": "Answer next 10, and change one answer (typed, or from a library answer), only while not Complete and not awaiting review; the person becomes an editor. Library answers can be edited at any time through the server route (not offered on the production screen); the answer becomes unverified.",
+        "owner": "Answer next 10, and change one answer (typed, or from a library answer), only while not Complete and not awaiting review; the person becomes an editor. Library answers can be edited at any time through the server route (not offered on the production screen); the answer becomes unverified.",
+        "employee": "Answer next 10, and change one answer (typed, or from a library answer), only while not Complete and not awaiting review; the person becomes an editor. Library answers can be edited at any time through the server route (not offered on the production screen); the answer becomes unverified.",
         "vendor": "Their answers to a questionnaire sent to them, while Sent or Reopened."
       },
       "sources": [
@@ -426,6 +427,11 @@
           "file": "front-end/src/server/ws/vendors.ts",
           "find": "if (rec.data.contactId !== me) missing(\"Questionnaire\"); // a vendor sees only what was sent to them",
           "what": "a vendor answers only what was sent to them"
+        },
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "x!.a = a; x!.source = { kind: \"written\", by: t.actor.name, byId: t.actor.id };",
+          "what": "a typed answer records who wrote it"
         }
       ]
     },
@@ -504,9 +510,9 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Only when every question is counted as answered, not Complete and not already awaiting review; the submitter becomes an editor.",
-        "owner": "Only when every question is counted as answered, not Complete and not already awaiting review; the submitter becomes an editor.",
-        "employee": "Only when every question is counted as answered, not Complete and not already awaiting review; the submitter becomes an editor.",
+        "admin": "Only when every question has an answer, not Complete and not already awaiting review; the request carries a fingerprint of the answers; the submitter becomes an editor.",
+        "owner": "Only when every question has an answer, not Complete and not already awaiting review; the request carries a fingerprint of the answers; the submitter becomes an editor.",
+        "employee": "Only when every question has an answer, not Complete and not already awaiting review; the request carries a fingerprint of the answers; the submitter becomes an editor.",
         "vendor": "Submit their answers to the customer when every required question is answered."
       },
       "sources": [
@@ -919,31 +925,37 @@
       "id": "GAP-051",
       "title": "The send review approves a count, not answers",
       "category": "Not implemented",
-      "description": "In production Answer next 10 only increases the answered count; no answer text is stored, and the review screen says the answers cannot be shown. The four-eyes review before sending therefore approves a progress figure the reviewer cannot check, while the module and its checklist say the reviewer reads every answer before approving. Nothing is transmitted by Selvara either: Complete is a status.",
+      "description": "Before this fix: in production Answer next 10 only increased the answered count; no answer text was stored, and the review screen said the answers could not be shown. The four-eyes review before sending therefore approved a progress figure the reviewer could not check, while the module and its checklist said the reviewer reads every answer before approving.",
       "evidence": [
         {
           "file": "front-end/src/server/ws/questionnaires.ts",
-          "find": "q.answered = Math.min(q.total, q.answered + 10); q.status = \"In progress\"; editor(q, t.actor);",
-          "what": "answering is a counter"
+          "find": "list.push(hit ? { n, q: asked || hit.data.q, a: hit.data.a, source: { kind: \"library\", id: hit.id, version: hit.version, verified: hit.data.verified }, at: t.now }",
+          "what": "answers kept per question with the library answer and version they came from"
+        },
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "const hash = answersHash(list); // GAP-051: the review approves this content",
+          "what": "the request carries the fingerprint of the answers"
+        },
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "if (answersHash(list) !== hash) throw new WsRefused(\"The answers changed after this review was requested. Reject it; the author submits it for review again.\", 409);",
+          "what": "the approval sends that content or nothing"
         },
         {
           "file": "front-end/src/features/questionnaires/QuestionnaireAnswers.tsx",
-          "find": "This workspace does not keep the answers question by question yet, so they cannot be shown here.",
-          "what": "reviewer sees no answers"
+          "find": "const SourceChip = ({ x }: { x: QAnswer }) => {",
+          "what": "the reviewer sees each answer with its source"
         },
         {
-          "file": "front-end/src/features/questionnaires/QuestionnairesModule.tsx",
-          "find": "/** The reviewer reads every answer before approving the send (D2-27). */",
-          "what": "intended control"
-        },
-        {
-          "file": "docs/guides/checklist/questionnaires.md",
-          "find": "a reviewer (admin/owner) who is not the author (importer) and has not edited it approves",
-          "what": "checklist"
+          "file": "front-end/src/features/questionnaires/services/questionnaires.ts",
+          "find": "if (content !== answersContent(answersOf(q) ?? [])) throw new SodError(",
+          "what": "the demonstration build follows the same rule"
         }
       ],
       "risk": "M",
-      "recommendation": "Store answers per question (with their library source) and show them to the reviewer, or state in the product and SOD_MATRIX that the review covers completion only."
+      "recommendation": "Store answers per question (with their library source) and show them to the reviewer, or state in the product and SOD_MATRIX that the review covers completion only.",
+      "fixed": "#PR (not yet released)"
     },
     {
       "id": "GAP-052",

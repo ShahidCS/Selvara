@@ -868,7 +868,7 @@
       "id": "GAP-075",
       "title": "The breached-password check is not implemented on the server",
       "category": "Not implemented",
-      "description": "CONTROLS AUTH-11 says production refuses breached passwords through a k-anonymity range lookup run by the server. The production browser calls GET /auth/password/breach-range/<prefix>, which no server route answers, so the call fails and the screen does not block; the server only checks the bundled common-password list. SUPABASE.md notes Supabase's own leaked-password protection is a paid-plan feature not yet in use.",
+      "description": "CONTROLS AUTH-11 said production refuses breached passwords through a k-anonymity range lookup run by the server. The production browser calls GET /auth/password/breach-range/<prefix>, which no server route answers, so the call fails and the screen does not block; the server only checks the bundled common-password list. SUPABASE.md notes Supabase's own leaked-password protection is a paid-plan feature not yet in use. Owner's decision (security batch 4): the check will be provided by Supabase leaked-password protection (a Pro plan feature), switched on before go-live; until then CONTROLS AUTH-11 says the breached-password check is not active, and the go-live list in SUPABASE.md section 6 carries the item.",
       "evidence": [
         {
           "file": "front-end/src/services/auth.ts",
@@ -882,17 +882,17 @@
         },
         {
           "file": "docs/security/CONTROLS.md",
-          "find": "breached and common passwords refused (k-anonymity range lookup in production)",
-          "what": "documented control"
+          "find": "**The breached-password check is not active in production yet** (GAP-075)",
+          "what": "documented control, corrected: not active until Supabase leaked-password protection is on"
         },
         {
           "file": "docs/guides/SUPABASE.md",
-          "find": "Leaked-password protection is **Pro only**",
-          "what": "acknowledged limitation"
+          "find": "**Leaked-password protection on (before go-live)**",
+          "what": "go-live item"
         }
       ],
       "risk": "M",
-      "recommendation": "Add the server-side range lookup (proxying a breach API with only the 5-character prefix) to checkPassword on join, change and reset, or enable Supabase leaked-password protection, and correct AUTH-11 until then."
+      "recommendation": "Decided: enable Supabase leaked-password protection in the production project before go-live (SUPABASE.md section 6), then mark this fixed; AUTH-11 is corrected to say the check is not active until then."
     },
     {
       "id": "GAP-076",

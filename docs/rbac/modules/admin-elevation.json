@@ -187,7 +187,7 @@
         },
         {
           "file": "front-end/src/server/core.ts",
-          "find": "return m && m.status === \"Active\" ? { role: m.role, platform: false, company: m.company } : null;",
+          "find": "if (m && m.status === \"Active\") return { role: m.role, platform: false, company: m.company };",
           "what": "a company session always carries platform: false (role from the active membership), so every platform-staff gate refuses company roles"
         },
         {
@@ -720,7 +720,7 @@
       "id": "GAP-085",
       "title": "Deputy alert and combined-role controls are not implemented",
       "category": "Not implemented",
-      "description": "SOD_MATRIX section 16 says every super-admin elevation alerts the deputy, approvals in combined-role mode are flagged combined_mode, and platform four-eyes waits without an active deputy, as compensating controls for accepted risk R-66. The current server sends no alert on elevation and has no deputy or combined-mode concept; four-eyes counts distinct user ids only.",
+      "description": "SOD_MATRIX section 16 says every super-admin elevation alerts the deputy, approvals in combined-role mode are flagged combined_mode, and platform four-eyes waits without an active deputy, as compensating controls for accepted risk R-66. The current server sends no alert on elevation and has no deputy or combined-mode concept; four-eyes counts distinct user ids only. Owner's decision (security batch 4): deferred to back-end v2; SOD_MATRIX section 16 now says so and lists the interim controls for R-66 that are built (four-eyes between two different people enforced by the server and the database, the passkey step-up for every elevation, every elevation in the platform's hash-chained audit log, verified and exported for the monthly review).",
       "evidence": [
         {
           "file": "docs/security/SOD_MATRIX.md",
@@ -731,10 +731,15 @@
           "file": "front-end/src/server/admin.ts",
           "find": "\"platform.elevation.started\"",
           "what": "elevation start writes an audit entry only"
+        },
+        {
+          "file": "docs/security/SOD_MATRIX.md",
+          "find": "| Status in the current build (GAP-085) |",
+          "what": "deferral and interim controls recorded"
         }
       ],
       "risk": "M",
-      "recommendation": "Either implement the deputy alert and combined_mode flag now or state in SOD_MATRIX section 16 that they arrive with back-end v2 and which interim control covers R-66."
+      "recommendation": "Decided: build the deputy alert and the combined_mode flag with back-end v2; until then the interim controls in SOD_MATRIX section 16 (\"Status in the current build\") apply."
     },
     {
       "id": "GAP-086",
