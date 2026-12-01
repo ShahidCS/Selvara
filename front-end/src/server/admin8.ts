@@ -13,7 +13,7 @@
 import { scalarText } from "@/server/text";
 import { mailConfigured, sendMail } from "./mail";
 import { reasonBlock } from "@/lib/rules";
-import { applyFinance, appliedRate, twoDecimals, type Payments, stripeSignatureOk, DAY, FINANCE_DUAL_USD_CENTS, financeBlock, issueFor, METHODS, money, outstanding, priceList, ratesOf, readFeeds, judge, REFERENCE_RATES, shown, stripeFromEnv, usdCents, CYCLES,
+import { applyFinance, appliedRate, billingStop, BILLING_STOPPED, twoDecimals, type Payments, stripeSignatureOk, DAY, FINANCE_DUAL_USD_CENTS, financeBlock, issueFor, METHODS, money, outstanding, priceList, ratesOf, readFeeds, judge, REFERENCE_RATES, shown, stripeFromEnv, usdCents, CYCLES,
   type Account, type Entry, type FinanceKind, type Invoice, type PriceList, type Rate } from "./billing";
 import type { Ctx, Req, Res } from "./core";
 import type { ApprovalRow } from "./directory";
@@ -178,10 +178,14 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
   const issue = elevated(async (d, r, c) => {
     const upTo = s(r.body.upTo, 10); if (!/^\d{4}-\d{2}-\d{2}$/.test(upTo) || Number.isNaN(Date.parse(upTo))) return err(400, "Choose the last day to invoice up to.");
     if (Date.parse(`${upTo}T00:00:00Z`) > d.now() + 31 * DAY) return err(400, "Invoices can be issued at most a month ahead.");
+    // GAP-077 follow-up: a closing or closed company gets no new invoice (issueFor refuses it); each refusal is in the platform's log
+    const closedIds = new Set((await d.plat.companies(c.p.id)).filter((x) => x.status === "Closed").map((x) => x.id));
     const res = await pstoreOf(d).tx(actorOf(c, r), d.now(), async (t) => {
       const issued: string[] = []; const skipped: string[] = []; const mails: { to: string; inv: Invoice }[] = [];
       for (const acc of await t.list<Account>("billing-account")) {
-        for (let n = 0; n < 12; n++) { const out = await issueFor(t, acc as never, upTo, c.p.person); if (out.invoice) { issued.push(out.invoice.id); mails.push({ to: acc.data.contact.email, inv: out.invoice }); const fresh = await t.get<Account>("billing-account", acc.id); if (fresh) Object.assign(acc, fresh); } else { if (n === 0 && out.skipped !== "not due yet") skipped.push(`${acc.data.ref}: ${out.skipped}`); break; } }
+        for (let n = 0; n < 12; n++) { const out = await issueFor(t, acc as never, upTo, c.p.person, closedIds.has(acc.data.tenantId));
+          if (out.stopped) { skipped.push(`${acc.data.ref}: ${out.skipped}`); await t.audit("invoice.refused", `${acc.data.ref}: no invoice issued up to ${upTo}, ${out.skipped}; requested by ${c.p.person}`); break; }
+          if (out.invoice) { issued.push(out.invoice.id); mails.push({ to: acc.data.contact.email, inv: out.invoice }); const fresh = await t.get<Account>("billing-account", acc.id); if (fresh) Object.assign(acc, fresh); } else { if (n === 0 && out.skipped !== "not due yet") skipped.push(`${acc.data.ref}: ${out.skipped}`); break; } }
       }
       await t.audit("invoices.issued", `${issued.length} invoices up to ${upTo}${skipped.length ? `; skipped: ${skipped.join("; ")}` : ""}`);
       return { issued, skipped, mails };
@@ -228,6 +232,9 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
     return pstoreOf(d).tx(actorOf(c, r), d.now(), async (t) => {
       const rec = await t.get<Invoice>("billing-invoice", s(r.path[3], 40)); if (!rec) return err(404, "Invoice not found.");
       const due = outstanding(rec.data); if (!due) return err(400, "Nothing is due on this invoice.");
+      // GAP-077 follow-up: no new charge for a closing or closed company (the invoice itself stays); the refusal is in the platform's log
+      const stop = await billingStop(t, rec.data.tenantId);
+      if (stop) { await t.audit("invoice.payment_link.refused", `${rec.id} ${rec.data.ref}: ${stop}; requested by ${c.p.person}`); return err(409, BILLING_STOPPED); }
       await expireEarlier(p, rec.data, (await t.list<{ invoiceId: string; session: string }>("billing-checkout", rec.data.tenantId)).map((x) => x.data));
       const ses = await p.checkout(rec.data, due, d.site.origin, `checkout-${rec.id}-${due}-${Math.floor(t.now / HOUR)}`);
       rec.data.checkout = { id: ses.id, url: ses.url, at: t.now }; await t.update("billing-invoice", rec.id, rec.data, rec.version);

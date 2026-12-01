@@ -5,7 +5,8 @@
    - Paying: when the platform has a payment provider configured, an open invoice is paid on the provider's hosted page (no card data
      reaches Selvara); the payment is recorded only when the provider confirms it (the webhook). Otherwise invoices are paid by bank transfer.
    - The card shown is the provider's, never typed here; there is no "update payment method" form in production. */
-import { outstanding, priceList, REFERENCE_PRICES, shown, stripeFromEnv, type Account, type Entry, type Invoice, type PriceList } from "../billing";
+import { BILLING_STOPPED, outstanding, priceList, REFERENCE_PRICES, shown, stripeFromEnv, type Account, type Entry, type Invoice, type PriceList } from "../billing";
+import { companyClosing } from "../closing";
 import { MemoryPlatStore, type PlatStore } from "../platstore";
 import { randomBytes } from "node:crypto";
 import type { Deps } from "../types";
@@ -51,6 +52,11 @@ export function billingWsRoutes(h: WsHelpers) {
   /** The provider's hosted payment page for what is still due on one of the company's invoices. */
   const payInvoice = wsRoute(h, "billingws", async (d, r, c) => {
     admin(c.actor.role);
+    // GAP-077 follow-up: no new charge while the company is closing (its sessions there may only read and export anyway); audited
+    if (c.a.closing || (await companyClosing(d, c.actor.tenantId))) {
+      await d.ws.tx(c.actor, d.now(), (t) => t.audit("invoice.payment_refused", `invoice ${str(r.path[3], 40)}: the company is closing`, "System"));
+      refuse(BILLING_STOPPED);
+    }
     const p = pay(d); if (!p) invalid("Card payment is not set up. Pay by bank transfer, using the invoice number as the reference.");
     const inv = await pstoreOf(d).company(c.actor.tenantId, c.actor.id, d.now(), async (v) => (await v.list<Invoice>("billing-invoice")).find((x) => x.id === str(r.path[3], 40))?.data ?? null);
     if (!inv) return missing("Invoice");
