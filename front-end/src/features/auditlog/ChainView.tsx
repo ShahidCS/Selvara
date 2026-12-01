@@ -2,8 +2,9 @@ import { useState } from "react";
 import { Chip, Icon, Table } from "@/components/ui";
 import { WS_AUDIT, wsLastHash } from "@/lib/audit";
 import { API_ON } from "@/lib/rbac";
-import { DEMO_HASH_NOTE, checkExportedHead, linkOk } from "@/features/auditlog/services/auditlog";
+import { CHECKPOINT_DEMO_NOTE, DEMO_HASH_NOTE, checkExportedHead, checkSignedCheckpoint, linkOk } from "@/features/auditlog/services/auditlog";
 import { uiMessage } from "@/lib/grcSod";
+import { CheckpointInput } from "@/components/kit/CheckpointInput";
 
 /** GAP-069: checks the chain against the head an earlier export, evidence package or engagement report recorded (kept outside Selvara). */
 function CheckHead({ can }: { can: boolean }) {
@@ -28,6 +29,35 @@ function CheckHead({ can }: { can: boolean }) {
   );
 }
 
+/** LOG-05: checks a signed checkpoint the platform stored or emailed. The server verifies the signature, then only this company's line;
+ *  other companies' lines are never checked here or shown. The demonstration build has no key, so it says so instead of imitating it. */
+function CheckCheckpoint({ can }: { can: boolean }) {
+  const [text, setText] = useState(""); const [busy, setBusy] = useState(false);
+  const [out, setOut] = useState<{ ok: boolean; text: string } | null>(null);
+  const go = async () => {
+    setBusy(true); setOut(null);
+    try {
+      const r = await checkSignedCheckpoint(text);
+      if (!("kid" in r)) setOut({ ok: false, text: r.message });
+      else if (!r.line) setOut({ ok: false, text: r.message ?? "This checkpoint has no line for your company." });
+      else setOut({ ok: r.intact, text: `Signature valid (key ${r.kid}, made ${r.createdAt.slice(0, 16).replace("T", " ")} UTC). ${r.line.label}: ${r.line.text}` });
+    } catch (e) { setOut({ ok: false, text: uiMessage(e) }); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className="card"><div className="c-head"><h2>Check a signed checkpoint</h2></div><div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      {API_ON ? (
+        <>
+          <p className="field help" style={{ margin: 0, maxWidth: "none" }}>Selvara signs the head of every audit log once a day with a key kept outside its database, and keeps the signed checkpoint outside the database too. With a checkpoint from Selvara, this checks its signature and then that your company&apos;s log still contains the entry it names, unchanged and verifiable up to it. Only your company&apos;s line is checked or shown. The check is recorded in the log.</p>
+          <CheckpointInput id="wsCheckpoint" value={text} onChange={(v) => { setText(v); setOut(null); }} describedBy="cpOut" />
+          <div><button className="btn btn-secondary sm" disabled={!can || busy || !text.trim()} onClick={go}><Icon name="shieldcheck" />Check checkpoint</button></div>
+          <p id="cpOut" role="status" className="field help" style={{ margin: 0, maxWidth: "none", display: out ? "flex" : "none", gap: 6, color: out?.ok ? "var(--ok-ink)" : "var(--bad-ink)" }}>{out ? <><Icon name={out.ok ? "check" : "alert"} />{out.text}</> : null}</p>
+        </>
+      ) : <p className="field help" role="note" style={{ margin: 0, maxWidth: "none", display: "flex", gap: 6 }}><Icon name="help" />{CHECKPOINT_DEMO_NOTE}</p>}
+    </div></div>
+  );
+}
+
 /** Hashes in the links table: 8 characters (the full value is in the cell's title). */
 const short = (h: string) => (h && h.length > 8 ? h.slice(0, 8) + "…" : h);
 
@@ -48,6 +78,7 @@ export function ChainView({ ok, onVerify, can }: { ok: boolean; onVerify: () => 
       </div>
       <p className="field help" style={{ margin: 0, maxWidth: "none" }}>{API_ON ? "The server seals every entry with SHA-256 over its fields and the previous entry's hash, per company, and the database refuses any change or deletion. Verify chain asks the database to recompute the whole chain." : DEMO_HASH_NOTE}</p>
       <CheckHead can={can} />
+      <CheckCheckpoint can={can} />
       <div className="panels" style={{ gridTemplateColumns: "1.5fr 1fr", alignItems: "stretch" }}>
         <div className="card"><div className="c-head"><h2>How the chain of evidence works</h2></div><div className="c-body"><ul style={{ margin: 0, paddingLeft: 18, lineHeight: 1.7, color: "var(--ink-2)", fontSize: ".8125rem" }}>
           <li>Each workspace event records the time, actor, action, target and category, and the GDPR Article 30 processing activity it belongs to.</li>

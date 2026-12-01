@@ -14,6 +14,8 @@ import { g4Meta, wsPost } from "@/services/ws";
 import { safeFileName } from "@/lib/security";
 import { ApiError, apiFetch, viaApi } from "@/services/http";
 import { EXPECTED_HEAD_FORMAT, anchorCheck, anchorText, chainText, headCsvLine, parseExpectedHead, type AnchorResult, type ChainHead, type HeadReason } from "@/lib/auditHead";
+import { CHECKPOINT_DEMO_NOTE } from "@/lib/auditCheckpoint";
+export { CHECKPOINT_DEMO_NOTE };
 
 /** Production adds the categories the server writes (audits, approvals, evidence, issues, incidents, sign-in security). */
 export const AUDIT_CATS = ["All", "RoPA", "Control", "Access", "Policy", "Vendor", "Risk", "System", ...(API_ON ? ["Audit", "Approval", "Evidence", "Issue", "Incident", "Security"] : [])];
@@ -58,6 +60,15 @@ export function checkExportedHead(n: string, hash: string): Promise<HeadCheckRes
     const r = await wsPost<{ intact: boolean; firstBad: number | null; reason: HeadReason | null; entries: number; anchor?: AnchorResult }>("/ws/auditlog/verify", { expectedHead: e });
     return { intact: r.intact, text: `Chain ${chainText(r)}${r.anchor ? `; ${anchorText(r.anchor)}` : ""}.` };
   });
+}
+
+/** LOG-05: a signed audit checkpoint's result for this company only (the server never returns other companies' lines). */
+export type CompanyCheckpointResult =
+  | { valid: false; reason: string; message: string }
+  | { valid: true; createdAt: string; kid: string; intact: boolean; message?: string; line: null | { companyRef: string; n: number; hash: string; contained: boolean; reason: string; label: string; text: string } };
+/** LOG-05: the server verifies the checkpoint's signature, then this company's line against its chain (recorded as auditlog.checkpoint.verified). */
+export function checkSignedCheckpoint(json: string): Promise<CompanyCheckpointResult> {
+  return viaApi<CompanyCheckpointResult>(() => { throw new ApiError(501, CHECKPOINT_DEMO_NOTE); }, () => wsPost<CompanyCheckpointResult>("/ws/auditlog/checkpoint", { checkpoint: json }));
 }
 
 export function verifyChain() {
