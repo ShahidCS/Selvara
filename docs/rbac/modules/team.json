@@ -288,6 +288,11 @@
       "event": "member.removed",
       "when": "a member is offboarded in People",
       "fields": "actor, member, IP <IP>"
+    },
+    {
+      "event": "uploads.limit.changed",
+      "when": "a company admin changes the company's upload size limit (Team & Rules > Uploads)",
+      "fields": "actor, time, the limit before and after (for example 4 MB to 2 MB), category Security"
     }
   ],
   "edgeCases": [
@@ -1031,6 +1036,41 @@
           "file": "front-end/src/server/core.ts",
           "find": "team.join_domains.changed",
           "what": "admin only, audited with before and after"
+        }
+      ]
+    },
+    {
+      "action": "Change the upload size limit",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Lower (or raise back) the company's upload limit, 1 to 4 MB in whole megabytes, never above 4 MB (owner's decision D3, WS5); applies to every upload surface of the company; audited with before and after."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/uploads.ts",
+          "find": "const adminOnly = (role: string) => (role === \"admin\" ? null : \"Only a company admin can change the upload limit.\");",
+          "what": "company admin only"
+        },
+        {
+          "file": "front-end/src/server/ws/uploads.ts",
+          "find": "invalid(`Choose a whole number of megabytes from ${UPLOAD_MIN_MB} to ${UPLOAD_MAX_MB}.`);",
+          "what": "1 to 4 MB only"
+        },
+        {
+          "file": "front-end/src/server/upload/route.ts",
+          "find": "await t.audit(\"uploads.limit.changed\"",
+          "what": "audited with before and after"
         }
       ]
     },

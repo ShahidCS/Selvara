@@ -172,6 +172,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Withdraw own Team request * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the requester, while the request is pending. |
 | Change the account lockout preset * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
 | Change email domains for requests to join * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
+| Change the upload size limit * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Lower (or raise back) the company's upload limit, 1 to 4 MB in whole megabytes, never above 4 MB (owner's decision D3, WS5); applies to every upload surface of the company; audited with before and after. |
 | Change a retention period * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Reason of 10+ characters; longer at once; shorter through a team-retention request approved by a different admin; never below the minimum or above 240 months. |
 | Place a legal hold * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
 | Release a legal hold * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Request only; a Company Admin other than the requester and the admin who placed the hold approves; refused if no such admin exists. |
@@ -222,6 +223,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | team.retention.changed / team.retention.hold_placed / team.retention.hold_released | a retention period or legal hold changes | actor, record kind, months before → after, reason, requester and approvers, IP &lt;IP&gt; |
 | support.grant.created / support.grant.revoked / support.access.started / support.viewed / support.access.ended | support access is given, used or ended (company log; start and end also in the platform log) | actor (staff shown as '(Selvara platform)'), hours, reason, ticket, what was viewed, IP &lt;IP&gt; |
 | member.removed | a member is offboarded in People | actor, member, IP &lt;IP&gt; |
+| uploads.limit.changed | a company admin changes the company's upload size limit (Team & Rules &gt; Uploads) | actor, time, the limit before and after (for example 4 MB to 2 MB), category Security |
 
 ## 10. Edge cases
 

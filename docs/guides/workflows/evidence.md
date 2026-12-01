@@ -186,11 +186,11 @@ Not implemented: evidence has no expiry date, validity period or re-collection r
 
 **File type and size limits?**
 
-pdf, png, jpg, jpeg, txt, csv, md, json, docx, xlsx; at most 4 MB per file; at most 20 files per item; the content must match the extension (magic bytes, or valid UTF-8 text with no NUL byte); the file name is sanitised. Downloads are served from the storage domain as attachments, never from Selvara's origin.
+Documents, spreadsheets, presentations and email (pdf, doc, docx, odt, txt, xls, xlsx, ods, csv, ppt, pptx, odp, eml, msg) and pictures (png, jpg, jpeg); md and json are no longer accepted. At most 4 MB per file, or less if a company admin lowered the company's limit (1 to 4 MB, Team & Rules &gt; Uploads, audited); at most 20 files per item. The file name must be clean (no path, control, bidirectional or zero-width characters, no blocked inner extension such as invoice.pdf.exe); the content must match the extension; macros, scripts, embedded objects and encryption are refused; pictures are decoded and saved again without metadata. Downloads are served from the storage domain as attachments, never from Selvara's origin.
 
 **Malware scanning?**
 
-No, and that is an accepted risk (owner's decision, GAP-012: no scanning now; CONTROLS DATA-09). Before a file is stored, the server checks it: an allowed extension, at most 4 MB, content that matches the extension (magic bytes, or valid UTF-8 text), and active content (the EICAR test string; in docx/xlsx macros, ActiveX, OLE objects, embedded non-document files, external relationships other than hyperlinks, DDE; in PDF JavaScript, launch actions, attached files, rich media and XFA; CSV formulas; decompression bombs), which is refused with 422 and audited as file.refused. Stored files keep the content type of the allow-list, sit in a private bucket under the company's folder with generated names, and are only downloaded through 60-second signed links on the storage domain, as attachments.
+Phase 1a (WS5, owner's decision D2): when SCANNER_URL and SCANNER_API_KEY are set, every upload is sent to the owner's scanner (POST {SCANNER_URL}/scan) before it is stored; infected or a failed scan refuses the file (422, file.refused), and the stored file records scan: Clean with the time. Without a scanner, files are stored as Not scanned, each upload logs upload.scan.skipped and /api/system/ready reports scanner: not configured. A scanner is required before production go-live (CONTROLS DATA-09, SUPABASE.md 4k). Before that, the server's own checks apply to every file: the name, the allow-list, the size, content that matches the extension, active content (the EICAR test string; macros, ActiveX, OLE objects, embedded non-document files, external relationships, altChunk, DDE; PDF JavaScript, additional and launch actions, attached files, rich media, XFA; CSV formulas; decompression bombs), encryption, and every attachment of an email or Outlook message, each refused with 422 and audited as file.refused.
 
 **Can auditors download it and how?**
 
@@ -213,7 +213,7 @@ From the [gap report](../../rbac-gap-report.md):
 |---|---|---|---|
 | GAP-010 | High | Fixed in v0.4.6 (#158) | One admin or owner can permanently delete files of accepted evidence |
 | GAP-011 | Medium | Fixed in v0.4.6 (#158) | Evidence deletion ignored a legal hold |
-| GAP-012 | Medium | Accepted risk, documented in v0.4.9 (#173) | No anti-virus scanning of uploaded evidence |
+| GAP-012 | Medium | Fixed in Phase 1a, WS5 (scanner adapter built; owner's decision D2 replaced the accepted risk; scanner configuration is a go-live item) | No anti-virus scanning of uploaded evidence |
 | GAP-013 | Low | Open | Matrix says analysts accept evidence; code gives it to admins and owners |
 | GAP-014 | Low | Open | Register CSV exports are not recorded |
 | GAP-015 | Low | Open | Database lets a support session read workspace records |

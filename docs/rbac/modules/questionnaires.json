@@ -242,7 +242,7 @@
     },
     {
       "case": "File upload rejected",
-      "behaviour": "Knowledge-base uploads are checked (allowed type, at most 4 MB, content matches the extension) and scanned for active content (scan.ts). Active content: 422, written to the company's audit log as file.refused and logged as a security event; other problems: 400. Nothing is stored."
+      "behaviour": "Knowledge-base uploads go through the platform's upload check (server/upload, WS5): a clean file name, documents, spreadsheets, presentations or email only (no pictures), the company's size limit (4 MB at most), content matching the extension, no active content or encryption (email attachments checked the same way), and the malware scanner when one is configured. Every refusal: 422 in plain words, written to the company's audit log as file.refused (with the surface and a reason code) and logged as a security event. Nothing is stored."
     }
   ],
   "specific": [
@@ -655,9 +655,9 @@
           "what": "cap"
         },
         {
-          "file": "front-end/src/server/ws/files.ts",
-          "find": "export function checkFile(name: unknown, bytes: Uint8Array)",
-          "what": "file checks"
+          "file": "front-end/src/server/upload/validate.ts",
+          "find": "export async function checkUpload(input: UploadInput, scanner: Scanner | null, now: number): Promise<UploadResult> {",
+          "what": "name, type, size, content, active-content, encryption and malware checks (WS5)"
         }
       ]
     },
