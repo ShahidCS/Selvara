@@ -70,7 +70,7 @@
     },
     {
       "name": "Suspended",
-      "meaning": "Every member loses access at their next request (membership lookups require an Active company); data is kept; no support session can open. A plain suspension leaves the vendor portal open (GAP-093, owner decision); the public Trust Center and the API refuse a suspended company."
+      "meaning": "Every member loses access at their next request (membership lookups require an Active company); data is kept; no support session can open. Its vendor portal, public Trust Center and API keys are not available and it is not invoiced or charged (owner decision); reactivating it gives all of it back."
     },
     {
       "name": "Closed",
@@ -919,7 +919,7 @@
         "viewer": "N"
       },
       "notes": {
-        "super": "Elevated; reason >= 10 characters; only an Active company; applied when a second elevated super admin approves; members lose access at their next request."
+        "super": "Elevated; reason >= 10 characters; only an Active company; applied when a second elevated super admin approves; members lose access at their next request. While suspended the company's vendor portal answers \"not available\", its public Trust Center and API keys are refused, and no invoice or payment link is issued; reactivation restores them."
       },
       "sources": [
         {
@@ -951,6 +951,16 @@
           "file": "front-end/src/server/admin.ts",
           "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? fn(d, r, c) : err(403, \"Not permitted.\")));",
           "what": "Admin Console routes (admin.ts): platform staff only, 403 for any company session"
+        },
+        {
+          "file": "front-end/src/server/closing.ts",
+          "find": "export async function companyStopped(d: Deps, tenantId: string): Promise<boolean> {",
+          "what": "only an Active company that is not closing is served"
+        },
+        {
+          "file": "front-end/src/server/billing.ts",
+          "find": "if (companyStatus === \"Suspended\") return \"the company is suspended\";",
+          "what": "billing stops"
         }
       ],
       "extra": true

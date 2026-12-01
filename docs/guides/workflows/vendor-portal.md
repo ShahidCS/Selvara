@@ -94,7 +94,7 @@ stateDiagram-v2
 4. **Admin or Owner** reads the answers and opens evidence through 60-second links (audited) → may ask for a clarification on chosen questions → a new link is emailed → the vendor changes only those questions → version 2.
 5. Member path: **Admin or Owner** sends to a member with the Vendor role → in-app notice → the **Vendor Contact** answers 5 questions in Questionnaires and submits → the Admin or Owner may reopen it with a note.
 6. **Company Admin** (Vendors › Vendor portal contacts) asks to reset the authenticator app of a contact who lost both the app and the recovery codes: the address the company sent a questionnaire to, a reason of 10+ characters, the password confirmed → the company's other admins and owners are told in-app → **a different Admin or Owner** approves in Vendor approvals (password confirmed; never the requester) → the key and every recovery code are removed in the same unit of work, every open portal session of the contact ends, the contact is emailed (no secret) → at their next sign-in they add an app again.
-7. While the company is closing (its closure's 30-day export window) every portal step and questionnaire route answers "not available"; a cancelled closure gives the portal back.
+7. While the company is suspended or closing (its closure's 30-day export window), or is not Active for any other reason, every portal step and questionnaire route answers "not available", open sessions included; reactivating the company or cancelling the closure gives the portal back.
 
 ## 5. Permissions
 
@@ -124,7 +124,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Send a new portal link * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only for an emailed questionnaire not yet submitted; email set up; the old link stops working and the wrong-address count resets. · Control, Policy & Risk Owner: Only for an emailed questionnaire not yet submitted; email set up; the old link stops working and the wrong-address count resets. |
 | Sign in with the emailed code * | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ⚠️ | ❌ | Vendor Contact: Account-less visitor only: a live link, the invited work address, a 6-digit code (10 minutes, 5 tries); session 15 minutes idle, 8 hours at most. |
 | Reset a contact's authenticator app (four-eyes) * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Asks: the contact's address as the company holds it (a questionnaire was emailed to it), a reason of 10+ characters, the password confirmed; the contact must have an app; one open request per contact. May approve another admin's request (password confirmed), never their own. · Control, Policy & Risk Owner: Approves or rejects an admin's request (password confirmed for an approval); never asks. |
-| Any portal step while the company is closing * | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Vendor Contact: Refused with "not available" during the closure's export window, open sessions included; back when the closure is cancelled. |
+| Any portal step while the company is suspended or closing * | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Vendor Contact: Refused with "not available" while the company is suspended, closing or otherwise not Active, open sessions included; back when it is reactivated or the closure cancelled. |
 
 ## 6. Approval and segregation of duties
 
@@ -133,7 +133,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 - Submitted answers lock; only a Company Admin or Owner can reopen them, and in the portal only the chosen questions.
 - There is no accept step for the answers: an Admin or Owner records the outcome as a reassessment in Third Parties.
 - SOD_MATRIX: resetting a vendor contact's authenticator app is four-eyes: a Company Admin asks, a different Admin or Owner approves (kind vendor.portal.mfa-reset, 24 h), both with the password confirmed; never the requester; one open request per contact.
-- While the company is closing, nothing of the portal is available (deny by default: a failed check of the closure fails the request).
+- While the company is suspended or closing, nothing of the portal is available (deny by default: only an Active company that is not closing is served; a failed check fails the request).
 
 ## 7. Delete and retention
 
@@ -204,9 +204,9 @@ Company Admins and Owners on the vendor's page in Third Parties; they can ask fo
 
 A Company Admin asks to reset it from Vendors › Vendor portal contacts (the contact's address as the company holds it, a reason, the password confirmed); a different Admin or Owner approves it (password confirmed; never the requester). The approval removes the key and the recovery codes in the same unit of work and every open portal session of the contact ends; the contact is emailed and adds an app again at the next sign-in.
 
-**What happens while the company is closing?**
+**What happens while the company is suspended or closing?**
 
-During the 30-day export window of an approved closure the link, the address check, the emailed code, the authenticator steps and every questionnaire route answer "not available" (403), open sessions included. Cancelling the closure gives everything back. An ordinary suspension (no closure) does not stop the portal (GAP-093, an owner decision).
+While the company is suspended (owner decision), during the 30-day export window of an approved closure, and for any company that is not Active, the link, the address check, the emailed code, the authenticator steps and every questionnaire route answer "not available" (403), open sessions included. Reactivating the company, or cancelling the closure, gives everything back.
 
 ## In the demonstration build
 
@@ -226,4 +226,4 @@ From the [gap report](../../rbac-gap-report.md):
 | GAP-055 | Medium | Fixed in v0.4.9 (#173) (authenticator app built; malware scanning an accepted risk, documented) | Vendor portal has no MFA and no malware signature scan, which its checklist requires |
 | GAP-056 | Low | Open | Draft answers and views in the portal are not audit-logged |
 | GAP-057 | Low | Open | Answer rights follow the user id, not the Vendor role |
-| GAP-093 | Low | Open | An ordinary suspension leaves the vendor portal open |
+| GAP-093 | Low | Fixed in #PR (not yet released) | An ordinary suspension leaves the vendor portal open |

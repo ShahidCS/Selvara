@@ -113,7 +113,7 @@
     "**Admin or Owner** reads the answers and opens evidence through 60-second links (audited) → may ask for a clarification on chosen questions → a new link is emailed → the vendor changes only those questions → version 2.",
     "Member path: **Admin or Owner** sends to a member with the Vendor role → in-app notice → the **Vendor Contact** answers 5 questions in Questionnaires and submits → the Admin or Owner may reopen it with a note.",
     "**Company Admin** (Vendors › Vendor portal contacts) asks to reset the authenticator app of a contact who lost both the app and the recovery codes: the address the company sent a questionnaire to, a reason of 10+ characters, the password confirmed → the company's other admins and owners are told in-app → **a different Admin or Owner** approves in Vendor approvals (password confirmed; never the requester) → the key and every recovery code are removed in the same unit of work, every open portal session of the contact ends, the contact is emailed (no secret) → at their next sign-in they add an app again.",
-    "While the company is closing (its closure's 30-day export window) every portal step and questionnaire route answers \"not available\"; a cancelled closure gives the portal back."
+    "While the company is suspended or closing (its closure's 30-day export window), or is not Active for any other reason, every portal step and questionnaire route answers \"not available\", open sessions included; reactivating the company or cancelling the closure gives the portal back."
   ],
   "sod": [
     "SOD_MATRIX: sending, a new link and a clarification need one Admin or Owner and no second person (the vendor answers; the company reviews).",
@@ -121,7 +121,7 @@
     "Submitted answers lock; only a Company Admin or Owner can reopen them, and in the portal only the chosen questions.",
     "There is no accept step for the answers: an Admin or Owner records the outcome as a reassessment in Third Parties.",
     "SOD_MATRIX: resetting a vendor contact's authenticator app is four-eyes: a Company Admin asks, a different Admin or Owner approves (kind vendor.portal.mfa-reset, 24 h), both with the password confirmed; never the requester; one open request per contact.",
-    "While the company is closing, nothing of the portal is available (deny by default: a failed check of the closure fails the request)."
+    "While the company is suspended or closing, nothing of the portal is available (deny by default: only an Active company that is not closing is served; a failed check fails the request)."
   ],
   "deletion": [
     "No delete, cancel or withdraw route for a vendor questionnaire; an open one blocks sending another to the same vendor.",
@@ -255,8 +255,8 @@
       "a": "A Company Admin asks to reset it from Vendors › Vendor portal contacts (the contact's address as the company holds it, a reason, the password confirmed); a different Admin or Owner approves it (password confirmed; never the requester). The approval removes the key and the recovery codes in the same unit of work and every open portal session of the contact ends; the contact is emailed and adds an app again at the next sign-in."
     },
     {
-      "q": "What happens while the company is closing?",
-      "a": "During the 30-day export window of an approved closure the link, the address check, the emailed code, the authenticator steps and every questionnaire route answer \"not available\" (403), open sessions included. Cancelling the closure gives everything back. An ordinary suspension (no closure) does not stop the portal (GAP-093, an owner decision)."
+      "q": "What happens while the company is suspended or closing?",
+      "a": "While the company is suspended (owner decision), during the 30-day export window of an approved closure, and for any company that is not Active, the link, the address check, the emailed code, the authenticator steps and every questionnaire route answer \"not available\" (403), open sessions included. Reactivating the company, or cancelling the closure, gives everything back."
     }
   ],
   "demoDifferences": [
@@ -930,7 +930,7 @@
       ]
     },
     {
-      "action": "Any portal step while the company is closing",
+      "action": "Any portal step while the company is suspended or closing",
       "extra": true,
       "cells": {
         "super": "N",
@@ -944,18 +944,18 @@
         "viewer": "N"
       },
       "notes": {
-        "vendor": "Refused with \"not available\" during the closure's export window, open sessions included; back when the closure is cancelled."
+        "vendor": "Refused with \"not available\" while the company is suspended, closing or otherwise not Active, open sessions included; back when it is reactivated or the closure cancelled."
       },
       "sources": [
         {
           "file": "front-end/src/server/vendorportal.ts",
-          "find": "const closingRes = async (d: Deps, tenantId: string): Promise<Res | null> =>",
-          "what": "every step and route"
+          "find": "const stoppedRes = async (d: Deps, tenantId: string): Promise<Res | null> =>",
+          "what": "every step and route, open sessions included"
         },
         {
           "file": "front-end/src/server/closing.ts",
-          "find": "export async function companyClosing(d: Deps, tenantId: string): Promise<boolean> {",
-          "what": "the closure's export window, read in the company's own context"
+          "find": "export async function companyStopped(d: Deps, tenantId: string): Promise<boolean> {",
+          "what": "only an Active company that is not closing is served"
         }
       ]
     }
@@ -1069,21 +1069,27 @@
       "id": "GAP-093",
       "title": "An ordinary suspension leaves the vendor portal open",
       "category": "Missing server check",
-      "description": "The vendor portal never looks at the company's status: while a company is suspended without a closure, its vendor contacts can still open their link, sign in and answer (a closure's export window refuses all of it since the batch 4 follow-ups). The public Trust Center and the API already refuse a suspended company, and its members lose access. The owner has not decided whether a plain suspension should stop the portal too.",
+      "description": "Before this fix: the vendor portal never looked at the company's status, so while a company was suspended without a closure its vendor contacts could still open their link, sign in and answer, although the public Trust Center and the API already refused a suspended company and its members lost access. Now (owner decision): the portal serves only an Active company that is not closing; every step and questionnaire route of a suspended (or closed, or otherwise not Active) company answers \"not available\", open sessions included, until it is reactivated.",
       "evidence": [
         {
           "file": "front-end/src/server/vendorportal.ts",
-          "find": "const k = await byToken(d, r.body.token); if (!k) return err(404, DEAD);",
-          "what": "no status check before the portal opens"
+          "find": "const stoppedRes = async (d: Deps, tenantId: string): Promise<Res | null> =>",
+          "what": "every step and route, open sessions included"
         },
         {
-          "file": "front-end/src/server/trustpublic.ts",
-          "find": "async function companyOf(d: Deps, ref: unknown): Promise<string | null> {",
-          "what": "the public page resolves only an active company"
+          "file": "front-end/src/server/closing.ts",
+          "find": "export async function companyStopped(d: Deps, tenantId: string): Promise<boolean> {",
+          "what": "only an Active company that is not closing is served"
+        },
+        {
+          "file": "front-end/src/server/directory.ts",
+          "find": "async companyStatus(tenantId: string) {",
+          "what": "the status read in the company's own context, without a person"
         }
       ],
       "risk": "L",
-      "recommendation": "Owner decision: if a suspension should stop vendors too, refuse the portal for a company that is not Active in vendorportal.ts, as the closure check does, and say so in the suspension dialog."
+      "recommendation": "Refuse the portal for a company that is not Active, as for a closure, and give it back on reactivation.",
+      "fixed": "#PR (not yet released)"
     }
   ]
 }

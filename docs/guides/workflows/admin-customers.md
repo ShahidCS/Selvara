@@ -57,7 +57,7 @@ Platform staff see the companies (tenants) on the platform with member, admin an
 |---|---|
 | Requested | A create, suspend or reactivate request is pending a second super admin (24 h); nothing has changed yet. |
 | Active | Members can sign in and work; support sessions possible on a live grant. |
-| Suspended | Every member loses access at their next request (membership lookups require an Active company); data is kept; no support session can open. A plain suspension leaves the vendor portal open (GAP-093, owner decision); the public Trust Center and the API refuse a suspended company. |
+| Suspended | Every member loses access at their next request (membership lookups require an Active company); data is kept; no support session can open. Its vendor portal, public Trust Center and API keys are not available and it is not invoiced or charged (owner decision); reactivating it gives all of it back. |
 | Closed | Set when a closed company's workspace has been deleted after its closure (GAP-077); its code and name stay, with its billing records. During the 30-day export window before that, the company is Suspended with an open closure. Its vendor portal, public Trust Center, API keys and webhooks are not available and its billing stops in that window; its admins and owners see a banner with the window's end. |
 | Question: Open / Answered / Closed | Support inbox question lifecycle; nothing is deleted. |
 
@@ -144,7 +144,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Change owner | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Suspend company (four-eyes) * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated; reason &gt;= 10 characters; only an Active company; applied when a second elevated super admin approves; members lose access at their next request. |
+| Suspend company (four-eyes) * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated; reason &gt;= 10 characters; only an Active company; applied when a second elevated super admin approves; members lose access at their next request. While suspended the company's vendor portal answers "not available", its public Trust Center and API keys are refused, and no invoice or payment link is issued; reactivation restores them. |
 | Reactivate company (four-eyes) * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated; reason &gt;= 10 characters; only a Suspended company; applied when a second elevated super admin approves. |
 | Email the first admin's invitation * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated, single person; only while the platform's first-admin invitation is pending (72 h from creation); the link goes only by email. |
 | Withdraw own platform request * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Only the requester, only while pending, in a live elevation. |

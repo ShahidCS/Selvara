@@ -141,7 +141,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Create a payment link or email an invoice again * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated, single person; payment link only when the provider is configured and something is due (earlier pages are closed). |
 | Accept or decline a company's plan change * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated, single person, reason &gt;= 10; an accepted plan applies from the next invoice. |
 | Ask for a plan change or pay an invoice (company side, workspace Billing) * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Company Admin of the session's company only, through company_billing_request; one waiting plan request; nothing changes until the platform accepts; a payment counts only when the provider confirms it. |
-| Issue an invoice or a payment link for a closing or closed company * | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Refused even when elevated: skipped by the issue run and refused for payment links, both audited. |
+| Issue an invoice or a payment link for a suspended, closing or closed company * | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Refused even when elevated: skipped by the issue run and refused for payment links, both audited. |
 
 ## 6. Approval and segregation of duties
 
@@ -207,9 +207,9 @@ Any elevated platform super admin issues invoices (single person, up to a day at
 
 No: every admin/billing route refuses a company session (platform: false) and ROLE_MODS gives company roles no admin space. Indirectly, a Company Admin (only) uses workspace Billing to read its own invoices, ask for a plan change and pay on the provider's page; the request lands in this module's plan-request list for the platform to decide.
 
-**Is a closing or closed company billed?**
+**Is a suspended, closing or closed company billed?**
 
-No. While a company's closure is open (its export window) or after it was deleted, the issue run skips it ("the company is closing" or "closed", audited as invoice.refused) and a payment link for its invoices is refused (invoice.payment_link.refused). Invoices already issued stay, with their credits, refunds, voids and recorded payments. A cancelled closure bills normally again.
+No. While a company is suspended (owner decision), while its closure is open (its export window) and after it was deleted, the issue run skips it ("the company is suspended", "closing" or "closed", audited as invoice.refused) and a payment link for its invoices is refused (invoice.payment_link.refused); a company the platform does not list as Active is refused too (deny by default). Invoices already issued stay, and credits, refunds, voids, write-offs and payments the provider confirms are still recorded. Reactivating the company, or cancelling the closure, bills normally again.
 
 ## In the demonstration build
 
