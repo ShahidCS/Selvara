@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatDay, formatInstant, formatWhen, parseWhen, relTime, whenSortKey, zoneAbbr } from "@/lib/format";
+import { formatClock, formatDay, formatInstant, formatWhen, parseWhen, relTime, whenSortKey, zoneAbbr } from "@/lib/format";
 import { effectiveZone, setZones, zoneSource, zoneStore } from "@/lib/timeZone";
 import { demoEntries, demoInstant, stampsOf } from "@/services/activity";
 import type { WsEntry } from "@/lib/audit";
@@ -18,7 +18,7 @@ describe("showing a server time", () => {
   });
   it("an instant in full, in the reader's zone: '1 Dec 2026, 14:09 PKT'", () => {
     expect(formatInstant(AT, "Asia/Karachi")).toBe("1 Dec 2026, 14:09 PKT");
-    expect(formatInstant(AT, "UTC")).toBe("1 Dec 2026, 09:09 UTC");
+    expect(formatInstant(AT, "UTC")).toBe("1 Dec 2026, 09:09 UTC"); expect(formatClock(AT, "Asia/Karachi")).toBe("14:09 PKT");
     expect(formatInstant(Date.parse("2026-12-01T23:30:00Z"), "Asia/Karachi")).toBe("2 Dec 2026, 04:30 PKT"); // the reader's day, not UTC's
     expect(formatWhen("2026-12-01T09:09:00.000Z", "America/New_York")).toBe("1 Dec 2026, 04:09 EST");
     expect(formatWhen(AT, "Asia/Dubai")).toBe("1 Dec 2026, 13:09 GST");

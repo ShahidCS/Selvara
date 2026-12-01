@@ -3,17 +3,19 @@
    effective date, or an older record that kept only the day) is shown as a date and never given a time it does not have. The machine value
    is in <time datetime>; the same instant in UTC is in the tooltip. */
 import { useEffect, useState } from "react";
-import { formatDay, formatInstant, formatInstantDay, parseWhen, relTime } from "@/lib/format";
+import { formatClock, formatDay, formatInstant, formatInstantDay, parseWhen, relTime } from "@/lib/format";
 import { useZone } from "@/lib/timeZone";
 import type { RecordStamps as Stamps } from "@/lib/activity";
 
-/** A time in full ("1 Dec 2026, 14:09 PKT"), a day as a date ("1 Dec 2026"); `dateOnly` shows only the day of an instant. Nothing for no value. */
-export function When({ at, dateOnly, empty = null }: { at: unknown; dateOnly?: boolean; empty?: React.ReactNode }) {
+/** A time in full ("1 Dec 2026, 14:09 PKT"), a day as a date ("1 Dec 2026"); `dateOnly` shows only the day of an instant, `stack` puts the time
+ *  of day on a second line (narrow table columns). Nothing for no value. */
+export function When({ at, dateOnly, stack, empty = null }: { at: unknown; dateOnly?: boolean; stack?: boolean; empty?: React.ReactNode }) {
   const tz = useZone(); const w = parseWhen(at);
   if (!w) return <>{empty}</>;
   if (w.kind === "text") return <>{w.text}</>;
   if (w.kind === "day") return <time dateTime={w.day}>{formatDay(w.day)}</time>;
   const iso = new Date(w.ms).toISOString();
+  if (stack && !dateOnly) return <time dateTime={iso} title={formatInstant(w.ms, "UTC")}>{formatInstantDay(w.ms, tz)}<br />{formatClock(w.ms, tz)}</time>;
   return <time dateTime={iso} title={formatInstant(w.ms, "UTC")}>{dateOnly ? formatInstantDay(w.ms, tz) : formatInstant(w.ms, tz)}</time>;
 }
 

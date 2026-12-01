@@ -93,6 +93,8 @@ export function formatInstant(ms: number, tz: string): string {
 }
 /** The day of an instant in a zone, "1 Dec 2026". */
 export function formatInstantDay(ms: number, tz: string): string { const z = zoned(ms, tz); return `${+z.d} ${MON[+z.m - 1]} ${z.y}`; }
+/** The time of day of an instant in a zone, with the zone's name: "14:09 PKT". */
+export function formatClock(ms: number, tz: string): string { const z = zoned(ms, tz); return `${z.hh}:${z.mm} ${zoneAbbr(tz, ms)}`; }
 /** Any stored time value for reading: an instant with its time and zone, a day as a date only, other text as it is ("" for none). */
 export function formatWhen(v: unknown, tz: string): string {
   const w = parseWhen(v); if (!w) return "";

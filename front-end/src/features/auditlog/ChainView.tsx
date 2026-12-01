@@ -98,7 +98,7 @@ export function ChainView({ ok, onVerify, can }: { ok: boolean; onVerify: () => 
               <tr key={l.seq}>
                 <td className="num" style={{ color: "var(--muted)" }}>{l.seq}</td>
                 <td>{linkOk(l, i) ? <Chip cls="ok" icon="check">Sealed</Chip> : <Chip cls="bad" icon="x">Broken</Chip>}</td>
-                <td className="num" style={{ color: "var(--muted)", minWidth: "9ch" }}><When at={entryInstant(l)} /></td>
+                <td className="num" style={{ color: "var(--muted)" }}><When at={entryInstant(l)} stack /></td>
                 <td className="strong" style={{ whiteSpace: "nowrap" }}>{l.actor}</td><td className="num">{l.action}</td><td>{l.target}</td>
                 <td className="num" title={l.prev} style={{ color: "var(--muted)", fontSize: ".75rem" }}>{short(l.prev)}</td><td className="num" title={l.hash} style={{ fontSize: ".75rem" }}>{short(l.hash)}</td>
               </tr>
