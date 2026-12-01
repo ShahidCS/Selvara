@@ -16,7 +16,9 @@ import { approvalsView, invalid, membersOf, missing, ok, refuse, str, sweepAppro
 import { assertNotFrozen, auditorScope, scopeGuard, withoutMemberIds } from "./audits";
 import { acceptUpload, uploadLimitMb, type ScanRecord } from "../upload";
 import { uploadLimitBytes } from "@/lib/uploadPolicy";
-import { WsConflict, WsRefused, type Rec, type WsTx } from "./store";
+import { WsConflict, type Actor, type Rec, type WsTx } from "./store";
+import { fileCan } from "@/lib/fileAccess";
+import type { FileSurfaceDef } from "../files/routes";
 
 export interface Attachment { id: string; name: string; size: string; bytes: number; by: string; byId: string; at: string; path: string; sha256: string; type: string; /** WS5: the malware scan of the file (absent before phase 1a) */ scan?: ScanRecord }
 export interface Evidence {
@@ -77,8 +79,9 @@ export function evidenceRoutes(h: WsHelpers) {
     await sweepApprovals(t, DEL);
     const names = new Map((await membersOf(d, t.actor)).map((m) => [m.id, m.name]));
     const scope = await auditorScope(t); const sees = (id: string) => !scope || scope.evidence.has(id); // an auditor: only what is shared with them
+    const can = fileCan("evidence", c.actor.role); // WS2: what the viewer offers on each file (a hint; GET files/evidence/... decides)
     // newest first, as the register shows them; file paths stay on the server
-    const items = (await t.list<Evidence>("evidence")).filter((x) => sees(x.id)).map((x) => ({ ...x.data, _v: x.version, attachments: x.data.attachments.map(({ path: _p, ...a }) => (void _p, a)) })).reverse();
+    const items = (await t.list<Evidence>("evidence")).filter((x) => sees(x.id)).map((x) => ({ ...x.data, _v: x.version, attachments: x.data.attachments.map(({ path: _p, ...a }) => (void _p, { ...a, can })) })).reverse();
     const out = { evidence: items, approvals: (await approvalsView(t, DEL, names)).filter((a) => sees(String(a.subject ?? ""))), filesConfigured: d.files.configured, uploadMax: uploadLimitBytes(await uploadLimitMb(t)) };
     return scope ? withoutMemberIds(out) : out; // an external auditor: collector and reviewer names stay, member ids do not
   })));
@@ -210,25 +213,23 @@ export function evidenceRoutes(h: WsHelpers) {
       });
     } catch (x) { await d.files.remove([path]).catch(() => undefined); throw x; }
   });
-  /** download (a signed link for 60 seconds, audited) | remove (the file is deleted). */
+  /** remove (the file is deleted). Viewing and downloading are GET files/evidence/<id>/<file>/<as> (server/files/routes.ts, evidenceFiles). */
   const file = wsRoute(h, "evidence", async (d, r, c) => {
     const id = str(r.path[2], 40); const fileId = str(r.path[4], 40); const what = r.path[5];
     await hide(d, c, id);
-    if (what !== "download" && what !== "remove") return missing("Action");
-    if (what === "remove") await assertNotFrozen(d, c.actor, "evidence", id, "file removal"); // GAP-025: downloading changes nothing
-    const held = what === "remove" && (await evidenceRetention(d, c.actor.tenantId, c.actor.id)).held;
+    if (what !== "remove") return missing("Action");
+    await assertNotFrozen(d, c.actor, "evidence", id, "file removal"); // GAP-025
+    const held = (await evidenceRetention(d, c.actor.tenantId, c.actor.id)).held;
     let path = "";
     const res = await tx(d, c, async (t) => {
       const rec = await item(t, id); const e = rec.data; const f = e.attachments.find((x) => x.id === fileId) ?? missing("File");
-      if (what === "download") { await t.audit("evidence.attachment.downloaded", `${id} v${e.ver}: ${f.name}`); path = f.path; return ok({ name: f.name }); }
       refuse(evidenceFileRemoveBlock(c.actor.role, e.review.status, held));
       e.attachments = e.attachments.filter((x) => x.id !== fileId); path = f.path;
       await touch(t, e); await t.update("evidence", id, e, rec.version); await t.audit("evidence.attachment.removed", `${id} v${e.ver}: ${f.name}`);
       return ok();
     });
-    if (what === "remove") { await d.files.remove([path]).catch(() => undefined); return res; }
-    if (!d.files.configured) throw new WsRefused("File storage is not configured yet.", 409);
-    return ok({ url: await d.files.link(path, (res.body as { name: string }).name, 60) });
+    await d.files.remove([path]).catch(() => undefined);
+    return res;
   });
 
   return {
@@ -238,3 +239,14 @@ export function evidenceRoutes(h: WsHelpers) {
   };
 }
 export type { Rec };
+
+/** WS2: an evidence file for the viewer or a download, with the same checks as reading the evidence: the Evidence module (the files route),
+ *  and for an external auditor only evidence shared with their live engagement (anything else does not exist: 404, checked first). */
+export const evidenceFiles: FileSurfaceDef = {
+  mod: "evidence",
+  async find(t: WsTx, a: Actor, id: string, fileId: string) {
+    if (a.role === "auditor") await scopeGuard(t, "evidence", id, "Evidence");
+    const rec = await item(t, id); const e = rec.data; const f = e.attachments.find((x) => x.id === fileId) ?? missing("File");
+    return { surface: "evidence", recordId: id, recordVersion: rec.version, recordLabel: `v${e.ver}`, fileId, name: f.name, path: f.path, sha256: f.sha256, cat: "Control" };
+  },
+};

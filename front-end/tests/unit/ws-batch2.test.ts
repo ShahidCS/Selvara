@@ -246,7 +246,7 @@ describe("Trust Center documents are granted per person, not per customer accoun
     await grant(ana, [soc.id]); await grant(ben, [pen.id]);
     expect((await data()).accounts).toHaveLength(1); // one account for the company, as before
     for (const c of [ana, ben]) expect((await call("POST", "trust-public/acme-eu/nda", {}, c)).status).toBe(200);
-    const open = async (c: Cookies, id: string) => (await call("GET", `trust-public/acme-eu/documents/${id}/link`, {}, c)).status;
+    const open = async (c: Cookies, id: string) => (await call("GET", `trust-public/acme-eu/files/${id}/download`, {}, c)).status;
     expect([await open(ana, soc.id), await open(ana, pen.id), await open(ben, pen.id), await open(ben, soc.id)]).toEqual([200, 404, 200, 404]);
     const pa = await page(ana); expect(pa.documents!.map((x) => x.name)).toEqual(["SOC 2 report"]); expect(pa.ndaCount).toBe(1); expect(pa.visitor!.account!.access).toEqual(["SOC 2 report"]);
     const pb = await page(ben); expect(pb.documents!.map((x) => x.name)).toEqual(["Pen test summary"]); expect(pb.visitor!.account!.access).toEqual(["Pen test summary"]);
@@ -266,8 +266,8 @@ describe("Trust Center documents are granted per person, not per customer accoun
     expect((await call("POST", "ws/trust/nda", {}, val.cookie)).status).toBe(200);
     const pub = body<{ public: { account: { access: string[] }; documents: { name: string }[] } }>(await call("GET", "ws/data/trust", {}, val.cookie)).public;
     expect(pub.account.access).toEqual(["Pen test summary"]); expect(pub.documents.map((x) => x.name)).toEqual(["Pen test summary"]);
-    expect((await call("GET", `ws/trust/resources/${soc.id}/link`, {}, val.cookie)).status).toBe(404);
-    expect((await call("GET", `ws/trust/resources/${pen.id}/link`, {}, val.cookie)).status).toBe(200);
+    expect((await call("GET", `files/trust/${soc.id}/${soc.id}/download`, {}, val.cookie)).status).toBe(404);
+    expect((await call("GET", `files/trust/${pen.id}/${pen.id}/download`, {}, val.cookie)).status).toBe(200);
   });
   it("viewers already on an account keep what it held; someone added later gets only their own grant", async () => {
     const { data, visit, grant, page, soc, pen } = await setup();
@@ -283,7 +283,7 @@ describe("Trust Center documents are granted per person, not per customer accoun
     expect((await data()).accounts[0].people.map((p) => `${p.email}: ${p.access.join(", ")}`)).toEqual(["ana@customer.example: SOC 2 report, Pen test summary", "ben@customer.example: Pen test summary"]);
     expect(log("trust.account.access.per_person")).toHaveLength(1);
     await call("POST", "trust-public/acme-eu/nda", {}, ben);
-    expect((await call("GET", `trust-public/acme-eu/documents/${soc.id}/link`, {}, ben)).status).toBe(404);
+    expect((await call("GET", `trust-public/acme-eu/files/${soc.id}/download`, {}, ben)).status).toBe(404);
     expect((await page(ben)).documents!.map((x) => x.name)).toEqual(["Pen test summary"]);
   });
 });

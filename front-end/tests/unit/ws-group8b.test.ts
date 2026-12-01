@@ -148,7 +148,7 @@ describe("standalone vendor portal", () => {
     // the company opens the evidence through a short link, and asks for a clarification on two questions
     const vq = body<{ questionnaires: { id: string; status: string; answers: string[] }[] }>(await call("GET", "ws/data/vendors", {}, jordan.c)).questionnaires[0];
     expect(vq.status).toBe("Submitted"); expect(vq.answers[0]).toMatch(/^Yes: Answer for G1 \[evidence: G1\.pdf\]$/);
-    expect(body<{ url: string }>(await call("POST", `ws/vendor-questionnaires/${vq.id}/files/G1/link`, {}, jordan.c)).url).toBeTruthy();
+    expect((await call("GET", `files/vendor-q/${vq.id}/G1/download`, {}, jordan.c)).status).toBe(200); // WS2: served by the server
     expect(body<{ emailed: boolean }>(await call("POST", `ws/vendor-questionnaires/${vq.id}/reopen`, { note: "Please confirm the certificate scope", questions: ["G1", "B1"] }, jordan.c)).emailed).toBe(true);
     expect(last().subject).toBe("Acme Test Co asks for a clarification");
     const token2 = tokenOf(last()); expect(token2).not.toBe(token);
@@ -227,8 +227,8 @@ describe("public Trust Center (anonymous visitors)", () => {
   it("lets a verified visitor request a document, emails the decision, and opens it only after the NDA", async () => {
     const { jordan, casey, data, approve, iso, soc } = await setup();
     await call("POST", "ws/trust/public-page", { enabled: true }, jordan.c); await approve("trust.public-page");
-    expect(body<{ url: string }>(await call("GET", `trust-public/acme-eu/documents/${iso.id}/link`)).url).toBeTruthy(); // public: anyone
-    expect((await call("GET", `trust-public/acme-eu/documents/${soc.id}/link`)).status).toBe(401);
+    expect((await call("GET", `trust-public/acme-eu/files/${iso.id}/download`)).status).toBe(200); // public: anyone
+    expect((await call("GET", `trust-public/acme-eu/files/${soc.id}/download`)).status).toBe(401);
     expect((await call("POST", "trust-public/acme-eu/requests", { resourceId: soc.id })).status).toBe(401); // verify first
     expect((await call("POST", "trust-public/acme-eu/code", { email: "buyer@hotmail.com" })).status).toBe(400); // a personal address
     expect(body<{ to: string }>(await call("POST", "trust-public/acme-eu/code", { email: "buyer@customer.example" })).to).toBe("b•••@customer.example");
@@ -241,9 +241,9 @@ describe("public Trust Center (anonymous visitors)", () => {
     const rq = (await data()).requests[0]; expect(rq.who).toBe("buyer@customer.example");
     expect((await call("POST", `ws/trust/requests/${rq.id}/approve`, { resourceIds: [soc.id] }, casey.c)).status).toBe(200);
     expect(last()).toMatchObject({ to: "buyer@customer.example", subject: "Acme Test Co Trust Center: SOC 2 report" });
-    expect((await call("GET", `trust-public/acme-eu/documents/${soc.id}/link`, {}, vc)).status).toBe(403); // the NDA first
+    expect((await call("GET", `trust-public/acme-eu/files/${soc.id}/download`, {}, vc)).status).toBe(403); // the NDA first
     expect((await call("POST", "trust-public/acme-eu/nda", {}, vc)).status).toBe(200);
-    expect(body<{ url: string }>(await call("GET", `trust-public/acme-eu/documents/${soc.id}/link`, {}, vc)).url).toBeTruthy();
+    expect((await call("GET", `trust-public/acme-eu/files/${soc.id}/download`, {}, vc)).status).toBe(200);
     expect(log("trust.nda.accepted")[0].actor).toBe("Visitor b•••@customer.example");
     // the session is bound to this company's page
     dir.addCompany("other-co", "Other Test Co");

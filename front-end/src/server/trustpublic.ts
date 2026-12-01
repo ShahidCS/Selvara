@@ -11,6 +11,9 @@
      approved. Questions to the chatbot: 20 an hour per network address, answered only from verified answers.
    - Subscriptions: verified addresses only; each update email carries a one-click unsubscribe link. A new public document is emailed to
      subscribers after its publication was approved and committed.
+   - Documents are viewed and downloaded through the server (WS2, phase 1b: GET trust-public/<code>/files/<id>/<as>, server/files/serve.ts),
+     never through a storage link: each view, preview or download counts against the open limits (60 an hour per network address, 1,000 an
+     hour per company) and is audited when it is served (file.viewed or file.downloaded).
    - Everything a visitor does is written to the company's audit log as "Visitor <masked address>" (or "Public visitor").
    - A closing company (its closure's export window, server/closing.ts) has no public page: every route answers "not available". */
 import { scalarText } from "@/server/text";
@@ -25,6 +28,8 @@ import { WsConflict, WsRefused, type Actor, type WsTx } from "./ws/store";
 import { accountFor, accountsOf, activity, personAccess, blockedBy, botAnswer, labelOf, NEEDS_PERSON, pageView, settings, visitorKey, type Chat, type Resource, type Settings, type TrustRequest } from "./ws/trust";
 import { isNdaDoc, NDA_DOCS, sectionsOf } from "@/lib/trustSections";
 import { companyClosing } from "./closing";
+import { FILE_AS, type FileAs } from "@/lib/fileAccess";
+import { serveFile } from "./files/serve";
 
 const ok = (body?: unknown, cookies?: string[]): Res => ({ status: body === undefined ? 204 : 200, body, cookies });
 const err = (status: number, error: string): Res => ({ status, body: { error } });
@@ -132,12 +137,15 @@ const nda = guard(async (d, r) => {
   });
   return out ? ok(out) : err(404, NOT_PUBLIC);
 });
-const docLink = guard(async (d, r) => {
+/** A document's file for the viewer or a download (as: view, download or preview): public documents for anyone, a document under NDA only
+ *  for the verified visitor it was granted to, after they accepted the NDA. The same checks and limits as opening it before. */
+const docFile = guard(async (d, r) => {
+  const as = r.path[4] as FileAs; if (!FILE_AS.includes(as)) return err(404, "Not found.");
   const tid = await companyOf(d, r.path[1]); if (!tid) return err(404, NOT_PUBLIC);
   if (!(await under(d, "trust-open", h(`${tid}|${r.ip}`).slice(0, 32), 60)) || !(await under(d, "trust-open-co", h(tid).slice(0, 32), 1000))) return err(429, "Too many documents opened. Please wait an hour.");
   const out = await onPage(d, r, r.path[1], async (t, _tid, _page, v) => {
     if (!sectionsOf((await settings(t)).data.sections).documents) bad(NO_DOC, 404);
-    const x = ((await t.get<Resource>("trust-resource", s(r.path[3], 20))) ?? bad(NO_DOC, 404)).data;
+    const rec = (await t.get<Resource>("trust-resource", s(r.path[3], 20))) ?? bad(NO_DOC, 404); const x = rec.data;
     if (x.access !== "Public") {
       const me = verified(v); const mine = accountFor(await accountsOf(d, t), visitorKey(d, me.email));
       if (!mine || !personAccess(mine.person).includes(x.id)) bad(NO_DOC, 404); // GAP-061: granted to this visitor
@@ -145,10 +153,10 @@ const docLink = guard(async (d, r) => {
       if (!mine!.person.nda) bad("Accept the NDA first.", 403);
     }
     if (!x.file) bad("No file has been attached to this document yet.", 404);
-    await t.audit("trust.document.viewed", `${x.name} by ${v ? maskEmail(v.email) : "a public visitor"} (public page)`, "Policy"); await activity(t, `Opened ${x.name} (public page)`);
-    return { url: await d.files.link(x.file!.path, x.file!.name, 60) };
+    return serveFile(d, r, t, { surface: "trust-public", recordId: rec.id, recordVersion: rec.version, fileId: rec.id, name: x.file!.name, path: x.file!.path, sha256: x.file!.sha256, cat: "Policy",
+      onServed: (tt, how) => activity(tt, `${how === "download" ? "Downloaded" : "Viewed"} ${x.name} (public page)`) }, as);
   });
-  return out ? ok(out) : err(404, NOT_PUBLIC);
+  return out ?? err(404, NOT_PUBLIC); // the served file (or a refusal) as serveFile answered it
 });
 const subscribe = guard(async (d, r) => {
   const out = await onPage(d, r, r.path[1], async (t, _tid, _page, v0) => {
@@ -226,7 +234,7 @@ export async function drainOutbox(d: Deps, tenantId: string, budgetMs: number) {
 export function trustPublicRoutes(): Record<string, (d: Deps, r: Req) => Promise<Res>> {
   return {
     "GET trust-public/:ref": view, "POST trust-public/:ref/code": code, "POST trust-public/:ref/verify": verify, "POST trust-public/:ref/requests": request,
-    "POST trust-public/:ref/nda": nda, "GET trust-public/:ref/documents/:id/link": docLink, "POST trust-public/:ref/subscribe": subscribe,
+    "POST trust-public/:ref/nda": nda, "GET trust-public/:ref/files/:id/:as": docFile, "POST trust-public/:ref/subscribe": subscribe,
     "POST trust-public/:ref/unsubscribe": unsubscribe, "POST trust-public/:ref/questions": ask, "POST trust-public/:ref/sign-out": (d, r) => endVisitor(d, r),
   };
 }

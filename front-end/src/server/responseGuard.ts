@@ -4,6 +4,8 @@
      - the authenticator setup key and its otpauth:// URI, while setting up an authenticator;
      - recovery codes, once, when they are issued;
      - a new API key, once, and a webhook signing secret, once.
+   And one field that is not the server's at all (WS2, phase 1b): the `content` of a file preview is the text of a file the person may
+   download anyway (its bytes are sent unchecked by the download route), so a key or token written in a document is shown as written.
    Two checks:
      1. Field names: a field whose name is credential material (password, hash, salt, token, secret, ...) is removed, unless the
         route is allowed that one field (ALLOWED below).
@@ -39,6 +41,8 @@ export const ALLOWED: Record<string, readonly string[]> = {
   "POST ws/api-keys": ["full"], // a read key is issued at once (no approval needed) and shown once
   "POST ws/api-keys/:id/reveal": ["full"], // the key, shown once to the admin who requested it
   "POST ws/webhooks/:id/secret": ["secret"], // the signing secret, shown once to the admin who added the endpoint
+  // a file preview's text (email, CSV, TXT) is the stored file's own content, served only after the same checks as its download
+  "GET files/:surface/:record/:file/:as": ["content"], "GET trust-public/:ref/files/:id/:as": ["content"], "GET vendor-portal/files/:q/:as": ["content"],
 };
 
 /** Route -> deny-listed field names that carry no secret there, at any depth: a content fingerprint, a currency code. */

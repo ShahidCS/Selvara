@@ -128,7 +128,7 @@ describe("the daily checkpoint (cron/purge)", () => {
 
   it("no route links to or removes the platform prefix", async () => {
     await people(); await cron();
-    await expect(files.link("platform/audit-checkpoints/2027-01-15.json", "x.json", 60)).rejects.toThrow(/platform objects/);
+    expect("link" in files).toBe(false); // WS2: the store makes no signed links at all; files are served by the server after their record's checks
     await expect(files.remove(["platform/audit-checkpoints/2027-01-15.json"])).rejects.toThrow(/platform objects/);
     expect(files.files.has("platform/audit-checkpoints/2027-01-15.json")).toBe(true);
   });

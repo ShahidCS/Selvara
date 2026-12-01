@@ -3,8 +3,9 @@
    owner who did not edit it (four-eyes `trust.publish`). Members who see the public page (the Viewer and Vendor roles, and admins previewing
    it) can read public documents, request access to the others, accept the NDA for their company's account, subscribe to updates and ask the
    chatbot. Deliberate differences from the demonstration, decided for production:
-   - Documents are real files (the evidence store) served through short-lived links: public ones to everyone who sees the page, the others
-     only to viewers of an active account whose NDA is accepted and whose access covers the document.
+   - Documents are real files (the evidence store) served by the server itself (WS2: GET files/trust/<id>/<id>/<as>, server/files/): public
+     ones to everyone who sees the page, the others only to viewers of an active account whose NDA is accepted and whose access covers the
+     document.
    - Approving access never marks an NDA as signed: the account waits until a viewer accepts it. The approver is never the requester, and never
      the person who unblocked the requester's domain (so one person cannot unblock and approve). Revoking and unblocking need a reason.
    - The requester is the signed-in member (their own email), at most 3 requests an hour; questions to the chatbot at most 20 an hour.
@@ -41,6 +42,8 @@ import type { Actor, Rec, WsTx } from "./store";
 import type { Vendor } from "./vendors";
 import { mailConfigured, sendMail } from "../mail";
 import { companyClosing, NOT_AVAILABLE } from "../closing";
+import { fileCan } from "@/lib/fileAccess";
+import type { FileSurfaceDef } from "../files/routes";
 
 export interface Resource { id: string; name: string; access: "Public" | "On request, NDA"; status: "Active"; editedBy: string; editedById: string; approvedBy?: string; at: string; file?: { path: string; name: string; size: number; type: string; /** WS5 */ sha256?: string; scan?: ScanRecord } }
 /** One viewer of an account: `key` is `u:<user id>` for a member or `e:<keyed hash of the address>` for a visitor; `email` is for display
@@ -218,7 +221,7 @@ export function trustRoutes(h: WsHelpers) {
   const dataOf = async (d: Deps, c: { actor: Actor }) => ok(await tx(d, c, async (t) => {
     await sweepApprovals(t, TRUST_KINDS);
     const pending = await pendingOf(t, TRUST_KINDS);
-    const resources = (await t.list<Resource>("trust-resource")).map((x) => ({ ...x.data, file: x.data.file ? { name: x.data.file.name, size: x.data.file.size } : undefined, publishPending: pending.find((a) => a.payload.resourceId === x.id)?.id }));
+    const resources = (await t.list<Resource>("trust-resource")).map((x) => ({ ...x.data, file: x.data.file ? { name: x.data.file.name, size: x.data.file.size, can: fileCan("trust", c.actor.role) } : undefined, publishPending: pending.find((a) => a.payload.resourceId === x.id)?.id }));
     const pub = await publicView(d, t, c.actor);
     // a member outside administration gets only the documents the page shows them (none when the company does not publish documents)
     if (trustManageBlock(c.actor.role)) { const seen = new Set((pub.documents ?? []).map((x) => x.id)); return { resources: resources.filter((x) => seen.has(x.id)).map((x) => ({ id: x.id, name: x.name, access: x.access, status: x.status, file: x.file ? { name: x.file.name } : undefined })), public: pub, filesConfigured: false }; }
@@ -412,23 +415,6 @@ export function trustRoutes(h: WsHelpers) {
   });
 
   /* ----- what visitors do ----- */
-  const link = visitor(async (d, t, _b, p, me) => {
-    const rec = (await t.get<Resource>("trust-resource", str(p[3], 20))) ?? missing("Resource"); const x = rec.data;
-    if (trustManageBlock(me.role)) {
-      // outside administration: only what the page shows this member (documents published, and one under NDA only once granted to them)
-      if (!sectionsOf((await settings(t)).data.sections).documents) missing("Resource");
-      if (x.access !== "Public") {
-        const mine = accountFor(await accountsOf(d, t), memberKey(me.id));
-        if (!mine || !personAccess(mine.person).includes(x.id)) missing("Resource"); // GAP-061: granted to this person
-        if (!x.file) invalid("No file has been attached to this document yet.");
-        if (!mine!.person.nda) refuse("Accept the NDA first.");
-      }
-    }
-    if (!x.file) invalid("No file has been attached to this document yet.");
-    const url = await d.files.link(x.file!.path, x.file!.name, 60);
-    await t.audit("trust.document.viewed", `${x.name} by ${me.name}`, "Policy"); await activity(t, `Opened ${x.name}`);
-    return { url };
-  });
   /** A member asks for documents under NDA (naming none: their names are not shown) with a reason; a public document is opened directly. */
   const requestAccess = visitor(async (d, t, b, _p, me) => {
     if (!sectionsOf((await settings(t)).data.sections).documents) missing("Resource");
@@ -478,7 +464,33 @@ export function trustRoutes(h: WsHelpers) {
     "GET ws/data/trust": data,
     "POST ws/trust/requests/:id/approve": approve, "POST ws/trust/requests/:id/deny": deny, "POST ws/trust/accounts/:id/revoke": revoke,
     "POST ws/trust/blocked-domains": block, "POST ws/trust/blocked-domains/:domain/delete": unblock, "POST ws/trust/chatbot": chatbot, "POST ws/trust/public-page": publicPage, "POST ws/trust/sections": sections,
-    "POST ws/trust/resources": publish, "POST ws/trust/resources/:id/visibility": visibility, "POST ws/trust/resources/:id/file": upload, "GET ws/trust/resources/:id/link": link,
+    "POST ws/trust/resources": publish, "POST ws/trust/resources/:id/visibility": visibility, "POST ws/trust/resources/:id/file": upload,
     "POST ws/trust/access-requests": requestAccess, "POST ws/trust/nda": nda, "POST ws/trust/subscriptions": subscribe, "POST ws/trust/questions": ask,
   };
 }
+
+/** WS2: a Trust Center document for the viewer or a download by a member. Administration (admins, owners) opens any document; anyone else
+ *  only what the page shows them: the documents section is published, and a document under NDA is granted to them (GAP-061; otherwise it
+ *  does not exist: 404) and they accepted the NDA. While the company is closing, members outside administration open nothing. A document
+ *  holds one file, so its file id is the document id. Opening it is also recorded in the Trust Center's activity. */
+export const trustFiles: FileSurfaceDef = {
+  mod: "trust",
+  async before(d, a, closing) { if (trustManageBlock(a.role) && (closing || (await companyClosing(d, a.tenantId)))) refuse(NOT_AVAILABLE); },
+  async find(t, a, id, fileId, d) {
+    const rec = (await t.get<Resource>("trust-resource", str(id, 20))) ?? missing("Resource"); const x = rec.data;
+    if (fileId !== rec.id) missing("File");
+    if (trustManageBlock(a.role)) {
+      // outside administration: only what the page shows this member (documents published, and one under NDA only once granted to them)
+      if (!sectionsOf((await settings(t)).data.sections).documents) missing("Resource");
+      if (x.access !== "Public") {
+        const mine = accountFor(await accountsOf(d, t), memberKey(a.id));
+        if (!mine || !personAccess(mine.person).includes(x.id)) missing("Resource"); // GAP-061: granted to this person
+        if (!x.file) invalid("No file has been attached to this document yet.");
+        if (!mine!.person.nda) refuse("Accept the NDA first.");
+      }
+    }
+    if (!x.file) invalid("No file has been attached to this document yet.");
+    return { surface: "trust", recordId: rec.id, recordVersion: rec.version, fileId: rec.id, name: x.file!.name, path: x.file!.path, sha256: x.file!.sha256, cat: "Policy",
+      onServed: (tt, as) => activity(tt, `${as === "download" ? "Downloaded" : "Viewed"} ${x.name}`) };
+  },
+};

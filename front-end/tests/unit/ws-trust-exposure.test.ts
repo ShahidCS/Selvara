@@ -80,7 +80,7 @@ describe("Trust Center sections (F1-02)", () => {
     for (const p of await both()) for (const k of ["faq", "subprocessors", "updates", "documents", "ndaCount", "controls"]) expect(p, k).not.toHaveProperty(k);
     expect(JSON.stringify(await page())).not.toContain("ISO certificate");
     expect((await data(val.c)).resources).toEqual([]); // nothing to open either
-    expect((await call("GET", `trust-public/acme-eu/documents/${(await data()).resources[0].id}/link`)).status).toBe(404);
+    expect((await call("GET", `trust-public/acme-eu/files/${(await data()).resources[0].id}/download`)).status).toBe(404);
     expect((await call("POST", "ws/trust/sections", { section: "faq", on: false }, jordan.c)).status).toBe(400); // already hidden
     expect((await call("POST", "ws/trust/sections", { section: "faq", on: true }, val.c)).status).toBe(403); // admins and owners only
     expect((await call("POST", "ws/trust/sections", { section: "faq", on: true }, jordan.c)).body).toMatchObject({ on: true, pending: false }); // on again at once
@@ -126,7 +126,7 @@ describe("Documents under NDA (F1-02)", () => {
     expect(after.visitor!.account).toEqual({ company: "Customer", nda: "Pending", access: ["SOC 2 report"] });
     expect(after.visitor!.requests[0].resource).toBe("Documents under NDA: SOC 2 report");
     expect(names(await page())).toEqual(["ISO certificate"]); // still nothing named for anyone else
-    expect((await call("GET", `trust-public/acme-eu/documents/${pen.id}/link`, {}, vc)).status).toBe(404); // not granted
+    expect((await call("GET", `trust-public/acme-eu/files/${pen.id}/download`, {}, vc)).status).toBe(404); // not granted
     expect(log("trust.access.approved").at(-1)!.target).toContain("SOC 2 report");
     void jordan;
   });
@@ -151,12 +151,12 @@ describe("NDA per person and stable references (F1-02)", () => {
     const acc = (await data()).accounts; expect(acc).toHaveLength(1); // one account for the company
     expect((await call("POST", "trust-public/acme-eu/nda", {}, a)).status).toBe(200);
     expect((await call("POST", "trust-public/acme-eu/nda", {}, a)).status).toBe(409); // already accepted, by them
-    expect(body<{ url: string }>(await call("GET", `trust-public/acme-eu/documents/${soc.id}/link`, {}, a)).url).toBeTruthy();
-    expect(body<{ error: string }>(await call("GET", `trust-public/acme-eu/documents/${soc.id}/link`, {}, b))).toEqual({ error: "Accept the NDA first." });
+    expect((await call("GET", `trust-public/acme-eu/files/${soc.id}/download`, {}, a)).status).toBe(200);
+    expect(body<{ error: string }>(await call("GET", `trust-public/acme-eu/files/${soc.id}/download`, {}, b))).toEqual({ error: "Accept the NDA first." });
     expect((await page(b)).visitor!.account!.nda).toBe("Pending");
     expect((await data()).accounts[0].people).toEqual([{ email: "ana@customer.example", nda: expect.stringMatching(/^Accepted /), access: ["SOC 2 report"] }, { email: "ben@customer.example", nda: "Pending", access: ["SOC 2 report"] }]); // each granted it (GAP-061)
     expect((await call("POST", "trust-public/acme-eu/nda", {}, b)).status).toBe(200);
-    expect((await call("GET", `trust-public/acme-eu/documents/${soc.id}/link`, {}, b)).status).toBe(200);
+    expect((await call("GET", `trust-public/acme-eu/files/${soc.id}/download`, {}, b)).status).toBe(200);
     // the address is not the stored reference: the account keeps a keyed hash for each visitor
     const stored = await ws.tx({ id: "", name: "t", role: "admin", tenantId: ACME, ip: "x" }, clock, async (t) => (await t.list<{ people: { key: string }[] }>("trust-account"))[0].data.people.map((p) => p.key));
     for (const k of stored) { expect(k).toMatch(/^e:[0-9a-f]{40}$/); expect(k).not.toContain("customer"); }
@@ -168,7 +168,7 @@ describe("NDA per person and stable references (F1-02)", () => {
     await call("POST", `ws/trust/requests/${(await data()).requests[0].id}/approve`, { resourceIds: [soc.id] }, casey.c);
     await call("POST", "trust-public/acme-eu/nda", {}, vc);
     await ws.tx({ id: "", name: "t", role: "admin", tenantId: ACME, ip: "x" }, clock, async (t) => { const r = (await t.get<{ name: string }>("trust-resource", soc.id))!; await t.update("trust-resource", r.id, { ...r.data, name: "SOC 2 Type II report 2026" }, r.version); });
-    expect((await call("GET", `trust-public/acme-eu/documents/${soc.id}/link`, {}, vc)).status).toBe(200);
+    expect((await call("GET", `trust-public/acme-eu/files/${soc.id}/download`, {}, vc)).status).toBe(200);
     expect((await data()).accounts[0]).toMatchObject({ accessIds: [soc.id], access: ["SOC 2 Type II report 2026"] });
   });
   it("migrates accounts from before: names become ids, unknown names are dropped and logged, an account-wide NDA counts for nobody", async () => {
@@ -179,15 +179,15 @@ describe("NDA per person and stable references (F1-02)", () => {
     const vc = await visit("buyer@customer.example");
     const p = await page(vc);
     expect(p.visitor!.account).toEqual({ company: "Customer", nda: "Pending", access: ["SOC 2 report"] });
-    expect((await call("GET", `trust-public/acme-eu/documents/${soc.id}/link`, {}, vc)).body).toEqual({ error: "Accept the NDA first." });
+    expect((await call("GET", `trust-public/acme-eu/files/${soc.id}/download`, {}, vc)).body).toEqual({ error: "Accept the NDA first." });
     expect(log("trust.account.access.dropped").map((x) => x.target)).toEqual(['Customer: "Retired policy" matches no document, access removed']);
     const stored = await ws.tx({ id: "", name: "t", role: "admin", tenantId: ACME, ip: "x" }, clock, async (t) => (await t.get<{ access: string[]; people: { key: string; email: string }[] }>("trust-account", "TA-90"))!.data);
     expect(stored.access).toEqual([soc.id]); // saved back as ids
     expect(stored.people.find((x) => x.email === "val@customer.example")!.key).toBe(`u:${val.id}`); // a member is held by user id
     // the member viewer from the old record keeps the grant and accepts the NDA for themselves
-    expect((await call("GET", `ws/trust/resources/${soc.id}/link`, {}, val.c)).body).toEqual({ error: "Accept the NDA first." });
+    expect((await call("GET", `files/trust/${soc.id}/${soc.id}/download`, {}, val.c)).body).toEqual({ error: "Accept the NDA first." });
     expect((await call("POST", "ws/trust/nda", {}, val.c)).status).toBe(200);
-    expect((await call("GET", `ws/trust/resources/${soc.id}/link`, {}, val.c)).status).toBe(200);
+    expect((await call("GET", `files/trust/${soc.id}/${soc.id}/download`, {}, val.c)).status).toBe(200);
     expect((await data()).accounts[0].people).toEqual([{ email: "buyer@customer.example", nda: "Pending", access: ["SOC 2 report"] }, { email: "val@customer.example", nda: expect.stringMatching(/^Accepted /), access: ["SOC 2 report"] }]); // viewers from before keep what the account held (GAP-061)
     expect(log("trust.account.access.dropped")).toHaveLength(1); // migrated once
   });

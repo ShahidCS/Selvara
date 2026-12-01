@@ -24,8 +24,10 @@
      questions, which reopens only those (each needs a new comment, and a "Yes" new evidence) and makes a new version.
    - Files go through the platform's upload check (server/upload, WS5): name, the vendor portal's allowlist (documents, spreadsheets,
      presentations and email; no pictures), the company's size limit, content and active content, and the malware scanner when one is
-     configured (owner's decision D2, docs/security/CONTROLS.md DATA-09). They are stored privately and served to the company only through
-     60-second download links.
+     configured (owner's decision D2, docs/security/CONTROLS.md DATA-09). They are stored privately and served only by the server (WS2,
+     phase 1b, server/files/serve.ts): to the company's admins and owners (GET files/vendor-q/...), and to the vendor contact themselves,
+     signed in with the second step, for the files now attached to their own questionnaire while its link is live (GET
+     vendor-portal/files/<question>/<as>, at most 120 an hour), each view and download audited, attributed to the contact.
    - Everything the vendor does is written to the company's audit log, attributed to the vendor contact (masked address). */
 import { scalarText } from "@/server/text";
 import { createHash, randomBytes } from "node:crypto";
@@ -44,6 +46,8 @@ import { newSecret, otpauthUri, verifyTotp } from "@/lib/totp";
 import { MFA } from "@/lib/accountSecurity";
 import { generateRecoveryCodes } from "@/lib/me";
 import { companyStopped, NOT_AVAILABLE } from "./closing";
+import { FILE_AS, type FileAs } from "@/lib/fileAccess";
+import { serveFile } from "./files/serve";
 
 export interface PortalQuestion { domain: string; id: string; text: string; critical: boolean; evidence: string }
 export const PORTAL_QUESTIONS = (questions as { questions: PortalQuestion[] }).questions;
@@ -310,6 +314,20 @@ const upload = signedIn(async (d, r, v) => {
   if (out && replaced) await d.files.remove([replaced]).catch(() => undefined); // a file replaced before submission is not kept
   return out ? ok(out) : err(404, DEAD);
 });
+/** WS2: the vendor contact views or downloads a file they attached (as: view, download or preview). Only in their own signed-in session with
+ *  the second step (signedIn), only on their own questionnaire while its link is live, only the file now on that question (a file replaced
+ *  before submission is gone). At most 120 opens an hour per contact. Each view and download is audited, attributed to the contact. */
+const ownFile = signedIn(async (d, r, v) => {
+  const as = r.path[3] as FileAs; if (!FILE_AS.includes(as)) return err(404, "Not found.");
+  const qid = s(r.path[2], 10); if (!PORTAL_QUESTIONS.some((q) => q.id === qid)) return err(404, "Question not found.");
+  if (!(await under(d, `vopen-${v.tenantId}`, h(v.email).slice(0, 32), 120))) return err(429, "Too many files opened in the last hour. Please wait, then try again.");
+  const out = await withQ(d, v.tenantId, v.subject, visitorActor(v.tenantId, v.email, r.ip), async (t, rec, p) => {
+    if (!live(p, t.now) || p.email !== v.email) return null;
+    const f = p.items[qid]?.file; if (!f) return err(404, "File not found.");
+    return serveFile(d, r, t, { surface: "vendor-portal", recordId: rec.id, recordLabel: `version ${p.version}`, recordVersion: rec.version, fileId: qid, name: f.name, path: f.path, sha256: f.sha256, cat: "Vendor" }, as);
+  });
+  return out ?? err(404, DEAD);
+});
 const submit = signedIn(async (d, r, v) => {
   const out = await withQ(d, v.tenantId, v.subject, visitorActor(v.tenantId, v.email, r.ip), async (t, rec, p) => {
     if (!live(p, t.now) || p.email !== v.email) return null;
@@ -340,7 +358,7 @@ export function vendorPortalRoutes(): Record<string, (d: Deps, r: Req) => Promis
   return {
     "POST vendor-portal/open": open, "POST vendor-portal/verify-email": verifyEmail, "POST vendor-portal/verify-code": verifyCode,
     "POST vendor-portal/mfa/enroll": mfaEnroll, "POST vendor-portal/mfa/confirm": mfaConfirm, "POST vendor-portal/mfa/verify": mfaVerify,
-    "GET vendor-portal/questionnaire": get, "POST vendor-portal/draft": draft, "POST vendor-portal/files/:q": upload, "POST vendor-portal/submit": submit,
+    "GET vendor-portal/questionnaire": get, "POST vendor-portal/draft": draft, "POST vendor-portal/files/:q": upload, "GET vendor-portal/files/:q/:as": ownFile, "POST vendor-portal/submit": submit,
     "POST vendor-portal/sign-out": (d, r) => endVisitor(d, r),
   };
 }

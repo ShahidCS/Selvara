@@ -184,7 +184,7 @@ describe("evidence", () => {
     expect(body<{ evidence: { review: { status: string } }[] }>(await call("GET", "ws/data/evidence", {}, owen.cookie)).evidence[0].review.status).toBe("Pending review");
     expect(log("evidence.review.reset").length).toBe(1);
   });
-  it("files: checked by type, size and content, stored under the company, downloadable through a short link, audited", async () => {
+  it("files: checked by type, size and content, stored under the company, downloaded through the server, audited", async () => {
     const jordan = await member("jordan@acme.example", "admin", "Jordan Avery");
     const id = body<{ id: string }>(await call("POST", "ws/evidence", { name: "Firewall config", type: "PDF" }, jordan.cookie)).id;
     const up = (name: string, bytes: Uint8Array) => call("POST", `ws/evidence/${id}/files`, { name }, jordan.cookie, bytes);
@@ -205,9 +205,9 @@ describe("evidence", () => {
     const att = ev.evidence[0].attachments[0];
     expect(att.name).toBe("firewall.pdf"); expect(att.path).toBeUndefined(); // the storage path stays on the server
     expect(att.scan).toEqual({ status: "Not scanned" }); // WS5: no scanner configured in this test
-    const link = body<{ url: string }>(await call("POST", `ws/evidence/${id}/files/${f}/download`, {}, jordan.cookie));
-    expect(link.url).toMatch(/expires=60/);
-    expect(log("evidence.attachment.downloaded").length).toBe(1);
+    const got = await call("GET", `files/evidence/${id}/${f}/download`, {}, jordan.cookie); // WS2: the bytes, served by the server
+    expect(Buffer.from(got.bytes!).equals(Buffer.from(pdf))).toBe(true); expect(got.headers?.["content-disposition"]).toMatch(/^attachment; .*firewall\.pdf/);
+    expect(log("file.downloaded").length).toBe(1);
     expect((await call("POST", `ws/evidence/${id}/files/${f}/remove`, {}, jordan.cookie)).status).toBe(204);
     expect(files.files.size).toBe(0);
   });
