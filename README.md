@@ -1,6 +1,4 @@
-# {{PRODUCT_NAME}}
-
-> **About the name.** `{{PRODUCT_NAME}}` stands for the product's name throughout this guide (currently "Selvara"; the product will be renamed). Code identifiers keep their current names: the `selvara_app` database role, package names, cookie names and the `demo.selvara.test` demonstration addresses.
+# Selvara
 
 > **Draft for review.** Deployment and security configuration require technical, security and management review before production use. This guide describes the code as built; where something is not built it says "Not implemented".
 
@@ -13,7 +11,7 @@
 ![Release: v0.4.9](https://img.shields.io/badge/release-v0.4.9-5b36e0)
 ![Status: server built, in review](https://img.shields.io/badge/status-server%20built%2C%20in%20review-blue)
 
-> **Status: v0.4.9 released (1 Dec 2026); v0.4.8 in production; owner setup and review pending.** Every module runs on the server (Next.js API routes on Supabase Postgres with row level security per company, Supabase Auth with MFA). The same app also builds as a demonstration on synthetic in-browser data. See [Project status](#project-status).
+> **Status: v0.4.9 released and in production (1 Dec 2026); owner setup and review pending.** Every module runs on the server (Next.js API routes on Supabase Postgres with row level security per company, Supabase Auth with MFA). The same app also builds as a demonstration on synthetic in-browser data. See [Project status](#project-status).
 
 ![Overview dashboard](docs/screenshots/01-overview.png)
 
@@ -35,9 +33,9 @@
 
 ## 1. Overview
 
-### What {{PRODUCT_NAME}} does
+### What Selvara does
 
-Compliance work usually lives in spreadsheets, shared drives and email. {{PRODUCT_NAME}} brings it into one workspace:
+Compliance work usually lives in spreadsheets, shared drives and email. Selvara brings it into one workspace:
 
 - **One control library, many frameworks.** Each control is mapped to the requirements of the standards and regulations in scope, so one piece of evidence supports several frameworks.
 - **Readiness you can defend.** Framework readiness is computed requirement by requirement from the status of the mapped controls, not typed in.
@@ -46,7 +44,7 @@ Compliance work usually lives in spreadsheets, shared drives and email. {{PRODUC
 
 It is designed for **regulated sectors** (banks and financial institutions, critical-infrastructure operators and similar), where segregation of duties and defensible audit trails are mandatory.
 
-| Audience | What they do in {{PRODUCT_NAME}} |
+| Audience | What they do in Selvara |
 |---|---|
 | CISOs and security leaders | Posture and framework readiness, risk decisions, board packs |
 | Compliance, GRC and risk teams | Control library, framework mappings, risk register, policy lifecycle |
@@ -76,7 +74,7 @@ Each link opens the module's workflow page (section 5). The full set of routes i
 
 ### Tenancy model in one paragraph
 
-{{PRODUCT_NAME}} is multi-tenant in **one Postgres database**: every company's rows carry its `tenant_id`, and row level security limits each request to the signed-in person's company. The server connects as `selvara_app`, a role that cannot bypass row level security, and sets the company and person for each transaction. A person can belong to several companies with one role in each; a session is bound to one company at a time, and switching is audited. Platform staff (the operator) are a separate kind of account with no access to company data except a read-only support session that the company has granted. A database (or schema) per tenant is a design option for a later version and is **not implemented**.
+Selvara is multi-tenant in **one Postgres database**: every company's rows carry its `tenant_id`, and row level security limits each request to the signed-in person's company. The server connects as `selvara_app`, a role that cannot bypass row level security, and sets the company and person for each transaction. A person can belong to several companies with one role in each; a session is bound to one company at a time, and switching is audited. Platform staff (the operator) are a separate kind of account with no access to company data except a read-only support session that the company has granted. A database (or schema) per tenant is a design option for a later version and is **not implemented**.
 
 ### Standards and frameworks covered
 
@@ -112,7 +110,7 @@ All screenshots use synthetic data. Workspace screens are from the demonstration
 | Server (API, database, authentication, sessions, tenant isolation) | **Built**: every module ([production programme](docs/architecture/PRODUCTION_PROGRAMME.md)) |
 | Segregation of duties | Enforced on the server and in the database; mirrored in the UI. Findings and fixes: [gap report](docs/rbac-gap-report.md) |
 | Automated tests and CI/CD | Unit, database-isolation and end-to-end suites; security gates; staging previews; signed-tag releases |
-| Production | **v0.4.8 deployed** (30 Nov 2026). v0.4.9 (security batches 1 to 4: 22 access-control findings, a readiness check after deploys, HSTS preload) deploys when its signed tag is approved; **run migrations 0020, 0021 and 0022 on the production database first, and make sure every super admin has a passkey** ([CHANGELOG](CHANGELOG.md)); owner setup and review pending |
+| Production | **v0.4.9 deployed** (1 Dec 2026): security batches 1 to 4 (22 access-control findings), a readiness check after deploys, HSTS preload; schema 22 ([CHANGELOG](CHANGELOG.md)). Owner setup and review pending |
 | Back-end v2 (redesign) | Design approved through an independent audit; readiness gate **No-Go** until budget, vendor facts, open decisions and legal assumptions are settled ([backend-v2](docs/architecture/backend-v2/README.md)) |
 
 What production still needs: the owner setup in section 3 (production reviewer, platform super admins, the first company, an email provider, a separate staging database), the technical, security and management review, and the items listed as **Not implemented** in this guide and in the [gap report](docs/rbac-gap-report.md).
@@ -157,14 +155,14 @@ flowchart LR
 | Web app | One Next.js 16 application (Pages Router, React 19, TypeScript) in `front-end/`. The browser code only mirrors the rules; the server enforces them. |
 | Server API | Next.js API routes under `front-end/src/server`, one entry point (`src/pages/api/[...path].ts`). Every write is checked for the site's origin; every response passes a guard that strips credential fields. Without its required settings the API answers 503 and the demonstration is unaffected. |
 | Database | Supabase Postgres. Migrations `supabase/migrations/0001` to `0022`. Workspace records live in one generic table (`ws_records`, per company), platform records in `platform_records`. The server refuses to run on an older schema. |
-| Authentication | Supabase Auth for passwords and TOTP; passkeys (WebAuthn) for platform super admins; sessions in an HttpOnly, Secure, SameSite=Strict `__Host-` cookie. |
+| Authentication | Supabase Auth for passwords and TOTP; passkeys (WebAuthn) for platform super admins, asked again to start every elevation; an authenticator app (TOTP) for vendor portal contacts after their emailed code; sessions in an HttpOnly, Secure, SameSite=Strict `__Host-` cookie. |
 | File storage | One private Supabase Storage bucket. Paths start with the company's id; downloads are signed links valid for 60 seconds. |
-| Background jobs | One: the daily retention purge (`/api/cron/purge`, Vercel Cron, `CRON_SECRET`). It is report-only for its first 30 days; switching deletion on needs two platform super admins. Agent schedules, integration syncs, automatic invoicing, rate refresh and email digests are **not implemented**. |
+| Background jobs | One: the daily retention purge (`/api/cron/purge`, Vercel Cron, `CRON_SECRET`). It is report-only for its first 30 days; switching deletion on needs two platform super admins. It also deletes companies whose approved closure has passed its 30-day export window (section 3.5), even while retention deletion is off. Agent schedules, integration syncs, automatic invoicing, rate refresh and email digests are **not implemented**. |
 | Demonstration build | The same app built with `NEXT_PUBLIC_API_MODE=mock` runs on synthetic data in the browser, with demo accounts. It is not a security boundary. |
 
-**Tenant routing.** There is no per-company domain. A person signs in once; the session carries their company and their role there, read again from the membership on every request. People join a company by its company code (an admin approves) or by an emailed invitation. External visitors reach a company's public Trust Center at `/trust/<company-code>` and the vendor portal at `/vendor-portal` with an emailed one-time code.
+**Tenant routing.** There is no per-company domain. A person signs in once; the session carries their company and their role there, read again from the membership on every request. People join a company by its company code (an admin approves) or by an emailed invitation. External visitors reach a company's public Trust Center at `/trust/<company-code>` and the vendor portal at `/vendor-portal` with an emailed one-time code followed by an authenticator app code.
 
-**Tamper-evident audit log.** Each company (and the platform) has its own SHA-256 hash chain in `audit_log`: every entry commits to the previous one, and a database trigger refuses any update or delete (append-only), for every role, Super Admin included. Company admins can verify their chain and export SHA-256 evidence packages; platform staff verify the platform chain. Personal data in entries written since migration 0014 is committed through a salted hash, so an approved account erasure can remove a person's details without breaking the chain. Limits: the chain is not anchored outside the database, and verification does not compare the newest entry with the stored chain head ([gap report](docs/rbac-gap-report.md), GAP-069).
+**Tamper-evident audit log.** Each company (and the platform) has its own SHA-256 hash chain in `audit_log`: every entry commits to the previous one, and a database trigger refuses any update or delete (append-only), for every role, Super Admin included. It has two narrow exceptions, each usable only inside one database function: redacting a person's details after an approved erasure, and deleting a closed company's own entries after its export window (section 3.5). Company admins can verify their chain and export SHA-256 evidence packages; platform staff verify the platform chain. Verification also compares the newest entry with the stored chain head, so removing the newest entries is detected (migration 0020). Every audit export, evidence package and engagement report records the chain head it was taken from; giving that head back to Verify proves the log still contains it, even if the chain was rewritten inside the database. Personal data in entries written since migration 0014 is committed through a salted hash, so an approved account erasure can remove a person's details without breaking the chain. Limit: entries newer than the last head kept outside Selvara are protected only by the database; a signed checkpoint stored outside the database is an open owner decision (CONTROLS LOG-05).
 
 ---
 
@@ -191,7 +189,7 @@ Server variables are set in the hosting provider's environment settings, per env
 |---|---|---|---|---|
 | `NEXT_PUBLIC_API_MODE` | Yes (build) | `http` builds the production app; `mock` builds the demonstration. Production takes it from the GitHub environment variable `API_MODE` | `http` | N |
 | `NEXT_PUBLIC_API_BASE_URL` | Yes for `http` | Base URL of the API; deployed builds use the same origin | `/api` | N |
-| `SITE_URL` | Yes | The deployment's address: checked as the origin of every write and used as the passkey relying party | `https://grc.example.com` | N |
+| `SITE_URL` | Yes | The deployment's address: checked as the origin of every write and used as the passkey relying party | `https://selvara.example.com` | N |
 | `SUPABASE_URL` | Yes | Supabase project URL | `https://<project-ref>.supabase.co` | N |
 | `SUPABASE_ANON_KEY` | Yes | Supabase public key (server use only) | `<SUPABASE_ANON_KEY>` | N (keep private) |
 | `SUPABASE_SERVICE_ROLE_KEY` | Yes | Supabase service key for the authentication tables | `<SUPABASE_SERVICE_ROLE_KEY>` | **Y** |
@@ -201,7 +199,7 @@ Server variables are set in the hosting provider's environment settings, per env
 | `MATCH_KEY_SECRET` | Recommended | Keys the repeat-request match for requests to join; set once and keep | `<48 random bytes, base64>` | **Y** |
 | `CRON_SECRET` | Recommended | Bearer token for the daily purge job; without it the job does not run | `<48 random bytes, base64>` | **Y** |
 | `EVIDENCE_BUCKET` | Optional | Name of the private evidence bucket (default `evidence`) | `evidence` | N |
-| `MAIL_PROVIDER`, `MAIL_FROM` | Optional (needed in practice) | Email provider and sender | `resend`, `GRC <no-reply@example.com>` | N |
+| `MAIL_PROVIDER`, `MAIL_FROM` | Optional (needed in practice) | Email provider and sender | `resend`, `Selvara <no-reply@example.com>` | N |
 | `MAIL_API_KEY` | Optional (needed in practice) | Email provider key | `<MAIL_API_KEY>` | **Y** |
 | `SUPPORT_INBOX_EMAIL` | Optional | Where new help-centre questions are announced | `support@example.com` | N |
 | `ANTHROPIC_API_KEY`, `SELVARA_AI_MODEL` | Optional | AI assistant and AI features; a default model is built in | `<ANTHROPIC_API_KEY>` | **Y** (key) |
@@ -231,9 +229,9 @@ The full list with comments is [`front-end/.env.example`](front-end/.env.example
 |---|---|
 | Create a company | Admin Console › Customers: an elevated platform super admin requests it and a second elevated super admin approves; the first company admin is invited by email (72 hours). Or, at bootstrap, `select public.bootstrap_company('<company-code>', '<Company name>', '<admin email>')`. |
 | Second company admin | Through the app once a second admin exists; before that, `select public.add_company_admin('<company-code>', '<member email>')`. |
-| Suspend / reactivate | Admin Console, four-eyes between two elevated super admins. |
+| Suspend / reactivate | Admin Console, four-eyes between two elevated super admins; refused while a closure is open. |
 | Remove a person | People › Offboard (a privileged person needs a second admin or owner). Account erasure on request: Admin Console › Platform Security, four-eyes, completed after 14 days. |
-| Close or delete a company, export its data at end of contract | **Not implemented** ([gap report](docs/rbac-gap-report.md), GAP-077). |
+| Close and delete a company at end of contract | Admin Console › Customers › Close company: an elevated super admin requests it with a reason and a ticket, a second elevated super admin approves. The company is suspended at once; for 30 days its admins and owners can still sign in to read and export, nothing else; two super admins can cancel in that time. Afterwards the daily purge job has the database delete the workspace, files, settings, memberships and audit chain (migration 0022); billing records and the company row are kept. Not yet: the vendor portal, public Trust Center and API keys stay as under suspension during the window, and billing does not stop by itself. |
 
 ### 3.6 Build and deploy
 
@@ -247,7 +245,7 @@ Details: [`docs/security/PIPELINE.md`](docs/security/PIPELINE.md).
 ### 3.7 First-run bootstrap
 
 1. Run the migrations (3.4) and set the variables (3.2). Check `GET /api/system/ready` answers `{"ready":true}`.
-2. **Platform super admins (two):** create each in Supabase Auth (auto-confirmed), insert a `profiles` row and a `platform_staff` row with role `super` (SQL in [SUPABASE.md](docs/guides/SUPABASE.md) section 5). Each adds a passkey at first sign-in. Two are needed for every four-eyes action in the Admin Console.
+2. **Platform super admins (two):** create each in Supabase Auth (auto-confirmed), insert a `profiles` row and a `platform_staff` row with role `super` (SQL in [SUPABASE.md](docs/guides/SUPABASE.md) section 5). Each adds a passkey at first sign-in; the same passkey is needed to start every elevation, with no fallback. Two are needed for every four-eyes action in the Admin Console.
 3. **First company and its admin:** through the Admin Console (two super admins), or `bootstrap_company` for a profile created as in step 2 but without the `platform_staff` row. Platform staff can never be company members.
 4. **Second company admin:** as in 3.5, so the company's four-eyes rules can work.
 
@@ -257,7 +255,7 @@ Details: [`docs/security/PIPELINE.md`](docs/security/PIPELINE.md).
 |---|---|
 | Email | Invitations and first-admin links are sent only by email. Without an email provider they are not delivered. |
 | SSO (SAML, OIDC), SCIM | **Not implemented.** |
-| MFA | Mandatory for everyone and not a company setting: an authenticator app (TOTP, at most two per person, ten recovery codes) for company members and platform support; a passkey for platform super admins. Enable TOTP in Supabase Auth; turn phone factors off. |
+| MFA | Mandatory for everyone and not a company setting: an authenticator app (TOTP, at most two per person, ten recovery codes) for company members and platform support; an authenticator app (ten recovery codes) for vendor portal contacts; a passkey for platform super admins. Enable TOTP in Supabase Auth; turn phone factors off. |
 | Sessions | 15 minutes idle for Company Admins and platform staff, 30 minutes for everyone else, 12 hours at most; sensitive changes ask for the password again within 5 minutes. Sign-out ends the server session and clears the site's storage. |
 | Sign-in protection | Per-company lockout preset (Standard, Strict, PCI DSS v4 or Custom), a proof-of-work check after failures, and network-address blocking that escalates up to 24 hours. |
 | Passwords | 12 to 128 characters, no composition rules, common-password list. Breached passwords are **not refused yet**: Supabase leaked-password protection (Pro plan) provides that check and is switched on before go-live ([SUPABASE.md](docs/guides/SUPABASE.md) section 6; gap report GAP-075). |
@@ -329,11 +327,11 @@ More cases: [SUPABASE.md](docs/guides/SUPABASE.md), "Troubleshooting".
 | Vendor Contact (`vendor`) | Only the questionnaires sent to them | Suppliers | Invitation or role change; also account-less portal visitors | As above |
 | Trust Center Viewer (`viewer`) | Trust Center only | Customers | Allowed by the database but not assignable in the app | As above |
 
-Platform staff never see company data, except a **read-only support session** (members, sign-in setting and audit log only) during a support grant the company's admin gave (at most 8 hours; a session at most 60 minutes). Every Admin Console change needs a live **elevation** (reason, ticket, at most 60 minutes), and the sensitive ones a second super admin.
+Platform staff never see company data, except a **read-only support session** (members, sign-in setting and audit log only) during a support grant the company's admin gave (at most 8 hours; a session at most 60 minutes). Every Admin Console change needs a live **elevation** (reason, ticket, a fresh passkey confirmation, at most 60 minutes), and the sensitive ones a second super admin.
 
 **Rules about one record**, shown as conditions (⚠️) in the tables rather than as roles: risk owner; control owner; policy owner, approver and last editor; evidence collector and contributors; issue owner; questionnaire author; Trust Center document editor; a named approver's 1 to 14 day delegation. The common rule: nobody approves their own request, their own edit or a request about themselves.
 
-**External people without an account:** vendor-portal visitors and Trust Center visitors prove an email address with a one-time code (15 minutes idle, 8 hours at most, one company and one purpose); anonymous visitors see only what a company publishes.
+**External people without an account:** vendor-portal visitors and Trust Center visitors prove an email address with a one-time code (15 minutes idle, 8 hours at most, one company and one purpose); vendor-portal visitors then give an authenticator app code before any questionnaire opens. Anonymous visitors see only what a company publishes.
 
 ### Compared with a reference role model
 
@@ -392,11 +390,11 @@ Platform staff never see company data, except a **read-only support session** (m
 | [Exchange Rates & Tax](docs/guides/workflows/admin-rates.md) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | [MFA Resets](docs/guides/workflows/admin-mfa.md) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | [Audit Logs (platform)](docs/guides/workflows/admin-auditlog.md) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [Elevated Access](docs/guides/workflows/admin-elevation.md) | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I |
+| [Elevated Access](docs/guides/workflows/admin-elevation.md) | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | [Platform Security](docs/guides/workflows/admin-security.md) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 <!-- /generated:module-access -->
 
-**The consolidated matrix** (every module and action, 857 rows): [`docs/rbac-matrix.md`](docs/rbac-matrix.md), with a [CSV copy](docs/rbac-matrix.csv) for audit use. Where each rule is enforced, file and line: [`docs/rbac-source-map.md`](docs/rbac-source-map.md). Findings: [`docs/rbac-gap-report.md`](docs/rbac-gap-report.md). The segregation-of-duties contract: [`docs/security/SOD_MATRIX.md`](docs/security/SOD_MATRIX.md).
+**The consolidated matrix** (every module and action): [`docs/rbac-matrix.md`](docs/rbac-matrix.md), with a [CSV copy](docs/rbac-matrix.csv) for audit use. Where each rule is enforced, file and line: [`docs/rbac-source-map.md`](docs/rbac-source-map.md). Findings: [`docs/rbac-gap-report.md`](docs/rbac-gap-report.md). The segregation-of-duties contract: [`docs/security/SOD_MATRIX.md`](docs/security/SOD_MATRIX.md).
 
 ---
 
@@ -415,9 +413,9 @@ This section states what the product supports. It does not claim compliance with
 | Topic | What the product supports | Not implemented or open |
 |---|---|---|
 | Data residency | One database and one storage bucket per deployment, in the region the operator chooses; server functions run in a region chosen next to the database. | Per-company region choice |
-| Retention | A retention schedule with minimums per kind of record; each company can lengthen periods at once and shorten them only with a second admin; legal holds stop deletion of a kind; a daily purge job (report-only for its first 30 days). Policy: [`DATA_RETENTION.md`](docs/security/DATA_RETENTION.md) | Approved evidence deletion does not check the minimum (GAP-090) |
+| Retention | A retention schedule with minimums per kind of record; each company can lengthen periods at once and shorten them only with a second admin; legal holds stop deletion of a kind; a daily purge job (report-only for its first 30 days). Approved evidence deletion respects the retention minimum, except an item uploaded in error (within 30 days, second admin). Policy: [`DATA_RETENTION.md`](docs/security/DATA_RETENTION.md) | — |
 | Records of processing (RoPA) | A fixed reference register of processing activities shown in both audit logs, with export; audit events are tagged to it. | Maintaining or approving processing activities in the app |
-| Data subject requests | Erasure: requested through support, four-eyes between platform super admins, completed after 14 days; the account is deleted, the profile pseudonymised and personal data in audit entries redacted without breaking the chain. | Self-service access or portability export; end-of-contract export and deletion (GAP-077) |
+| Data subject requests | Erasure: requested through support, four-eyes between platform super admins, completed after 14 days; the account is deleted, the profile pseudonymised and personal data in audit entries redacted without breaking the chain. | Self-service access or portability export. End-of-contract deletion is built (section 3.5); the customer's written confirmation is still sent by a person |
 | Security of processing | MFA for everyone, row level security per company, least-privilege database role, append-only hash-chained audit logs, four-eyes approvals, response guard, upload checks | Malware scanning; SSO |
 | Breach and incident handling | The Commitments module tracks contractual incident clocks; audit logs support investigation. | Automatic breach notification |
 
@@ -436,7 +434,7 @@ This section states what the product supports. It does not claim compliance with
 | Company (tenant) | One customer organisation; its data is separated from every other company's by row level security. |
 | Company code | The short public code people type to ask to join a company. |
 | Platform staff | The operator's Super Admins and Support; never members of a company. |
-| Elevation | A time-limited (at most 60 minutes) privileged session a Super Admin starts, with a reason and a ticket, before any Admin Console change. |
+| Elevation | A time-limited (at most 60 minutes) privileged session a Super Admin starts, with a reason, a ticket and a fresh passkey confirmation, before any Admin Console change. |
 | Support grant / support session | A company admin's time-limited permission (at most 8 hours) for platform staff to read members, the sign-in setting and the audit log; the session (at most 60 minutes) is when they do. |
 | Four-eyes | A change that needs a second, different person to approve it. |
 | Segregation of duties | The rule that the person who does something is not the person who approves it. |
@@ -508,7 +506,7 @@ On staging, use the *Staging demo* preview for these accounts; *Staging live* is
 ### Tests
 
 - **Unit (Vitest):** security helpers, every server route group, the response guard, the credential policy, segregation-of-duties and approvals rules, scoring and output encoding.
-- **Database (Vitest on Postgres in CI):** company isolation under row level security.
+- **Database (Vitest on Postgres in CI):** company isolation under row level security, the approvals and four-eyes guards, the audit chain and its head check, account erasure, company closure and the rate limit counter.
 - **End to end (Playwright):** every route, the persona-by-route access matrix, privileged-access gating, injection resistance, accessibility (axe), layout. They run against the demonstration build.
 
 Details: [`docs/guides/TESTING.md`](docs/guides/TESTING.md).
