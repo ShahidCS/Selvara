@@ -471,8 +471,10 @@ export async function regenerateRecoveryCodes(): Promise<string[]> {
 }
 /** Production: after the server signs someone in, mirror who they are in the client (display and UI gating only; the server decides). */
 /** Production: the role, person and company come from the server (the company's membership decides the role). */
-export function applyServerSession(roleId: string, person: string | null, company?: { ref: string; name: string } | null, companies?: { ref: string; name: string; role: string }[]) {
+/** `closing` (GAP-077): the company is closing and this session may only read and export until then (the server says so on each session). */
+export function applyServerSession(roleId: string, person: string | null, company?: { ref: string; name: string } | null, companies?: { ref: string; name: string; role: string }[], closing?: { exportUntil: number } | null) {
   setSessionPerson(person ? { roleId, person } : null);
-  appStore.set((s) => ({ role: roleId, who: person, signedIn: true, groupsOpen: {}, company: company === undefined ? s.company : company, companies: companies ?? s.companies })); persist();
+  const until = closing && Number.isFinite(Number(closing.exportUntil)) ? { exportUntil: Number(closing.exportUntil) } : null;
+  appStore.set((s) => ({ role: roleId, who: person, signedIn: true, groupsOpen: {}, company: company === undefined ? s.company : company, companies: companies ?? s.companies, closing: until })); persist();
 }
 

@@ -36,8 +36,8 @@ export const signIn = (email: string, password: string, challenge?: { seed: stri
   mode(() => local.signIn(email, password, challenge), () => afterSignOut().then(() => call(() => post<SignInStep>("/auth/sign-in", { email, password, challenge }))));
 export async function completeSignIn(ticket: string, code: string, opts: { recovery?: boolean } = {}): Promise<SignInResult> {
   return mode(() => local.completeSignIn(ticket, code, opts), async () => {
-    const r = await call(() => post<SignInResult & { who: string | null; company?: Company | null }>("/auth/sign-in/verify", { ticket, code, recovery: !!opts.recovery }));
-    local.applyServerSession(r.roleId, r.who, r.company ?? null); return r; // the shell then confirms the session, which also lists the companies
+    const r = await call(() => post<SignInResult & { who: string | null; company?: Company | null; closing?: { exportUntil: number } }>("/auth/sign-in/verify", { ticket, code, recovery: !!opts.recovery }));
+    local.applyServerSession(r.roleId, r.who, r.company ?? null, undefined, r.closing ?? null); return r; // the shell then confirms the session, which also lists the companies
   });
 }
 /** Passkey step (super admins). Production: POST /auth/sign-in/passkey; the server holds the challenge and the public keys. */
@@ -77,7 +77,7 @@ export async function signOut(): Promise<void> {
 /** Production: confirms the server session on load (the cookie is HttpOnly, so only the server knows). False means signed out. */
 export async function confirmSession(): Promise<boolean> {
   return mode(() => true, async () => {
-    try { const r = await apiFetch<{ roleId: string; who: string | null; company?: Company | null; companies?: (Company & { role: string })[] }>("/auth/session"); local.applyServerSession(r.roleId, r.who, r.company ?? null, r.companies ?? []); return true; }
+    try { const r = await apiFetch<{ roleId: string; who: string | null; company?: Company | null; companies?: (Company & { role: string })[]; closing?: { exportUntil: number } }>("/auth/session"); local.applyServerSession(r.roleId, r.who, r.company ?? null, r.companies ?? [], r.closing ?? null); return true; }
     catch { local.signOut(false); return false; }
   });
 }
