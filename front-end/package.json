@@ -1,8 +1,8 @@
 {
-  "name": "assurance-grc-front-end",
+  "name": "selvara-front-end",
   "version": "0.4.9",
   "private": true,
-  "description": "Assurance GRC Portal: React / Next.js (Pages Router) migration of the HTML prototype",
+  "description": "Selvara: governance, risk and compliance (GRC) platform. Next.js (Pages Router) app and server API",
   "scripts": {
     "dev": "next dev",
     "build": "next build --webpack && node scripts/check-html.mjs",

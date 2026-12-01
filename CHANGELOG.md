@@ -5,8 +5,9 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 ## [Unreleased]
 
 ### Changed
-- Documentation uses the product name Selvara throughout: the README no longer uses a `{{PRODUCT_NAME}}` placeholder, and the access-control generator (`.github/scripts/generate-rbac.mjs`) writes "Selvara" in the module workflow pages and their diagrams. Sample values use Selvara (`MAIL_FROM`, `SITE_URL`).
+- Documentation uses the product name Selvara throughout: the README no longer uses a `{{PRODUCT_NAME}}` placeholder, and the access-control generator (`.github/scripts/generate-rbac.mjs`) writes "Selvara" in the module workflow pages and their diagrams.
 - README brought up to date with v0.4.9: production status, company closure (no longer "not implemented"), the audit chain head check and export anchor, the passkey step-up for elevation, vendor portal MFA, evidence retention on deletion, and the database test coverage.
+- The front-end package is renamed `selvara-front-end` (was `assurance-grc-front-end`), with a Selvara description; `docs/architecture/STACK.md` regenerated. Metadata only: no dependency or behaviour change.
 - The README's "who can open each module" table and each workflow page's "Who can open it" use the "View (detail)" row when a module has no list view, so Elevated Access no longer reads as not implemented.
 
 ## [0.4.9] - 2026-12-01

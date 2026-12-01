@@ -189,7 +189,7 @@ Server variables are set in the hosting provider's environment settings, per env
 |---|---|---|---|---|
 | `NEXT_PUBLIC_API_MODE` | Yes (build) | `http` builds the production app; `mock` builds the demonstration. Production takes it from the GitHub environment variable `API_MODE` | `http` | N |
 | `NEXT_PUBLIC_API_BASE_URL` | Yes for `http` | Base URL of the API; deployed builds use the same origin | `/api` | N |
-| `SITE_URL` | Yes | The deployment's address: checked as the origin of every write and used as the passkey relying party | `https://selvara.example.com` | N |
+| `SITE_URL` | Yes | The deployment's address: checked as the origin of every write and used as the passkey relying party | `https://grc.example.com` | N |
 | `SUPABASE_URL` | Yes | Supabase project URL | `https://<project-ref>.supabase.co` | N |
 | `SUPABASE_ANON_KEY` | Yes | Supabase public key (server use only) | `<SUPABASE_ANON_KEY>` | N (keep private) |
 | `SUPABASE_SERVICE_ROLE_KEY` | Yes | Supabase service key for the authentication tables | `<SUPABASE_SERVICE_ROLE_KEY>` | **Y** |
@@ -199,7 +199,7 @@ Server variables are set in the hosting provider's environment settings, per env
 | `MATCH_KEY_SECRET` | Recommended | Keys the repeat-request match for requests to join; set once and keep | `<48 random bytes, base64>` | **Y** |
 | `CRON_SECRET` | Recommended | Bearer token for the daily purge job; without it the job does not run | `<48 random bytes, base64>` | **Y** |
 | `EVIDENCE_BUCKET` | Optional | Name of the private evidence bucket (default `evidence`) | `evidence` | N |
-| `MAIL_PROVIDER`, `MAIL_FROM` | Optional (needed in practice) | Email provider and sender | `resend`, `Selvara <no-reply@example.com>` | N |
+| `MAIL_PROVIDER`, `MAIL_FROM` | Optional (needed in practice) | Email provider and sender | `resend`, `GRC <no-reply@example.com>` | N |
 | `MAIL_API_KEY` | Optional (needed in practice) | Email provider key | `<MAIL_API_KEY>` | **Y** |
 | `SUPPORT_INBOX_EMAIL` | Optional | Where new help-centre questions are announced | `support@example.com` | N |
 | `ANTHROPIC_API_KEY`, `SELVARA_AI_MODEL` | Optional | AI assistant and AI features; a default model is built in | `<ANTHROPIC_API_KEY>` | **Y** (key) |
