@@ -14,6 +14,7 @@ import type { MemoryStore } from "./memory";
 import { CANCEL_CLOSE_KIND, CLOSE_SYSTEM, CLOSURE_REC, EXPORT_WINDOW_MS, memoryApprovedAt, memoryDeleteCompany } from "./closure";
 import { chainCheckOf, isoUtc } from "./ws/store";
 import type { ChainCheck, ChainHead, ExpectedHead } from "@/lib/auditHead";
+import { lineReason, type CheckpointHead, type CheckpointLineResult, type CheckpointReason } from "@/lib/auditCheckpoint";
 
 export interface ElevationRow { id: string; reason: string; ticket: string; startedAt: number; expiresAt: number }
 export type CompanyStatus = "Active" | "Suspended" | "Closed";
@@ -67,6 +68,10 @@ export interface Platform {
   closingAccess(userId: string, at: number): Promise<import("./closure").ClosingAccess[]>;
   /** GAP-077 (0022 close_company_delete): the deletion of a company whose export window ended, as the purge job (no person). */
   deleteClosedCompany(tenantId: string, at: number): Promise<import("./closure").CloseDeletion>;
+  /** LOG-05 (0023 audit_checkpoint_heads): every chain's head, platform first, as the purge job (no person). */
+  checkpointHeads(at: number): Promise<CheckpointHead[]>;
+  /** LOG-05 (0023 platform_audit_checkpoint_check): a verified checkpoint's lines against the chains now. Platform staff. */
+  checkCheckpoint(userId: string, heads: CheckpointHead[]): Promise<CheckpointLineResult[]>;
   /** Every company's admins and owners (for admin-level MFA resets, 0010): no other member. */
   companyAdmins(userId: string): Promise<{ tenantId: string; ref: string; company: string; userId: string; person: string; email: string; role: string }[]>;
 }
@@ -188,6 +193,20 @@ export class PgPlatform implements Platform {
   async checkAudit(userId: string, expect: ExpectedHead | null) {
     const r = await this.tx(userId, (q) => q.query<{ c: Record<string, unknown> }>("select platform_audit_check($1, $2) as c", [expect?.n ?? null, expect?.hash ?? null]));
     return chainCheckOf(r[0].c);
+  }
+  async checkpointHeads(at?: number) { void at; // the database reads the chains as they are
+    return this.db.tx({ tenantId: null, userId: null, platform: true, system: "retention-purge" }, async (q) => {
+      const r = await q.query<{ h: Record<string, unknown>[] | null }>("select public.audit_checkpoint_heads() as h");
+      return (r[0]?.h ?? []).map((x) => ({ scope: String(x.scope), companyRef: String(x.companyRef), n: Number(x.n), hash: String(x.hash) }));
+    });
+  }
+  async checkCheckpoint(userId: string, heads: CheckpointHead[]) {
+    const r = await this.tx(userId, (q) => q.query<{ c: Record<string, unknown>[] }>("select public.platform_audit_checkpoint_check($1::jsonb) as c", [JSON.stringify(heads.map((h) => ({ scope: h.scope, n: h.n, hash: h.hash })))]));
+    return (r[0]?.c ?? []).map((x, i): CheckpointLineResult => {
+      const ch = x.chain as { firstBad: unknown; reason: unknown } | undefined;
+      return { scope: String(x.scope), companyRef: heads[i]?.companyRef ?? String(x.scope), n: Number(x.n), hash: String(x.hash), contained: x.contained === true, reason: String(x.reason) as CheckpointReason,
+        ...(ch ? { chain: { firstBad: ch.firstBad == null ? null : Number(ch.firstBad), reason: ch.reason == null ? null : String(ch.reason) } } : {}), companyStatus: x.companyStatus == null ? null : String(x.companyStatus) };
+    });
   }
   async erasePerson(userId: string, person: string, pseudonym: string) {
     const r = await this.tx(userId, (q) => q.query<{ r: { auditEntries: number; records: number; companies: number } }>("select public.erase_person($1, $2) as r", [person, pseudonym]));
@@ -331,6 +350,22 @@ export class MemoryPlatform implements Platform {
       .reverse().slice(0, q.limit).map(({ x, seq }) => ({ seq, at: x.at, actor: x.actor, action: x.action, target: x.target, ip: x.ip, ...this.sealOf(x) }));
   }
   async superAdmins() { return [...this.dir.staff.entries()].filter(([, r]) => r === "super").map(([id]) => id); }
+  /** As audit_checkpoint_heads (0023): every chain with entries, platform first, then by company code. */
+  async checkpointHeads() {
+    const st = this.store as MemoryStore; const ref = (scope: string) => (scope === "platform" ? "platform" : this.dir.companies.get(scope)?.ref ?? scope);
+    return [...st.heads].filter(([, h]) => h.n > 0).map(([scope, h]) => ({ scope, companyRef: ref(scope), n: h.n, hash: h.hash }))
+      .sort((a, b) => Number(a.scope !== "platform") - Number(b.scope !== "platform") || a.companyRef.localeCompare(b.companyRef) || a.scope.localeCompare(b.scope));
+  }
+  /** As platform_audit_checkpoint_check (0023). */
+  async checkCheckpoint(_userId: string, heads: CheckpointHead[]) {
+    const st = this.store as MemoryStore;
+    return heads.map((h): CheckpointLineResult => {
+      const companyStatus = h.scope === "platform" ? null : this.dir.companies.get(h.scope)?.status ?? null;
+      if (!st.heads.has(h.scope)) return { ...h, contained: false, reason: "no-chain", companyStatus };
+      const c = st.auditStatus(h.scope, { n: h.n, hash: h.hash }); const reason = lineReason(c.anchor, c.firstBad, h.n);
+      return { ...h, contained: reason === "ok", reason, chain: { firstBad: c.firstBad, reason: c.reason }, companyStatus };
+    });
+  }
   async verifyAudit() { return (this.store as MemoryStore).auditStatus?.("platform").firstBad ?? null; }
   async auditHead(_userId: string, at: number) { return { scope: "platform", ...((this.store as MemoryStore).auditHead?.("platform") ?? { n: 0, hash: "0".repeat(64) }), at: isoUtc(at) }; }
   async checkAudit(_userId: string, expect: ExpectedHead | null) { return (this.store as MemoryStore).auditStatus("platform", expect); }

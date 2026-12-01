@@ -276,7 +276,7 @@ export function renderReadme(mods) {
   const F = readmeFacts();
   const facts = [
     ["release-badge", `![Release: v${F.version}](https://img.shields.io/badge/release-v${F.version}-5b36e0)`],
-    ["release", `v${F.version} (${F.date}), schema ${F.schema}`],
+    ["release", `v${F.version} (${F.date})`], // the release only: SCHEMA_VERSION on main may be ahead of the latest release; the migration range shows it
     ["migrations", `\`supabase/migrations/${F.first}\` to \`${F.last}\``],
     ["framework-counts", `**${F.nFrameworks} standards, regulations and frameworks** with **${F.total} modelled requirements**`],
   ];

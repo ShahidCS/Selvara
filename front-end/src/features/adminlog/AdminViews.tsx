@@ -1,6 +1,7 @@
 import { Chip, Empty, Icon, Table } from "@/components/ui";
 import { ADMIN_AUDIT, lastHash } from "@/lib/adminAudit";
 import { DEMO_HASH_NOTE, exportsRegister, linkOk } from "@/features/adminlog/services/adminlog";
+import { CHECKPOINT_DEMO_NOTE } from "@/lib/auditCheckpoint";
 
 /** Prototype: alogChain. Entry rows show a per-link Sealed/Broken chip (hash AND predecessor link). Text only. */
 export function AdminChainView({ ok, onVerify, can }: { ok: boolean; onVerify: () => void; can: boolean }) {
@@ -17,6 +18,7 @@ export function AdminChainView({ ok, onVerify, can }: { ok: boolean; onVerify: (
         </div>
       </div>
       <p className="field help" style={{ margin: "0 0 14px" }}>{DEMO_HASH_NOTE}</p>
+      <p className="field help" role="note" style={{ margin: "0 0 14px", display: "flex", gap: 6 }}><Icon name="help" />{CHECKPOINT_DEMO_NOTE}</p>
       <div className="sectitle">How the chain of evidence works</div>
       <ul style={{ margin: "0 0 14px", paddingLeft: 18, lineHeight: 1.7, color: "var(--ink-2)", maxWidth: "72ch", fontSize: ".8125rem" }}>
         <li>Each entry records the UTC time, the actor and role, the tenant, the action and object, the before and after state, the lawful basis, the data categories and the GDPR Article 30 processing activity it belongs to.</li>
