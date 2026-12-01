@@ -17,7 +17,8 @@ export function useAnswers() {
   }, []);
   const setNote = useCallback((id: string, v: string) => setNotes((n) => ({ ...n, [id]: v.slice(0, MAX_COMMENT) })), []);
 
-  /** Evidence gate: validateUpload (25 MB, pdf/docx/xlsx/png/jpg). Content is never read; the scan result is simulated (board: 1.2 s). */
+  /** Evidence gate: validateUpload (25 MB, pdf/docx/xlsx/png/jpg). Content is never read; the check is simulated (1.2 s). Files are not
+   *  scanned for malware, here or on the server (owner's decision: an accepted risk, docs/security/CONTROLS.md DATA-09). */
   const pickFile = useCallback((id: string, file: File) => {
     const name = displayName(file.name);
     if (validateUpload(file, VENDOR_UPLOAD_RULE)) { setFiles((f) => ({ ...f, [id]: { name, status: "blocked", why: blockReason(file, VENDOR_UPLOAD_RULE) } })); return; }

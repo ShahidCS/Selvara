@@ -111,8 +111,13 @@ describe("standalone vendor portal", () => {
     expect(sent.length).toBe(n + 1); const otp = codeOf(last());
     expect((await call("POST", "vendor-portal/verify-code", { token, email: "contact@vendor.example", code: "000000" === otp ? "111111" : "000000" })).status).toBe(400);
     const signed = await call("POST", "vendor-portal/verify-code", { token, email: "contact@vendor.example", code: otp });
-    expect(signed.status).toBe(200); const vc = { [VCOOKIE]: signed.cookies![0].match(new RegExp(`${VCOOKIE}=([^;]*)`))![1] };
+    expect(signed.status).toBe(200); const vc0 = { [VCOOKIE]: signed.cookies![0].match(new RegExp(`${VCOOKIE}=([^;]*)`))![1] };
     expect((await call("POST", "vendor-portal/verify-code", { token, email: "contact@vendor.example", code: otp })).status).toBe(400); // once
+    // GAP-055: the authenticator app comes before any questionnaire data
+    expect((await call("GET", "vendor-portal/questionnaire", {}, vc0)).status).toBe(403);
+    const en = body<{ secret: string }>(await call("POST", "vendor-portal/mfa/enroll", {}, vc0));
+    const cf = await call("POST", "vendor-portal/mfa/confirm", { code: await totpAt(en.secret, clock) }, vc0); expect(cf.status).toBe(200);
+    const vc = { [VCOOKIE]: cf.cookies![0].match(new RegExp(`${VCOOKIE}=([^;]*)`))![1] };
     // the visitor session opens the portal only, never the workspace
     expect((await call("GET", "ws/data/vendors", {}, vc)).status).toBe(401);
     const q = body<{ questions: { id: string }[]; status: string }>(await call("GET", "vendor-portal/questionnaire", {}, vc));

@@ -8,7 +8,7 @@ import { resetTourProgress, setTourFreq, TOUR_FREQ_LABEL, useTourPrefs, type Tou
 import * as auth from "@/services/authApi";
 import { signOutOthers } from "@/services/me";
 import { ErrP, PwField } from "./AuthFields";
-import { AuthenticatorSetup } from "./AuthenticatorSetup";
+import { AuthenticatorSetup } from "@/components/kit/AuthenticatorSetup";
 import { bumpData } from "@/lib/store";
 import { localWhen, utcWhen } from "@/lib/format";
 

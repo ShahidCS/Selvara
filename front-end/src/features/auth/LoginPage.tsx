@@ -13,7 +13,7 @@ import { ChallengeRequired, DEMO_DOMAIN, DEMO_ENABLED, DEMO_RESET_NOTE, RESET_SE
 import { loadPersisted, useApp } from "@/lib/store";
 import * as auth from "@/services/authApi";
 import { createPasskey, getAssertion, passkeysSupported } from "@/lib/webauthn";
-import { AuthenticatorSetup } from "./AuthenticatorSetup";
+import { AuthenticatorSetup } from "@/components/kit/AuthenticatorSetup";
 
 const full = { width: "100%" } as const;
 const msg = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);

@@ -7,19 +7,19 @@ import { CLARIFICATIONS, CONTROLS, IDLE_MS, INVITE, MSG, QUESTIONS, type ClarBas
 import { useAnswers } from "./useAnswers";
 import VerifyEmail, { type StepOutcome } from "./VerifyEmail";
 import OtpStep from "./OtpStep";
-import MfaStep from "./MfaStep";
+import MfaStep, { RecoveryCodesStep } from "./MfaStep";
 import Questionnaire from "./Questionnaire";
 import Clarification from "./Clarification";
 import { DeadState, DoneState } from "./EndStates";
 import { SecurityPanel, Toast, type VpToast, type VpTone } from "./parts";
 import ApiVendorPortal from "./ApiVendorPortal";
 
-type Step = "verify" | "otp" | "mfa" | "portal" | "clarify" | "done" | "dead";
+type Step = "verify" | "otp" | "mfa" | "codes" | "portal" | "clarify" | "done" | "dead";
 const AUTHED: Step[] = ["portal", "clarify", "done"];
 const DEMO = API_MODE !== "http";
 const STAGES = [{ key: "verify", label: "Confirm email" }, { key: "otp", label: "Enter code" }, { key: "mfa", label: "Second factor" }, { key: "portal", label: "Questionnaire" }, { key: "done", label: "Submitted" }];
 /** Where each step sits in the five stages (a clarification round counts as the questionnaire; an expired link shows none). */
-const STAGE_AT: Partial<Record<Step, number>> = { verify: 0, otp: 1, mfa: 2, portal: 3, clarify: 3, done: STAGES.length }; // submitted: every stage reads Done
+const STAGE_AT: Partial<Record<Step, number>> = { verify: 0, otp: 1, mfa: 2, codes: 2, portal: 3, clarify: 3, done: STAGES.length }; // submitted: every stage reads Done
 
 /** External vendor assessment portal (board: vendor-assessment-portal). Standalone, no workspace role/RBAC, no audit-log import.
  *  Never logs, stores or echoes the email or code. All state is in memory. */
@@ -36,10 +36,12 @@ function VendorPortalDemo() {
   const [ver, setVer] = useState(1);
   const [base, setBase] = useState<ClarBase>({ notes: {}, files: {} });
   const [busy, setBusy] = useState(false);
+  const [mfa, setMfa] = useState<{ mode: svc.SecondStep; setup: { secret: string; uri: string } | null }>({ mode: "enroll", setup: null });
+  const [codes, setCodes] = useState<string[]>([]);
   const a = useAnswers();
   const authed = AUTHED.includes(step);
 
-  const signOut = useCallback((msg: string) => { setStep("verify", msg, "info"); setMasked(""); }, [setStep]);
+  const signOut = useCallback((msg: string) => { svc.resetVendorDemo(); setStep("verify", msg, "info"); setMasked(""); setCodes([]); }, [setStep]);
 
   // 15-minute idle timeout: re-armed on activity, cleared on unmount / sign-out.
   useEffect(() => {
@@ -84,13 +86,18 @@ function VendorPortalDemo() {
   };
   const onVerifyCode = async (code: string): Promise<StepOutcome> => {
     const r = await svc.verifyCode(code);
-    if (r.status === "ok") { setStep("mfa"); return { kind: "ok" }; }
+    if (r.status === "ok") {
+      // GAP-055: an authenticator app before any data: added now when the contact has none, otherwise its code
+      if (r.mfa === "challenge") setMfa({ mode: "challenge", setup: null });
+      else { try { setMfa({ mode: "enroll", setup: await svc.mfaEnroll() }); } catch { return { kind: "error", message: MSG.generic }; } }
+      setStep("mfa"); return { kind: "ok" };
+    }
     if (r.status === "dead") { setStep("dead"); return { kind: "dead" }; }
     return { kind: "error", message: MSG.codeWrong };
   };
-  const onEnrol = async (m: "passkey" | "totp") => {
-    try { const r = await svc.enrolSecondFactor(m); if (!r.ok) { say(MSG.generic, "bad"); return; } } catch { say(MSG.generic, "bad"); return; }
-    setStep("portal", "Second factor set up. You can now complete the questionnaire.", "ok");
+  const onSecond = (r: { recoveryCodes?: string[]; recoveryLeft?: number }) => {
+    if (r.recoveryCodes?.length) { setCodes(r.recoveryCodes); setStep("codes"); return; }
+    setStep("portal", r.recoveryLeft !== undefined ? `Signed in with a recovery code. ${r.recoveryLeft} left.` : "Signed in. You can now complete the questionnaire.", "ok");
   };
   const onSubmit = async () => {
     setBusy(true);
@@ -140,7 +147,9 @@ function VendorPortalDemo() {
             {toast ? <Toast msg={toast.msg} tone={toast.tone} onClose={() => setToastS(null)} /> : null}
             {step === "verify" && <VerifyEmail onVerify={onVerifyEmail} demoHint={DEMO ? invite.invitedEmail : undefined} />}
             {step === "otp" && <OtpStep masked={masked} onVerify={onVerifyCode} demoHint={DEMO} />}
-            {step === "mfa" && <MfaStep onEnrol={onEnrol} />}
+            {step === "mfa" && <MfaStep mode={mfa.mode} setup={mfa.setup} account={masked} submit={(c, rec) => (mfa.mode === "enroll" ? svc.mfaConfirm(c) : svc.mfaVerify(c, rec))}
+              onDone={onSecond} onEnded={(why) => setStep("verify", why, "bad")} demoCode={svc.demoCurrentCode} />}
+            {step === "codes" && <RecoveryCodesStep codes={codes} onContinue={() => { setCodes([]); setStep("portal", "Authenticator app added. You can now complete the questionnaire.", "ok"); }} />}
             {step === "dead" && <DeadState onRestart={restart} />}
             {step === "portal" && <Questionnaire a={a} onSubmit={onSubmit} onToast={say} busy={busy} />}
             {step === "clarify" && <Clarification a={a} base={base} refId={ref} ver={ver} onSend={onSendClar} onToast={say} busy={busy} />}
