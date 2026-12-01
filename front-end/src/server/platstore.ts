@@ -11,7 +11,11 @@ import type { AuditRow, Store } from "./types";
 import { WsConflict, rewindAudit } from "./ws/store";
 
 export interface PActor { id: string | null; name: string; ip: string; system?: "billing-webhook" | "retention-purge" }
-export interface PRec<T = Record<string, unknown>> { id: string; tenantId: string | null; data: T; version: number }
+export interface PRec<T = Record<string, unknown>> { id: string; tenantId: string | null; data: T; version: number; /** WS7: server stamps (0025); people by user id */ stamps?: PStamps }
+export interface PStamps { createdAt: string; createdBy: string | null; updatedAt: string; updatedBy: string | null }
+const pStamps = (x: Record<string, unknown>): PStamps => ({ createdAt: new Date(Number(x.created_ms)).toISOString(), createdBy: x.created_by == null ? null : String(x.created_by),
+  updatedAt: new Date(Number(x.updated_ms)).toISOString(), updatedBy: x.updated_by == null ? null : String(x.updated_by) });
+const PCOLS = "id, tenant_id, data, version, created_ms, created_by, updated_ms, updated_by";
 export interface PTx {
   readonly now: number; readonly actor: PActor;
   get<T = Record<string, unknown>>(kind: string, id: string): Promise<PRec<T> | null>;
@@ -51,13 +55,13 @@ export class PgPlatStore implements PlatStore {
   }
   over(q: Tx | null, actor: PActor, now: number, read = false): PTx {
     const db = q!;
-    const row = <R,>(x: Record<string, unknown>): PRec<R> => ({ id: String(x.id), tenantId: (x.tenant_id as string | null) ?? null, data: x.data as R, version: Number(x.version) });
+    const row = <R,>(x: Record<string, unknown>): PRec<R> => ({ id: String(x.id), tenantId: (x.tenant_id as string | null) ?? null, data: x.data as R, version: Number(x.version), stamps: pStamps(x) });
     return {
       now, actor,
-      async get<R>(kind: string, id: string) { check(kind); const r = await db.query(`select id, tenant_id, data, version from platform_records where kind = $1 and id = $2 and deleted_ms is null${read ? "" : " for update"}`, [kind, id]); return r[0] ? row<R>(r[0]) : null; },
+      async get<R>(kind: string, id: string) { check(kind); const r = await db.query(`select ${PCOLS} from platform_records where kind = $1 and id = $2 and deleted_ms is null${read ? "" : " for update"}`, [kind, id]); return r[0] ? row<R>(r[0]) : null; },
       async list<R>(kind: string, tenantId?: string) {
         check(kind);
-        const r = await db.query(`select id, tenant_id, data, version from platform_records where kind = $1 and deleted_ms is null ${tenantId ? "and tenant_id = $2" : ""} order by created_ms, id limit 20000`, tenantId ? [kind, tenantId] : [kind]);
+        const r = await db.query(`select ${PCOLS} from platform_records where kind = $1 and deleted_ms is null ${tenantId ? "and tenant_id = $2" : ""} order by created_ms, id limit 20000`, tenantId ? [kind, tenantId] : [kind]);
         return r.map((x) => row<R>(x));
       },
       async insert(kind, id, tenantId, data) {
@@ -85,8 +89,8 @@ export class PgPlatStore implements PlatStore {
     return this.db.tx({ tenantId, userId }, (q) => work({
       async list<R>(kind: string) {
         check(kind);
-        const r = await q.query("select id, tenant_id, data, version from platform_records where kind = $1 and tenant_id = $2 and deleted_ms is null order by created_ms, id", [kind, tenantId]);
-        return r.map((x) => ({ id: String(x.id), tenantId, data: x.data as R, version: Number(x.version) }));
+        const r = await q.query("select id, tenant_id, data, version, created_ms, created_by, updated_ms, updated_by from platform_records where kind = $1 and tenant_id = $2 and deleted_ms is null order by created_ms, id", [kind, tenantId]);
+        return r.map((x) => ({ id: String(x.id), tenantId, data: x.data as R, version: Number(x.version), stamps: pStamps(x) }));
       },
       async request(kind, id, data) { await q.query("select company_billing_request($1, $2, $3, $4)", [id, kind, JSON.stringify(data), now]); },
       async prices<R>() { const r = await q.query("select data from platform_records where kind = 'billing-price' and id = 'current' and deleted_ms is null"); return (r[0]?.data as R) ?? null; },
@@ -96,7 +100,7 @@ export class PgPlatStore implements PlatStore {
 
 /** In-memory stand-in: the same records and rules the server relies on (the database's write rules are checked by the routes here). */
 export class MemoryPlatStore implements PlatStore {
-  rows = new Map<string, { kind: string; id: string; tenantId: string | null; data: unknown; version: number; created: number }>();
+  rows = new Map<string, { kind: string; id: string; tenantId: string | null; data: unknown; version: number; created: number; createdBy?: string | null; updated?: number; updatedBy?: string | null }>();
   counters = new Map<string, number>();
   constructor(private store: Store) {}
   private key = (k: string, i: string) => `${k}\u0000${i}`;
@@ -107,15 +111,16 @@ export class MemoryPlatStore implements PlatStore {
   }
   over(_q: Tx | null, actor: PActor, now: number): PTx {
     const { rows, counters, key, store } = this; const self = { rows, counters, key, store };
+    const st = (r: { created: number; createdBy?: string | null; updated?: number; updatedBy?: string | null }): PStamps => ({ createdAt: new Date(Math.floor(r.created)).toISOString(), createdBy: r.createdBy ?? null, updatedAt: new Date(Math.floor(r.updated ?? r.created)).toISOString(), updatedBy: r.updatedBy ?? null });
     return {
       now, actor,
-      async get<R>(kind: string, id: string) { const r = self.rows.get(self.key(kind, id)); return r ? { id, tenantId: r.tenantId, data: structuredClone(r.data) as R, version: r.version } : null; },
+      async get<R>(kind: string, id: string) { const r = self.rows.get(self.key(kind, id)); return r ? { id, tenantId: r.tenantId, data: structuredClone(r.data) as R, version: r.version, stamps: st(r) } : null; },
       async list<R>(kind: string, tenantId?: string) {
         return [...self.rows.values()].filter((r) => r.kind === kind && (!tenantId || r.tenantId === tenantId)).sort((a, b) => a.created - b.created || a.id.localeCompare(b.id))
-          .map((r) => ({ id: r.id, tenantId: r.tenantId, data: structuredClone(r.data) as R, version: r.version }));
+          .map((r) => ({ id: r.id, tenantId: r.tenantId, data: structuredClone(r.data) as R, version: r.version, stamps: st(r) }));
       },
-      async insert(kind, id, tenantId, data) { check(kind); const k = self.key(kind, id); if (self.rows.has(k)) throw new WsConflict("That id is already taken. Reload and try again."); self.rows.set(k, { kind, id, tenantId, data: structuredClone(data), version: 1, created: now + self.rows.size / 1e6 }); },
-      async update(kind, id, data, version) { const r = self.rows.get(self.key(kind, id)); if (!r || r.version !== version) throw new WsConflict("Someone changed this record meanwhile. Reload and try again."); r.data = structuredClone(data); r.version += 1; },
+      async insert(kind, id, tenantId, data) { check(kind); const k = self.key(kind, id); if (self.rows.has(k)) throw new WsConflict("That id is already taken. Reload and try again."); self.rows.set(k, { kind, id, tenantId, data: structuredClone(data), version: 1, created: now + self.rows.size / 1e6, createdBy: actor.id, updated: now, updatedBy: actor.id }); },
+      async update(kind, id, data, version) { const r = self.rows.get(self.key(kind, id)); if (!r || r.version !== version) throw new WsConflict("Someone changed this record meanwhile. Reload and try again."); r.data = structuredClone(data); r.version += 1; r.updated = Math.max(now, r.updated ?? r.created); r.updatedBy = actor.id; },
       async next(kind, start) { const n = Math.max(self.counters.get(kind) ?? 0, start) + 1; self.counters.set(kind, n); return n; },
       async audit(action, target, cat = "Billing", tenantId = null) {
         await self.store.audit(entry(actor, now, action, target, cat, null));

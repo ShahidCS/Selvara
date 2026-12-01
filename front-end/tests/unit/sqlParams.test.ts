@@ -14,6 +14,7 @@ const REVIEWED = new Set([
   `tenantId ? "a.tenant_id = $1 and a.domain = 'ws'" : "a.tenant_id is null and $1::uuid is null and a.domain = 'admin'"`, // directory.ts: two fixed WHERE fragments
   'id ? "for update of a" : ""',                // directory.ts: a row lock or not
   "SEL",                                        // ws/store.ts: a constant select list (a record with its stamps, 0025)
+  "PCOLS",                                      // platstore.ts: a constant column list (a platform record with its stamps, 0025)
 ]);
 const SRC = path.resolve(__dirname, "../../src/server");
 const files = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(path.join(d, e.name)) : e.name.endsWith(".ts") ? [path.join(d, e.name)] : []));

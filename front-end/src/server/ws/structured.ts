@@ -19,24 +19,36 @@ interface Kind {
   actions: string[];
   /** The fields compared before and after a write: dotted paths; "x.*" compares each key of the object x. */
   keys: string[];
+  /** A flat view of the stored record to compare instead (for records whose key facts are nested, such as a policy's versions). */
+  derive?: (x: Record<string, unknown>) => Record<string, unknown>;
 }
+type Obj = Record<string, unknown>;
+const arr = (v: unknown): Obj[] => (Array.isArray(v) ? (v.filter((x) => x && typeof x === "object") as Obj[]) : []);
+/** A policy: its own fields, the working version's approver and effective date, and each version's status. */
+const policyView = (p: Obj): Obj => {
+  const vs = arr(p.versions); const w = vs.find((v) => ["Draft", "In review", "Approved"].includes(String(v.status))) ?? vs.find((v) => v.status === "Published");
+  return { status: p.status, ownerId: p.ownerId, review: p.review, mappedControls: p.mappedControls, approverId: w?.approverId ?? null, effective: w?.effective ?? null,
+    versions: Object.fromEntries(vs.map((v) => [String(v.ver), v.status])), exceptions: Object.fromEntries(arr(p.exceptions).map((x) => [String(x.id), x.status])) };
+};
+/** Evidence: its fields and review, and the names of its files. */
+const evidenceView = (e: Obj): Obj => ({ name: e.name, type: e.type, ver: e.ver, review: e.review, controls: e.controls, files: arr(e.attachments).map((a) => a.name) });
 const GENERIC = ["status", "ownerId", "assigneeId", "sev", "severity", "dueDate", "due", "tier", "result", "stage"];
 /** The record kinds that have a record page (and so an Activity tab), with their actions and key fields. Others get no record reference
  *  unless the route names one. */
 export const RECORD_KINDS: Record<string, Kind> = {
   control: { actions: ["control.", "approval.control."], keys: ["status", "ownerId", "map.*"] },
   test: { actions: ["test."], keys: ["result", "controls", "cadence"] },
-  evidence: { actions: ["evidence.", "approval.evidence."], keys: ["name", "type", "ver", "review.status", "review.byId", "controls"] },
-  policy: { actions: ["policy.", "approval.policy."], keys: ["status", "ver", "ownerId", "review", "mappedControls"] },
+  evidence: { actions: ["evidence.", "approval.evidence."], keys: ["name", "type", "ver", "review.status", "review.byId", "controls", "files"], derive: evidenceView },
+  policy: { actions: ["policy.", "approval.policy."], keys: ["status", "ownerId", "review", "mappedControls", "approverId", "effective", "versions.*", "exceptions.*"], derive: policyView },
   risk: { actions: ["risk.", "approval.risk."], keys: ["status", "review", "ownerId", "l", "i", "cl", "ci", "rl", "ri", "treat", "linked", "planned"] },
   issue: { actions: ["issue.", "approval.issue."], keys: ["status", "sev", "ownerId", "dueDate", "linkedControls", "linkedRisks"] },
   vendor: { actions: ["vendor.", "approval.vendor."], keys: ["status", "tier", "score", "gate", "nextReview"] },
-  "vendor-questionnaire": { actions: ["vendor.questionnaire."], keys: ["status"] },
+  "vendor-questionnaire": { actions: ["vendor.questionnaire.", "vendor.portal."], keys: ["status"] },
   "vendor-request": { actions: ["vendor.request."], keys: ["status", "crit"] },
   audit: { actions: ["audit.", "approval.audit."], keys: ["stage", "populationsFrozen", "access.status", "access.auditorId", "access.until", "progress"] },
   fw: { actions: ["framework."], keys: ["scope", "snooze"] },
   "fw-req": { actions: ["framework.req."], keys: [] },
-  "trust-resource": { actions: ["trust.resource."], keys: ["access", "status", "name"] },
+  "trust-resource": { actions: ["trust.resource.", "trust.visibility."], keys: ["access", "status", "name"] },
   "trust-request": { actions: ["trust.access."], keys: ["status"] },
   questionnaire: { actions: ["questionnaire."], keys: ["status", "dueDate", "answered"] },
   answer: { actions: ["answer."], keys: ["verified"] },
@@ -55,11 +67,22 @@ export const RECORD_KINDS: Record<string, Kind> = {
   "kb-doc": { actions: ["kb."], keys: ["name"] },
   "report-schedule": { actions: ["report."], keys: ["freq", "next"] },
 };
-const kindOf = (k: string): Kind => RECORD_KINDS[k] ?? { actions: [], keys: GENERIC };
+/** The record a four-eyes request is about: its subject, for the kinds whose subject is a record id (others name a person or a setting). */
+const APPROVAL_RECORD: Record<string, string> = {
+  "ai.archive": "ai-system", "ai.guardrail": "ai-system", "api.key": "api-key", "api.webhook": "webhook", "assistant.agent.autonomy": "agent", "assistant.agent.enable": "agent",
+  "assistant.agent.recertify": "agent", "control.exception": "control", "evidence.delete": "evidence", "issue.close": "issue", "policy.emergency": "policy", "q.send": "questionnaire",
+  "risk.board-evidence": "risk", "trust.publish": "trust-resource", "vendor.gate": "vendor", "vendor.tier": "vendor", "vendor.waiver": "vendor", "vendor.request.critical": "vendor-request",
+  "integration.connect": "integration",
+};
+export function approvalRecord(a: { kind: string; subject?: string | null; payload?: Record<string, unknown> }): RecordRef | undefined {
+  if (a.kind === "access-request" && typeof a.payload?.reqId === "string") return { kind: "access-request", id: a.payload.reqId };
+  return Object.hasOwn(APPROVAL_RECORD, a.kind) && a.subject ? { kind: APPROVAL_RECORD[a.kind], id: String(a.subject) } : undefined;
+}
+const kindOf = (k: string): Kind => (Object.hasOwn(RECORD_KINDS, k) ? RECORD_KINDS[k] : { actions: [], keys: GENERIC });
 
 /** How far `action` matches the kind's actions (the length of the longest prefix), 0 for none. */
 export function actionMatch(kind: string, action: string): number {
-  return Math.max(0, ...(RECORD_KINDS[kind]?.actions ?? []).filter((p) => action === p.replace(/\.$/, "") || action.startsWith(p)).map((p) => p.length));
+  return Math.max(0, ...(Object.hasOwn(RECORD_KINDS, kind) ? RECORD_KINDS[kind].actions : []).filter((p) => action === p.replace(/\.$/, "") || action.startsWith(p)).map((p) => p.length));
 }
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** Where the record id appears in the text as a whole token ("EV-209 v1", "R-014: ..."), or -1. */
@@ -85,7 +108,9 @@ const at = (o: unknown, path: string[]): unknown => path.reduce<unknown>((x, k) 
 export function diffRecord(kind: string, before: unknown, after: unknown): AuditChanges {
   const out: AuditChanges = {};
   if (after == null || typeof after !== "object") return out;
-  for (const key of kindOf(kind).keys) {
+  const k = kindOf(kind);
+  if (k.derive) { after = k.derive(after as Obj); before = before && typeof before === "object" ? k.derive(before as Obj) : before; }
+  for (const key of k.keys) {
     const parts = key.split(".");
     if (parts.at(-1) === "*") {
       const base = parts.slice(0, -1); const b = at(before, base) as Record<string, unknown> | undefined; const a = at(after, base) as Record<string, unknown> | undefined;
@@ -120,6 +145,20 @@ interface Touched { kind: string; id: string; written: boolean; before: unknown;
 export class Tracker {
   private touched = new Map<string, Touched>(); private n = 0;
   private key = (kind: string, id: string) => `${kind}\u0000${id}`;
+  private listed = new Map<string, Set<string>>();
+  /** Records read through a list (a sweep over expiries): named only when the text names one of them as a whole word. */
+  list(kind: string, ids: string[]) { if (Object.hasOwn(RECORD_KINDS, kind)) this.listed.set(kind, new Set(ids)); }
+  private fromList(action: string, target: string): RecordRef | null {
+    let best: { kind: string; id: string; m: number; at: number } | null = null;
+    for (const [kind, ids] of this.listed) {
+      const m = actionMatch(kind, action); if (!m) continue;
+      for (const tok of target.matchAll(/[A-Za-z0-9][A-Za-z0-9_.:-]*/g)) {
+        const id = ids.has(tok[0]) ? tok[0] : ids.has(tok[0].replace(/[.:]+$/, "")) ? tok[0].replace(/[.:]+$/, "") : null;
+        if (id && (!best || m > best.m || (m === best.m && tok.index < best.at))) best = { kind, id, m, at: tok.index };
+      }
+    }
+    return best ? { kind: best.kind, id: best.id } : null;
+  }
   read(kind: string, id: string) { const k = this.key(kind, id); if (!this.touched.has(k)) this.touched.set(k, { kind, id, written: false, before: null, after: null, order: this.n++ }); }
   /** A write: `before` is the stored copy it replaced (null for an insert), `after` what is stored now (null when removed). */
   write(kind: string, id: string, before: unknown, after: unknown) {
@@ -139,6 +178,7 @@ export class Tracker {
       const pick = (xs: typeof cs) => (xs.length === 1 ? xs[0] : xs.length > 1 && xs.some((c) => c.at >= 0) ? xs.filter((c) => c.at >= 0).sort((a, b) => a.at - b.at)[0] : null);
       const hit = pick(cs.filter((c) => c.x.written && c.at >= 0)) ?? pick(cs.filter((c) => c.x.written)) ?? pick(cs.filter((c) => c.at >= 0));
       if (hit) rec = { kind: hit.x.kind, id: hit.x.id };
+      else rec = this.fromList(action, target);
     }
     let changes: AuditChanges = {};
     if (rec) {

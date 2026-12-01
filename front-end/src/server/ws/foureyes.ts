@@ -10,6 +10,7 @@ import type { ApprovalRow } from "../directory";
 import type { Deps } from "../types";
 import { invalid, missing, modAllowed, ok, refuse, stepUp, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
 import type { WsTx } from "./store";
+import { approvalRecord } from "./structured";
 
 export interface FourEyesKind { mod: string; apply: (d: Deps, t: WsTx, a: ApprovalRow, by: string) => Promise<void>;
   /** The approver confirms their password first (POST /api/me/reauth, within the last few minutes). */ stepUp?: boolean;
@@ -27,12 +28,12 @@ export function fourEyesRoutes(h: WsHelpers) {
     return d.ws.tx(me, d.now(), async (t) => {
       const kinds = fourEyesKinds(); await sweepApprovals(t, kinds);
       const a = (await t.approval(str(r.path[2], 60), kinds)) ?? missing("Request");
-      const k = KINDS.get(a.kind)!;
+      const k = KINDS.get(a.kind)!; const rec = { record: approvalRecord(a) }; // WS7: the request's record, on each of its entries
       if (!modAllowed(me.role, k.mod)) refuse("Not permitted.");
       if (decision === "withdraw") {
         if (a.requestedBy !== me.id) refuse("Only the requester can withdraw a request.");
         if (a.status !== "Pending") invalid(`Request is ${a.status.toLowerCase()}.`);
-        await t.setApproval(a.id, "Withdrawn"); await t.audit(`approval.${a.kind}.withdrawn`, `${a.title} (${a.id})`, "Approval");
+        await t.setApproval(a.id, "Withdrawn"); await t.audit(`approval.${a.kind}.withdrawn`, `${a.title} (${a.id})`, "Approval", false, rec);
         await k.closed?.(t, a, "withdrawn", "");
         return ok({ status: "Withdrawn" });
       }
@@ -40,16 +41,16 @@ export function fourEyesRoutes(h: WsHelpers) {
       const reason = txt(r.body.reason, 300); const bad = reasonBlock(reason); if (bad) invalid(bad);
       if (decision === "approve" && k.stepUp) await stepUp(d, c);
       if (decision === "reject") {
-        await t.setApproval(a.id, "Rejected", reason); await t.audit(`approval.${a.kind}.rejected`, `${a.title} (${a.id}); reason: ${reason}`, "Approval");
+        await t.setApproval(a.id, "Rejected", reason); await t.audit(`approval.${a.kind}.rejected`, `${a.title} (${a.id}); reason: ${reason}`, "Approval", false, rec);
         await k.closed?.(t, a, "rejected", reason);
         await t.notify(a.requestedBy, `${me.name} rejected: ${a.title.slice(0, 120)}`);
         return ok({ status: "Rejected" });
       }
       await t.vote(a.id, reason);
-      if (a.votes.length + 1 < a.needs) { await t.audit(`approval.${a.kind}.approval.recorded`, `${a.title} (${a.id})`, "Approval"); return ok({ status: "Pending", votes: a.votes.length + 1, needs: a.needs }); }
-      await t.setApproval(a.id, "Approved", reason); await t.audit(`approval.${a.kind}.approved`, `${a.title} (${a.id}); reason: ${reason}`, "Approval");
+      if (a.votes.length + 1 < a.needs) { await t.audit(`approval.${a.kind}.approval.recorded`, `${a.title} (${a.id})`, "Approval", false, rec); return ok({ status: "Pending", votes: a.votes.length + 1, needs: a.needs }); }
+      await t.setApproval(a.id, "Approved", reason); await t.audit(`approval.${a.kind}.approved`, `${a.title} (${a.id}); reason: ${reason}`, "Approval", false, rec);
       await k.apply(d, t, a, [...a.votes.map((v) => v.byName), me.name].join(", "));
-      await t.audit(`${a.kind}.applied`, `${a.title} (${a.id})`, "Approval");
+      await t.audit(`${a.kind}.applied`, `${a.title} (${a.id})`, "Approval", false, rec);
       await t.notify(a.requestedBy, `Approved by ${me.name}: ${a.title.slice(0, 120)}`);
       return ok({ status: "Approved" });
     });

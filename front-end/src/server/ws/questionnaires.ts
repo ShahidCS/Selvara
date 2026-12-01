@@ -148,7 +148,7 @@ export function questionnaireRoutes(h: WsHelpers) {
     editor(q, t.actor); await t.update("questionnaire", rec.id, q, rec.version);
     await t.request({ kind: "q.send", title: `Send questionnaire "${q.name.slice(0, 100)}" externally (${q.answered} answers, content ${hash.slice(0, 12)})`, subject: q.qid, payload: { qid: q.qid, hash, answers: list.length }, needs: 1,
       approverRoles: ["admin", "owner"], forbid: [q.authorId, ...q.editors.map((e) => e.id)], ttlMs: 24 * 3600_000 });
-    await t.audit("questionnaire.send_requested", `${q.name} (${q.answered} / ${q.total}; content ${hash.slice(0, 12)})`, "Vendor");
+    await t.audit("questionnaire.send_requested", `${q.name} (${q.answered} / ${q.total}; content ${hash.slice(0, 12)})`, "Vendor", false, { record: { kind: "questionnaire", id: q.qid } });
     return { name: q.name, prog: `${q.answered} / ${q.total}` };
   });
   const addAnswer = wsRoute(h, "questionnaires", async (d, r, c) => {

@@ -9,7 +9,7 @@ import { PassThrough, UpstreamError } from "../errors";
 import type { AuditRow, Store } from "../types";
 import type { MemoryStore } from "../memory";
 import type { ChainCheck, ChainHead, ExpectedHead } from "@/lib/auditHead";
-import { Tracker, type AuditExtra } from "./structured";
+import { Tracker, approvalRecord, type AuditExtra } from "./structured";
 
 /** The database's chain check (0020) as the server returns it. */
 export const chainCheckOf = (c: Record<string, unknown>): ChainCheck => {
@@ -119,6 +119,7 @@ export class PgWsStore implements WsStore {
           async list<R>(kind: string) {
             checkKind(kind);
             const r = await q.query(`${SEL} where w.tenant_id = $1 and w.kind = $2 and w.deleted_ms is null order by w.created_ms, w.id limit 5000`, [actor.tenantId, kind]);
+            track.list(kind, r.map((x) => String(x.id)));
             return r.map((x) => recOf<R>(x));
           },
           async insert(kind, id, data) {
@@ -155,7 +156,7 @@ export class PgWsStore implements WsStore {
             const r = await q.query<{ id: string }>(`insert into approvals (tenant_id, kind, title, subject_ref, payload, needs, approver_roles, forbid, requested_by, created_ms, expires_ms, domain)
               values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'ws') returning id`,
               [actor.tenantId, a.kind, a.title.slice(0, 300), a.subject, JSON.stringify(a.payload), a.needs, a.approverRoles, a.forbid.filter(isUuid), actor.id, now, now + a.ttlMs]);
-            await q.query(auditSql, auditArgs(entry(actor, now, `approval.${a.kind}.requested`, `${a.title} (${r[0].id})`, "Approval", false, track.claim(`approval.${a.kind}.requested`, `${a.title} (${r[0].id})`))));
+            await q.query(auditSql, auditArgs(entry(actor, now, `approval.${a.kind}.requested`, `${a.title} (${r[0].id})`, "Approval", false, track.claim(`approval.${a.kind}.requested`, `${a.title} (${r[0].id})`, { record: approvalRecord(a) }))));
             return (await loadApprovals(q, actor.tenantId, r[0].id, [a.kind]))[0];
           },
           approvals: (kinds) => loadApprovals(q, actor.tenantId, undefined, kinds),
@@ -229,7 +230,8 @@ export class MemoryWsStore implements WsStore {
       async get<R>(kind: string, id: string) { const r = st.rows.get(key(actor.tenantId, kind, id)); if (!r || r.deleted) return null; track.read(kind, id); return recOfRow<R>(r); },
       async list<R>(kind: string) {
         const rows = [...st.rows.values()].filter((r) => r.tenantId === actor.tenantId && r.kind === kind && !r.deleted).sort((a, b) => a.created - b.created || a.id.localeCompare(b.id));
-        const out: Rec<R>[] = []; for (const r of rows) out.push(await recOfRow<R>(r)); return out;
+        const out: Rec<R>[] = []; for (const r of rows) out.push(await recOfRow<R>(r));
+        track.list(kind, out.map((r) => r.id)); return out;
       },
       async insert(kind, id, data) {
         checkKind(kind); const k = key(actor.tenantId, kind, id); if (st.rows.has(k)) throw new WsConflict("That id is already taken. Reload and try again.");
@@ -249,7 +251,7 @@ export class MemoryWsStore implements WsStore {
         const id = randomUUID();
         const row = { tenantId: actor.tenantId, forbidIds: a.forbid, id, kind: a.kind, title: a.title, subject: a.subject, payload: a.payload, needs: a.needs, approverRoles: a.approverRoles, forbid: a.forbid,
           requestedBy: actor.id, requestedByName: actor.name, status: "Pending" as ApprovalStatus, createdAt: now, expiresAt: now + a.ttlMs, votes: [] };
-        st.requests.unshift(row); pending.push(entry(actor, now, `approval.${a.kind}.requested`, `${a.title} (${id})`, "Approval", false, track.claim(`approval.${a.kind}.requested`, `${a.title} (${id})`)));
+        st.requests.unshift(row); pending.push(entry(actor, now, `approval.${a.kind}.requested`, `${a.title} (${id})`, "Approval", false, track.claim(`approval.${a.kind}.requested`, `${a.title} (${id})`, { record: approvalRecord(a) })));
         return structuredClone(row);
       },
       async approvals(kinds) { return structuredClone(st.requests.filter((r) => r.tenantId === actor.tenantId && kinds.includes(r.kind))); },

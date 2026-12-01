@@ -67,12 +67,12 @@ async function acknowledge(t: WsTx, p: Policy) {
   if (prev?.data.ver === l!.ver) return { at: DAY_FMT(prev.data.at), ver: l!.ver };
   const a: Ack = { policyId: p.id, userId: me.id, name: me.name, ver: l!.ver, at: isoDayOf(t.now) };
   if (prev) await t.update("policy-ack", key, a, prev.version); else await t.insert("policy-ack", key, a);
-  await t.audit("policy.acknowledged", `${p.id} v${l!.ver} by ${me.name}`, "Policy");
+  await t.audit("policy.acknowledged", `${p.id} v${l!.ver} by ${me.name}`, "Policy", false, { record: { kind: "policy", id: p.id }, changes: { acknowledgedVersion: { from: prev?.data.ver ?? null, to: l!.ver } } });
   return { at: DAY_FMT(a.at), ver: a.ver };
 }
 
 /** Acting as the named approver: the approver, or their live delegate, but never the owner or the submitter of the version by delegation. */
-async function viaDelegate(t: WsTx, me: Actor, p: Policy, w: Version | undefined) {
+async function viaDelegate(t: WsTx, me: Actor, p: Policy, w: Version | undefined): Promise<{ ok: boolean; onBehalfOf: string | null; onBehalfOfId?: string | null }> {
   const as = await actsAs(t, me, w?.approverId, { requestedBy: w?.submittedById, forbid: [p.ownerId] });
   return as.onBehalfOf && (me.id === p.ownerId || me.id === w?.submittedById) ? { ok: false, onBehalfOf: null } : as;
 }
@@ -111,7 +111,7 @@ export async function lapseEmergencies(t: WsTx) {
     const p = rec.data; const due = p.exceptions.filter((x) => x.status === "Pending" && x.dueBy < today); if (!due.length) continue;
     for (const x of due) {
       const a = await t.approval(x.approvalId, EMG);
-      if (a?.status === "Pending") { await t.setApproval(a.id, "Expired"); await t.audit("approval.policy.emergency.expired", `${a.title} (${a.id})`, "Approval", true); }
+      if (a?.status === "Pending") { await t.setApproval(a.id, "Expired"); await t.audit("approval.policy.emergency.expired", `${a.title} (${a.id})`, "Approval", true, { record: { kind: "policy", id: p.id } }); }
       x.status = "Expired"; x.decidedAt = today;
       const what = unwind(p, x, today, "lapsed");
       p.changeLog.push({ at: today, ver: x.ver, by: "Deadline passed", action: `Emergency exception ${x.id} expired`, reason: what });
@@ -213,7 +213,7 @@ export function policyRoutes(h: WsHelpers) {
         const reason = txt(r.body.reason, 500); const bad = textBlock(reason, 10); if (bad) invalid(bad);
         w!.status = "Draft"; delete w!.approver; delete w!.approverId; delete w!.approverRole;
         log(t, p, w!.ver, as.ok ? "Changes requested" : "Withdrawn from review", reason);
-        await save(t, rec); await t.audit("policy.returned", `${p.id} v${w!.ver}: ${reason}`, "Policy");
+        await save(t, rec); await t.audit("policy.returned", `${p.id} v${w!.ver}: ${reason}`, "Policy", false, { onBehalfOf: as.onBehalfOfId ?? null });
         if (as.ok) await t.notify(p.ownerId, `${me.name} asked for changes to policy ${p.id} v${w!.ver}: ${reason}`);
         return ok(true);
       }
@@ -225,7 +225,7 @@ export function policyRoutes(h: WsHelpers) {
         if (w!.ver.startsWith("0.")) w!.ver = "1.0";
         Object.assign(w!, { status: "Approved", approvedBy: me.name, approvedById: me.id, approvedOnBehalfOf: as.onBehalfOf ?? undefined, approvedAt: isoDayOf(t.now), approvalReason: reason, effective: eff });
         log(t, p, w!.ver, "Approved (immutable)", as.onBehalfOf ? `${reason} (on behalf of ${as.onBehalfOf}, by delegation)` : reason);
-        await save(t, rec); await t.audit("policy.approved", `${p.id} v${w!.ver} by ${me.name}${as.onBehalfOf ? ` on behalf of ${as.onBehalfOf} (delegation)` : ""}, effective ${eff}`, "Policy");
+        await save(t, rec); await t.audit("policy.approved", `${p.id} v${w!.ver} by ${me.name}${as.onBehalfOf ? ` on behalf of ${as.onBehalfOf} (delegation)` : ""}, effective ${eff}`, "Policy", false, { onBehalfOf: as.onBehalfOfId ?? null });
         return ok({ ver: w!.ver });
       }
       if (what === "publish") {
@@ -235,7 +235,7 @@ export function policyRoutes(h: WsHelpers) {
         Object.assign(w!, { status: "Published", publishedBy: me.name, publishedById: me.id, publishedAt: today });
         p.body = w!.body; p.review = DAY_FMT(addMonthsIso(w!.effective || today, w!.cycle));
         log(t, p, w!.ver, "Published", "Effective " + (w!.effective || today) + (prev ? "; v" + prev.ver + " superseded (kept in history)" : ""));
-        await save(t, rec); await t.audit("policy.published", `${p.id} v${w!.ver} by ${me.name}${as.onBehalfOf ? ` on behalf of ${as.onBehalfOf} (delegation)` : ""}` + (prev ? `, supersedes v${prev.ver}` : ""), "Policy");
+        await save(t, rec); await t.audit("policy.published", `${p.id} v${w!.ver} by ${me.name}${as.onBehalfOf ? ` on behalf of ${as.onBehalfOf} (delegation)` : ""}` + (prev ? `, supersedes v${prev.ver}` : ""), "Policy", false, { onBehalfOf: as.onBehalfOfId ?? null });
         return ok({ ver: w!.ver });
       }
       if (what === "emergency") {
@@ -305,7 +305,7 @@ export function policyRoutes(h: WsHelpers) {
       const reason = txt(r.body.reason, 300); const bad = reasonBlock(reason); if (bad) invalid(bad);
       if (decision === "approve") { await t.vote(a.id, reason); await t.setApproval(a.id, "Approved", reason); }
       else await t.setApproval(a.id, "Rejected", reason);
-      await t.audit(`approval.policy.emergency.${decision === "approve" ? "approved" : "rejected"}`, `${a.title} (${a.id}); reason: ${reason}`, "Approval");
+      await t.audit(`approval.policy.emergency.${decision === "approve" ? "approved" : "rejected"}`, `${a.title} (${a.id}); reason: ${reason}`, "Approval", false, { record: { kind: "policy", id: p.id } });
       x.status = decision === "approve" ? "Approved" : "Rejected"; x.decidedBy = me.name; x.decidedAt = isoDayOf(t.now);
       log(t, p, x.ver, `Emergency exception ${x.id} ${x.status.toLowerCase()}`, reason);
       // a rejected emergency change does not stay the live policy: the last approved version is live again (or it returns to draft)

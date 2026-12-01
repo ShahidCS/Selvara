@@ -7,6 +7,7 @@ import { approvalBlock, reasonBlock } from "@/lib/rules";
 import { ACCESS_KINDS, grantFor, sweepAccess, type AccessRequest } from "./access";
 import { approvalsView, invalid, membersOf, missing, modAllowed, ok, refuse, stepUp, str, txt, wsRoute, type WsHelpers } from "./common";
 import { actsAs } from "./delegation";
+import { approvalRecord } from "./structured";
 import { PEOPLE_KINDS, applyMfaReset, endSessions, offboardIn, sweepPeople } from "./people";
 import type { Actor } from "./store";
 
@@ -45,7 +46,8 @@ export function flowRoutes(h: WsHelpers) {
       if (decision === "approve" && a.kind !== "access-request") await stepUp(d, c);
       const namedId = a.payload.approverId ? String(a.payload.approverId) : null;
       const meta = (await t.get<{ delegated: Record<string, string> }>("approval-meta", a.id)) ?? null;
-      const as = namedId ? await actsAs(t, me, namedId, { requestedBy: a.requestedBy, forbid: a.forbid }) : { ok: true, onBehalfOf: null };
+      const as: { ok: boolean; onBehalfOf: string | null; onBehalfOfId?: string | null } = namedId ? await actsAs(t, me, namedId, { requestedBy: a.requestedBy, forbid: a.forbid }) : { ok: true, onBehalfOf: null };
+      const behalf = { onBehalfOf: as.onBehalfOfId ?? null, record: approvalRecord(a) }; // WS7: the delegator and the request's record, on every entry of this decision
       if (namedId && a.needs < 2 && !as.ok) refuse(`Only the named approver (${a.payload.approver}) can decide this request.`);
       const final = a.votes.length + 1 >= a.needs;
       const namedVoted = !!namedId && (a.votes.some((v) => v.by === namedId) || Object.values(meta?.data.delegated ?? {}).includes(namedId));
@@ -53,15 +55,15 @@ export function flowRoutes(h: WsHelpers) {
       if (as.onBehalfOf) {
         const m = meta?.data ?? { delegated: {} }; m.delegated[me.id] = namedId!;
         if (meta) await t.update("approval-meta", a.id, m, meta.version); else await t.insert("approval-meta", a.id, m);
-        await t.audit(`approval.${a.kind}.on_behalf`, `${a.title} (${a.id}): ${decision === "approve" ? "approved" : "rejected"} by ${me.name} on behalf of ${as.onBehalfOf} (delegation)`, "Approval");
+        await t.audit(`approval.${a.kind}.on_behalf`, `${a.title} (${a.id}): ${decision === "approve" ? "approved" : "rejected"} by ${me.name} on behalf of ${as.onBehalfOf} (delegation)`, "Approval", false, behalf);
       }
       if (decision === "reject") {
-        await t.setApproval(a.id, "Rejected", reason); await t.audit(`approval.${a.kind}.rejected`, `${a.title} (${a.id}); reason: ${reason}`, "Approval"); await closed("rejected", reason);
+        await t.setApproval(a.id, "Rejected", reason); await t.audit(`approval.${a.kind}.rejected`, `${a.title} (${a.id}); reason: ${reason}`, "Approval", false, behalf); await closed("rejected", reason);
         return ok({ status: "Rejected" });
       }
       await t.vote(a.id, reason);
-      if (!final) { await t.audit(`approval.${a.kind}.approval.recorded`, `${a.title} (${a.id})`, "Approval"); return ok({ status: "Pending", votes: a.votes.length + 1, needs: a.needs }); }
-      await t.setApproval(a.id, "Approved", reason); await t.audit(`approval.${a.kind}.approved`, `${a.title} (${a.id}); reason: ${reason}`, "Approval");
+      if (!final) { await t.audit(`approval.${a.kind}.approval.recorded`, `${a.title} (${a.id})`, "Approval", false, behalf); return ok({ status: "Pending", votes: a.votes.length + 1, needs: a.needs }); }
+      await t.setApproval(a.id, "Approved", reason); await t.audit(`approval.${a.kind}.approved`, `${a.title} (${a.id}); reason: ${reason}`, "Approval", false, behalf);
       const by = [...a.votes.map((v) => v.byName), me.name].join(", ");
       if (a.kind === "access-request") {
         const rq = (await t.get<AccessRequest>("access-request", String(a.payload.reqId))) ?? missing("Request");
