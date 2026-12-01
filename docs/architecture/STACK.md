@@ -25,8 +25,10 @@
 | Package | Used for | Declared | Installed |
 | --- | --- | --- | --- |
 | `@supabase/supabase-js` | Server-side client for Supabase Auth (and the sign-in tables), used only by the authentication API in src/server (never shipped to the browser) | `2.119.2` | `2.119.2` |
+| `jpeg-js` | Decodes and encodes uploaded JPEG pictures again on the server, dropping EXIF and other metadata (src/server/upload/image.ts; pure JavaScript, pinned; CONTROLS DATA-09) | `0.4.4` | `0.4.4` |
 | `next` | Web framework: Pages Router, server rendering, build and dev server | `^16.4.6` | `16.4.6` |
 | `pg` | Server-side Postgres driver for the module APIs, connecting as the row-level-security-bound selvara_app role (src/server/db.ts; never shipped to the browser) | `8.23.1` | `8.23.1` |
+| `pngjs` | Decodes and encodes uploaded PNG pictures and vendor logos again on the server, so only pixels are stored (src/server/upload/image.ts; pure JavaScript, pinned; CONTROLS DATA-09) | `7.0.0` | `7.0.0` |
 | `react` | UI library | `^19.3.1` | `19.3.1` |
 | `react-dom` | React renderer for the browser | `^19.3.1` | `19.3.1` |
 | `uqr` | Draws the authenticator set-up QR code in the browser (src/components/kit/QrCode.tsx); security-reviewed, pinned (CONTROLS AUTH-15) | `0.1.3` | `0.1.3` |
@@ -44,6 +46,7 @@
 | `@types/pg` | Type definitions for pg (development only) | `8.23.1` | `8.23.1` |
 | `@types/react` | Type definitions for React | `^19.3.0` | `19.3.0` |
 | `@types/react-dom` | Type definitions for React DOM | `^19.3.0` | `19.3.0` |
+| `cfb` | Builds OLE compound files (doc, xls, ppt, msg samples) for the upload tests only (development only; uploads are read by the bounded reader in src/server/upload/cfb.ts) | `1.2.2` | `1.2.2` |
 | `eslint` | Linting (flat config; see the lint script for the warning limit) | `^10.15.0` | `10.15.0` |
 | `eslint-config-next` | Next.js, React and React Hooks lint rules | `^16.4.6` | `16.4.6` |
 | `postcss` | CSS processing engine that the Tailwind plugin runs on | `8.5.33` | `8.5.33` |
