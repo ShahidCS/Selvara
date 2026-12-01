@@ -1,0 +1,70 @@
+/* View and Download of attachments (WS2, phase 1b), shared by the server and the browser. The server is the control: it applies these rules
+   (server/files/) together with each surface's record-level checks (auditor engagement scope, Trust Center grants and NDA, the vendor
+   portal's own session) and reports to the browser, per file, what the person may do. The browser uses the same table only to show or
+   hide its buttons; it never decides anything on its own.
+
+   - View: an inline preview in Selvara's viewer (PDF drawn by PDF.js, pictures, the text of an email, CSV or TXT). Anyone who can read the
+     parent record AND could download the file before (owner's rule: a preview never reaches anyone who could not already download it).
+   - Download: the file's bytes as an attachment. Each surface's rule is the one that issued download links before this phase.
+   Today both rules give the same people on every surface; they are kept apart so the owner can narrow one of them (for example view-only
+   documents under NDA) without touching the other (docs/security/SOD_MATRIX.md, "Attachments: view and download"). */
+
+export type FileSurface = "evidence" | "kb" | "trust" | "vendor-q" | "trust-public" | "vendor-portal";
+/** The member surfaces served by GET /api/files/<surface>/<record>/<file>/<as>. */
+export const WS_FILE_SURFACES: readonly FileSurface[] = ["evidence", "kb", "trust", "vendor-q"];
+export type FileUse = "view" | "download";
+/** What a request asks for: the bytes inline for the viewer (PDF, pictures), the bytes as an attachment, or a JSON preview (email, CSV, TXT). */
+export type FileAs = "view" | "download" | "preview";
+export const FILE_AS: readonly FileAs[] = ["view", "download", "preview"];
+export const useOf = (as: FileAs): FileUse => (as === "download" ? "download" : "view");
+
+/** Company roles with each right on a member surface, before the record-level checks. Deny by default: a role not listed is refused. */
+const ROLE_RULES: Record<"evidence" | "kb" | "trust" | "vendor-q", Record<FileUse, readonly string[]>> = {
+  // the Evidence module (admins, owners, and external auditors for evidence shared with their live engagement)
+  evidence: { view: ["admin", "owner", "auditor"], download: ["admin", "owner", "auditor"] },
+  // knowledge-base documents: the people who work on questionnaires (questionnaireWorkBlock)
+  kb: { view: ["admin", "owner", "employee"], download: ["admin", "owner", "employee"] },
+  // Trust Center documents: administration sees every document; Viewer and Vendor members only what the page shows them (public, or granted
+  // to them with the NDA accepted)
+  trust: { view: ["admin", "owner", "vendor", "viewer"], download: ["admin", "owner", "vendor", "viewer"] },
+  // files a vendor attached in the standalone portal: vendor decisions (admins and owners)
+  "vendor-q": { view: ["admin", "owner"], download: ["admin", "owner"] },
+};
+export const FILE_REFUSED = "You do not have permission to open this file.";
+/** Null when the company role may use the file this way on that surface (the record-level checks still apply), otherwise why not. */
+export function fileUseBlock(surface: FileSurface, role: string, use: FileUse): string | null {
+  const rule = (ROLE_RULES as Record<string, Record<FileUse, readonly string[]>>)[surface];
+  return rule && rule[use].includes(role) ? null : FILE_REFUSED;
+}
+/** The rights reported with each file (a hint for the browser). */
+export const fileCan = (surface: FileSurface, role: string) => ({ view: !fileUseBlock(surface, role, "view"), download: !fileUseBlock(surface, role, "download") });
+export interface FileCan { view: boolean; download: boolean }
+
+/** Who may do what, in words, for the documents and the access matrix (the order of the surfaces in SOD_MATRIX.md). */
+export const FILE_MATRIX: Readonly<Record<FileSurface, { label: string; view: string; download: string }>> = {
+  evidence: { label: "Evidence attachments", view: "Company Admin, Owner; External Auditor for evidence shared with their live engagement", download: "The same people" },
+  kb: { label: "Knowledge-base documents", view: "Company Admin, Owner, Employee", download: "The same people" },
+  trust: { label: "Trust Center documents (members)", view: "Company Admin, Owner: every document. Viewer and Vendor members: public documents, and documents under NDA granted to them once they accepted the NDA", download: "The same people" },
+  "vendor-q": { label: "Vendor portal evidence (company side)", view: "Company Admin, Owner", download: "The same people" },
+  "trust-public": { label: "Public Trust Center documents", view: "Anyone for public documents; a verified visitor for documents under NDA granted to them, after accepting the NDA (60 opens an hour per network address, 1,000 per company)", download: "The same people, under the same limits" },
+  "vendor-portal": { label: "Vendor portal evidence (vendor contact)", view: "The invited vendor contact, signed in with the second step, for the files currently attached to their own questionnaire while its link is live", download: "The same person" },
+};
+
+/* ---- previews ---- */
+export type PreviewKind = "pdf" | "image" | "email" | "csv" | "text" | "none";
+const KIND: Record<string, PreviewKind> = { pdf: "pdf", png: "image", jpg: "image", jpeg: "image", eml: "email", msg: "email", csv: "csv", txt: "text" };
+/** The lower-case extension of a stored file name ("" when it has none). */
+export const extOfName = (name: string) => { const m = /\.([a-z0-9]{1,5})$/i.exec(name || ""); return m ? m[1].toLowerCase() : ""; };
+/** How a file is previewed: "none" for Office documents and anything else (owner decision D4: download only, no conversion). */
+export const previewKind = (name: string): PreviewKind => KIND[extOfName(name)] ?? "none";
+/** The kinds whose bytes are served inline (as=view); the others are previewed as JSON built on the server (as=preview). */
+export const BYTES_KINDS: ReadonlySet<PreviewKind> = new Set(["pdf", "image"]);
+export const JSON_KINDS: ReadonlySet<PreviewKind> = new Set(["email", "csv", "text"]);
+export const PREVIEW_UNAVAILABLE = "Preview isn't available for this file type. Download it to open it.";
+/** Limits of a JSON preview (the file itself is at most 4 MB). */
+export const PREVIEW_LIMITS = { TEXT_CHARS: 200_000, EMAIL_BODY_CHARS: 100_000, HEADER_CHARS: 500, ADDRESS_CHARS: 2_000, ATTACHMENTS: 100, CSV_ROWS: 500, CSV_COLS: 50 } as const;
+
+/** A JSON preview as the server sends it. Every string is plain text: the browser shows it as text (never as HTML). */
+export type FilePreview =
+  | { kind: "text" | "csv"; name: string; content: { text: string; truncated: boolean } }
+  | { kind: "email"; name: string; content: { headers: { from: string; to: string; cc: string; date: string; subject: string }; body: string; bodyFrom: "text" | "html" | "none"; truncated: boolean; attachments: { name: string; size: number }[] } };
