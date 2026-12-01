@@ -1232,7 +1232,7 @@
       ],
       "risk": "M",
       "recommendation": "Share a snapshot only with engagements management selects (an explicit share, like controls and evidence), and warn on the Risk screen before taking a snapshot while auditors have access.",
-      "fixed": "#171 (not yet released)"
+      "fixed": "v0.4.9 (#171)"
     },
     {
       "id": "GAP-022",
@@ -1328,7 +1328,7 @@
       ],
       "risk": "M",
       "recommendation": "Either lock shared records while populations are frozen, or reword the documentation to describe it as a timestamp.",
-      "fixed": "#171 (not yet released)"
+      "fixed": "v0.4.9 (#171)"
     },
     {
       "id": "GAP-026",

@@ -977,7 +977,7 @@
       ],
       "risk": "M",
       "recommendation": "Write an audit entry per read call (key id, collection, record count, IP), or a rate-limited summary per key and hour.",
-      "fixed": "#170 (not yet released)"
+      "fixed": "v0.4.9 (#170)"
     }
   ]
 }

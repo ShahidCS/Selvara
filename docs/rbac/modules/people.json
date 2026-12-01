@@ -830,7 +830,7 @@
       ],
       "risk": "M",
       "recommendation": "Transfer (or list for reassignment) owned risks, actions, issues and AI systems in the same unit of work, and add a direct, audited risk-owner change.",
-      "fixed": "#171 (not yet released)"
+      "fixed": "v0.4.9 (#171)"
     },
     {
       "id": "GAP-038",
@@ -861,7 +861,7 @@
       ],
       "risk": "M",
       "recommendation": "Record personal-data exports through POST ws/exports.",
-      "fixed": "#170 (not yet released)"
+      "fixed": "v0.4.9 (#170)"
     },
     {
       "id": "GAP-039",

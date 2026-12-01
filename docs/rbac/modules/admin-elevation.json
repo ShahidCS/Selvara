@@ -714,7 +714,7 @@
       ],
       "risk": "M",
       "recommendation": "Require a fresh WebAuthn assertion (user verification) for the super admin's passkey in POST admin/elevation, and record that it was given.",
-      "fixed": "#172 (not yet released)"
+      "fixed": "v0.4.9 (#172)"
     },
     {
       "id": "GAP-085",

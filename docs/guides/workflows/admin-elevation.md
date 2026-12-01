@@ -153,6 +153,6 @@ From the [gap report](../../rbac-gap-report.md):
 
 | ID | Risk | Status | Finding |
 |---|---|---|---|
-| GAP-084 | Medium | Fixed in #172 (not yet released) | Starting an elevation asks for no passkey or other step-up |
+| GAP-084 | Medium | Fixed in v0.4.9 (#172) | Starting an elevation asks for no passkey or other step-up |
 | GAP-085 | Medium | Open | Deputy alert and combined-role controls are not implemented |
 | GAP-086 | Low | Open | An elevation that runs out is not recorded as expired |

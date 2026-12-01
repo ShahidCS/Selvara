@@ -1328,7 +1328,7 @@
       ],
       "risk": "M",
       "recommendation": "Record member and invitation exports through POST ws/exports (an allowed export kind) before the file is built.",
-      "fixed": "#170 (not yet released)"
+      "fixed": "v0.4.9 (#170)"
     }
   ]
 }

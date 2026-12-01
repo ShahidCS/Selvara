@@ -1274,7 +1274,7 @@
       ],
       "risk": "M",
       "recommendation": "Reset review to Draft (or Changes requested) on any material edit of an Approved risk, and refuse edits to Closed risks.",
-      "fixed": "#171 (not yet released)"
+      "fixed": "v0.4.9 (#171)"
     },
     {
       "id": "GAP-031",
@@ -1327,7 +1327,7 @@
       ],
       "risk": "M",
       "recommendation": "Route table exports through POST ws/exports (or remove 'Export selected' on the register).",
-      "fixed": "#170 (not yet released)"
+      "fixed": "v0.4.9 (#170)"
     },
     {
       "id": "GAP-033",

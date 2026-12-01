@@ -955,7 +955,7 @@
       ],
       "risk": "M",
       "recommendation": "Store answers per question (with their library source) and show them to the reviewer, or state in the product and SOD_MATRIX that the review covers completion only.",
-      "fixed": "#173 (not yet released)"
+      "fixed": "v0.4.9 (#173)"
     },
     {
       "id": "GAP-052",

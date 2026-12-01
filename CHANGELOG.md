@@ -4,6 +4,22 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [0.4.9] - 2026-12-01
+
+Security batches 1 to 4 from the access-control gap report (pull requests #170, #171, #172 and #173: 22 findings, all decided by the owner), the readiness check after production deploys and HSTS preload (#169), and a patched `cross-spawn` in the deploy tooling (#174). Staging has deployed this code since `bf74b3d` with migrations 0020, 0021 and 0022 applied and `/api/system/ready` answering ready.
+
+Merge this version bump before pushing the signed tag `v0.4.9`: the release workflow refuses a tag whose commit is not versioned 0.4.9.
+
+**Before approving the production release:**
+1. Run migrations `0020_audit_chain_head.sql`, `0021_platform_tables_elevated.sql` and `0022_company_closure.sql`, in that order, on the production database. The server needs schema 22 and refuses an older one; the production deploy's readiness check fails until they are applied. All three are safe to run more than once and while v0.4.8 is live.
+2. Make sure every platform super admin has a working passkey registered: starting an elevation now requires a fresh passkey assertion, with no fallback.
+3. Tell customers with questionnaires out that their vendor contacts will be asked to add an authenticator app at their next sign-in.
+4. After the deploy: questionnaire send reviews requested before this version cannot be approved; reject them and submit again.
+5. Submit the production domain at hstspreload.org (HSTS now carries `preload`).
+6. Before go-live (not needed for this release): switch on Supabase leaked-password protection (Pro plan).
+
+No new secret or setting. The detailed notes for each batch follow.
+
 Security batch 1 from the access-control gap report: eight findings, all approved by the owner. No migration (the schema stays at 19), no new secret or setting.
 
 ### Security
@@ -58,6 +74,9 @@ Security batch 4 from the access-control gap report: six findings, all decided b
 - Before go-live: switch on Supabase leaked-password protection (Pro plan) in the production project.
 
 **Behaviour people will notice:** vendors see "Add an authenticator app" (first sign-in) or "Enter your authenticator code" after the emailed code. Questionnaire pages list each answer with its source and an Edit action; the reviewer reads the answers before approving. The Admin Console has Close company and a Closures view.
+
+### Fixed
+- Deploy tooling: `cross-spawn` is pinned to the patched 7.1.x line (7.1.2) in `.github/vercel-cli`, the same major version, because critical advisory GHSA-ghv9-86vm-4v8m (command injection on Windows when spawning batch files) failed the Deploy tooling audit on every pull request, staging deploy and release. The Vercel CLI and `vercel build` are unchanged in behaviour (#174).
 
 ### Changed
 - Deploys of the production app check `/api/system/ready` after the header check (`.github/scripts/smoke-ready.sh`): a database missing a migration now fails the deploy instead of answering 503 unnoticed. The demonstration build has no database and is not checked.

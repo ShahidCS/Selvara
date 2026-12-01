@@ -1045,7 +1045,7 @@
       ],
       "risk": "M",
       "recommendation": "Add signature scanning (or quarantine until scanned) before files become downloadable.",
-      "fixed": "Accepted risk, documented in #173 (not yet released)"
+      "fixed": "Accepted risk, documented in v0.4.9 (#173)"
     },
     {
       "id": "GAP-013",
@@ -1141,7 +1141,7 @@
       ],
       "risk": "L",
       "recommendation": "Compliance to decide whether an approved deletion may remove evidence younger than the minimum; if not, refuse it with the date it becomes deletable.",
-      "fixed": "#170 (not yet released)"
+      "fixed": "v0.4.9 (#170)"
     }
   ]
 }
