@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Chip, Empty, Icon, Page, StatusChip, Table , SeverityBars, VendorTile } from "@/components/ui";
+import { Chip, Empty, Icon, Page, StatusChip, Table , SeverityBars, VendorTile, When } from "@/components/ui";
 import { useRef, useState } from "react";
 import { LOGO_ACCEPT, LOGO_UPLOAD_MAX, makeLogo } from "@/lib/logoImage";
 import { UploadHint } from "@/components/kit/UploadHint";
@@ -20,6 +20,8 @@ import { SodError } from "@/lib/sod";
 import { askReason } from "@/components/kit/ReasonDialog";
 import { g4Meta } from "@/services/ws";
 import { PortalAnswers, SendQuestionnaire } from "./PortalQuestionnaire";
+import { RecordTabs } from "@/components/kit/ActivityPanel";
+import { stampsOf } from "@/services/activity";
 
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -72,6 +74,7 @@ export function VendorDetail({ id }: { id: string }) {
       <button className="btn btn-secondary" disabled={!can} title={manageTitle} onClick={() => openChangeTier(L, id)}><Icon name="frameworks" />Change tier</button>
       <button className="btn btn-primary" disabled={!can} title={manageTitle} onClick={() => go(`/ws/vendors/${encodeURIComponent(id)}/reassess`)}><Icon name="refresh" />Reassess</button>
     </>}>
+      <RecordTabs kind="vendor" id={v.id} stamps={stampsOf("vendor", v, API_ON)}>
       <div className="scroll rec-scroll">
         <div className="rec-grid">
           <div className="rec-main">
@@ -108,7 +111,7 @@ export function VendorDetail({ id }: { id: string }) {
                   <div key={q.id} style={{ borderTop: "1px solid var(--line)", padding: "10px 0" }}>
                     <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                       <span className="strong num">{q.id}</span><StatusChip s={q.status === "Submitted" ? "Complete" : q.status === "Reopened" ? "Review" : "Pending"} />
-                      <span className="sub">to {q.contact}, sent {q.at} by {q.sentBy}{q.submittedAt ? `, submitted ${q.submittedAt}` : ""}</span>
+                      <span className="sub">to {q.contact}, sent <When at={q.at} /> by {q.sentBy}{q.submittedAt ? <>, submitted <When at={q.submittedAt} /></> : ""}</span>
                       {q.status === "Submitted" && can && !q.portal ? <button className="btn btn-ghost sm" style={{ marginLeft: "auto" }} onClick={() => askReason(L, { title: "Ask for clarification", label: "What needs clarifying?", max: 500, confirm: "Reopen",
                         run: async (note) => { await svc.reopenVendorQuestionnaire(q.id, note); return "Questionnaire reopened for clarification"; } })}><Icon name="refresh" />Reopen</button> : null}
                     </div>
@@ -156,6 +159,7 @@ export function VendorDetail({ id }: { id: string }) {
           </aside>
         </div>
       </div>
+      </RecordTabs>
     </Page>
   );
 }

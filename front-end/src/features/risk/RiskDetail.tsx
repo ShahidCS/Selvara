@@ -4,7 +4,10 @@
 import { useState } from "react";
 import { ExplainCard } from "@/components/kit/ExplainCard";
 import { explainRisk } from "@/lib/insights";
-import { Chip, Icon, StatusChip, Stepper, Empty } from "@/components/ui";
+import { Chip, Icon, StatusChip, Stepper, Empty, When, RecordStamps } from "@/components/ui";
+import { openActivity, useCanSeeActivity } from "@/components/kit/ActivityPanel";
+import { stampsOf } from "@/services/activity";
+import { API_ON } from "@/lib/rbac";
 import { useLayer } from "@/components/shell/LayerProvider";
 import { DATA } from "@/lib/data";
 import { wsLog } from "@/lib/audit";
@@ -136,7 +139,7 @@ const refusal = (msg?: string) => Object.assign(new Error(msg || "Something went
 
 export default function RiskDetail({ id }: { id: string }) {
   useData();
-  const L = useLayer();
+  const L = useLayer(); const history = useCanSeeActivity("risk");
   const role = useApp((s) => s.role);
   const openCtrl = useOpenControl();
   const [mapSel, setMapSel] = useState(""); const [revNote, setRevNote] = useState(""); const [closeWhy, setCloseWhy] = useState("");
@@ -245,7 +248,7 @@ export default function RiskDetail({ id }: { id: string }) {
           {bd ? <div>{bd.body} · minutes: {bd.minutes}{bd.verifiedBy ? " · evidence verified by " + bd.verifiedBy : ""}</div> : null}
           <div>Rationale: {r.acceptance.note}</div>
           {r.acceptance.comp ? <div>Compensating controls: {r.acceptance.comp}</div> : null}
-          <div style={{ fontSize: ".75rem", color: "var(--muted)", marginTop: 4 }}>Recorded {r.acceptance.at}{r.acceptance.recordedBy ? " by " + r.acceptance.recordedBy : ""}{exp ? " · valid until " + exp : ""}{soon ? <> <span style={{ color: "var(--bad-ink)", fontWeight: 600 }}>(expires within 60 days)</span></> : null}</div>
+          <div style={{ fontSize: ".75rem", color: "var(--muted)", marginTop: 4 }}>Recorded <When at={r.acceptance.at} />{r.acceptance.recordedBy ? " by " + r.acceptance.recordedBy : ""}{exp ? " · valid until " + exp : ""}{soon ? <> <span style={{ color: "var(--bad-ink)", fontWeight: 600 }}>(expires within 60 days)</span></> : null}</div>
           {riskNeedsBoard(scRes) && !bd ? <div role="alert" style={{ ...errStyle, marginTop: 4 }}>Residual {scRes} is above {SOD.RISK_BOARD_THRESHOLD} and this acceptance has no Board approval evidence.</div> : null}
         </div>
         {canEdit ? <button className="btn btn-secondary sm" style={{ alignSelf: "flex-start" }} onClick={reopen}><Icon name="back" />Reopen risk</button> : null}
@@ -294,9 +297,11 @@ export default function RiskDetail({ id }: { id: string }) {
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
           <div style={{ fontSize: ".8125rem", color: "var(--ink-2)", maxWidth: 280, textAlign: "right" }}>Accountable <strong>{r.owner}</strong> ({r.team}, {r.jur})</div>
           {!ownerBlock ? <button className="btn btn-ghost sm" onClick={changeOwner}><Icon name="people" />Change owner</button> : null}
+          {history ? <button className="btn btn-ghost sm" onClick={() => openActivity(L, "risk", r.id, `${r.id} ${r.title}`)}><Icon name="log" />Activity</button> : null}
           <button className="btn btn-ghost sm" onClick={closePanel}><Icon name="x" />Close</button>
         </div>
       </div>
+      <RecordStamps stamps={stampsOf("risk", r, API_ON)} />
       <Stepper label="Approval progress" steps={flow.map((s) => ({ key: s, label: s }))} current={Math.max(0, curStep)} />
       {r.desc ? <p style={{ margin: 0, fontSize: ".8125rem", color: "var(--ink-2)" }}>{r.desc}</p> : null}
       {failing.length ? <div role="alert" style={{ background: "var(--bad-bg)", color: "var(--bad-ink)", borderRadius: 10, padding: "10px 14px", fontSize: ".8125rem", fontWeight: 600 }}>{failing.length} mapped control{failing.length > 1 ? "s are" : " is"} not passing ({failing.map((x: any) => x.cid).join(", ")}); current exposure relies on {failing.length > 1 ? "them" : "it"}.</div> : null}
@@ -368,7 +373,7 @@ export default function RiskDetail({ id }: { id: string }) {
           )) : <Empty compact icon="risk" title="No interested party linked">Link on the Interested parties tab.</Empty>}
           <h3 style={{ margin: "10px 0 4px", fontSize: ".9375rem" }}>History</h3>
           {(r.history || []).slice().reverse().map((h: any, k: number) => (
-            <div key={k} style={{ fontSize: ".75rem", color: "var(--ink-2)", padding: "4px 0", borderTop: "1px solid var(--line)" }}>{h.ts} · {h.by} · {h.a}</div>
+            <div key={k} style={{ fontSize: ".75rem", color: "var(--ink-2)", padding: "4px 0", borderTop: "1px solid var(--line)" }}><When at={h.ts} /> · {h.by} · {h.a}</div>
           ))}
         </div>
       </div>

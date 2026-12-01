@@ -1,4 +1,6 @@
 import { Icon } from "./Icon";
+import { When } from "./When";
+import { parseWhen } from "@/lib/format";
 
 export interface Step { key: string; label: string; /** Short caption under the label (date, owner). */ note?: string }
 /** Progress through ordered stages (for example Identified, Assigned, Evidence, Review, Closed). The current stage carries `aria-current="step"`;
@@ -32,7 +34,7 @@ export function Timeline({ items, label }: { items: TimelineItem[]; label: strin
         <li key={it.id} className="tl-item">
           <span className={`tl-dot ${it.tone || "neutral"}`} aria-hidden="true" />
           <div className="tl-main"><div className="tl-t">{it.title}</div>{it.sub ? <div className="tl-s">{it.sub}</div> : null}</div>
-          <div className="tl-meta"><time className="mono">{it.at}</time>{it.actor ? <span>{it.actor}</span> : null}</div>
+          <div className="tl-meta">{parseWhen(it.at)?.kind === "text" ? <time className="mono">{it.at}</time> : <span className="mono"><When at={it.at} /></span>}{it.actor ? <span>{it.actor}</span> : null}</div>
         </li>
       ))}
     </ol>

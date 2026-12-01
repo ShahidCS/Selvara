@@ -4,7 +4,12 @@ import { nowStamp } from "./format";
 import { appStore, bumpData } from "./store";
 import { API_ON, roleOf } from "./rbac";
 
-export interface WsEntry { seq: number; prev: string; hash: string; at: string; actor: string; action: string; target: string; cat: string }
+export interface WsEntry { seq: number; prev: string; hash: string; at: string; actor: string; action: string; target: string; cat: string; /** production (WS7): the entry's UTC instant; `at` is its UTC minute */ atMs?: number }
+/** When an entry happened, for showing in the reader's zone: production's instant, else the demonstration's wall-clock minute in this browser. */
+export function entryInstant(e: Pick<WsEntry, "at" | "atMs">): number | string {
+  if (typeof e.atMs === "number") return e.atMs;
+  const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/.exec(e.at); return m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]).getTime() : e.at;
+}
 const ZERO = "0".repeat(8);
 export function hashStr(x: string): string {
   let h = 0x811c9dc5;

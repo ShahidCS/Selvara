@@ -1,7 +1,7 @@
 import { inAuditorScope } from "@/services/audits";
 import { API_ON } from "@/lib/rbac";
 import { useEffect } from "react";
-import { Chip, Empty, Icon, Page, Ring, Stepper, StatusChip, Table, Timeline, type TimelineItem } from "@/components/ui";
+import { Chip, Empty, Icon, Page, Ring, Stepper, StatusChip, Table, Timeline, When, type TimelineItem } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { wsLog } from "@/lib/audit";
 import { ackOf } from "@/lib/me";
@@ -13,6 +13,8 @@ import { acknowledge } from "@/services/me";
 import { openPolicyAck } from "@/components/kit/PolicyAck";
 import * as svc from "@/features/policies/services/policies";
 import { ReassignForm, SubmitForm, VER_ICON, VER_TONE, Why, openMapControl, reasonModal } from "./PolicyLayers";
+import { RecordTabs } from "@/components/kit/ActivityPanel";
+import { stampsOf } from "@/services/activity";
 
 const STEPS = [{ key: "draft", label: "Draft" }, { key: "review", label: "In review" }, { key: "approved", label: "Approved" }, { key: "published", label: "Published" }];
 const STEP_OF: Record<string, number> = { Draft: 0, "In review": 1, Approved: 2 };
@@ -50,6 +52,7 @@ export function PolicyDetail({ id }: { id: string }) {
 
   return (
     <Page title={p.name} sub={`${p.id}${live ? `, published v${live.ver}` : ", not published yet"}`} back={back} acts={<StatusChip s={state} />}>
+      <RecordTabs kind="policy" id={id} stamps={stampsOf("policy", p, API_ON)}>
       <div className="scroll rec-scroll">
         {open.map((x: svc.PolicyException) => {
           const st = svc.exceptionState(x);
@@ -57,10 +60,10 @@ export function PolicyDetail({ id }: { id: string }) {
           return (
             <div key={x.id} className="card" style={{ boxShadow: "none", background: "var(--warn-bg)", borderColor: "var(--warn-ink)", marginBottom: 12 }} role="alert"><div className="c-body" style={{ padding: 12 }}>
               <div style={{ fontWeight: 600 }}><Icon name="alert" /> Emergency change v{x.ver}: retrospective approval {st === "Overdue" ? "OVERDUE" : "required"} by {x.dueBy}</div>
-              <div style={{ fontSize: ".78125rem", color: "var(--muted)", margin: "3px 0 8px" }}>Published by {x.by} on {x.at} ({x.id}). Reason: {x.reason}. A different admin/owner must approve within {svc.EMERGENCY_DAYS} business days.</div>
+              <div style={{ fontSize: ".78125rem", color: "var(--muted)", margin: "3px 0 8px" }}>Published by {x.by} on <When at={x.at} /> ({x.id}). Reason: {x.reason}. A different admin/owner must approve within {svc.EMERGENCY_DAYS} business days.</div>
               <div className="btngrp">
-                {btn("Approve retrospectively", "check", why, () => reasonModal(L, "Approve emergency change", { intro: <>Emergency change <strong>{x.id}</strong> published v{x.ver} on {x.at}.</>, label: "Approval reason", min: 10, confirm: "Approve", run: async (r) => { await svc.decideException(id, x.id, "approve", r); return "Emergency change approved retrospectively"; } }), "btn-primary")}
-                {btn("Reject", "x", why, () => reasonModal(L, "Reject emergency change", { intro: <>Emergency change <strong>{x.id}</strong> published v{x.ver} on {x.at}.</>, label: "Reason", min: 10, confirm: "Reject", danger: true, run: async (r) => { await svc.decideException(id, x.id, "reject", r); return "Emergency change rejected"; } }))}
+                {btn("Approve retrospectively", "check", why, () => reasonModal(L, "Approve emergency change", { intro: <>Emergency change <strong>{x.id}</strong> published v{x.ver} on <When at={x.at} />.</>, label: "Approval reason", min: 10, confirm: "Approve", run: async (r) => { await svc.decideException(id, x.id, "approve", r); return "Emergency change approved retrospectively"; } }), "btn-primary")}
+                {btn("Reject", "x", why, () => reasonModal(L, "Reject emergency change", { intro: <>Emergency change <strong>{x.id}</strong> published v{x.ver} on <When at={x.at} />.</>, label: "Reason", min: 10, confirm: "Reject", danger: true, run: async (r) => { await svc.decideException(id, x.id, "reject", r); return "Emergency change rejected"; } }))}
               </div>
               <Why t={why} />
             </div></div>
@@ -129,7 +132,7 @@ export function PolicyDetail({ id }: { id: string }) {
               <Table cols={[{ t: "Version" }, { t: "State" }, { t: "Author / last editor" }, { t: "Approved by" }, { t: "Effective" }, { t: "Why" }]}>
                 {p.versions.slice().reverse().map((v: svc.PolicyVersion, i: number) => (
                   <tr key={i}><td className="strong num">v{v.ver}</td><td><Chip cls={VER_TONE[v.status]} icon={VER_ICON[v.status]}>{v.status}</Chip>{v.emergency ? <> <Chip cls="bad" icon="alert">Emergency</Chip></> : null}{v.withdrawn ? <> <Chip cls="bad" icon="x">{v.withdrawn === "rejected" ? "Rejected" : "Not approved in time"}</Chip></> : null}</td>
-                    <td>{v.author}{!samePerson(v.author, v.lastEditor) ? ` / ${v.lastEditor}` : ""}</td><td>{v.approvedBy ? `${v.approvedBy}${v.approvedOnBehalfOf ? ` for ${v.approvedOnBehalfOf} (delegation)` : ""} on ${v.approvedAt}` : v.approver ? `Awaiting ${v.approver}` : "—"}</td><td>{v.effective || "—"}</td><td style={{ whiteSpace: "normal", minWidth: 200 }}>{v.note}</td></tr>
+                    <td>{v.author}{!samePerson(v.author, v.lastEditor) ? ` / ${v.lastEditor}` : ""}</td><td>{v.approvedBy ? <>{v.approvedBy}{v.approvedOnBehalfOf ? ` for ${v.approvedOnBehalfOf} (delegation)` : ""} on <When at={v.approvedAt} /></> : v.approver ? `Awaiting ${v.approver}` : "—"}</td><td><When at={v.effective} empty="—" /></td><td style={{ whiteSpace: "normal", minWidth: 200 }}>{v.note}</td></tr>
                 ))}
               </Table>
             </div></div>
@@ -146,7 +149,7 @@ export function PolicyDetail({ id }: { id: string }) {
                   <div className="btngrp">
                     {manager ? btn("Remind outstanding", "bell", null, () => remind(), "btn-ghost") : null}
                     {me.base === "auditor" ? <span className="field help" style={{ margin: 0 }}>Auditors review policies; acknowledgement is for the company&apos;s own members.</span>
-                      : myAck ? <Chip cls="ok" icon="check">You acknowledged v{live.ver}{myAck.at ? ` on ${myAck.at}` : ""}</Chip>
+                      : myAck ? <Chip cls="ok" icon="check">You acknowledged v{live.ver}{myAck.at ? <> on <When at={myAck.at} /></> : ""}</Chip>
                       : <button className="btn btn-primary sm" disabled={!!canAckWhy} title={canAckWhy || undefined} onClick={() => openPolicyAck(L, { name: p.name, ver: live.ver, owner: p.owner, text: live.body || "", run: async () => {
                           const r = await acknowledge(me.name, id); if (!r) throw new SodError("This policy is not published, so it cannot be acknowledged.");
                           wsLog("policy.acknowledged", `${p.id} v${live.ver} by ${me.name}`, "Policy"); return "Acknowledged";
@@ -167,6 +170,7 @@ export function PolicyDetail({ id }: { id: string }) {
           </aside>
         </div>
       </div>
+      </RecordTabs>
     </Page>
   );
 }

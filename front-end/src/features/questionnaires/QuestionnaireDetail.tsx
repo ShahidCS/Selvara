@@ -9,6 +9,8 @@ import { getApproval } from "@/lib/approvals";
 import * as svc from "@/features/questionnaires/services/questionnaires";
 import { WhyNot, attempt } from "@/components/kit/sodKit";
 import { EditAnswer, QuestionnaireAnswers } from "./QuestionnaireAnswers";
+import { RecordTabs } from "@/components/kit/ActivityPanel";
+import { stampsOf } from "@/services/activity";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /** A due date that has passed while the questionnaire is still open. */
@@ -53,6 +55,7 @@ export function QuestionnaireDetail({ id }: { id: string }) {
         <button className="btn btn-primary" disabled={waiting} onClick={complete}><Icon name="check" />{waiting ? "Awaiting review" : "Submit for review"}</button>
       </>) : API_ON ? <span className="sub">Sent by {q.sentBy}, reviewed by {q.reviewedBy}</span> : <button className="btn btn-secondary" onClick={() => L.toast("Exported responses (demo)")}><Icon name="download" />Export responses</button>}
     </>}>
+      <RecordTabs kind="questionnaire" id={id} stamps={stampsOf("questionnaire", q, API_ON)}>
       <div className="scroll rec-scroll">
         <div className="rec-grid" style={{ gridTemplateColumns: "minmax(0,1fr)", maxWidth: 860 }}>
           <div className="rec-main">
@@ -70,6 +73,7 @@ export function QuestionnaireDetail({ id }: { id: string }) {
           </div>
         </div>
       </div>
+      </RecordTabs>
     </Page>
   );
 }

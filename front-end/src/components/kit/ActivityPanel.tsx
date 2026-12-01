@@ -7,7 +7,7 @@ import { activityKind, activityRoleAllowed, type ActivityEntry, type RecordStamp
 import { API_ON, modAllowed } from "@/lib/rbac";
 import { useApp, useData } from "@/lib/store";
 import { activityOf } from "@/services/activity";
-import { When, RecordStamps } from "./When";
+import { RecordStamps, When } from "@/components/ui/When";
 import { apiMessage } from "./serverRequests";
 
 /** Whether the signed-in role could open this kind's Activity (the server still checks the record). */
@@ -66,6 +66,11 @@ export function ActivityPanel({ kind, id }: { kind: string; id: string }) {
   );
 }
 
+type Layer = { openModal: (title: string, body: (close: () => void) => ReactNode, foot?: undefined, opts?: { wide?: boolean }) => void };
+/** A record without a page of its own (an access grant, a Trust Center document, a framework requirement): its Activity in a dialog. */
+export function openActivity(L: Layer, kind: string, id: string, title: string) {
+  L.openModal(`Activity: ${title}`, () => <ActivityPanel kind={kind} id={id} />, undefined, { wide: true });
+}
 /** A record page's Details and Activity tabs, with the record's created and modified line above them. Roles that cannot read the record's
  *  Activity see the details only. `children` is the page's details (its scrolling body). */
 export function RecordTabs({ kind, id, stamps, children }: { kind: string; id: string; stamps?: Stamps | null; children: ReactNode }) {

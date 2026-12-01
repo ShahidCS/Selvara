@@ -13,6 +13,10 @@ import { useGo } from "@/lib/route";
 import { useOpenControl } from "@/features/controls";
 import { readinessTone } from "./FwSegsBar";
 import { inAuditorScope } from "@/services/audits";
+import { When } from "@/components/ui";
+import { RecordTabs, openActivity, useCanSeeActivity } from "@/components/kit/ActivityPanel";
+import { stampsOf } from "@/services/activity";
+import { API_ON } from "@/lib/rbac";
 
 /** The "Next audit" figure is a date when the framework's milestone text has one; the full text goes in the caption. */
 const auditDate = (s?: string) => (s ? (/\b\d{1,2} [A-Z][a-z]{2} \d{4}\b/.exec(s)?.[0] ?? /\b(19|20)\d{2}\b/.exec(s)?.[0] ?? null) : null);
@@ -53,6 +57,7 @@ export function FwDetail({ fwId }: { fwId: string }) {
       {cat ? <button className="btn btn-secondary" onClick={gapExport}><Icon name="download" />Export gap assessment</button> : null}
       <button className="btn btn-secondary" onClick={viewInControls}>View in controls</button>
     </>}>
+      <RecordTabs kind="fw" id={f.id} stamps={stampsOf("fw", f as { id: string; _stamps?: unknown }, API_ON)}>
       <div className="scroll rec-scroll" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
       <section className="card" aria-labelledby="fwSrcH"><div className="c-head"><h2 id="fwSrcH">Source</h2></div><div className="c-body stack">
         <dl className="meta-grid lstart">
@@ -100,6 +105,7 @@ export function FwDetail({ fwId }: { fwId: string }) {
 
       {f.id === "iso27001" || f.id === "iso27002" ? <AnnexCard /> : null}
       </div>
+      </RecordTabs>
     </Page>
   );
 }
@@ -169,7 +175,7 @@ function ReqRow({ fwId, r }: { fwId: string; r: string[] }) {
   const [pick, setPick] = useModState<Record<string, string>>("fw.pick", {});
   const [nat, setNat] = useModState<Record<string, string>>("fw.nat", {});
   const [err, setErr] = useModState<Record<string, string>>("fw.err", {});
-  const L = useLayer();
+  const L = useLayer(); const history = useCanSeeActivity("fw-req");
   const st = reqStatus(fwId, id); const na = st === "Not applicable";
   const mc = fwReqControls(fwId, id).filter((c) => inAuditorScope("controls", c.id)); const isOpen = !!open[id]; const gm = fwGroupMap(fwId);
   const E = fwEdits.get(); const mod = E.MOD[fwId]?.[id]; const naRec = E.NA[fwId]?.[id];
@@ -219,8 +225,9 @@ function ReqRow({ fwId, r }: { fwId: string; r: string[] }) {
               </ul>
             ) : <span style={{ fontSize: ".75rem", color: "var(--bad-ink)" }}>None — this requirement is not assessed until a control is mapped.</span>}
           </div>
-          {mod ? <div style={{ fontSize: ".75rem", color: "var(--warn-ink)" }}>Mapping edited by {mod.by} on {mod.date}; draft until compliance review.</div> : null}
-          {naRec ? <div style={{ background: "var(--surface-2)", borderRadius: 8, padding: "8px 12px", fontSize: ".8125rem", color: "var(--ink-2)" }}>Not applicable: {naRec.reason} ({naRec.by}, {naRec.date})</div> : null}
+          {mod ? <div style={{ fontSize: ".75rem", color: "var(--warn-ink)" }}>Mapping edited by {mod.by} on <When at={mod.date} />; draft until compliance review.</div> : null}
+          {naRec ? <div style={{ background: "var(--surface-2)", borderRadius: 8, padding: "8px 12px", fontSize: ".8125rem", color: "var(--ink-2)" }}>Not applicable: {naRec.reason} ({naRec.by}, <When at={naRec.date} />)</div> : null}
+          {history ? <div><button className="btn btn-ghost sm" onClick={() => openActivity(L, "fw-req", `${fwId}:${id}`, `${id} mappings`)} aria-label={`Activity of requirement ${id}`}><Icon name="log" />Activity</button></div> : null}
           {admin ? (
             <div style={{ display: "flex", flexDirection: "column", gap: 8, borderTop: "1px dashed var(--line-2)", paddingTop: 10, marginTop: 2 }}>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "flex-end" }}>

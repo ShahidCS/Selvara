@@ -6,6 +6,8 @@ import { evInit, pendingDelete, whyCannotWrite, EVIDENCE_TYPES, REVIEW_STATES } 
 import { EvidenceDetail, ReviewChip } from "./EvidenceDetail";
 import { EvidenceFormPage } from "./EvidenceFormPage";
 import { scoped } from "@/services/audits";
+import { RelTime } from "@/components/ui";
+import { whenSortKey } from "@/lib/format";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Ev = any;
@@ -32,7 +34,7 @@ function EvidenceList() {
     { key: "type", header: "Type", value: (e) => e.type, render: (e) => e.type },
     { key: "ver", header: "Version", value: (e) => e.ver, render: (e) => `v${e.ver}` },
     { key: "by", header: "Collected by", value: (e) => e.by, render: (e) => <Person name={e.by} /> },
-    { key: "updated", header: "Updated", value: (e) => e.updated, sortBy: (e) => Date.parse(e.updated) || 0, render: (e) => e.updated },
+    { key: "updated", header: "Updated", value: (e) => e.updated, sortBy: (e) => whenSortKey(e.updated), render: (e) => <RelTime at={e.updated} /> },
     { key: "review", header: "Review", value: (e) => status(e), render: (e) => <><ReviewChip status={status(e)} />{pendingDelete(e) ? <> <span className="tag">Deletion requested</span></> : null}</> },
   ];
   const n = (s: string) => evidence.filter((e: Ev) => status(e) === s).length;

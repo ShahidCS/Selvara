@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { Chip, Icon, Table } from "@/components/ui";
-import { WS_AUDIT, wsLastHash } from "@/lib/audit";
+import { Chip, Icon, Table, When } from "@/components/ui";
+import { WS_AUDIT, entryInstant, wsLastHash } from "@/lib/audit";
 import { API_ON } from "@/lib/rbac";
 import { CHECKPOINT_DEMO_NOTE, DEMO_HASH_NOTE, checkExportedHead, checkSignedCheckpoint, linkOk } from "@/features/auditlog/services/auditlog";
 import { uiMessage } from "@/lib/grcSod";
@@ -98,7 +98,7 @@ export function ChainView({ ok, onVerify, can }: { ok: boolean; onVerify: () => 
               <tr key={l.seq}>
                 <td className="num" style={{ color: "var(--muted)" }}>{l.seq}</td>
                 <td>{linkOk(l, i) ? <Chip cls="ok" icon="check">Sealed</Chip> : <Chip cls="bad" icon="x">Broken</Chip>}</td>
-                <td className="num" style={{ color: "var(--muted)", whiteSpace: "nowrap" }}>{l.at}</td>
+                <td className="num" style={{ color: "var(--muted)", whiteSpace: "nowrap" }}><When at={entryInstant(l)} /></td>
                 <td className="strong" style={{ whiteSpace: "nowrap" }}>{l.actor}</td><td className="num">{l.action}</td><td>{l.target}</td>
                 <td className="num" title={l.prev} style={{ color: "var(--muted)", fontSize: ".75rem" }}>{short(l.prev)}</td><td className="num" title={l.hash} style={{ fontSize: ".75rem" }}>{short(l.hash)}</td>
               </tr>

@@ -65,7 +65,7 @@ const LOADERS: Record<string, (b: any) => void> = {
     for (const c of custom) FRAMEWORK_REQS[c.id] = { g: [["", "General"]], r: c.reqs };
     const reqCount = (id: string) => FRAMEWORK_REQS[id]?.r.length ?? 0;
     DATA.frameworks = [...b.library, ...custom.map((c) => ({ id: c.id, name: c.name, kind: c.kind, region: c.region, version: c.version, custom: true }))]
-      .map((f) => ({ ...f, pct: 0, gaps: 0, controls: reqCount(f.id), audit: state[f.id]?.audit || "Not scheduled" }));
+      .map((f) => ({ ...f, pct: 0, gaps: 0, controls: reqCount(f.id), audit: state[f.id]?.audit || "Not scheduled", _stamps: state[f.id]?._stamps })); // WS7: when its scope or mappings last changed
     for (const f of DATA.frameworks) FW_ID[f.id] = f.name;
     const E = fwEdits.get();
     E.SCOPE = {}; E.SNOOZE = {}; E.NA = {}; E.MOD = {}; E.REQ_CTRL = {};
