@@ -4,6 +4,18 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+**Deploy notes (signed audit checkpoint):**
+1. Run migration `0023_audit_checkpoint.sql` on the database (staging first, then production) **before** approving the release: the server needs schema 23 and refuses an older one. It is safe to run more than once and while v0.4.9 is live.
+2. For each environment separately, make an Ed25519 key pair (`openssl genpkey -algorithm ed25519`) and set `AUDIT_CHECKPOINT_SIGNING_KEY` (the private key, secret) and `AUDIT_CHECKPOINT_PUBLIC_KEYS` (the public key) in Vercel, then destroy the private key file; optionally set `AUDIT_CHECKPOINT_EMAIL` for an emailed copy (docs/guides/SUPABASE.md section 4j). Without the signing key no checkpoint is made: the purge job logs one `audit.checkpoint.skipped` warning and everything else, readiness included, is unaffected.
+3. After the next purge run, Admin Console › Audit Logs › Checkpoints shows the day's checkpoint; verify it once.
+
+### Security
+- Signed audit checkpoint (CONTROLS LOG-05, owner-approved). Once a day, inside the existing purge job (`/api/cron/purge`), the server reads the head of every audit chain (the platform's and each company's; `audit_checkpoint_heads`, migration 0023, callable by the job only), signs a canonical JSON document with an Ed25519 key that exists only in the hosting environment (`AUDIT_CHECKPOINT_SIGNING_KEY`, node:crypto, key id from the public key's SHA-256), and stores it outside the database: in the private bucket at `platform/audit-checkpoints/<day>.json` (one a day, never overwritten) and by email to `AUDIT_CHECKPOINT_EMAIL`. Each is recorded as `platform.audit.checkpoint`, which the next day's checkpoint covers. A database owner who rewrites a chain together with its head is now detected for every entry up to a kept checkpoint's heads.
+- Admin Console › Audit Logs: Checkpoints lists and downloads the stored checkpoints (download recorded as `adminlog.checkpoint.downloaded`); Verify a checkpoint checks the signature against `AUDIT_CHECKPOINT_PUBLIC_KEYS` (old public keys stay listed after a rotation; an unknown key, a changed document, another environment or a malformed file is refused before any chain is read), then every head in the database (`platform_audit_checkpoint_check`), per scope: intact, missing, differs, beyond head, broken before the head, or deleted with a closed company. Recorded as `adminlog.checkpoint.verified`.
+- Workspace › Settings › Audit Logs › Chain integrity: Check a signed checkpoint (company admins) verifies the signature, then only the company's own line through `company_audit_check`; other companies' lines are never checked or returned. Recorded as `auditlog.checkpoint.verified`.
+- The file store refuses signed links to and removal of anything under `platform/`, so no route can hand out or delete a checkpoint (company paths always start with the company's id).
+- The demonstration build has no server and no key: Chain integrity says that signed checkpoints need the production build instead of imitating one.
+
 ### Changed
 - Documentation uses the product name Selvara throughout: the README names the product as Selvara everywhere (it used a product-name placeholder), and the access-control generator (`.github/scripts/generate-rbac.mjs`) writes "Selvara" in the module workflow pages and their diagrams.
 - README brought up to date with v0.4.9: production status, company closure (no longer "not implemented"), the audit chain head check and export anchor, the passkey step-up for elevation, vendor portal MFA, evidence retention on deletion, and the database test coverage.
