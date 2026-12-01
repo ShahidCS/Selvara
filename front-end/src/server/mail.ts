@@ -6,7 +6,10 @@
      than a one-time code sent to its own owner.
    - At most 10 messages an hour to one address. A failure never blocks the change that asked for the message: it is recorded and the screen
      falls back to showing the link.
-   - The audit log records the template and a masked address, never the message. */
+   - The audit log records the template and a masked address, never the message.
+   - One exception to "a title, a sentence and a link": the signed audit checkpoint (LOG-05, checkpoint.ts) goes to the platform's own
+     AUDIT_CHECKPOINT_EMAIL with the signed JSON in the body, so a copy is kept outside Selvara. It holds chain heads (company codes, entry
+     numbers, hashes), no record content and no personal data. */
 import { createHash } from "node:crypto";
 import { httpsNet, type Net } from "./integrations/net";
 import type { Deps } from "./types";
@@ -51,8 +54,9 @@ export type Template =
   | { t: "trust-update"; company: string; title: string; link: string; unsubscribe: string }
   | { t: "invoice"; id: string; amount: string; due: string; link: string; resent: boolean }
   | { t: "help-question"; ref: string; company: string; subject: string; link: string }
-  | { t: "help-answered"; ref: string; subject: string; link: string };
-function render(m: Template): { subject: string; lines: string[]; link: string; button: string; foot?: string } {
+  | { t: "help-answered"; ref: string; subject: string; link: string }
+  | { t: "audit-checkpoint"; date: string; scopes: number; kid: string; json: string };
+function render(m: Template): { subject: string; lines: string[]; link: string; button: string; foot?: string; pre?: string } {
   switch (m.t) {
     case "invite": return { subject: `${clip(m.company, 80)} invited you to Selvara`, lines: [`${clip(m.company, 80)} invited you to join its Selvara workspace as ${clip(m.role, 30)}.`, `The link works once, with this email address, until ${m.expires}.`], link: m.link, button: "Accept the invitation" };
     case "first-admin": return { subject: `Your Selvara workspace for ${clip(m.company, 80)} is ready`, lines: [`You are the first admin of ${clip(m.company, 80)} on Selvara.`, `The link works once, with this email address, until ${m.expires}. You set a password and an authenticator when you join.`], link: m.link, button: "Set up your account" };
@@ -67,13 +71,14 @@ function render(m: Template): { subject: string; lines: string[]; link: string; 
     case "trust-update": return { subject: `${clip(m.company, 80)} Trust Center update`, lines: [`${clip(m.company, 80)} published: ${clip(m.title, 160)}.`], link: m.link, button: "Open the Trust Center", foot: `You get these because you subscribed. Unsubscribe: ${m.unsubscribe}` };
     case "help-question": return { subject: `New support question ${m.ref} from ${clip(m.company, 80)}`, lines: [`${clip(m.company, 80)} asked: ${clip(m.subject, 160)}.`, "Read and answer it in the Admin Console support inbox. The question itself is not included in this email."], link: m.link, button: "Open the support inbox" };
     case "help-answered": return { subject: `Selvara support answered your question ${m.ref}`, lines: [`Selvara support answered your question "${clip(m.subject, 160)}".`, "Read the answer in Selvara, under Help, My questions."], link: m.link, button: "Read the answer" };
+    case "audit-checkpoint": return { subject: `Selvara audit checkpoint ${m.date}`, lines: [`The signed audit checkpoint of ${m.date}: the heads of ${m.scopes} audit chain${m.scopes === 1 ? "" : "s"}, signed with key ${m.kid}.`, "Keep this message unchanged, outside Selvara. To check the audit logs against it, paste the JSON below into the Admin Console (Audit Logs, Verify a checkpoint)."], link: "", button: "", pre: m.json };
     case "invoice": return { subject: `Selvara invoice ${m.id}${m.resent ? " (copy)" : ""}`, lines: [`Invoice ${m.id} for ${m.amount} is due on ${m.due}.`, "Your company admins can see it and pay it in Selvara, under Billing & Invoices."], link: m.link, button: "Open Billing & Invoices" };
   }
 }
 export function compose(to: string, m: Template): MailMessage {
   const r = render(m);
-  const text = [...r.lines, ...(r.link ? ["", `${r.button}: ${r.link}`] : []), ...(r.foot ? ["", r.foot] : []), "", "Selvara"].join("\n");
-  const html = `<!doctype html><html><body style="font-family:system-ui,sans-serif;font-size:15px;line-height:1.5;color:#1b1b1f">${r.lines.map((l) => `<p>${esc(l)}</p>`).join("")}${r.link ? `<p><a href="${esc(r.link)}">${esc(r.button)}</a></p>` : ""}${r.foot ? `<p style="font-size:12px;color:#5b5b66">${esc(r.foot)}</p>` : ""}<p style="font-size:12px;color:#5b5b66">Selvara</p></body></html>`;
+  const text = [...r.lines, ...(r.pre ? ["", r.pre] : []), ...(r.link ? ["", `${r.button}: ${r.link}`] : []), ...(r.foot ? ["", r.foot] : []), "", "Selvara"].join("\n");
+  const html = `<!doctype html><html><body style="font-family:system-ui,sans-serif;font-size:15px;line-height:1.5;color:#1b1b1f">${r.lines.map((l) => `<p>${esc(l)}</p>`).join("")}${r.pre ? `<pre style="font-size:12px;white-space:pre-wrap">${esc(r.pre)}</pre>` : ""}${r.link ? `<p><a href="${esc(r.link)}">${esc(r.button)}</a></p>` : ""}${r.foot ? `<p style="font-size:12px;color:#5b5b66">${esc(r.foot)}</p>` : ""}<p style="font-size:12px;color:#5b5b66">Selvara</p></body></html>`;
   // bulk updates carry a one-click unsubscribe (RFC 8058) that mail providers show next to the sender
   const headers = m.t === "trust-update" ? { "List-Unsubscribe": `<${m.unsubscribe}>` } : undefined;
   return { to, subject: r.subject.replace(/[\r\n]+/g, " "), text, html, headers };

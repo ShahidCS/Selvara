@@ -1247,6 +1247,100 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
     });
   });
 
+  describe("signed audit checkpoint: every head for the job, the check for platform staff (0023, LOG-05)", () => {
+    const F = randomUUID(); const fay = randomUUID(); // a company with a chain of its own and its admin
+    const job = { tenantId: null, userId: null, platform: true, system: "retention-purge" as const };
+    const plat = () => new PgPlatform(app);
+    type Head = { scope: string; companyRef: string; n: number; hash: string };
+    const heads = () => app.tx(job, (q) => q.query<{ h: Head[] }>("select public.audit_checkpoint_heads() as h")).then((r) => r[0].h);
+    const writeF = (n: number, tag: string) => app.tx({ tenantId: F, userId: fay }, async (q) => { for (let i = 0; i < n; i++) await q.query("insert into audit_log (at_ms, actor, action, target, cat, space, ip, tenant_id, actor_id) values ($1, 'Fay Lund', 'checkpoint.test', $2, 'Test', 'ws', '198.51.100.7', $3, $4)", [now + i, `${tag} ${i}`, F, fay]); });
+    const raw = async (sql: string, args: unknown[]) => { // a database owner, past the append-only trigger
+      await admin.query("alter table public.audit_log disable trigger audit_log_no_change");
+      try { await admin.query(sql, args); } finally { await admin.query("alter table public.audit_log enable trigger audit_log_no_change"); }
+    };
+    const lineF = async (cp: Head[]) => (await plat().checkCheckpoint(drew, cp)).find((l) => l.scope === F)!;
+    let cp: Head[] = [];
+    beforeAll(async () => {
+      await admin.query("insert into auth.users (id, email) values ($1, 'fay@f.example.test')", [fay]);
+      await admin.query("insert into public.profiles (id, email, person, status, requested_ms) values ($1, 'fay@f.example.test', 'Fay Lund', 'Active', $2)", [fay, now]);
+      await admin.query("insert into public.tenants (id, ref, name, created_ms) values ($1, 'cust-f', 'Company F', $2)", [F, now]);
+      await admin.query("insert into public.memberships (tenant_id, user_id, role, status, created_ms) values ($1, $2, 'admin', 'Active', $3)", [F, fay, now]);
+      await writeF(5, "first");
+    });
+
+    it("audit_checkpoint_heads: every chain's head, platform first, for the purge job only", async () => {
+      cp = await heads();
+      const chains = (await admin.query<{ scope: string; n: string; last_hash: string }>("select scope, n, last_hash from public.audit_chain where n > 0")).rows;
+      expect(cp).toHaveLength(chains.length);
+      expect(cp[0]).toMatchObject({ scope: "platform", companyRef: "platform" });
+      for (const c of chains) expect(cp.find((h) => h.scope === c.scope)).toMatchObject({ n: Number(c.n), hash: c.last_hash });
+      expect(cp.find((h) => h.scope === F)).toMatchObject({ companyRef: "cust-f", n: 5 });
+      const refs = cp.slice(1).map((h) => h.companyRef); expect(refs).toEqual([...refs].sort());
+      expect(await plat().checkpointHeads(Date.now())).toEqual(cp);
+      for (const ctx of [{ tenantId: F, userId: fay }, { tenantId: null, userId: drew, platform: true }, { tenantId: null, userId: null, platform: true, system: "billing-webhook" as const }, { tenantId: F, userId: fay, system: "retention-purge" as const }]) {
+        expect(await code(app.tx(ctx, (q) => q.query("select public.audit_checkpoint_heads()")))).toBe("42501");
+      }
+    });
+
+    it("platform_audit_checkpoint_check: intact, then removed, rewound, rewritten and changed-before-the-head chains, per scope", async () => {
+      const all = await plat().checkCheckpoint(drew, cp);
+      expect(all.map((l) => l.companyRef)).toEqual(cp.map((h) => h.companyRef));
+      for (const s of ["platform", F]) expect(all.find((l) => l.scope === s)).toMatchObject({ contained: true, reason: "ok", chain: { firstBad: null } });
+      // each line agrees with the chain's own verification (company D's chain was broken by the 0020 tests above)
+      for (const l of all) expect(l.contained).toBe((await admin.query("select public.audit_verify($1) as bad", [l.scope])).rows[0].bad === null);
+      const f = cp.find((h) => h.scope === F)!;
+      // the newest entry removed, audit_chain left alone: the entry is missing
+      const saved = (await admin.query("select * from public.audit_log where tenant_id = $1 and chain_n = 5", [F])).rows[0];
+      await raw("delete from public.audit_log where tenant_id = $1 and chain_n = 5", [F]);
+      expect(await lineF(cp)).toMatchObject({ contained: false, reason: "missing" });
+      // and the head rewound with it: beyond the head
+      const four = (await admin.query("select hash from public.audit_log where tenant_id = $1 and chain_n = 4", [F])).rows[0].hash;
+      await admin.query("update public.audit_chain set n = 4, last_hash = $2 where scope = $1", [F, four]);
+      expect(await lineF(cp)).toMatchObject({ contained: false, reason: "beyond-head", chain: { firstBad: null } });
+      // a new entry 5 in its place: the chain verifies inside the database, the checkpoint says it was rewritten
+      await writeF(1, "rewritten");
+      expect(await lineF(cp)).toMatchObject({ contained: false, reason: "hash-differs", chain: { firstBad: null } });
+      expect(saved.hash).toBe(f.hash);
+      // a new checkpoint holds the chain as it is now; then an earlier entry is changed: the head is there, the chain is not intact up to it
+      const cp2 = await heads(); expect(await lineF(cp2)).toMatchObject({ contained: true, reason: "ok" });
+      await raw("update public.audit_log set target = 'changed by the owner' where tenant_id = $1 and chain_n = 2", [F]);
+      expect(await lineF(cp2)).toMatchObject({ contained: false, reason: "broken-before", chain: { firstBad: 2 } });
+      // a scope this database does not have, and a company deleted at the end of its contract
+      const stranger = randomUUID();
+      expect((await plat().checkCheckpoint(drew, [{ scope: stranger, companyRef: "x", n: 3, hash: "a".repeat(64) }]))[0]).toMatchObject({ contained: false, reason: "no-chain", companyStatus: null });
+      await admin.query("delete from public.audit_chain where scope = $1", [F]); await admin.query("update public.tenants set status = 'Closed' where id = $1", [F]);
+      expect(await lineF(cp)).toMatchObject({ contained: false, reason: "no-chain", companyStatus: "Closed" });
+    });
+
+    it("platform staff only; malformed lines are refused; the functions belong to the application role alone", async () => {
+      const check = (ctx: Parameters<Db["tx"]>[0], v: unknown) => app.tx(ctx, (q) => q.query("select public.platform_audit_checkpoint_check($1::jsonb)", [JSON.stringify(v)]));
+      const one = [{ scope: "platform", n: 1, hash: "a".repeat(64) }];
+      expect(await code(check({ tenantId: A, userId: alex }, one))).toBe("42501");
+      expect(await code(check(job, one))).toBe("42501"); // the job has no person, so no platform role
+      expect(await code(check({ tenantId: null, userId: alex, platform: true }, one))).toBe("42501"); // not platform staff
+      const staff = { tenantId: null, userId: drew, platform: true };
+      for (const bad of [{ scope: "platform" }, [{ scope: "platform", n: "1", hash: "a".repeat(64) }], [{ scope: "platform", n: 1.5, hash: "a".repeat(64) }], [{ scope: "platform", n: 1, hash: "XYZ" }], [{ scope: "", n: 1, hash: "a".repeat(64) }],
+        [{ scope: randomUUID(), n: 0, hash: "a".repeat(64) }], Array.from({ length: 10_001 }, () => one[0])]) {
+        expect(await code(check(staff, bad))).toBe("22023");
+      }
+      const exposed = (await admin.query(`select r.rolname, p.proname from pg_proc p cross join (values ('anon'), ('authenticated'), ('service_role')) r(rolname)
+        where p.proname in ('audit_checkpoint_heads', 'platform_audit_checkpoint_check') and p.pronamespace = 'public'::regnamespace and has_function_privilege(r.rolname, p.oid, 'execute')`)).rows;
+      expect(exposed).toEqual([]);
+      const granted = (await admin.query(`select p.proname from pg_proc p where p.proname in ('audit_checkpoint_heads', 'platform_audit_checkpoint_check') and p.pronamespace = 'public'::regnamespace
+        and has_function_privilege('selvara_app', p.oid, 'execute') order by 1`)).rows.map((x) => x.proname);
+      expect(granted).toEqual(["audit_checkpoint_heads", "platform_audit_checkpoint_check"]);
+      const defs = (await admin.query(`select p.proname, p.prosecdef, p.proconfig from pg_proc p where p.proname in ('audit_checkpoint_heads', 'platform_audit_checkpoint_check') and p.pronamespace = 'public'::regnamespace`)).rows;
+      for (const x of defs) { expect(x.prosecdef).toBe(true); expect(x.proconfig).toEqual(["search_path=public, pg_temp"]); }
+    });
+
+    it("is safe to run again", async () => {
+      await admin.query(readFileSync(path.join(MIGRATIONS, "0023_audit_checkpoint.sql"), "utf8"));
+      expect((await admin.query("select count(*)::int as n from public.schema_version where version = 23")).rows[0].n).toBe(1);
+      expect((await heads()).find((h) => h.scope === "platform")).toBeTruthy();
+      expect((await plat().checkCheckpoint(drew, cp.filter((h) => h.scope === "platform")))[0]).toMatchObject({ scope: "platform" });
+    });
+  });
+
   describe("schema check and request context", () => {
     it("works at the current schema and fails closed when the database is older than the code", async () => {
       expect(await app.schemaVersion()).toBe(SCHEMA_VERSION);

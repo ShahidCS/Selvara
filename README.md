@@ -11,7 +11,7 @@
 <!-- generated:release-badge -->![Release: v0.4.9](https://img.shields.io/badge/release-v0.4.9-5b36e0)<!-- /generated:release-badge -->
 ![Status: server built, in review](https://img.shields.io/badge/status-server%20built%2C%20in%20review-blue)
 
-> **Status:** latest release <!-- generated:release -->v0.4.9 (1 Dec 2026), schema 22<!-- /generated:release -->, in production once its signed tag is approved; **owner setup and review pending.** Every module runs on the server (Next.js API routes on Supabase Postgres with row level security per company, Supabase Auth with MFA). The same app also builds as a demonstration on synthetic in-browser data. See [Project status](#project-status).
+> **Status:** latest release <!-- generated:release -->v0.4.9 (1 Dec 2026)<!-- /generated:release -->, in production once its signed tag is approved; **owner setup and review pending.** Every module runs on the server (Next.js API routes on Supabase Postgres with row level security per company, Supabase Auth with MFA). The same app also builds as a demonstration on synthetic in-browser data. See [Project status](#project-status).
 
 ![Overview dashboard](docs/screenshots/01-overview.png)
 
@@ -112,7 +112,7 @@ All screenshots use synthetic data. Workspace screens are from the demonstration
 | Server (API, database, authentication, sessions, tenant isolation) | **Built**: every module ([production programme](docs/architecture/PRODUCTION_PROGRAMME.md)) |
 | Segregation of duties | Enforced on the server and in the database; mirrored in the UI. Findings and fixes: [gap report](docs/rbac-gap-report.md) |
 | Automated tests and CI/CD | Unit, database-isolation and end-to-end suites; security gates; staging previews; signed-tag releases |
-| Production | Latest release <!-- generated:release -->v0.4.9 (1 Dec 2026), schema 22<!-- /generated:release -->, deployed by the signed-tag release once approved; what each release changes and needs is in the [CHANGELOG](CHANGELOG.md). Owner setup and review pending |
+| Production | Latest release <!-- generated:release -->v0.4.9 (1 Dec 2026)<!-- /generated:release -->, deployed by the signed-tag release once approved; what each release changes and needs is in the [CHANGELOG](CHANGELOG.md). Owner setup and review pending |
 | Back-end v2 (redesign) | Design approved through an independent audit; readiness gate **No-Go** until budget, vendor facts, open decisions and legal assumptions are settled ([backend-v2](docs/architecture/backend-v2/README.md)) |
 
 What production still needs: the owner setup in section 3 (production reviewer, platform super admins, the first company, an email provider, a separate staging database), the technical, security and management review, and the items listed as **Not implemented** in this guide and in the [gap report](docs/rbac-gap-report.md).
@@ -156,15 +156,15 @@ flowchart LR
 |---|---|
 | Web app | One Next.js 16 application (Pages Router, React 19, TypeScript) in `front-end/`. The browser code only mirrors the rules; the server enforces them. |
 | Server API | Next.js API routes under `front-end/src/server`, one entry point (`src/pages/api/[...path].ts`). Every write is checked for the site's origin; every response passes a guard that strips credential fields. Without its required settings the API answers 503 and the demonstration is unaffected. |
-| Database | Supabase Postgres. Migrations <!-- generated:migrations -->`supabase/migrations/0001` to `0022`<!-- /generated:migrations -->. Workspace records live in one generic table (`ws_records`, per company), platform records in `platform_records`. The server refuses to run on an older schema. |
+| Database | Supabase Postgres. Migrations <!-- generated:migrations -->`supabase/migrations/0001` to `0023`<!-- /generated:migrations -->. Workspace records live in one generic table (`ws_records`, per company), platform records in `platform_records`. The server refuses to run on an older schema. |
 | Authentication | Supabase Auth for passwords and TOTP; passkeys (WebAuthn) for platform super admins, asked again to start every elevation; an authenticator app (TOTP) for vendor portal contacts after their emailed code; sessions in an HttpOnly, Secure, SameSite=Strict `__Host-` cookie. |
-| File storage | One private Supabase Storage bucket. Paths start with the company's id; downloads are signed links valid for 60 seconds. |
-| Background jobs | One: the daily retention purge (`/api/cron/purge`, Vercel Cron, `CRON_SECRET`). It is report-only for its first 30 days; switching deletion on needs two platform super admins. It also deletes companies whose approved closure has passed its 30-day export window (section 3.5), even while retention deletion is off. Agent schedules, integration syncs, automatic invoicing, rate refresh and email digests are **not implemented**. |
+| File storage | One private Supabase Storage bucket. Paths start with the company's id; downloads are signed links valid for 60 seconds. The platform's signed audit checkpoints are kept under `platform/audit-checkpoints/`, which no company path, signed link or removal reaches. |
+| Background jobs | One: the daily retention purge (`/api/cron/purge`, Vercel Cron, `CRON_SECRET`). It is report-only for its first 30 days; switching deletion on needs two platform super admins. It also deletes companies whose approved closure has passed its 30-day export window (section 3.5), even while retention deletion is off, and makes the day's signed audit checkpoint (section 2, LOG-05). Agent schedules, integration syncs, automatic invoicing, rate refresh and email digests are **not implemented**. |
 | Demonstration build | The same app built with `NEXT_PUBLIC_API_MODE=mock` runs on synthetic data in the browser, with demo accounts. It is not a security boundary. |
 
 **Tenant routing.** There is no per-company domain. A person signs in once; the session carries their company and their role there, read again from the membership on every request. People join a company by its company code (an admin approves) or by an emailed invitation. External visitors reach a company's public Trust Center at `/trust/<company-code>` and the vendor portal at `/vendor-portal` with an emailed one-time code followed by an authenticator app code.
 
-**Tamper-evident audit log.** Each company (and the platform) has its own SHA-256 hash chain in `audit_log`: every entry commits to the previous one, and a database trigger refuses any update or delete (append-only), for every role, Super Admin included. It has two narrow exceptions, each usable only inside one database function: redacting a person's details after an approved erasure, and deleting a closed company's own entries after its export window (section 3.5). Company admins can verify their chain and export SHA-256 evidence packages; platform staff verify the platform chain. Verification also compares the newest entry with the stored chain head, so removing the newest entries is detected (migration 0020). Every audit export, evidence package and engagement report records the chain head it was taken from; giving that head back to Verify proves the log still contains it, even if the chain was rewritten inside the database. Personal data in entries written since migration 0014 is committed through a salted hash, so an approved account erasure can remove a person's details without breaking the chain. Limit: entries newer than the last head kept outside Selvara are protected only by the database; a signed checkpoint stored outside the database is an open owner decision (CONTROLS LOG-05).
+**Tamper-evident audit log.** Each company (and the platform) has its own SHA-256 hash chain in `audit_log`: every entry commits to the previous one, and a database trigger refuses any update or delete (append-only), for every role, Super Admin included. It has two narrow exceptions, each usable only inside one database function: redacting a person's details after an approved erasure, and deleting a closed company's own entries after its export window (section 3.5). Company admins can verify their chain and export SHA-256 evidence packages; platform staff verify the platform chain. Verification also compares the newest entry with the stored chain head, so removing the newest entries is detected (migration 0020). Every audit export, evidence package and engagement report records the chain head it was taken from; giving that head back to Verify proves the log still contains it, even if the chain was rewritten inside the database. Once a day the purge job also makes a **signed checkpoint**: the head of every chain, signed with an Ed25519 key that exists only in the hosting environment, stored outside the database in the private bucket and by email (migration 0023). Platform staff verify a checkpoint against every chain in Admin Console › Audit Logs; a company admin checks the company's own line under Chain integrity. Personal data in entries written since migration 0014 is committed through a salted hash, so an approved account erasure can remove a person's details without breaking the chain. Limit: entries newer than the latest checkpoint (up to a day) are protected only by the database; someone who can delete every stored checkpoint and every emailed copy, or who holds the signing key, defeats it; without the signing key no checkpoint is made (CONTROLS LOG-05).
 
 ---
 
@@ -200,6 +200,9 @@ Server variables are set in the hosting provider's environment settings, per env
 | `SERVER_SECRET` | Yes | At least 32 random characters; seals sign-in tickets and keys HMACs | `<48 random bytes, base64>` | **Y** |
 | `MATCH_KEY_SECRET` | Recommended | Keys the repeat-request match for requests to join; set once and keep | `<48 random bytes, base64>` | **Y** |
 | `CRON_SECRET` | Recommended | Bearer token for the daily purge job; without it the job does not run | `<48 random bytes, base64>` | **Y** |
+| `AUDIT_CHECKPOINT_SIGNING_KEY` | Recommended | Ed25519 private key (PKCS#8 PEM) the purge job signs the daily audit checkpoint with; one per environment ([SUPABASE.md](docs/guides/SUPABASE.md) 4j). Without it no checkpoint is made | `<contents of checkpoint-production.key>` | **Y** |
+| `AUDIT_CHECKPOINT_PUBLIC_KEYS` | Recommended | The public keys (SPKI PEM, one or more) that verify checkpoints; keep old ones after a rotation | `-----BEGIN PUBLIC KEY-----…` | N |
+| `AUDIT_CHECKPOINT_EMAIL` | Optional | Where a copy of each checkpoint is emailed (needs the mail settings) | `audit-archive@example.com` | N |
 | `EVIDENCE_BUCKET` | Optional | Name of the private evidence bucket (default `evidence`) | `evidence` | N |
 | `MAIL_PROVIDER`, `MAIL_FROM` | Optional (needed in practice) | Email provider and sender | `resend`, `GRC <no-reply@example.com>` | N |
 | `MAIL_API_KEY` | Optional (needed in practice) | Email provider key | `<MAIL_API_KEY>` | **Y** |
@@ -216,11 +219,12 @@ The full list with comments is [`front-end/.env.example`](front-end/.env.example
 - The deploy token reaches only the deploy step of the release workflow; the build runs without credentials.
 - Generate random secrets with a tool such as `openssl rand -base64 48`; use hex for the database password (base64 characters break the connection string).
 - Rotation is manual: set the new value, redeploy, then revoke the old one. Changing `MATCH_KEY_SECRET` forgets earlier rejected requests to join.
+- `AUDIT_CHECKPOINT_SIGNING_KEY` is generated per environment with `openssl genpkey -algorithm ed25519` and never leaves the hosting environment (not in the database, the repository or a ticket). To rotate it, generate a new pair, add the new public key **in front of** the old one in `AUDIT_CHECKPOINT_PUBLIC_KEYS`, replace the private key, redeploy, and destroy the old private key; keep the old public key listed while its checkpoints are kept. On a suspected leak, rotate at once and treat checkpoints signed after the suspected time as unproven.
 
 ### 3.4 Database
 
 - **One database per environment**, shared by all companies, with row level security per company (section 1). There are no per-tenant databases to migrate.
-- **Migrations:** run <!-- generated:migrations -->`supabase/migrations/0001` to `0022`<!-- /generated:migrations --> in order (SQL editor, or `supabase db push`). A release that needs a new migration says so in its CHANGELOG deploy notes; run it **before** approving that release.
+- **Migrations:** run <!-- generated:migrations -->`supabase/migrations/0001` to `0023`<!-- /generated:migrations --> in order (SQL editor, or `supabase db push`). A release that needs a new migration says so in its CHANGELOG deploy notes; run it **before** approving that release.
 - **Schema check:** the server reads the schema version and answers 503 (`SCHEMA_OUTDATED`) if the database is older than it needs.
 - **Least privilege:** the app connects as `selvara_app`, which cannot bypass row level security; platform writes to company data are refused by restrictive policies.
 - **Connection pooling:** connect through the provider's transaction pooler (port 6543), as `selvara_app.<project-ref>`.
@@ -274,9 +278,9 @@ Details: [`docs/security/PIPELINE.md`](docs/security/PIPELINE.md).
 ### 3.10 Logging, monitoring and health checks
 
 - **Health:** `GET /api/system/ready` answers `{"ready":true}` when the database is reachable and its schema is current; 503 otherwise.
-- **Logs:** server errors write one structured `api.error` line to the hosting provider's function log (route pattern, failing step and provider code, never values); refused sign-ins write `auth.sign-in.refused` with a reason, never the email address.
+- **Logs:** server errors write one structured `api.error` line to the hosting provider's function log (route pattern, failing step and provider code, never values); refused sign-ins write `auth.sign-in.refused` with a reason, never the email address. A purge run without the checkpoint signing key writes one `audit.checkpoint.skipped` warning; readiness is unaffected.
 - **Audit logs:** each company's log (Settings › Audit Logs) and the platform log (Admin Console) record who did what; CSP violation reports are stored and shown in Admin Console › Platform Security.
-- **Alerting:** **not implemented** in the product. Use the hosting and database providers' alerts on 5xx rates, the readiness check and the cron run.
+- **Alerting:** **not implemented** in the product. Use the hosting and database providers' alerts on 5xx rates, the readiness check and the cron run, and on `audit.checkpoint.skipped` or a missing day in Admin Console › Audit Logs › Checkpoints.
 
 ### 3.11 Security hardening checklist
 
@@ -288,7 +292,7 @@ Details: [`docs/security/PIPELINE.md`](docs/security/PIPELINE.md).
 | Rate limiting | A general limit on every API request, per session when signed in (600 reads and 120 writes a minute) and per network address otherwise (300 and 60): above it the server answers 429 with `Retry-After` (migration 0019, an atomic counter in the database; people behind one company network are not limited together). Stricter limits per action on top: sign-in lockout, network-address blocking, requests to join, password resets, codes, the Trust Center, the vendor portal and evidence packages. The key-authenticated company API has its own limit per key and hour. |
 | File uploads | Type allow-list, 4 MB per file, content must match the extension, active content refused, private storage, downloads only as 60-second signed attachment links. Malware signature scanning is **not done**: an accepted risk (owner's decision; CONTROLS DATA-09). |
 | Dependency scanning | `npm audit`, OSV, dependency review, Trivy and licence policy in CI; Dependabot. |
-| Database | Least-privilege `selvara_app` role bound by row level security; append-only audit log. |
+| Database | Least-privilege `selvara_app` role bound by row level security; append-only audit log; a signed daily checkpoint of every audit chain kept outside the database (set `AUDIT_CHECKPOINT_SIGNING_KEY` and `AUDIT_CHECKPOINT_PUBLIC_KEYS`). |
 | Secrets | Never in the repository; secret scanning in CI; response guard strips credential fields. |
 | Review | All generated code, configuration and security controls need technical, security and management review before reliance. |
 

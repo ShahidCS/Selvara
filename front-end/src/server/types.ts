@@ -79,4 +79,6 @@ export interface Deps { auth: AuthProvider; store: Store; dir: import("./directo
   /** Group 8: the platform's own records (billing, rates) and the payment provider (undefined: from the environment; null: none). */ pstore?: import("./platstore").PlatStore; payments?: import("./billing").Payments | null;
   /** Group 8b: email delivery (undefined: from the environment; null: none, the "not configured" state). */ mail?: import("./mail").Mailer | null;
   /** CSP violation reports (cspReport.ts, migration 0012); absent: reports are accepted and dropped. */ csp?: import("./cspReport").CspReports;
-  /** The retention purge job's secret (purge.ts; undefined: CRON_SECRET from the environment; null: not configured). */ cronSecret?: string | null }
+  /** The retention purge job's secret (purge.ts; undefined: CRON_SECRET from the environment; null: not configured). */ cronSecret?: string | null;
+  /** LOG-05: the signed audit checkpoint's keys and email (checkpoint.ts); each undefined: from the environment; null: not set. Tests use keys made at test time. */
+  checkpoint?: { signingKey?: string | null; publicKeys?: string | null; email?: string | null } }

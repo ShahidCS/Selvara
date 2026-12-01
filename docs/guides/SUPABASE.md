@@ -163,7 +163,8 @@ This is the list Selvara itself accepts (`.pdf`, `.png`, `.jpg`/`.jpeg`, `.txt`,
 - `<company>/<evidence id>/<random id>.<ext>`: evidence attachments;
 - `<company>/TRUST/<random id>.<ext>`: Trust Center documents;
 - `<company>/KB/<random id>.<ext>`: questionnaire knowledge-base documents;
-- `<company>/vendor-q/<questionnaire>/<question>-<random>.<ext>`: vendor portal uploads.
+- `<company>/vendor-q/<questionnaire>/<question>-<random>.<ext>`: vendor portal uploads;
+- `platform/audit-checkpoints/<YYYY-MM-DD>.json`: the platform's signed audit checkpoints (section 4j). No company path starts with `platform/`, and Selvara never makes a signed link to it or removes anything under it. Do not delete these files.
 
 Deleting evidence (after the second admin's approval) deletes its files and keeps a tombstone with each file's name and SHA-256. Until the bucket is set up, everything else in Selvara works; only attaching files says it is not configured.
 
@@ -266,6 +267,48 @@ The `staging` branch deploys a **demo** preview always, and a **live** preview (
 4. Move the staging branch (docs/security/PIPELINE.md, "Staging branch and previews") and open the live preview: sign in with a staging account from section 5.
 
 Run each new migration on staging **before** production, then test the release on the live preview before tagging it.
+
+### 4j. Signed audit checkpoint (you, per project; recommended; migration 0023)
+
+Once a day the purge job (`/api/cron/purge`) signs the head of every audit log chain (the platform's and each company's) and keeps the signed checkpoint outside the database: in the bucket from 4d at `platform/audit-checkpoints/<day>.json` and, when set, by email. A checkpoint shows later whether any audit log was rewritten up to the heads it names, even by someone who controls the database (CONTROLS LOG-05). The signing key must never be in the database, the repository, a ticket or a chat. Do this **separately for staging and production**, each with its own key pair.
+
+**Step 1. Run migration 0023** (section 2) in the project, staging first.
+
+**Step 2. Make a key pair** on your own computer, in an empty folder outside any repository (OpenSSL 1.1.1 or later):
+
+```bash
+openssl genpkey -algorithm ed25519 -out checkpoint-production.key       # the private key (secret)
+openssl pkey -in checkpoint-production.key -pubout -out checkpoint-production.pub   # the public key (not secret)
+openssl pkey -pubin -in checkpoint-production.pub -outform DER | openssl dgst -sha256  # the key id is the first 16 hex characters
+```
+
+For staging, the same with `checkpoint-staging.*`. Never reuse one pair in both environments.
+
+**Step 3. Set the variables in Vercel** (Settings, Environment Variables), the whole file contents including the `-----BEGIN`/`-----END` lines:
+
+| Name | Value | Environments | Sensitive |
+|---|---|---|---|
+| `AUDIT_CHECKPOINT_SIGNING_KEY` | contents of `checkpoint-production.key` (staging: `checkpoint-staging.key`) | Production only (staging's in Preview only) | **yes** |
+| `AUDIT_CHECKPOINT_PUBLIC_KEYS` | contents of `checkpoint-production.pub`; after a rotation, the new public key followed by the old ones | Production (staging's in Preview) | no |
+| `AUDIT_CHECKPOINT_EMAIL` (optional) | a mailbox the platform owner controls and the Vercel and Supabase administrators cannot empty, with long retention | Production (staging's in Preview) | no |
+
+The email copy needs the mail settings (4h). Then **destroy the private key file** (`shred -u checkpoint-production.key`, or delete it securely): it is only needed in Vercel. Keep the `.pub` file and the key id with your own records, outside Selvara, so a checkpoint can be checked independently.
+
+**Step 4. Redeploy**, as in 4d step 5.
+
+**Step 5. Check it.** After the next run of the purge job (production: Vercel Cron, daily; staging: call `/api/cron/purge` yourself with the `CRON_SECRET` bearer token), open Admin Console, **Audit Logs**, **Checkpoints**: the signing key shows its key id (the same as in step 2), it is listed among the verification keys, and today's checkpoint is there. Download it and use **Verify a checkpoint**: every chain is reported intact. The platform log shows `platform.audit.checkpoint`. A company admin can check the company's own line under Settings, Audit Logs, Chain integrity.
+
+**Rotation** (yearly, when someone who could read the key leaves, or at once on any suspicion): make a new pair (step 2), put the new public key **in front of** the old one in `AUDIT_CHECKPOINT_PUBLIC_KEYS`, replace `AUDIT_CHECKPOINT_SIGNING_KEY`, redeploy, and destroy the new private key file. Keep the old public key listed for as long as you keep its checkpoints; after a suspected leak, treat checkpoints signed by the old key after the suspected time as unproven.
+
+**If it does not work**
+
+| What you see | Fix |
+|---|---|
+| The Vercel log line `audit.checkpoint.skipped`, "AUDIT_CHECKPOINT_SIGNING_KEY is not set" | Set the variable for this environment and redeploy. Nothing else is affected: the purge still runs and readiness stays green |
+| `audit.checkpoint.skipped`, "is not an Ed25519 private key" | The value is not the whole `.key` file, or the key is not Ed25519: paste the file again, including both marker lines |
+| `audit.checkpoint.key_not_listed` | The signing key's public key is missing from `AUDIT_CHECKPOINT_PUBLIC_KEYS`: add it; the checkpoints already made verify once it is there |
+| "the storage bucket is not configured" | Set up the bucket (4d) |
+| Verify says "names a signing key this server does not know" | The checkpoint is from the other environment, or its public key was removed from the list |
 
 ## 5. First accounts (you, per project)
 
@@ -374,6 +417,7 @@ Sign-in answers 409 "not an active member of any company": run section 5b for th
 | **Your own SMTP** (Resend, Postmark, Amazon SES or Microsoft 365) | Built-in email reaches only your Supabase team, at 2 emails per hour. |
 | **Data processing agreement and security report** | Sign Supabase's DPA. Supabase's SOC 2 report is offered on higher plans, so check which plan you need for your vendor-risk file. |
 | **File storage, email and a production reviewer** | The `evidence` bucket (4d) holds every uploaded file; email (4h) is needed for password resets to reach real users; a required reviewer on the GitHub `production` environment makes each production deploy wait for approval. |
+| **Signed audit checkpoint** | The checkpoint signing key and public keys (4j), so the audit logs are protected against a rewrite inside the database; without them no checkpoint is made. |
 | **Human security review** | Review `front-end/src/server` and the migrations before go-live: all generated code, configuration and security controls need technical, security and management review. |
 
 ## What I need from you

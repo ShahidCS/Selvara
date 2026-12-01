@@ -8,7 +8,7 @@
 
 ## 1. Purpose
 
-The platform's own audit log (entries with no company): sign-ins of platform staff, elevations, platform requests and decisions, billing, rates, MFA resets, erasures and purge runs. It is append-only and SHA-256 hash-chained in the database, and the chain is verified on every load. Each company's own log stays in that company's workspace.
+The platform's own audit log (entries with no company): sign-ins of platform staff, elevations, platform requests and decisions, billing, rates, MFA resets, erasures and purge runs. It is append-only and SHA-256 hash-chained in the database, and the chain is verified on every load. Each company's own log stays in that company's workspace. Once a day the purge job signs the head of every audit chain (platform and companies) with a key outside the database and stores the signed checkpoint outside the database (CONTROLS LOG-05); staff list, download and verify those checkpoints here.
 
 ## 2. Key objects and fields
 
@@ -24,6 +24,15 @@ The platform's own audit log (entries with no company): sign-ins of platform sta
 - client address
 - chain position, previous hash, hash
 - chain version, salted personal-field hash, redacted time
+
+**Signed audit checkpoint** (owned by nobody: made by the daily purge job; stored in the private bucket under platform/audit-checkpoints/ (never overwritten) and emailed to AUDIT_CHECKPOINT_EMAIL)
+
+- version and kind
+- created at (UTC)
+- environment (SITE_URL host)
+- heads: scope (platform or company id), company code, entry number, hash
+- kid (the signing key's id)
+- Ed25519 signature (base64url) over the canonical JSON
 
 ## 3. Lifecycle states
 
@@ -49,6 +58,9 @@ stateDiagram-v2
 1. **Platform Support or Super Admin** opens Audit Logs → the server verifies the whole platform chain in the database and returns the newest 300 entries → the page shows 'Chain verified' or the first entry that does not verify
 2. **Platform Support or Super Admin** chooses Export and a range of days → the server pages through every platform entry of those days, records adminlog.exported (range, row count and the chain's head), and the browser saves the CSV, whose last line is the platform chain's head (GAP-069)
 3. **Platform Support or Super Admin** chooses Check an export and enters the head an earlier export recorded → the server verifies the platform chain (the newest entry against the head included) and whether it still contains that entry with that hash, and records adminlog.chain.verified
+4. **Vercel Cron (purge job, no person)** runs daily → after the purge the server reads every chain's head (audit_checkpoint_heads, the job only), signs them with AUDIT_CHECKPOINT_SIGNING_KEY, stores platform/audit-checkpoints/&lt;day&gt;.json (refused if that day's exists), emails a copy to AUDIT_CHECKPOINT_EMAIL and records platform.audit.checkpoint; without the key it skips with one warning (LOG-05)
+5. **Platform Support or Super Admin** opens Checkpoints → the server lists the stored checkpoints and the key ids; Download returns one checkpoint's JSON, read by the server (no signed link) and recorded as adminlog.checkpoint.downloaded
+6. **Platform Support or Super Admin** chooses Verify a checkpoint and gives the JSON → the server checks the signature against AUDIT_CHECKPOINT_PUBLIC_KEYS (unknown key, bad signature, other environment or malformed: refused, nothing else read), then every head in the database (platform_audit_checkpoint_check) → intact, missing, differs, beyond head, broken or deleted per scope; recorded as adminlog.checkpoint.verified
 
 ## 5. Permissions
 
@@ -77,11 +89,13 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Verify the platform chain * | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Runs on every load (result shown, not logged); 'Check an export' checks an exported head and is logged as adminlog.chain.verified. · Platform Support: Same. |
 | RoPA register (tab) * | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Signed checkpoints (list, download, verify) * | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Lists and downloads the stored checkpoints (download logged) and verifies one: signature first, then every scope's head; logged as adminlog.checkpoint.verified. Made only by the daily job; no route makes, replaces or deletes one. · Platform Support: Same. |
 
 ## 6. Approval and segregation of duties
 
 - Read-only for every role; no route writes, edits or deletes entries; reading needs no elevation.
 - The database refuses UPDATE and DELETE on audit_log (append-only trigger; the application role has only SELECT and INSERT). The only exception is audit_redact_person, run inside a four-eyes account erasure by an elevated super admin, which may change only the actor name, target and address of version-2 entries.
+- The checkpoint is made by the purge job only (audit_checkpoint_heads checks app.platform and app.system = 'retention-purge'); no person can make, replace or delete one through the application: storage refuses an overwrite, and the file store refuses links to and removal of the platform/ prefix. The signing key is in the hosting environment only, never in the database.
 
 ## 7. Delete and retention
 
@@ -101,6 +115,9 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 |---|---|---|
 | adminlog.exported | Export (a range of days) | actor, number of entries, range, chain head |
 | adminlog.chain.verified | Check an export (POST admin/audit/verify) | actor, result (intact or the first bad entry and why), whether the exported head is still in the chain |
+| platform.audit.checkpoint | The daily purge job made a checkpoint | actor System, day, number of scopes, key id, storage path, email result (masked address); covered by the next day's checkpoint |
+| adminlog.checkpoint.downloaded | Download a stored checkpoint | actor, day |
+| adminlog.checkpoint.verified | Verify a checkpoint (POST admin/audit/checkpoints/verify) | actor, day and key id, and either the refusal reason or the number of scopes intact and the codes of those that are not |
 | (none) | Viewing the log and the verification on every load | n/a |
 
 ## 10. Edge cases
@@ -131,12 +148,17 @@ On every load the server calls platform_audit_verify (platform staff only), whic
 
 Only in the demonstration build. Production has no RoPA register, evidence package or chain-integrity tab in this module.
 
+**What protects the audit logs against someone who controls the database (LOG-05)?**
+
+A signed checkpoint, once a day. The purge job signs every chain's head (number and hash) with an Ed25519 key that exists only in the hosting environment (AUDIT_CHECKPOINT_SIGNING_KEY) and stores the checkpoint outside the database: the private bucket (platform/audit-checkpoints/&lt;day&gt;.json, never overwritten, no signed link or removal from the application) and an email to AUDIT_CHECKPOINT_EMAIL. Verify a checkpoint checks the signature against AUDIT_CHECKPOINT_PUBLIC_KEYS (old keys stay listed after a rotation) and then, per scope, that the chain still contains that entry with that hash and verifies up to it (migration 0023). A rewrite of a chain and its head together is then detected for every entry up to a checkpoint's heads. What it cannot detect: changes after the newest checkpoint, and deleting every stored checkpoint and email copy; a stolen signing key lets checkpoints be forged.
+
 ## In the demonstration build
 
 The public demonstration runs on synthetic data in the browser. Where it differs from production:
 
 - The demo has tabs for the log, chain integrity (Verify writes an entry), RoPA register and evidence export packages, plus tenant and lawful-basis filters; exports and verification are audited; the chain is a 32-bit FNV-1a demonstration and 'Reset demo data' needs elevation.
 - Production shows only the platform log (newest 300) with the database's SHA-256 chain status, a server export that carries the chain's head, and a check of an exported head.
+- Signed checkpoints exist only in production: the demonstration build has no server and no signing key, and says so under Chain integrity instead of imitating one.
 
 ## Known gaps
 

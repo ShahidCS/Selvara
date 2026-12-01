@@ -5,12 +5,12 @@ import { EVIDENCE_FILE_MAX } from "@/lib/rulesWs";
 
 /* The production API (/api/...), contract in docs/security/CONTROLS.md. Off (503) unless the Supabase environment is set.
    Bodies are read here, not by Next.js: JSON up to 16 KB everywhere, and the raw bytes of a file (at most 4 MB) only on
-   POST /api/ws/evidence/<id>/files, /api/ws/kb-docs and /api/ws/trust/resources/<id>/file with Content-Type application/octet-stream and the file name in ?name=, up to 96 KB of JSON to add a framework, and up to 1 MB of JSON to import a risk register (at most 5,000 rows). The handlers check the rest. */
+   POST /api/ws/evidence/<id>/files, /api/ws/kb-docs and /api/ws/trust/resources/<id>/file with Content-Type application/octet-stream and the file name in ?name=, up to 96 KB of JSON to add a framework, and up to 1 MB of JSON to import a risk register (at most 5,000 rows), and up to 2 MB of JSON to verify a signed audit checkpoint (LOG-05). The handlers check the rest. */
 /** maxDuration: an integration sync needs more than the default time; each sync also stops itself well before this. */
 export const config = { api: { bodyParser: false }, maxDuration: 60 };
 const JSON_MAX = 16 * 1024;
 /** Adding a framework carries up to 300 requirement lines of 200 characters; a risk register import up to 5,000 converted rows. */
-const LARGE_JSON: Record<string, number> = { "POST ws/frameworks": 96 * 1024, "POST ws/risks/import": 1024 * 1024, /* browsers' CSP reports, smaller than the default */ "POST csp-report": 8 * 1024 };
+const LARGE_JSON: Record<string, number> = { "POST ws/frameworks": 96 * 1024, "POST ws/risks/import": 1024 * 1024, /* a signed audit checkpoint (LOG-05): about 170 bytes a company */ "POST admin/audit/checkpoints/verify": 2 * 1024 * 1024, "POST ws/auditlog/checkpoint": 2 * 1024 * 1024, /* browsers' CSP reports, smaller than the default */ "POST csp-report": 8 * 1024 };
 const parseCookies = (h: string | undefined) => Object.fromEntries((h || "").split(";").map((c) => c.trim().split("=")).filter((x) => x.length === 2 && x[0]).map(([k, v]) => [k, decodeURIComponent(v)]));
 async function readBody(req: NextApiRequest, max: number): Promise<Buffer | null> {
   const parts: Buffer[] = []; let n = 0;
