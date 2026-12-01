@@ -15,6 +15,8 @@ import { openClosure, pstoreOf as closurePstore } from "./closure";
 import { logSecurityEvent } from "./errors";
 import { verifyAssertion } from "@/lib/webauthn";
 import { EXPECTED_HEAD_FORMAT, anchorText, chainText, parseExpectedHead } from "@/lib/auditHead";
+import { ISO_DAY, REFUSAL_TEXT, checkpointLineText } from "@/lib/auditCheckpoint";
+import { checkpointSetup, listCheckpoints, readCheckpoint, verifyHere } from "./checkpoint";
 
 type H = (d: Deps, r: Req) => Promise<Res>;
 export interface AdminHelpers {
@@ -191,7 +193,33 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     return ok({ intact: check.firstBad === null && (!check.anchor || check.anchor.contained), ...check });
   });
 
+  /* ---------- LOG-05: signed audit checkpoints (checkpoint.ts, migration 0023) ---------- */
+  /** The stored checkpoints (the bucket's platform-only prefix), newest first, and the set-up (key ids, never a key). Any platform staff. */
+  const checkpointList = staff(async (d) => ok({ checkpoints: await listCheckpoints(d), setup: checkpointSetup(d) }));
+  /** One stored checkpoint's JSON, read by the server (never a signed link to the platform prefix); recorded as adminlog.checkpoint.downloaded. */
+  const checkpointGet = staff(async (d, r, c) => {
+    const day = s(r.path[3], 10); if (!ISO_DAY.test(day)) return err(404, "Checkpoint not found.");
+    const text = await readCheckpoint(d, day); if (text === null) return err(404, "Checkpoint not found.");
+    await d.store.audit(h.entry(d, r, c.p, c.a, "adminlog.checkpoint.downloaded", `audit checkpoint ${day}`));
+    return ok({ fileName: `audit-checkpoint-${day}.json`, content: text });
+  });
+  /** Verify a checkpoint: the signature against AUDIT_CHECKPOINT_PUBLIC_KEYS first (refused: nothing else is read), then every head in the
+   *  database (platform_audit_checkpoint_check). Any platform staff; recorded as adminlog.checkpoint.verified either way. */
+  const checkpointVerify = staff(async (d, r, c) => {
+    const v = verifyHere(d, r.body.checkpoint);
+    if (!("doc" in v)) {
+      await d.store.audit(h.entry(d, r, c.p, c.a, "adminlog.checkpoint.verified", `refused (${v.reason}${v.kid ? `, key ${v.kid}` : ""})`));
+      return ok({ valid: false, reason: v.reason, message: REFUSAL_TEXT[v.reason], ...(v.kid ? { kid: v.kid } : {}) });
+    }
+    const lines = (await d.plat.checkCheckpoint(c.p.id, v.doc.heads)).map((l) => ({ ...l, ...checkpointLineText(l) }));
+    const bad = lines.filter((l) => !l.contained); const count = (k: string) => bad.filter((l) => l.reason === k).length;
+    const detail = ["beyond-head", "missing", "hash-differs", "broken-before", "no-chain"].filter((k) => count(k)).map((k) => `${count(k)} ${k}`).join(", ");
+    await d.store.audit(h.entry(d, r, c.p, c.a, "adminlog.checkpoint.verified", `${v.doc.createdAt.slice(0, 10)}, key ${v.doc.kid}: signature valid; ${lines.length - bad.length} of ${lines.length} scope(s) intact${detail ? `; ${detail}: ${bad.slice(0, 20).map((l) => l.companyRef).join(", ")}${bad.length > 20 ? ", ..." : ""}` : ""}`));
+    return ok({ valid: true, intact: bad.length === 0, createdAt: v.doc.createdAt, environment: v.doc.environment, kid: v.doc.kid, lines });
+  });
+
   return {
+    "GET admin/audit/checkpoints": checkpointList, "GET admin/audit/checkpoints/:date": checkpointGet, "POST admin/audit/checkpoints/verify": checkpointVerify,
     "GET admin/elevation": elevationGet, "POST admin/elevation/challenge": elevationChallenge, "POST admin/elevation": elevationStart, "POST admin/elevation/end": elevationEnd,
     "GET admin/companies": companyList, "POST admin/companies": companyCreate, "POST admin/companies/:ref/:action": companyAction,
     "GET admin/approvals": approvalList, "POST admin/approvals/:id/:decision": approvalDecide, "GET admin/audit": auditList, "POST admin/audit/export": auditExport, "POST admin/audit/verify": auditVerify,

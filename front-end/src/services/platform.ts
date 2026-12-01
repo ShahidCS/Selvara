@@ -4,6 +4,7 @@
 import { apiFetch } from "./http";
 import type { ApprovalItem } from "./team";
 import type { ChainCheck, ChainHead, ExpectedHead } from "@/lib/auditHead";
+import type { CheckpointLineResult, CheckpointRefusal } from "@/lib/auditCheckpoint";
 
 const post = <T,>(path: string, body: unknown) => apiFetch<T>(path, { method: "POST", body: JSON.stringify(body) });
 
@@ -40,3 +41,15 @@ export const platformAudit = () => apiFetch<{ entries: PlatformAuditEntry[]; ver
 export const exportPlatformAudit = (from: string, to: string) => post<{ entries: PlatformAuditEntry[]; chainHead: ChainHead }>("/admin/audit/export", { from, to });
 /** GAP-069: verifies the platform chain (and the newest entry against its head) and, when given, whether an exported head is still in it. */
 export const verifyPlatformAudit = (expectedHead?: ExpectedHead) => post<ChainCheck & { intact: boolean }>("/admin/audit/verify", expectedHead ? { expectedHead } : {});
+
+/* LOG-05: signed audit checkpoints (src/server/checkpoint.ts, migration 0023). */
+export interface CheckpointSetup { signing: boolean; kid: string | null; publicKeys: string[]; signingKeyListed: boolean; email: string | null; storage: boolean }
+export const listCheckpoints = () => apiFetch<{ checkpoints: { date: string; bytes: number }[]; setup: CheckpointSetup }>("/admin/audit/checkpoints");
+/** One stored checkpoint's JSON (read by the server; recorded as adminlog.checkpoint.downloaded). */
+export const getCheckpoint = (day: string) => apiFetch<{ fileName: string; content: string }>(`/admin/audit/checkpoints/${encodeURIComponent(day)}`);
+export type CheckpointLine = CheckpointLineResult & { label: string; text: string };
+export type CheckpointVerification =
+  | { valid: false; reason: CheckpointRefusal; message: string; kid?: string }
+  | { valid: true; intact: boolean; createdAt: string; environment: string; kid: string; lines: CheckpointLine[] };
+/** The signature, then every line against the chains (recorded as adminlog.checkpoint.verified). */
+export const verifyCheckpoint = (checkpoint: string) => post<CheckpointVerification>("/admin/audit/checkpoints/verify", { checkpoint });

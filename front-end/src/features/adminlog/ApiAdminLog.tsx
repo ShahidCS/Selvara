@@ -7,6 +7,7 @@ import { downloadText } from "@/lib/format";
 import { EXPECTED_HEAD_FORMAT, anchorText, chainText, headCsvLine, parseExpectedHead } from "@/lib/auditHead";
 import { useData } from "@/lib/store";
 import * as svc from "@/services/platform";
+import { CheckpointList, VerifyCheckpoint } from "./Checkpoints";
 
 /* Audit Logs (Admin Console) in production (slice 3a): the platform's own entries (no company), newest first, with the database's SHA-256 chain checked
    on every load. Each company's own log stays in that company's workspace. */
@@ -89,6 +90,8 @@ export function ApiAdminLog() {
       <div className="card" data-tour="adminlog-table">
         <div className="c-head"><h2>Platform log</h2><div className="r" data-tour={res ? "adminlog-chain" : undefined}>{res ? (res.verified ? <Chip cls="ok" icon="check">Chain verified</Chip> : <Chip cls="bad" icon="alert">{`Chain broken at entry ${res.firstBad}`}</Chip>) : null}
           <button className="btn btn-secondary sm" onClick={() => L.openModal("Check against an export", (close) => <CheckHeadForm close={close} />)}><Icon name="check" />Check an export</button>
+          <button className="btn btn-secondary sm" onClick={() => L.openModal("Signed checkpoints", (close) => <CheckpointList close={close} />, undefined, { wide: true })}><Icon name="shieldcheck" />Checkpoints</button>
+          <button className="btn btn-secondary sm" onClick={() => L.openModal("Verify a checkpoint", (close) => <VerifyCheckpoint close={close} />, undefined, { wide: true })}><Icon name="shieldcheck" />Verify a checkpoint</button>
           <button className="btn btn-secondary sm" onClick={() => L.openModal("Export the platform log", (close) => <ExportForm close={close} />)}><Icon name="download" />Export</button></div></div>
         <div className="c-body flush scroll" style={{ padding: 0 }}>
           {err ? <p role="alert" style={{ padding: 12, color: "var(--bad-ink)" }}>{err}</p> : null}

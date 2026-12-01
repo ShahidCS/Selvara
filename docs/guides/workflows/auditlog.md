@@ -68,8 +68,9 @@ stateDiagram-v2
 1. **Any member** makes a change in any module → the server writes the entry in the same transaction → the database trigger numbers it, links it to the previous hash and seals it with SHA-256 (per company).
 2. **Company Admin** opens Audit Logs → the server returns the newest 500 entries, the last verification and the package register → the browser filters by category and searches.
 3. **Company Admin** presses Verify chain → the database (company_audit_check, admins only) recomputes the whole company chain and compares the newest entry with the chain's head (migration 0020), and, when an exported head (entry number and hash) is entered under Chain integrity, whether the log still contains it → the first bad entry or none, and the reason, is stored and `auditlog.chain.verified` written.
-4. **Company Admin** exports JSON/CSV or generates an evidence package → at most 10 per company per hour → the server builds the newest 5,000 entries (package: SHA-256 manifest plus the database verification) → `auditlog.exported` / `evidence.package.generated` written.
-5. **Platform Super Admin or Support**, only in a read-only support session on a live company grant → reads the newest 200 entries (time, actor, action, target) from the Admin Console → `support.viewed` is written to the company's log.
+4. **Company Admin** gives a signed audit checkpoint from Selvara under Chain integrity (Check a signed checkpoint) → the server checks its signature (refused: nothing else read), then only this company's line with company_audit_check → intact, missing, differs, beyond head or broken; the answer never names other companies' lines; `auditlog.checkpoint.verified` written (LOG-05).
+5. **Company Admin** exports JSON/CSV or generates an evidence package → at most 10 per company per hour → the server builds the newest 5,000 entries (package: SHA-256 manifest plus the database verification) → `auditlog.exported` / `evidence.package.generated` written.
+6. **Platform Super Admin or Support**, only in a read-only support session on a live company grant → reads the newest 200 entries (time, actor, action, target) from the Admin Console → `support.viewed` is written to the company's log.
 
 ## 5. Permissions
 
@@ -99,6 +100,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Filter / search * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: In the browser over the newest 500 entries loaded (category tabs, text search); no server-side filter. |
 | Verify chain * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: The database recomputes the whole company chain and compares the newest entry with the head (company_audit_check also checks the caller is an active admin); an exported head can be checked too; result stored and logged. |
 | Generate evidence package (SHA-256) * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Same hourly limit as exports (10 per company); newest 5,000 entries; manifest = SHA-256 of the entries JSON plus the database verification; package recorded (WEXP-nnn) and logged. |
+| Check a signed checkpoint * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: The server verifies the checkpoint's signature against AUDIT_CHECKPOINT_PUBLIC_KEYS, then only this company's line (company_audit_check, admins only); other companies' lines are never checked or returned; logged as auditlog.checkpoint.verified. |
 
 ## 6. Approval and segregation of duties
 
@@ -126,6 +128,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | Event | When | Fields captured |
 |---|---|---|
 | auditlog.chain.verified | Verify chain | actor, time, target "intact, N entries" or "BROKEN at entry N", category System, &lt;IP&gt;; the result names a missing newest entry or head mismatch, and whether an exported head is still in the chain |
+| auditlog.checkpoint.verified | Check a signed checkpoint | actor, time, the checkpoint's day and key id, and the refusal reason or this company's result (entry number, intact or why not); never another company's line |
 | auditlog.exported | JSON or CSV export | actor, time, number of entries and format |
 | evidence.package.generated | evidence package built | actor, time, package id, entries, SHA-256 |
 | support.viewed | platform staff read the log in a support session | actor "&lt;name&gt; (Selvara platform)", actor id, time, target "audit", &lt;IP&gt; |
@@ -153,7 +156,7 @@ No. Enforcement: (1) no application route edits or deletes an entry (workspace, 
 
 **How does tamper evidence work and how is it verified?**
 
-A BEFORE INSERT trigger (audit_log_chain) serialises writers per company through audit_chain, gives each entry the next chain number and the previous entry's hash, and computes SHA-256 over the scope, number, previous hash, time, actor id, action, category, space, request id, basis and (version 2) a salted hash of actor, target and address. Verify chain calls company_audit_verify (active company admin only), which recomputes the chain from the genesis hash and returns the first entry that does not match. Evidence packages contain the entries, a SHA-256 of their JSON and the verification result; the package's id, time, author, count and SHA-256 are recorded. Limitation: verification does not compare against the stored chain head, so removing the newest entries would not be detected (gap).
+A BEFORE INSERT trigger (audit_log_chain) serialises writers per company through audit_chain, gives each entry the next chain number and the previous entry's hash, and computes SHA-256 over the scope, number, previous hash, time, actor id, action, category, space, request id, basis and (version 2) a salted hash of actor, target and address. Verify chain calls company_audit_verify (active company admin only), which recomputes the chain from the genesis hash and returns the first entry that does not match. Evidence packages contain the entries, a SHA-256 of their JSON and the verification result; the package's id, time, author, count and SHA-256 are recorded. Verification also compares the newest entry with the chain's head (migration 0020), and an exported head can be checked later. Every day the platform signs every company's head in a checkpoint kept outside the database (LOG-05, migration 0023); a company admin can check a checkpoint's line for the company under Chain integrity, which detects a rewrite of the chain and its head together up to that head.
 
 **What does personal-data redaction do to the chain?**
 
@@ -170,6 +173,7 @@ The public demonstration runs on synthetic data in the browser. Where it differs
 - The demonstration keeps an in-browser chain sealed with 32-bit FNV-1a (not cryptographic), verified in the browser.
 - Demo export and package are built in the browser from all in-memory entries; the demo package also includes the RoPA register and an FNV digest.
 - Demo RoPA export is written to the platform (admin) log; production writes ropa.exported to the company log.
+- Checking a signed checkpoint needs the production server and its key; the demonstration build says so instead of imitating one.
 
 ## Known gaps
 

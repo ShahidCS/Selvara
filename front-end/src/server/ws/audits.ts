@@ -14,6 +14,8 @@
      evidence package with a SHA-256 manifest. Every export is recorded; at most 10 an hour. Verifying also compares the newest entry with
      the chain's head, and every export, package and engagement report carries the head it was taken from (GAP-069, migration 0020): given
      back to verify, it says whether the log still contains it, which a rewrite inside the database cannot fake up to that head.
+   - A signed audit checkpoint (LOG-05, migration 0023) can be checked too: the server verifies its signature, then checks only this
+     company's line with company_audit_check; other companies' lines are never checked here and never sent back.
    - Ids are unique per company. The report is a draft and is recorded in the company's own log only. People are compared by user id.
    - What an auditor may see outside this module is what management shares with the engagement (its framework, and the controls, evidence and
      policies listed in `shared`), only while their access is live: `auditorScope` is the one place that works it out, and the Frameworks,
@@ -31,6 +33,8 @@ import { createIssueIn } from "./issues";
 import type { RiskSnapshot } from "./risk";
 import { WsRefused, type Actor, type CompanyAuditEntry, type Rec, type WsTx } from "./store";
 import { EXPECTED_HEAD_FORMAT, anchorText, chainText, headCsvLine, parseExpectedHead } from "@/lib/auditHead";
+import { REFUSAL_TEXT, checkpointLineText, lineReason } from "@/lib/auditCheckpoint";
+import { verifyHere } from "../checkpoint";
 
 export const AUDIT_STAGES = ["Planned", "Fieldwork", "Reporting", "Complete"] as const;
 export const AUDIT_FWS = ["ISO 27001", "SOC 2", "GDPR", "PCI DSS", "NIST CSF", "-"] as const;
@@ -397,6 +401,25 @@ export function auditRoutes(h: WsHelpers) {
     await t.audit("auditlog.chain.verified", chainText(check) + (check.anchor ? `; ${anchorText(check.anchor)}` : ""), "System");
     return { intact: bad == null && (!check.anchor || check.anchor.contained), entries: n, firstBad: bad, reason: check.reason, head: check.head, ...(check.anchor ? { anchor: check.anchor } : {}) };
   });
+  /** LOG-05: a signed checkpoint (the JSON the platform stored or emailed). The signature first (refused: nothing is read), then only this
+   *  company's line against its chain. The answer names this company's line only. Recorded as auditlog.checkpoint.verified. */
+  const checkpoint = logRoute(async (d, t, b) => {
+    const v = verifyHere(d, b.checkpoint);
+    if (!("doc" in v)) {
+      await t.audit("auditlog.checkpoint.verified", `refused (${v.reason}${v.kid ? `, key ${v.kid}` : ""})`, "System");
+      return { valid: false, reason: v.reason, message: REFUSAL_TEXT[v.reason] };
+    }
+    const mine = v.doc.heads.find((x) => x.scope === t.actor.tenantId);
+    const at = { createdAt: v.doc.createdAt, kid: v.doc.kid };
+    if (!mine) {
+      await t.audit("auditlog.checkpoint.verified", `${v.doc.createdAt.slice(0, 10)}, key ${v.doc.kid}: signature valid; no line for this company`, "System");
+      return { valid: true, ...at, line: null, intact: false, message: "The signature is valid, but this checkpoint has no line for your company: it was made before your company's audit log had entries, or for another company." };
+    }
+    const c = await t.auditCheck({ n: mine.n, hash: mine.hash }); const reason = lineReason(c.anchor, c.firstBad, mine.n);
+    const result = { contained: reason === "ok", reason, chain: { firstBad: c.firstBad, reason: c.reason }, ...checkpointLineText({ n: mine.n, reason }) };
+    await t.audit("auditlog.checkpoint.verified", `${v.doc.createdAt.slice(0, 10)}, key ${v.doc.kid}: signature valid; entry ${mine.n} ${reason === "ok" ? "intact" : `NOT intact (${reason})`}`, "System");
+    return { valid: true, ...at, intact: reason === "ok", line: { companyRef: mine.companyRef, n: mine.n, hash: mine.hash, ...result } };
+  });
   /** At most 10 exports an hour per company (application security spec). */
   const exportLimit = async (t: WsTx) => { // an hourly counter taken under the counter's row lock, so parallel requests cannot all pass
     const n = await t.next(`auditx-${Math.floor(t.now / 3600_000)}`, 0);
@@ -437,6 +460,6 @@ export function auditRoutes(h: WsHelpers) {
     "POST ws/audits/:id/findings": draft, "POST ws/audits/:id/findings/:fid/issue": promote, "POST ws/audits/:id/findings/:fid/reject": reject,
     "POST ws/audits/:id/information-requests": raiseIr, "POST ws/audits/:id/information-requests/:rid/respond": respond, "POST ws/audits/:id/information-requests/:rid/close": closeIr,
     "POST ws/audits/:id/report": report, "GET ws/audits/:id/snapshots/:sid": snapshot,
-    "GET ws/data/auditlog": logData, "POST ws/auditlog/verify": verify, "POST ws/auditlog/exports": exportLog, "POST ws/auditlog/packages": pack,
+    "GET ws/data/auditlog": logData, "POST ws/auditlog/verify": verify, "POST ws/auditlog/checkpoint": checkpoint, "POST ws/auditlog/exports": exportLog, "POST ws/auditlog/packages": pack,
   };
 }
