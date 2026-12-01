@@ -8,10 +8,10 @@
 [![Deploy staging](https://github.com/ShahidCS/Selvara/actions/workflows/deploy-staging.yml/badge.svg?branch=staging)](https://github.com/ShahidCS/Selvara/actions/workflows/deploy-staging.yml)
 ![Licence: proprietary](https://img.shields.io/badge/licence-proprietary%20(all%20rights%20reserved)-lightgrey)
 ![Node 20.9+](https://img.shields.io/badge/node-%E2%89%A520.9-339933)
-![Release: v0.4.9](https://img.shields.io/badge/release-v0.4.9-5b36e0)
+<!-- generated:release-badge -->![Release: v0.4.9](https://img.shields.io/badge/release-v0.4.9-5b36e0)<!-- /generated:release-badge -->
 ![Status: server built, in review](https://img.shields.io/badge/status-server%20built%2C%20in%20review-blue)
 
-> **Status: v0.4.9 released and in production (1 Dec 2026); owner setup and review pending.** Every module runs on the server (Next.js API routes on Supabase Postgres with row level security per company, Supabase Auth with MFA). The same app also builds as a demonstration on synthetic in-browser data. See [Project status](#project-status).
+> **Status:** latest release <!-- generated:release -->v0.4.9 (1 Dec 2026), schema 22<!-- /generated:release -->, in production once its signed tag is approved; **owner setup and review pending.** Every module runs on the server (Next.js API routes on Supabase Postgres with row level security per company, Supabase Auth with MFA). The same app also builds as a demonstration on synthetic in-browser data. See [Project status](#project-status).
 
 ![Overview dashboard](docs/screenshots/01-overview.png)
 
@@ -78,17 +78,19 @@ Selvara is multi-tenant in **one Postgres database**: every company's rows carry
 
 ### Standards and frameworks covered
 
-A catalogue of **25 standards, regulations and frameworks** with about **1,880 modelled requirements** and a shared control library mapped across them. "Covered" means a catalogue entry, requirement-level scoring from mapped controls, control mapping, N/A justification and a gap export. It does **not** mean certification, a regulator's acceptance or legal advice.
+A catalogue of <!-- generated:framework-counts -->**25 standards, regulations and frameworks** with **1,878 modelled requirements**<!-- /generated:framework-counts --> and a shared control library mapped across them. "Covered" means a catalogue entry, requirement-level scoring from mapped controls, control mapping, N/A justification and a gap export. It does **not** mean certification, a regulator's acceptance or legal advice.
 
+<!-- generated:framework-table -->
 | Group | Frameworks (requirements modelled) |
 |---|---|
-| ISO / IEC | 27001:2022 (123), 27002:2022 (93), 27005:2022 (6), 27701:2025 (8), 29100:2024 (24), 30107-1:2023 (12), 42001:2023 (70), ISO 22301:2019 (6) |
-| NIST | CSF 2.0 (106), SP 800-53 Rev. 5 (298), SP 800-37 Rev. 2 (47), SP 800-207 (35) |
-| Industry | PCI DSS v4.0.1 (10), SOC 2 Type II (11) |
-| European Union | GDPR (12), EU AI Act (10), DORA (289), NIS2 (52) |
-| United Arab Emirates | UAE PDPL (8), DIFC DPL 2020 (7), UAE IA Regulation v1.1 (188) |
-| Saudi Arabia | SAMA CSF v1.0 (8) |
-| Pakistan | PECA 2016 (46), SBP ETGRMF 2017 (60), PTA CTDISR 2025 (349) |
+| ISO / IEC | ISO/IEC 27001:2022 (123), ISO/IEC 27002:2022 (93), ISO/IEC 27701:2025 (8), ISO 22301:2019 (6), ISO/IEC 27005:2022 (6), ISO/IEC 42001:2023 (70), ISO/IEC 29100:2024 (24), ISO/IEC 30107-1:2023 (12) |
+| NIST | NIST CSF 2.0 (106), NIST SP 800-207 (35), NIST SP 800-37 Rev. 2 (47), NIST SP 800-53 Rev. 5 (298) |
+| Industry | SOC 2 Type II (11), PCI DSS v4.0.1 (10) |
+| European Union | GDPR (12), EU AI Act (10), DORA (289), NIS2 Directive (52) |
+| United Arab Emirates | UAE PDPL (8), DIFC Data Protection Law No. 5 of 2020 (DPL) (7), UAE Information Assurance Regulation v1.1 (188) |
+| Saudi Arabia | SAMA Cyber Security Framework (CSF) v1.0 (8) |
+| Pakistan | PECA 2016 (46), SBP Enterprise Technology Governance & Risk Management Framework (ETGRMF), BPRD Circular No. 05 of 2017 (60), Critical Telecom Data and Infrastructure Security Regulations (CTDISR), 2025 (349) |
+<!-- /generated:framework-table -->
 
 Depth is uneven (some entries are summaries), several reflect an earlier edition, requirement titles are paraphrased, and control mappings are **draft content for review by qualified compliance staff**. Details, sources and gaps: [`docs/architecture/FRAMEWORKS.md`](docs/architecture/FRAMEWORKS.md) and [`docs/architecture/FRAMEWORK_RECONCILIATION.md`](docs/architecture/FRAMEWORK_RECONCILIATION.md).
 
@@ -110,7 +112,7 @@ All screenshots use synthetic data. Workspace screens are from the demonstration
 | Server (API, database, authentication, sessions, tenant isolation) | **Built**: every module ([production programme](docs/architecture/PRODUCTION_PROGRAMME.md)) |
 | Segregation of duties | Enforced on the server and in the database; mirrored in the UI. Findings and fixes: [gap report](docs/rbac-gap-report.md) |
 | Automated tests and CI/CD | Unit, database-isolation and end-to-end suites; security gates; staging previews; signed-tag releases |
-| Production | **v0.4.9 deployed** (1 Dec 2026): security batches 1 to 4 (22 access-control findings), a readiness check after deploys, HSTS preload; schema 22 ([CHANGELOG](CHANGELOG.md)). Owner setup and review pending |
+| Production | Latest release <!-- generated:release -->v0.4.9 (1 Dec 2026), schema 22<!-- /generated:release -->, deployed by the signed-tag release once approved; what each release changes and needs is in the [CHANGELOG](CHANGELOG.md). Owner setup and review pending |
 | Back-end v2 (redesign) | Design approved through an independent audit; readiness gate **No-Go** until budget, vendor facts, open decisions and legal assumptions are settled ([backend-v2](docs/architecture/backend-v2/README.md)) |
 
 What production still needs: the owner setup in section 3 (production reviewer, platform super admins, the first company, an email provider, a separate staging database), the technical, security and management review, and the items listed as **Not implemented** in this guide and in the [gap report](docs/rbac-gap-report.md).
@@ -154,7 +156,7 @@ flowchart LR
 |---|---|
 | Web app | One Next.js 16 application (Pages Router, React 19, TypeScript) in `front-end/`. The browser code only mirrors the rules; the server enforces them. |
 | Server API | Next.js API routes under `front-end/src/server`, one entry point (`src/pages/api/[...path].ts`). Every write is checked for the site's origin; every response passes a guard that strips credential fields. Without its required settings the API answers 503 and the demonstration is unaffected. |
-| Database | Supabase Postgres. Migrations `supabase/migrations/0001` to `0022`. Workspace records live in one generic table (`ws_records`, per company), platform records in `platform_records`. The server refuses to run on an older schema. |
+| Database | Supabase Postgres. Migrations <!-- generated:migrations -->`supabase/migrations/0001` to `0022`<!-- /generated:migrations -->. Workspace records live in one generic table (`ws_records`, per company), platform records in `platform_records`. The server refuses to run on an older schema. |
 | Authentication | Supabase Auth for passwords and TOTP; passkeys (WebAuthn) for platform super admins, asked again to start every elevation; an authenticator app (TOTP) for vendor portal contacts after their emailed code; sessions in an HttpOnly, Secure, SameSite=Strict `__Host-` cookie. |
 | File storage | One private Supabase Storage bucket. Paths start with the company's id; downloads are signed links valid for 60 seconds. |
 | Background jobs | One: the daily retention purge (`/api/cron/purge`, Vercel Cron, `CRON_SECRET`). It is report-only for its first 30 days; switching deletion on needs two platform super admins. It also deletes companies whose approved closure has passed its 30-day export window (section 3.5), even while retention deletion is off. Agent schedules, integration syncs, automatic invoicing, rate refresh and email digests are **not implemented**. |
@@ -218,7 +220,7 @@ The full list with comments is [`front-end/.env.example`](front-end/.env.example
 ### 3.4 Database
 
 - **One database per environment**, shared by all companies, with row level security per company (section 1). There are no per-tenant databases to migrate.
-- **Migrations:** run `supabase/migrations/0001` to `0022` in order (SQL editor, or `supabase db push`). A release that needs a new migration says so in its CHANGELOG deploy notes; run it **before** approving that release.
+- **Migrations:** run <!-- generated:migrations -->`supabase/migrations/0001` to `0022`<!-- /generated:migrations --> in order (SQL editor, or `supabase db push`). A release that needs a new migration says so in its CHANGELOG deploy notes; run it **before** approving that release.
 - **Schema check:** the server reads the schema version and answers 503 (`SCHEMA_OUTDATED`) if the database is older than it needs.
 - **Least privilege:** the app connects as `selvara_app`, which cannot bypass row level security; platform writes to company data are refused by restrictive policies.
 - **Connection pooling:** connect through the provider's transaction pooler (port 6543), as `selvara_app.<project-ref>`.
@@ -519,7 +521,7 @@ Next.js 16 (Pages Router), React 19, TypeScript, Tailwind CSS 4 (utilities only)
 Selvara/
 ├── front-end/            the Next.js app: src/pages, src/features (one folder per module), src/components, src/server (API),
 │                         src/lib and src/services (rules, deny by default), src/data (synthetic seed), tests/, e2e/
-├── supabase/migrations/  schema, row level security and functions (0001 to 0022)
+├── supabase/migrations/  schema, row level security and functions, one numbered file per migration
 ├── docs/                 architecture/, guides/ (including workflows/), security/, rbac-*.md and rbac/modules/ (see docs/ORGANIZATION.md)
 └── .github/              workflows, the deploy action, pipeline scripts (including generate-rbac.mjs), rulesets
 ```

@@ -7,7 +7,10 @@
 //   docs/rbac-source-map.md         where each rule is enforced: file and line, resolved from the cited text
 //   docs/rbac-gap-report.md         findings (mismatches, missing checks, segregation-of-duties holes, logging gaps)
 //   docs/guides/workflows/*.md      the user guide: one page per module (template sections, state diagram, permission table) and an index
-//   README.md                       only the blocks between <!-- generated:module-index --> and <!-- generated:module-access --> markers
+//   README.md                       only the blocks between <!-- generated:NAME --> and <!-- /generated:NAME --> markers: the module index and
+//                                   access table (from the module files), and the release, schema, migration range and framework catalogue
+//                                   facts (from front-end/package.json, CHANGELOG.md, front-end/src/server/db.ts, supabase/migrations and the
+//                                   framework data in front-end/src/data), so the README cannot go stale on them
 // Every piece of evidence cites a file and an exact text in it; the line number is found at generation time, so a cited text that
 // no longer exists fails the check instead of pointing at the wrong line. Deterministic (no timestamps). Run from the repository root.
 //   node .github/scripts/generate-rbac.mjs            write the files
@@ -232,8 +235,53 @@ const block = (text, name, body) => {
   if (i < 0 || j < i) throw new Error(`README.md is missing the ${open} ... ${close} markers`);
   return text.slice(0, i + open.length) + `\n${body}\n` + text.slice(j);
 };
+/** The same as block, for a marker pair inside one line (a badge, a sentence, a table cell): no line breaks are added. */
+const inline = (text, name, body) => {
+  const open = `<!-- generated:${name} -->`, close = `<!-- /generated:${name} -->`;
+  let out = text, from = 0, n = 0;
+  for (;;) {
+    const i = out.indexOf(open, from); if (i < 0) break;
+    const j = out.indexOf(close, i); if (j < 0) break;
+    out = out.slice(0, i + open.length) + body + out.slice(j); from = i + open.length + body.length + close.length; n++;
+  }
+  if (!n) throw new Error(`README.md is missing the ${open} ... ${close} markers`);
+  return out;
+};
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** Facts the README states that come from the code and the release notes, never typed by hand. Throws when the sources disagree. */
+export function readmeFacts() {
+  const version = JSON.parse(readFileSync("front-end/package.json", "utf8")).version;
+  const rel = /^## \[(\d+\.\d+\.\d+)\] - (\d{4})-(\d{2})-(\d{2})$/m.exec(readFileSync("CHANGELOG.md", "utf8"));
+  if (!rel) throw new Error("CHANGELOG.md has no released version heading (## [x.y.z] - YYYY-MM-DD)");
+  if (rel[1] !== version) throw new Error(`front-end/package.json is ${version} but the latest CHANGELOG release is ${rel[1]}`);
+  const date = `${Number(rel[4])} ${MONTHS[Number(rel[3]) - 1]} ${rel[2]}`;
+  const schema = Number(/export const SCHEMA_VERSION = (\d+);/.exec(readFileSync("front-end/src/server/db.ts", "utf8"))?.[1]);
+  const migrations = readdirSync("supabase/migrations").filter((f) => /^\d{4}_.+\.sql$/.test(f)).sort();
+  const first = migrations[0].slice(0, 4), last = migrations[migrations.length - 1].slice(0, 4);
+  if (Number(last) !== schema) throw new Error(`the newest migration is ${last} but SCHEMA_VERSION in front-end/src/server/db.ts is ${schema}`);
+  const reqs = JSON.parse(readFileSync("front-end/src/data/frameworkReqs.json", "utf8"));
+  const frameworks = JSON.parse(readFileSync("front-end/src/data/seed.json", "utf8")).frameworks;
+  for (const f of frameworks) if (!reqs[f.id]) throw new Error(`framework ${f.id} has no requirement catalogue in frameworkReqs.json`);
+  const group = (f) => /^ISO/.test(f.name) ? "ISO / IEC" : /^NIST/.test(f.name) ? "NIST" : ({ EU: "European Union", UAE: "United Arab Emirates", KSA: "Saudi Arabia", Pakistan: "Pakistan" })[f.region] || "Industry";
+  const GROUPS = ["ISO / IEC", "NIST", "Industry", "European Union", "United Arab Emirates", "Saudi Arabia", "Pakistan"];
+  const count = (f) => reqs[f.id].r.length;
+  const total = frameworks.reduce((n, f) => n + count(f), 0);
+  const rows = GROUPS.map((g) => [g, frameworks.filter((f) => group(f) === g)]).filter(([, fs]) => fs.length)
+    .map(([g, fs]) => `| ${g} | ${fs.map((f) => `${gcell(f.name)} (${count(f)})`).join(", ")} |`);
+  return { version, date, schema, first, last, nFrameworks: frameworks.length, total: total.toLocaleString("en-GB"), rows };
+}
+
 export function renderReadme(mods) {
-  const text = readFileSync(README, "utf8");
+  const text0 = readFileSync(README, "utf8");
+  const F = readmeFacts();
+  const facts = [
+    ["release-badge", `![Release: v${F.version}](https://img.shields.io/badge/release-v${F.version}-5b36e0)`],
+    ["release", `v${F.version} (${F.date}), schema ${F.schema}`],
+    ["migrations", `\`supabase/migrations/${F.first}\` to \`${F.last}\``],
+    ["framework-counts", `**${F.nFrameworks} standards, regulations and frameworks** with **${F.total} modelled requirements**`],
+  ];
+  let text = facts.reduce((t, [name, body]) => inline(t, name, body), text0);
+  text = block(text, "framework-table", `| Group | Frameworks (requirements modelled) |\n|---|---|\n${F.rows.join("\n")}`);
   const access = `| Module | ${ROLES.map(([k]) => SHORT[k]).join(" | ")} |\n|---|${ROLES.map(() => "---").join("|")}|\n${mods.map((m) => `| [${gcell(m.name)}](docs/guides/workflows/${m.slug}.md) | ${ROLES.map(([k]) => SYMBOL[openRow(m).cells[k]]).join(" | ")} |`).join("\n")}`;
   const areas = [...new Set(mods.map((m) => m.area))];
   const index = areas.map((a) => `- **${guide(a)}:** ${mods.filter((m) => m.area === a).map((m) => `[${guide(m.name)}](docs/guides/workflows/${m.slug}.md)`).join(" · ")}`).join("\n");
