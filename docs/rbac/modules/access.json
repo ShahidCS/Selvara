@@ -930,7 +930,7 @@
       ],
       "risk": "M",
       "recommendation": "Record exports through POST ws/exports.",
-      "fixed": "#170 (not yet released)"
+      "fixed": "v0.4.9 (#170)"
     },
     {
       "id": "GAP-042",

@@ -1256,7 +1256,7 @@
       ],
       "risk": "M",
       "recommendation": "Add a four-eyes 'close company' request (two elevated super admins) that suspends access, opens a 30-day export window, then deletes the workspace, files, settings and audit chain with a platform-level audit entry, keeping billing records as the law requires.",
-      "fixed": "#173 (not yet released)"
+      "fixed": "v0.4.9 (#173)"
     },
     {
       "id": "GAP-078",
@@ -1307,7 +1307,7 @@
       ],
       "risk": "M",
       "recommendation": "Add restrictive policies so tenants can be written only by the security-definer functions (or require app_elevated_super), and revoke application writes to platform_staff (staff are managed out of band).",
-      "fixed": "#172 (not yet released)"
+      "fixed": "v0.4.9 (#172)"
     }
   ]
 }

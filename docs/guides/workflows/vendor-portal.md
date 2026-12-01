@@ -202,6 +202,6 @@ From the [gap report](../../rbac-gap-report.md):
 | ID | Risk | Status | Finding |
 |---|---|---|---|
 | GAP-054 | Low | Open | A clarification link can never start a sign-in |
-| GAP-055 | Medium | Fixed in #173 (not yet released) (authenticator app built; malware scanning an accepted risk, documented) | Vendor portal has no MFA and no malware signature scan, which its checklist requires |
+| GAP-055 | Medium | Fixed in v0.4.9 (#173) (authenticator app built; malware scanning an accepted risk, documented) | Vendor portal has no MFA and no malware signature scan, which its checklist requires |
 | GAP-056 | Low | Open | Draft answers and views in the portal are not audit-logged |
 | GAP-057 | Low | Open | Answer rights follow the user id, not the Vendor role |

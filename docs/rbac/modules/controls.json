@@ -1232,7 +1232,7 @@
       ],
       "risk": "L",
       "recommendation": "Require a second person (or accepted evidence) for a manual Pass, or a linked test recorded by someone else; or name someone other than the creator as owner when controls are created or adopted.",
-      "fixed": "#170 (not yet released)"
+      "fixed": "v0.4.9 (#170)"
     }
   ]
 }

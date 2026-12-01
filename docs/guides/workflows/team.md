@@ -310,4 +310,4 @@ From the [gap report](../../rbac-gap-report.md):
 | GAP-063 | High | Fixed in v0.4.6 (#158) | One admin can demote, then offboard, another admin or owner without a second person |
 | GAP-064 | Low | Open | Trusted office networks are documented as server-enforced but exist only in the demonstration |
 | GAP-065 | Low | Open | Expiry of invitations and Team requests is not audited |
-| GAP-066 | Medium | Fixed in #170 (not yet released) | Member list CSV export is not audit-logged |
+| GAP-066 | Medium | Fixed in v0.4.9 (#170) | Member list CSV export is not audit-logged |

@@ -229,4 +229,4 @@ From the [gap report](../../rbac-gap-report.md):
 | GAP-007 | Low | Open | Record result and Deactivate are offered on integration tests |
 | GAP-008 | Low | Open | Export records ignore an auditor's scope |
 | GAP-009 | Low | Open | Control page says evidence is attached, but controls and evidence are not linked |
-| GAP-091 | Low | Fixed in #170 (not yet released) | A control's creator can name themselves owner and declare it Pass alone |
+| GAP-091 | Low | Fixed in v0.4.9 (#170) | A control's creator can name themselves owner and declare it Pass alone |

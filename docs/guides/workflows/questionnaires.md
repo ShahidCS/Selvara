@@ -229,6 +229,6 @@ From the [gap report](../../rbac-gap-report.md):
 
 | ID | Risk | Status | Finding |
 |---|---|---|---|
-| GAP-051 | Medium | Fixed in #173 (not yet released) | The send review approves a count, not answers |
+| GAP-051 | Medium | Fixed in v0.4.9 (#173) | The send review approves a count, not answers |
 | GAP-052 | Low | Open | Library answer edit exists on the server but not on the production screen |
 | GAP-053 | Low | Open | Questionnaire and answer-library exports are not audit-logged |

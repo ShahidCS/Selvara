@@ -245,5 +245,5 @@ From the [gap report](../../rbac-gap-report.md):
 
 | ID | Risk | Status | Finding |
 |---|---|---|---|
-| GAP-061 | Medium | Fixed in #171 (not yet released) | Approving one request grants everything the customer account already holds |
+| GAP-061 | Medium | Fixed in v0.4.9 (#171) | Approving one request grants everything the customer account already holds |
 | GAP-062 | Low | Open | Subscribing to updates in the workspace never sends anything |
