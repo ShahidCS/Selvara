@@ -22,10 +22,11 @@ import { MemoryWsStore, WsRefused, rewindAudit } from "./ws/store";
 import type { MemoryDirectory } from "./directory";
 import type { MemoryStore } from "./memory";
 import type { AuditRow } from "./types";
+import { CLOSURE_KIND } from "./closing";
 
 export const CLOSE_KIND = "platform-company-close";
 export const CANCEL_CLOSE_KIND = "platform-company-close-cancel";
-export const CLOSURE_REC = "company-closure";
+export const CLOSURE_REC = CLOSURE_KIND;
 export const EXPORT_WINDOW_MS = 30 * 86_400_000;
 export const CLOSE_SYSTEM: PActor = { id: null, name: "Company closure job", ip: "system", system: "retention-purge" };
 /** Routes a session in a closing company's export window may use besides reads (GET): the exports, recorded in the company's log. */

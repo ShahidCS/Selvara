@@ -3,7 +3,8 @@
    every address it resolves to must be public; the connection is pinned to that checked address (no second lookup, so no DNS rebinding);
    redirects are never followed; a short timeout. Each delivery is signed with the endpoint's own secret (HMAC-SHA256 over "<timestamp>.<body>"),
    which is stored encrypted (AES-256-GCM, key derived from SERVER_SECRET) and shown once to the admin who asked for the endpoint.
-   Events come from the company's own audit entries after the change committed; a failing endpoint never fails the change. */
+   Events come from the company's own audit entries after the change committed; a failing endpoint never fails the change.
+   While the company is closing (its closure's export window, server/closing.ts) nothing is delivered, tests included. */
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { request } from "node:https";
@@ -11,6 +12,7 @@ import { isIP } from "node:net";
 import { isSafeWebhookUrl } from "@/lib/security";
 import type { Deps } from "../types";
 import { onCommitted } from "./common";
+import { companyClosing } from "../closing";
 import type { Actor, WsTx } from "./store";
 
 /** Events a webhook can subscribe to, and the audit entries that raise them. */
@@ -120,6 +122,7 @@ export const refsOf = (target: string) => [...new Set(target.match(/\b[A-Z]{1,5}
 const quiet = (a: Actor): Actor => ({ ...a, committed: undefined });
 /** One delivery to one endpoint: prepared, sent and recorded. */
 export async function deliverOne(d: Deps, actor: Actor, hookId: string, event: string, data: Record<string, unknown>): Promise<HookResult> {
+  if (await companyClosing(d, actor.tenantId)) return { status: 0, ms: 0, error: "Not available" };
   const p = await d.ws.tx(quiet(actor), d.now(), (t) => prepare(d, t, hookId, event, data));
   if (!p) return { status: 0, ms: 0, error: "Not approved" };
   const out = await send(d, p);
@@ -130,6 +133,7 @@ export async function deliverOne(d: Deps, actor: Actor, hookId: string, event: s
 async function emit(d: Deps, actor: Actor) {
   const events = (actor.committed ?? []).map((x) => ({ ev: eventOf(x.action, x.target), ...x })).filter((x) => x.ev).slice(0, 50); actor.committed = [];
   if (!events.length) return;
+  if (await companyClosing(d, actor.tenantId)) return; // a closing company sends nothing out (GAP-077 follow-up); nothing is queued either
   const preps = await d.ws.tx(quiet(actor), d.now(), async (t) => {
     const hooks = (await t.list<Webhook>("webhook")).filter((x) => x.data.approved && x.data.status === "Active");
     const out: Prepared[] = [];
