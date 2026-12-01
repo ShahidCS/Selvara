@@ -1,18 +1,26 @@
 import { test, expect, type Page } from "@playwright/test";
 import { openAs } from "./helpers";
 
-/* (g) vendor portal: email -> one-time code -> second factor -> questionnaire with upload gating. Files are generated in memory. */
+/* (g) vendor portal: email -> one-time code -> authenticator app (GAP-055) -> questionnaire with upload gating. Files are generated in memory. */
+/** Adds the authenticator app: the demonstration build shows the code an app would show now (there is no phone in a demo). */
+async function addAuthenticator(page: Page) {
+  await expect(page.locator("body")).toContainText("Add an authenticator app");
+  await expect(page.locator("body")).not.toContainText("Questionnaire ·");
+  const code = (await page.locator("[data-testid=demo-code-notice] .demo-code-value").first().innerText()).trim();
+  await page.locator("#vp-mfa").fill(code);
+  await page.locator("button", { hasText: /Verify and continue/ }).first().click();
+  await expect(page.locator("body")).toContainText("Save your recovery codes");
+  await page.locator("text=I have stored my recovery codes").click();
+  await page.locator("button", { hasText: /Continue to the questionnaire/ }).click();
+}
 async function toQuestionnaire(page: Page) {
   await page.goto("/vendor-portal");
   await page.locator("input").first().fill("contact@vendor.example");
   await page.locator("button", { hasText: /Continue/ }).first().click();
   await page.locator('input[autocomplete="one-time-code"]').first().fill("123456");
   await page.locator("button", { hasText: /Verify/ }).first().click();
-  await expect(page.locator("body")).toContainText("Protect your access");
-  await expect(page.locator("body")).toContainText("Passkey or security key");
-  await expect(page.locator("body")).toContainText("Authenticator app");
-  await page.locator("text=Passkey or security key").first().click();
-  await expect(page.locator("body")).toContainText("Second factor set up");
+  await addAuthenticator(page);
+  await expect(page.locator("body")).toContainText("Authenticator app added");
 }
 const evidenceInput = (page: Page) => page.locator("input[type=file]:not([accept='.xlsx,.csv'])").first();
 const prefillInput = (page: Page) => page.locator("input[type=file][accept='.xlsx,.csv']").first();
@@ -26,9 +34,7 @@ test("sign-in requires the second factor before the questionnaire opens", async 
   await p.locator("button", { hasText: /Continue/ }).first().click();
   await p.locator('input[autocomplete="one-time-code"]').first().fill("123456");
   await p.locator("button", { hasText: /Verify/ }).first().click();
-  await expect(p.locator("body")).toContainText("Protect your access");
-  await expect(p.locator("body")).not.toContainText("Questionnaire ·");
-  await p.locator("text=Passkey or security key").first().click();
+  await addAuthenticator(p);
   await expect(p.locator("body")).toContainText("Questionnaire ·");
   expect(s.errors).toEqual([]);
   await s.close();
@@ -56,7 +62,7 @@ test("upload gate: disallowed type, oversize and valid file", async ({ browser }
   await expect(p.locator("body")).toContainText("huge.pdf can't be attached. It is larger than 25 MB.");
 
   await evidenceInput(p).setInputFiles({ name: "ok.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 minimal") });
-  await expect(p.locator("body")).toContainText("ok.pdf — scanning for malware");
+  await expect(p.locator("body")).toContainText("ok.pdf — checking type and size");
 
   await prefillInput(p).setInputFiles({ name: "evil.exe", mimeType: "application/octet-stream", buffer: Buffer.from("MZ") });
   await expect(p.locator("body")).toContainText(/File type .*\.exe.* is not allowed/);

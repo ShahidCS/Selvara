@@ -34,6 +34,8 @@ export const ALLOWED: Record<string, readonly string[]> = {
   "POST me/recovery-codes": ["codes"], // a new set, shown once
   "POST me/authenticators": ["secret", "uri"], // adding or replacing an authenticator from Your account
   "POST me/authenticators/verify": ["recoveryCodes"],
+  "POST vendor-portal/mfa/enroll": ["secret", "uri"], // GAP-055: a vendor contact adds an authenticator app at their first sign-in
+  "POST vendor-portal/mfa/confirm": ["recoveryCodes"], // issued once, right after the vendor contact's authenticator is confirmed
   "POST ws/api-keys": ["full"], // a read key is issued at once (no approval needed) and shown once
   "POST ws/api-keys/:id/reveal": ["full"], // the key, shown once to the admin who requested it
   "POST ws/webhooks/:id/secret": ["secret"], // the signing secret, shown once to the admin who added the endpoint

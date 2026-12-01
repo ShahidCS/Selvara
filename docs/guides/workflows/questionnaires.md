@@ -17,12 +17,14 @@ Inbound security questionnaires that customers send to the company: imported, an
 - qid Q-n
 - name (required, 160)
 - total questions (1 to 100,000)
-- answered (a count)
+- answers, question by question: question, answer, source (the library answer's id and the version of its record, or the person who wrote it); answered is the count of non-empty answers
 - status (Not started, In progress, Complete)
 - due date (optional, real date)
 - author and authorId
 - editors (everyone who answered or submitted it)
 - sentBy, reviewedBy
+- questions given at import (optional, one per line)
+- sentHash: the fingerprint of the answers that were approved and sent
 
 **Library answer** (owned by the author (authorId))
 
@@ -61,7 +63,7 @@ Inbound security questionnaires that customers send to the company: imported, an
 | State | Meaning |
 |---|---|
 | Not started | Imported; nothing answered. |
-| In progress | Being answered (the count moves 10 at a time). |
+| In progress | Being answered: drafts from the library 10 at a time, each answer changeable (typed or from the library) until it is submitted. |
 | Awaiting review (derived) | A pending four-eyes request q.send exists; it cannot be advanced or resubmitted. |
 | Complete | The review approved it: treated as sent to the customer and locked. |
 | Library answer Unverified / Verified | Verified answers are published to the Trust Center FAQ and chatbot. |
@@ -108,8 +110,8 @@ stateDiagram-v2
 ## 4. Step-by-step workflow
 
 1. **Admin, Owner or Employee** imports a questionnaire (name, number of questions, due date) → Not started.
-2. **Admin, Owner or Employee** presses Answer next 10 (the answered count moves by 10; they become an editor) → In progress. Production keeps only the count, not the answer text.
-3. When every question is counted as answered, one of them submits it for review → four-eyes request q.send (24 h) → an **Admin or Owner** who is not the author and never edited it approves with a reason of 10+ characters → Complete, with sentBy and reviewedBy recorded. Edits are refused while it waits.
+2. **Admin, Owner or Employee** presses Answer next 10 (the next ten questions are drafted from the answer library, each with its source; they become an editor) and changes any answer (typed: written by them; or another library answer) → In progress.
+3. When every question has an answer, one of them submits it for review → four-eyes request q.send (24 h) → an **Admin or Owner** who is not the author and never edited it reads every answer with its source and approves with a reason of 10+ characters (the approval sends exactly the answers it was asked for: a SHA-256 fingerprint is in the request) → Complete, with sentBy and reviewedBy recorded. Edits are refused while it waits.
 4. **Admin, Owner or Employee** adds answers to the library → an **Admin or Owner** who did not write or edit an answer verifies it → it is published to the Trust Center FAQ and chatbot; any later edit unverifies it.
 5. **Admin, Owner or Employee** uploads knowledge-base documents (type, size, content and active content checked; stored privately) → opens them through 60-second links (audited).
 6. **Vendor Contact** (Vendor-role member) opens Questionnaires → sees only what a customer sent them → saves drafts and submits → locked until an admin or owner of that customer reopens it.
@@ -123,10 +125,10 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | View (list) | ❌ | ❌ | ✅ | ✅ | ❌ | ✅ | ❌ | ⚠️ | ❌ | Platform Super Admin: Platform staff never open a company's workspace modules (wsRoute refuses a platform session); a support session reads only the company's members, sign-in setting and audit log (support.ts). · Platform Support: Platform staff never open a company's workspace modules (wsRoute refuses a platform session); a support session reads only the company's members, sign-in setting and audit log (support.ts). · Risk Analyst: Questionnaires is not in their ROLE_MODS. · External Auditor: Questionnaires is not in their ROLE_MODS. · Vendor Contact: Only the outbound vendor questionnaires sent to them (assigned); never the inbound list, library, knowledge base or approvals. · Trust Center Viewer: Questionnaires is not in their ROLE_MODS. |
 | View (detail) | ❌ | ❌ | ✅ | ✅ | ❌ | ✅ | ❌ | ⚠️ | ❌ | Vendor Contact: Only a questionnaire sent to them. |
 | Create | ❌ | ❌ | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | Company Admin: Import a questionnaire (name, 1 to 100,000 questions, due date) or add a library answer. · Control, Policy & Risk Owner: Import a questionnaire (name, 1 to 100,000 questions, due date) or add a library answer. · Employee: Import a questionnaire (name, 1 to 100,000 questions, due date) or add a library answer. |
-| Edit | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ⚠️ | ❌ | ⚠️ | ❌ | Company Admin: Answer next 10 only while not Complete and not awaiting review. Library answers can be edited at any time through the server route (not offered on the production screen); the answer becomes unverified. · Control, Policy & Risk Owner: Answer next 10 only while not Complete and not awaiting review. Library answers can be edited at any time through the server route (not offered on the production screen); the answer becomes unverified. · Employee: Answer next 10 only while not Complete and not awaiting review. Library answers can be edited at any time through the server route (not offered on the production screen); the answer becomes unverified. · Vendor Contact: Their answers to a questionnaire sent to them, while Sent or Reopened. |
+| Edit | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ⚠️ | ❌ | ⚠️ | ❌ | Company Admin: Answer next 10, and change one answer (typed, or from a library answer), only while not Complete and not awaiting review; the person becomes an editor. Library answers can be edited at any time through the server route (not offered on the production screen); the answer becomes unverified. · Control, Policy & Risk Owner: Answer next 10, and change one answer (typed, or from a library answer), only while not Complete and not awaiting review; the person becomes an editor. Library answers can be edited at any time through the server route (not offered on the production screen); the answer becomes unverified. · Employee: Answer next 10, and change one answer (typed, or from a library answer), only while not Complete and not awaiting review; the person becomes an editor. Library answers can be edited at any time through the server route (not offered on the production screen); the answer becomes unverified. · Vendor Contact: Their answers to a questionnaire sent to them, while Sent or Reopened. |
 | Edit after approval | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ⚠️ | ❌ | ⚠️ | ❌ | Company Admin: A Complete (sent) questionnaire is locked. A verified library answer can be edited, which takes it off the chatbot until a different admin or owner verifies it again. · Control, Policy & Risk Owner: A Complete (sent) questionnaire is locked. A verified library answer can be edited, which takes it off the chatbot until a different admin or owner verifies it again. · Employee: A Complete (sent) questionnaire is locked. A verified library answer can be edited, which takes it off the chatbot until a different admin or owner verifies it again. · Vendor Contact: Only after the customer reopens it with a note. |
 | Assign / reassign | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Company Admin: No assignee field; anyone with questionnaire work can advance any questionnaire. |
-| Submit for review | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ⚠️ | ❌ | ⚠️ | ❌ | Company Admin: Only when every question is counted as answered, not Complete and not already awaiting review; the submitter becomes an editor. · Control, Policy & Risk Owner: Only when every question is counted as answered, not Complete and not already awaiting review; the submitter becomes an editor. · Employee: Only when every question is counted as answered, not Complete and not already awaiting review; the submitter becomes an editor. · Vendor Contact: Submit their answers to the customer when every required question is answered. |
+| Submit for review | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ⚠️ | ❌ | ⚠️ | ❌ | Company Admin: Only when every question has an answer, not Complete and not already awaiting review; the request carries a fingerprint of the answers; the submitter becomes an editor. · Control, Policy & Risk Owner: Only when every question has an answer, not Complete and not already awaiting review; the request carries a fingerprint of the answers; the submitter becomes an editor. · Employee: Only when every question has an answer, not Complete and not already awaiting review; the request carries a fingerprint of the answers; the submitter becomes an editor. · Vendor Contact: Submit their answers to the customer when every required question is answered. |
 | Approve | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Decide q.send: not the requester, the author or any editor; reason of 10+ characters; within 24 h. Also verify a library answer they neither wrote nor edited. · Control, Policy & Risk Owner: Decide q.send: not the requester, the author or any editor; reason of 10+ characters; within 24 h. Also verify a library answer they neither wrote nor edited. |
 | Reject / return | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Reject q.send under the same rules (reason of 10+ characters); the questionnaire becomes editable again. Reopening a vendor's submitted answers is done from Third Parties. · Control, Policy & Risk Owner: Reject q.send under the same rules (reason of 10+ characters); the questionnaire becomes editable again. Reopening a vendor's submitted answers is done from Third Parties. |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
@@ -172,7 +174,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | Event | When | Fields captured |
 |---|---|---|
 | questionnaire.imported | import | actor, time, name, number of questions, IP &lt;IP&gt; |
-| questionnaire.updated | Answer next 10 | actor, time, name, answered / total, IP &lt;IP&gt; |
+| questionnaire.updated / questionnaire.answer.changed | Answer next 10; one answer changed | actor, time, name, drafted and answered counts, question number and source, IP &lt;IP&gt; |
 | questionnaire.send_requested, approval.q.send.requested / .approved / .rejected / .withdrawn / .expired, q.send.applied | the review | actor, time, title, request id, reason, IP &lt;IP&gt; |
 | questionnaire.completed | the send is approved | actor (the final approver), time, name, author, reviewer, IP &lt;IP&gt; |
 | answer.added / answer.edited / answer.verified | library changes | actor, time, first 40 characters of the question, author (verify), whether it was unpublished (edit), IP &lt;IP&gt; |
@@ -194,11 +196,11 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 
 **Who answers inbound questionnaires?**
 
-Company Admins, Owners and Employees (questionnaireWorkBlock). In production, Answer next 10 only moves the answered count by 10 and adds the person to the editors; the answer text is not stored question by question, so neither the author nor the reviewer can read the answers in {{PRODUCT_NAME}} (see gaps). Risk Analysts, External Auditors, Viewers and platform staff cannot open the module.
+Company Admins, Owners and Employees (questionnaireWorkBlock). Answer next 10 drafts the next ten answers from the library and keeps each with its source; POST ws/questionnaires/:id/answers/:n changes one answer, typed or from the library. Everyone who drafts or changes an answer becomes an editor and can never review the send.
 
 **Who approves an answer set before it is sent?**
 
-One Company Admin or Owner who is not the requester, not the author and not anyone who advanced or submitted it, with a reason of at least 10 characters, within 24 hours (four-eyes q.send, decided at POST ws/four-eyes/:id/:decision). It can be submitted only when every question is counted as answered. On approval the questionnaire becomes Complete with sentBy and reviewedBy; nothing is actually transmitted by {{PRODUCT_NAME}}.
+One Company Admin or Owner who is not the requester, not the author and not anyone who advanced or submitted it, with a reason of at least 10 characters, within 24 hours (four-eyes q.send, decided at POST ws/four-eyes/:id/:decision). It can be submitted only when every question is counted as answered. On approval the questionnaire becomes Complete with sentBy and reviewedBy; nothing is actually transmitted by {{PRODUCT_NAME}}. They approve the answers themselves (GAP-051): every answer is shown with its source, the request carries a SHA-256 fingerprint of them, and the send is refused if they differ, if one is missing, or if the request has none (made before answers were kept). No answer changes while the review is pending or after the send.
 
 **Can authors approve their own?**
 
@@ -216,8 +218,7 @@ Only the outbound vendor questionnaires sent to them (assigned), never the inbou
 
 The public demonstration runs on synthetic data in the browser. Where it differs from production:
 
-- In the demonstration Answer next 10 drafts answers from the library, so the reviewer reads text; production keeps only a count.
-- In the demonstration advancing to the last question sets the questionnaire Complete without the review; production never completes it except through the approved review.
+- The demonstration drafts every answered question from the library (cycling through it, as production does without imported questions) and accepts a send review before every question is answered; production requires an answer to every question.
 - The demonstration compares authors and editors by name; production by user id, and the database refuses forbidden votes.
 - The demonstration's Upload document is a toast; production stores real, checked files.
 - The demonstration's Vendor-role view answers one global questionnaire for "ACME Ltd"; production shows the questionnaires actually sent to the member.
@@ -228,6 +229,6 @@ From the [gap report](../../rbac-gap-report.md):
 
 | ID | Risk | Status | Finding |
 |---|---|---|---|
-| GAP-051 | Medium | Open | The send review approves a count, not answers |
+| GAP-051 | Medium | Fixed in #173 (not yet released) | The send review approves a count, not answers |
 | GAP-052 | Low | Open | Library answer edit exists on the server but not on the production screen |
 | GAP-053 | Low | Open | Questionnaire and answer-library exports are not audit-logged |

@@ -19,11 +19,11 @@ import type { Ctx, Req, Res } from "./core";
 import type { ApprovalRow } from "./directory";
 import type { Tx } from "./db";
 import type { PActor, PTx, PlatStore } from "./platstore";
-import { MemoryPlatStore } from "./platstore";
 import type { AuditRow, Deps } from "./types";
 import { WsConflict, WsRefused } from "./ws/store";
 import { applyPurgeDeletion, cronSecretOf, enableBlock, PURGE_KIND, purgeState, runSummary, switchOff, type PurgeReport } from "./purge";
 import { applyErasure, cancelErasure, completeErasure, ERASE_KIND, listErasures, requestErasure } from "./erasure";
+import { applyCancelClose, applyClose, CANCEL_CLOSE_KIND, CLOSE_KIND, EXPORT_WINDOW_MS, listClosures, openClosure, pstoreOf as closurePstore } from "./closure";
 
 type H = (d: Deps, r: Req) => Promise<Res>;
 export interface Admin8Helpers { signed: (h: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => H; entry: (d: Deps, r: Req, p: Ctx["p"], a: Ctx["a"], action: string, target: string) => AuditRow }
@@ -34,7 +34,7 @@ const TICKET = /^[A-Z]{2,6}-\d{1,6}$/; const HOUR = 3600_000; const MIN_REASON =
 const ELEVATE = "Elevate to make changes.";
 const FINANCE_TITLE: Record<FinanceKind, string> = { credit: "Credit", refund: "Refund", markpaid: "Mark paid", writeoff: "Write off", void: "Void" };
 export const MFA_CHECKS = ["call-back", "sponsor", "id"]; export const MFA_REASONS = ["Lost or replaced phone", "Authenticator app removed", "Security key lost", "Locked out after device reset"];
-const pstoreOf = (d: Deps): PlatStore => (d.pstore ??= new MemoryPlatStore(d.store));
+const pstoreOf = (d: Deps): PlatStore => closurePstore(d);
 const actorOf = (c: Ctx, r: Req): PActor => ({ id: c.p.id, name: c.p.person, ip: r.ip });
 /** Runs a change: in the approval's own transaction (Pg), or in a unit of work of its own (the in-memory stand-in). */
 const within = <T,>(d: Deps, q: Tx | null, a: PActor, work: (t: PTx) => Promise<T>) => (q ? work(pstoreOf(d).over(q, a, d.now())) : pstoreOf(d).tx(a, d.now(), work));
@@ -48,6 +48,8 @@ export async function applyGroup8(d: Deps, q: Tx | null, a: ApprovalRow, approve
   const p = a.payload as Record<string, unknown>; const by = `requested by ${a.requestedByName}; approved by ${approvers}`;
   if (a.kind === ERASE_KIND) { await within(d, q, decider, (t) => applyErasure(d, t, a, approvers)); return; }
   if (a.kind === PURGE_KIND) { await within(d, q, decider, (t) => applyPurgeDeletion(t, a, approvers)); return; }
+  if (a.kind === CLOSE_KIND) { await within(d, q, decider, (t) => applyClose(d, q, t, a, approvers, decider.id!)); return; }
+  if (a.kind === CANCEL_CLOSE_KIND) { await within(d, q, decider, (t) => applyCancelClose(d, q, t, a, approvers, decider.id!)); return; }
   if (a.kind.startsWith("billing.") && a.kind !== "billing.pricing") {
     await within(d, q, decider, async (t) => {
       const rec = await t.get<Invoice>("billing-invoice", String(p.invoiceId)); if (!rec) throw new WsRefused("The invoice no longer exists.", 409);
@@ -373,6 +375,29 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
     const id = s(r.path[2], 40);
     return ok(await pstoreOf(d).tx(actorOf(c, r), d.now(), (t) => completeErasure(d, t, actorOf(c, r), id)));
   });
+  /* ---------- closing a company (GAP-077, closure.ts, migration 0022): closing and cancelling are four-eyes between elevated super admins ---------- */
+  const closures = staff(async (d, r, c) => ok(await pstoreOf(d).tx(actorOf(c, r), d.now(), (t) => listClosures(t), { read: true })));
+  /** Asks to close a company (Active or Suspended, no closure open): another elevated super admin approves; the company is then suspended
+   *  and deleted after a 30-day export window. */
+  const closeRequest = elevated(async (d, r, c) => {
+    const m = meta(r); if (m.bad) return err(400, m.bad);
+    const ref = s(r.body.ref, 40).toLowerCase(); const co = (await d.plat.companies(c.p.id)).find((x) => x.ref === ref); if (!co) return err(404, "Company not found.");
+    if (co.status === "Closed") return err(409, "This company is already closed.");
+    if (await pstoreOf(d).tx(actorOf(c, r), d.now(), (t) => openClosure(t, co.id), { read: true })) return err(409, "A closure is already open for this company.");
+    if (await d.plat.pendingApproval(c.p.id, "platform-company-suspend", co.id, d.now()) || await d.plat.pendingApproval(c.p.id, "platform-company-reactivate", co.id, d.now())) return err(409, "A request for this company is already pending.");
+    return request(d, r, c, CLOSE_KIND, co.id, `Close company ${co.ref} (${co.name}): suspend now, delete after a ${EXPORT_WINDOW_MS / 86_400_000}-day export window; ticket ${m.ticket}`,
+      { companyId: co.id, ref: co.ref, name: co.name, company: co.name, reason: m.reason, ticket: m.ticket });
+  });
+  /** Asks to cancel an open closure during its export window: another elevated super admin approves; access comes back then. */
+  const closeCancel = elevated(async (d, r, c) => {
+    const m = meta(r); if (m.bad) return err(400, m.bad);
+    const id = s(r.path[2], 40);
+    const cur = await pstoreOf(d).tx(actorOf(c, r), d.now(), (t) => openClosure(t, id), { read: true });
+    if (!cur) return err(404, "No closure is open for this company.");
+    if (d.now() >= cur.data.exportUntil) return err(409, "The export window has ended; the company is being deleted.");
+    return request(d, r, c, CANCEL_CLOSE_KIND, id, `Cancel the closure of ${cur.data.ref} (${cur.data.name}): give access back; ticket ${m.ticket}`,
+      { companyId: id, ref: cur.data.ref, company: cur.data.name, reason: m.reason, ticket: m.ticket });
+  });
   /* ---------- retention purge (EDGE-19 step 2, purge.ts, migration 0017): deletion on is four-eyes; off is immediate ---------- */
   const purge = staff(async (d, r, c) => {
     const st = await pstoreOf(d).tx(actorOf(c, r), d.now(), (t) => purgeState(t), { read: true });
@@ -407,6 +432,7 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
     "GET admin/mfa": mfaData, "POST admin/mfa/requests": mfaRequest, "POST admin/mfa/requests/:id/withdraw": mfaWithdraw,
     "GET admin/security/blocks": blocks, "POST admin/security/blocks/:ip/lift": lift,
     "GET admin/erasures": erasures, "POST admin/erasures": erasureRequest, "POST admin/erasures/:id/cancel": erasureCancel, "POST admin/erasures/:id/complete": erasureComplete,
+    "GET admin/closures": closures, "POST admin/closures": closeRequest, "POST admin/closures/:id/cancel": closeCancel,
     "GET admin/purge": purge, "GET admin/purge/runs/:id": purgeRun, "POST admin/purge/deletion": purgeDeletion,
   };
 }

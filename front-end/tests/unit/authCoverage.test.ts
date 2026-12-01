@@ -40,6 +40,9 @@ const PUBLIC: Record<string, string> = {
   "POST vendor-portal/open": "vendor portal: invitation token",
   "POST vendor-portal/verify-email": "vendor portal: email check",
   "POST vendor-portal/verify-code": "vendor portal: email code",
+  "POST vendor-portal/mfa/enroll": "vendor portal: emailed-code session, second step pending (GAP-055)",
+  "POST vendor-portal/mfa/confirm": "vendor portal: emailed-code session, second step pending (GAP-055)",
+  "POST vendor-portal/mfa/verify": "vendor portal: emailed-code session, second step pending (GAP-055)",
   "POST vendor-portal/sign-out": "vendor portal: sign out",
 };
 

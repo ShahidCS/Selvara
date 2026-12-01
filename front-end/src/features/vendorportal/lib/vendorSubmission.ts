@@ -11,7 +11,7 @@ export const ANSWERS: { value: Answer; label: string }[] = [
 ];
 export interface VendorQuestion { domain: string; id: string; text: string; critical: boolean; evidence: string }
 export type FileStatus = "scanning" | "clean" | "blocked";
-/** Only the (sanitised) file name is kept. Content is never read; `hash` is assigned by the server after scanning. */
+/** Only the (sanitised) file name is kept. Content is never read; `hash` is assigned by the server (files are not scanned for malware). */
 export interface VendorFile { name: string; status: FileStatus; why?: string; hash?: string }
 export type SubmissionStatus = "draft" | "submitted" | "clarification";
 export interface SubmissionItem { answer: Answer; comment: string; file?: { name: string; hash?: string } }
@@ -42,10 +42,10 @@ export const CONTROLS = [
   "Single-use link with a random token; expires in 14 days and after submission",
   "Email must match the invited contact; mismatches get the same message as an invalid link",
   "Personal and temporary email domains rejected",
-  "Email code plus passkey or authenticator app before any data is shown",
+  "Email code plus an authenticator app (added at the first sign-in; recovery codes as backup) before any data is shown",
   "5 wrong codes void the link; requests rate-limited per IP",
   "Vendor sees only their own questionnaire; access checked on the server for every request",
-  "Uploads: allow-listed types, 25 MB limit, content-type check, malware scan, stored encrypted outside the web root",
+  "Uploads: allow-listed types, 25 MB limit, content-type check, stored privately (not scanned for malware)",
   "Comments are plain text, length-limited and encoded on display",
   "Session cookie HttpOnly, Secure, SameSite=Strict; 15-minute idle timeout",
   "Every view, answer, upload and submission written to the audit log",

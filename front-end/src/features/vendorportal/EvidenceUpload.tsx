@@ -6,7 +6,7 @@ import { allowedTypes, maxMb, VENDOR_UPLOAD_RULE, type VendorFile } from "@/feat
 export default function EvidenceUpload({ qid, file, onPick, hint }: { qid: string; file?: VendorFile; onPick: (f: File) => void; hint?: string }) {
   const ref = useRef<HTMLInputElement>(null);
   const cls = file ? (file.status === "clean" ? "ok" : file.status === "blocked" ? "bad" : "info") : "";
-  const text = file ? (file.status === "scanning" ? `${file.name} — scanning for malware…` : file.status === "clean" ? `${file.name} — scanned, uploaded` : `${file.name} can't be attached. ${file.why ?? `Use ${allowedTypes(VENDOR_UPLOAD_RULE)}.`}`) : "";
+  const text = file ? (file.status === "scanning" ? `${file.name} — checking type and size…` : file.status === "clean" ? `${file.name} — checked, uploaded (not scanned for malware)` : `${file.name} can't be attached. ${file.why ?? `Use ${allowedTypes(VENDOR_UPLOAD_RULE)}.`}`) : "";
   return (
     <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
       <button type="button" className="btn btn-secondary" aria-label={`Attach evidence for ${qid}`} onClick={() => ref.current?.click()}>Attach evidence</button>

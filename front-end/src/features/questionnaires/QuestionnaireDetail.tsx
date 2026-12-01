@@ -8,7 +8,7 @@ import { bumpData, useApp, useData } from "@/lib/store";
 import { getApproval } from "@/lib/approvals";
 import * as svc from "@/features/questionnaires/services/questionnaires";
 import { WhyNot, attempt } from "@/components/kit/sodKit";
-import { QuestionnaireAnswers } from "./QuestionnaireAnswers";
+import { EditAnswer, QuestionnaireAnswers } from "./QuestionnaireAnswers";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /** A due date that has passed while the questionnaire is still open. */
@@ -36,6 +36,11 @@ export function QuestionnaireDetail({ id }: { id: string }) {
     await svc.advanceQuestionnaire(i);
     wsLog("questionnaire.updated", q.name + " " + q.prog, "Vendor"); L.toast("Progress updated"); bumpData();
   });
+  /** GAP-051: one answer typed or taken from the library, with its source kept; the editor can no longer review the send. */
+  const editAnswer = (x: svc.QAnswer) => L.openModal(`Answer to question ${x.n}`, (close) => <EditAnswer x={x} close={close} onSave={async (v) => {
+    await svc.setAnswer(i, x.n, v);
+    wsLog("questionnaire.answer.changed", `${q.name} Q${x.n}`, "Vendor"); L.toast("Answer saved"); bumpData();
+  }} />);
   const complete = () => attempt(L, async () => {
     await svc.requestSend(i);
     wsLog("questionnaire.send_requested", q.name + " (" + q.prog + ")", "Vendor"); L.toast("Submitted for review; a different admin or owner must approve sending it"); bumpData();
@@ -56,11 +61,11 @@ export function QuestionnaireDetail({ id }: { id: string }) {
                 <Ring pct={pct} size={76} color="var(--accent)" />
                 <dl className="meta-grid lstart" style={{ flex: "1 1 220px" }}><dt>Answered</dt><dd>{a} of {b}</dd><dt>Remaining</dt><dd>{b - a}</dd><dt>Due</dt><dd><DueCell q={q} /></dd></dl>
               </div>
-              {q.status !== "Complete" ? <p className="field help" style={{ margin: "12px 0 0" }}>Sending it to the customer is approved by an admin or owner who did not write or edit it.</p> : null}
+              {q.status !== "Complete" ? <p className="field help" style={{ margin: "12px 0 0" }}>Sending it to the customer is approved by an admin or owner who did not write or edit it. They approve these answers: if any changes after the review is asked for, the send is refused and it is reviewed again.</p> : null}
               {waiting ? <WhyNot text="Awaiting review by someone other than the author. It cannot be edited meanwhile." /> : null}
             </div></div>
             <div className="card"><div className="c-head"><h2>Answers</h2><span className="sub">{q.status === "Complete" ? "As sent to the customer" : "What the reviewer sees before approving"}</span></div><div className="c-body">
-              <QuestionnaireAnswers q={q} />
+              <QuestionnaireAnswers q={q} onEdit={q.status !== "Complete" && !waiting ? editAnswer : undefined} />
             </div></div>
           </div>
         </div>

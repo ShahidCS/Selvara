@@ -3,7 +3,9 @@
    - A code is 6 digits, works once, for 10 minutes, at most 5 tries; only its hash is kept. At most 5 codes an hour per address and 30 an hour
      per network address; the answer is the same whether or not a code was sent (no address enumeration).
    - A verified visitor gets a session of their own (cookie `__Host-vv`, HttpOnly, Secure, SameSite=Strict) bound to one company, one purpose
-     and one subject: 15 minutes idle, 8 hours at most, ended by signing out. It is never a member session and opens nothing else. */
+     and one subject: 15 minutes idle, 8 hours at most, ended by signing out. It is never a member session and opens nothing else.
+   - GAP-055: a vendor portal session starts without its second step (`mfa` unset); the portal opens the questionnaire only once the vendor
+     contact has given a code from their authenticator app (or a recovery code), which replaces the session with a new one (upgradeVisitor). */
 import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import type { Req, Res } from "./core";
 import { sendMail } from "./mail";
@@ -11,7 +13,7 @@ import type { Deps } from "./types";
 
 export const VCOOKIE = "__Host-vv";
 export type Purpose = "vendor-portal" | "trust";
-export interface Visitor { tenantId: string; purpose: Purpose; subject: string; email: string; created: number; last: number }
+export interface Visitor { tenantId: string; purpose: Purpose; subject: string; email: string; created: number; last: number; /** GAP-055: the vendor contact's second step (authenticator app) was given in this session. */ mfa?: boolean }
 const CODE_MS = 10 * 60_000; const IDLE_MS = 15 * 60_000; const MAX_MS = 8 * 3600_000; const HOUR = 3600_000;
 const h = (v: string) => createHash("sha256").update(v).digest("hex");
 const codeKey = (v: Omit<Visitor, "created" | "last">) => h(`${v.purpose}|${v.tenantId}|${v.subject}|${v.email}`).slice(0, 40);
@@ -56,6 +58,17 @@ export async function visitorOf(d: Deps, r: Req, purpose: Purpose): Promise<Visi
   v.last = now; await d.store.kvSet("vsess", k, v, Math.max(1000, v.created + MAX_MS - now));
   return v;
 }
+/** GAP-055: replaces this request's visitor session with a new token carrying `patch` (the second step done), keeping its start time, and
+ *  returns the new cookie. The old token stops working at once. Null when there is no live session. */
+export async function upgradeVisitor(d: Deps, r: Req, purpose: Purpose, patch: Partial<Pick<Visitor, "mfa">>): Promise<string | null> {
+  const v = await visitorOf(d, r, purpose); if (!v) return null;
+  await d.store.kvDel("vsess", h(r.cookies[VCOOKIE]));
+  const token = randomBytes(32).toString("base64url"); const now = d.now();
+  await d.store.kvSet("vsess", h(token), { ...v, ...patch, last: now } satisfies Visitor, Math.max(1000, v.created + MAX_MS - now));
+  return `${VCOOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${Math.max(1, Math.floor((v.created + MAX_MS - now) / 1000))}`;
+}
+/** Ends this request's visitor session (no answer: used when the second step failed too often). */
+export async function dropVisitor(d: Deps, r: Req) { const token = r.cookies[VCOOKIE]; if (token && token.length <= 100) await d.store.kvDel("vsess", h(token)); }
 export async function endVisitor(d: Deps, r: Req): Promise<Res> {
   const token = r.cookies[VCOOKIE]; if (token && token.length <= 100) await d.store.kvDel("vsess", h(token));
   return { status: 204, cookies: [`${VCOOKIE}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0`] };

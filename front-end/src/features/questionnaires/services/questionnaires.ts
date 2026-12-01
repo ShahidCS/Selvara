@@ -34,8 +34,11 @@ export const qContributors = (q: any): string[] => [q.author, ...(q.editors || [
 registerApprovalHandler("q.send", {
   apply: (ap) => {
     const q = DATA.questionnaires.find((x) => x.qid === payloadStr(ap, "qid")); if (!q) throw new SodError("Questionnaire not found.");
-    // what is sent is what the reviewer saw: the answers so far (the count is no longer set to "all answered" here)
-    answersOf(q); q.status = "Complete"; q.due = "Submitted"; q.sentBy = ap.requestedBy; q.reviewedBy = ap.approvals.map((x) => x.by).join(", "); delete q.pendingSend;
+    // GAP-051: what is sent is what the reviewer saw. The request carries the answers' content; approving refuses anything else (deny by default).
+    const content = payloadStr(ap, "content");
+    if (!content) throw new SodError("This request was made before answers were kept question by question. Reject it; the author submits it for review again.");
+    if (content !== answersContent(answersOf(q) ?? [])) throw new SodError("The answers changed after this review was requested. Reject it; the author submits it for review again.");
+    q.sentContent = content; q.status = "Complete"; q.due = "Submitted"; q.sentBy = ap.requestedBy; q.reviewedBy = ap.approvals.map((x) => x.by).join(", "); delete q.pendingSend;
     wsLog("questionnaire.completed", `${q.name} (sent externally; author ${q.author || ap.requestedBy}; reviewed by ${q.reviewedBy})`, "Vendor");
   },
   closed: (ap) => { const q = DATA.questionnaires.find((x) => x.qid === payloadStr(ap, "qid")); if (q) delete q.pendingSend; },
@@ -70,18 +73,26 @@ export function verifyAnswer(i: number) {
 export function addAnswer(q: string, a: string) {
   return viaApi(() => { work("adding an answer"); ANSWER_LIB.unshift({ q, a, verified: false, uses: 0, author: getActor().name }); return { q }; }, () => wsPost<any>("/ws/answer-library", { q, a }));
 }
-export function importQuestionnaire(name: string, total: number, due: string) {
+export function importQuestionnaire(name: string, total: number, due: string, questions: string[] = []) {
   return viaApi(() => { work("importing a questionnaire"); const q: any = { name, prog: "0 / " + total, status: "Not started", due: due || "TBD", author: getActor().name, editors: [] }; qid(q); DATA.questionnaires.unshift(q); return { name }; },
-    () => wsPost<any>("/ws/questionnaires", { name, total, due }));
+    () => wsPost<any>("/ws/questionnaires", { name, total, due, ...(questions.length ? { questions } : {}) }));
 }
-/** One answered question as the reviewer sees it: the answer, and the library answer it was drafted from (`source`, empty when none was used). */
-export interface QAnswer { n: number; q: string; a: string; source: string; verified: boolean }
+/** GAP-051: where an answer came from: a library answer (its id, the version of the library record it was copied from, and whether it was
+ *  verified then), typed by a person, or nothing yet. The same shape as the server's (server/ws/questionnaires.ts). */
+export type QSource = { kind: "library"; id: string; version: number; verified: boolean } | { kind: "written"; by: string; byId?: string } | { kind: "none" };
+/** One answered question as the reviewer sees it: the answer and where it came from. `verified` mirrors a library source's flag. */
+export interface QAnswer { n: number; q: string; a: string; source: QSource; verified?: boolean; at?: number }
+const libId = (k: number) => ANSWER_LIB[k]?.id ?? `AL-${k + 1}`;
 /** A draft made from the answer library. Demonstration only and synthetic: the imported file's own questions are not kept, so the library
  *  question stands in for question `n`. */
 const draftFromLibrary = (n: number): QAnswer => {
-  const lib = ANSWER_LIB.length ? ANSWER_LIB[(n - 1) % ANSWER_LIB.length] : null;
-  return lib ? { n, q: lib.q, a: lib.a, source: lib.id ?? "Answer library", verified: !!lib.verified } : { n, q: `Question ${n}`, a: "", source: "", verified: false };
+  const k = ANSWER_LIB.length ? (n - 1) % ANSWER_LIB.length : -1; const lib = k >= 0 ? ANSWER_LIB[k] : null;
+  return lib ? { n, q: lib.q, a: lib.a, source: { kind: "library", id: libId(k), version: (lib as { version?: number }).version ?? 1, verified: !!lib.verified }, verified: !!lib.verified } : { n, q: `Question ${n}`, a: "", source: { kind: "none" }, verified: false };
 };
+/** GAP-051: the content a review approves: every answer's number, question, text and source, in order. */
+export const answersContent = (list: QAnswer[]) => JSON.stringify(list.map((x) => [x.n, x.q, x.a, x.source.kind === "library" ? `library:${x.source.id}@${x.source.version}` : x.source.kind === "written" ? `written:${x.source.by}` : "none"]));
+/** Where an answer came from, in words. */
+export const sourceText = (x: QAnswer) => (x.source.kind === "library" ? `Library answer ${x.source.id}, version ${x.source.version}${x.source.verified ? ", verified" : ", not verified"}` : x.source.kind === "written" ? `Written by ${x.source.by}` : "No source");
 /** Each answered question with its answer, so the author and the reviewer see what is sent (B3, D2-27). The demonstration drafts one from the
  *  answer library for every answered question (also the ones answered before drafts were kept). Production does not keep answers question by
  *  question yet: null. */
@@ -102,11 +113,31 @@ export function advanceQuestionnaire(i: number) {
     const [a0, b] = splitProg(q.prog);
     answersOf(q); // the answers so far, before the count moves on
     const a = Math.min(b, a0 + 10);
-    q.prog = a + " / " + b; q.status = a >= b ? "Complete" : "In progress";
+    q.prog = a + " / " + b; q.status = "In progress"; // never Complete by answering: sending needs the review (as on the server)
     answersOf(q); // drafts for the questions just answered
     const me = getActor().name; q.editors = Array.from(new Set([...(q.editors || []), me])); qid(q);
     return { q, a, b };
   }, () => wsPost<any>(`/ws/questionnaires/${encodeURIComponent(DATA.questionnaires[i]?.qid ?? "")}/advance`, {}));
+}
+/** GAP-051: changes one answer, typed by the signed-in person (source: written by them) or taken from a library answer (its id and version).
+ *  Refused once sent or while the review is pending; the person becomes one of its editors, who can never review it. */
+export function setAnswer(i: number, n: number, v: { text: string } | { lib: number }) {
+  return viaApi(() => {
+    work("answering questions");
+    const q = DATA.questionnaires[i]; if (!q) throw new SodError("Questionnaire not found.");
+    if (q.status === "Complete") throw new SodError("This questionnaire has already been sent.");
+    if (stillPending(q.pendingSend)) throw new SodError("This questionnaire is awaiting review and cannot be edited.");
+    const x = (answersOf(q) ?? []).find((y) => y.n === n); if (!x) throw new SodError("Answer not found.");
+    if ("lib" in v) {
+      const lib = ANSWER_LIB[v.lib]; if (!lib) throw new SodError("Library answer not found.");
+      x.a = lib.a; x.source = { kind: "library", id: libId(v.lib), version: (lib as { version?: number }).version ?? 1, verified: !!lib.verified }; x.verified = !!lib.verified;
+    } else {
+      const t = clampText(v.text, 4000); if (!t) throw new SodError("Write the answer, or choose one from the library.");
+      x.a = t; x.source = { kind: "written", by: getActor().name }; x.verified = false;
+    }
+    x.at = Date.now(); q.editors = Array.from(new Set([...(q.editors || []), getActor().name]));
+    return { n };
+  }, () => wsPost<{ n: number }>(`/ws/questionnaires/${encodeURIComponent(DATA.questionnaires[i]?.qid ?? "")}/answers/${n}`, "lib" in v ? { libraryId: ANSWER_LIB[v.lib]?.id ?? "" } : { a: v.text }));
 }
 /** Source "Mark complete" (sent to the customer). Now: submit for review. A reviewer other than the author/editors approves the send. */
 export function requestSend(i: number) {
@@ -116,7 +147,8 @@ export function requestSend(i: number) {
     if (q.status === "Complete") throw new SodError("This questionnaire has already been sent.");
     if (stillPending(q.pendingSend)) throw new SodError("This questionnaire is already awaiting review.");
     const me = getActor().name; q.editors = Array.from(new Set([...(q.editors || []), me]));
-    const ap = requestApproval({ kind: "q.send", title: `Send questionnaire "${clampText(q.name, 100)}" externally (${q.prog})`, subject: q.name, payload: { qid: qid(q) }, needs: 1, approverRoles: ["admin", "owner"], forbid: qContributors(q) });
+    // GAP-051: the request carries the content the reviewer reads; the approval sends that content or nothing
+    const ap = requestApproval({ kind: "q.send", title: `Send questionnaire "${clampText(q.name, 100)}" externally (${q.prog})`, subject: q.name, payload: { qid: qid(q), content: answersContent(answersOf(q) ?? []) }, needs: 1, approverRoles: ["admin", "owner"], forbid: qContributors(q) });
     q.pendingSend = ap.id; return { name: q.name as string, prog: String(q.prog) };
   }, () => wsPost<any>(`/ws/questionnaires/${encodeURIComponent(DATA.questionnaires[i]?.qid ?? "")}/send-for-review`, {}));
 }

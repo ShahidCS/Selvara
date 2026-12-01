@@ -190,7 +190,7 @@ pdf, png, jpg, jpeg, txt, csv, md, json, docx, xlsx; at most 4 MB per file; at m
 
 **Malware scanning?**
 
-There is no anti-virus (signature) scanning. Before a file is stored, the server runs active-content checks only: the EICAR test string; in docx/xlsx macros, ActiveX, OLE objects, embedded non-document files, external relationships, DDE and ZIP bombs; in PDFs JavaScript, launch actions, attached files, rich media and XFA (also inside compressed object streams; encrypted compressed PDFs are refused); PNG/JPEG decompression bombs; CSV formula cells. ClamAV signature scanning is described as phase B and is not built.
+No, and that is an accepted risk (owner's decision, GAP-012: no scanning now; CONTROLS DATA-09). Before a file is stored, the server checks it: an allowed extension, at most 4 MB, content that matches the extension (magic bytes, or valid UTF-8 text), and active content (the EICAR test string; in docx/xlsx macros, ActiveX, OLE objects, embedded non-document files, external relationships other than hyperlinks, DDE; in PDF JavaScript, launch actions, attached files, rich media and XFA; CSV formulas; decompression bombs), which is refused with 422 and audited as file.refused. Stored files keep the content type of the allow-list, sit in a private bucket under the company's folder with generated names, and are only downloaded through 60-second signed links on the storage domain, as attachments.
 
 **Can auditors download it and how?**
 
@@ -213,7 +213,7 @@ From the [gap report](../../rbac-gap-report.md):
 |---|---|---|---|
 | GAP-010 | High | Fixed in v0.4.6 (#158) | One admin or owner can permanently delete files of accepted evidence |
 | GAP-011 | Medium | Fixed in v0.4.6 (#158) | Evidence deletion ignored a legal hold |
-| GAP-012 | Medium | Open | No anti-virus scanning of uploaded evidence |
+| GAP-012 | Medium | Accepted risk, documented in #173 (not yet released) | No anti-virus scanning of uploaded evidence |
 | GAP-013 | Low | Open | Matrix says analysts accept evidence; code gives it to admins and owners |
 | GAP-014 | Low | Open | Register CSV exports are not recorded |
 | GAP-015 | Low | Open | Database lets a support session read workspace records |

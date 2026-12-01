@@ -8,7 +8,7 @@
 
 ## 1. Purpose
 
-How a vendor's contact answers the company's security questionnaire: account-less through the standalone portal at /vendor-portal (emailed link, confirm the invited work address, one-time code, a short session that opens one questionnaire), or as a member with the Vendor role inside the workspace (Questionnaires). The company side (send, new link, clarification, evidence download) is done by Company Admins and Owners from the vendor's page in Third Parties.
+How a vendor's contact answers the company's security questionnaire: account-less through the standalone portal at /vendor-portal (emailed link, confirm the invited work address, one-time code, then the code of an authenticator app added at the first sign-in, a short session that opens one questionnaire), or as a member with the Vendor role inside the workspace (Questionnaires). The company side (send, new link, clarification, evidence download) is done by Company Admins and Owners from the vendor's page in Third Parties.
 
 ## 2. Key objects and fields
 
@@ -40,6 +40,15 @@ How a vendor's contact answers the company's security questionnaire: account-les
 - subject (the questionnaire id)
 - email
 - created and last use
+- second step given (the authenticator code), after which the session is replaced
+
+**Vendor contact authenticator** (owned by the vendor contact who proved the invited address)
+
+- one per contact address and company (kind vendor-mfa)
+- TOTP key, sealed with the server's secret
+- last step used (a code is never accepted twice)
+- 10 recovery codes as salted hashes, each used once
+- added at
 
 ## 3. Lifecycle states
 
@@ -77,7 +86,7 @@ stateDiagram-v2
 ## 4. Step-by-step workflow
 
 1. **Admin or Owner** sends the assessment by email from the vendor's page (work address, due in 3 to 60 days) → the link is emailed; only the token's hash is stored.
-2. **Vendor Contact** opens the link → confirms the invited address (a wrong address gets the same answer and counts; three end the link) → receives a 6-digit code → enters it (10 minutes, 5 tries) → a session for that one questionnaire (15 minutes idle, 8 hours at most).
+2. **Vendor Contact** opens the link → confirms the invited address (a wrong address gets the same answer and counts; three end the link) → receives a 6-digit code → enters it (10 minutes, 5 tries) → adds an authenticator app at the first sign-in (scan the key, confirm a code, save 10 recovery codes shown once) or enters its code (or a recovery code) → a session for that one questionnaire (15 minutes idle, 8 hours at most). Nothing of the questionnaire is shown before the authenticator step.
 3. **Vendor Contact** answers the 12 questions (answer and comment), attaches evidence (pdf, docx, xlsx, png, jpg; 4 MB; content checked) → submits when every question is answered and every required Yes has evidence → answers lock (version 1) and the sender is told in-app.
 4. **Admin or Owner** reads the answers and opens evidence through 60-second links (audited) → may ask for a clarification on chosen questions → a new link is emailed → the vendor changes only those questions → version 2.
 5. Member path: **Admin or Owner** sends to a member with the Vendor role → in-app notice → the **Vendor Contact** answers 5 questions in Questionnaires and submits → the Admin or Owner may reopen it with a note.
@@ -141,7 +150,8 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 |---|---|---|
 | vendor.questionnaire.sent / vendor.portal.link_sent / vendor.questionnaire.reopened | company-side actions | actor, time, vendor, questionnaire id, address, due date, note and reopened questions, IP &lt;IP&gt; |
 | vendor.portal.email_mismatch / vendor.portal.link_ended | a wrong address is entered | actor "Vendor contact" (no address), time, vendor, attempt n of 3, IP &lt;IP&gt; |
-| vendor.portal.signed_in | a code is accepted | actor "Vendor contact &lt;masked address&gt;", time, vendor, questionnaire id, IP &lt;IP&gt; |
+| vendor.portal.code_verified / vendor.portal.mfa.enrolled / vendor.portal.mfa.failed / vendor.portal.mfa.locked / vendor.portal.mfa.recovery_used | the emailed code is accepted; an authenticator app is added; a wrong authenticator or recovery code (the fifth in 15 minutes ends the session); a recovery code is used | actor "Vendor contact &lt;masked address&gt;", time, vendor or attempt n of 5 or codes left, IP &lt;IP&gt; |
+| vendor.portal.signed_in | the authenticator code, a recovery code or a newly added app is accepted (after the emailed code) | actor "Vendor contact &lt;masked address&gt;", time, vendor, questionnaire id, method, IP &lt;IP&gt; |
 | vendor.portal.file_added / file.refused | evidence is added or refused for active content | actor (masked address), time, question id, file name, threat, IP &lt;IP&gt; |
 | vendor.questionnaire.submitted / vendor.questionnaire.clarified | a submission (portal or member) | actor (masked address or member name), time, vendor, version, IP &lt;IP&gt; |
 | vendor.portal.file_opened | an Admin or Owner opens evidence | actor, time, vendor, question id, file name, IP &lt;IP&gt; |
@@ -154,7 +164,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | Role downgraded mid-workflow | A Vendor-role member whose role changes to Employee keeps seeing and answering the questionnaire sent to them (the answer route checks only the contact's user id); changed to Risk Analyst or External Auditor they lose it (no Questionnaires module). A downgraded Admin or Owner loses the company-side actions at once. Portal visitors have no role. |
 | Record reassigned | Not implemented: the contact or invited address cannot be changed after sending. |
 | Plan limit reached | No plan limit. Fixed limits: one open questionnaire per vendor; link 30 days; 5 codes an hour per address and 30 per network address; 60 code checks an hour per network address; 60 evidence files an hour per address; 4 MB per file; 2,000 characters per comment. |
-| File upload rejected | Portal evidence must be pdf, docx, xlsx, png or jpg, at most 4 MB, with content matching the type, and is scanned for active content (scan.ts); active content: 422, recorded as file.refused in the customer's audit log; other problems: 400; too many: 429; a question that is not editable now: 409. Nothing is kept from a refused or failed upload. There is no malware signature scan. |
+| File upload rejected | Portal evidence must be pdf, docx, xlsx, png or jpg, at most 4 MB, with content matching the type, and is scanned for active content (scan.ts); active content: 422, recorded as file.refused in the customer's audit log; other problems: 400; too many: 429; a question that is not editable now: 409. Nothing is kept from a refused or failed upload. There is no malware signature scan: an accepted risk (owner's decision, CONTROLS DATA-09). |
 
 ## Questions this module must answer
 
@@ -168,11 +178,11 @@ Only its own questionnaire: the customer and vendor names, due date, the questio
 
 **Session limits?**
 
-Portal: a 6-digit code by email, single use, 10 minutes, 5 tries; then a session cookie bound to that company and questionnaire, 15 minutes idle and 8 hours at most, ended by signing out. The link token lasts 30 days, is replaced by a new link, ends after three wrong addresses and cannot start a new sign-in after a submission. No MFA. Members: their normal workspace session.
+Portal: a 6-digit code by email, single use, 10 minutes, 5 tries; then a session cookie bound to that company and questionnaire, 15 minutes idle and 8 hours at most, ended by signing out. The link token lasts 30 days, is replaced by a new link, ends after three wrong addresses and cannot start a new sign-in after a submission. Then an authenticator app (GAP-055): added at the first sign-in (the key shown once, 10 recovery codes shown once), its code at every later sign-in (never a code already used) or a recovery code (once); five wrong codes in 15 minutes end the session. Members: their normal workspace session.
 
 **Upload limits?**
 
-Portal only: pdf, docx, xlsx, png, jpg; 4 MB; content must match the type; active content refused (macros, JavaScript, embedded objects, external links, oversized images); 60 files an hour per address; stored privately; served to the company only through 60-second links. Not scanned for malware signatures. Members answer in free text with no files.
+Portal only: pdf, docx, xlsx, png, jpg; 4 MB; content must match the type; active content refused (macros, JavaScript, embedded objects, external links, oversized images); 60 files an hour per address; stored privately; served to the company only through 60-second links. Not scanned for malware signatures: an accepted risk (owner's decision, CONTROLS DATA-09). Members answer in free text with no files.
 
 **Who reviews the answers?**
 
@@ -182,7 +192,7 @@ Company Admins and Owners on the vendor's page in Third Parties; they can ask fo
 
 The public demonstration runs on synthetic data in the browser. Where it differs from production:
 
-- The demonstration portal has an MFA enrolment step (a stub), 25 MB uploads with a simulated malware scan, a CAIQ/SIG prefill stub and client-side attempt counters; production has none of these, 4 MB uploads and server-side counters.
+- The demonstration portal checks a real authenticator code in the browser (and shows the code an app would show, since a demo has no phone), has 25 MB uploads with a simulated type check, a CAIQ/SIG prefill stub and client-side attempt counters; production checks everything on the server, with 4 MB uploads.
 - The demonstration's in-workspace Vendor view answers one global questionnaire for "ACME Ltd"; production shows the questionnaires actually sent to the member.
 
 ## Known gaps
@@ -192,6 +202,6 @@ From the [gap report](../../rbac-gap-report.md):
 | ID | Risk | Status | Finding |
 |---|---|---|---|
 | GAP-054 | Low | Open | A clarification link can never start a sign-in |
-| GAP-055 | Medium | Open | Vendor portal has no MFA and no malware signature scan, which its checklist requires |
+| GAP-055 | Medium | Fixed in #173 (not yet released) (authenticator app built; malware scanning an accepted risk, documented) | Vendor portal has no MFA and no malware signature scan, which its checklist requires |
 | GAP-056 | Low | Open | Draft answers and views in the portal are not audit-logged |
 | GAP-057 | Low | Open | Answer rights follow the user id, not the Vendor role |

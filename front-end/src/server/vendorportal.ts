@@ -1,14 +1,21 @@
 /* Server-only. The standalone vendor assessment portal (production programme group 8b; inventory group 4, section 2B). A company admin or
    owner sends the assessment to a vendor contact's work email (Vendors, "Send questionnaire", by email). The contact opens the emailed link,
-   confirms the invited address, receives a one-time code by email, and answers in a verified-visitor session (server/visitor.ts) that
-   opens only that questionnaire. Needs email: without it the company cannot send by email and the portal says so.
+   confirms the invited address, receives a one-time code by email, then gives the second step of an authenticator app (GAP-055), and answers
+   in a verified-visitor session (server/visitor.ts) that opens only that questionnaire. Needs email: without it the company cannot send by
+   email and the portal says so.
+   - Second step (GAP-055, owner's decision): every vendor contact uses an authenticator app (TOTP, RFC 6238, lib/totp.ts), with the same
+     rules as company members (lib/accountSecurity.ts MFA: 5 tries, 10 single-use recovery codes, shown once, kept only as salted hashes). A
+     contact without one (every contact before this release) adds one at their next sign-in, before any questionnaire data is returned; after
+     that each sign-in asks for a code (or a recovery code). The secret is generated and checked here only, kept sealed with the server's
+     secret in the company's records (kind vendor-mfa, one per contact address), and a used step is never accepted again. Enrolment, every
+     failed code, recovery code use and five failures (which end the session) are in the company's audit log and the security log.
    - The link works until the questionnaire's expiry (30 days); a new link replaces the old one. Three addresses other than the invited one
      end the link (the company sends a new one).
    - Answers: Yes, Partially, No, Not applicable, a comment (2,000 characters), and evidence files checked like evidence (type, size,
      content). Critical questions answered Yes need evidence. Submitting locks the answers; the company may ask for clarification on chosen
      questions, which reopens only those (each needs a new comment, and a "Yes" new evidence) and makes a new version.
-   - Files are not scanned for malware (no scanner is configured): their type and content are checked, they are stored privately and served
-     to the company only through 60-second links.
+   - Files are not scanned for malware (owner's decision, GAP-012 and GAP-055: an accepted risk, docs/security/CONTROLS.md DATA-09): their
+     type, size and content are checked, they are stored privately and served to the company only through 60-second download links.
    - Everything the vendor does is written to the company's audit log, attributed to the vendor contact (masked address). */
 import { scalarText } from "@/server/text";
 import { createHash, randomBytes } from "node:crypto";
@@ -19,7 +26,12 @@ import type { Deps } from "./types";
 import { checkFile } from "./ws/files";
 import type { VendorQuestionnaire } from "./ws/vendors";
 import { WsConflict, WsRefused, type Actor, type Rec, type WsTx } from "./ws/store";
-import { checkCode, endVisitor, sendCode, visitorOf, workEmailBlock } from "./visitor";
+import { checkCode, dropVisitor, endVisitor, sendCode, upgradeVisitor, visitorOf, workEmailBlock } from "./visitor";
+import { seal, sha256Hex, unseal, same, randomId } from "./crypto";
+import { logSecurityEvent } from "./errors";
+import { newSecret, otpauthUri, verifyTotp } from "@/lib/totp";
+import { MFA } from "@/lib/accountSecurity";
+import { generateRecoveryCodes } from "@/lib/me";
 
 export interface PortalQuestion { domain: string; id: string; text: string; critical: boolean; evidence: string }
 export const PORTAL_QUESTIONS = (questions as { questions: PortalQuestion[] }).questions;
@@ -107,14 +119,103 @@ const verifyCode = guard(async (d, r) => {
   const email = s(r.body.email, 254).toLowerCase();
   const res = await checkCode(d, r, { tenantId: k.tenantId, purpose: "vendor-portal", subject: k.qid, email }, s(r.body.code, 12));
   if (res.ok === false) return err(400, res.error);
-  await withQ(d, k.tenantId, k.qid, visitorActor(k.tenantId, email, r.ip), (t, rec) => t.audit("vendor.portal.signed_in", `${rec.data.vendor} (${rec.id})`, "Vendor"));
-  return ok({ ok: true }, [res.cookie]);
+  // GAP-055: the code opens nothing yet; the authenticator app comes next (added now when the contact has none)
+  const enrolled = !!(await d.ws.tx(visitorActor(k.tenantId, email, r.ip), d.now(), (t) => t.get<VendorMfa>(MFA_KIND, mfaId(email))));
+  await withQ(d, k.tenantId, k.qid, visitorActor(k.tenantId, email, r.ip), (t, rec) => t.audit("vendor.portal.code_verified", `${rec.data.vendor} (${rec.id}): emailed code accepted; ${enrolled ? "authenticator code" : "authenticator app set-up"} next`, "Vendor"));
+  return ok({ ok: true, mfa: enrolled ? "challenge" : "enroll" }, [res.cookie]);
+});
+
+/* ---------------- the second step (GAP-055): an authenticator app, as for company members ---------------- */
+type V = NonNullable<Awaited<ReturnType<typeof visitorOf>>>;
+export const MFA_KIND = "vendor-mfa";
+/** One contact's authenticator: the secret sealed with the server's secret, the last step used (no replay), and hashed recovery codes. */
+export interface VendorMfa { contact: string; secret: string; lastStep: number; enrolledAt: number; codes: { salt: string; hash: string; usedAt?: number }[] }
+export const mfaId = (email: string) => h(`vendor-mfa|${email}`).slice(0, 40);
+const FAIL_WINDOW_MS = 15 * 60_000;
+const normCode = (c: string) => c.toUpperCase().replace(/[^A-Z0-9]/g, "");
+const setupKey = (v: V) => h(`${v.tenantId}|${v.email}`).slice(0, 40);
+/** Signed in with the emailed code, second step still to give. */
+const pending = (fn: (d: Deps, r: Req, v: V) => Promise<Res>) => guard(async (d, r) => {
+  const v = await visitorOf(d, r, "vendor-portal"); if (!v) return err(401, "Your session ended. Open the link from your email again.");
+  if (v.mfa) return err(409, "You are already signed in.");
+  return fn(d, r, v);
+});
+const contactTx = <T,>(d: Deps, r: Req, v: V, work: (t: WsTx) => Promise<T>) => d.ws.tx(visitorActor(v.tenantId, v.email, r.ip), d.now(), work);
+/** A wrong second step: counted (atomically, per contact and company); the fifth in 15 minutes ends the session. Audited and logged. */
+async function wrongSecond(d: Deps, r: Req, v: V, what: string): Promise<Res> {
+  const n = await d.store.hit("vmfa-fail", setupKey(v), FAIL_WINDOW_MS);
+  logSecurityEvent({ event: "vendor-portal.second-step.failed", route: "POST vendor-portal/mfa", ip: r.ip, subject: h(`log-subject|${v.email}`).slice(0, 16) }, d.now());
+  const ended = n >= MFA.TRIES;
+  await contactTx(d, r, v, (t) => t.audit(ended ? "vendor.portal.mfa.locked" : "vendor.portal.mfa.failed", `Vendor contact ${maskEmail(v.email)}: ${what} not accepted (attempt ${Math.min(n, MFA.TRIES)} of ${MFA.TRIES})${ended ? "; session ended" : ""}`, "Vendor"));
+  if (ended) { await dropVisitor(d, r); return err(401, "Too many wrong codes. Open the link from your email again later."); }
+  return err(400, "That code is not correct.");
+}
+/** The second step was given: the session is replaced by one that opens the questionnaire. */
+async function secondDone(d: Deps, r: Req, v: V, how: string, extra: Record<string, unknown> = {}): Promise<Res> {
+  const cookie = await upgradeVisitor(d, r, "vendor-portal", { mfa: true }); if (!cookie) return err(401, "Your session ended. Open the link from your email again.");
+  await withQ(d, v.tenantId, v.subject, visitorActor(v.tenantId, v.email, r.ip), (t, rec) => t.audit("vendor.portal.signed_in", `${rec.data.vendor} (${rec.id}) with ${how}`, "Vendor"));
+  return ok({ ok: true, ...extra }, [cookie]);
+}
+/** GAP-055: starts adding an authenticator app (a contact without one). The secret goes back once, to be scanned; it is kept sealed until
+ *  confirmed with a code, for 10 minutes. */
+const mfaEnroll = pending(async (d, r, v) => {
+  if (await contactTx(d, r, v, (t) => t.get(MFA_KIND, mfaId(v.email)))) return err(409, "An authenticator app is already set up for this address. Enter its code.");
+  const secret = newSecret();
+  await d.store.kvSet("vmfa-setup", setupKey(v), await seal(d.secret, { secret }), MFA.SETUP_MS);
+  return ok({ secret, uri: otpauthUri(secret, v.email) });
+});
+/** Confirms the new app with a code from it: the contact's authenticator is stored, recovery codes are issued once, the session opens. */
+const mfaConfirm = pending(async (d, r, v) => {
+  const raw = await d.store.kvGet<string>("vmfa-setup", setupKey(v));
+  const setup = raw ? await unseal<{ secret: string }>(d.secret, raw) : null; if (!setup) return err(400, "The set-up has expired. Start again.");
+  const code = s(r.body.code, 12).replace(/\s/g, ""); if (!code) return err(400, "Enter the 6-digit code.");
+  const step = await verifyTotp(setup.secret, code, -1, d.now()); if (step === null) return wrongSecond(d, r, v, "authenticator set-up code");
+  const codes = generateRecoveryCodes(MFA.RECOVERY_CODES);
+  const hashed = await Promise.all(codes.map(async (c) => { const salt = randomId(8); return { salt, hash: await sha256Hex(`${salt}:${normCode(c)}`) }; }));
+  const sealed = await seal(d.secret, setup.secret);
+  const added = await contactTx(d, r, v, async (t) => {
+    if (await t.get(MFA_KIND, mfaId(v.email))) return false;
+    await t.insert(MFA_KIND, mfaId(v.email), { contact: maskEmail(v.email), secret: sealed, lastStep: step, enrolledAt: t.now, codes: hashed } satisfies VendorMfa);
+    await t.audit("vendor.portal.mfa.enrolled", `Vendor contact ${maskEmail(v.email)}: authenticator app added; ${codes.length} recovery codes issued`, "Vendor");
+    return true;
+  });
+  await d.store.kvDel("vmfa-setup", setupKey(v));
+  if (!added) return err(409, "An authenticator app is already set up for this address. Enter its code.");
+  return secondDone(d, r, v, "a newly added authenticator app", { recoveryCodes: codes });
+});
+/** The second step at each sign-in: a code from the contact's authenticator app (a step newer than the last one used), or a recovery code. */
+const mfaVerify = pending(async (d, r, v) => {
+  const code = s(r.body.code, 20); const recovery = r.body.recovery === true;
+  if (!code) return err(400, recovery ? "Enter a recovery code." : "Enter the 6-digit code."); // not an attempt
+  type Out = { none: true } | { bad: true } | { how: string; left?: number };
+  const out = await contactTx<Out>(d, r, v, async (t) => {
+    const rec = await t.get<VendorMfa>(MFA_KIND, mfaId(v.email)); if (!rec) return { none: true };
+    const m = rec.data;
+    if (recovery) {
+      const n = normCode(code); if (n.length < 8) return { bad: true };
+      for (const c of m.codes) if (!c.usedAt && same(await sha256Hex(`${c.salt}:${n}`), c.hash)) {
+        c.usedAt = t.now; await t.update(MFA_KIND, rec.id, m, rec.version);
+        const left = m.codes.filter((x) => !x.usedAt).length;
+        await t.audit("vendor.portal.mfa.recovery_used", `Vendor contact ${m.contact}: a recovery code was used to sign in; ${left} left`, "Vendor");
+        return { how: "a recovery code", left };
+      }
+      return { bad: true };
+    }
+    const secret = await unseal<string>(d.secret, m.secret); if (!secret) return { bad: true };
+    const step = await verifyTotp(secret, code, m.lastStep, t.now); if (step === null) return { bad: true };
+    m.lastStep = step; await t.update(MFA_KIND, rec.id, m, rec.version);
+    return { how: "an authenticator code" };
+  });
+  if ("none" in out) return err(409, "Set up an authenticator app first.");
+  if ("bad" in out) return wrongSecond(d, r, v, recovery ? "recovery code" : "authenticator code");
+  return secondDone(d, r, v, out.how, out.left !== undefined ? { recoveryLeft: out.left } : {});
 });
 
 /* ---------------- signed in: one questionnaire ---------------- */
-type V = NonNullable<Awaited<ReturnType<typeof visitorOf>>>;
+/** GAP-055: deny by default: nothing of the questionnaire is returned or changed until the second step was given in this session. */
 const signedIn = (fn: (d: Deps, r: Req, v: V) => Promise<Res>) => guard(async (d, r) => {
   const v = await visitorOf(d, r, "vendor-portal"); if (!v) return err(401, "Your session ended. Open the link from your email again.");
+  if (!v.mfa) return err(403, "Enter the code from your authenticator app first.");
   return fn(d, r, v);
 });
 const view = (rec: Rec<PortalQuestionnaire>, p: Portal) => ({
@@ -193,6 +294,7 @@ export async function mailPortal(d: Deps, r: Req, actor: Actor, q: PortalQuestio
 export function vendorPortalRoutes(): Record<string, (d: Deps, r: Req) => Promise<Res>> {
   return {
     "POST vendor-portal/open": open, "POST vendor-portal/verify-email": verifyEmail, "POST vendor-portal/verify-code": verifyCode,
+    "POST vendor-portal/mfa/enroll": mfaEnroll, "POST vendor-portal/mfa/confirm": mfaConfirm, "POST vendor-portal/mfa/verify": mfaVerify,
     "GET vendor-portal/questionnaire": get, "POST vendor-portal/draft": draft, "POST vendor-portal/files/:q": upload, "POST vendor-portal/submit": submit,
     "POST vendor-portal/sign-out": (d, r) => endVisitor(d, r),
   };

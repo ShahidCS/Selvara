@@ -3,25 +3,29 @@ import { Icon, Stepper } from "@/components/ui";
 import { ApiError, apiFetch, API_BASE } from "@/services/http";
 import VerifyEmail, { type StepOutcome } from "./VerifyEmail";
 import OtpStep from "./OtpStep";
+import MfaStep, { RecoveryCodesStep } from "./MfaStep";
+import * as svc from "@/features/vendorportal/services/vendorPortal";
 import { SecurityPanel, Toast, type VpToast, type VpTone } from "./parts";
 
 /* The standalone vendor assessment portal in production (programme group 8b): the vendor contact opens the link from their email, confirms
-   the invited address, enters the code emailed to it, and answers in a short session of their own (server/vendorportal.ts). Everything is
+   the invited address, enters the code emailed to it, gives the code of their authenticator app (added at the first sign-in, GAP-055), and
+   answers in a short session of their own (server/vendorportal.ts). Everything is
    checked and kept on the server; this page only shows it. The link's token is read from the address fragment (never sent to a server log)
    and removed from the address bar at once. */
 type Answer = "" | "Y" | "P" | "N" | "NA";
 interface Question { domain: string; id: string; text: string; critical: boolean; evidence: string }
 interface Item { answer: Answer; comment: string; file: { name: string } | null }
 interface Portal { id: string; customer: string; vendor: string; due: string; status: "Sent" | "Submitted" | "Reopened"; version: number; clarify: string[]; clarifyNote: string; questions: Question[]; items: Record<string, Item>; readiness: { unanswered: number; noEvidence: number; clar: number; ready: boolean } }
-type Step = "loading" | "verify" | "otp" | "portal" | "done" | "dead" | "nomail";
+type Step = "loading" | "verify" | "otp" | "mfa" | "codes" | "portal" | "done" | "dead" | "nomail";
 const ANSWERS: [Answer, string][] = [["Y", "Yes"], ["P", "Partially"], ["N", "No"], ["NA", "Not applicable"]];
-const STAGES = [{ key: "verify", label: "Confirm email" }, { key: "otp", label: "Enter code" }, { key: "portal", label: "Questionnaire" }, { key: "done", label: "Submitted" }];
-const AT: Partial<Record<Step, number>> = { verify: 0, otp: 1, portal: 2, done: STAGES.length }; // submitted: every stage reads Done
+const STAGES = [{ key: "verify", label: "Confirm email" }, { key: "otp", label: "Enter code" }, { key: "mfa", label: "Authenticator app" }, { key: "portal", label: "Questionnaire" }, { key: "done", label: "Submitted" }];
+const AT: Partial<Record<Step, number>> = { verify: 0, otp: 1, mfa: 2, codes: 2, portal: 3, done: STAGES.length }; // submitted: every stage reads Done
 const CONTROLS = [
   "A random link token, valid 30 days; a new link from your contact replaces it",
   "The email must match the invited contact; three other addresses end the link",
   "Personal and temporary email domains are refused",
   "A 6-digit code by email: once, for 10 minutes, 5 tries",
+  "Then an authenticator app (added at your first sign-in) or a single-use recovery code; 5 wrong codes end the session",
   "You see only this questionnaire; every request is checked on the server",
   "Files: pdf, docx, xlsx, png or jpg, 4 MB, content checked, stored privately (not scanned for malware)",
   "Comments are plain text, up to 2,000 characters",
@@ -40,6 +44,7 @@ export default function ApiVendorPortal() {
   const [token] = useState(() => (typeof window === "undefined" ? "" : /(?:^|[#&])t=([A-Za-z0-9_-]{20,100})/.exec(window.location.hash)?.[1] ?? "")); const [email, setEmail] = useState(""); const [masked, setMasked] = useState("");
   const [info, setInfo] = useState<{ customer: string; vendor: string; due: string } | null>(null);
   const [p, setP] = useState<Portal | null>(null); const [busy, setBusy] = useState(false);
+  const [mfa, setMfa] = useState<{ mode: svc.SecondStep; setup: { secret: string; uri: string } | null }>({ mode: "challenge", setup: null }); const [codes, setCodes] = useState<string[]>([]);
   const loadPortal = useCallback(async () => { const x = await apiFetch<Portal>("/vendor-portal/questionnaire"); setP(x); setInfo({ customer: x.customer, vendor: x.vendor, due: x.due }); setStep(x.status === "Submitted" ? "done" : "portal"); }, [setStep]);
   useEffect(() => {
     if (token) window.history.replaceState(null, "", window.location.pathname);
@@ -55,8 +60,21 @@ export default function ApiVendorPortal() {
     catch (x) { if (x instanceof ApiError && x.status === 404) { setStep("dead"); return { kind: "dead" }; } return { kind: "error", message: msg(x, "Something went wrong. Try again.") }; }
   };
   const onCode = async (c: string): Promise<StepOutcome> => {
-    try { await post("/vendor-portal/verify-code", { token, email, code: c }); await loadPortal(); setToast("Signed in. Your answers are saved as you go.", "ok"); return { kind: "ok" }; }
+    try {
+      // GAP-055: the emailed code opens nothing yet; the authenticator app comes next (added now when the contact has none)
+      const r = await post<{ mfa?: svc.SecondStep }>("/vendor-portal/verify-code", { token, email, code: c });
+      setMfa({ mode: r.mfa === "challenge" ? "challenge" : "enroll", setup: r.mfa === "challenge" ? null : await svc.mfaEnroll() }); setStep("mfa"); return { kind: "ok" };
+    }
     catch (x) { if (x instanceof ApiError && x.status === 404) { setStep("dead"); return { kind: "dead" }; } return { kind: "error", message: msg(x, "That code did not work.") }; }
+  };
+  /** The second step on the server: a refusal comes back as a message; 401 means the session ended (five wrong codes). */
+  const second = async (c: string, recovery: boolean): Promise<svc.MfaResult> => {
+    try { return await (mfa.mode === "enroll" ? svc.mfaConfirm(c) : svc.mfaVerify(c, recovery)); }
+    catch (x) { return { ok: false, error: msg(x, "That code did not work."), ended: x instanceof ApiError && x.status === 401 }; }
+  };
+  const afterSecond = async (r: { recoveryCodes?: string[]; recoveryLeft?: number }) => {
+    if (r.recoveryCodes?.length) { setCodes(r.recoveryCodes); setStep("codes"); return; }
+    await loadPortal(); setToast(r.recoveryLeft !== undefined ? `Signed in with a recovery code. ${r.recoveryLeft} left.` : "Signed in. Your answers are saved as you go.", "ok");
   };
   const signOut = useCallback(async (why: string) => { try { await post("/vendor-portal/sign-out", {}); } catch { /* the session ends by itself */ } setP(null); setStep(token ? "verify" : "dead"); setToast(why, "info"); }, [token, setStep, setToast]);
   const authed = step === "portal" || step === "done";
@@ -94,6 +112,8 @@ export default function ApiVendorPortal() {
             {step === "loading" ? <p style={{ color: "var(--muted)" }}>Opening…</p> : null}
             {step === "verify" ? <VerifyEmail onVerify={onEmail} /> : null}
             {step === "otp" ? <OtpStep masked={masked} onVerify={onCode} /> : null}
+            {step === "mfa" ? <MfaStep mode={mfa.mode} setup={mfa.setup} account={email} submit={second} onDone={(r) => { void afterSecond(r); }} onEnded={(why) => { setStep(token ? "verify" : "dead"); setToast(why, "bad"); }} /> : null}
+            {step === "codes" ? <RecoveryCodesStep codes={codes} onContinue={() => { setCodes([]); loadPortal().then(() => setToast("Authenticator app added. Your answers are saved as you go.", "ok"), () => setStep("dead")); }} /> : null}
             {step === "nomail" ? <Notice title="This portal is not open yet">Your customer has not set up email yet, so the portal cannot send you a code. Ask your contact there to send the questionnaire again later.</Notice> : null}
             {step === "dead" ? <Notice title="This link does not work">It may have expired, been replaced by a newer one, or been used with another address too often. Ask your contact at the company to send a new link. If you were signed in, open the link from your latest email again.</Notice> : null}
             {step === "portal" && p ? <Answers p={p} setP={setP} onSubmit={submit} busy={busy} onToast={setToast} /> : null}
