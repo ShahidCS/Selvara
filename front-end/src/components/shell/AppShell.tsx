@@ -11,6 +11,7 @@ import { loadWorkspace, wsMeta } from "@/services/ws";
 import { StepUpHost } from "@/components/kit/StepUp";
 import { ClosingBanner } from "@/components/kit/ClosingBanner";
 import { confirmSession } from "@/services/authApi";
+import { loadDemoZones } from "@/services/timeZone";
 import { API_MODE, onSessionEnded } from "@/services/http";
 import { getWelcome, welcomeText } from "@/lib/accountSecurity";
 import { brandAttr } from "@/lib/brand";
@@ -44,7 +45,7 @@ function Frame({ children }: { children: ReactNode }) {
   // the session and sent the real role and company: no redirect, no data request, no page
   const [confirmed, setConfirmed] = useState(API_MODE !== "http");
   useEffect(() => installTabKeys(), []); // arrow keys on every tab bar
-  useEffect(() => { loadPersisted(ROLES.map((r) => r.id)); if (API_MODE === "http") void confirmSession().then(setConfirmed); else restoreSession(); }, []);
+  useEffect(() => { loadPersisted(ROLES.map((r) => r.id)); if (API_MODE === "http") void confirmSession().then(setConfirmed); else { restoreSession(); loadDemoZones(); } }, []);
   useEffect(() => {
     if (API_MODE === "http") return;
     // A8: the page and any open form are read BEFORE the check, so they can be kept if the session turns out to have ended; the sign-in page

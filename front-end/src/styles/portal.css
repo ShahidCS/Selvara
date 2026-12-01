@@ -1142,6 +1142,15 @@ main#content{background:var(--surface);margin:0 8px 8px 0;border-radius:0 0 var(
 .tl-dot{width:12px;height:12px;margin:3px 0 0 3px;border-radius:var(--radius-full);background:var(--surface);border:2px solid var(--accent)}
 .tl-t{font-weight:500;color:var(--ink);font-size:.8125rem}
 .tl-m{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:.75rem;color:var(--muted);margin-top:3px}
+/* WS7: a record's created and modified line, its Details and Activity tabs, and the Activity entries' changes */
+.rec-tabs-bar{display:flex;align-items:center;justify-content:space-between;gap:8px 16px;flex-wrap:wrap}
+.rec-stamps{margin:0;font-size:.75rem;color:var(--muted)}
+.rec-stamps b{font-weight:500;color:var(--ink)}
+.rec-tabpanel{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
+.act-changes{margin:4px 0 0;padding-inline-start:18px;font-size:.78125rem;color:var(--ink)}
+.act-field{font-weight:500}
+.act-detail{margin-top:2px;font-size:.75rem;color:var(--muted);overflow-wrap:anywhere}
+.act-behalf b{font-weight:500;color:var(--ink)}
 /* R24: document cards */
 .doc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:10px;padding:14px}
 .doc-card{display:flex;gap:12px;align-items:flex-start;border:1px solid var(--line);border-radius:var(--radius-lg);padding:12px 14px;min-width:0;background:var(--surface)}

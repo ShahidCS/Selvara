@@ -2,6 +2,7 @@
  * Set NEXT_PUBLIC_API_MODE=http and NEXT_PUBLIC_API_BASE_URL to call a real API. No secrets here; credentials come from the
  * session cookie (credentials: "include"), never from client code or the repo. */
 import { guardedWrite } from "@/lib/submitGuard";
+import { effectiveZone } from "@/lib/timeZone";
 export const API_MODE = (process.env.NEXT_PUBLIC_API_MODE || "mock") as "mock" | "http";
 export const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL || "").replace(/\/$/, "");
 
@@ -15,8 +16,9 @@ export const TIMEOUT_MSG = "Selvara did not answer in time. Check your connectio
 export const REQUEST_TIMEOUT_MS = 65_000; export const UPLOAD_TIMEOUT_MS = 120_000;
 export class NetworkError extends ApiError { constructor(message: string) { super(0, message); this.name = "NetworkError"; } }
 /** fetch with a time limit; a network failure or a timeout becomes a NetworkError with a message for people. */
-/** EDGE-16: the browser's IANA time zone, so the server counts "today" from the viewer's own day (times stay in UTC). */
-const timeZone = (): string => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch { return ""; } };
+/** EDGE-16: the viewer's IANA time zone, so the server counts "today" from the viewer's own day (times stay in UTC). WS7: the zone the
+ *  screens show times in (the person's own choice, else the company's default, else the browser's). */
+const timeZone = (): string => { try { return effectiveZone(); } catch { return ""; } };
 export async function netFetch(url: string, init: RequestInit, ms = REQUEST_TIMEOUT_MS): Promise<Response> {
   const tz = timeZone(); const headers = new Headers(init.headers); if (tz && !headers.has("X-Time-Zone")) headers.set("X-Time-Zone", tz);
   try { return await fetch(url, { ...init, headers, signal: init.signal ?? AbortSignal.timeout(ms) }); }
