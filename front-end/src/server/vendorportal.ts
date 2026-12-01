@@ -14,8 +14,9 @@
      contact's record in the same unit of work, so they add an app again at their next sign-in. Every portal session belongs to one
      generation of the contact's authenticator (`gen`, raised by each new app and each reset): a session of an earlier generation ends at its
      next request, so no open session survives a reset.
-   - While the company is closing (its closure's 30-day export window, server/closing.ts) every step and every questionnaire route answers
-     "not available"; cancelling the closure gives the portal back.
+   - While the company is suspended (owner decision) or closing (its closure's 30-day export window), and for any company that is not Active,
+     every step and every questionnaire route answers "not available", open sessions included (server/closing.ts companyStopped);
+     reactivating the company, or cancelling its closure, gives the portal back.
    - The link works until the questionnaire's expiry (30 days); a new link replaces the old one. Three addresses other than the invited one
      end the link (the company sends a new one).
    - Answers: Yes, Partially, No, Not applicable, a comment (2,000 characters), and evidence files checked like evidence (type, size,
@@ -39,7 +40,7 @@ import { logSecurityEvent } from "./errors";
 import { newSecret, otpauthUri, verifyTotp } from "@/lib/totp";
 import { MFA } from "@/lib/accountSecurity";
 import { generateRecoveryCodes } from "@/lib/me";
-import { companyClosing, NOT_AVAILABLE } from "./closing";
+import { companyStopped, NOT_AVAILABLE } from "./closing";
 
 export interface PortalQuestion { domain: string; id: string; text: string; critical: boolean; evidence: string }
 export const PORTAL_QUESTIONS = (questions as { questions: PortalQuestion[] }).questions;
@@ -96,20 +97,21 @@ async function under(d: Deps, bucket: string, key: string, max: number) {
   if (list.length >= max) return false; await d.store.kvSet(bucket, key, [...list, now], 3600_000); return true;
 }
 
-/** A closing company's portal answers "not available" (deny by default: a failed check is an error, never a yes). */
-const closingRes = async (d: Deps, tenantId: string): Promise<Res | null> => ((await companyClosing(d, tenantId)) ? err(403, NOT_AVAILABLE) : null);
+/** A suspended, closing or closed company's portal answers "not available" (deny by default: only an Active company that is not closing is
+ *  served; a failed check is an error, never a yes). */
+const stoppedRes = async (d: Deps, tenantId: string): Promise<Res | null> => ((await companyStopped(d, tenantId)) ? err(403, NOT_AVAILABLE) : null);
 
 /* ---------------- before sign-in: the link, the address, the code ---------------- */
 const open = guard(async (d, r) => {
   const k = await byToken(d, r.body.token); if (!k) return err(404, DEAD);
-  const shut = await closingRes(d, k.tenantId); if (shut) return shut;
+  const shut = await stoppedRes(d, k.tenantId); if (shut) return shut;
   const v = await withQ(d, k.tenantId, k.qid, visitorActor(k.tenantId, "", r.ip), async (_t, rec, p) => (p.tokenHash === h(s(r.body.token, 100)) && live(p, d.now()) && !p.linkUsed ? { customer: rec.data.customer, vendor: rec.data.vendor, due: p.due, expiresAt: p.expiresAt, mail: mailConfigured(d) } : null));
   return v ? ok(v) : err(404, DEAD);
 });
 const verifyEmail = guard(async (d, r) => {
   if (!mailConfigured(d)) return err(409, NO_MAIL);
   const k = await byToken(d, r.body.token); if (!k) return err(404, DEAD);
-  const shut = await closingRes(d, k.tenantId); if (shut) return shut;
+  const shut = await stoppedRes(d, k.tenantId); if (shut) return shut;
   const email = s(r.body.email, 254).toLowerCase(); if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return err(400, "Enter a valid email address.");
   const block = workEmailBlock(email); if (block) return err(400, block);
   const out = await withQ(d, k.tenantId, k.qid, visitorActor(k.tenantId, email, r.ip), async (t, rec, p) => {
@@ -129,7 +131,7 @@ const verifyEmail = guard(async (d, r) => {
 });
 const verifyCode = guard(async (d, r) => {
   const k = await byToken(d, r.body.token); if (!k) return err(404, DEAD);
-  const shut = await closingRes(d, k.tenantId); if (shut) return shut;
+  const shut = await stoppedRes(d, k.tenantId); if (shut) return shut;
   const email = s(r.body.email, 254).toLowerCase();
   // the session belongs to the contact's authenticator as it is now (a later reset or new app ends it)
   let now = { gen: 0, enrolled: false };
@@ -169,7 +171,7 @@ const setupKey = (v: V) => h(`${v.tenantId}|${v.email}`).slice(0, 40);
 const ENDED = "Your session ended. Open the link from your email again.";
 const pending = (fn: (d: Deps, r: Req, v: V) => Promise<Res>) => guard(async (d, r) => {
   const v = await visitorOf(d, r, "vendor-portal"); if (!v) return err(401, ENDED);
-  const shut = await closingRes(d, v.tenantId); if (shut) return shut;
+  const shut = await stoppedRes(d, v.tenantId); if (shut) return shut;
   if (v.mfa) return err(409, "You are already signed in.");
   if (!(await sameAuthenticator(d, r, v))) return err(401, ENDED);
   return fn(d, r, v);
@@ -258,7 +260,7 @@ const mfaVerify = pending(async (d, r, v) => {
 /** GAP-055: deny by default: nothing of the questionnaire is returned or changed until the second step was given in this session. */
 const signedIn = (fn: (d: Deps, r: Req, v: V) => Promise<Res>) => guard(async (d, r) => {
   const v = await visitorOf(d, r, "vendor-portal"); if (!v) return err(401, ENDED);
-  const shut = await closingRes(d, v.tenantId); if (shut) return shut;
+  const shut = await stoppedRes(d, v.tenantId); if (shut) return shut;
   if (!v.mfa) return err(403, "Enter the code from your authenticator app first.");
   if (!(await sameAuthenticator(d, r, v))) return err(401, ENDED); // the authenticator was reset (or replaced) since this session signed in
   return fn(d, r, v);

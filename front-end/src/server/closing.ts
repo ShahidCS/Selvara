@@ -3,7 +3,8 @@
    speaks for the company is refused with "not available": the vendor portal (every step and every questionnaire route), the public Trust
    Center (page, requests, NDA, documents), Trust Center documents for members outside administration, the company's API keys and its
    outgoing webhooks. Billing stops too (server/billing.ts). Cancelling the closure gives everything back at once: the record is then
-   Cancelled. An ordinary suspension (no closure) is not changed here.
+   Cancelled. An ordinary suspension (owner decision) also stops the vendor portal (companyStopped) and billing; the public Trust Center
+   and the API already refuse a company that is not Active.
    The record is read in the company's own context (row level security lets a company read its own platform rows, migration 0010), so this
    works for visitors and API keys, who have no platform role. A failed read is not "not closing": the error goes up and the request fails
    (deny by default). */
@@ -25,3 +26,10 @@ export async function closureOf(d: Deps, tenantId: string): Promise<{ status: st
 }
 /** True while the company is in its closure export window (approved, not cancelled, not yet deleted). */
 export async function companyClosing(d: Deps, tenantId: string): Promise<boolean> { return (await closureOf(d, tenantId))?.status === "Window"; }
+/** Owner decision (after the batch 4 follow-ups): the vendor portal serves only an Active company that is not closing. A suspended company
+ *  (with or without a closure), a closed one and one whose status cannot be read are refused (deny by default); reactivating it, or cancelling
+ *  its closure, gives the portal back. */
+export async function companyStopped(d: Deps, tenantId: string): Promise<boolean> {
+  if (!tenantId || (await d.dir.companyStatus(tenantId)) !== "Active") return true;
+  return companyClosing(d, tenantId);
+}
