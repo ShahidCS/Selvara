@@ -1089,7 +1089,7 @@
       ],
       "risk": "L",
       "recommendation": "Refuse the portal for a company that is not Active, as for a closure, and give it back on reactivation.",
-      "fixed": "#PR (not yet released)"
+      "fixed": "#181 (not yet released)"
     }
   ]
 }

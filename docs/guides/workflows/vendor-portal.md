@@ -226,4 +226,4 @@ From the [gap report](../../rbac-gap-report.md):
 | GAP-055 | Medium | Fixed in v0.4.9 (#173) (authenticator app built; malware scanning an accepted risk, documented) | Vendor portal has no MFA and no malware signature scan, which its checklist requires |
 | GAP-056 | Low | Open | Draft answers and views in the portal are not audit-logged |
 | GAP-057 | Low | Open | Answer rights follow the user id, not the Vendor role |
-| GAP-093 | Low | Fixed in #PR (not yet released) | An ordinary suspension leaves the vendor portal open |
+| GAP-093 | Low | Fixed in #181 (not yet released) | An ordinary suspension leaves the vendor portal open |
