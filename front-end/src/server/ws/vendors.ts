@@ -29,13 +29,16 @@ import { isEmail } from "@/lib/security";
 import { mailConfigured, maskEmail, sendMail } from "../mail";
 import { workEmailBlock } from "../visitor";
 import { mailPortal, mfaId, mfaNow, newPortal, PORTAL_QUESTIONS, portalReadiness, resetContactMfa, type PortalQuestionnaire } from "../vendorportal";
+import { fileCan } from "@/lib/fileAccess";
+import type { FileSurfaceDef } from "../files/routes";
 
-/** A questionnaire as the company sees it: a portal one without its link hash, file locations or clarification base. */
-const portalView = (q: PortalQuestionnaire, now: number) => {
+/** A questionnaire as the company sees it: a portal one without its link hash, file locations or clarification base. WS2: each file carries
+ *  what the viewer offers to this role (a hint; GET files/vendor-q/... decides). */
+const portalView = (q: PortalQuestionnaire, now: number, role: string) => {
   if (!q.portal) return q;
-  const p = q.portal;
+  const p = q.portal; const can = fileCan("vendor-q", role);
   return { ...q, portal: { email: p.email, due: p.due, expiresAt: p.expiresAt, linkLive: !p.dead && p.expiresAt > now, version: p.version, clarify: p.clarify, history: p.history, readiness: portalReadiness(p),
-    items: Object.fromEntries(Object.entries(p.items).map(([k, i]) => [k, { answer: i.answer, comment: i.comment, file: i.file ? { name: i.file.name } : null }])) } };
+    items: Object.fromEntries(Object.entries(p.items).map(([k, i]) => [k, { answer: i.answer, comment: i.comment, file: i.file ? { name: i.file.name, can } : null }])) } };
 };
 
 export interface Cert { id: string; type: string; expires: string; recordedBy: string; waived?: boolean; waiver?: { approvalId: string; approvedBy: string; requestedBy: string; reason: string } }
@@ -154,7 +157,7 @@ export function vendorRoutes(h: WsHelpers) {
       requests: manager ? (await t.list<VendorRequest>("vendor-request")).map((x) => x.data).filter((x) => x.status === "Pending").reverse()
         .map((x) => ({ ...x, pendingApproval: pending.find((a) => a.kind === "vendor.request.critical" && a.payload.reqId === x.id)?.id })) : [],
       // a portal questionnaire's link hash and file locations never leave the server
-      questionnaires: (await t.list<PortalQuestionnaire>("vendor-questionnaire")).map((x) => portalView(x.data, t.now)),
+      questionnaires: (await t.list<PortalQuestionnaire>("vendor-questionnaire")).map((x) => portalView(x.data, t.now, c.actor.role)),
       mail: mailConfigured(d),
       contacts: ms.filter((m) => m.role === "vendor").map((m) => ({ id: m.id, name: m.name })),
       portalContacts: manager ? await portalContacts(t, pending) : [],
@@ -349,16 +352,6 @@ export function vendorRoutes(h: WsHelpers) {
     const m = await mailPortal(d, r, c.actor, out.q, out.token, out.q.status === "Reopened");
     return m.sent ? ok({ ok: true }) : invalid("The email could not be sent just now. Try again later.");
   });
-  /** A 60-second link to a file the vendor attached through the portal (admins and owners). */
-  const portalFile = wsRoute(h, "vendors", async (d, r, c) => {
-    refuse(vendorManageBlock(c.actor.role));
-    return tx(d, c, async (t) => {
-      const rec = (await t.get<PortalQuestionnaire>("vendor-questionnaire", str(r.path[2], 20))) ?? missing("Questionnaire");
-      const f = rec.data.portal?.items[str(r.path[4], 10)]?.file; if (!f) return missing("File");
-      await t.audit("vendor.portal.file_opened", `${rec.data.vendor} (${rec.id}) ${str(r.path[4], 10)}: ${f!.name}`, "Vendor");
-      return ok({ url: await d.files.link(f!.path, f!.name, 60) });
-    });
-  });
   /** Reopens a submitted questionnaire with a note (a clarification round). By email: only the chosen questions reopen, and the vendor is emailed. */
   const reopenQ = wsRoute(h, "vendors", async (d, r, c) => {
     refuse(vendorManageBlock(c.actor.role));
@@ -433,7 +426,19 @@ export function vendorRoutes(h: WsHelpers) {
     "POST ws/vendors/:id/gate": gate, "POST ws/vendors/:id/certificates": cert, "POST ws/vendors/:id/waivers": waiver, "POST ws/vendors/:id/findings": finding,
     "POST ws/vendors/:id/findings/:fid/close": closeFinding, "POST ws/vendors/:id/reassessments": reassess, "POST ws/vendors/:id/tier": tier, "POST ws/vendors/:id/logo": logo, "POST ws/vendors/:id/questionnaire": sendQ,
     "POST ws/vendor-questionnaires/:id/reopen": reopenQ, "POST ws/vendors/:id/questionnaire/email": sendQByEmail, "POST ws/vendor-questionnaires/:id/link": portalRelink,
-    "POST ws/vendor-questionnaires/:id/files/:q/link": portalFile, "POST ws/vendor-contacts/mfa-reset": contactMfaReset,
+"POST ws/vendor-contacts/mfa-reset": contactMfaReset,
     "POST ws/vendor-questionnaires/:id/answers": answer(false), "POST ws/vendor-questionnaires/:id/submit": answer(true),
   };
 }
+
+/** WS2: a file a vendor attached through the portal, for the viewer or a download on the company side: vendor decisions (admins and
+ *  owners, vendorManageBlock), the file currently on that question (the file id is the question id). */
+export const vendorQFiles: FileSurfaceDef = {
+  mod: "vendors",
+  async find(t, a, id, q) {
+    refuse(vendorManageBlock(a.role));
+    const rec = (await t.get<PortalQuestionnaire>("vendor-questionnaire", str(id, 20))) ?? missing("Questionnaire");
+    const qid = str(q, 10); const f = rec.data.portal?.items[qid]?.file ?? missing("File");
+    return { surface: "vendor-q", recordId: rec.id, recordLabel: `version ${rec.data.portal!.version}`, recordVersion: rec.version, fileId: qid, name: f.name, path: f.path, sha256: f.sha256, cat: "Vendor" };
+  },
+};

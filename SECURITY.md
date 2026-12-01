@@ -32,3 +32,5 @@ Selvara has not had a stable release yet. Only the default branch (and the branc
 ## What to expect from this codebase
 
 The current front-end is a complete application running on synthetic in-memory data. There is no server, database or real authentication yet, so some classes of issue (session handling, server-side authorization, CSRF, rate limiting) cannot be exercised until the backend exists. Known limitations and backend requirements are documented in [`docs/security/SECURITY.md`](docs/security/SECURITY.md), and the access-control and segregation-of-duties rules in [`docs/security/SOD_MATRIX.md`](docs/security/SOD_MATRIX.md). Reports that go beyond what is already listed there are especially welcome.
+
+Attachments (WS2, phase 1b) are served only by Selvara's server, after the same checks as the record they belong to, with separate View and Download rules; untrusted PDFs are drawn by PDF.js on a canvas with scripting, eval, WebAssembly and forms off. Reports about file serving or previews (`front-end/src/server/files/`, `front-end/src/components/kit/PdfView.tsx`) are in scope.

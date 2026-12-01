@@ -14,7 +14,7 @@ import { nowStamp } from "@/lib/format";
 import { clampText, isIsoDate } from "@/lib/security";
 import { VENDOR_REQS } from "@/lib/requests";
 import { FINDING_SEVS, REASSESS_OUTCOMES, TIER_WINDOW, VENDOR_TIERS, parseScore, personOnly, vFind, vInit } from "@/features/vendors/lib/vendors";
-import { apiFetch, viaApi } from "@/services/http";
+import { viaApi } from "@/services/http";
 import { wsPost } from "@/services/ws";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -261,4 +261,3 @@ export function reopenVendorQuestionnaire(id: string, note: string, questions?: 
 export const sendQuestionnaireByEmail = (id: string, email: string, dueDays: number) => post<{ ok: boolean; id: string; name: string; emailed: boolean }>(`/vendors/${enc(id)}/questionnaire/email`, { email, dueDays });
 export const portalRelink = (qid: string) => post<{ ok: boolean }>(`/vendor-questionnaires/${enc(qid)}/link`, {});
 /** A 60-second link to a file the vendor attached (no workspace reload). */
-export const portalFileLink = (qid: string, q: string) => apiFetch<{ url: string }>(`/ws/vendor-questionnaires/${enc(qid)}/files/${enc(q)}/link`, { method: "POST", body: "{}" });

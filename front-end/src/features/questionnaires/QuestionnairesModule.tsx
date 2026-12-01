@@ -1,4 +1,6 @@
 import { Chip, DataTable, Icon, Page, StatusChip, Table, type DTColumn } from "@/components/ui";
+import { AttachmentActions } from "@/components/kit/Attachment";
+import { memberFile } from "@/services/files";
 import { useLayer } from "@/hooks/useLayer";
 import { DATA } from "@/lib/data";
 import { wsLog } from "@/lib/audit";
@@ -119,7 +121,7 @@ function QuestionnairesList() {
         <Table cols={[{ t: "Document" }, { t: "Type" }, { t: "" }]}>
           {!KB_DOCS.length ? <tr><td colSpan={3} style={{ color: "var(--muted)" }}>No documents yet. Upload policies and reports you use to answer questionnaires.</td></tr> : null}
           {KB_DOCS.map((d, i) => (
-            <tr key={i}><td className="strong"><Icon name="evidence" /> {d.name}</td><td>{d.type}</td><td className="r"><button className="btn btn-ghost sm" onClick={() => API_ON && d.id ? attempt(L, async () => { const { url } = await svc.kbDocLink(d.id!); window.open(url, "_blank", "noopener"); }) : L.toast("Opened (demo)")}><Icon name="ext" />Open</button></td></tr>
+            <tr key={i}><td className="strong"><Icon name="evidence" /> {d.name}</td><td>{d.type}</td><td className="r"><AttachmentActions file={{ name: d.name, base: API_ON && d.id ? memberFile("kb", d.id, d.id) : undefined, can: d.can }} /></td></tr>
           ))}
         </Table>
       </div>

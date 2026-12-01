@@ -115,7 +115,7 @@ What changes: the sign-in page uses your real account (no demo accounts), and on
 
 ### 4d. File storage: the `evidence` bucket (you, per project; required from v0.2.0)
 
-One **private** Supabase Storage bucket holds every file Selvara stores: evidence attachments, Trust Center documents, questionnaire knowledge-base documents and files that vendors upload in the vendor portal. Only the server reaches it, with the service key it already has. Nothing in it is public: a download is a signed link valid for 60 seconds, served as an attachment, and each download is recorded in the company's audit log.
+One **private** Supabase Storage bucket holds every file Selvara stores: evidence attachments, Trust Center documents, questionnaire knowledge-base documents and files that vendors upload in the vendor portal. Only the server reaches it, with the service key it already has. Nothing in it is public, and since phase 1b (WS2) nothing in it is ever linked to: Selvara's server reads a file and serves it itself, for viewing or as a download, after the same checks as the record it belongs to, and records each view and download in the company's audit log (CONTROLS DATA-10).
 
 **Step 1. Open Storage in the right project.** Sign in to the Supabase dashboard and open the project whose reference matches `SUPABASE_URL` in Vercel for this environment (the reference is in the address, `supabase.com/dashboard/project/<ref>`). In the left menu choose **Storage**.
 
@@ -129,10 +129,10 @@ One **private** Supabase Storage bucket holds every file Selvara stores: evidenc
 | Allowed MIME types (under additional configuration) | On, and paste the list below |
 
 ```text
-application/pdf, application/msword, application/vnd.openxmlformats-officedocument.wordprocessingml.document, application/vnd.oasis.opendocument.text, text/plain, application/vnd.ms-excel, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/vnd.oasis.opendocument.spreadsheet, text/csv, application/vnd.ms-powerpoint, application/vnd.openxmlformats-officedocument.presentationml.presentation, application/vnd.oasis.opendocument.presentation, message/rfc822, application/vnd.ms-outlook, image/png, image/jpeg
+application/pdf, application/msword, application/vnd.openxmlformats-officedocument.wordprocessingml.document, application/vnd.oasis.opendocument.text, text/plain, application/vnd.ms-excel, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/vnd.oasis.opendocument.spreadsheet, text/csv, application/vnd.ms-powerpoint, application/vnd.openxmlformats-officedocument.presentationml.presentation, application/vnd.oasis.opendocument.presentation, message/rfc822, application/vnd.ms-outlook, image/png, image/jpeg, application/json
 ```
 
-This is the list Selvara itself stores (since the phase 1a upload checks, WS5; `front-end/src/lib/uploadPolicy.ts`): documents `.pdf`, `.doc`, `.docx`, `.odt`, `.txt`; spreadsheets `.xls`, `.xlsx`, `.ods`, `.csv`; presentations `.ppt`, `.pptx`, `.odp`; email `.eml`, `.msg`; and pictures `.png`, `.jpg`/`.jpeg` (evidence only). `text/markdown` and `application/json` are no longer stored: remove them from an existing bucket. Selvara checks each file's name and content (and, when a scanner is set up, scans it, section 4k) before storing it. Choose **Save** (or **Create bucket**). **An existing bucket:** update its allowed MIME types to this list **before** deploying the release with the phase 1a upload checks, otherwise uploads of the new types fail with "mime type ... is not supported".
+This is the list Selvara itself stores (since the phase 1a upload checks, WS5; `front-end/src/lib/uploadPolicy.ts`): documents `.pdf`, `.doc`, `.docx`, `.odt`, `.txt`; spreadsheets `.xls`, `.xlsx`, `.ods`, `.csv`; presentations `.ppt`, `.pptx`, `.odp`; email `.eml`, `.msg`; and pictures `.png`, `.jpg`/`.jpeg` (evidence only). `application/json` stays on the list only for the server's own daily signed audit checkpoints under `platform/` (section 4j); people cannot upload `.json` (the upload check refuses it before it reaches the bucket). `text/markdown` is no longer stored: remove it from an existing bucket. Selvara checks each file's name and content (and, when a scanner is set up, scans it, section 4k) before storing it. Choose **Save** (or **Create bucket**). **An existing bucket:** update its allowed MIME types to this list **before** deploying the release with the phase 1a upload checks, otherwise uploads of the new types fail with "mime type ... is not supported".
 
 **Step 3. Leave the policies empty.** In Storage, **Policies**, the `evidence` bucket must have **no** policies for the `anon` or `authenticated` roles. The browser never talks to Storage directly; the server uses the service role, which does not need a policy. If the dashboard offers a policy template, decline it.
 
@@ -164,7 +164,7 @@ This is the list Selvara itself stores (since the phase 1a upload checks, WS5; `
 - `<company>/TRUST/<random id>.<ext>`: Trust Center documents;
 - `<company>/KB/<random id>.<ext>`: questionnaire knowledge-base documents;
 - `<company>/vendor-q/<questionnaire>/<question>-<random>.<ext>`: vendor portal uploads;
-- `platform/audit-checkpoints/<YYYY-MM-DD>.json`: the platform's signed audit checkpoints (section 4j). No company path starts with `platform/`, and Selvara never makes a signed link to it or removes anything under it. Do not delete these files.
+- `platform/audit-checkpoints/<YYYY-MM-DD>.json`: the platform's signed audit checkpoints (section 4j). No company path starts with `platform/`, and Selvara never serves it through a file route (company files are read only under the company's own folder) or removes anything under it. Do not delete these files.
 
 Deleting evidence (after the second admin's approval) deletes its files and keeps a tombstone with each file's name and SHA-256. Until the bucket is set up, everything else in Selvara works; only attaching files says it is not configured.
 

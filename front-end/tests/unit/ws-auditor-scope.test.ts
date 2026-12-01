@@ -107,15 +107,14 @@ describe("auditor scope (F1-01)", () => {
       ["POST", "ws/controls/IAM-1/attestation", { note: "x" }], ["POST", "ws/controls/IAM-1/exceptions/EX-1", { decision: "withdraw" }], ["POST", `ws/tests/${s.t2}/run`],
       ["POST", "ws/frameworks/soc2/scope", { on: true }], ["POST", "ws/frameworks/soc2/requirements/CC1.1/na", { reason: "Not relevant to us at all" }], ["POST", "ws/frameworks/soc2/requirements/CC1.1/map", { control: "GOV-1" }],
       ["PATCH", `ws/evidence/${s.ev2}`, { name: "x" }], ["POST", `ws/evidence/${s.ev2}/review`, { decision: "Accepted" }], ["POST", `ws/evidence/${s.ev2}/delete-requests/withdraw`],
-      ["POST", `ws/evidence/${s.ev2}/files/${s.f2}/download`], ["POST", `ws/evidence/${s.ev2}/files/${s.f2}/nope`],
+      ["GET", `files/evidence/${s.ev2}/${s.f2}/download`], ["GET", `files/evidence/${s.ev2}/${s.f2}/view`], ["POST", `ws/evidence/${s.ev2}/files/${s.f2}/nope`],
       ["PATCH", `ws/policies/${s.p2}`, { name: "x" }], ["POST", `ws/policies/${s.p2}/acknowledge`], ["POST", `ws/policies/${s.p2}/exceptions/PX-1`, { decision: "approve" }],
       ["POST", "ws/controls/NOPE-9/attestation", { note: "x" }],
     ];
     for (const [m, p, b] of out) expect((await call(m, p, b ?? {}, mo.cookie)).status, p).toBe(404);
     expect((await call("POST", `ws/evidence/${s.ev2}/files`, { name: "x.pdf" }, mo.cookie, pdf)).status).toBe(404);
     // in scope: reading and downloading work, changing is refused by role
-    const link = body<{ url: string }>(await call("POST", `ws/evidence/${s.ev1}/files/${s.f1}/download`, {}, mo.cookie));
-    expect(link.url).toMatch(/^https:\/\/storage\.example\.test\//);
+    expect((await call("GET", `files/evidence/${s.ev1}/${s.f1}/download`, {}, mo.cookie)).status).toBe(200); // WS2: served by the server
     expect((await call("POST", "ws/controls/GOV-1/attestation", { note: "Looks fine" }, mo.cookie)).status).toBe(403);
     expect((await call("POST", `ws/tests/${s.t1}/run`, {}, mo.cookie)).status).toBe(403);
     expect((await call("POST", `ws/evidence/${s.ev1}/review`, { decision: "Accepted" }, mo.cookie)).status).toBe(403);
@@ -132,12 +131,12 @@ describe("auditor scope (F1-01)", () => {
     expect(await ids("controls", "controls", kim.cookie)).toEqual([]);
     expect(await ids("evidence", "evidence", kim.cookie)).toEqual([]);
     expect(body<Fw>(await call("GET", "ws/data/frameworks", {}, kim.cookie)).library).toEqual([]);
-    expect((await call("POST", `ws/evidence/${s.ev1}/files/${s.f1}/download`, {}, kim.cookie)).status).toBe(404);
+    expect((await call("GET", `files/evidence/${s.ev1}/${s.f1}/download`, {}, kim.cookie)).status).toBe(404);
     // access runs out: nothing remains
     clock += 5 * 86400_000; const m2 = await signIn("morgan@auditfirm.example");
     expect(await ids("controls", "controls", m2)).toEqual([]);
     expect(await ids("evidence", "evidence", m2)).toEqual([]);
-    expect((await call("POST", `ws/evidence/${s.ev1}/files/${s.f1}/download`, {}, m2)).status).toBe(404);
+    expect((await call("GET", `files/evidence/${s.ev1}/${s.f1}/download`, {}, m2)).status).toBe(404);
     // ended by completing the engagement: the same
     const j2 = await signIn("jordan@acme.example");
     const { id: two } = body<{ id: string }>(await call("POST", "ws/audits", { name: "SOC 2 Type II", fw: "SOC 2" }, j2));

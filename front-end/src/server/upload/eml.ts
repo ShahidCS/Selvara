@@ -122,3 +122,47 @@ function entity(h: Headers, body: string, ctx: CheckCtx, state: { parts: number 
   const v = ctx.nested(name, data, { ...ctx, depth: ctx.depth + 1 });
   return !v ? null : v.code === "encrypted" ? v : refuse("attachment", `${name.slice(0, 80)}: ${v.code} (${v.detail})`);
 }
+
+/* ---- reading an email for its preview (WS2, phase 1b; server/files/preview.ts) ---- */
+/** What the viewer shows of an email: its headers (decoded, not yet cleaned), the first text and HTML bodies, and its attachments (name and
+ *  decoded size only; their content is never returned). The same bounds as the check: at most MAX_PARTS parts, MULTIPART_NESTING levels,
+ *  MAX_PART a part. Throws on anything it cannot read (a stored email passed the check, so that means it changed or predates it). */
+export interface EmlSummary { headers: Record<"from" | "to" | "cc" | "date" | "subject", string>; text: string | null; html: string | null; attachments: { name: string; size: number }[] }
+export function readEml(b: Uint8Array): EmlSummary {
+  const msg = split(latin1(b), true); if (!msg) throw new Error("no header block");
+  const head = (k: string) => words(msg.headers[k] ?? "");
+  const out: EmlSummary = { headers: { from: head("from"), to: head("to"), cc: head("cc"), date: head("date"), subject: head("subject") }, text: null, html: null, attachments: [] };
+  const state = { parts: 0 };
+  const walk = (h: Headers, body: string, nesting: number) => {
+    if (++state.parts > MAX_PARTS) throw new RangeError("parts");
+    const ct = params(h["content-type"] || "text/plain"); const cd = params(h["content-disposition"]);
+    if (ct.value.startsWith("multipart/")) {
+      if (nesting >= MULTIPART_NESTING) throw new RangeError("multipart nesting");
+      const boundary = ct.p.boundary; if (!boundary || boundary.length > 200) throw new Error("boundary");
+      const delim = `--${boundary}`; let cur: string[] | null = null; const parts: string[] = [];
+      for (const line of body.split(/\r?\n/)) {
+        if (line.startsWith(delim)) {
+          const rest = line.slice(delim.length);
+          if (rest.startsWith("--")) { if (cur) parts.push(cur.join("\r\n")); cur = null; break; }
+          if (/^[ \t]*$/.test(rest)) { if (cur) parts.push(cur.join("\r\n")); cur = []; continue; }
+        }
+        if (cur) cur.push(line);
+      }
+      if (cur) parts.push(cur.join("\r\n"));
+      for (const part of parts) { const sp = split(part, false); if (sp) walk(sp.headers, sp.body, nesting + 1); }
+      return;
+    }
+    const data = decodeBody(body, h["content-transfer-encoding"] ?? ""); if (!data) throw new Error("transfer encoding");
+    if (data.length > MAX_PART) throw new RangeError("part");
+    if (/^application\/(x-)?(pkcs7-signature|pgp-signature)$/.test(ct.value)) return; // a signature is not shown
+    const named = words(cd.p.filename || ct.p.name || "");
+    if (!named && cd.value !== "attachment" && (ct.value === "text/plain" || ct.value === "text/html")) {
+      const text = decodeCharset(data, ct.p.charset || "utf-8");
+      if (ct.value === "text/plain") out.text ??= text; else out.html ??= text;
+      return;
+    }
+    out.attachments.push({ name: named || (TYPE_EXT[ct.value] ? `attachment.${TYPE_EXT[ct.value]}` : "attachment"), size: data.length });
+  };
+  walk(msg.headers, msg.body, 0);
+  return out;
+}

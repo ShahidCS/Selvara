@@ -221,18 +221,18 @@ describe("trust center", () => {
     expect((await call("POST", `ws/trust/requests/${rq.id}/approve`, { resourceIds: [pen] }, casey.cookie)).status).toBe(200);
     expect((await tdata(jordan.cookie)).accounts[0]).toMatchObject({ nda: "Pending", status: "Active" }); // never marked signed
     // files: none attached yet; then the viewer must accept the NDA
-    expect((await call("GET", `ws/trust/resources/${pen}/link`, {}, val.cookie)).status).toBe(400);
+    expect((await call("GET", `files/trust/${pen}/${pen}/download`, {}, val.cookie)).status).toBe(400);
     const pdf = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34]);
     expect((await call("POST", `ws/trust/resources/${pen}/file`, { name: "pentest.pdf" }, jordan.cookie, pdf)).status).toBe(200);
-    expect((await call("GET", `ws/trust/resources/${pen}/link`, {}, val.cookie)).body).toEqual({ error: "Accept the NDA first." });
-    expect((await call("GET", `ws/trust/resources/${pen}/link`, {}, priya.cookie)).status).toBe(403); // no Trust Center module
+    expect((await call("GET", `files/trust/${pen}/${pen}/download`, {}, val.cookie)).body).toEqual({ error: "Accept the NDA first." });
+    expect((await call("GET", `files/trust/${pen}/${pen}/download`, {}, priya.cookie)).status).toBe(403); // no Trust Center module
     expect((await call("POST", "ws/trust/nda", {}, val.cookie)).status).toBe(200);
-    expect((await call("GET", `ws/trust/resources/${pen}/link`, {}, val.cookie)).body).toMatchObject({ url: expect.stringContaining("pentest.pdf") });
+    expect((await call("GET", `files/trust/${pen}/${pen}/download`, {}, val.cookie)).headers).toMatchObject({ "content-disposition": expect.stringContaining("pentest.pdf") }); // WS2: served by the server
     // revoke needs a reason
     const acc = (await tdata(owen.cookie)).accounts[0];
     expect((await call("POST", `ws/trust/accounts/${acc.id}/revoke`, {}, owen.cookie)).status).toBe(400);
     expect((await call("POST", `ws/trust/accounts/${acc.id}/revoke`, { reason: "Contract ended" }, owen.cookie)).status).toBe(200);
-    expect((await call("GET", `ws/trust/resources/${pen}/link`, {}, val.cookie)).status).toBe(404); // F1-02: no longer granted, so not found
+    expect((await call("GET", `files/trust/${pen}/${pen}/download`, {}, val.cookie)).status).toBe(404); // F1-02: no longer granted, so not found
     // the chatbot answers only from verified answers
     await call("POST", "ws/answer-library", { q: "Where is customer data hosted?", a: "In the EU." }, owen.cookie);
     const ask = async () => body<{ ans: string | null }>(await call("POST", "ws/trust/questions", { q: "Where is my data hosted?" }, val.cookie));
@@ -241,7 +241,7 @@ describe("trust center", () => {
     await call("POST", `ws/answer-library/${aid}/verify`, {}, jordan.cookie);
     expect((await ask()).ans).toBe("In the EU.");
     expect((await tdata(val.cookie)).public.faq).toEqual([{ q: "Where is customer data hosted?", a: "In the EU." }]);
-    for (const a of ["trust.resource.publish_requested", "trust.publish.applied", "trust.access.requested", "trust.domain.unblocked", "trust.access.approved", "trust.nda.accepted", "trust.document.viewed", "trust.account.revoked"]) expect(log(a).length, a).toBeGreaterThan(0);
+    for (const a of ["trust.resource.publish_requested", "trust.publish.applied", "trust.access.requested", "trust.domain.unblocked", "trust.access.approved", "trust.nda.accepted", "file.downloaded", "trust.account.revoked"]) expect(log(a).length, a).toBeGreaterThan(0);
   });
 });
 

@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AttachmentActions } from "@/components/kit/Attachment";
+import { vendorPortalFile } from "@/services/files";
 import { Icon, Stepper } from "@/components/ui";
 import { ApiError, apiFetch, API_BASE } from "@/services/http";
 import VerifyEmail, { type StepOutcome } from "./VerifyEmail";
@@ -29,7 +31,7 @@ const CONTROLS = [
   "A 6-digit code by email: once, for 10 minutes, 5 tries",
   "Then an authenticator app (added at your first sign-in) or a single-use recovery code; 5 wrong codes end the session",
   "You see only this questionnaire; every request is checked on the server",
-  "Files: pdf, docx, xlsx, png or jpg, 4 MB, content checked, stored privately (not scanned for malware)",
+  "Files: documents, spreadsheets, presentations and emails (no pictures), within your customer's size limit (at most 4 MB); type and content checked, scanned for malware when your customer has a scanner set up, stored privately",
   "Comments are plain text, up to 2,000 characters",
   "Session cookie HttpOnly, Secure, SameSite=Strict; 15 minutes idle, 8 hours at most",
   "Sign-in, uploads and submissions are recorded in your customer's audit log",
@@ -184,7 +186,7 @@ function Answers({ p, setP, onSubmit, busy, onToast }: { p: Portal; setP: (x: Po
                 <textarea className="input" id={`c-${q.id}`} rows={2} maxLength={2000} placeholder="Comment (optional)" value={it.comment} onChange={(e) => save({ ...items, [q.id]: { ...it, comment: e.target.value } })} />
                 <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginTop: 8, fontSize: ".78125rem" }}>
                   <span style={{ color: "var(--muted)" }}>Evidence: {q.evidence}</span>
-                  {it.file ? <span className="chip ok"><Icon name="check" />{it.file.name}</span> : q.critical && it.answer === "Y" ? <span className="chip warn"><Icon name="alert" />Evidence needed</span> : null}
+                  {it.file ? <><span className="chip ok"><Icon name="check" />{it.file.name}</span><AttachmentActions compact file={{ name: it.file.name, base: vendorPortalFile(q.id) }} /></> : q.critical && it.answer === "Y" ? <span className="chip warn"><Icon name="alert" />Evidence needed</span> : null}
                   {can ? <label className="btn btn-ghost sm" style={{ cursor: "pointer" }}><Icon name="plus" />{it.file ? "Replace file" : "Add file"}<input type="file" className="vh" {...uploadAccept("vendor-portal")} aria-label={`Evidence for ${q.id}`} aria-describedby="vp-upload-hint" onChange={(e) => { upload(q.id, e.target.files?.[0]); e.target.value = ""; }} /></label> : null}
                 </div>
               </fieldset>

@@ -37,9 +37,14 @@ import { cronPurge } from "./purge";
 import { CLOSING_WRITES, closingOnly, type ClosingAccess } from "./closure";
 
 export interface Req { method: string; path: string[]; body: Record<string, unknown>; headers: Record<string, string | undefined>; cookies: Record<string, string>; ip: string; /** Raw bytes, only for the upload routes (RAW_ROUTES). */ raw?: Uint8Array; /** The matched route pattern ("POST ws/exports"), set by handle(). */ route?: string }
-/** headers: response headers a handler may add; the API route passes on only those named in RESPONSE_HEADERS. */
-export interface Res { status: number; body?: unknown; cookies?: string[]; headers?: Record<string, string> }
+/** headers: response headers a handler may add; the API route passes on only those named in RESPONSE_HEADERS (and, with `bytes`, those in
+ *  FILE_RESPONSE_HEADERS). bytes: a file's bytes instead of a JSON body, only from the file routes (BYTES_ROUTES, server/files/serve.ts). */
+export interface Res { status: number; body?: unknown; cookies?: string[]; headers?: Record<string, string>; bytes?: Uint8Array }
 export const RESPONSE_HEADERS = new Set(["clear-site-data", "retry-after"]);
+/** The headers a file answer sets (WS2, phase 1b): its type and name, nosniff, the sandbox CSP of inline bytes, caching and CORP. */
+export const FILE_RESPONSE_HEADERS = new Set(["content-type", "content-length", "content-disposition", "content-security-policy", "x-content-type-options", "cache-control", "cross-origin-resource-policy"]);
+/** The only routes that answer with a file's bytes (server/files/serve.ts); any other route returning bytes is an error. */
+export const BYTES_ROUTES = new Set(["GET files/:surface/:record/:file/:as", "GET trust-public/:ref/files/:id/:as", "GET vendor-portal/files/:q/:as"]);
 const ok = (body?: unknown, cookies?: string[]): Res => ({ status: body === undefined ? 204 : 200, body, cookies });
 const err = (status: number, error: string): Res => ({ status, body: { error } });
 export const SIGNIN_FAILED = "Email or password is incorrect.";
@@ -882,6 +887,8 @@ export async function handle(d: Deps, r: Req): Promise<Res> {
     logSecurityEvent({ event: out.status === 401 ? "auth.session.invalid" : out.status === 403 ? "access.denied" : out.status === 422 ? "upload.refused" : out.status === 423 ? "auth.locked" : "rate.limited",
       route: key, status: out.status, ip: r.ip, ...(cookieSent ? { session: (await sha256Hex(r.cookies[COOKIE])).slice(0, 16) } : {}), requestId: r.headers["x-vercel-id"] }, d.now());
   }
+  // A file's bytes leave only through the file routes, and never together with a JSON body.
+  if (out.bytes && (!BYTES_ROUTES.has(key) || out.body !== undefined)) { logFailure(key, new Error("bytes from a route that does not serve files"), r.headers["x-vercel-id"]); return err(500, "Something went wrong. Please try again."); }
   // The last check before a body leaves the server (responseGuard.ts): credential fields and secret-looking values are removed.
   if (out.body !== undefined) {
     const g = guardBody(key, out.body);

@@ -1,11 +1,13 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import { handle, RESPONSE_HEADERS } from "@/server/core";
+import { FILE_RESPONSE_HEADERS, handle, RESPONSE_HEADERS } from "@/server/core";
 import { clientAddress, deps } from "@/server/env";
 import { UPLOAD_MAX_BYTES } from "@/lib/uploadPolicy";
 
 /* The production API (/api/...), contract in docs/security/CONTROLS.md. Off (503) unless the Supabase environment is set.
    Bodies are read here, not by Next.js: JSON up to 16 KB everywhere, and the raw bytes of a file (at most 4 MB) only on
-   POST /api/ws/evidence/<id>/files, /api/ws/kb-docs and /api/ws/trust/resources/<id>/file with Content-Type application/octet-stream and the file name in ?name=, up to 96 KB of JSON to add a framework, and up to 1 MB of JSON to import a risk register (at most 5,000 rows), and up to 2 MB of JSON to verify a signed audit checkpoint (LOG-05). The handlers check the rest. */
+   POST /api/ws/evidence/<id>/files, /api/ws/kb-docs and /api/ws/trust/resources/<id>/file with Content-Type application/octet-stream and the file name in ?name=, up to 96 KB of JSON to add a framework, and up to 1 MB of JSON to import a risk register (at most 5,000 rows), and up to 2 MB of JSON to verify a signed audit checkpoint (LOG-05). The handlers check the rest.
+   Answers are JSON, except a stored file's bytes from the file routes (core.ts BYTES_ROUTES, WS2): those are sent as they are, with the
+   headers server/files/serve.ts sets (content type, disposition, nosniff, the sandbox CSP of inline bytes, private no-store, CORP). */
 /** maxDuration: an integration sync needs more than the default time; each sync also stops itself well before this. */
 export const config = { api: { bodyParser: false }, maxDuration: 60 };
 const JSON_MAX = 16 * 1024;
@@ -44,7 +46,9 @@ export default async function api(req: NextApiRequest, res: NextApiResponse) {
   const headers = Object.fromEntries(Object.entries(req.headers).map(([k, v]) => [k, Array.isArray(v) ? v.join(",") : v]));
   const out = await handle(d, { method: String(req.method), path, body, raw, headers, cookies: parseCookies(req.headers.cookie), ip: clientAddress(req.headers, req.socket.remoteAddress) });
   if (out.cookies) res.setHeader("Set-Cookie", out.cookies);
-  for (const [k, v] of Object.entries(out.headers ?? {})) if (RESPONSE_HEADERS.has(k.toLowerCase())) res.setHeader(k, v);
+  const file = out.bytes !== undefined; // a file's bytes (core.ts BYTES_ROUTES): its own headers, sent as they are
+  for (const [k, v] of Object.entries(out.headers ?? {})) if (RESPONSE_HEADERS.has(k.toLowerCase()) || (file && FILE_RESPONSE_HEADERS.has(k.toLowerCase()))) res.setHeader(k, v);
   res.status(out.status);
-  if (out.body === undefined) res.end(); else res.json(out.body);
+  if (file) res.end(Buffer.from(out.bytes!.buffer, out.bytes!.byteOffset, out.bytes!.byteLength));
+  else if (out.body === undefined) res.end(); else res.json(out.body);
 }

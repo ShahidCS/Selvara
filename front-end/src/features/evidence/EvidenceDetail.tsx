@@ -1,5 +1,10 @@
 import { API_ON } from "@/lib/rbac";
-import { Chip, Empty, Icon, Page, StatusChip, Table, DocCard, DocGrid } from "@/components/ui";
+import { Chip, Empty, Icon, Page, StatusChip, Table, DocGrid } from "@/components/ui";
+import { Attachment } from "@/components/kit/Attachment";
+import { memberFile } from "@/services/files";
+import { demoFile } from "@/lib/demoFiles";
+import { wsLog } from "@/lib/audit";
+import type { FileCan } from "@/lib/fileAccess";
 import { useLayer } from "@/hooks/useLayer";
 import { bumpData, useApp, useData } from "@/lib/store";
 import { useGo } from "@/lib/route";
@@ -39,8 +44,6 @@ export function EvidenceDetail({ id }: { id: string }) {
   const detach = (ai: number, file: string) => L.openModal("Remove file", (close) => <ConfirmRemoveFile file={file} evidence={e.name} close={close} run={async () => {
     try { await svc.removeAttachment(id, ai); L.toast(file + " removed"); bumpData(); } catch (x) { L.toast(uiMessage(x), false); }
   }} />);
-  /** Production: a link valid for 60 seconds, served by the storage service as a download (never shown inline here). */
-  const download = async (fileId: string) => { try { const { url } = await svc.attachmentLink(id, fileId); window.location.assign(url); } catch (x) { L.toast(uiMessage(x), false); } };
   const decide = (decision: "approve" | "reject") => L.openModal(decision === "approve" ? "Approve deletion" : "Reject deletion", (close) =>
     <ReasonModal title={`Deletion of ${e.name} requested by ${pend?.requestedBy} (${svc.EVIDENCE_DELETE_REASONS[e.deleteRequest?.category] ?? svc.EVIDENCE_DELETE_REASONS.retention}): ${e.deleteRequest?.reason}${deleteNote(e)}`} label={decision === "approve" ? "Approval reason" : "Reason"} min={10} confirm={decision === "approve" ? "Approve and delete" : "Reject"} danger={decision === "approve"} close={close}
       run={async (r) => { const done = await svc.decideDelete(id, decision, r); if (done) go("/ws/evidence"); return done ? "Evidence deleted (second admin approved)" : "Deletion rejected"; }} />);
@@ -84,9 +87,13 @@ export function EvidenceDetail({ id }: { id: string }) {
               <div className="c-body flush" style={{ padding: 0 }}>
                 {e.attachments.length ? (
                   <DocGrid>
-                    {e.attachments.map((a: { id?: string; name: string; size: string }, ai: number) => (
-                      <DocCard key={ai} name={safeFileName(a.name)} meta={a.size} actions={<>{API_ON && a.id ? <button className="btn btn-ghost sm" aria-label={`Download ${safeFileName(a.name)}`} onClick={() => download(a.id!)}><Icon name="download" />Download</button> : null}<button className="btn btn-ghost sm" disabled={!!removeWhy} title={removeWhy || undefined} aria-label={`Remove ${safeFileName(a.name)}`} onClick={() => detach(ai, safeFileName(a.name))}><Icon name="x" />Remove</button></>} />
-                    ))}
+                    {e.attachments.map((a: { id?: string; name: string; size: string; can?: FileCan; localId?: string }, ai: number) => {
+                      // WS2: View and Download from the server (production), or from bytes chosen in this tab (the demonstration); Remove unchanged
+                      const name = safeFileName(a.name);
+                      const file = API_ON ? { name, base: a.id ? memberFile("evidence", id, a.id) : undefined, can: a.can }
+                        : { name, local: demoFile(a.localId), onLocal: (as: "view" | "download") => wsLog(as === "view" ? "file.viewed" : "file.downloaded", `Evidence ${id} v${e.ver}: ${name} (this browser tab)`, "Control") };
+                      return <Attachment key={a.id ?? ai} file={file} meta={a.size} extra={<button className="btn btn-ghost sm" disabled={!!removeWhy} title={removeWhy || undefined} aria-label={`Remove ${name}`} onClick={() => detach(ai, name)}><Icon name="x" />Remove</button>} />;
+                    })}
                   </DocGrid>
                 ) : <Empty icon="evidence" title="No files attached">Attach the file this evidence refers to.</Empty>}
               </div></div>

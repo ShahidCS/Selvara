@@ -89,7 +89,7 @@ stateDiagram-v2
 1. **Company Admin or Owner** creates an evidence item (they are recorded as the collector) → Pending review → audited `evidence.created`
 2. **Company Admin or Owner** uploads a file (at most 4 MB) → the server checks the extension against 10 allowed types, the size, that the content matches the type, and active content (macros, PDF JavaScript, embedded files, external links, CSV formulas, EICAR, image bombs) → stores it in the private bucket under the company's id with its SHA-256 → the item returns to Pending review
 3. **Another Company Admin or Owner** (not the collector, a versioner or anyone who attached a file) accepts or rejects it (note of at least 10 characters to reject); a decision on a copy that changed since it was opened is refused
-4. **Admin, Owner or External Auditor (shared items only)** downloads a file → audited `evidence.attachment.downloaded` → a 60-second signed link to the storage domain, served as a download
+4. **Admin, Owner or External Auditor (shared items only)** views a file in the viewer or downloads it → both are served by Selvara's own server after the same checks, never through a storage link (WS2) → audited `file.viewed` / `file.downloaded` when served
 5. **Company Admin** requests deletion (reason) → **a different Company Admin** approves within 72 hours → tombstone kept, record marked removed, files deleted from storage
 
 ## 5. Permissions
@@ -109,7 +109,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Reject / return | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Reject with a note of at least 10 characters, when not a contributor; also rejects a deletion request (different admin). · Control, Policy & Risk Owner: Reject evidence only, when not a contributor. |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Upload attachment | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Any item; returns it to Pending review. · Control, Policy & Risk Owner: Same as admin. |
-| Download / export | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Company Admin: File downloads (audited) and the register's browser CSV (not recorded); a read API key created by an admin also returns the register. · Control, Policy & Risk Owner: File downloads and the register's browser CSV. · External Auditor: Only files of evidence shared with their live engagement; each download audited. |
+| Download / export | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Company Admin: File downloads (served by the server, audited file.downloaded) and the register's browser CSV (not recorded); a read API key created by an admin also returns the register. · Control, Policy & Risk Owner: File downloads (audited) and the register's browser CSV. · External Auditor: Only files of evidence shared with their live engagement; each download audited. |
 | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Soft delete | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Four-eyes: one admin requests with a reason, a different admin approves within 72 hours; refused while a legal hold covers evidence. |
@@ -121,6 +121,8 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Decide deletion request * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: A different admin from the requester, within 72 hours, reason of at least 10 characters. Approving is refused while a legal hold covers evidence (rejecting still works), and when the retention period, as it stands then, has not ended (except the uploaded-by-mistake exception, audited as evidence.deleted.uploaded_in_error). |
 | Withdraw deletion request * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the admin who requested it, while pending. |
 | Add a new version * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Adds a history entry with a note; files are not versioned. Resets the review. · Control, Policy & Risk Owner: Same as admin. |
+| View attachment * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Company Admin: Any file: PDF and pictures drawn in the viewer, email, CSV and TXT as text previews built on the server, Office files: no preview (download only). Audited file.viewed when served. · Control, Policy & Risk Owner: Same as admin. · External Auditor: Only files of evidence shared with their live engagement; anything else answers 404, for view and download alike. |
+| Download attachment * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Company Admin: The file's bytes as an attachment from Selvara's server (no storage link). Audited file.downloaded when served. · Control, Policy & Risk Owner: Same as admin. · External Auditor: Only files of evidence shared with their live engagement (404 otherwise). |
 
 ## 6. Approval and segregation of duties
 
@@ -152,9 +154,10 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | evidence.created / evidence.updated / evidence.version.created | Create, edit, new version | actor name and user id, time, target '&lt;id&gt; v&lt;n&gt;' (and collector or versioner), IP &lt;IP&gt;; company hash-chained log |
 | evidence.review.reset | A change sends accepted or rejected evidence back to review | actor, time, target '&lt;id&gt; v&lt;n&gt;: &lt;old&gt; → Pending review after edit', IP &lt;IP&gt; |
 | evidence.accepted / evidence.rejected | Review decision | actor, time, target '&lt;id&gt; v&lt;n&gt; by &lt;reviewer&gt; (collector &lt;name&gt;)' (note stored on the record), IP &lt;IP&gt; |
-| evidence.attachment.added / evidence.attachment.removed / evidence.attachment.downloaded | File stored, removed, link issued | actor, time, target '&lt;id&gt; v&lt;n&gt;: &lt;file name&gt; (size)', IP &lt;IP&gt; |
+| evidence.attachment.added / evidence.attachment.removed | File stored, removed | actor, time, target '&lt;id&gt; v&lt;n&gt;: &lt;file name&gt; (size)', IP &lt;IP&gt; |
 | file.refused | An upload with active content is refused (written in its own transaction) | actor, time, target '&lt;file name&gt;: &lt;reason&gt;', category Security, IP &lt;IP&gt; |
 | evidence.delete.requested / withdrawn / rejected / evidence.deleted (+ approval.evidence.delete.*) | Deletion four-eyes | actor, time, target with evidence id, version, request id, reason, requester and approver names, IP &lt;IP&gt; |
+| file.viewed / file.downloaded | WS2: an attachment is served by the server: viewed (PDF or picture inline, or an email, CSV or TXT preview) or downloaded; never when nothing was served | actor (name and user id, or the masked visitor or vendor contact), server time, target '&lt;surface&gt; &lt;record id&gt; (record version &lt;n&gt;): &lt;file name&gt; [file &lt;id&gt;, sha256 &lt;hash&gt;]' and '(preview)' for a preview, IP &lt;IP&gt; |
 
 ## 10. Edge cases
 
@@ -194,7 +197,7 @@ Phase 1a (WS5, owner's decision D2): when SCANNER_URL and SCANNER_API_KEY are se
 
 **Can auditors download it and how?**
 
-Yes. An External Auditor can download the files of evidence items shared with an engagement assigned to them while their access is live (anything else answers 404). Each download is audited, then the server returns a signed link to the private storage bucket valid for 60 seconds, served as a download with the file name. Anyone holding the link can use it within those 60 seconds.
+Yes. An External Auditor can download the files of evidence items shared with an engagement assigned to them while their access is live (anything else answers 404). Since WS2 (phase 1b) the server itself serves the file (no storage link ever reaches the browser), for viewing in Selvara's viewer or as a download with the file name; each view and each download is audited when the file is served.
 
 ## In the demonstration build
 

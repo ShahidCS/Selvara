@@ -1,11 +1,12 @@
 /* Server-only. Evidence file storage (production programme decision: real storage). Supabase Storage, a PRIVATE bucket the owner creates
-   (docs/guides/SUPABASE.md section 4d), reached only by the server with the service key: files are stored under the company's id, never served
-   from Selvara's own origin (downloads are short-lived signed links to the storage domain, sent as attachments), and checked before they are
-   stored by the platform's upload check (server/upload, WS5).
+   (docs/guides/SUPABASE.md section 4d), reached only by the server with the service key, and checked before they are stored by the
+   platform's upload check (server/upload, WS5). Since WS2 (phase 1b) files are served only by the server itself, after the same checks as
+   their record (server/files/serve.ts): the store makes no signed links any more, so no storage address ever reaches a browser.
    Every company file is stored under "<company id>/..." (a uuid the session names, never the request) with a random object name: the
-   original file name is kept only in the company's records and given back as the download name. Links are made only for paths the server
-   wrote into a company's records. The platform's own objects live under "platform/" (the signed audit checkpoints, LOG-05): no company path
-   can reach it, and as a second line `link` and `remove` refuse it, so no route can hand out or delete a checkpoint. */
+   original file name is kept only in the company's records and given back as the download name. Files are read only from paths the server
+   wrote into a company's records, and only under that company's folder (serve.ts checks it again). The platform's own objects live under
+   "platform/" (the signed audit checkpoints, LOG-05): no company path can reach it, and as a second line `remove` refuses it, so no route
+   can delete a checkpoint. */
 import { createClient } from "@supabase/supabase-js";
 import { upstream } from "../errors";
 
@@ -13,8 +14,6 @@ export interface FileStore {
   /** False when the bucket is not configured: uploads are refused with a clear message, nothing else breaks. */
   readonly configured: boolean;
   put(path: string, bytes: Uint8Array, contentType: string): Promise<void>;
-  /** A signed link valid for `seconds`, served as a download named `name`. */
-  link(path: string, name: string, seconds: number): Promise<string>;
   remove(paths: string[]): Promise<void>;
   /** Stores a new object; false (nothing written) when one already exists at `path`: never an overwrite. */
   create(path: string, bytes: Uint8Array, contentType: string): Promise<boolean>;
@@ -24,10 +23,10 @@ export interface FileStore {
   read(path: string): Promise<Uint8Array | null>;
 }
 
-/** The platform's own prefix: never linked or removed by a route (see the header). */
+/** The platform's own prefix: never served or removed by a route (see the header). */
 export const PLATFORM_PREFIX = "platform/";
 const platformPath = (p: string) => String(p).replace(/^\/+/, "").startsWith(PLATFORM_PREFIX);
-const refusePlatform = (paths: string[]) => { if (paths.some(platformPath)) throw new Error("platform objects are not linked or removed by the application"); };
+const refusePlatform = (paths: string[]) => { if (paths.some(platformPath)) throw new Error("platform objects are not removed by the application"); };
 
 export class SupabaseFileStore implements FileStore {
   readonly configured: boolean;
@@ -36,12 +35,6 @@ export class SupabaseFileStore implements FileStore {
   async put(path: string, bytes: Uint8Array, contentType: string) {
     const { error } = await this.client().upload(path, bytes, { contentType, upsert: false, cacheControl: "no-store" });
     if (error) throw upstream("storage.upload", error);
-  }
-  async link(path: string, name: string, seconds: number) {
-    refusePlatform([path]);
-    const { data, error } = await this.client().createSignedUrl(path, seconds, { download: name });
-    if (error || !data?.signedUrl) throw upstream("storage.sign", error ?? {});
-    return data.signedUrl;
   }
   async remove(paths: string[]) { if (!paths.length) return; refusePlatform(paths); const { error } = await this.client().remove(paths); if (error) throw upstream("storage.remove", error); }
   async create(path: string, bytes: Uint8Array, contentType: string) {
@@ -71,7 +64,6 @@ export class MemoryFileStore implements FileStore {
   readonly configured = true;
   files = new Map<string, { bytes: Uint8Array; type: string }>();
   async put(path: string, bytes: Uint8Array, type: string) { if (this.files.has(path)) throw new Error("exists"); this.files.set(path, { bytes, type }); }
-  async link(path: string, name: string, seconds: number) { refusePlatform([path]); return `https://storage.example.test/${encodeURIComponent(path)}?download=${encodeURIComponent(name)}&expires=${seconds}`; }
   async remove(paths: string[]) { refusePlatform(paths); for (const p of paths) this.files.delete(p); }
   async create(path: string, bytes: Uint8Array, type: string) { if (this.files.has(path)) return false; this.files.set(path, { bytes, type }); return true; }
   async list(prefix: string) { const pre = prefix.replace(/\/?$/, "/"); return [...this.files].filter(([p]) => p.startsWith(pre) && !p.slice(pre.length).includes("/")).map(([p, f]) => ({ name: p.slice(pre.length), bytes: f.bytes.length })); }

@@ -6,9 +6,11 @@ import { useLayer } from "@/hooks/useLayer";
 import questions from "@/data/vendorQuestions.json";
 import type { WsVendorQ } from "@/services/ws";
 import * as svc from "@/features/vendors/services/vendors";
+import { AttachmentActions } from "@/components/kit/Attachment";
+import { memberFile } from "@/services/files";
 
 /* Production (group 8b): the vendor assessment sent by email and answered in the standalone vendor portal, as the company sees it: answers,
-   evidence opened through 60-second links, a new link, and a clarification on chosen questions (only those reopen). */
+   evidence viewed and downloaded through the server (WS2), a new link, and a clarification on chosen questions (only those reopen). */
 const QS = (questions as { questions: { id: string; domain: string; text: string; critical: boolean }[] }).questions;
 const LABEL: Record<string, string> = { Y: "Yes", P: "Partially", N: "No", NA: "Not applicable" };
 
@@ -49,7 +51,6 @@ export function SendQuestionnaire({ vendorId, mail, contacts, close }: { vendorI
 /** A portal questionnaire's answers, evidence and actions on the vendor's page. */
 export function PortalAnswers({ q, can }: { q: WsVendorQ; can: boolean }) {
   const L = useLayer(); const p = q.portal!;
-  const open = async (id: string) => { try { const r = await svc.portalFileLink(q.id, id); window.open(r.url, "_blank", "noopener"); } catch (x) { L.toast(apiMessage(x, "Could not open the file"), false); } };
   const relink = async () => { try { await svc.portalRelink(q.id); L.toast(`A new link was emailed to ${p.email}`); } catch (x) { L.toast(apiMessage(x, "Could not send a new link"), false); } };
   return (
     <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 8 }}>
@@ -65,7 +66,7 @@ export function PortalAnswers({ q, can }: { q: WsVendorQ; can: boolean }) {
             <tr key={x.id}>
               <td style={{ fontSize: ".78125rem" }}><span className="strong">{x.id}</span> {x.text}{x.critical ? " (required)" : ""}{p.clarify.includes(x.id) ? <> <Chip cls="warn" icon="clock">Reopened</Chip></> : null}</td>
               <td style={{ fontSize: ".78125rem" }}>{it?.answer ? <><StatusChip s={it.answer === "Y" ? "Pass" : it.answer === "N" ? "Fail" : it.answer === "P" ? "Partially met" : "Not applicable"} /> <span className="vh">{LABEL[it.answer]}</span>{it.comment ? <div style={{ marginTop: 4 }}>{it.comment}</div> : null}</> : "—"}</td>
-              <td>{it?.file ? <button className="btn btn-ghost sm" aria-label={`Open evidence for ${x.id}: ${it.file.name}`} onClick={() => open(x.id)}><Icon name="download" />{it.file.name}</button> : x.critical && it?.answer === "Y" ? <Chip cls="warn" icon="alert">Missing</Chip> : "—"}</td>
+              <td>{it?.file ? <><span className="strong" style={{ overflowWrap: "anywhere" }}>{it.file.name}</span><br /><AttachmentActions file={{ name: it.file.name, base: memberFile("vendor-q", q.id, x.id), can: it.file.can }} /></> : x.critical && it?.answer === "Y" ? <Chip cls="warn" icon="alert">Missing</Chip> : "—"}</td>
             </tr>); })}
         </tbody></table></div>
       )}

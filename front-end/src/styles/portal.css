@@ -1150,6 +1150,29 @@ main#content{background:var(--surface);margin:0 8px 8px 0;border-radius:0 0 var(
 .doc-n{font-weight:500;color:var(--ink);overflow-wrap:anywhere}
 .doc-m{font-size:.75rem;color:var(--muted)}
 .doc-a{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+/* WS2: attachments: View and Download everywhere, and the viewer (components/kit/Attachment.tsx, AttachmentViewer.tsx, PdfView.tsx) */
+.att-acts{display:inline-flex;flex-wrap:wrap;gap:4px;align-items:center}
+.att-viewer{display:flex;flex-direction:column;gap:10px;min-width:0}
+.att-notice{display:flex;gap:8px;align-items:flex-start}
+.att-error{display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.att-pre{margin:0;padding:12px 14px;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--radius-sm);color:var(--ink);font-family:var(--font-mono);font-size:.78125rem;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;max-height:60vh;overflow:auto}
+.att-img{display:grid;place-items:center;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--radius-sm);padding:8px;max-height:65vh;overflow:auto}
+.att-img canvas{max-width:100%;height:auto;display:block}
+.att-csv{max-height:60vh;overflow:auto}
+.att-csv td,.att-csv th{white-space:pre-wrap;overflow-wrap:anywhere;max-width:320px;vertical-align:top}
+.att-email{display:flex;flex-direction:column;gap:10px}
+.att-email .meta-grid dd{text-align:left}
+.att-list{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:4px;font-size:.8125rem}
+.pdfv{display:flex;flex-direction:column;gap:8px;min-width:0}
+.pdfv-bar{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.pdfv-page{display:inline-flex;gap:6px;align-items:center;font-size:.8125rem;color:var(--ink-2)}
+.pdfv-page .input{width:4.5em;padding:4px 6px;text-align:center}
+.pdfv-sep{width:1px;align-self:stretch;background:var(--line);margin:0 4px}
+.pdfv-zoom{min-width:3.5em;text-align:center;font-size:.8125rem;color:var(--ink-2);font-variant-numeric:tabular-nums}
+.pdfv-frame{background:var(--surface-3);border:1px solid var(--line);border-radius:var(--radius-sm);padding:12px;max-height:65vh;overflow:auto;display:grid;justify-items:center;align-items:start}
+.pdfv-frame:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+.pdfv-frame canvas{display:block;background:var(--surface);box-shadow:var(--shadow-sm)}
+.pdfv-skel{width:100%;height:320px}
 /* R26: numbered form sections as soft panels; R29: form actions in the page header */
 .form-section{background:var(--surface-2);border:0;border-radius:var(--radius-panel);padding:20px 22px}
 .form-section .input,.form-section .select,.form-section textarea{background:var(--surface)}

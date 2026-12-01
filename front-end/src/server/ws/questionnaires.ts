@@ -4,7 +4,8 @@
    the Trust Center chatbot, so it is done by an admin or owner who did not write or edit it. Deliberate differences from the demonstration,
    decided for production: a questionnaire is Complete (sent) only through the review, never by answering; it is submitted for review only
    when every question is answered; the due date is a real date; library answers have ids and editing one makes it unverified again;
-   knowledge-base documents are real files (the evidence store; type, size and content checked) downloaded through short-lived links. A member
+   knowledge-base documents are real files (the evidence store; type, size and content checked) viewed and downloaded through the server
+   (GET files/kb/<id>/<id>/<as>, server/files/). A member
    with the Vendor role sees only the questionnaires sent to them (vendors.ts).
    GAP-051 (owner's decision): each answer is kept question by question with where it came from (the library answer and the version of that
    record it was copied from, or the person who wrote it), and the send reviewer reads those answers. The request for review carries a
@@ -20,6 +21,8 @@ import { acceptUpload, uploadLimitMb, type ScanRecord } from "../upload";
 import { uploadLimitBytes } from "@/lib/uploadPolicy";
 import { pendingOf, registerFourEyes } from "./foureyes";
 import { WsRefused, type Actor, type Rec, type WsTx } from "./store";
+import { fileCan } from "@/lib/fileAccess";
+import type { FileSurfaceDef } from "../files/routes";
 import type { VendorQuestionnaire } from "./vendors";
 
 /** GAP-051: where an answer came from: a library answer (its id, the version of the library record copied and whether it was verified then),
@@ -76,7 +79,8 @@ export function questionnaireRoutes(h: WsHelpers) {
     return {
       questionnaires: (await t.list<Questionnaire>("questionnaire")).map((x) => qView(x.data, pending)).reverse(),
       answers: (await t.list<Answer>("answer")).map((x) => x.data).reverse(),
-      docs: (await t.list<KbDoc>("kb-doc")).map((x) => x.data).reverse(),
+      // file locations stay on the server; WS2: what the viewer offers on each document (a hint; GET files/kb/... decides)
+      docs: (await t.list<KbDoc>("kb-doc")).map(({ data: { path: _p, ...x } }) => (void _p, { ...x, can: fileCan("kb", c.actor.role) })).reverse(),
       approvals: await approvalsView(t, Q_KINDS, names), assigned, filesConfigured: d.files.configured, uploadMax: uploadLimitBytes(await uploadLimitMb(t)),
     };
   })));
@@ -190,18 +194,20 @@ export function questionnaireRoutes(h: WsHelpers) {
       return ok({ id, name: f.name });
     });
   });
-  const link = wsRoute(h, "questionnaires", async (d, r, c) => {
-    refuse(questionnaireWorkBlock(c.actor.role));
-    return tx(d, c, async (t) => {
-      const doc = (await t.get<KbDoc>("kb-doc", str(r.path[2], 20))) ?? missing("Document");
-      const url = await d.files.link(doc.data.path, doc.data.name, 60);
-      await t.audit("kb.document.downloaded", `${doc.data.name} (${doc.id})`, "Vendor");
-      return ok({ url });
-    });
-  });
   return {
     "GET ws/data/questionnaires": data, "POST ws/questionnaires": create, "POST ws/questionnaires/:id/advance": advance, "POST ws/questionnaires/:id/answers/:n": answer, "POST ws/questionnaires/:id/send-for-review": send,
     "POST ws/answer-library": addAnswer, "POST ws/answer-library/:id": editAnswer, "POST ws/answer-library/:id/verify": verify,
-    "POST ws/kb-docs": upload, "GET ws/kb-docs/:id/link": link,
+    "POST ws/kb-docs": upload,
   };
 }
+
+/** WS2: a knowledge-base document for the viewer or a download: the people who work on questionnaires (the role rule in lib/fileAccess.ts
+ *  mirrors questionnaireWorkBlock, checked again here). A document holds one file, so its file id is the document id. */
+export const kbFiles: FileSurfaceDef = {
+  mod: "questionnaires",
+  async find(t: WsTx, a: Actor, id: string, fileId: string) {
+    refuse(questionnaireWorkBlock(a.role));
+    const rec = (await t.get<KbDoc>("kb-doc", str(id, 20))) ?? missing("Document"); if (fileId !== rec.id) missing("File");
+    return { surface: "kb", recordId: rec.id, recordVersion: rec.version, fileId: rec.id, name: rec.data.name, path: rec.data.path, sha256: rec.data.sha256, cat: "Vendor" };
+  },
+};

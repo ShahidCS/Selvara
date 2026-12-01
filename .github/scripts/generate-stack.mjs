@@ -31,6 +31,7 @@ const ROLES = {
   uqr: "Draws the authenticator set-up QR code in the browser (src/components/kit/QrCode.tsx); security-reviewed, pinned (CONTROLS AUTH-15)",
   pngjs: "Decodes and encodes uploaded PNG pictures and vendor logos again on the server, so only pixels are stored (src/server/upload/image.ts; pure JavaScript, pinned; CONTROLS DATA-09)",
   "jpeg-js": "Decodes and encodes uploaded JPEG pictures again on the server, dropping EXIF and other metadata (src/server/upload/image.ts; pure JavaScript, pinned; CONTROLS DATA-09)",
+  "pdfjs-dist": "Renders PDF attachments in the browser viewer (src/components/kit/PdfView.tsx) onto a canvas only: no eval, no scripting, no XFA, no annotation or form layer; the worker is served from the app's own origin (pinned, Apache-2.0; CONTROLS DATA-10)",
   cfb: "Builds OLE compound files (doc, xls, ppt, msg samples) for the upload tests only (development only; uploads are read by the bounded reader in src/server/upload/cfb.ts)",
   vitest: "Unit tests",
   "@playwright/test": "End-to-end browser tests (Chromium)",

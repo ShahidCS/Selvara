@@ -201,20 +201,20 @@ describe("follow-up 2: while a company is closing, nothing outside the workspace
     expect((await v1()).status).toBe(200); await issue("Before the closure"); expect(posts).toHaveLength(1);
     expect(err(await call("GET", "trust-public/acme-eu"))).toBe("This Trust Center is not public.");
     expect((await call("POST", "ws/trust/questions", { q: "Do you encrypt data at rest?" }, vera.c)).status).toBe(200);
-    expect((await call("GET", "ws/trust/resources/TR-404/link", {}, vera.c)).status).toBe(404);
+    expect((await call("GET", "files/trust/TR-404/TR-404/download", {}, vera.c)).status).toBe(404);
 
     await closure("Window");
     const api = await v1(); expect(api.status).toBe(403); expect(err(api)).toBe(NA);
     await issue("During the closure"); expect(posts).toHaveLength(1); // nothing delivered
     expect(body<{ error: string }>(await call("POST", `ws/webhooks/${w.id}/test`, {}, jordan.c)).error).toBe("Not available"); expect(posts).toHaveLength(1);
     for (const [m, path, b] of [["GET", "trust-public/acme-eu", {}], ["POST", "trust-public/acme-eu/code", { email: "buyer@customer.example" }], ["POST", "trust-public/acme-eu/requests", { reason: "Vendor review for our audit" }],
-      ["POST", "trust-public/acme-eu/nda", {}], ["GET", "trust-public/acme-eu/documents/TR-1/link", {}]] as const) {
+      ["POST", "trust-public/acme-eu/nda", {}], ["GET", "trust-public/acme-eu/files/TR-1/download", {}]] as const) {
       const r = await call(m, path, b as Record<string, unknown>); expect(r.status, path).toBe(403); expect(err(r), path).toBe("This Trust Center is not available.");
     }
-    for (const [m, path, b] of [["GET", "ws/trust/resources/TR-404/link", {}], ["POST", "ws/trust/questions", { q: "Do you encrypt data at rest?" }], ["POST", "ws/trust/nda", {}], ["POST", "ws/trust/access-requests", { reason: "Needed for our vendor review" }]] as const) {
+    for (const [m, path, b] of [["GET", "files/trust/TR-404/TR-404/download", {}], ["POST", "ws/trust/questions", { q: "Do you encrypt data at rest?" }], ["POST", "ws/trust/nda", {}], ["POST", "ws/trust/access-requests", { reason: "Needed for our vendor review" }]] as const) {
       const r = await call(m, path, b as Record<string, unknown>, vera.c); expect(r.status, path).toBe(403); expect(err(r), path).toBe(NA);
     }
-    expect((await call("GET", "ws/trust/resources/TR-404/link", {}, jordan.c)).status).toBe(404); // administration is not refused here
+    expect((await call("GET", "files/trust/TR-404/TR-404/download", {}, jordan.c)).status).toBe(404); // administration is not refused here
 
     await closure("Cancelled"); // everything comes back
     expect((await v1()).status).toBe(200); await issue("After the cancellation"); expect(posts).toHaveLength(2);

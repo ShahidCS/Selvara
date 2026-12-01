@@ -4,6 +4,7 @@ import { getRetention } from "@/services/team";
 import { API_ON } from "@/lib/rbac";
 import { UploadHint, uploadAccept, uploadProblem, useUploadLimit } from "@/components/kit/UploadHint";
 import { wsMeta } from "@/services/ws";
+import { keepDemoFile } from "@/lib/demoFiles";
 import { useState } from "react";
 import { LayerFoot, useLayer } from "@/hooks/useLayer";
 import { bumpData } from "@/lib/store";
@@ -103,21 +104,24 @@ function UploadFile({ id, close }: { id: string; close: () => void }) {
     </>
   );
 }
+/** The demonstration: a typed file name, or (WS2) a file chosen from this computer so the viewer has real bytes to show. A chosen file stays
+ *  in this browser tab's memory only (lib/demoFiles.ts): it is never uploaded or stored, and it is gone after a reload. */
 function AttachName({ id, close }: { id: string; close: () => void }) {
   const L = useLayer();
   const [fn, setFn] = useState("");
+  const [file, setFile] = useState<File | null>(null);
   const [err, setErr] = useState("");
   const max = useUploadLimit();
   const submit = async () => {
     const raw = fn.trim();
     if (!raw) { setErr("File name is required."); return; }
-    // WS5: the same name and type rules as a real upload (lib/uploadPolicy.ts); the demonstration stores only the name.
-    const bad = uploadProblem({ name: raw, size: 1 }, "evidence", max); if (bad) { setErr(bad); return; }
+    // WS5: the same name and type rules as a real upload (lib/uploadPolicy.ts); the demonstration keeps only the name, or a chosen file in this tab.
+    const bad = uploadProblem({ name: raw, size: file ? file.size : 1 }, "evidence", max); if (bad) { setErr(bad); return; }
     const name = raw.normalize("NFC");
     const e = svc.findEvidence(id);
     if (!e) { close(); return; }
     try {
-      await svc.addAttachment(id, name);
+      await svc.addAttachment(id, name, file ? { id: keepDemoFile(file), bytes: file.size } : undefined);
       close(); L.toast("File attached"); bumpData();
     } catch (x) { L.toast(uiMessage(x), false); }
   };
@@ -125,6 +129,8 @@ function AttachName({ id, close }: { id: string; close: () => void }) {
     <>
       <div>
         <div className="field"><label htmlFor="ev-fn">File name <Req /></label><input className="input" id="ev-fn" data-focus maxLength={120} placeholder="e.g. access-review-q4.pdf" value={fn} onChange={(x) => setFn(x.target.value)} aria-invalid={!!err} aria-describedby={err ? "ev-fnerr" : undefined} /></div>
+        <div className="field"><label htmlFor="ev-demo-file">Or choose a file to try the viewer (optional)</label><input className="input" id="ev-demo-file" type="file" {...uploadAccept("evidence")} aria-describedby="ev-demo-filehelp" onChange={(x) => { const f = x.target.files?.[0] ?? null; setFile(f); if (f) setFn(f.name); setErr(""); }} />
+          <p className="field help" id="ev-demo-filehelp">It stays in this browser tab only: nothing is uploaded or stored, and it is gone when the page reloads.</p></div>
         <UploadHint surface="evidence" note="Synthetic attachment for the prototype. No file is uploaded." />
         <p className="field help" id="ev-fnerr" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
       </div>

@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { AttachmentActions } from "@/components/kit/Attachment";
+import { memberFile } from "@/services/files";
 import { AIPanel, Chip, FormMessage, Icon, Page, StatusChip, Table, Empty } from "@/components/ui";
 import type { LayerApi } from "@/components/shell/LayerProvider";
 import { DATA } from "@/lib/data";
@@ -34,7 +36,6 @@ export default function TrustPublic({ L, manage, back }: { L: LayerApi; manage: 
   // production: the documents the server shows this person; the demonstration: public ones, and documents under NDA only counted
   const demoDocs = visibleDocs(DATA.trust.map((t) => ({ id: String(t.id ?? t.name), name: String(t.name), access: String(t.access), file: true, open: t.access === "Public" })), () => false);
   const docs = API_ON ? pub?.documents ?? [] : demoDocs.listed; const ndaCount = API_ON ? pub?.ndaCount ?? 0 : demoDocs.ndaHidden;
-  const view = (id: string) => (API_ON ? (async () => { try { const { url } = await svc.resourceLinkById(id); window.open(url, "_blank", "noopener"); } catch (e) { L.toast(uiMessage(e), false); } })() : L.toast("Opened (demo)"));
   const requestNda = () => L.openModal("Request documents under NDA", <RequestAccessForm L={L} />);
   const nda = async () => { if (!API_ON) { L.toast("NDA accepted (demo)"); return; } try { await svc.acceptNda(); L.toast("NDA accepted"); bumpData(); } catch (e) { L.toast(uiMessage(e), false); } };
 
@@ -84,9 +85,9 @@ export default function TrustPublic({ L, manage, back }: { L: LayerApi; manage: 
               <tr key={t.id}>
                 <td className="strong">{t.name}</td>
                 <td>{t.access === "Public" ? <Chip cls="ok" icon="check">Public</Chip> : <Chip cls="neutral" icon="access">Shared with you, NDA</Chip>}</td>
-                <td className="r">{t.open
-                  ? <button className="btn btn-ghost sm" aria-label={`View ${t.name}`} onClick={() => view(t.id)}><Icon name="ext" />View</button>
-                  : <span className="field help" style={{ margin: 0 }}>Accept the NDA to open it</span>}</td>
+                <td className="r">{!t.open ? <span className="field help" style={{ margin: 0 }}>Accept the NDA to open it</span>
+                  : API_ON && !t.file ? <span className="field help" style={{ margin: 0 }}>No file yet</span>
+                  : <AttachmentActions file={{ name: t.name, base: API_ON ? memberFile("trust", t.id, t.id) : undefined }} />}</td>
               </tr>
             ))}
             {ndaCount ? (

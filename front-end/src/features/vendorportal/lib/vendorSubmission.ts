@@ -47,7 +47,7 @@ export const CONTROLS = [
   "Email code plus an authenticator app (added at the first sign-in; recovery codes as backup) before any data is shown",
   "5 wrong codes void the link; requests rate-limited per IP",
   "Vendor sees only their own questionnaire; access checked on the server for every request",
-  "Uploads: allow-listed types, 25 MB limit, content-type check, stored privately (not scanned for malware)",
+  "Uploads: allow-listed types, 4 MB limit, type and content checked, stored privately (demonstration: not scanned for malware)",
   "Comments are plain text, length-limited and encoded on display",
   "Session cookie HttpOnly, Secure, SameSite=Strict; 15-minute idle timeout",
   "Every view, answer, upload and submission written to the audit log",

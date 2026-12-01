@@ -128,7 +128,7 @@ stateDiagram-v2
 2. For a Critical request, the first **Admin or Owner** starts a four-eyes request (72 h) → a second **Admin or Owner** (not the requester, not the first) approves with a reason → the vendor is added.
 3. An **Admin or Owner** may also add a vendor directly (unique name, tier, score) → it starts as Needs evidence with the gate Pending.
 4. An **Admin or Owner** who did not request or add the vendor approves the onboarding gate (Critical: they start a four-eyes request and a second Admin or Owner completes it) → Active. Any Admin or Owner can block the gate with a reason.
-5. An **Admin or Owner** sends the security questionnaire to the vendor's contact (a Vendor-role member, or by email to the vendor portal) → the contact answers and submits → the Admin or Owner reads the answers, opens evidence through 60-second links, asks for a clarification if needed, and records a reassessment (score, outcome), which sets the next review date from the tier.
+5. An **Admin or Owner** sends the security questionnaire to the vendor's contact (a Vendor-role member, or by email to the vendor portal) → the contact answers and submits → the Admin or Owner reads the answers, views or downloads evidence through the server (audited when served), asks for a clarification if needed, and records a reassessment (score, outcome), which sets the next review date from the tier.
 6. Tier changes and certificate waivers: an **Admin or Owner** requests → a different **Admin or Owner** (not the vendor's requester or adder) approves with a reason within 24 h → applied.
 
 ## 5. Permissions
@@ -210,7 +210,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | vendor.reassessed | a reassessment is recorded | actor, time, vendor, score, outcome, IP &lt;IP&gt; |
 | vendor.tier.change_requested / vendor.tier.changed | a tier change is requested or applied | actor, time, vendor, from → to, approver, requester, IP &lt;IP&gt; |
 | vendor.logo.changed / vendor.logo.removed | the logo changes | actor, time, vendor, IP &lt;IP&gt; |
-| vendor.questionnaire.sent / vendor.questionnaire.reopened / vendor.portal.link_sent / vendor.portal.file_opened | questionnaire actions from the vendor's page | actor, time, vendor, questionnaire id, contact (name or address), clarification note, file name, IP &lt;IP&gt; |
+| vendor.questionnaire.sent / vendor.questionnaire.reopened / vendor.portal.link_sent / file.viewed / file.downloaded | questionnaire actions from the vendor's page | actor, time, vendor, questionnaire id, contact (name or address), clarification note, file name, IP &lt;IP&gt; |
 | approval.&lt;kind&gt;.requested / .approval.recorded / .approved / .rejected / .withdrawn / .expired and &lt;kind&gt;.applied | every four-eyes step (kinds vendor.request.critical, vendor.gate, vendor.tier, vendor.waiver) | actor (System for expiry), time, title, request id, reason, IP &lt;IP&gt; |
 
 ## 10. Edge cases
@@ -235,7 +235,7 @@ The initial tier is the criticality the requester chose (an unknown value become
 
 **Questionnaire send, answer and review: who sends, is there a review before sending, who reviews the answers?**
 
-Only an Admin or Owner sends, from the vendor's page: to a member with the Vendor role (5 free-text questions, answered in their workspace) or, when email is set up, to a work email for the vendor portal (12 questions with Yes/Partially/No/Not applicable, comments and evidence, due in 3 to 60 days). There is no review or second person before sending (SOD_MATRIX: none). Only one open questionnaire per vendor. The vendor contact answers and submits; submitted answers lock. An Admin or Owner reviews them on the vendor's page (portal evidence through 60-second links, audited) and can reopen with a note of 10+ characters (portal: only the chosen questions, a new version). There is no formal accept step: the result is recorded as a reassessment.
+Only an Admin or Owner sends, from the vendor's page: to a member with the Vendor role (5 free-text questions, answered in their workspace) or, when email is set up, to a work email for the vendor portal (12 questions with Yes/Partially/No/Not applicable, comments and evidence, due in 3 to 60 days). There is no review or second person before sending (SOD_MATRIX: none). Only one open questionnaire per vendor. The vendor contact answers and submits; submitted answers lock. An Admin or Owner reviews them on the vendor's page (portal evidence viewed or downloaded through the server, audited when served) and can reopen with a note of 10+ characters (portal: only the chosen questions, a new version). There is no formal accept step: the result is recorded as a reassessment.
 
 **Vendor portal access limits: what can a vendor see and do, session and upload limits?**
 

@@ -221,3 +221,22 @@ Accepted by the owner on 2026-11-24. It applies to Selvara's platform operations
 | Accepted risk | R-66 (concentration of authority in one person), accepted by the owner on 2026-11-24 with these controls. |
 | Status in the current build (GAP-085) | The deputy alert on every super-admin elevation and the `combined_mode` flag on approvals arrive with back-end v2 (owner's decision: deferred); the current server sends no alert on elevation and has no deputy or combined-mode concept, so "platform four-eyes waits without an active deputy" is not enforced yet. Until then R-66 is covered by what is built: (1) every platform change is a four-eyes request between two **different** people, refused for the requester by the server and by the database's vote guard (0003 `approval_vote_guard`, `forbid`), so one person cannot act alone even holding R-A and R-B; (2) an elevation needs a reason, a ticket, at most 60 minutes and a fresh passkey assertion with user verification (GAP-084); (3) every elevation start, end and refused step-up is written to the platform's hash-chained audit log (`platform.elevation.started`, `platform.elevation.ended`, `platform.elevation.refused`), whose chain and head are verified and exported in the Admin Console (Audit log, `adminlog.exported`, `adminlog.chain.verified`, GAP-069) for the monthly review above. |
 
+## 17. Attachments: view and download (WS2, phase 1b)
+
+Every attachment has two rights, checked by the server on every request (`front-end/src/lib/fileAccess.ts`, the one table the server applies and the browser uses for hints only; CONTROLS DATA-10):
+
+- **View**: open the file in Selvara's viewer (PDF drawn by PDF.js, pictures, or the text of an email, CSV or TXT). Owner's rule: anyone who can read the parent record **and** who could download the file before this phase. A preview never reaches anyone who could not already download.
+- **Download**: the file's bytes as an attachment. Each surface keeps the rule that issued download links before.
+
+Neither is an approval or a change, so neither is four-eyes; both are audited when the file is served (`file.viewed`, `file.downloaded`). Uploading, replacing and removing files keep their own rules (unchanged; evidence Remove changes in Phase 3, WS10).
+
+| Surface | View | Download |
+|---|---|---|
+| Evidence attachments | Company Admin, Owner; External Auditor only for evidence shared with their live engagement (404 otherwise) | The same people |
+| Knowledge-base documents | Company Admin, Owner, Employee (not the Vendor role, which opens Questionnaires) | The same people |
+| Trust Center documents (members) | Company Admin, Owner: every document. Viewer and Vendor members: public documents, and documents under NDA granted to them (404 otherwise) once they accepted the NDA (403 before); nothing while the company is closing | The same people |
+| Vendor portal evidence (company side) | Company Admin, Owner (vendor decisions) | The same people |
+| Public Trust Center | Anyone for public documents; a verified visitor for documents under NDA granted to them, after accepting the NDA; 60 opens an hour per network address and 1,000 per company | The same people, under the same limits |
+| Vendor portal evidence (vendor contact) | New in this phase: the invited contact, signed in with the second step, for the files now attached to their own questionnaire while its link is live (120 opens an hour) | The same person |
+
+Today View and Download give the same people on every surface; they are separate rules so that one can be narrowed without the other (for example documents under NDA as view-only), which is an owner decision. Platform staff never open company files through these routes (a platform session is refused by every workspace route).

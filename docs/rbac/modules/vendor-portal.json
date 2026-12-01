@@ -110,7 +110,7 @@
     "**Admin or Owner** sends the assessment by email from the vendor's page (work address, due in 3 to 60 days) → the link is emailed; only the token's hash is stored.",
     "**Vendor Contact** opens the link → confirms the invited address (a wrong address gets the same answer and counts; three end the link) → receives a 6-digit code → enters it (10 minutes, 5 tries) → adds an authenticator app at the first sign-in (scan the key, confirm a code, save 10 recovery codes shown once) or enters its code (or a recovery code) → a session for that one questionnaire (15 minutes idle, 8 hours at most). Nothing of the questionnaire is shown before the authenticator step.",
     "**Vendor Contact** answers the 12 questions (answer and comment), attaches evidence (pdf, docx, xlsx, png, jpg; 4 MB; content checked) → submits when every question is answered and every required Yes has evidence → answers lock (version 1) and the sender is told in-app.",
-    "**Admin or Owner** reads the answers and opens evidence through 60-second links (audited) → may ask for a clarification on chosen questions → a new link is emailed → the vendor changes only those questions → version 2.",
+    "**Admin or Owner** reads the answers and views or downloads evidence through the server (audited when served, WS2) → may ask for a clarification on chosen questions → a new link is emailed → the vendor changes only those questions → version 2.",
     "Member path: **Admin or Owner** sends to a member with the Vendor role → in-app notice → the **Vendor Contact** answers 5 questions in Questionnaires and submits → the Admin or Owner may reopen it with a note.",
     "**Company Admin** (Vendors › Vendor portal contacts) asks to reset the authenticator app of a contact who lost both the app and the recovery codes: the address the company sent a questionnaire to, a reason of 10+ characters, the password confirmed → the company's other admins and owners are told in-app → **a different Admin or Owner** approves in Vendor approvals (password confirmed; never the requester) → the key and every recovery code are removed in the same unit of work, every open portal session of the contact ends, the contact is emailed (no secret) → at their next sign-in they add an app again.",
     "While the company is suspended or closing (its closure's 30-day export window), or is not Active for any other reason, every portal step and questionnaire route answers \"not available\", open sessions included; reactivating the company or cancelling the closure gives the portal back."
@@ -197,9 +197,9 @@
       "fields": "actor (masked address or member name), time, vendor, version, IP <IP>"
     },
     {
-      "event": "vendor.portal.file_opened",
-      "when": "an Admin or Owner opens evidence",
-      "fields": "actor, time, vendor, question id, file name, IP <IP>"
+      "event": "file.viewed / file.downloaded (surface Vendor questionnaire or Vendor portal)",
+      "when": "an Admin or Owner, or the vendor contact in the portal, views or downloads evidence (WS2; replaces vendor.portal.file_opened)",
+      "fields": "actor (name and user id, or the masked visitor or vendor contact), server time, target '<surface> <record id> (record version <n>): <file name> [file <id>, sha256 <hash>]' and '(preview)' for a preview, IP <IP>"
     },
     {
       "event": "vendor.portal.mfa.reset_requested / reset_approved / reset_rejected / reset_withdrawn / vendor.portal.mfa.reset; approval.vendor.portal.mfa-reset.*",
@@ -236,7 +236,7 @@
     },
     {
       "q": "What can a vendor see and do?",
-      "a": "Only its own questionnaire: the customer and vendor names, due date, the questions, its own answers, comments, evidence file names, readiness and any clarification note. It can save drafts, attach evidence (portal), submit, and sign out. It cannot see the customer's data, other vendors or its risk rating, and cannot download evidence files back."
+      "a": "Only its own questionnaire: the customer and vendor names, due date, the questions, its own answers, comments, evidence file names, readiness and any clarification note. It can save drafts, attach evidence (portal), submit, and sign out. It cannot see the customer's data, other vendors or its risk rating. Since WS2 (phase 1b) the vendor contact in the portal can view and download the evidence files now attached to their own questionnaire (second step given, link live; audited as the contact); a Vendor-role member in the workspace attaches no files."
     },
     {
       "q": "Session limits?",
@@ -244,7 +244,7 @@
     },
     {
       "q": "Upload limits?",
-      "a": "Portal only: pdf, doc, docx, odt, txt, xls, xlsx, ods, csv, ppt, pptx, odp, eml, msg (no pictures since phase 1a); the customer company's limit, 4 MB at most; a clean file name; content must match the type; active content and encryption refused (macros, JavaScript, embedded objects, external links, oversized images; email attachments checked the same way); 60 files an hour per address; stored privately; served to the company only through 60-second links. Phase 1a (WS5, owner's decision D2): when SCANNER_URL and SCANNER_API_KEY are set, every upload is sent to the owner's scanner (POST {SCANNER_URL}/scan) before it is stored; infected or a failed scan refuses the file (422, file.refused), and the stored file records scan: Clean with the time. Without a scanner, files are stored as Not scanned, each upload logs upload.scan.skipped and /api/system/ready reports scanner: not configured. A scanner is required before production go-live (CONTROLS DATA-09, SUPABASE.md 4k). Members answer in free text with no files."
+      "a": "Portal only: pdf, doc, docx, odt, txt, xls, xlsx, ods, csv, ppt, pptx, odp, eml, msg (no pictures since phase 1a); the customer company's limit, 4 MB at most; a clean file name; content must match the type; active content and encryption refused (macros, JavaScript, embedded objects, external links, oversized images; email attachments checked the same way); 60 files an hour per address; stored privately; served only by the server (WS2): to the company's admins and owners, and to the vendor contact for their own current files, each view and download audited. Phase 1a (WS5, owner's decision D2): when SCANNER_URL and SCANNER_API_KEY are set, every upload is sent to the owner's scanner (POST {SCANNER_URL}/scan) before it is stored; infected or a failed scan refuses the file (422, file.refused), and the stored file records scan: Clean with the time. Without a scanner, files are stored as Not scanned, each upload logs upload.scan.skipped and /api/system/ready reports scanner: not configured. A scanner is required before production go-live (CONTROLS DATA-09, SUPABASE.md 4k). Members answer in free text with no files."
     },
     {
       "q": "Who reviews the answers?",
@@ -289,7 +289,7 @@
       "sources": [
         {
           "file": "front-end/src/server/ws/vendors.ts",
-          "find": "questionnaires: (await t.list<PortalQuestionnaire>(\"vendor-questionnaire\")).map((x) => portalView(x.data, t.now)),",
+          "find": "questionnaires: (await t.list<PortalQuestionnaire>(\"vendor-questionnaire\")).map((x) => portalView(x.data, t.now, c.actor.role)),",
           "what": "company side"
         },
         {
@@ -627,24 +627,34 @@
         "analyst": "N",
         "employee": "N",
         "auditor": "N",
-        "vendor": "N",
+        "vendor": "C",
         "viewer": "N"
       },
       "notes": {
-        "admin": "Evidence through 60-second links, each audited (vendor.portal.file_opened).",
-        "owner": "Evidence through 60-second links, each audited (vendor.portal.file_opened).",
-        "vendor": "File names are shown; there is no route for the vendor to download files."
+        "admin": "Evidence viewed or downloaded through the server, each audited when served (file.viewed / file.downloaded).",
+        "owner": "Same as admin.",
+        "vendor": "Since WS2: the vendor contact, signed in to the portal with the second step, views and downloads the files now attached to their own questionnaire while its link is live (audited as the contact). A Vendor-role member in the workspace attaches no files."
       },
       "sources": [
         {
-          "file": "front-end/src/server/ws/vendors.ts",
-          "find": "\"POST ws/vendor-questionnaires/:id/files/:q/link\": portalFile",
-          "what": "evidence link route"
+          "file": "front-end/src/lib/fileAccess.ts",
+          "find": "\"vendor-q\": { view: [\"admin\", \"owner\"], download: [\"admin\", \"owner\"] },",
+          "what": "vendor decisions (admins and owners)"
         },
         {
           "file": "front-end/src/server/ws/vendors.ts",
-          "find": "t.audit(\"vendor.portal.file_opened\"",
-          "what": "audited"
+          "find": "refuse(vendorManageBlock(a.role));",
+          "what": "checked again on the record"
+        },
+        {
+          "file": "front-end/src/server/vendorportal.ts",
+          "find": "\"GET vendor-portal/files/:q/:as\": ownFile",
+          "what": "the vendor contact's own current files, second step required, 120 an hour"
+        },
+        {
+          "file": "front-end/src/server/files/serve.ts",
+          "find": "await t.audit(as === \"download\" ? \"file.downloaded\" : \"file.viewed\", what, f.cat);",
+          "what": "audited when the file is served (file.viewed or file.downloaded), with the record version and SHA-256"
         }
       ]
     },
@@ -958,6 +968,100 @@
           "what": "only an Active company that is not closing is served"
         }
       ]
+    },
+    {
+      "action": "View attachment",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "C",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Any portal evidence file: PDF drawn in the viewer, email, CSV and TXT as text previews, Office files: no preview. Audited file.viewed.",
+        "owner": "Same as admin.",
+        "vendor": "The vendor contact in the portal: only the files now attached to their own questionnaire, while its link is live, after the second step; audited as the contact."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/lib/fileAccess.ts",
+          "find": "\"vendor-q\": { view: [\"admin\", \"owner\"], download: [\"admin\", \"owner\"] },",
+          "what": "vendor decisions (admins and owners)"
+        },
+        {
+          "file": "front-end/src/server/files/routes.ts",
+          "find": "refuse(fileUseBlock(surface, c.actor.role, useOf(as)));",
+          "what": "the View or Download rule of the role"
+        },
+        {
+          "file": "front-end/src/server/ws/vendors.ts",
+          "find": "refuse(vendorManageBlock(a.role));",
+          "what": "checked again on the record"
+        },
+        {
+          "file": "front-end/src/server/vendorportal.ts",
+          "find": "\"GET vendor-portal/files/:q/:as\": ownFile",
+          "what": "the vendor contact's own current files, second step required, 120 an hour"
+        },
+        {
+          "file": "front-end/src/server/files/serve.ts",
+          "find": "await t.audit(as === \"download\" ? \"file.downloaded\" : \"file.viewed\", what, f.cat);",
+          "what": "audited when the file is served (file.viewed or file.downloaded), with the record version and SHA-256"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Download attachment",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "C",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "The file's bytes as an attachment from the server; audited file.downloaded.",
+        "owner": "Same as admin.",
+        "vendor": "The same files as View, in the portal only."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/lib/fileAccess.ts",
+          "find": "\"vendor-q\": { view: [\"admin\", \"owner\"], download: [\"admin\", \"owner\"] },",
+          "what": "vendor decisions (admins and owners)"
+        },
+        {
+          "file": "front-end/src/server/files/routes.ts",
+          "find": "refuse(fileUseBlock(surface, c.actor.role, useOf(as)));",
+          "what": "the View or Download rule of the role"
+        },
+        {
+          "file": "front-end/src/server/ws/vendors.ts",
+          "find": "refuse(vendorManageBlock(a.role));",
+          "what": "checked again on the record"
+        },
+        {
+          "file": "front-end/src/server/vendorportal.ts",
+          "find": "\"GET vendor-portal/files/:q/:as\": ownFile",
+          "what": "the vendor contact's own current files, second step required, 120 an hour"
+        },
+        {
+          "file": "front-end/src/server/files/serve.ts",
+          "find": "await t.audit(as === \"download\" ? \"file.downloaded\" : \"file.viewed\", what, f.cat);",
+          "what": "audited when the file is served (file.viewed or file.downloaded), with the record version and SHA-256"
+        }
+      ],
+      "extra": true
     }
   ],
   "gaps": [
