@@ -1129,6 +1129,124 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
     });
   });
 
+  describe("closing a company (0022, GAP-077)", () => {
+    const C = randomUUID(), E = randomUUID(); // a company to close and delete, and one whose closure is cancelled
+    const rita = randomUUID(), sam = randomUUID(), cara = randomUUID(), cole = randomUUID(); // two super admins; an admin and an employee of C
+    const day = 86_400_000; const close = randomUUID(), cancel = randomUUID();
+    const job = { tenantId: null, userId: null, platform: true, system: "retention-purge" as const };
+    const asP = (userId: string) => ({ tenantId: null, userId, platform: true });
+    const block = async (t = C) => (await admin.query<{ b: string | null }>("select public.company_close_block($1, public.app_now_ms()) as b", [t])).rows[0].b;
+    const del = (ctx: Parameters<Db["tx"]>[0] = job) => app.tx(ctx, (q) => q.query<{ r: Record<string, unknown> }>("select public.close_company_delete($1) as r", [C]));
+    const count = async (sql: string, ...args: unknown[]) => (await admin.query<{ n: number }>(`select count(*)::int as n from ${sql}`, args)).rows[0].n;
+    beforeAll(async () => {
+      for (const [id, email, person] of [[rita, "rita.moss@platform.example.test", "Rita Moss"], [sam, "sam.okafor@platform.example.test", "Sam Okafor"], [cara, "cara.lin@c.example.test", "Cara Lin"], [cole, "cole.hart@c.example.test", "Cole Hart"]]) {
+        await admin.query("insert into auth.users (id, email) values ($1, $2)", [id, email]);
+        await admin.query("insert into public.profiles (id, email, person, status, requested_ms) values ($1, $2, $3, 'Active', $4)", [id, email, person, now]);
+      }
+      await admin.query("insert into public.platform_staff (user_id, role, created_ms) values ($1, 'super', $3), ($2, 'super', $3)", [rita, sam, now]);
+      await admin.query("insert into public.tenants (id, ref, name, created_ms) values ($1, 'cust-close', 'Company C', $3), ($2, 'cust-keep', 'Company E', $3)", [C, E, now]);
+      await admin.query("insert into public.memberships (tenant_id, user_id, role, status, created_ms) values ($1, $2, 'admin', 'Active', $4), ($1, $3, 'employee', 'Active', $4)", [C, cara, cole, now]);
+      // the company's workspace, settings, an invitation, a request with a vote, its audit log; and billing the platform keeps
+      await app.tx({ tenantId: C, userId: cara }, async (q) => {
+        await q.query("insert into ws_records (tenant_id, kind, id, data, created_ms, updated_ms) values ($1, 'evidence', 'EV-C1', $2, $3, $3), ($1, 'risk', 'R-C1', '{\"title\":\"Vendor lock-in\"}', $3, $3)",
+          [C, JSON.stringify({ files: [{ path: `${C}/EV/report.pdf` }, { path: `${A}/EV/not-theirs.pdf` }] }), now]);
+        await q.query("insert into audit_log (at_ms, actor, action, target, cat, space, ip, tenant_id, actor_id) values ($1, 'Cara Lin', 'evidence.added', 'Report', 'Evidence', 'ws', '198.51.100.9', $2, $3)", [now, C, cara]);
+      });
+      await admin.query("insert into public.tenant_settings (tenant_id, retention, updated_ms) values ($1, '{}', $2)", [C, now]);
+      await admin.query("insert into public.invitations (id, tenant_id, email, role, status, invited_by, created_ms, expires_ms) values ($1, $2, 'new@c.example.test', 'employee', 'Pending', $3, $4, $5)", [randomUUID(), C, cara, now, now + day]);
+      const wsA = randomUUID();
+      await admin.query("insert into public.approvals (id, tenant_id, kind, title, needs, approver_roles, requested_by, status, created_ms, expires_ms, domain) values ($1, $2, 'q.send', 'Send a questionnaire', 1, '{admin}', $3, 'Pending', $4, $5, 'ws')", [wsA, C, cole, now, now + day]);
+      await admin.query("insert into public.approval_votes (approval_id, by_user, at_ms, reason) values ($1, $2, $3, 'Read every answer')", [wsA, cara, now]);
+      await admin.query("insert into public.platform_records (kind, id, tenant_id, data, created_ms, updated_ms) values ('billing-account', $1::text, $1::uuid, '{\"plan\":\"Professional\"}', $2, $2), ('billing-invoice', 'INV-C-1', $1::uuid, '{\"total\":1200}', $2, $2)", [C, now]);
+    });
+
+    it("only the purge job may delete, and only after an approved closure by a second super admin and 30 days; the deletion keeps billing; a rerun changes nothing", async () => {
+      // only the job
+      expect(await code(del({ tenantId: C, userId: cara }))).toBe("42501");
+      expect(await code(del(asP(rita)))).toBe("42501");
+      expect(await code(del({ ...job, system: "billing-webhook" as never }))).toBe("42501");
+      // refused without an approval
+      expect(await block()).toBe("no approved closure is open for this company");
+      expect(await code(del())).toBe("42501");
+      await admin.query("insert into public.platform_records (kind, id, tenant_id, data, created_ms, updated_ms) values ('company-closure', $1::text, $1::uuid, $2, $3, $3)", [C, JSON.stringify({ status: "Window", approvalId: close, previousStatus: "Active" }), now]);
+      expect(await block()).toBe("the closure has no approved request");
+      await admin.query("insert into public.approvals (id, kind, title, needs, approver_roles, requested_by, status, created_ms, expires_ms, domain, payload) values ($1, 'platform-company-close', 'Close company C', 1, '{super}', $2, 'Pending', $3, $4, 'admin', $5)", [close, rita, now, now + day, JSON.stringify({ companyId: C })]);
+      // closing without a second super admin's vote is refused, even elevated
+      await admin.query("insert into public.elevations (user_id, reason, ticket, started_ms, expires_ms) values ($1, 'Closing company C at contract end', 'OPS-22', $3, $4), ($2, 'Closing company C at contract end', 'OPS-22', $3, $4)", [rita, sam, Date.now() - 1000, Date.now() + 3_500_000]);
+      expect(await code(app.tx(asP(sam), (q) => q.query("select public.platform_close_company($1, $2)", [C, close])))).toBe("42501");
+      await admin.query("update public.approvals set status = 'Approved' where id = $1", [close]);
+      expect(await block()).toBe("the request was not approved by a second super admin");
+      // refused by the requester: the approvals guard (0003) never records their vote
+      expect(await code(admin.query("insert into public.approval_votes (approval_id, by_user, at_ms, reason) values ($1, $2, $3, 'Approving my own request')", [close, rita, Date.now()]))).toMatch(/segregation of duties/);
+      await admin.query("insert into public.approval_votes (approval_id, by_user, at_ms, reason) values ($1, $2, $3, 'Contract end confirmed')", [close, sam, Date.now() - 29 * day]);
+      expect(await block()).toBe("the company is not suspended for its closure");
+      // the approval's own step: an elevated super admin suspends it (not without an elevation)
+      expect(await code(app.tx({ tenantId: null, userId: cara, platform: true }, (q) => q.query("select public.platform_close_company($1, $2)", [C, close])))).toBe("42501");
+      await admin.query("update public.platform_records set data = jsonb_set(data, '{status}', '\"Cancelled\"'), version = version + 1 where kind = 'company-closure' and id = $1", [C]);
+      expect((await app.tx(asP(sam), (q) => q.query<{ p: string }>("select public.platform_close_company($1, $2) as p", [C, close])))[0].p).toBe("Active");
+      await admin.query("update public.platform_records set data = jsonb_set(data, '{status}', '\"Window\"'), version = version + 1 where kind = 'company-closure' and id = $1", [C]);
+      expect((await admin.query("select status from public.tenants where id = $1", [C])).rows[0].status).toBe("Suspended");
+      // during the window: no reactivation over it; the admin (only they, only for themselves) may export; refused before 30 days
+      expect((await app.tx(asP(sam), (q) => q.query<{ ok: boolean }>("select public.platform_set_company_status($1, 'Active', 'Customer renewed the contract') as ok", [C])))[0].ok).toBe(false);
+      const access = await app.tx({ tenantId: null, userId: cara }, (q) => q.query<{ ref: string; role: string; export_until: string }>("select ref, role, export_until from public.closing_company_access($1)", [cara]));
+      expect(access.map((x) => [x.ref, x.role])).toEqual([["cust-close", "admin"]]); expect(Number(access[0].export_until)).toBeGreaterThan(Date.now());
+      expect(await app.tx({ tenantId: null, userId: cole }, (q) => q.query("select * from public.closing_company_access($1)", [cole]))).toEqual([]); // an employee
+      expect(await app.tx({ tenantId: null, userId: cole }, (q) => q.query("select * from public.closing_company_access($1)", [cara]))).toEqual([]); // someone else
+      expect(await block()).toBe("the 30-day export window has not ended");
+      expect(await code(del())).toBe("42501");
+      expect(await count("public.ws_records where tenant_id = $1", C)).toBe(2);
+
+      // after 30 days: deleted, platform entry first, billing kept
+      await admin.query("update public.approval_votes set at_ms = $2 where approval_id = $1", [close, Date.now() - 31 * day]);
+      expect(await block()).toBeNull();
+      const before = (await admin.query<{ n: string }>("select max(seq) as n from public.audit_log")).rows[0].n;
+      const r = await new PgPlatform(app).deleteClosedCompany(C);
+      expect(r).toMatchObject({ tenantId: C, deleted: true, already: false, paths: [`${C}/EV/report.pdf`] });
+      expect(r.result).toMatchObject({ records: 2, memberships: 2, invitations: 1, requests: 1, settings: 1, auditEntries: 2 }); // evidence.added and tenant.closing
+      for (const t of ["ws_records", "ws_counters", "approvals", "invitations", "memberships", "tenant_settings", "audit_log"]) expect(await count(`public.${t} where tenant_id = $1`, C), t).toBe(0);
+      expect(await count("public.audit_chain where scope = $1", C)).toBe(0);
+      expect((await admin.query("select status from public.tenants where id = $1", [C])).rows[0].status).toBe("Closed");
+      expect(await count("public.platform_records where tenant_id = $1 and kind like 'billing-%'", C)).toBe(2);
+      expect((await admin.query("select data->>'status' as s from public.platform_records where kind = 'company-closure' and id = $1", [C])).rows[0].s).toBe("Deleted");
+      const plog = (await admin.query("select action from public.audit_log where seq > $1 and tenant_id is null order by seq", [before])).rows.map((x) => x.action);
+      expect(plog).toEqual(["platform.company.deleting", "platform.company.deleted"]);
+      expect((await admin.query("select public.audit_verify('platform') as bad")).rows[0].bad).toBeNull();
+      expect((await app.tx(ctxA(), (q) => q.query<{ bad: string | null }>("select public.company_audit_verify() as bad")))[0].bad).toBeNull(); // another company's chain
+      expect(await count("public.memberships where tenant_id = $1", A)).toBeGreaterThan(0);
+      // idempotent: a second run changes nothing
+      const last = (await admin.query<{ n: string }>("select max(seq) as n from public.audit_log")).rows[0].n;
+      const again = await new PgPlatform(app).deleteClosedCompany(C);
+      expect(again).toMatchObject({ deleted: false, already: true, paths: [] });
+      expect((await admin.query<{ n: string }>("select max(seq) as n from public.audit_log")).rows[0].n).toBe(last); // not even a log entry
+      expect(await count("public.audit_log where action = 'platform.company.deleted'")).toBe(1);
+      // the audit log stays append-only for everyone else
+      expect(await code(admin.query("delete from public.audit_log where tenant_id = $1", [A]))).toMatch(/append-only/);
+    });
+
+    it("a cancellation needs a second super admin and gives the company back its status; the functions are the application role's only", async () => {
+      await admin.query("update public.tenants set status = 'Suspended' where id = $1", [E]);
+      await admin.query("insert into public.platform_records (kind, id, tenant_id, data, created_ms, updated_ms) values ('company-closure', $1::text, $1::uuid, $2, $3, $3)", [E, JSON.stringify({ status: "Window", approvalId: randomUUID(), previousStatus: "Active" }), now]);
+      await admin.query("insert into public.approvals (id, kind, title, needs, approver_roles, requested_by, status, created_ms, expires_ms, domain, payload) values ($1, 'platform-company-close-cancel', 'Cancel closing E', 1, '{super}', $2, 'Approved', $3, $4, 'admin', $5)", [cancel, rita, now, now + day, JSON.stringify({ companyId: E })]);
+      expect(await code(app.tx(asP(sam), (q) => q.query("select public.platform_cancel_company_close($1, $2)", [E, cancel])))).toBe("42501"); // no second super admin's vote
+      await admin.query("insert into public.approval_votes (approval_id, by_user, at_ms, reason) values ($1, $2, $3, 'Customer renewed the contract')", [cancel, sam, Date.now()]);
+      expect(await code(app.tx({ tenantId: null, userId: cara, platform: true }, (q) => q.query("select public.platform_cancel_company_close($1, $2)", [E, cancel])))).toBe("42501"); // not an elevated super admin
+      expect((await app.tx(asP(sam), (q) => q.query<{ b: string }>("select public.platform_cancel_company_close($1, $2) as b", [E, cancel])))[0].b).toBe("Active");
+      expect((await admin.query("select status from public.tenants where id = $1", [E])).rows[0].status).toBe("Active");
+      const priv = async (role: string, fn: string) => (await admin.query<{ ok: boolean }>("select has_function_privilege($1, $2, 'execute') as ok", [role, fn])).rows[0].ok;
+      for (const fn of ["public.close_company_delete(uuid)", "public.company_close_block(uuid, bigint)", "public.platform_close_company(uuid, uuid)", "public.platform_cancel_company_close(uuid, uuid)", "public.closing_company_access(uuid)"]) {
+        expect(await priv("selvara_app", fn), fn).toBe(true);
+        for (const r of ["anon", "authenticated", "service_role"]) expect(await priv(r, fn), `${r} ${fn}`).toBe(false);
+      }
+      expect(await priv("selvara_app", "public.company_close_approved_ms(uuid, text)")).toBe(false);
+      await admin.query("update public.elevations set ended_ms = expires_ms where ended_ms is null");
+    });
+
+    it("is safe to run again", async () => {
+      await admin.query(readFileSync(path.join(MIGRATIONS, "0022_company_closure.sql"), "utf8"));
+      expect((await admin.query("select status from public.tenants where id = $1", [C])).rows[0].status).toBe("Closed");
+    });
+  });
+
   describe("schema check and request context", () => {
     it("works at the current schema and fails closed when the database is older than the code", async () => {
       expect(await app.schemaVersion()).toBe(SCHEMA_VERSION);
