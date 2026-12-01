@@ -913,7 +913,7 @@
       ],
       "risk": "M",
       "recommendation": "Decide and record whether MFA and signature scanning are required for vendors; implement them or update the checklist and SOD_MATRIX to the controls as built.",
-      "fixed": "#PR (not yet released) (authenticator app built; malware scanning an accepted risk, documented)"
+      "fixed": "#173 (not yet released) (authenticator app built; malware scanning an accepted risk, documented)"
     },
     {
       "id": "GAP-056",

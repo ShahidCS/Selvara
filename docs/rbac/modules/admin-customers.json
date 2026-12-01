@@ -1256,7 +1256,7 @@
       ],
       "risk": "M",
       "recommendation": "Add a four-eyes 'close company' request (two elevated super admins) that suspends access, opens a 30-day export window, then deletes the workspace, files, settings and audit chain with a platform-level audit entry, keeping billing records as the law requires.",
-      "fixed": "#PR (not yet released)"
+      "fixed": "#173 (not yet released)"
     },
     {
       "id": "GAP-078",
