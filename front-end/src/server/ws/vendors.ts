@@ -9,19 +9,25 @@
    requester is told; for a Critical vendor the admin or owner who starts the approval is its first approver and a second, different
    person completes it (SOD_MATRIX: "Critical needs a second approver"; the demonstration needed three people). "Send questionnaire" sends the company's vendor questionnaire to a member with the Vendor role (the vendor's contact);
    they answer it in their own workspace, and it locks when submitted until an admin or owner reopens it with a note. People are compared by
-   user id. */
+   user id.
+   A vendor portal contact who lost both their authenticator app and their recovery codes: a company admin asks to reset it (the contact's
+   address as the company holds it, a reason, the password confirmed), and a different admin or owner approves it, also with the password
+   confirmed (four-eyes `vendor.portal.mfa-reset`; never the requester). The approval empties the contact's authenticator record in the same
+   unit of work (server/vendorportal.ts resetContactMfa: key and recovery codes gone, open portal sessions end) and the contact is emailed
+   once it committed, without any secret. */
 import { isLogoDataUrl } from "@/lib/logoImage";
-import { VENDOR_CRITICAL_TTL_H, VENDOR_FINDING_SEVS, VENDOR_OUTCOMES, VENDOR_TIER_LIST, VENDOR_TIER_MONTHS, addMonthsIso, certStateOf, isoDayOf, vendorManageBlock, vendorScore } from "@/lib/rulesWs";
+import { MFA_RESET_TTL_H, VENDOR_CRITICAL_TTL_H, VENDOR_FINDING_SEVS, VENDOR_OUTCOMES, VENDOR_TIER_LIST, VENDOR_TIER_MONTHS, addMonthsIso, certStateOf, isoDayOf, roleBlock, vendorManageBlock, vendorScore } from "@/lib/rulesWs";
+import { reasonBlock } from "@/lib/rules";
 import seed from "@/data/trustSeed.json";
 import type { Deps } from "../types";
-import { approvalsView, invalid, membersOf, missing, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
+import { approvalsView, invalid, membersOf, missing, ok, refuse, stepUp, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
 import { pendingOf, registerFourEyes } from "./foureyes";
 import type { VendorRequest } from "./insight";
 import type { Actor, Rec, WsTx } from "./store";
 import { isEmail } from "@/lib/security";
-import { mailConfigured } from "../mail";
+import { mailConfigured, maskEmail, sendMail } from "../mail";
 import { workEmailBlock } from "../visitor";
-import { mailPortal, newPortal, PORTAL_QUESTIONS, portalReadiness, type PortalQuestionnaire } from "../vendorportal";
+import { mailPortal, mfaId, mfaNow, newPortal, PORTAL_QUESTIONS, portalReadiness, resetContactMfa, type PortalQuestionnaire } from "../vendorportal";
 
 /** A questionnaire as the company sees it: a portal one without its link hash, file locations or clarification base. */
 const portalView = (q: PortalQuestionnaire, now: number) => {
@@ -43,7 +49,18 @@ export interface VendorQuestionnaire {
   id: string; vendorId: string; vendor: string; contact: string; contactId: string; customer: string; questions: { q: string; required: boolean }[]; answers: string[];
   status: "Sent" | "Submitted" | "Reopened"; sentBy: string; sentById: string; at: string; submittedAt?: string; note?: string;
 }
-export const VENDOR_KINDS = ["vendor.request.critical", "vendor.gate", "vendor.tier", "vendor.waiver"];
+export const VENDOR_MFA_RESET = "vendor.portal.mfa-reset";
+export const VENDOR_KINDS = ["vendor.request.critical", "vendor.gate", "vendor.tier", "vendor.waiver", VENDOR_MFA_RESET];
+/** The questionnaires this company sent to a portal contact's address (how the company holds the contact). */
+const portalQs = async (t: WsTx, email: string) => (await t.list<PortalQuestionnaire>("vendor-questionnaire")).map((x) => x.data).filter((q) => !!email && q.portal?.email === email);
+/** The company's vendor portal contacts (admins and owners): their vendors, whether an authenticator app is set up, and a pending reset. */
+async function portalContacts(t: WsTx, pending: { kind: string; id: string; payload: Record<string, unknown> }[]) {
+  const by = new Map<string, Set<string>>();
+  for (const x of await t.list<PortalQuestionnaire>("vendor-questionnaire")) { const e = x.data.portal?.email; if (e) by.set(e, (by.get(e) ?? new Set()).add(x.data.vendor)); }
+  const out = [];
+  for (const [email, vendors] of by) out.push({ email, vendors: [...vendors], mfa: (await mfaNow(t, email)).enrolled, resetPending: pending.find((a) => a.kind === VENDOR_MFA_RESET && a.payload.contact === mfaId(email))?.id ?? null });
+  return out;
+}
 const day = (ms: number) => isoDayOf(ms);
 const fmt = (iso: string) => new Date(iso + "T00:00:00Z").toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
 /** "Overdue 9d" or "14 Feb 2027": the text every screen reads. */
@@ -105,6 +122,20 @@ registerFourEyes("vendor.waiver", { mod: "vendors", apply: async (_d, t, a, by) 
   await save(t, rec);
   await t.audit("vendor.waiver.approved", `${a.payload.type} for ${v.name} until ${expires} (approved by ${by}; ref ${a.id})`, "Vendor");
 } });
+/** A vendor contact's authenticator reset: applied in the approval's unit of work (the record emptied, every portal session of the contact
+ *  ends at its next request). Refused (the approval rolls back) when the address no longer holds a questionnaire or has nothing to reset. */
+registerFourEyes(VENDOR_MFA_RESET, { mod: "vendors", stepUp: true, apply: async (d, t, a, by) => {
+  const email = String(a.payload.email ?? ""); const who = `Vendor contact ${maskEmail(email)} (${String(a.payload.vendors ?? "")})`;
+  const qs = await portalQs(t, email); if (!qs.length) invalid("This address no longer answers any questionnaire of your company. Reject this request.");
+  if (!(await resetContactMfa(t, email))) invalid("This contact has no authenticator app to reset any more. Reject this request.");
+  await t.audit("vendor.portal.mfa.reset_approved", `${who}; requested by ${a.requestedByName}; approved by ${by}; request ${a.id}`, "Vendor");
+  await t.audit("vendor.portal.mfa.reset", `${who}: authenticator app and recovery codes removed, open portal sessions ended; they add an app at their next sign-in; request ${a.id}`, "Vendor");
+  // the contact is told (no secret, no link): as for a member's reset, sent last in the approval's unit of work; a mail failure never undoes it
+  await sendMail(d, email, { t: "vendor-mfa-reset", company: qs[0].customer }, { tenantId: t.actor.tenantId, actor: "System", ip: "system" });
+}, closed: async (t, a, how, reason) => {
+  const who = `Vendor contact ${maskEmail(String(a.payload.email ?? ""))} (${String(a.payload.vendors ?? "")})`;
+  await t.audit(how === "rejected" ? "vendor.portal.mfa.reset_rejected" : "vendor.portal.mfa.reset_withdrawn", `${who}; request ${a.id}${reason ? `; reason: ${reason}` : ""}`, "Vendor");
+} });
 
 export function vendorRoutes(h: WsHelpers) {
   const tx = <T,>(d: Deps, c: { actor: Actor }, w: (t: WsTx) => Promise<T>) => d.ws.tx(c.actor, d.now(), w);
@@ -125,6 +156,7 @@ export function vendorRoutes(h: WsHelpers) {
       questionnaires: (await t.list<PortalQuestionnaire>("vendor-questionnaire")).map((x) => portalView(x.data, t.now)),
       mail: mailConfigured(d),
       contacts: ms.filter((m) => m.role === "vendor").map((m) => ({ id: m.id, name: m.name })),
+      portalContacts: manager ? await portalContacts(t, pending) : [],
       approvals: await approvalsView(t, VENDOR_KINDS, names),
     };
   })));
@@ -346,6 +378,29 @@ export function vendorRoutes(h: WsHelpers) {
     return ok({ ok: true, emailed });
   });
 
+  /** Asks to reset a vendor portal contact's authenticator app (company admins; the password confirmed). A different admin or owner approves. */
+  const contactMfaReset = wsRoute(h, "vendors", async (d, r, c) => {
+    const me = c.actor; refuse(roleBlock(me.role, "asking to reset a vendor contact's authenticator app", "admin"));
+    const email = str(r.body.email, 254).trim().toLowerCase(); if (!isEmail(email)) invalid("Enter the contact's email address.");
+    const reason = txt(r.body.reason, 300); const bad = reasonBlock(reason); if (bad) invalid(bad);
+    await stepUp(d, c);
+    const ms = await membersOf(d, me);
+    return tx(d, c, async (t) => {
+      await sweepApprovals(t, VENDOR_KINDS);
+      const qs = await portalQs(t, email); if (!qs.length) missing("Vendor contact"); // only an address the company sent a questionnaire to
+      if (!(await mfaNow(t, email)).enrolled) invalid("This contact has no authenticator app yet. They add one at their next sign-in.");
+      if ((await pendingOf(t, [VENDOR_MFA_RESET])).some((a) => a.payload.contact === mfaId(email))) invalid("A reset is already waiting for approval for this contact.");
+      const others = ms.filter((m) => ["admin", "owner"].includes(m.role) && m.id !== me.id);
+      if (!others.length) invalid("A different company admin or owner must approve this reset, and your company has none.");
+      const vendors = [...new Set(qs.map((q) => q.vendor))].join(", ").slice(0, 120);
+      const a = await t.request({ kind: VENDOR_MFA_RESET, title: `Reset the authenticator app of vendor contact ${email} (${vendors})`, subject: mfaId(email),
+        payload: { email, contact: mfaId(email), vendors, reason }, needs: 1, approverRoles: ["admin", "owner"], forbid: [], ttlMs: MFA_RESET_TTL_H * 3600_000 });
+      await t.audit("vendor.portal.mfa.reset_requested", `Vendor contact ${maskEmail(email)} (${vendors}); reason: ${reason}; request ${a.id}`, "Vendor");
+      for (const m of others) await t.notify(m.id, `${me.name} asked to reset a vendor contact's authenticator app (${vendors}). A different admin or owner approves it in Vendors.`);
+      return ok({ id: a.id });
+    });
+  });
+
   /* ----- the vendor's own view (role Vendor, through Questionnaires) ----- */
   const mine = async (t: WsTx, id: string, me: string) => {
     const rec = (await t.get<VendorQuestionnaire>("vendor-questionnaire", str(id, 20))) ?? missing("Questionnaire");
@@ -374,7 +429,7 @@ export function vendorRoutes(h: WsHelpers) {
     "POST ws/vendors/:id/gate": gate, "POST ws/vendors/:id/certificates": cert, "POST ws/vendors/:id/waivers": waiver, "POST ws/vendors/:id/findings": finding,
     "POST ws/vendors/:id/findings/:fid/close": closeFinding, "POST ws/vendors/:id/reassessments": reassess, "POST ws/vendors/:id/tier": tier, "POST ws/vendors/:id/logo": logo, "POST ws/vendors/:id/questionnaire": sendQ,
     "POST ws/vendor-questionnaires/:id/reopen": reopenQ, "POST ws/vendors/:id/questionnaire/email": sendQByEmail, "POST ws/vendor-questionnaires/:id/link": portalRelink,
-    "POST ws/vendor-questionnaires/:id/files/:q/link": portalFile,
+    "POST ws/vendor-questionnaires/:id/files/:q/link": portalFile, "POST ws/vendor-contacts/mfa-reset": contactMfaReset,
     "POST ws/vendor-questionnaires/:id/answers": answer(false), "POST ws/vendor-questionnaires/:id/submit": answer(true),
   };
 }

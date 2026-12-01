@@ -70,11 +70,11 @@
     },
     {
       "name": "Suspended",
-      "meaning": "Every member loses access at their next request (membership lookups require an Active company); data is kept; no support session can open."
+      "meaning": "Every member loses access at their next request (membership lookups require an Active company); data is kept; no support session can open. Its vendor portal, public Trust Center and API keys are not available and it is not invoiced or charged (owner decision); reactivating it gives all of it back."
     },
     {
       "name": "Closed",
-      "meaning": "Set when a closed company's workspace has been deleted after its closure (GAP-077); its code and name stay, with its billing records. During the 30-day export window before that, the company is Suspended with an open closure."
+      "meaning": "Set when a closed company's workspace has been deleted after its closure (GAP-077); its code and name stay, with its billing records. During the 30-day export window before that, the company is Suspended with an open closure. Its vendor portal, public Trust Center, API keys and webhooks are not available and its billing stops in that window; its admins and owners see a banner with the window's end."
     },
     {
       "name": "Question: Open / Answered / Closed",
@@ -919,7 +919,7 @@
         "viewer": "N"
       },
       "notes": {
-        "super": "Elevated; reason >= 10 characters; only an Active company; applied when a second elevated super admin approves; members lose access at their next request."
+        "super": "Elevated; reason >= 10 characters; only an Active company; applied when a second elevated super admin approves; members lose access at their next request. While suspended the company's vendor portal answers \"not available\", its public Trust Center and API keys are refused, and no invoice or payment link is issued; reactivation restores them."
       },
       "sources": [
         {
@@ -951,6 +951,16 @@
           "file": "front-end/src/server/admin.ts",
           "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? fn(d, r, c) : err(403, \"Not permitted.\")));",
           "what": "Admin Console routes (admin.ts): platform staff only, 403 for any company session"
+        },
+        {
+          "file": "front-end/src/server/closing.ts",
+          "find": "export async function companyStopped(d: Deps, tenantId: string): Promise<boolean> {",
+          "what": "only an Active company that is not closing is served"
+        },
+        {
+          "file": "front-end/src/server/billing.ts",
+          "find": "if (companyStatus === \"Suspended\") return \"the company is suspended\";",
+          "what": "billing stops"
         }
       ],
       "extra": true
@@ -1199,7 +1209,7 @@
         "viewer": "N"
       },
       "notes": {
-        "super": "Elevated; reason of 15+ characters and a ticket; Active or Suspended company with no open closure (cancel: only during the 30 days); applied when a different elevated super admin approves (never the requester); suspends at once, or restores the earlier status."
+        "super": "Elevated; reason of 15+ characters and a ticket; Active or Suspended company with no open closure (cancel: only during the 30 days); applied when a different elevated super admin approves (never the requester); suspends at once, or restores the earlier status. During the export window the company's vendor portal, public Trust Center, API keys and webhooks answer \"not available\" and billing stops; cancelling gives everything back."
       },
       "sources": [
         {
@@ -1221,6 +1231,16 @@
           "file": "front-end/src/server/core.ts",
           "find": "if (c.a.closing && r.method !== \"GET\" && !CLOSING_WRITES.has(r.route ?? \"\")) return err(403, closingOnly(c.a.closing.exportUntil));",
           "what": "in the export window: read and export only"
+        },
+        {
+          "file": "front-end/src/server/closing.ts",
+          "find": "export async function companyClosing(d: Deps, tenantId: string): Promise<boolean> {",
+          "what": "the closure's export window, read in the company's own context"
+        },
+        {
+          "file": "front-end/src/components/kit/ClosingBanner.tsx",
+          "find": "export function ClosingBanner({ exportUntil, role }: { exportUntil: number; role: string }) {",
+          "what": "the admins' and owners' banner"
         }
       ],
       "extra": true

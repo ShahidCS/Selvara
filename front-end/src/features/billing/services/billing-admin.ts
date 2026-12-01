@@ -118,6 +118,7 @@ export function invoiceAction(cid: string, invId: string, action: InvoiceAction)
     guard(action === "Void" ? "voiding an invoice" : "payment retries"); const c = findCustomer(cid); if (!c) throw new ApiError(404, "Unknown customer");
     const iv = c.invoices.find((x: any) => x.id === invId); if (!iv) throw new ApiError(404, "Unknown invoice");
     if (action === "Retry" && iv.status !== "Past due") throw new SodError("Invoice is not past due.");
+    if (action === "Retry" && billingStopped(c)) { audit("invoice.payment_retry.refused", iv.id + ", " + c.name + ": the company is " + stoppedWord(c), { tenant: cid }); throw new SodError(BILLING_STOPPED); }
     if (action === "Void" && iv.status === "Void") throw new SodError("Invoice is already void.");
     if (action === "Void") { audit("invoice.voided", iv.id + ", " + c.name, { tenant: cid, before: iv.status, after: "Void" }); iv.status = "Void"; }
     else audit("invoice.payment_retried", iv.id + ", " + c.name, { tenant: cid });
@@ -198,11 +199,17 @@ export function decideFinance(id: string, ok: boolean, reason: string) {
 export function withdrawFinance(id: string) {
   return viaApi<Approval>(() => withdrawAdminApproval(PREFIX, id), () => post<Approval>(`/billing/approvals/${encodeURIComponent(id)}/withdraw`, {}));
 }
-/** Prototype: the "due" set for issueInvoices (everyone not on Trial). Nothing is generated in the demo. */
-export const dueCustomers = () => Object.values(CUSTOMERS).filter((c: any) => c.status !== "Trial");
+/** As on the server (server/billing.ts billingStop): billing stops for a suspended customer (owner decision), one with an open closure and a
+ *  closed one; the invoices already issued stay. Reactivating it, or cancelling the closure, bills normally again. */
+const stoppedWord = (c: any) => (c?.status === "Closed" || c?.closure?.status === "Deleted" ? "closed" : c?.closure?.status === "Window" ? "closing" : "suspended");
+export const billingStopped = (c: any): boolean => c?.status === "Suspended" || c?.status === "Closed" || c?.closure?.status === "Window" || c?.closure?.status === "Deleted";
+export const BILLING_STOPPED = "Billing has stopped for this company: it is suspended, closing or closed. Invoices already issued are kept.";
+/** Prototype: the "due" set for issueInvoices (everyone not on Trial, and not suspended, closing or closed). Nothing is generated in the demo. */
+export const dueCustomers = () => Object.values(CUSTOMERS).filter((c: any) => c.status !== "Trial" && !billingStopped(c));
 export function issueInvoices() {
   return viaApi<number>(() => {
     guard("issuing invoices"); const n = dueCustomers().length;
+    for (const c of Object.values(CUSTOMERS).filter(billingStopped) as any[]) audit("invoice.refused", `${c.name}: no invoice issued, the company is ${stoppedWord(c)}`, { tenant: c.id });
     audit("invoices.issued", n + " customers, " + nowStampUTC().slice(0, 7), { basis: "Contract" }); return n;
   }, () => post<number>("/billing/invoices/issue", {}));
 }

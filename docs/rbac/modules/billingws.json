@@ -180,6 +180,10 @@
     {
       "q": "Does anything need a second person?",
       "a": "Nothing on the company side. A plan decision is one elevated super admin. On the platform side, credits, refunds and manual paid marks above USD 1,000 (or in a currency without an applied rate), every write-off and every price-list change need a second elevated super admin."
+    },
+    {
+      "q": "Paying while the company is suspended or closing?",
+      "a": "Refused (\"Billing has stopped for this company\"), audited as invoice.payment_refused; a suspended company's members cannot sign in and a closing company's admins can only read and export anyway. Issued invoices stay visible."
     }
   ],
   "demoDifferences": [
@@ -659,6 +663,31 @@
       "notes": {},
       "sources": [],
       "extra": true
+    },
+    {
+      "action": "Pay an invoice while the company is suspended or closing",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Refused while the company is suspended, closing or otherwise not Active; issued invoices stay readable."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/billingws.ts",
+          "find": "if (c.a.closing || (await companyStopped(d, c.actor.tenantId))) {",
+          "what": "no new charge"
+        }
+      ]
     }
   ],
   "gaps": []

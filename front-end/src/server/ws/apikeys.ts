@@ -19,6 +19,7 @@ import { pendingOf, registerFourEyes } from "./foureyes";
 import { lapseEmergencies } from "./policies";
 import { WsConflict, type Actor, type WsTx } from "./store";
 import { deliverOne, seal, unseal, WEBHOOK_EVENTS, type Webhook } from "./webhooks";
+import { companyClosing, NOT_AVAILABLE } from "../closing";
 
 export const KEY_SCOPES = ["Read", "Read/Write"];
 export const KEY_DAYS = [30, 90, 365];
@@ -270,6 +271,8 @@ const keyParts = (auth: string | undefined) => {
 async function keyActor(d: Deps, r: Req, write: boolean): Promise<{ actor: Actor; key: ApiKey } | Res> {
   const p = keyParts(r.headers.authorization); if (!p) return err(401, "Send an API key: Authorization: Bearer sel_...");
   const tenantId = await d.dir.companyByCode(p.ref); if (!tenantId) return err(401, "This API key is not valid.");
+  // a closing company's API answers nothing (its suspension already hides it from companyByCode; this holds even if it did not)
+  if (await companyClosing(d, tenantId)) return err(403, NOT_AVAILABLE);
   const probe: Actor = { id: "", name: "API", role: "admin", tenantId, ip: r.ip };
   const k = await d.ws.tx(probe, d.now(), async (t) => (await t.get<ApiKey>("api-key", p.id))?.data ?? null);
   const want = Buffer.from(hashKey(d.secret, p.full), "hex"); const have = Buffer.from(k?.hash ?? "", "hex");

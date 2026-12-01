@@ -11,7 +11,8 @@
      approved. Questions to the chatbot: 20 an hour per network address, answered only from verified answers.
    - Subscriptions: verified addresses only; each update email carries a one-click unsubscribe link. A new public document is emailed to
      subscribers after its publication was approved and committed.
-   - Everything a visitor does is written to the company's audit log as "Visitor <masked address>" (or "Public visitor"). */
+   - Everything a visitor does is written to the company's audit log as "Visitor <masked address>" (or "Public visitor").
+   - A closing company (its closure's export window, server/closing.ts) has no public page: every route answers "not available". */
 import { scalarText } from "@/server/text";
 import { createHash, randomBytes } from "node:crypto";
 import type { Req, Res } from "./core";
@@ -23,6 +24,7 @@ import type { Answer } from "./ws/questionnaires";
 import { WsConflict, WsRefused, type Actor, type WsTx } from "./ws/store";
 import { accountFor, accountsOf, activity, personAccess, blockedBy, botAnswer, labelOf, NEEDS_PERSON, pageView, settings, visitorKey, type Chat, type Resource, type Settings, type TrustRequest } from "./ws/trust";
 import { isNdaDoc, NDA_DOCS, sectionsOf } from "@/lib/trustSections";
+import { companyClosing } from "./closing";
 
 const ok = (body?: unknown, cookies?: string[]): Res => ({ status: body === undefined ? 204 : 200, body, cookies });
 const err = (status: number, error: string): Res => ({ status, body: { error } });
@@ -33,8 +35,14 @@ const NOT_PUBLIC = "This Trust Center is not public.";
 const NO_MAIL = "Verifying an address needs email, which this Trust Center has not set up yet.";
 interface Sub { email: string; at: string; token: string }
 
-/** The company of a public page: its code must belong to an active company whose page is on. */
-async function companyOf(d: Deps, ref: unknown): Promise<string | null> { const code = s(ref, 40).toLowerCase(); return /^[a-z0-9-]{2,40}$/.test(code) ? d.dir.companyByCode(code) : null; }
+const NOT_AVAILABLE_PAGE = "This Trust Center is not available.";
+/** The company of a public page: its code must belong to an active company whose page is on, and not a closing one (GAP-077 follow-up). */
+async function companyOf(d: Deps, ref: unknown): Promise<string | null> {
+  const code = s(ref, 40).toLowerCase(); const id = /^[a-z0-9-]{2,40}$/.test(code) ? await d.dir.companyByCode(code) : null;
+  // a closing company's page, requests, NDA and documents are not available (its suspension already hides it; this holds even if it did not)
+  if (id && (await companyClosing(d, id))) throw new WsRefused(NOT_AVAILABLE_PAGE, 403);
+  return id;
+}
 const actorFor = (tenantId: string, ip: string, v?: Visitor | null): Actor => ({ id: "", name: v ? `Visitor ${maskEmail(v.email)}` : "Public visitor", role: "viewer", tenantId, ip });
 /** Runs `work` for a company whose public page is on; null when it is not. */
 async function onPage<T>(d: Deps, r: Req, ref: unknown, work: (t: WsTx, tenantId: string, page: { name: string; ref: string }, v: Visitor | null) => Promise<T>): Promise<T | null> {

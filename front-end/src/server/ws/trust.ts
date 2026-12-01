@@ -39,6 +39,7 @@ import type { Answer } from "./questionnaires";
 import type { Actor, Rec, WsTx } from "./store";
 import type { Vendor } from "./vendors";
 import { mailConfigured, sendMail } from "../mail";
+import { companyClosing, NOT_AVAILABLE } from "../closing";
 
 export interface Resource { id: string; name: string; access: "Public" | "On request, NDA"; status: "Active"; editedBy: string; editedById: string; approvedBy?: string; at: string; file?: { path: string; name: string; size: number; type: string } }
 /** One viewer of an account: `key` is `u:<user id>` for a member or `e:<keyed hash of the address>` for a visitor; `email` is for display
@@ -189,7 +190,12 @@ export function trustRoutes(h: WsHelpers) {
     refuse(trustManageBlock(c.actor.role));
     return tx(d, c, async (t) => { await sweepApprovals(t, TRUST_KINDS); return ok((await fn(d, t, r.body, r.path, c.actor)) ?? { ok: true }); });
   });
-  const visitor = (fn: (d: Deps, t: WsTx, b: Record<string, unknown>, p: string[], a: Actor) => Promise<unknown>) => wsRoute(h, "trust", async (d, r, c) => tx(d, c, async (t) => ok(await fn(d, t, r.body, r.path, c.actor))));
+  /** What members outside administration do (documents, NDA, requests, questions). While the company is closing (its closure's export
+   *  window, server/closing.ts) none of it is available; its admins and owners keep reading and exporting. */
+  const visitor = (fn: (d: Deps, t: WsTx, b: Record<string, unknown>, p: string[], a: Actor) => Promise<unknown>) => wsRoute(h, "trust", async (d, r, c) => {
+    if (trustManageBlock(c.actor.role) && (c.a.closing || (await companyClosing(d, c.actor.tenantId)))) refuse(NOT_AVAILABLE);
+    return tx(d, c, async (t) => ok(await fn(d, t, r.body, r.path, c.actor)));
+  });
 
   /** What a member who sees the page reads (Viewer and Vendor roles), built from the company's own records and the sections it publishes.
    *  An admin's or owner's preview is what someone without access sees. */

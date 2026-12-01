@@ -255,6 +255,10 @@
     {
       "q": "What can the /api/v1 API do and as whom?",
       "a": "Authenticated only by a key in the Authorization header (never the session cookie). A call acts as the key's creator (a Company Admin) in the key's company: Read keys list seven registers; Read/Write keys also push events that custom tests evaluate. Reads are audited per key and hour (the first read of an hour at once, the hour's totals once it is over); pushes are audited."
+    },
+    {
+      "q": "API keys and webhooks while the company is closing?",
+      "a": "During a closure's 30-day export window every call with the company's API keys answers \"not available\" (403) and no webhook delivery is sent, tests included; nothing is queued. A cancelled closure gives both back. (A plain suspension already refuses the keys, as for an unknown company.)"
     }
   ],
   "demoDifferences": [
@@ -945,6 +949,41 @@
         }
       ],
       "extra": true
+    },
+    {
+      "action": "Call the API or receive webhooks while the company is closing",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Keys answer \"not available\" and webhooks deliver nothing during the closure's export window."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/apikeys.ts",
+          "find": "if (await companyClosing(d, tenantId)) return err(403, NOT_AVAILABLE);",
+          "what": "API keys"
+        },
+        {
+          "file": "front-end/src/server/ws/webhooks.ts",
+          "find": "if (await companyClosing(d, actor.tenantId)) return; // a closing company sends nothing out",
+          "what": "event deliveries"
+        },
+        {
+          "file": "front-end/src/server/ws/webhooks.ts",
+          "find": "if (await companyClosing(d, actor.tenantId)) return { status: 0, ms: 0, error: \"Not available\" };",
+          "what": "test deliveries"
+        }
+      ]
     }
   ],
   "gaps": [

@@ -972,6 +972,7 @@ aside#sidebar{background:var(--glass-chrome);-webkit-backdrop-filter:var(--glass
 .page-error .btn svg{width:16px;height:16px}
 .banner.offline{display:flex;align-items:center;gap:10px;margin:12px 16px 0}
 .banner.offline svg{flex:0 0 auto;width:18px;height:18px}
+.banner.closing-banner{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:12px 16px 0} /* GAP-077: a closing company's export window (components/kit/ClosingBanner.tsx) */
 @media (prefers-reduced-motion:reduce){.skel{animation:none}}
 /* charts */
 .chart{margin:0;display:flex;flex-direction:column;gap:10px;min-width:0}

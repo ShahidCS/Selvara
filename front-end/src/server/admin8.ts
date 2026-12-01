@@ -13,7 +13,7 @@
 import { scalarText } from "@/server/text";
 import { mailConfigured, sendMail } from "./mail";
 import { reasonBlock } from "@/lib/rules";
-import { applyFinance, appliedRate, twoDecimals, type Payments, stripeSignatureOk, DAY, FINANCE_DUAL_USD_CENTS, financeBlock, issueFor, METHODS, money, outstanding, priceList, ratesOf, readFeeds, judge, REFERENCE_RATES, shown, stripeFromEnv, usdCents, CYCLES,
+import { applyFinance, appliedRate, billingStop, BILLING_STOPPED, twoDecimals, type Payments, stripeSignatureOk, DAY, FINANCE_DUAL_USD_CENTS, financeBlock, issueFor, METHODS, money, outstanding, priceList, ratesOf, readFeeds, judge, REFERENCE_RATES, shown, stripeFromEnv, usdCents, CYCLES,
   type Account, type Entry, type FinanceKind, type Invoice, type PriceList, type Rate } from "./billing";
 import type { Ctx, Req, Res } from "./core";
 import type { ApprovalRow } from "./directory";
@@ -122,6 +122,8 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
     return { status: 202, body: { pending: true, id } } as Res;
   };
   const pay = (d: Deps) => (d.payments === undefined ? stripeFromEnv(process.env, d.net) : d.payments);
+  /** Each company's status as the platform lists it (billing stops for any that is not Active: server/billing.ts billingStop). */
+  const companyStatuses = async (d: Deps, c: Ctx) => new Map((await d.plat.companies(c.p.id)).map((x) => [x.id, x.status as string]));
   const mailInvoice = (d: Deps, r: Req, c: Ctx, to: string, inv: Invoice, resent: boolean) =>
     sendMail(d, to, { t: "invoice", id: inv.id, amount: money(outstanding(inv) || inv.total, inv.currency), due: new Date(inv.dueAt).toISOString().slice(0, 10), link: `${d.site.origin}/ws/billingws`, resent }, { tenantId: inv.tenantId, actor: c.p.person, ip: r.ip });
 
@@ -178,10 +180,15 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
   const issue = elevated(async (d, r, c) => {
     const upTo = s(r.body.upTo, 10); if (!/^\d{4}-\d{2}-\d{2}$/.test(upTo) || Number.isNaN(Date.parse(upTo))) return err(400, "Choose the last day to invoice up to.");
     if (Date.parse(`${upTo}T00:00:00Z`) > d.now() + 31 * DAY) return err(400, "Invoices can be issued at most a month ahead.");
+    // a suspended, closing or closed company gets no new invoice (issueFor refuses it; a company the platform does not list as Active is
+    // refused too); each refusal is in the platform's log
+    const statusOf = await companyStatuses(d, c);
     const res = await pstoreOf(d).tx(actorOf(c, r), d.now(), async (t) => {
       const issued: string[] = []; const skipped: string[] = []; const mails: { to: string; inv: Invoice }[] = [];
       for (const acc of await t.list<Account>("billing-account")) {
-        for (let n = 0; n < 12; n++) { const out = await issueFor(t, acc as never, upTo, c.p.person); if (out.invoice) { issued.push(out.invoice.id); mails.push({ to: acc.data.contact.email, inv: out.invoice }); const fresh = await t.get<Account>("billing-account", acc.id); if (fresh) Object.assign(acc, fresh); } else { if (n === 0 && out.skipped !== "not due yet") skipped.push(`${acc.data.ref}: ${out.skipped}`); break; } }
+        for (let n = 0; n < 12; n++) { const out = await issueFor(t, acc as never, upTo, c.p.person, statusOf.get(acc.data.tenantId) ?? null);
+          if (out.stopped) { skipped.push(`${acc.data.ref}: ${out.skipped}`); await t.audit("invoice.refused", `${acc.data.ref}: no invoice issued up to ${upTo}, ${out.skipped}; requested by ${c.p.person}`); break; }
+          if (out.invoice) { issued.push(out.invoice.id); mails.push({ to: acc.data.contact.email, inv: out.invoice }); const fresh = await t.get<Account>("billing-account", acc.id); if (fresh) Object.assign(acc, fresh); } else { if (n === 0 && out.skipped !== "not due yet") skipped.push(`${acc.data.ref}: ${out.skipped}`); break; } }
       }
       await t.audit("invoices.issued", `${issued.length} invoices up to ${upTo}${skipped.length ? `; skipped: ${skipped.join("; ")}` : ""}`);
       return { issued, skipped, mails };
@@ -225,9 +232,13 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
   /** A payment link (provider's hosted checkout) for what is still due, to send to the billing contact. */
   const payLink = elevated(async (d, r, c) => {
     const p = pay(d); if (!p) return err(409, "No payment provider is configured. Invoices are paid by bank transfer.");
+    const statusOf = await companyStatuses(d, c);
     return pstoreOf(d).tx(actorOf(c, r), d.now(), async (t) => {
       const rec = await t.get<Invoice>("billing-invoice", s(r.path[3], 40)); if (!rec) return err(404, "Invoice not found.");
       const due = outstanding(rec.data); if (!due) return err(400, "Nothing is due on this invoice.");
+      // no new charge for a suspended, closing or closed company (the invoice itself stays); the refusal is in the platform's log
+      const stop = await billingStop(t, rec.data.tenantId, statusOf.get(rec.data.tenantId) ?? null);
+      if (stop) { await t.audit("invoice.payment_link.refused", `${rec.id} ${rec.data.ref}: ${stop}; requested by ${c.p.person}`); return err(409, BILLING_STOPPED); }
       await expireEarlier(p, rec.data, (await t.list<{ invoiceId: string; session: string }>("billing-checkout", rec.data.tenantId)).map((x) => x.data));
       const ses = await p.checkout(rec.data, due, d.site.origin, `checkout-${rec.id}-${due}-${Math.floor(t.now / HOUR)}`);
       rec.data.checkout = { id: ses.id, url: ses.url, at: t.now }; await t.update("billing-invoice", rec.id, rec.data, rec.version);

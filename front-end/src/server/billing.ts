@@ -15,6 +15,7 @@ import plans from "@/data/plans.json";
 import { httpsNet, type Net } from "./integrations/net";
 import type { PRec, PTx } from "./platstore";
 import { WsRefused } from "./ws/store";
+import { CLOSURE_KIND } from "./closing";
 
 export const DAY = 86_400_000;
 export const FINANCE_DUAL_USD_CENTS = 100_000; // above USD 1,000 a second super admin approves (SOD_MATRIX, finance)
@@ -113,8 +114,23 @@ export const money = (minor: number, cur: string) => `${(minor / 100).toLocaleSt
 const addMonths = (iso: string, n: number) => { const d = new Date(`${iso}T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 10); };
 const dayBefore = (iso: string) => new Date(Date.parse(`${iso}T00:00:00Z`) - DAY).toISOString().slice(0, 10);
 
-/** Issues the invoice of an account's next period (if it starts on or before `upTo`), locking today's rate and tax. Null when not due. */
-export async function issueFor(t: PTx, acc: PRec<Account>, upTo: string, by: string): Promise<{ invoice?: Invoice; skipped?: string }> {
+/** Billing stops for a company with an open closure (its export window, GAP-077 follow-up) or a closed one (deleted), and (owner decision)
+ *  for a suspended one. `companyStatus` is the company's status as the platform lists it: anything but Active stops billing (deny by default;
+ *  left out, only the closure is checked). Invoices already issued stay as they are (legal records); reactivating the company or cancelling
+ *  its closure bills normally again. Read in the platform's own unit of work (a failed read fails the issue). */
+export async function billingStop(t: PTx, tenantId: string, companyStatus?: string | null): Promise<string | null> {
+  const s = (await t.get<{ status?: string }>(CLOSURE_KIND, tenantId))?.data.status;
+  if (s === "Window") return "the company is closing";
+  if (s === "Deleted" || companyStatus === "Closed") return "the company is closed";
+  if (companyStatus === "Suspended") return "the company is suspended";
+  if (companyStatus !== undefined && companyStatus !== "Active") return "the company is not active";
+  return null;
+}
+export const BILLING_STOPPED = "Billing has stopped for this company: it is suspended, closing or closed. Invoices already issued are kept.";
+/** Issues the invoice of an account's next period (if it starts on or before `upTo`), locking today's rate and tax. Null when not due.
+ *  `companyStatus`: the company's status (billingStop). */
+export async function issueFor(t: PTx, acc: PRec<Account>, upTo: string, by: string, companyStatus?: string | null): Promise<{ invoice?: Invoice; skipped?: string; stopped?: boolean }> {
+  const stop = await billingStop(t, acc.data.tenantId, companyStatus); if (stop) return { skipped: stop, stopped: true };
   const a = acc.data; if (a.status === "Trial" && a.trialEnds && a.trialEnds > upTo) return { skipped: "on trial" };
   if (a.nextPeriod > upTo) return { skipped: "not due yet" };
   const prices = (await priceList(t)).data; const plan = a.pendingPlan?.plan && prices.plans[a.pendingPlan.plan] ? a.pendingPlan.plan : a.plan;

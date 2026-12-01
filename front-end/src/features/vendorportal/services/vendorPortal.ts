@@ -96,6 +96,15 @@ export function mfaVerify(code: string, recovery = false): Promise<MfaResult> {
 /** Demonstration build only: the code the contact's authenticator app would show now (there is no phone in a demo). */
 export const demoCurrentCode = async (): Promise<string> => { const s = demo.setup ?? demo.mfa?.secret; return s ? totpAt(s, Date.now()) : ""; };
 export const demoSignedIn = () => demo.signedIn;
+/** Demonstration build: the portal's one contact as the company holds it (the invited address), and whether an authenticator app is set up. */
+export const demoPortalContact = () => ({ email: invite.invitedEmail, vendor: invite.vendorSubject.split(",")[0], mfa: !!demo.mfa });
+/** Demonstration build, as the server's approved reset (server/vendorportal.ts resetContactMfa): the app's key and every recovery code are
+ *  removed, and the contact's open portal session ends; they add an app again at their next sign-in. False when there is nothing to reset. */
+export function demoResetContactMfa(email: string): boolean {
+  if (String(email).trim().toLowerCase() !== invite.invitedEmail || !demo.mfa) return false;
+  demo.mfa = null; demo.setup = null; demo.codeOk = false; demo.signedIn = false; demo.mfaFails = 0;
+  return true;
+}
 
 export function saveDraft(d: DraftItems): Promise<{ ok: boolean }> {
   return viaApi(() => { needSignedIn(); return { ok: true }; }, () => post<{ ok: boolean }>("/vendor-portal/draft", d));

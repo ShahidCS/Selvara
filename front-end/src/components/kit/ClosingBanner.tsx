@@ -1,0 +1,19 @@
+/* GAP-077 follow-up: while a company is closing (its closure's 30-day export window), its admins and owners can still sign in, to read and
+   export its data and nothing else (the server refuses every other change). This banner tells them so, with the end of the window the
+   server's session carries. Display only: the server is the control. Status is never colour alone: an icon and the word "Closing". */
+import { Chip } from "@/components/ui";
+import { utcWhen } from "@/lib/format";
+
+/** The roles a closing company's session can have (closing_company_access, migration 0022). */
+export const CLOSING_ROLES = ["admin", "owner"];
+export const closingText = (exportUntil: number) => `This company is closing. You can read and export data until ${utcWhen(exportUntil)}.`;
+
+export function ClosingBanner({ exportUntil, role }: { exportUntil: number; role: string }) {
+  if (!CLOSING_ROLES.includes(role) || !Number.isFinite(exportUntil) || exportUntil <= 0) return null;
+  return (
+    <div className="banner warn closing-banner" role="status">
+      <Chip cls="warn" icon="clock">Closing</Chip>
+      <span>{closingText(exportUntil)}</span>
+    </div>
+  );
+}

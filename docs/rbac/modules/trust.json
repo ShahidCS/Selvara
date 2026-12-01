@@ -283,6 +283,10 @@
     {
       "q": "Customer viewer accounts?",
       "a": "Created automatically when the first request from an email domain is approved: one account per domain, holding document ids and its people (members by user id, visitors by a keyed hash of the address), each with their own NDA acceptance. Admins and Owners see them with their viewers and NDA state, and can revoke an account with a reason (people and access cleared at once). The Viewer company role exists in the database but cannot be given in-app (invitations and role changes accept only admin, owner, analyst, employee, auditor, vendor; join requests are Employee), so customers normally use the public page as verified visitors."
+    },
+    {
+      "q": "Documents while the company is closing?",
+      "a": "Members outside administration (Viewer, Vendor and others who see the page) cannot open documents, request documents, accept the NDA, subscribe or ask during the closure's export window (\"not available\"). Admins and Owners keep reading (and previewing) as the window allows: read and export only."
     }
   ],
   "demoDifferences": [
@@ -1180,6 +1184,38 @@
           "file": "front-end/src/server/ws/foureyes.ts",
           "find": "if (a.requestedBy !== me.id) refuse(\"Only the requester can withdraw a request.\");",
           "what": "requester only"
+        }
+      ]
+    },
+    {
+      "action": "Open documents, request, accept the NDA or ask while the company is closing",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Read only during the export window: opening and previewing documents still work; every change is refused (core.ts).",
+        "owner": "Read only during the export window: opening and previewing documents still work; every change is refused (core.ts).",
+        "viewer": "Refused with \"not available\" during the closure's export window."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "if (trustManageBlock(c.actor.role) && (c.a.closing || (await companyClosing(d, c.actor.tenantId)))) refuse(NOT_AVAILABLE);",
+          "what": "members outside administration"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "if (c.a.closing && r.method !== \"GET\" && !CLOSING_WRITES.has(r.route ?? \"\")) return err(403, closingOnly(c.a.closing.exportUntil));",
+          "what": "admins and owners read and export only"
         }
       ]
     }

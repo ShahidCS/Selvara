@@ -13,7 +13,9 @@ import type { Deps } from "./types";
 
 export const VCOOKIE = "__Host-vv";
 export type Purpose = "vendor-portal" | "trust";
-export interface Visitor { tenantId: string; purpose: Purpose; subject: string; email: string; created: number; last: number; /** GAP-055: the vendor contact's second step (authenticator app) was given in this session. */ mfa?: boolean }
+export interface Visitor { tenantId: string; purpose: Purpose; subject: string; email: string; created: number; last: number; /** GAP-055: the vendor contact's second step (authenticator app) was given in this session. */ mfa?: boolean;
+  /** The vendor contact's authenticator this session belongs to (its generation; 0: none yet). A reset of that authenticator, or a new one,
+   *  ends the session (server/vendorportal.ts). */ mfaGen?: number }
 const CODE_MS = 10 * 60_000; const IDLE_MS = 15 * 60_000; const MAX_MS = 8 * 3600_000; const HOUR = 3600_000;
 const h = (v: string) => createHash("sha256").update(v).digest("hex");
 const codeKey = (v: Omit<Visitor, "created" | "last">) => h(`${v.purpose}|${v.tenantId}|${v.subject}|${v.email}`).slice(0, 40);
@@ -34,7 +36,7 @@ export async function sendCode(d: Deps, r: Req, v: Omit<Visitor, "created" | "la
 /** Checks a code; on success the visitor's session cookie. Every try is counted first, atomically, in the company's own counter (one
  *  per code, `insert … on conflict … returning` in the database), so tries sent in parallel cannot exceed 5; the fifth ends the code. At most
  *  60 checks an hour from one network address. */
-export async function checkCode(d: Deps, r: Req, v: Omit<Visitor, "created" | "last">, code: string): Promise<{ ok: true; cookie: string } | { ok: false; error: string }> {
+export async function checkCode(d: Deps, r: Req, v: Omit<Visitor, "created" | "last">, code: string, extra?: () => Promise<Pick<Visitor, "mfaGen">>): Promise<{ ok: true; cookie: string } | { ok: false; error: string }> {
   if (!(await under(d, "vcheck-ip", h(r.ip).slice(0, 32), 60))) return { ok: false, error: "Too many attempts. Wait an hour, then try again." };
   const k = codeKey(v); const rec = await d.store.kvGet<{ hash: string; exp: number }>("vcode", k);
   if (!rec || rec.exp < d.now()) return { ok: false, error: "That code has expired. Ask for a new one." };
@@ -47,7 +49,7 @@ export async function checkCode(d: Deps, r: Req, v: Omit<Visitor, "created" | "l
   }
   await d.store.kvDel("vcode", k);
   const token = randomBytes(32).toString("base64url"); const now = d.now();
-  await d.store.kvSet("vsess", h(token), { ...v, created: now, last: now } satisfies Visitor, MAX_MS);
+  await d.store.kvSet("vsess", h(token), { ...v, ...(extra ? await extra() : {}), created: now, last: now } satisfies Visitor, MAX_MS);
   return { ok: true, cookie: `${VCOOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${MAX_MS / 1000}` };
 }
 /** The visitor of this request for `purpose`, or null (none, expired, idle, or for something else). Each use renews the idle time. */
@@ -60,7 +62,7 @@ export async function visitorOf(d: Deps, r: Req, purpose: Purpose): Promise<Visi
 }
 /** GAP-055: replaces this request's visitor session with a new token carrying `patch` (the second step done), keeping its start time, and
  *  returns the new cookie. The old token stops working at once. Null when there is no live session. */
-export async function upgradeVisitor(d: Deps, r: Req, purpose: Purpose, patch: Partial<Pick<Visitor, "mfa">>): Promise<string | null> {
+export async function upgradeVisitor(d: Deps, r: Req, purpose: Purpose, patch: Partial<Pick<Visitor, "mfa" | "mfaGen">>): Promise<string | null> {
   const v = await visitorOf(d, r, purpose); if (!v) return null;
   await d.store.kvDel("vsess", h(r.cookies[VCOOKIE]));
   const token = randomBytes(32).toString("base64url"); const now = d.now();

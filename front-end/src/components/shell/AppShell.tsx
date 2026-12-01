@@ -9,6 +9,7 @@ import { acct } from "@/lib/accountSecurity";
 import { clearResume, keepForResume, peekResume, restoreFields, resumeWaitsFor, snapshot } from "@/lib/sessionEnd";
 import { loadWorkspace, wsMeta } from "@/services/ws";
 import { StepUpHost } from "@/components/kit/StepUp";
+import { ClosingBanner } from "@/components/kit/ClosingBanner";
 import { confirmSession } from "@/services/authApi";
 import { API_MODE, onSessionEnded } from "@/services/http";
 import { getWelcome, welcomeText } from "@/lib/accountSecurity";
@@ -188,6 +189,8 @@ function Frame({ children }: { children: ReactNode }) {
           <div className="banner warn load-error" role="alert"><Icon name="alert" aria-hidden="true" /><span>{loadError}</span>
             <button className="btn btn-secondary sm" onClick={() => window.location.reload()}>Reload</button></div>
         ) : null}
+        {/* GAP-077: a closing company's admins and owners may only read and export, until the end of the export window */}
+        {s.closing && route.space === "ws" ? <ClosingBanner exportUntil={s.closing.exportUntil} role={s.role} /> : null}
         {/* A1: offline, what is on screen stays; the banner says what still works */}
         {!online ? (
           <div className="banner warn offline" role="status"><Icon name="alert" aria-hidden="true" />

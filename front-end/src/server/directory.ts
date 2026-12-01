@@ -47,6 +47,8 @@ export interface Directory {
   /** EDGE-20: the email domains this company accepts requests to join from (empty: any; migration 0013) and its name. Read without a
    *  signed-in person, for a request to join that named the company's code. */
   joinPolicy(tenantId: string): Promise<{ domains: string[]; company: string }>;
+  /** The company's status (Active, Suspended or Closed), read in its own context without a person (vendor portal visitors), or null. */
+  companyStatus(tenantId: string): Promise<string | null>;
   setJoinDomains(tenantId: string, actorId: string, domains: string[], at: number, entry: AuditRow): Promise<void>;
   /** EDGE-19: the company's stored retention settings and legal holds (migration 0016; lib/retention.ts resolves them against the defaults). */
   retentionOf(tenantId: string, actorId: string): Promise<RetentionSettings>;
@@ -167,6 +169,11 @@ export class PgDirectory implements Directory {
     const r = await this.db.tx({ tenantId, userId: null }, (q) => q.query<{ join_domains: string[] | null; name: string }>(
       "select s.join_domains, t.name from tenants t left join tenant_settings s on s.tenant_id = t.id where t.id = $1", [tenantId]));
     return { domains: r[0]?.join_domains ?? [], company: r[0]?.name ?? "" };
+  }
+  async companyStatus(tenantId: string) {
+    // row level security lets a company context read its own tenants row (0003 app_tenants)
+    const r = await this.db.tx({ tenantId, userId: null }, (q) => q.query<{ status: string }>("select status from tenants where id = $1", [tenantId]));
+    return r[0]?.status ?? null;
   }
   async retentionOf(tenantId: string, actorId: string) {
     const r = await this.db.tx({ tenantId, userId: actorId }, (q) => q.query<{ retention: RetentionSettings }>("select retention from tenant_settings where tenant_id = $1", [tenantId]));
@@ -419,6 +426,7 @@ export class MemoryDirectory implements Directory {
     const cur = this.retention.get(tenantId) ?? {}; if (value) cur[kind] = structuredClone(value); else delete cur[kind]; this.retention.set(tenantId, cur); await this.store.audit(entry);
   }
   async joinPolicy(tenantId: string) { return { domains: [...(this.joinDomains.get(tenantId) ?? [])], company: this.companies.get(tenantId)?.name ?? "" }; }
+  async companyStatus(tenantId: string) { return this.companies.get(tenantId)?.status ?? null; }
   async setJoinDomains(tenantId: string, _actorId: string, domains: string[], _at: number, entry: AuditRow) { this.joinDomains.set(tenantId, [...domains]); await this.store.audit(entry); }
 
   requests: (ApprovalRow & { tenantId: string })[] = [];

@@ -2,14 +2,18 @@
    programme group 4: vendors, trust, questionnaires). Each module registers its kinds: the module a person must be able to open, and what
    happens on the final approval. The engine's rules are the shared ones (lib/rules.ts): not the requester, not a forbidden person, one vote
    each, an approver role, not expired, a reason of at least 10 characters for approve and reject; only the requester withdraws. The change
-   is applied in the same unit of work as the final approval, once. Pending markers are never stored: screens derive them from the requests. */
+   is applied in the same unit of work as the final approval, once. Pending markers are never stored: screens derive them from the requests.
+   A kind may also ask for the password confirmed in the last few minutes before an approval (`stepUp`, as a member MFA reset does) and write
+   its own entry when a request is rejected or withdrawn (`closed`). */
 import { approvalBlock, reasonBlock } from "@/lib/rules";
 import type { ApprovalRow } from "../directory";
 import type { Deps } from "../types";
-import { invalid, missing, modAllowed, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
+import { invalid, missing, modAllowed, ok, refuse, stepUp, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
 import type { WsTx } from "./store";
 
-export interface FourEyesKind { mod: string; apply: (d: Deps, t: WsTx, a: ApprovalRow, by: string) => Promise<void> }
+export interface FourEyesKind { mod: string; apply: (d: Deps, t: WsTx, a: ApprovalRow, by: string) => Promise<void>;
+  /** The approver confirms their password first (POST /api/me/reauth, within the last few minutes). */ stepUp?: boolean;
+  /** Runs in the same unit of work when the request is rejected (with the reason) or withdrawn. */ closed?: (t: WsTx, a: ApprovalRow, how: "rejected" | "withdrawn", reason: string) => Promise<void> }
 const KINDS = new Map<string, FourEyesKind>();
 export const registerFourEyes = (kind: string, k: FourEyesKind) => { KINDS.set(kind, k); };
 export const fourEyesKinds = () => [...KINDS.keys()];
@@ -29,12 +33,15 @@ export function fourEyesRoutes(h: WsHelpers) {
         if (a.requestedBy !== me.id) refuse("Only the requester can withdraw a request.");
         if (a.status !== "Pending") invalid(`Request is ${a.status.toLowerCase()}.`);
         await t.setApproval(a.id, "Withdrawn"); await t.audit(`approval.${a.kind}.withdrawn`, `${a.title} (${a.id})`, "Approval");
+        await k.closed?.(t, a, "withdrawn", "");
         return ok({ status: "Withdrawn" });
       }
       refuse(approvalBlock({ key: me.id, base: me.role }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) }, t.now));
       const reason = txt(r.body.reason, 300); const bad = reasonBlock(reason); if (bad) invalid(bad);
+      if (decision === "approve" && k.stepUp) await stepUp(d, c);
       if (decision === "reject") {
         await t.setApproval(a.id, "Rejected", reason); await t.audit(`approval.${a.kind}.rejected`, `${a.title} (${a.id}); reason: ${reason}`, "Approval");
+        await k.closed?.(t, a, "rejected", reason);
         await t.notify(a.requestedBy, `${me.name} rejected: ${a.title.slice(0, 120)}`);
         return ok({ status: "Rejected" });
       }

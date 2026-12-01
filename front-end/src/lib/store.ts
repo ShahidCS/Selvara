@@ -34,6 +34,8 @@ export interface AppState {
   /** Production only: the company this session works in, and the other companies the person may switch to (from the server; not persisted). */
   company: { ref: string; name: string } | null;
   companies: { ref: string; name: string; role: string }[];
+  /** Production only (GAP-077): the company is closing; its admins and owners may read and export until `exportUntil` (from the server session). */
+  closing?: { exportUntil: number } | null;
 }
 export const appStore = createStore<AppState>({
   role: "super", collapsed: false, theme: "auto", density: "comfortable", scope: "ISO 27001", groupsOpen: {}, navOpen: null, mobOpen: false, hydrated: false, signedIn: false, who: null, company: null, companies: [],
