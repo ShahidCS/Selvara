@@ -72,3 +72,5 @@ Services throw `SodError` (the UI shows only its message); every step still call
 * `VendorRequestForm` (Work) is not edited: it stores `requester` as the full persona name; `pendingApproval` is added to the request object by this module.
 
 **Batch 4 follow-ups (owner-approved)**: Vendors shows "Vendor portal contacts" to admins and owners (each address the company sent a questionnaire to, its vendors, whether an authenticator app is set up, a pending reset) with "Reset authenticator": a company admin asks with a reason (password confirmed), a different admin or owner approves under Vendor approvals (`vendor.portal.mfa-reset`, never the requester). See the vendor portal checklist.
+
+**WS2, phase 1b (view and download)**: portal evidence on the vendor's page is viewed or downloaded through the server (see the vendor portal checklist); each view and download is audited when served.

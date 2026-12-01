@@ -144,7 +144,7 @@
     "**Admin, Owner or Employee** presses Answer next 10 (the next ten questions are drafted from the answer library, each with its source; they become an editor) and changes any answer (typed: written by them; or another library answer) → In progress.",
     "When every question has an answer, one of them submits it for review → four-eyes request q.send (24 h) → an **Admin or Owner** who is not the author and never edited it reads every answer with its source and approves with a reason of 10+ characters (the approval sends exactly the answers it was asked for: a SHA-256 fingerprint is in the request) → Complete, with sentBy and reviewedBy recorded. Edits are refused while it waits.",
     "**Admin, Owner or Employee** adds answers to the library → an **Admin or Owner** who did not write or edit an answer verifies it → it is published to the Trust Center FAQ and chatbot; any later edit unverifies it.",
-    "**Admin, Owner or Employee** uploads knowledge-base documents (type, size, content and active content checked; stored privately) → opens them through 60-second links (audited).",
+    "**Admin, Owner or Employee** uploads knowledge-base documents (type, size, content and active content checked; stored privately) → views them in the viewer or downloads them, served by the server and audited when served (WS2).",
     "**Vendor Contact** (Vendor-role member) opens Questionnaires → sees only what a customer sent them → saves drafts and submits → locked until an admin or owner of that customer reopens it."
   ],
   "sod": [
@@ -208,7 +208,7 @@
       "fields": "actor, time, first 40 characters of the question, author (verify), whether it was unpublished (edit), IP <IP>"
     },
     {
-      "event": "kb.document.uploaded / kb.document.downloaded",
+      "event": "kb.document.uploaded",
       "when": "knowledge base",
       "fields": "actor, time, file name, document id, IP <IP>"
     },
@@ -221,6 +221,11 @@
       "event": "vendor.questionnaire.submitted",
       "when": "a Vendor-role contact submits",
       "fields": "actor (the contact), time, vendor, questionnaire id, IP <IP>"
+    },
+    {
+      "event": "file.viewed / file.downloaded",
+      "when": "WS2: an attachment is served by the server: viewed (PDF or picture inline, or an email, CSV or TXT preview) or downloaded; never when nothing was served",
+      "fields": "actor (name and user id, or the masked visitor or vendor contact), server time, target '<surface> <record id> (record version <n>): <file name> [file <id>, sha256 <hash>]' and '(preview)' for a preview, IP <IP>"
     }
   ],
   "edgeCases": [
@@ -675,20 +680,20 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Knowledge-base documents through 60-second links (audited kb.document.downloaded). The in-flight list and the answer library can be exported as CSV in the browser, which is not audited.",
-        "owner": "Knowledge-base documents through 60-second links (audited kb.document.downloaded). The in-flight list and the answer library can be exported as CSV in the browser, which is not audited.",
-        "employee": "Knowledge-base documents through 60-second links (audited kb.document.downloaded). The in-flight list and the answer library can be exported as CSV in the browser, which is not audited."
+        "admin": "Knowledge-base documents viewed or downloaded through the server (audited file.viewed / file.downloaded when served). The in-flight list and the answer library can be exported as CSV in the browser, which is not audited.",
+        "owner": "Knowledge-base documents viewed or downloaded through the server (audited file.viewed / file.downloaded when served). The in-flight list and the answer library can be exported as CSV in the browser, which is not audited.",
+        "employee": "Knowledge-base documents viewed or downloaded through the server (audited file.viewed / file.downloaded when served). The in-flight list and the answer library can be exported as CSV in the browser, which is not audited."
       },
       "sources": [
         {
-          "file": "front-end/src/server/ws/questionnaires.ts",
-          "find": "\"GET ws/kb-docs/:id/link\": link",
-          "what": "download route"
+          "file": "front-end/src/lib/fileAccess.ts",
+          "find": "kb: { view: [\"admin\", \"owner\", \"employee\"], download: [\"admin\", \"owner\", \"employee\"] },",
+          "what": "the people who work on questionnaires"
         },
         {
-          "file": "front-end/src/server/ws/questionnaires.ts",
-          "find": "t.audit(\"kb.document.downloaded\"",
-          "what": "audited"
+          "file": "front-end/src/server/files/serve.ts",
+          "find": "await t.audit(as === \"download\" ? \"file.downloaded\" : \"file.viewed\", what, f.cat);",
+          "what": "audited when the file is served (file.viewed or file.downloaded), with the record version and SHA-256"
         },
         {
           "file": "front-end/src/features/questionnaires/QuestionnairesModule.tsx",
@@ -918,6 +923,91 @@
           "what": "requester only"
         }
       ]
+    },
+    {
+      "action": "View attachment",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "Y",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Any knowledge-base document: PDF drawn in the viewer, email, CSV and TXT as text previews, Office files: no preview. Audited file.viewed.",
+        "owner": "Same as admin.",
+        "employee": "Same as admin.",
+        "vendor": "A Vendor-role member opens Questionnaires but not the knowledge base: refused (403)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/lib/fileAccess.ts",
+          "find": "kb: { view: [\"admin\", \"owner\", \"employee\"], download: [\"admin\", \"owner\", \"employee\"] },",
+          "what": "the people who work on questionnaires"
+        },
+        {
+          "file": "front-end/src/server/files/routes.ts",
+          "find": "refuse(fileUseBlock(surface, c.actor.role, useOf(as)));",
+          "what": "the View or Download rule of the role"
+        },
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "refuse(questionnaireWorkBlock(a.role));",
+          "what": "checked again on the record (a Vendor-role member is refused)"
+        },
+        {
+          "file": "front-end/src/server/files/serve.ts",
+          "find": "await t.audit(as === \"download\" ? \"file.downloaded\" : \"file.viewed\", what, f.cat);",
+          "what": "audited when the file is served (file.viewed or file.downloaded), with the record version and SHA-256"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Download attachment",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "Y",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "The document's bytes as an attachment from the server; audited file.downloaded.",
+        "owner": "Same as admin.",
+        "employee": "Same as admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/lib/fileAccess.ts",
+          "find": "kb: { view: [\"admin\", \"owner\", \"employee\"], download: [\"admin\", \"owner\", \"employee\"] },",
+          "what": "the people who work on questionnaires"
+        },
+        {
+          "file": "front-end/src/server/files/routes.ts",
+          "find": "refuse(fileUseBlock(surface, c.actor.role, useOf(as)));",
+          "what": "the View or Download rule of the role"
+        },
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "refuse(questionnaireWorkBlock(a.role));",
+          "what": "checked again on the record (a Vendor-role member is refused)"
+        },
+        {
+          "file": "front-end/src/server/files/serve.ts",
+          "find": "await t.audit(as === \"download\" ? \"file.downloaded\" : \"file.viewed\", what, f.cat);",
+          "what": "audited when the file is served (file.viewed or file.downloaded), with the record version and SHA-256"
+        }
+      ],
+      "extra": true
     }
   ],
   "gaps": [

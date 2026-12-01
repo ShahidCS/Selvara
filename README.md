@@ -147,7 +147,7 @@ flowchart LR
     C --> W
     W -->|"selvara_app role,<br/>company set per transaction"| DB
     W --> AU
-    W -->|"signed links, 60 seconds"| ST
+    W -->|"reads files, serves them after the record's checks"| ST
     W --> M
     W --> O
 ```
@@ -158,7 +158,7 @@ flowchart LR
 | Server API | Next.js API routes under `front-end/src/server`, one entry point (`src/pages/api/[...path].ts`). Every write is checked for the site's origin; every response passes a guard that strips credential fields. Without its required settings the API answers 503 and the demonstration is unaffected. |
 | Database | Supabase Postgres. Migrations <!-- generated:migrations -->`supabase/migrations/0001` to `0023`<!-- /generated:migrations -->. Workspace records live in one generic table (`ws_records`, per company), platform records in `platform_records`. The server refuses to run on an older schema. |
 | Authentication | Supabase Auth for passwords and TOTP; passkeys (WebAuthn) for platform super admins, asked again to start every elevation; an authenticator app (TOTP) for vendor portal contacts after their emailed code; sessions in an HttpOnly, Secure, SameSite=Strict `__Host-` cookie. |
-| File storage | One private Supabase Storage bucket. Paths start with the company's id; downloads are signed links valid for 60 seconds. The platform's signed audit checkpoints are kept under `platform/audit-checkpoints/`, which no company path, signed link or removal reaches. |
+| File storage | One private Supabase Storage bucket. Paths start with the company's id; files are viewed and downloaded only through the server, after the same checks as their record, and each view and download is audited (no signed storage links; CONTROLS DATA-10). The platform's signed audit checkpoints are kept under `platform/audit-checkpoints/`, which no company path, signed link or removal reaches. |
 | Background jobs | One: the daily retention purge (`/api/cron/purge`, Vercel Cron, `CRON_SECRET`). It is report-only for its first 30 days; switching deletion on needs two platform super admins. It also deletes companies whose approved closure has passed its 30-day export window (section 3.5), even while retention deletion is off, and makes the day's signed audit checkpoint (section 2, LOG-05). Agent schedules, integration syncs, automatic invoicing, rate refresh and email digests are **not implemented**. |
 | Demonstration build | The same app built with `NEXT_PUBLIC_API_MODE=mock` runs on synthetic data in the browser, with demo accounts. It is not a security boundary. |
 

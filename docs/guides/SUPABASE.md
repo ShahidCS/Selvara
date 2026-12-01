@@ -115,7 +115,7 @@ What changes: the sign-in page uses your real account (no demo accounts), and on
 
 ### 4d. File storage: the `evidence` bucket (you, per project; required from v0.2.0)
 
-One **private** Supabase Storage bucket holds every file Selvara stores: evidence attachments, Trust Center documents, questionnaire knowledge-base documents and files that vendors upload in the vendor portal. Only the server reaches it, with the service key it already has. Nothing in it is public: a download is a signed link valid for 60 seconds, served as an attachment, and each download is recorded in the company's audit log.
+One **private** Supabase Storage bucket holds every file Selvara stores: evidence attachments, Trust Center documents, questionnaire knowledge-base documents and files that vendors upload in the vendor portal. Only the server reaches it, with the service key it already has. Nothing in it is public, and since phase 1b (WS2) nothing in it is ever linked to: Selvara's server reads a file and serves it itself, for viewing or as a download, after the same checks as the record it belongs to, and records each view and download in the company's audit log (CONTROLS DATA-10).
 
 **Step 1. Open Storage in the right project.** Sign in to the Supabase dashboard and open the project whose reference matches `SUPABASE_URL` in Vercel for this environment (the reference is in the address, `supabase.com/dashboard/project/<ref>`). In the left menu choose **Storage**.
 
@@ -164,7 +164,7 @@ This is the list Selvara itself stores (since the phase 1a upload checks, WS5; `
 - `<company>/TRUST/<random id>.<ext>`: Trust Center documents;
 - `<company>/KB/<random id>.<ext>`: questionnaire knowledge-base documents;
 - `<company>/vendor-q/<questionnaire>/<question>-<random>.<ext>`: vendor portal uploads;
-- `platform/audit-checkpoints/<YYYY-MM-DD>.json`: the platform's signed audit checkpoints (section 4j). No company path starts with `platform/`, and Selvara never makes a signed link to it or removes anything under it. Do not delete these files.
+- `platform/audit-checkpoints/<YYYY-MM-DD>.json`: the platform's signed audit checkpoints (section 4j). No company path starts with `platform/`, and Selvara never serves it through a file route (company files are read only under the company's own folder) or removes anything under it. Do not delete these files.
 
 Deleting evidence (after the second admin's approval) deletes its files and keeps a tombstone with each file's name and SHA-256. Until the bucket is set up, everything else in Selvara works; only attaching files says it is not configured.
 

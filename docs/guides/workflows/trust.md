@@ -114,7 +114,7 @@ stateDiagram-v2
 2. To make a document public, an **Admin or Owner** requests it → a different **Admin or Owner** who did not last edit it approves with a reason within 24 h → Public; subscribers of the public page are emailed.
 3. **Admin or Owner** chooses which sections outsiders see (immediate; showing the live control status needs a second Admin or Owner) and asks to turn the anonymous page on (a second Admin or Owner approves).
 4. A **Viewer or Vendor** member, or a verified visitor of the public page, asks for "Documents under NDA" with a reason → an **Admin or Owner** who is not the requester chooses which documents under NDA to grant and approves, or denies → the requester is told (in-app for members, email for visitors).
-5. The requester accepts the NDA for themselves → opens the granted documents through 60-second links (audited).
+5. The requester accepts the NDA for themselves → views or downloads the granted documents through the server (audited when served, WS2).
 6. **Admin or Owner** revokes an account with a reason, blocks or unblocks domains, switches the chatbot, reads the chat log, viewer activity and history.
 
 ## 5. Permissions
@@ -134,7 +134,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Reject / return | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Deny an access request (any Admin or Owner, optional note) or reject a four-eyes request (not its requester or a forbidden person; reason of 10+ characters). · Control, Policy & Risk Owner: Deny an access request (any Admin or Owner, optional note) or reject a four-eyes request (not its requester or a forbidden person; reason of 10+ characters). |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Upload attachment | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: A document's file: storage configured; name, type (documents, spreadsheets, presentations, email), the company's size limit, content, active content and encryption checked, and scanned when a scanner is configured; replaces (and deletes) the previous file. · Control, Policy & Risk Owner: A document's file: storage configured; name, type (documents, spreadsheets, presentations, email), the company's size limit, content, active content and encryption checked, and scanned when a scanner is configured; replaces (and deletes) the previous file. |
-| Download / export | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ⚠️ | ⚠️ | Company Admin: Any document that has a file (60-second link, audited). · Control, Policy & Risk Owner: Any document that has a file (60-second link, audited). · Vendor Contact: Public documents while the documents section is published; documents under NDA only once granted to them (per person) and after accepting the NDA themselves. · Trust Center Viewer: Public documents while the documents section is published; documents under NDA only once granted to them (per person) and after accepting the NDA themselves. |
+| Download / export | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ⚠️ | ⚠️ | Company Admin: Any document that has a file, served by the server (audited when served). · Control, Policy & Risk Owner: Any document that has a file, served by the server (audited when served). · Vendor Contact: Public documents while the documents section is published; documents under NDA only once granted to them (per person) and after accepting the NDA themselves. · Trust Center Viewer: Public documents while the documents section is published; documents under NDA only once granted to them (per person) and after accepting the NDA themselves. |
 | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Company Admin: A revoked account comes back only by approving a new request, starting with no access. |
 | Soft delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
@@ -154,6 +154,8 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Preview the public page * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Shows what someone without access sees. · Control, Policy & Risk Owner: Shows what someone without access sees. |
 | Withdraw a four-eyes request * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only their own pending request. · Control, Policy & Risk Owner: Only their own pending request. |
 | Open documents, request, accept the NDA or ask while the company is closing * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Read only during the export window: opening and previewing documents still work; every change is refused (core.ts). · Control, Policy & Risk Owner: Read only during the export window: opening and previewing documents still work; every change is refused (core.ts). · Trust Center Viewer: Refused with "not available" during the closure's export window. |
+| View attachment * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ⚠️ | ⚠️ | Company Admin: Any document with a file: PDF drawn in the viewer, email, CSV and TXT as text previews, Office files: no preview. Audited file.viewed. · Control, Policy & Risk Owner: Same as admin. · Vendor Contact: Public documents while the documents section is published; documents under NDA only once granted to them (per person) and after accepting the NDA themselves (404 when not granted, 403 before the NDA). · Trust Center Viewer: Public documents while the documents section is published; documents under NDA only once granted to them (per person) and after accepting the NDA themselves (404 when not granted, 403 before the NDA). |
+| Download attachment * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ⚠️ | ⚠️ | Company Admin: The file's bytes as an attachment from the server; audited file.downloaded. · Control, Policy & Risk Owner: Same as admin. · Vendor Contact: Public documents while the documents section is published; documents under NDA only once granted to them (per person) and after accepting the NDA themselves (404 when not granted, 403 before the NDA). · Trust Center Viewer: Public documents while the documents section is published; documents under NDA only once granted to them (per person) and after accepting the NDA themselves (404 when not granted, 403 before the NDA). |
 
 ## 6. Approval and segregation of duties
 
@@ -188,7 +190,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | Event | When | Fields captured |
 |---|---|---|
 | trust.resource.published / trust.resource.publish_requested / trust.visibility.publish_requested / trust.visibility.changed / trust.resource.file | documents | actor, time, document name, from → to, approver and requester, file name, IP &lt;IP&gt; |
-| trust.document.viewed | a document link is issued | actor, time, document, IP &lt;IP&gt; |
+| file.viewed / file.downloaded (surface Trust Center) | a document is viewed or downloaded (WS2; replaces trust.document.viewed, which was written when a link was issued); the Trust Center's activity also records it | actor (name and user id, or the masked visitor or vendor contact), server time, target '&lt;surface&gt; &lt;record id&gt; (record version &lt;n&gt;): &lt;file name&gt; [file &lt;id&gt;, sha256 &lt;hash&gt;]' and '(preview)' for a preview, IP &lt;IP&gt; |
 | trust.access.requested / trust.access.approved / trust.access.denied / trust.access.approve.denied | access requests | actor, time, request id, company label, documents granted, note, IP &lt;IP&gt; |
 | trust.account.revoked / trust.account.access.dropped | accounts | actor (System for a dropped legacy name), time, company, reason, IP &lt;IP&gt; |
 | trust.domain.blocked / trust.domain.unblocked | blocklist | actor, time, domain, reason, IP &lt;IP&gt; |
@@ -242,7 +244,7 @@ The public demonstration runs on synthetic data in the browser. Where it differs
 
 - The demonstration's approve check compares the approver's name with the request (production compares user ids and addresses on the server).
 - The demonstration's member page uses a fixed company name and fixed control statuses; production builds the page from the company's records.
-- In the demonstration documents open as toasts; production issues 60-second links to stored files.
+- In the demonstration documents open as toasts; production serves stored files from the server for viewing and download (WS2).
 
 ## Known gaps
 

@@ -4,6 +4,29 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+Phase 1b, WS2: View and Download for every attachment. No migration (the schema stays at 23); no new setting or secret; one new production dependency (`pdfjs-dist` 5.5.207, Apache-2.0, owner decision D5). The site's Content-Security-Policy is unchanged.
+
+### Security
+- Files are served by Selvara's own server, never through signed storage links: one authorised endpoint, `GET /api/files/<surface>/<record>/<file>/<view|download|preview>` (evidence, knowledge base, Trust Center documents, vendor questionnaire files), and the same serving code for the public Trust Center (`GET /api/trust-public/<code>/files/<id>/<as>`) and the vendor contact (`GET /api/vendor-portal/files/<question>/<as>`). Each request checks the same permission as the parent record (module, the role's View or Download rule, an auditor's engagement scope, Trust Center grants and NDA, the public page's open limits, vendor decisions), reads the file only under the company's folder, refuses bytes that no longer match the stored SHA-256, and answers with the stored allow-listed type, `nosniff`, `Content-Disposition` (attachment or inline, cleaned UTF-8 name), `Cache-Control: private, no-store`, `Cross-Origin-Resource-Policy: same-origin` and, on inline bytes, `Content-Security-Policy: sandbox; default-src 'none'` (CONTROLS DATA-10).
+- View and Download are separate rules, defined once (`front-end/src/lib/fileAccess.ts`, SOD_MATRIX section 17); both keep the people who could download before.
+- Every view, preview and download is audited when the file is served (`file.viewed`, `file.downloaded`, with the record version and the file's SHA-256), never when nothing was served. These replace `evidence.attachment.downloaded`, `kb.document.downloaded`, `trust.document.viewed` and `vendor.portal.file_opened`, which were written when a link was issued.
+- The 60-second link routes (`POST ws/evidence/:id/files/:fileId/download`, `GET ws/kb-docs/:id/link`, `GET ws/trust/resources/:id/link`, `GET trust-public/:ref/documents/:id/link`, `POST ws/vendor-questionnaires/:id/files/:q/link`) and the file store's signed-link function are removed.
+- Previews never render a file's HTML: an email's HTML-only body becomes plain text on the server, headers are cleaned, attachments are listed by name and size; CSV and text are shown as text. PDFs are drawn by PDF.js on a canvas with eval, WebAssembly, XFA, scripting and the annotation and form layers off; its worker is bundled and served from the app's origin.
+
+### Added
+- A shared attachment component and viewer (`components/kit/Attachment.tsx`, `AttachmentViewer.tsx`, `PdfView.tsx`) on evidence, the knowledge base, Trust Center administration and members, the public Trust Center, vendor questionnaire files and the vendor portal: PDF with page navigation and zoom (keyboard too), pictures, email, CSV (a table of text, at most 500 rows and 50 columns) and TXT previews; Office files say "Preview isn't available for this file type. Download it to open it." (owner decision D4). Evidence keeps Remove next to them.
+- The vendor contact can view and download the files they attached, in the portal, with the second step given and while the link is live (at most 120 opens an hour).
+- Demonstration build: a file chosen in the evidence Attach dialog stays in that browser tab (never uploaded) so the viewer can show it; seeded files say the production server is needed.
+
+### Changed
+- Dependencies (decision D5, exact version): `pdfjs-dist` 5.5.207 (Apache-2.0), loaded only in the browser when a PDF is opened. 5.6.x and 5.7.x were not used: they fall in the range of advisory GHSA-hq66-cqwq-w95j (fixed in 6.2.108, a new major version for the owner to approve).
+
+**Deploy notes (phase 1b view and download; staging and production):**
+1. No migration, no new environment variable.
+2. Nothing to change in the storage bucket: files are still stored as before; they are now read by the server instead of being linked.
+3. Behaviour people will notice: Open and Download buttons become View and Download everywhere; downloads arrive from Selvara's own address instead of the storage domain; the audit log shows `file.viewed` and `file.downloaded` instead of the four older events.
+4. After deploying, open one PDF and one picture on staging and check in the browser's developer tools that the file response carries `Content-Security-Policy: sandbox; default-src 'none'` and `X-Content-Type-Options: nosniff` (the platform's own headers are also applied to API answers).
+
 Phase 1a, WS5: one platform-wide upload validation module, approved by the owner (decisions D1 to D5). No migration (the schema stays at 23); three new optional server settings (`SCANNER_URL`, `SCANNER_API_KEY`, `SCANNER_TIMEOUT_MS`); two new routes (`GET` and `POST /api/ws/upload-settings`).
 
 ### Security

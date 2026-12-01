@@ -16,6 +16,7 @@ Status: living document. Generated code needs technical, security and management
 | V8.2 client storage | Only role/theme/collapsed UI preferences in localStorage | `lib/store.ts` |
 | V7 logging | Hash-chained workspace log (tamper-evidence demo) | `lib/audit.ts` |
 | Dialog a11y / focus | Focus trap, Escape, focus restore | `LayerProvider.tsx` |
+| V12.5 / V14.4 serving files (WS2) | Files are served by the server only after the parent record's checks, with separate View and Download rules, nosniff, a sandbox CSP on inline bytes, attachment or inline disposition, private no-store, CORP same-origin; previews render as text or on a canvas (PDF.js with eval, WebAssembly, XFA, scripting and forms off); each view and download audited when served (CONTROLS DATA-10) | `server/files/`, `lib/fileAccess.ts`, `components/kit/Attachment.tsx`, `AttachmentViewer.tsx`, `PdfView.tsx` |
 
 ## Known limitations (need server-side or follow-up work)
 1. **Two builds.** Production (`NEXT_PUBLIC_API_MODE=http`) has no demo accounts: every module calls the server (`src/pages/api/[...path].ts`, implemented in `src/server` on Supabase), which authenticates (Supabase Auth, TOTP, passkeys for platform super admins, lockout and sign-in blocks), authorizes every request and writes the audit entry; the database enforces company isolation with row level security. The demonstration build keeps sign-in, MFA and module access in the browser (`src/lib/session.ts`, `src/lib/totp.ts`) so they can be shown; it is not a control.

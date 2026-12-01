@@ -113,7 +113,7 @@ stateDiagram-v2
 2. **Admin, Owner or Employee** presses Answer next 10 (the next ten questions are drafted from the answer library, each with its source; they become an editor) and changes any answer (typed: written by them; or another library answer) → In progress.
 3. When every question has an answer, one of them submits it for review → four-eyes request q.send (24 h) → an **Admin or Owner** who is not the author and never edited it reads every answer with its source and approves with a reason of 10+ characters (the approval sends exactly the answers it was asked for: a SHA-256 fingerprint is in the request) → Complete, with sentBy and reviewedBy recorded. Edits are refused while it waits.
 4. **Admin, Owner or Employee** adds answers to the library → an **Admin or Owner** who did not write or edit an answer verifies it → it is published to the Trust Center FAQ and chatbot; any later edit unverifies it.
-5. **Admin, Owner or Employee** uploads knowledge-base documents (type, size, content and active content checked; stored privately) → opens them through 60-second links (audited).
+5. **Admin, Owner or Employee** uploads knowledge-base documents (type, size, content and active content checked; stored privately) → views them in the viewer or downloads them, served by the server and audited when served (WS2).
 6. **Vendor Contact** (Vendor-role member) opens Questionnaires → sees only what a customer sent them → saves drafts and submits → locked until an admin or owner of that customer reopens it.
 
 ## 5. Permissions
@@ -133,7 +133,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Reject / return | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Reject q.send under the same rules (reason of 10+ characters); the questionnaire becomes editable again. Reopening a vendor's submitted answers is done from Third Parties. · Control, Policy & Risk Owner: Reject q.send under the same rules (reason of 10+ characters); the questionnaire becomes editable again. Reopening a vendor's submitted answers is done from Third Parties. |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Upload attachment | ❌ | ❌ | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | Company Admin: Knowledge-base documents: file storage must be configured; at most 500 documents; type, 4 MB size, content and active content checked. · Control, Policy & Risk Owner: Knowledge-base documents: file storage must be configured; at most 500 documents; type, 4 MB size, content and active content checked. · Employee: Knowledge-base documents: file storage must be configured; at most 500 documents; type, 4 MB size, content and active content checked. |
-| Download / export | ❌ | ❌ | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | Company Admin: Knowledge-base documents through 60-second links (audited kb.document.downloaded). The in-flight list and the answer library can be exported as CSV in the browser, which is not audited. · Control, Policy & Risk Owner: Knowledge-base documents through 60-second links (audited kb.document.downloaded). The in-flight list and the answer library can be exported as CSV in the browser, which is not audited. · Employee: Knowledge-base documents through 60-second links (audited kb.document.downloaded). The in-flight list and the answer library can be exported as CSV in the browser, which is not audited. |
+| Download / export | ❌ | ❌ | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | Company Admin: Knowledge-base documents viewed or downloaded through the server (audited file.viewed / file.downloaded when served). The in-flight list and the answer library can be exported as CSV in the browser, which is not audited. · Control, Policy & Risk Owner: Knowledge-base documents viewed or downloaded through the server (audited file.viewed / file.downloaded when served). The in-flight list and the answer library can be exported as CSV in the browser, which is not audited. · Employee: Knowledge-base documents viewed or downloaded through the server (audited file.viewed / file.downloaded when served). The in-flight list and the answer library can be exported as CSV in the browser, which is not audited. |
 | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Soft delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
@@ -143,6 +143,8 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Verify library answer (publishes to the Trust Center chatbot and FAQ) * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not the author or anyone who ever edited the answer; not already verified. · Control, Policy & Risk Owner: Not the author or anyone who ever edited the answer; not already verified. |
 | Withdraw send review * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: Only the requester, while pending. · Control, Policy & Risk Owner: Only the requester, while pending. · Employee: Only the requester, while pending. |
+| View attachment * | ❌ | ❌ | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | Company Admin: Any knowledge-base document: PDF drawn in the viewer, email, CSV and TXT as text previews, Office files: no preview. Audited file.viewed. · Control, Policy & Risk Owner: Same as admin. · Employee: Same as admin. · Vendor Contact: A Vendor-role member opens Questionnaires but not the knowledge base: refused (403). |
+| Download attachment * | ❌ | ❌ | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | Company Admin: The document's bytes as an attachment from the server; audited file.downloaded. · Control, Policy & Risk Owner: Same as admin. · Employee: Same as admin. |
 
 ## 6. Approval and segregation of duties
 
@@ -178,9 +180,10 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | questionnaire.send_requested, approval.q.send.requested / .approved / .rejected / .withdrawn / .expired, q.send.applied | the review | actor, time, title, request id, reason, IP &lt;IP&gt; |
 | questionnaire.completed | the send is approved | actor (the final approver), time, name, author, reviewer, IP &lt;IP&gt; |
 | answer.added / answer.edited / answer.verified | library changes | actor, time, first 40 characters of the question, author (verify), whether it was unpublished (edit), IP &lt;IP&gt; |
-| kb.document.uploaded / kb.document.downloaded | knowledge base | actor, time, file name, document id, IP &lt;IP&gt; |
+| kb.document.uploaded | knowledge base | actor, time, file name, document id, IP &lt;IP&gt; |
 | file.refused | an upload with active content | actor, time, file name and threat, category Security, IP &lt;IP&gt; |
 | vendor.questionnaire.submitted | a Vendor-role contact submits | actor (the contact), time, vendor, questionnaire id, IP &lt;IP&gt; |
+| file.viewed / file.downloaded | WS2: an attachment is served by the server: viewed (PDF or picture inline, or an email, CSV or TXT preview) or downloaded; never when nothing was served | actor (name and user id, or the masked visitor or vendor contact), server time, target '&lt;surface&gt; &lt;record id&gt; (record version &lt;n&gt;): &lt;file name&gt; [file &lt;id&gt;, sha256 &lt;hash&gt;]' and '(preview)' for a preview, IP &lt;IP&gt; |
 
 ## 10. Edge cases
 
