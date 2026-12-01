@@ -11,7 +11,8 @@
      its data from 37010102); an attached message (3701000D) is checked as a message, one level deeper; anything else (an OLE object, a
      link to a file elsewhere) is refused. */
 import { isCfb, readCfb, type Cfb } from "./cfb";
-import { MAX_DEPTH } from "./limits";
+import { Budget, MAX_DEPTH } from "./limits";
+import type { EmlSummary } from "./eml";
 import { refuse, type CheckCtx, type Verdict } from "./types";
 
 const ENCRYPTED = /^(EncryptionInfo|EncryptedPackage|EncryptedSummary)$/i;
@@ -110,4 +111,35 @@ function checkMsg(c: Cfb, storage: string, ctx: CheckCtx, level: number): Verdic
     } else return refuse("attachment", `${name || "unnamed attachment"}: no attached data (a link or an object)`);
   }
   return null;
+}
+
+/* ---- reading an Outlook message for its preview (WS2, phase 1b; server/files/preview.ts) ---- */
+/** The time a message was sent (PR_CLIENT_SUBMIT_TIME 0x0039, else PR_MESSAGE_DELIVERY_TIME 0x0E06), from the fixed-length properties of the
+ *  top-level property stream (a 32-byte header, then 16-byte entries: type, id, flags, value; PT_SYSTIME is a FILETIME). "" when absent. */
+function sentAt(c: Cfb): string {
+  const e = c.find("/__properties_version1.0"); if (e?.type !== "stream") return "";
+  const p = c.read(e); const v = new DataView(p.buffer, p.byteOffset, p.byteLength); const found: Record<number, number> = {};
+  for (let o = 32; o + 16 <= p.length && o < 32 + 16 * 4096; o += 16) {
+    if (v.getUint16(o, true) !== 0x0040) continue;
+    const ms = Number(v.getBigUint64(o + 8, true) / 10_000n) - 11_644_473_600_000;
+    found[v.getUint16(o + 2, true)] = ms;
+  }
+  const ms = found[0x0039] ?? found[0x0e06];
+  return ms && Number.isFinite(ms) && ms > 0 && ms < 8.64e15 ? new Date(ms).toUTCString() : "";
+}
+/** What the viewer shows of an Outlook message: sender, recipients as Outlook displays them, subject, time sent, the plain text body (or
+ *  the HTML body when there is no text), and each attachment's name and size (an attached message counts as one attachment, not opened). */
+export function readMsg(bytes: Uint8Array): EmlSummary {
+  const c = readCfb(bytes, new Budget());
+  const name = text(c, "", "0C1A") || text(c, "", "0042"); const addr = text(c, "", "5D01") || text(c, "", "0C1F");
+  const htmlBin = c.find("/__substg1.0_10130102");
+  const html = htmlBin?.type === "stream" ? new TextDecoder("utf-8").decode(c.read(htmlBin)) : text(c, "", "1013");
+  const attachments = c.children("").filter((e) => e.type === "storage" && /^__attach_version1\.0_#[0-9a-f]{8}$/i.test(e.name)).map((a) => {
+    const data = c.find(`${a.path}/__substg1.0_37010102`);
+    return { name: text(c, a.path, "3707") || text(c, a.path, "3704") || "attachment", size: data?.type === "stream" ? data.size : 0 };
+  });
+  return {
+    headers: { from: name && addr && name !== addr ? `${name} <${addr}>` : name || addr, to: text(c, "", "0E04"), cc: text(c, "", "0E03"), date: sentAt(c), subject: text(c, "", "0037") },
+    text: text(c, "", "1000") || null, html: html || null, attachments,
+  };
 }
