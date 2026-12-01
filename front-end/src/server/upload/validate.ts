@@ -48,11 +48,16 @@ export function checkContent(ext: string, b: Uint8Array, ctx: CheckCtx): Verdict
   }
 }
 
-/** A file found inside another (an email attachment): name, allowlist and content, as for an upload to the same surface. */
+/** Pictures allowed INSIDE an email on every surface (owner decision: an inline signature logo such as image001.png is common in
+ *  Outlook mail). They are not standalone uploads: they still pass the full picture check (signature, dimensions, decode), the
+ *  scanner sees the whole email, and they are never stored or served on their own. */
+const EMAIL_PICTURES = ["png", "jpg", "jpeg"];
+
+/** A file found inside another (an email attachment): name, allowlist and content, as for an upload to the same surface, plus pictures. */
 function nested(name: string, bytes: Uint8Array, ctx: CheckCtx): Verdict {
   const n = checkFileName(name);
   if ("code" in n) return refuse(n.code, `attachment name: ${n.why}`);
-  if (!SURFACE_TYPES[ctx.surface].includes(n.ext)) return refuse("type-not-allowed", `.${n.ext.slice(0, 10)} attachment`);
+  if (!SURFACE_TYPES[ctx.surface].includes(n.ext) && !EMAIL_PICTURES.includes(n.ext)) return refuse("type-not-allowed", `.${n.ext.slice(0, 10)} attachment`);
   if (!bytes.length) return null; // an empty attachment carries nothing
   return checkContent(n.ext, bytes, ctx);
 }

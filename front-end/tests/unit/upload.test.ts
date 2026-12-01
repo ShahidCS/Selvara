@@ -119,10 +119,13 @@ describe("WS5: each surface has its own list", () => {
   it("Markdown and JSON are no longer accepted anywhere", async () => {
     for (const s of ["evidence", "kb", "trust", "vendor-portal"] as UploadSurface[]) { expect(await codeOf("notes.md", enc("# notes"), s)).toBe("type-not-allowed"); expect(await codeOf("data.json", enc("{}"), s)).toBe("type-not-allowed"); }
   });
-  it("an email's attachments follow the surface's list (a picture inside an email sent to the knowledge base is refused)", async () => {
-    const m = eml([{ name: "chart.png", type: "image/png", data: png() }]);
-    expect(await codeOf("mail.eml", m, "evidence")).toBe("ok");
-    expect(await check("mail.eml", m, "kb")).toMatchObject({ code: "attachment", detail: expect.stringMatching(/chart\.png: type-not-allowed/) });
+  it("pictures inside an email are accepted on every surface (owner decision: inline signature logos), still fully checked", async () => {
+    const m = eml([{ name: "image001.png", type: "image/png", data: png() }, { name: "photo.jpg", type: "image/jpeg", data: jpegWithExif() }]);
+    for (const s of ["evidence", "kb", "trust", "vendor-portal"] as UploadSurface[]) expect(await codeOf("mail.eml", m, s)).toBe("ok");
+    const broken = eml([{ name: "image001.png", type: "image/png", data: enc("\x89PNG\r\n\x1a\nnot really") }]);
+    expect(await check("mail.eml", broken, "kb")).toMatchObject({ code: "attachment", detail: expect.stringMatching(/image001\.png: mismatch/) });
+    const gif = eml([{ name: "anim.gif", type: "image/gif", data: enc("GIF89a") }]);
+    expect(await check("mail.eml", gif, "kb")).toMatchObject({ code: "attachment", detail: expect.stringMatching(/anim\.gif: type-blocked/) });
   });
   it("size: the company's limit, never above 4 MB; empty files are refused", async () => {
     const big = new Uint8Array(Buffer.concat([Buffer.from(PLAIN_PDF), Buffer.alloc(1024 * 1024 + 10, 0x20)]));
