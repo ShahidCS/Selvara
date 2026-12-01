@@ -47,6 +47,7 @@ export type WhenValue = { kind: "instant"; ms: number } | { kind: "day"; day: st
 const DAY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const INSTANT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:?\d{2})$/;
 const UTC_STAMP_RE = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})(:\d{2})? UTC$/;
+const NAMED_DAY_RE = /^(\d{1,2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d{4})$/;
 export function parseWhen(v: unknown): WhenValue | null {
   if (v == null || v === "") return null;
   if (v instanceof Date) return Number.isFinite(v.getTime()) ? { kind: "instant", ms: v.getTime() } : null;
@@ -57,6 +58,8 @@ export function parseWhen(v: unknown): WhenValue | null {
   if (INSTANT_RE.test(s)) { const ms = Date.parse(s); if (Number.isFinite(ms)) return { kind: "instant", ms }; }
   const u = UTC_STAMP_RE.exec(s); // the server's older "2026-11-28 14:09 UTC" stamps
   if (u) { const ms = Date.parse(`${u[1]}T${u[2]}${u[3] ?? ":00"}Z`); if (Number.isFinite(ms)) return { kind: "instant", ms }; }
+  const n = NAMED_DAY_RE.exec(s); // older days written for reading ("28 Oct 2026", "01 Dec 2026")
+  if (n) { const m = MON.indexOf(n[2]) + 1; const day = `${n[3]}-${String(m).padStart(2, "0")}-${n[1].padStart(2, "0")}`; if (m > 0 && parseWhen(day)?.kind === "day") return { kind: "day", day }; }
   return { kind: "text", text: s };
 }
 /** Short names for zones whose English name the browser only knows as an offset (it says "GMT+5" for Pakistan). No daylight saving in these. */

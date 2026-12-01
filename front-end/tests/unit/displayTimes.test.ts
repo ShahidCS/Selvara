@@ -28,7 +28,8 @@ describe("showing a server time", () => {
     for (const tz of ["Pacific/Kiritimati", "Pacific/Pago_Pago", "UTC", "Asia/Karachi"]) expect(formatWhen("2026-12-01", tz)).toBe("1 Dec 2026");
     expect(parseWhen("2026-12-01")).toEqual({ kind: "day", day: "2026-12-01" });
     expect(parseWhen("2026-02-30")).toEqual({ kind: "text", text: "2026-02-30" });
-    expect(formatWhen("01 Dec 2026", "UTC")).toBe("01 Dec 2026"); // older display text is shown as it is
+    expect(formatWhen("01 Dec 2026", "UTC")).toBe("1 Dec 2026"); expect(parseWhen("28 Oct 2026")).toEqual({ kind: "day", day: "2026-10-28" }); // older days written for reading
+    expect(formatWhen("Today 02:10", "UTC")).toBe("Today 02:10"); expect(formatWhen("31 Feb 2026", "UTC")).toBe("31 Feb 2026"); // other text as it is
     expect(formatDay("2026-01-05")).toBe("5 Jan 2026");
     expect(formatWhen(null, "UTC")).toBe(""); expect(formatWhen("", "UTC")).toBe("");
   });
