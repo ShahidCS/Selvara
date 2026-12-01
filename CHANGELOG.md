@@ -4,6 +4,20 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+Phase 2a, WS7: structured audit entries and server timestamps. Two migrations (`0024_audit_structured`, `0025_record_timestamps`; the schema moves to 25); no new setting, secret or dependency. One new route (`GET /api/ws/activity/<kind>/<id>`, and `/before/<n>`).
+
+### Security
+- Audit entries name the record they are about, the person an approver acted for by delegation and what changed, field by field (owner decision D7): new columns `record_kind`, `record_id`, `on_behalf_of` and `changes` on `audit_log`, with chain version 3, whose hash covers all of them. Entries written before keep their hashes and verify as before; an older entry given any of the new columns fails verification. People in `changes` are user ids, never names or email addresses; free text in it (a justification) sits under the salted personal-data hash, so an approved erasure rewrites it without breaking the chain (CONTROLS LOG-08, DATA_RETENTION section 5).
+- The server fills the structured fields from what each unit of work really stored (the previous copy comes back from the database's own update), across the workspace routes; files viewed and downloaded, acknowledgements, requirement mappings and not-applicable justifications, four-eyes requests and their decisions, and approvals by delegation name their record (and delegator) explicitly.
+- Every workspace and platform record has server-set stamps: who created it and when, who changed it last and when (`created_by` is new; a database trigger sets the people from the session and keeps the creation stamp unchangeable). Records carry them as `_stamps` (ISO 8601 UTC and display names); a time or a name a browser sends is ignored (CONTROLS LOG-09).
+- A record's Activity: `GET /api/ws/activity/<kind>/<id>` serves that record's entries to the people who see the whole record (the module, the role and, for an external auditor, their live engagement's scope; someone else's access grant or delegation is hidden). Another company's record, or one the person cannot see, is 404; a role that never sees it, 403. Names only, never member ids. Reading it is not audited (CONTROLS LOG-10; RBAC "View activity" on each module).
+
+**Deploy notes (phase 2a; staging first, then production):**
+1. Run `supabase/migrations/0024_audit_structured.sql`, then `0025_record_timestamps.sql`, in the staging project, deploy staging and check it; then the same in production **before** approving the production deployment. The server refuses to start on a schema older than 25 (`SCHEMA_OUTDATED`). Both migrations are additive and safe to run again; the previous release runs on the new schema.
+2. 0024 replaces the chain trigger, `audit_chain_status` (used by verify, the company and platform checks and the signed checkpoint), the append-only guard and `audit_redact_person`. If 0020 or 0022 are ever run again, run 0024 after them.
+3. 0025's backfill (once, when the columns are added): a record's creator is the actor of the audit entry written with its insert (same company, same instant, the record id at the start of the target; else the only actor at that instant); otherwise it stays unknown. All records that existed are marked `created_backfilled`. Versions and data are not changed, so nobody's open copy becomes stale. Allow a short lock on `ws_records` while it runs.
+4. Behaviour people will notice: none on the screens yet (phase 2b shows the stamps and the Activity tab); the company audit log export gains nothing; audit entries from now on are chain version 3.
+
 Phase 1b, WS2: View and Download for every attachment. No migration (the schema stays at 23); no new setting or secret; one new production dependency (`pdfjs-dist` 5.5.207, Apache-2.0, owner decision D5). The site's Content-Security-Policy is unchanged.
 
 ### Security

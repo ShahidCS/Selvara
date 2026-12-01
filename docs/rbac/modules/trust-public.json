@@ -1010,7 +1010,7 @@
         },
         {
           "file": "front-end/src/server/files/serve.ts",
-          "find": "await t.audit(as === \"download\" ? \"file.downloaded\" : \"file.viewed\", what, f.cat);",
+          "find": "await t.audit(as === \"download\" ? \"file.downloaded\" : \"file.viewed\", what, f.cat, false,",
           "what": "audited when the file is served (file.viewed or file.downloaded), with the record version and SHA-256"
         }
       ],
@@ -1058,7 +1058,7 @@
         },
         {
           "file": "front-end/src/server/files/serve.ts",
-          "find": "await t.audit(as === \"download\" ? \"file.downloaded\" : \"file.viewed\", what, f.cat);",
+          "find": "await t.audit(as === \"download\" ? \"file.downloaded\" : \"file.viewed\", what, f.cat, false,",
           "what": "audited when the file is served (file.viewed or file.downloaded), with the record version and SHA-256"
         }
       ],

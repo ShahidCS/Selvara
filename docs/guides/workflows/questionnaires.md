@@ -145,6 +145,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Withdraw send review * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: Only the requester, while pending. · Control, Policy & Risk Owner: Only the requester, while pending. · Employee: Only the requester, while pending. |
 | View attachment * | ❌ | ❌ | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | Company Admin: Any knowledge-base document: PDF drawn in the viewer, email, CSV and TXT as text previews, Office files: no preview. Audited file.viewed. · Control, Policy & Risk Owner: Same as admin. · Employee: Same as admin. · Vendor Contact: A Vendor-role member opens Questionnaires but not the knowledge base: refused (403). |
 | Download attachment * | ❌ | ❌ | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | Company Admin: The document's bytes as an attachment from the server; audited file.downloaded. · Control, Policy & Risk Owner: Same as admin. · Employee: Same as admin. |
+| View activity * | ❌ | ❌ | ✅ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). · Vendor Contact: A vendor contact sees only what was sent to them: 403. |
 
 ## 6. Approval and segregation of duties
 

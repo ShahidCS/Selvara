@@ -156,6 +156,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | View acknowledgement status * | ❌ | ❌ | ✅ | ✅ | ⚠️ | ✅ | ⚠️ | ❌ | ❌ | Company Admin: Counts only (acknowledged / active members); no list of who has or has not. · Control, Policy & Risk Owner: Counts only. · Risk Analyst: Their own acknowledgements in My Work only. · Employee: Counts and their own acknowledgements. · External Auditor: Counts for shared policies. |
 | Send acknowledgement reminder * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Published policy only, at most once per 24 hours per policy. · Control, Policy & Risk Owner: Same as admin. |
 | Map control to policy * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: No unmap route. · Control, Policy & Risk Owner: No unmap route. |
+| View activity * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). · Employee: Employees see published policies only (not drafts, approvers or exceptions), so they get no Activity: 403. · External Auditor: Only for records shared with a live engagement of theirs (and that engagement's framework); anything else is 404. |
 
 ## 6. Approval and segregation of duties
 

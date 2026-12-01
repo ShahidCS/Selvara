@@ -123,6 +123,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Add a new version * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Adds a history entry with a note; files are not versioned. Resets the review. · Control, Policy & Risk Owner: Same as admin. |
 | View attachment * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Company Admin: Any file: PDF and pictures drawn in the viewer, email, CSV and TXT as text previews built on the server, Office files: no preview (download only). Audited file.viewed when served. · Control, Policy & Risk Owner: Same as admin. · External Auditor: Only files of evidence shared with their live engagement; anything else answers 404, for view and download alike. |
 | Download attachment * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Company Admin: The file's bytes as an attachment from Selvara's server (no storage link). Audited file.downloaded when served. · Control, Policy & Risk Owner: Same as admin. · External Auditor: Only files of evidence shared with their live engagement (404 otherwise). |
+| View activity * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). · External Auditor: Only for records shared with a live engagement of theirs (and that engagement's framework); anything else is 404. |
 
 ## 6. Approval and segregation of duties
 

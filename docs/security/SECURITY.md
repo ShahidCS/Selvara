@@ -15,6 +15,7 @@ Status: living document. Generated code needs technical, security and management
 | V14 / V7 CSP monitoring | Browsers report blocked scripts and styles to `/api/csp-report`; reduced, counted and kept 30 days for platform staff (HDR-02) | `src/server/cspReport.ts`, migration 0012 |
 | V8.2 client storage | Only role/theme/collapsed UI preferences in localStorage | `lib/store.ts` |
 | V7 logging | Hash-chained workspace log (tamper-evidence demo) | `lib/audit.ts` |
+| V7.1 / V4.2 record history (WS7) | Server audit entries name their record, delegator and field changes (chain version 3, the hash covers them; personal free text under the salted hash, erasable); records carry server-set created and modified stamps; a record's Activity is served only to people who see the whole record (404 otherwise, never a member id) | `src/server/ws/structured.ts`, `src/server/ws/activity.ts`, migrations 0024 and 0025 (CONTROLS LOG-08 to LOG-10) |
 | Dialog a11y / focus | Focus trap, Escape, focus restore | `LayerProvider.tsx` |
 | V12.5 / V14.4 serving files (WS2) | Files are served by the server only after the parent record's checks, with separate View and Download rules, nosniff, a sandbox CSP on inline bytes, attachment or inline disposition, private no-store, CORP same-origin; previews render as text or on a canvas (PDF.js with eval, WebAssembly, XFA, scripting and forms off); each view and download audited when served (CONTROLS DATA-10) | `server/files/`, `lib/fileAccess.ts`, `components/kit/Attachment.tsx`, `AttachmentViewer.tsx`, `PdfView.tsx` |
 
