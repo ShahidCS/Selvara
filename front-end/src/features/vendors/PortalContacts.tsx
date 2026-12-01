@@ -37,7 +37,7 @@ export function PortalContacts() {
       render: (r) => (r.pending ? <Chip cls="warn" icon="clock">Reset awaiting approval</Chip> : r.mfa ? <Chip cls="ok" icon="check">Set up</Chip> : <Chip cls="neutral" icon="dot">Not set up</Chip>) },
     { key: "act", header: "Actions", hideHeader: true, render: (r) => { const w = why(r); const id = `pcr-${r.email.replace(/[^a-z0-9]/gi, "-")}`; return (
       <div style={{ textAlign: "end" }}>
-        <button className="btn btn-ghost sm" disabled={!!w} aria-describedby={w ? id : undefined} aria-label={`Reset the authenticator app of ${r.email}`} onClick={() => reset(r)}><Icon name="refresh" />Reset authenticator</button>
+        <button className="btn btn-ghost sm" disabled={!!w} aria-describedby={w ? id : undefined} aria-label={`Reset authenticator for ${r.email}`} onClick={() => reset(r)}><Icon name="refresh" />Reset authenticator</button>
         <WhyNot id={id} text={w} />
       </div>); } },
   ];
