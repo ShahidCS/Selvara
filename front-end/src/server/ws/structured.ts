@@ -39,6 +39,8 @@ export const RECORD_KINDS: Record<string, Kind> = {
   control: { actions: ["control.", "approval.control."], keys: ["status", "ownerId", "map.*"] },
   test: { actions: ["test."], keys: ["result", "controls", "cadence"] },
   evidence: { actions: ["evidence.", "approval.evidence."], keys: ["name", "type", "ver", "review.status", "review.byId", "controls", "files", "reviewerId"], derive: evidenceView },
+  /* WS4: an evidence request (its actions are longer than evidence's "evidence.", so an entry about the request never names the evidence) */
+  "evidence-request": { actions: ["evidence.request."], keys: ["status", "assigneeId", "due", "types", "evidenceIds"] },
   policy: { actions: ["policy.", "approval.policy."], keys: ["status", "ownerId", "review", "mappedControls", "approverId", "effective", "versions.*", "exceptions.*"], derive: policyView },
   risk: { actions: ["risk.", "approval.risk."], keys: ["status", "review", "ownerId", "l", "i", "cl", "ci", "rl", "ri", "treat", "linked", "planned"] },
   issue: { actions: ["issue.", "approval.issue."], keys: ["status", "sev", "ownerId", "dueDate", "linkedControls", "linkedRisks"] },

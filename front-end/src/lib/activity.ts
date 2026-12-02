@@ -11,6 +11,8 @@ export const ACTIVITY_KINDS: Record<string, ActivityKind> = {
   control: { mod: "controls", roles: ["admin", "owner", "analyst", "auditor"], legacy: ["control.", "approval.control."] },
   test: { mod: "controls", roles: ["admin", "owner", "analyst", "auditor"], legacy: ["test."] },
   evidence: { mod: "evidence", roles: ["admin", "owner", "auditor"], legacy: ["evidence.", "approval.evidence."] },
+  /* WS4: a request's page is under My Work; its assignee (any role with My Work) sees it, the server checks the record (activity.ts) */
+  "evidence-request": { mod: "work", roles: ["admin", "owner", "analyst", "employee"], legacy: [] },
   policy: { mod: "policies", roles: ["admin", "owner", "auditor"], legacy: ["policy.", "approval.policy."] },
   fw: { mod: "frameworks", roles: ["admin", "owner", "auditor"], legacy: ["framework."] },
   "fw-req": { mod: "frameworks", roles: ["admin", "owner", "auditor"], legacy: [] },
@@ -65,7 +67,7 @@ const LABELS: Record<string, string> = {
   "access.auditorId": "Auditor", "access.until": "Access until", progress: "Progress", scope: "In scope", snooze: "Snoozed", access: "Access", answered: "Answered",
   verified: "Verified", euClass: "EU AI Act class", autonomy: "Autonomy", guardrail: "Guardrail", level: "Level", userId: "Person", crit: "Criticality",
   closedAt: "Closed", certifiedUntil: "Certified until", expiresAt: "Expires", until: "Until", revokedAt: "Ended", role: "Role", dept: "Department", freq: "Frequency",
-  next: "Next run", cadence: "Cadence", notApplicable: "Not applicable", acknowledgedVersion: "Acknowledged version", file: "File", fileId: "File id", note: "Note",
+  next: "Next run", cadence: "Cadence", evidenceIds: "Evidence", types: "Expected file types", notApplicable: "Not applicable", acknowledgedVersion: "Acknowledged version", file: "File", fileId: "File id", note: "Note",
 };
 /** "map[ISO27001]" -> "Mapping ISO27001"; "versions[1.0]" -> "Version 1.0"; known fields by their label; others as words. */
 export function fieldLabel(field: string): string {

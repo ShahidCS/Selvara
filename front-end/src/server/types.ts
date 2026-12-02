@@ -2,7 +2,11 @@
 /** A person (profiles). Their access comes from memberships and platform_staff, never from the profile (profiles.role was dropped in 0005). */
 export interface Profile { id: string; email: string; person: string; status: "Pending" | "Active" | "Rejected" | "Erased"; requestedAt: number; decidedBy?: string; reason?: string }
 export interface SessionRow { idHash: string; userId: string; device: string; ip: string; createdAt: number; lastSeen: number; expiresAt: number; revokedAt?: number; revokedWhy?: string; /** The company this session works in (null for platform staff). */ tenantId?: string | null }
-export interface NoticeRow { id: string; userId: string; at: number; text: string }
+/** An in-app notice for one person. Phase 4a (migration 0027): the company it is about (null or absent: the person's own account), the
+ *  internal page of its record, and when the person marked it read (null or absent: unread). */
+export interface NoticeRow { id: string; userId: string; at: number; text: string; tenantId?: string | null; link?: string | null; readAt?: number | null }
+/** A feed page's last notice: the next page starts after it (newest first, then by id). */
+export interface NoticeCursor { at: number; id: string }
 export interface AuditRow { at: number; actor: string; action: string; target: string; cat: string; space: "ws" | "admin"; ip: string; /** Company log (null: platform log). */ tenantId?: string | null; actorId?: string | null;
   /** Structured fields (migration 0024, chain version 3): the record the entry is about, the person acted for by delegation, and what changed. */
   recordKind?: string | null; recordId?: string | null; onBehalfOf?: string | null; changes?: AuditChanges | null;
@@ -66,6 +70,14 @@ export interface Store {
   sessionsOf(userId: string): Promise<SessionRow[]>;
   insertNotice(n: NoticeRow): Promise<void>;
   noticesOf(userId: string, limit: number): Promise<NoticeRow[]>;
+  /** Phase 4a: the person's notices for the session's company and their account notices (tenantId null: account notices only), newest first,
+   *  after `before` (the previous page's last one). */
+  noticeFeed(userId: string, tenantId: string | null, before: NoticeCursor | null, limit: number): Promise<NoticeRow[]>;
+  /** How many of them are unread. */
+  noticeUnread(userId: string, tenantId: string | null): Promise<number>;
+  /** Marks the person's own unread notices read (`ids`, or every one in the feed's scope with "all"); returns how many changed. A notice id
+   *  that is not theirs, or is outside the scope, changes nothing. */
+  markNoticesRead(userId: string, tenantId: string | null, ids: string[] | "all", at: number): Promise<number>;
   audit(a: AuditRow): Promise<void>;
   passkeysOf(userId: string): Promise<PasskeyRow[]>;
   insertPasskey(p: PasskeyRow): Promise<void>;

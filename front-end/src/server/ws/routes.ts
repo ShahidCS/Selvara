@@ -4,6 +4,7 @@ import { invalid, modAllowed, ok, membersOf, refuse, txt, wsRoute, type WsHelper
 import { exportRoutes } from "./exports";
 import { exportGate } from "./exportSettings";
 import { evidenceRoutes } from "./evidence";
+import { evidenceRequestRoutes } from "./evidenceRequests";
 import { accessRoutes } from "./access";
 import { delegationRoutes } from "./delegation";
 import { flowRoutes } from "./flow";
@@ -56,7 +57,7 @@ export function workspaceRoutes(h: WsHelpers) {
     });
     return ok();
   });
-  return { "GET ws/members": members, "POST ws/exports": exported, ...exportRoutes(h), ...assuranceRoutes(h), ...evidenceRoutes(h), ...policyRoutes(h), ...delegationRoutes(h), ...peopleRoutes(h), ...accessRoutes(h), ...flowRoutes(h),
+  return { "GET ws/members": members, "POST ws/exports": exported, ...exportRoutes(h), ...assuranceRoutes(h), ...evidenceRoutes(h), ...evidenceRequestRoutes(h), ...policyRoutes(h), ...delegationRoutes(h), ...peopleRoutes(h), ...accessRoutes(h), ...flowRoutes(h),
     ...riskRoutes(h), ...issueRoutes(h), ...reportRoutes(h), ...insightRoutes(h),
     ...fourEyesRoutes(h), ...vendorRoutes(h), ...questionnaireRoutes(h), ...trustRoutes(h), ...commitmentRoutes(h), ...auditRoutes(h),
     ...aiRoutes(h), ...assistantRoutes(h), ...apiRoutes(h), ...integrationRoutes(h), ...billingWsRoutes(h), ...uploadSettingsRoutes(h), ...fileRoutes(h), ...activityRoutes(h), ...timeZoneRoutes(h) };

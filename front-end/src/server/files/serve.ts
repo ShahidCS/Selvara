@@ -31,10 +31,10 @@ export interface ServedFile {
 }
 /** WS7: the record kind each surface's files belong to (the entry names that record, so it shows on the record's Activity). */
 export const SURFACE_KIND: Record<FileSurface, string> = {
-  evidence: "evidence", kb: "kb-doc", trust: "trust-resource", "vendor-q": "vendor-questionnaire", "trust-public": "trust-resource", "vendor-portal": "vendor-questionnaire",
+  evidence: "evidence", kb: "kb-doc", trust: "trust-resource", "vendor-q": "vendor-questionnaire", "evidence-request": "evidence-request", "trust-public": "trust-resource", "vendor-portal": "vendor-questionnaire",
 };
 export const SURFACE_LABEL: Record<FileSurface, string> = {
-  evidence: "Evidence", kb: "Knowledge base", trust: "Trust Center", "vendor-q": "Vendor questionnaire", "trust-public": "Public Trust Center", "vendor-portal": "Vendor portal",
+  evidence: "Evidence", kb: "Knowledge base", trust: "Trust Center", "vendor-q": "Vendor questionnaire", "evidence-request": "Evidence request", "trust-public": "Public Trust Center", "vendor-portal": "Vendor portal",
 };
 /** Inline bytes may not run or load anything, wherever they are opened. */
 export const VIEW_CSP = "sandbox; default-src 'none'; frame-ancestors 'none'";

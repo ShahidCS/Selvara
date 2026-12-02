@@ -22,6 +22,8 @@ import { uploadLimitBytes } from "@/lib/uploadPolicy";
 import { WsConflict, isoUtc, type Actor, type Rec, type WsTx } from "./store";
 import { fileCan } from "@/lib/fileAccess";
 import type { FileSurfaceDef } from "../files/routes";
+import { onEvidenceDeleted, onEvidenceReviewed, requestsOfEvidence } from "./evidenceRequests";
+import { erReviewerBlock } from "@/lib/evidenceRequests";
 
 export interface Attachment { id: string; name: string; size: string; bytes: number; by: string; byId: string; at: string; path: string; sha256: string; type: string; /** WS5: the malware scan of the file (absent before phase 1a) */ scan?: ScanRecord }
 /** WS10: a file removed from the evidence and kept: the last version it was part of (`ver`), and when, by whom and why it was removed. */
@@ -37,6 +39,8 @@ export interface Evidence {
   controls?: string[];
   /** WS3: the reviewer asked to review it (never a contributor); `userId` and `byId` are emptied for an external auditor. */
   reviewer?: { userId: string; name: string; at: string; by: string; byId: string };
+  /** WS4: the evidence requests it answers (their assignee never reviews it; a decision closes or returns the request). */
+  requestIds?: string[];
 }
 const MAX_LINKS = 20;
 /** The controls named, each an existing control of the company (unknown ids are refused). Undefined when the request does not send the list. */
@@ -130,10 +134,12 @@ export function evidenceRoutes(h: WsHelpers) {
         stale(r.body.seen, rec.version);
         const decision = str(r.body.decision, 10); if (decision !== "Accepted" && decision !== "Rejected") invalid("Choose Accepted or Rejected.");
         refuse(evidenceReviewBlock(e.review.status, me.role, contributors(e).has(me.id)), decision === "Rejected" && e.review.status === "Rejected" ? "Already rejected." : null);
+        const asked = (await requestsOfEvidence(t, e)).find((x) => x.assigneeId === me.id); refuse(asked ? erReviewerBlock(asked.id) : null); // WS4
         const note = txt(r.body.note, 500); if (decision === "Rejected") { const bad = textBlock(note, 10, "A review note"); if (bad) invalid(bad); }
         e.review = { status: decision as "Accepted" | "Rejected", by: me.name, byId: me.id, at: isoUtc(t.now), note };
         await t.update("evidence", id, e, rec.version);
         await t.audit(decision === "Accepted" ? "evidence.accepted" : "evidence.rejected", `${id} v${e.ver} by ${me.name} (collector ${e.by})`);
+        await onEvidenceReviewed(t, e, decision as "Accepted" | "Rejected", note); // WS4: closes or returns the request it answers
         return ok(e);
       }
       if (what === "versions") {
@@ -163,6 +169,8 @@ export function evidenceRoutes(h: WsHelpers) {
         const ms = await membersOf(d, me); const to = ms.find((m) => m.id === str(r.body.reviewerId, 100)) ?? invalid("Choose an active member of your company.");
         if (!["admin", "owner"].includes(to.role)) refuse(`${to.name} cannot review evidence: only company admins and owners do.`);
         if (contributors(e).has(to.id)) refuse(`Segregation of duties: ${to.name} collected, versioned or attached to this evidence, so they cannot review it. Choose someone else.`);
+        const asked = (await requestsOfEvidence(t, e)).find((x) => x.assigneeId === to.id); // WS4: the request's assignee never reviews its evidence
+        if (asked) refuse(`Segregation of duties: ${to.name} is the assignee of evidence request ${asked.id}, so they cannot review its evidence. Choose someone else.`);
         if (e.reviewer?.userId === to.id) return ok(e);
         e.reviewer = { userId: to.id, name: to.name, at: isoUtc(t.now), by: me.name, byId: me.id };
         await t.update("evidence", id, e, rec.version);
@@ -207,6 +215,7 @@ export function evidenceRoutes(h: WsHelpers) {
       const all = [...e.attachments, ...(e.retained ?? [])]; // WS10: the files of earlier versions go with it
       await t.insert("evidence-tombstone", id, { id, name: e.name, at: isoDayOf(t.now), requestedBy: a!.requestedByName, requestedById: a!.requestedBy, approvedBy: me.name, approvedById: me.id, reason: e.deleteRequest?.reason ?? "", category, files: all.map((f) => ({ name: f.name, sha256: f.sha256, bytes: f.bytes })) });
       await t.remove("evidence", id, rec.version);
+      await onEvidenceDeleted(t, e); // WS4: a submitted request waits for its assignee again
       if (rule.exception) await t.audit("evidence.deleted.uploaded_in_error", `${id} v${e.ver}; ${EVIDENCE_DELETE_REASONS[category]}, before the retention period ends (${rule.deletableFrom}); requested by ${a!.requestedByName}, approved by ${me.name} (${a!.id})`);
       else await t.audit("evidence.deleted", `${id} v${e.ver}; requested by ${a!.requestedByName}, approved by ${me.name} (${a!.id})`);
       gone = all.map((f) => f.path);

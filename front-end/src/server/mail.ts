@@ -55,7 +55,10 @@ export type Template =
   | { t: "invoice"; id: string; amount: string; due: string; link: string; resent: boolean }
   | { t: "help-question"; ref: string; company: string; subject: string; link: string }
   | { t: "help-answered"; ref: string; subject: string; link: string }
-  | { t: "audit-checkpoint"; date: string; scopes: number; kid: string; json: string };
+  | { t: "audit-checkpoint"; date: string; scopes: number; kid: string; json: string }
+  /* WS4: an evidence request assigned, a reminder before its due date, and its due date passed. Only the title, the due date and the link:
+     never the instructions, the files or anyone's note (owner's rule). */
+  | { t: "evidence-request"; stage: "assigned" | "reminder" | "overdue"; title: string; due: string; link: string };
 function render(m: Template): { subject: string; lines: string[]; link: string; button: string; foot?: string; pre?: string } {
   switch (m.t) {
     case "invite": return { subject: `${clip(m.company, 80)} invited you to Selvara`, lines: [`${clip(m.company, 80)} invited you to join its Selvara workspace as ${clip(m.role, 30)}.`, `The link works once, with this email address, until ${m.expires}.`], link: m.link, button: "Accept the invitation" };
@@ -72,6 +75,12 @@ function render(m: Template): { subject: string; lines: string[]; link: string; 
     case "help-question": return { subject: `New support question ${m.ref} from ${clip(m.company, 80)}`, lines: [`${clip(m.company, 80)} asked: ${clip(m.subject, 160)}.`, "Read and answer it in the Admin Console support inbox. The question itself is not included in this email."], link: m.link, button: "Open the support inbox" };
     case "help-answered": return { subject: `Selvara support answered your question ${m.ref}`, lines: [`Selvara support answered your question "${clip(m.subject, 160)}".`, "Read the answer in Selvara, under Help, My questions."], link: m.link, button: "Read the answer" };
     case "audit-checkpoint": return { subject: `Selvara audit checkpoint ${m.date}`, lines: [`The signed audit checkpoint of ${m.date}: the heads of ${m.scopes} audit chain${m.scopes === 1 ? "" : "s"}, signed with key ${m.kid}.`, "Keep this message unchanged, outside Selvara. To check the audit logs against it, paste the JSON below into the Admin Console (Audit Logs, Verify a checkpoint)."], link: "", button: "", pre: m.json };
+    case "evidence-request": {
+      const title = clip(m.title, 160);
+      if (m.stage === "assigned") return { subject: `Evidence requested: ${title}`, lines: [`You are asked for evidence: ${title}.`, `Due ${m.due}.`], link: m.link, button: "Open the request" };
+      if (m.stage === "reminder") return { subject: `Reminder: evidence due ${m.due}`, lines: [`Reminder: ${title}.`, `Due ${m.due}.`], link: m.link, button: "Open the request" };
+      return { subject: `Overdue: evidence was due ${m.due}`, lines: [`Overdue: ${title}.`, `It was due ${m.due}.`], link: m.link, button: "Open the request" };
+    }
     case "invoice": return { subject: `Selvara invoice ${m.id}${m.resent ? " (copy)" : ""}`, lines: [`Invoice ${m.id} for ${m.amount} is due on ${m.due}.`, "Your company admins can see it and pay it in Selvara, under Billing & Invoices."], link: m.link, button: "Open Billing & Invoices" };
   }
 }

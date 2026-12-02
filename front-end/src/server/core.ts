@@ -35,6 +35,8 @@ import { CSP_PER_HOUR, rawReports, reduceReport } from "./cspReport";
 import type { Company, Lockout, Log, Outcome } from "./directory";
 import type { Deps, Profile, SessionRow } from "./types";
 import { cronPurge } from "./purge";
+import { noticeRoutes } from "./notices";
+import { cronReminders } from "./ws/evidenceRequests";
 import { companyZone, userZone, zoneOf } from "./ws/timezone";
 import { WsRefused } from "./ws/store";
 import { CLOSING_WRITES, closingOnly, type ClosingAccess } from "./closure";
@@ -837,18 +839,19 @@ Object.assign(ROUTES, adminRoutes({ signed, entry: helperEntry, randomId, sha256
 Object.assign(ROUTES, helpRoutes({ signed, entry: helperEntry, notify: async (d, u, t) => { await notify(d, u, t); } }));
 Object.assign(ROUTES, workspaceRoutes({ signed, route: (m, p) => match(m, p) }), vendorPortalRoutes(), trustPublicRoutes());
 Object.assign(ROUTES, stepUpRoutes({ signed, entry: helperEntry, randomId, sha256Hex, blocked, fail: failAuth }));
-Object.assign(ROUTES, v1Routes());
-Object.assign(ROUTES, admin8Routes({ signed, entry: helperEntry }), { "POST billing/stripe/webhook": stripeWebhook, "GET cron/purge": (d: Deps, r: Req) => cronPurge(d, r) });
+Object.assign(ROUTES, v1Routes(), noticeRoutes({ signed }));
+Object.assign(ROUTES, admin8Routes({ signed, entry: helperEntry }), { "POST billing/stripe/webhook": stripeWebhook, "GET cron/purge": (d: Deps, r: Req) => cronPurge(d, r),
+  /* WS4: evidence request reminders and overdue notices (CRON_SECRET; not scheduled in vercel.json until the owner decides, D9) */ "GET cron/reminders": (d: Deps, r: Req) => cronReminders(d, r), "POST cron/reminders": (d: Deps, r: Req) => cronReminders(d, r) });
 /** Payment-provider webhooks: signed by the provider over the raw body (JSON), never by the session cookie. */
 const WEBHOOK_ROUTES = new Set(["POST billing/stripe/webhook"]);
 /** The company API (/api/v1): authenticated by an API key in the Authorization header, never by the session cookie, so the cross-site check does not apply. */
-const KEY_ROUTES = new Set(["POST v1/events", "POST billing/stripe/webhook"]);
+const KEY_ROUTES = new Set(["POST v1/events", "POST billing/stripe/webhook", /* the scheduled job's bearer secret */ "POST cron/reminders"]);
 /** Browser reports (CSP): no origin check, and the browser's own content types instead of JSON. */
 const REPORT_ROUTES = new Set(["POST csp-report"]);
 /** The sign-in steps log their own failures (with who they concern), so the generic 401 event skips them. */
 const SIGN_IN_ROUTES = new Set(["POST auth/sign-in", "POST auth/sign-in/verify", "POST auth/sign-in/passkey", "POST auth/sign-out"]);
 /** Routes that take raw bytes (application/octet-stream) instead of JSON: evidence file uploads (pages/api/[...path].ts reads them). */
-export const RAW_ROUTES = new Set(["POST ws/evidence/:id/files", "POST ws/kb-docs", "POST ws/trust/resources/:id/file", "POST vendor-portal/files/:q"]);
+export const RAW_ROUTES = new Set(["POST ws/evidence/:id/files", "POST ws/evidence-requests/:id/files", "POST ws/kb-docs", "POST ws/trust/resources/:id/file", "POST vendor-portal/files/:q"]);
 
 /* ---------- the general request rate limit (owner's decision 2026-11-30; migration 0019) ---------- */
 /** Every API request counts against its client in a one-minute window: the session when signed in (people behind one company network are
@@ -858,7 +861,7 @@ export const RAW_ROUTES = new Set(["POST ws/evidence/:id/files", "POST ws/kb-doc
  *  address and hour, and always answered 204 so a sender learns nothing). */
 export const RATE = { WINDOW_MS: 60_000, READS: 600, WRITES: 120, ANON_READS: 300, ANON_WRITES: 60 } as const;
 export const RATE_LIMITED = "Too many requests. Wait a minute, then try again.";
-const UNCOUNTED = new Set(["GET system/ready", "GET cron/purge", "GET v1/:collection", ...WEBHOOK_ROUTES, ...KEY_ROUTES, ...REPORT_ROUTES]);
+const UNCOUNTED = new Set(["GET system/ready", "GET cron/purge", "GET cron/reminders", "POST cron/reminders", "GET v1/:collection", ...WEBHOOK_ROUTES, ...KEY_ROUTES, ...REPORT_ROUTES]);
 async function overLimit(d: Deps, r: Req, key: string): Promise<Res | null> {
   if (UNCOUNTED.has(key)) return null;
   const write = r.method !== "GET"; const cookie = r.cookies[COOKIE];

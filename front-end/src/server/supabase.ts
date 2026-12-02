@@ -88,6 +88,9 @@ export class SupabaseAuth implements AuthProvider {
   }
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Notice ids are short random letters, digits, "-" and "_" (core.ts, ws/store.ts). */
+const NOTICE_ID = /^[A-Za-z0-9_-]{1,40}$/;
 const P = (r: Record<string, unknown>): Profile => ({ id: String(r.id), email: String(r.email), person: String(r.person), status: r.status as Profile["status"], requestedAt: Number(r.requested_ms), decidedBy: (r.decided_by as string) ?? undefined, reason: (r.reason as string) ?? undefined });
 const S = (r: Record<string, unknown>): SessionRow => ({ idHash: String(r.id_hash), userId: String(r.user_id), device: String(r.device), ip: String(r.ip), createdAt: Number(r.created_ms), lastSeen: Number(r.last_seen_ms), expiresAt: Number(r.expires_ms), revokedAt: r.revoked_ms == null ? undefined : Number(r.revoked_ms), revokedWhy: (r.revoked_why as string) ?? undefined, tenantId: (r.tenant_id as string | null) ?? null });
 const snake = (o: Record<string, unknown>, map: Record<string, string>) => Object.fromEntries(Object.entries(o).filter(([k, v]) => k in map && v !== undefined).map(([k, v]) => [map[k], v]));
@@ -117,7 +120,37 @@ export class SupabaseStore implements Store {
   async sessionByHash(h: string) { const d = check(await this.db.from("sessions").select("*").eq("id_hash", h).maybeSingle(), "sessions"); return d ? S(d) : null; }
   async updateSession(h: string, patch: Partial<SessionRow>) { check(await this.db.from("sessions").update(snake(patch as Record<string, unknown>, SMAP)).eq("id_hash", h), "sessions"); }
   async sessionsOf(u: string) { return (check(await this.db.from("sessions").select("*").eq("user_id", u).order("last_seen_ms", { ascending: false }).limit(50), "sessions") ?? []).map(S); }
-  async insertNotice(n: NoticeRow) { check(await this.db.from("notices").insert({ id: n.id, user_id: n.userId, at_ms: n.at, text: n.text }), "notices"); }
+  async insertNotice(n: NoticeRow) { check(await this.db.from("notices").insert({ id: n.id, user_id: n.userId, at_ms: n.at, text: n.text, ...(n.tenantId ? { tenant_id: n.tenantId } : {}), ...(n.link ? { link: n.link } : {}) }), "notices"); }
+  /* Phase 4a (0027): the feed. The company comes from the session (a uuid, checked again before it is put in a filter); a notice id from the
+     request only ever matches the person's own rows. */
+  private scopeFilter(tenantId: string | null): string | null {
+    if (tenantId === null) return null;
+    if (!UUID_RE.test(tenantId)) throw upstream("db.notices", { code: "BAD_CONTEXT", message: "tenant is not a uuid" });
+    return `tenant_id.is.null,tenant_id.eq.${tenantId}`;
+  }
+  async noticeFeed(u: string, tenantId: string | null, before: { at: number; id: string } | null, limit: number) {
+    if (before && (!Number.isSafeInteger(before.at) || !NOTICE_ID.test(before.id))) return [];
+    const f = this.scopeFilter(tenantId);
+    let q = this.db.from("notices").select("id, at_ms, text, tenant_id, link, read_ms").eq("user_id", u);
+    q = f ? q.or(f) : q.is("tenant_id", null);
+    if (before) q = q.or(`at_ms.lt.${before.at},and(at_ms.eq.${before.at},id.lt.${before.id})`);
+    const rows = check(await q.order("at_ms", { ascending: false }).order("id", { ascending: false }).limit(limit), "notices") ?? [];
+    return rows.map((r) => ({ id: String(r.id), userId: u, at: Number(r.at_ms), text: String(r.text), tenantId: (r.tenant_id as string | null) ?? null, link: (r.link as string | null) ?? null, readAt: r.read_ms == null ? null : Number(r.read_ms) }));
+  }
+  async noticeUnread(u: string, tenantId: string | null) {
+    const f = this.scopeFilter(tenantId);
+    const q = this.db.from("notices").select("id", { count: "exact", head: true }).eq("user_id", u).is("read_ms", null);
+    const r = await (f ? q.or(f) : q.is("tenant_id", null));
+    check(r, "notices"); return Number(r.count ?? 0);
+  }
+  async markNoticesRead(u: string, tenantId: string | null, ids: string[] | "all", at: number) {
+    if (ids !== "all" && (!ids.length || ids.some((x) => !NOTICE_ID.test(x)))) return 0;
+    const f = this.scopeFilter(tenantId);
+    let q = this.db.from("notices").update({ read_ms: at }).eq("user_id", u).is("read_ms", null);
+    q = f ? q.or(f) : q.is("tenant_id", null);
+    if (ids !== "all") q = q.in("id", ids);
+    return (check(await q.select("id"), "notices") ?? []).length;
+  }
   async noticesOf(u: string, limit: number) { return (check(await this.db.from("notices").select("*").eq("user_id", u).order("at_ms", { ascending: false }).limit(limit), "notices") ?? []).map((r) => ({ id: String(r.id), userId: u, at: Number(r.at_ms), text: String(r.text) })); }
   async audit(a: AuditRow) { check(await this.db.from("audit_log").insert({ at_ms: a.at, actor: a.actor, action: a.action, target: a.target, cat: a.cat, space: a.space, ip: a.ip, tenant_id: a.tenantId ?? null, actor_id: a.actorId ?? null }), "audit_log"); }
   async passkeysOf(u: string) { return (check(await this.db.from("passkeys").select("*").eq("user_id", u), "passkeys") ?? []).map((r) => ({ id: String(r.id), userId: u, publicKey: String(r.public_key), signCount: Number(r.sign_count), createdAt: Number(r.created_ms), label: String(r.label) })); }

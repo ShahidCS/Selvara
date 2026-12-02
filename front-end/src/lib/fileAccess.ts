@@ -9,9 +9,9 @@
    Today both rules give the same people on every surface; they are kept apart so the owner can narrow one of them (for example view-only
    documents under NDA) without touching the other (docs/security/SOD_MATRIX.md, "Attachments: view and download"). */
 
-export type FileSurface = "evidence" | "kb" | "trust" | "vendor-q" | "trust-public" | "vendor-portal";
+export type FileSurface = "evidence" | "kb" | "trust" | "vendor-q" | "evidence-request" | "trust-public" | "vendor-portal";
 /** The member surfaces served by GET /api/files/<surface>/<record>/<file>/<as>. */
-export const WS_FILE_SURFACES: readonly FileSurface[] = ["evidence", "kb", "trust", "vendor-q"];
+export const WS_FILE_SURFACES: readonly FileSurface[] = ["evidence", "kb", "trust", "vendor-q", "evidence-request"];
 export type FileUse = "view" | "download";
 /** What a request asks for: the bytes inline for the viewer (PDF, pictures), the bytes as an attachment, or a JSON preview (email, CSV, TXT). */
 export type FileAs = "view" | "download" | "preview";
@@ -19,7 +19,7 @@ export const FILE_AS: readonly FileAs[] = ["view", "download", "preview"];
 export const useOf = (as: FileAs): FileUse => (as === "download" ? "download" : "view");
 
 /** Company roles with each right on a member surface, before the record-level checks. Deny by default: a role not listed is refused. */
-const ROLE_RULES: Record<"evidence" | "kb" | "trust" | "vendor-q", Record<FileUse, readonly string[]>> = {
+const ROLE_RULES: Record<"evidence" | "kb" | "trust" | "vendor-q" | "evidence-request", Record<FileUse, readonly string[]>> = {
   // the Evidence module (admins, owners, and external auditors for evidence shared with their live engagement)
   evidence: { view: ["admin", "owner", "auditor"], download: ["admin", "owner", "auditor"] },
   // knowledge-base documents: the people who work on questionnaires (questionnaireWorkBlock)
@@ -29,6 +29,9 @@ const ROLE_RULES: Record<"evidence" | "kb" | "trust" | "vendor-q", Record<FileUs
   trust: { view: ["admin", "owner", "vendor", "viewer"], download: ["admin", "owner", "vendor", "viewer"] },
   // files a vendor attached in the standalone portal: vendor decisions (admins and owners)
   "vendor-q": { view: ["admin", "owner"], download: ["admin", "owner"] },
+  // WS4: the files of an evidence request (drafts and submissions): the Evidence library (admins, owners) every file; the request's assignee
+  // (an analyst or employee too) only the files they uploaded themselves (the record-level check, server/ws/evidenceRequests.ts)
+  "evidence-request": { view: ["admin", "owner", "analyst", "employee"], download: ["admin", "owner", "analyst", "employee"] },
 };
 export const FILE_REFUSED = "You do not have permission to open this file.";
 /** Null when the company role may use the file this way on that surface (the record-level checks still apply), otherwise why not. */
@@ -46,6 +49,7 @@ export const FILE_MATRIX: Readonly<Record<FileSurface, { label: string; view: st
   kb: { label: "Knowledge-base documents", view: "Company Admin, Owner, Employee", download: "The same people" },
   trust: { label: "Trust Center documents (members)", view: "Company Admin, Owner: every document. Viewer and Vendor members: public documents, and documents under NDA granted to them once they accepted the NDA", download: "The same people" },
   "vendor-q": { label: "Vendor portal evidence (company side)", view: "Company Admin, Owner", download: "The same people" },
+  "evidence-request": { label: "Evidence request files", view: "Company Admin, Owner: every file of a request; the assignee (any role with My Work): only the files they uploaded themselves, while the request is assigned to them", download: "The same people" },
   "trust-public": { label: "Public Trust Center documents", view: "Anyone for public documents; a verified visitor for documents under NDA granted to them, after accepting the NDA (60 opens an hour per network address, 1,000 per company)", download: "The same people, under the same limits" },
   "vendor-portal": { label: "Vendor portal evidence (vendor contact)", view: "The invited vendor contact, signed in with the second step, for the files currently attached to their own questionnaire while its link is live", download: "The same person" },
 };
