@@ -38,6 +38,14 @@ export const EXPORT_WIDEN_KIND = "export.permission.widen";
 export const EXPORT_WIDEN_TTL_H = 72;
 /** Phase 3c-1: taking an export off the step-up list waits for a second company admin (72 hours, as a widening). */
 export const EXPORT_STEPUP_RELAX_KIND = "export.stepup.relax";
+/** Phase 3c-1c: lifting a block on exports with secret-looking values (one person's or the whole company's) waits for a second company admin
+ *  (lib/exportFlags.ts). */
+export const EXPORT_UNBLOCK_KIND = "export.secret.unblock";
+/** Phase 3c-1c (owner decision 4): the most records of one kind the server's store lists (server/ws/store.ts WS_LIST_LIMIT); an export
+ *  whose rows came from a longer list stops there and says so. */
+export const EXPORT_ROW_LIMIT = 5000;
+/** The warning shown when an export stopped at the limit. */
+export const exportCutText = (limit: number) => `This export stopped at ${limit.toLocaleString("en-US")} rows. Narrow the filters to get the rest.`;
 
 const MODS = (roles as unknown as { ROLE_MODS: Record<string, { ws?: string[] | "*" }> }).ROLE_MODS;
 /** The base role of a demonstration persona ("admin2" is a second Company Admin). */

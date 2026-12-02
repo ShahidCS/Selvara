@@ -41,13 +41,14 @@ import { companyZone, userZone, zoneOf } from "./ws/timezone";
 import { WsRefused } from "./ws/store";
 import { CLOSING_WRITES, closingOnly, type ClosingAccess } from "./closure";
 
-export interface Req { method: string; path: string[]; body: Record<string, unknown>; headers: Record<string, string | undefined>; cookies: Record<string, string>; ip: string; /** Raw bytes, only for the upload routes (RAW_ROUTES). */ raw?: Uint8Array; /** The matched route pattern ("POST ws/exports"), set by handle(). */ route?: string }
+export interface Req { method: string; path: string[]; body: Record<string, unknown>; headers: Record<string, string | undefined>; cookies: Record<string, string>; ip: string; /** Raw bytes, only for the upload routes (RAW_ROUTES). */ raw?: Uint8Array; /** The matched route pattern ("POST ws/exports"), set by handle(). */ route?: string; /** Phase 3c-1c: set only by the export route on the list routes it runs (never from the request): the kinds whose list reached the store's limit are added (server/ws/store.ts WS_LIST_LIMIT). */ capped?: Set<string> }
 /** headers: response headers a handler may add; the API route passes on only those named in RESPONSE_HEADERS (and, with `bytes`, those in
  *  FILE_RESPONSE_HEADERS). bytes: a file's bytes instead of a JSON body, only from the file routes (BYTES_ROUTES, server/files/serve.ts). */
 export interface Res { status: number; body?: unknown; cookies?: string[]; headers?: Record<string, string>; bytes?: Uint8Array }
 export const RESPONSE_HEADERS = new Set(["clear-site-data", "retry-after"]);
-/** The headers a file answer sets (WS2, phase 1b): its type and name, nosniff, the sandbox CSP of inline bytes, caching and CORP. */
-export const FILE_RESPONSE_HEADERS = new Set(["content-type", "content-length", "content-disposition", "content-security-policy", "x-content-type-options", "cache-control", "cross-origin-resource-policy"]);
+/** The headers a file answer sets (WS2, phase 1b): its type and name, nosniff, the sandbox CSP of inline bytes, caching and CORP; an export's cut. */
+export const FILE_RESPONSE_HEADERS = new Set(["content-type", "content-length", "content-disposition", "content-security-policy", "x-content-type-options", "cache-control", "cross-origin-resource-policy",
+  /* phase 3c-1c: a table export that stopped at the store's limit says so (server/ws/exports.ts) */ "x-export-truncated", "x-export-row-limit"]);
 /** The only routes that answer with a file's bytes (server/files/serve.ts); any other route returning bytes is an error. */
 export const BYTES_ROUTES = new Set(["GET files/:surface/:record/:file/:as", "GET trust-public/:ref/files/:id/:as", "GET vendor-portal/files/:q/:as", /* WS3: a server-built export (ws/exports.ts) */ "POST ws/exports/:dataset"]);
 const ok = (body?: unknown, cookies?: string[]): Res => ({ status: body === undefined ? 204 : 200, body, cookies });
