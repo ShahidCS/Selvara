@@ -6,13 +6,13 @@
 import { WS_AUDIT, hashStr, verifyWsChain, wsLastHash, wsLog, getMe, wsChainBody, type WsEntry } from "@/lib/audit";
 import { csvCell, downloadText, nowStamp } from "@/lib/format";
 import { ROPA } from "@/lib/platform";
-import { downloadRopa } from "@/lib/ropa";
-import { adminLog } from "@/lib/adminAudit";
+import { demoExportGate } from "@/services/exports";
+import { exportPurpose } from "@/lib/exportPolicy";
 import { appStore, bumpData } from "@/lib/store";
 import { API_ON, modAllowed } from "@/lib/rbac";
 import { g4Meta, wsPost } from "@/services/ws";
 import { safeFileName } from "@/lib/security";
-import { ApiError, apiFetch, viaApi } from "@/services/http";
+import { ApiError, viaApi } from "@/services/http";
 import { EXPECTED_HEAD_FORMAT, anchorCheck, anchorText, chainText, headCsvLine, parseExpectedHead, type AnchorResult, type ChainHead, type HeadReason } from "@/lib/auditHead";
 import { CHECKPOINT_DEMO_NOTE } from "@/lib/auditCheckpoint";
 export { CHECKPOINT_DEMO_NOTE };
@@ -75,31 +75,27 @@ export function verifyChain() {
   return viaApi<boolean>(() => { guard(); const ok = verifyWsChain(); wsLog("auditlog.chain.verified", ok ? "intact, " + WS_AUDIT.length + " entries" : "BROKEN", "System"); return ok; }, async () => (await wsPost<{ intact: boolean }>("/ws/auditlog/verify", {})).intact);
 }
 const LOG_COLS = ["seq", "at", "actor", "action", "target", "cat", "hash", "prev"] as const;
-export function exportLog(fmt: "json" | "csv") {
+/** WS3: the export permission for the audit log and a fresh step-up (`token`) apply, in both builds; without a token it is refused with
+ *  STEP_UP_REQUIRED and the screen asks for one. */
+export function exportLog(fmt: "json" | "csv", token?: string) {
   return viaApi<boolean>(() => {
     guard();
     if (fmt !== "json" && fmt !== "csv") throw new ApiError(400, "Bad format");
+    demoExportGate("auditlog", exportPurpose("auditlog"), token);
     const rows = WS_AUDIT.slice(); const chainHead = demoHead(); // GAP-069: the head goes out with the file, as the server's export does
     const ok = fmt === "json"
       ? downloadText(safeFileName("workspace-audit-log.json"), JSON.stringify({ chainHead, entries: rows }, null, 2))
       : downloadText(safeFileName("workspace-audit-log.csv"), [LOG_COLS.join(",")].concat(rows.map((r) => LOG_COLS.map((c) => csvCell(r[c])).join(",")), headCsvLine(chainHead)).join("\n"));
     wsLog("auditlog.exported", WS_AUDIT.length + " entries, " + fmt.toUpperCase(), "System");
     return ok;
-  }, async () => { await fetchFile("/ws/auditlog/exports", { format: fmt }); return true; });
+  }, async () => { await fetchFile("/ws/auditlog/exports", { format: fmt, ...(token ? { stepUp: token } : {}) }); return true; });
 }
-/** Prototype: ropaExport. The source logs it through adminLog (platform chain) even when raised from the workspace module; ported as-is (see checklist). */
-export function exportRopa(fmt: "json" | "csv") {
-  return viaApi<boolean>(() => {
-    guard();
-    if (fmt !== "json" && fmt !== "csv") throw new ApiError(400, "Bad format");
-    const ok = downloadRopa(fmt);
-    adminLog("ropa.exported", ROPA.length + " activities, " + fmt.toUpperCase(), { categories: ["Audit"], basis: "Legal obligation" });
-    return ok;
-  }, async () => { guard(); await apiFetch("/ws/exports", { method: "POST", body: JSON.stringify({ action: "ropa.exported", target: fmt }) }); return downloadRopa(fmt); });
-}
-export function generatePackage() {
+/* WS3: the RoPA register is exported like any table (services/exports.ts exportTable, dataset "ropa"): built by the server, the audit
+   log's export permission and a fresh step-up, recorded as data.exported. */
+export function generatePackage(token?: string) {
   return viaApi<string>(() => {
     guard();
+    demoExportGate("auditlog", exportPurpose("auditlog"), token);
     const id = "WEXP-" + String(EXPORTS.length + 1).padStart(3, "0");
     const payload = JSON.stringify({ entries: WS_AUDIT, ropa: ROPA });
     const sha = hashStr(payload) + hashStr(payload.split("").reverse().join("")) + hashStr(id);
@@ -108,5 +104,5 @@ export function generatePackage() {
     downloadText(safeFileName(id + "-manifest.json"), JSON.stringify(manifest, null, 2));
     wsLog("evidence.package.generated", id + ", " + WS_AUDIT.length + " entries", "System"); bumpData();
     return id;
-  }, async () => { const f = await fetchFile("/ws/auditlog/packages", {}); return f.fileName.replace(/\.json$/, ""); });
+  }, async () => { const f = await fetchFile("/ws/auditlog/packages", token ? { stepUp: token } : {}); return f.fileName.replace(/\.json$/, ""); });
 }

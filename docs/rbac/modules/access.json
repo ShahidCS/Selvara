@@ -528,25 +528,60 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "'Export selected' of the grants table; recorded first as access.inventory.exported (row count checked against the grants the person sees).",
-        "owner": "As Company Admin.",
-        "employee": "Own grants only (what the server returned to them)."
+        "admin": "Export in the table toolbar: the server builds the file from the list (filters applied), audited data.exported; a fresh code from an authenticator app or a passkey is asked first (personal data). An employee given it gets only their own grants (what the list shows them).",
+        "owner": "As Company Admin (default; a company admin may remove it at once).",
+        "employee": "Not by default: a company admin may add the role (a second company admin approves; Team & Rules › Export permissions)."
       },
       "sources": [
         {
-          "file": "front-end/src/server/ws/routes.ts",
-          "find": "\"access.inventory.exported\": \"access\"",
-          "what": "the export kind, in the access module"
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "\"POST ws/exports/:dataset\": exportRun",
+          "what": "WS3: the one table export, built by the server"
         },
         {
-          "file": "front-end/src/server/ws/routes.ts",
-          "find": "return [[\"admin\", \"owner\"].includes(a.role) ? all.length : all.filter((g) => g.userId === a.id).length, \"access grants\"];",
-          "what": "counted as the person sees the grants"
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "if (!canExportModule(settings, me.role, ds.module))",
+          "what": "the company's export permission for the module (deny by default; 403)"
+        },
+        {
+          "file": "front-end/src/lib/exportPolicy.ts",
+          "find": "export const DEFAULT_EXPORT_ROLES: readonly string[] = [\"admin\", \"owner\", \"auditor\"];",
+          "what": "default: Company Admin, Owner and External Auditor (where the role opens the module)"
+        },
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "const res = await runRoute(h, r, \"GET\", ds.list, {}, d);",
+          "what": "rows from the module's own list route, answered for this person (never a row the list would not show)"
+        },
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "const gate = await exportGate(d, r, c, ds.module, ds.sensitive ? exportPurpose(ds.id) : null); if (gate) return gate;",
+          "what": "sensitive datasets need a fresh step-up for this export (STEP_UP_REQUIRED)"
+        },
+        {
+          "file": "front-end/src/server/stepup.ts",
+          "find": "export async function consumeStepUp(",
+          "what": "the step-up token: this session, this person, this export, 5 minutes, used once"
+        },
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "await tx(d, c, (t) => t.audit(\"data.exported\",",
+          "what": "audited (data.exported: dataset, filters, row count, file name) before the file is sent"
+        },
+        {
+          "file": "front-end/src/lib/exportDatasets.ts",
+          "find": "id: \"access\", label:",
+          "what": "the \"access\" dataset (columns, filters, sensitivity)"
         },
         {
           "file": "front-end/src/features/access/GrantsTable.tsx",
-          "find": "onExport={(rs, n) => recordTableExport(\"access.inventory.exported\", rs.length, n)}",
-          "what": "the grants table records the export first"
+          "find": "const exportAccess = useTableExport(\"access\");",
+          "what": "the table offers Export"
+        },
+        {
+          "file": "front-end/src/components/ui/DataTable.tsx",
+          "find": "const selectable = !!p.bulk?.length; // WS3: selection only where a real bulk action exists",
+          "what": "no per-selection export: rows are selectable only for a bulk action"
         }
       ]
     },
@@ -705,22 +740,35 @@
     {
       "action": "Bulk edit",
       "cells": {
-        "super": "NI",
-        "support": "NI",
-        "admin": "NI",
-        "owner": "NI",
-        "analyst": "NI",
-        "employee": "NI",
-        "auditor": "NI",
-        "vendor": "NI",
-        "viewer": "NI"
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
       },
-      "notes": {},
+      "notes": {
+        "admin": "Start recertification on the selected accounts: one access review holding them (POST ws/access/recertifications), each grant reported and audited access.recertification.started; a grant already in an open review is refused.",
+        "owner": "As Company Admin."
+      },
       "sources": [
         {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "\"POST ws/bulk/:action\": bulk",
+          "what": "WS3: bulk actions run the single-record route for each selected record (its own checks and audit entry)"
+        },
+        {
           "file": "front-end/src/server/ws/access.ts",
-          "find": "\"GET ws/data/access\": data, \"POST ws/access/requests\": request, \"POST ws/access/requests/:id/decision\": decide,",
-          "what": "route table: no bulk route"
+          "find": "\"POST ws/access/recertifications\": recertify",
+          "what": "the recertification route"
+        },
+        {
+          "file": "front-end/src/components/ui/DataTable.tsx",
+          "find": "const selectable = !!p.bulk?.length; // WS3: selection only where a real bulk action exists",
+          "what": "no per-selection export: rows are selectable only for a bulk action"
         }
       ]
     },
@@ -960,24 +1008,34 @@
       "description": "Before this fix: 'Export selected' produces a CSV of who has which access level without an audit entry.",
       "evidence": [
         {
-          "file": "front-end/src/server/ws/routes.ts",
-          "find": "\"access.inventory.exported\": \"access\"",
-          "what": "the export kind, in the access module"
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "\"POST ws/exports/:dataset\": exportRun",
+          "what": "WS3: the one table export, built by the server"
         },
         {
-          "file": "front-end/src/server/ws/routes.ts",
-          "find": "return [[\"admin\", \"owner\"].includes(a.role) ? all.length : all.filter((g) => g.userId === a.id).length, \"access grants\"];",
-          "what": "counted as the person sees the grants"
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "const res = await runRoute(h, r, \"GET\", ds.list, {}, d);",
+          "what": "rows from the module's own list route, answered for this person (never a row the list would not show)"
         },
         {
-          "file": "front-end/src/features/access/GrantsTable.tsx",
-          "find": "onExport={(rs, n) => recordTableExport(\"access.inventory.exported\", rs.length, n)}",
-          "what": "the grants table records the export first"
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "const gate = await exportGate(d, r, c, ds.module, ds.sensitive ? exportPurpose(ds.id) : null); if (gate) return gate;",
+          "what": "sensitive datasets need a fresh step-up for this export (STEP_UP_REQUIRED)"
+        },
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "await tx(d, c, (t) => t.audit(\"data.exported\",",
+          "what": "audited (data.exported: dataset, filters, row count, file name) before the file is sent"
+        },
+        {
+          "file": "front-end/src/lib/exportDatasets.ts",
+          "find": "id: \"access\", label:",
+          "what": "the \"access\" dataset (columns, filters, sensitivity)"
         },
         {
           "file": "front-end/src/components/ui/DataTable.tsx",
-          "find": "try { await p.onExport(picked, p.rows.length); }",
-          "what": "no file unless the entry was written"
+          "find": "const selectable = !!p.bulk?.length; // WS3: selection only where a real bulk action exists",
+          "what": "no per-selection export: rows are selectable only for a bulk action"
         }
       ],
       "risk": "M",

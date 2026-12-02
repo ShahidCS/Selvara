@@ -66,6 +66,17 @@ export function createIssue(input: IssueInput) {
     return { id };
   }, () => post<{ id: string }>("/issues", input));
 }
+/** WS3 (decision D6): the demonstration build's owner change for one issue (the Issues list's bulk "Assign owner"), with the server's rules
+ *  (POST ws/issues/<id>/owner): an admin or owner, never while a closure waits for verification. */
+export function setIssueOwnerDemo(id: string, owner: string) {
+  const i = need(id); guard(whyCannotEditCore());
+  if (pendingClosure(i)) throw new SodError("Withdraw the pending closure before changing the owner.");
+  if (!owner.trim()) throw new SodError("Choose a member whose role can work on this.");
+  if (i.owner === owner) return i;
+  const from = i.owner; i.owner = owner;
+  wsLog("issue.owner.changed", `${i.id}: ${from} → ${owner} by ${getActor().name}`, "Control");
+  return i;
+}
 export function updateIssue(id: string, input: IssueInput) {
   return viaApi(() => {
     const i = need(id); guard(whyCannotWrite());

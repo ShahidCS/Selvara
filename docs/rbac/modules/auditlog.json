@@ -444,7 +444,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "JSON or CSV built by the server: newest 5,000 entries; at most 10 exports or packages per company per hour; each export is logged.",
+        "admin": "JSON or CSV built by the server: newest 5,000 entries; at most 10 exports or packages per company per hour; each export is logged. WS3: needs the audit log's export permission and a fresh code from an authenticator app or a passkey (the step-up is used once, for that export).",
         "super": "The support view has no export.",
         "support": "As super."
       },
@@ -463,6 +463,11 @@
           "file": "front-end/src/server/ws/audits.ts",
           "find": "for (let i = 0; i < 10; i++) { const page = await t.auditPage(before, 500);",
           "what": "newest 5,000 entries"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "if (exporting) { const gate = await exportGate(d, r, c, \"auditlog\", exportPurpose(\"auditlog\")); if (gate) return gate; }",
+          "what": "the export and the evidence package pass the export gate (permission and step-up)"
         }
       ]
     },

@@ -61,42 +61,15 @@ async function team() {
 const exportOf = (action: string, count: unknown, cookie: string) => call("POST", "ws/exports", { action, count }, cookie);
 
 describe("table exports are recorded before the file is built (GAP-032, GAP-038, GAP-041, GAP-066)", () => {
-  it("'Export selected' on the risk register writes risk.selection.exported with a count the server checks", async () => {
-    const { jordan, priya } = await team();
-    for (const title of ["Vendor outage", "Payroll error"]) expect((await call("POST", "ws/risks", { title, score: 4 }, jordan.cookie)).status).toBe(200);
-    expect((await exportOf("risk.selection.exported", 2, jordan.cookie)).status).toBe(204);
-    expect(log("risk.selection.exported").map((x) => x.target)).toEqual(["2 of 2 risks, selected rows (CSV)"]);
-    expect(err(await exportOf("risk.selection.exported", 3, jordan.cookie))).toMatch(/does not match your records/); // more than exist
-    expect((await exportOf("risk.selection.exported", 0, jordan.cookie)).status).toBe(400);
-    expect((await exportOf("risk.selection.exported", 1, priya.cookie)).status).toBe(403); // an employee does not see the register
-    expect(log("risk.selection.exported")).toHaveLength(1);
-  });
-  it("the workforce (people) export is personal data: recorded for those who see People, refused for others", async () => {
-    const { jordan, owen, priya } = await team();
-    expect((await call("POST", "ws/people/contractors", { name: "Grace Lin", role: "GRC Lead", dept: "External" }, jordan.cookie)).status).toBe(200);
-    expect((await exportOf("people.workforce.exported", 5, owen.cookie)).status).toBe(204); // 4 members + 1 contractor
-    expect(log("people.workforce.exported")[0]).toMatchObject({ target: "5 of 5 people, selected rows (CSV)", actor: "Owen Hart", tenantId: ACME });
-    expect((await exportOf("people.workforce.exported", 6, owen.cookie)).status).toBe(400);
-    expect((await exportOf("people.workforce.exported", 1, priya.cookie)).status).toBe(403);
-  });
-  it("the access inventory export counts what the person sees: all grants for admins and owners, their own for an employee", async () => {
-    const { jordan, casey, priya } = await team();
-    expect((await call("POST", "ws/access/grants", { userId: priya.id, system: "HR System", level: "Read", reason: "Found in the HR system export" }, jordan.cookie)).status).toBe(204);
-    expect((await call("POST", "ws/access/grants", { userId: casey.id, system: "Wiki", level: "Read", reason: "Found in the wiki admin export" }, jordan.cookie)).status).toBe(204);
-    expect((await exportOf("access.inventory.exported", 2, jordan.cookie)).status).toBe(204);
-    expect((await exportOf("access.inventory.exported", 2, priya.cookie)).status).toBe(400); // she sees one grant, her own
-    expect((await exportOf("access.inventory.exported", 1, priya.cookie)).status).toBe(204);
-    expect(log("access.inventory.exported").map((x) => `${x.actor}: ${x.target}`)).toEqual(["Jordan Avery: 2 of 2 access grants, selected rows (CSV)", "Priya Nair: 1 of 1 access grants, selected rows (CSV)"]);
-  });
-  it("member and invitation exports are company admins' only, like the lists", async () => {
-    const { jordan, owen } = await team();
-    expect((await exportOf("team.members.exported", 4, jordan.cookie)).status).toBe(204);
-    expect(log("team.members.exported")[0].target).toBe("4 of 4 members, selected rows (CSV)");
-    expect((await exportOf("team.members.exported", 1, owen.cookie)).status).toBe(403);
-    expect((await exportOf("team.invitations.exported", 1, jordan.cookie)).status).toBe(400); // none exist
-    expect((await call("POST", "team/invitations", { email: "nina@acme.example", role: "employee" }, jordan.cookie)).status).toBeLessThan(300);
-    expect((await exportOf("team.invitations.exported", 1, jordan.cookie)).status).toBe(204);
-    expect(log("team.invitations.exported")[0].target).toBe("1 of 1 invitations, selected rows (CSV)");
+  // WS3 (phase 3a): "Export selected" is gone. A table is exported by the server from its own list (POST ws/exports/<dataset>, with the
+  // export permission and, for personal data, a step-up): tests/unit/ws3-exports.test.ts. The browser-counted kinds are refused.
+  it("the browser-counted selection kinds are refused; the server builds every table export", async () => {
+    const { jordan } = await team();
+    for (const a of ["risk.selection.exported", "people.workforce.exported", "access.inventory.exported", "team.members.exported", "team.invitations.exported", "risk.register.exported"]) {
+      const r = await exportOf(a, 1, jordan.cookie); expect(r.status, a).toBe(400); expect(err(r)).toBe("Unknown export.");
+    }
+    expect(log("risk.selection.exported")).toHaveLength(0);
+    const csv = await call("POST", "ws/exports/risks", {}, jordan.cookie); expect(csv.status).toBe(200); expect(log("data.exported")).toHaveLength(1);
   });
 });
 

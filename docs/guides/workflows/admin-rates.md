@@ -80,7 +80,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Reject / return | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Rejecting a request: elevated, not the requester, reason &gt;= 10. Rejecting a held rate itself is a separate single-person action (extra row). |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Download / export | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: CSV of the loaded rates, built in the browser; not audited. · Platform Support: Same. |
+| Download / export | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
 | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Soft delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |

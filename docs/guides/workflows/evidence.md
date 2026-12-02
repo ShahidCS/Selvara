@@ -109,14 +109,14 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Reject / return | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Reject with a note of at least 10 characters, when not a contributor; also rejects a deletion request (different admin). · Control, Policy & Risk Owner: Reject evidence only, when not a contributor. |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Upload attachment | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Any item; returns it to Pending review. · Control, Policy & Risk Owner: Same as admin. |
-| Download / export | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Company Admin: File downloads (served by the server, audited file.downloaded) and the register's browser CSV (not recorded); a read API key created by an admin also returns the register. · Control, Policy & Risk Owner: File downloads (audited) and the register's browser CSV. · External Auditor: Only files of evidence shared with their live engagement; each download audited. |
+| Download / export | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Company Admin: Export in the table toolbar: the server builds the file from the list (filters applied), audited data.exported. File downloads are served by the server and audited (file.downloaded). · Control, Policy & Risk Owner: As Company Admin (default; a company admin may remove it at once). · External Auditor: Only within a live engagement, and only what the list shows them (shared with that engagement). File downloads: only evidence shared with their live engagement. |
 | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Soft delete | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Four-eyes: one admin requests with a reason, a different admin approves within 72 hours; refused while a legal hold covers evidence. |
 | Hard delete | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Single files of evidence not yet accepted: Remove deletes the stored file at once. Refused on accepted evidence and while a legal hold covers evidence. Files of an item whose deletion is approved are deleted too. The evidence record itself is never hard-deleted by a person. · Control, Policy & Risk Owner: Single files only, as for admin. |
 | Change owner | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Bulk edit | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Assign reviewer to the selected evidence: each through POST ws/evidence/&lt;id&gt;/reviewer (a writer; the reviewer an admin or owner who is not a contributor), audited evidence.reviewer.assigned, the reviewer told; SoD applies again when they decide. · Control, Policy & Risk Owner: As Company Admin. |
 | Request deletion * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Reason of at least 15 characters; one pending request per item; refused while a legal hold covers evidence; refused, with the day it becomes deletable, while the item is younger than the company's retention period, except an item uploaded by mistake (asked within 30 days of upload as uploaded in error or as data that must not be kept). |
 | Decide deletion request * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: A different admin from the requester, within 72 hours, reason of at least 10 characters. Approving is refused while a legal hold covers evidence (rejecting still works), and when the retention period, as it stands then, has not ended (except the uploaded-by-mistake exception, audited as evidence.deleted.uploaded_in_error). |
 | Withdraw deletion request * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the admin who requested it, while pending. |
@@ -219,6 +219,6 @@ From the [gap report](../../rbac-gap-report.md):
 | GAP-011 | Medium | Fixed in v0.4.6 (#158) | Evidence deletion ignored a legal hold |
 | GAP-012 | Medium | Fixed in v0.4.10 (#182) (scanner adapter built; owner's decision D2 replaced the accepted risk; scanner configuration is a go-live item) | No anti-virus scanning of uploaded evidence |
 | GAP-013 | Low | Open | Matrix says analysts accept evidence; code gives it to admins and owners |
-| GAP-014 | Low | Open | Register CSV exports are not recorded |
+| GAP-014 | Low | Fixed in phase 3a (WS3) | Register CSV exports are not recorded |
 | GAP-015 | Low | Open | Database lets a support session read workspace records |
 | GAP-090 | Low | Fixed in v0.4.9 (#170) | Approved evidence deletion does not check the retention minimum |

@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { recordTableExport } from "@/services/exports";
 import { Chip, DataTable, Empty, Icon, Listbox, Page, Segmented, StatusChip, type DTColumn, Avatar, Skeleton, RowActions } from "@/components/ui";
 import { LayerFoot, useLayer } from "@/hooks/useLayer";
 import { CUSTOM_BOUNDS, LOCKOUT, type LockoutPreset } from "@/lib/accountSecurity";
@@ -11,6 +10,8 @@ import * as svc from "@/services/team";
 import { ApiSupportAccess } from "./ApiSupportAccess";
 import { ApiRetention } from "./ApiRetention";
 import { UploadLimit } from "./UploadLimit";
+import { ExportPermissions } from "./ExportPermissions";
+import { useTableExport } from "@/components/kit/TableExport";
 import { TimeZoneSetting } from "./TimeZoneSetting";
 import { JoinRequests } from "./JoinRequests";
 
@@ -19,7 +20,7 @@ import { JoinRequests } from "./JoinRequests";
    changes and invitations go through the server's four-eyes engine (slice 2c): admin and owner need a second admin's approval, shown under
    Requests. Support access (slice 3b) is the company's read-only, revocable grant to Selvara support, with every session it allowed. The other settings move here when their server slice ships (docs/architecture/BACKEND_FOUNDATION.md). */
 
-const VIEWS: [string, string][] = [["members", "Members"], ["invitations", "Invitations"], ["requests", "Requests"], ["signin", "Sign-in protection"], ["retention", "Retention"], ["uploads", "Uploads"], ["timezone", "Time zone"], ["support", "Support access"]];
+const VIEWS: [string, string][] = [["members", "Members"], ["invitations", "Invitations"], ["requests", "Requests"], ["signin", "Sign-in protection"], ["retention", "Retention"], ["uploads", "Uploads"], ["exports", "Export permissions"], ["timezone", "Time zone"], ["support", "Support access"]];
 const roleName = (id: string) => ROLE_LABEL[id] ?? id;
 /** The server's own words for a refusal (it never sends internal details); anything else gets the fallback. */
 const why = apiMessage;
@@ -36,7 +37,7 @@ export function ApiTeam() {
       <div className="card">
         <div className="c-head" style={{ padding: "0 8px" }}><div className="tabs" role="tablist" aria-label="Team and rules" data-tour="team-views">{VIEWS.map((x) => <button key={x[0]} className="tab" role="tab" data-tour={x[0] === "requests" ? "team-approvals" : undefined} aria-selected={view === x[0]} onClick={() => setV(x[0])}>{x[1]}</button>)}</div></div>
         <div className={`c-body ${view === "members" ? "flush" : ""} scroll`} style={view === "members" ? { padding: 0 } : undefined} data-tour="team-body">
-          {view === "members" ? <Members /> : view === "invitations" ? <Invitations /> : view === "requests" ? <RequestsTable id="team-requests-api" load={svc.listApprovals} decide={svc.decideRequest} note="Granting or inviting an admin or owner needs a second admin. Nobody approves their own request or a request about themselves. A request expires after 72 hours." /> : view === "signin" ? <SignIn /> : view === "retention" ? <ApiRetention /> : view === "uploads" ? <UploadLimit manage /> : view === "timezone" ? <TimeZoneSetting manage /> : <ApiSupportAccess />}
+          {view === "members" ? <Members /> : view === "invitations" ? <Invitations /> : view === "requests" ? <RequestsTable id="team-requests-api" load={svc.listApprovals} decide={svc.decideRequest} note="Granting or inviting an admin or owner needs a second admin. Nobody approves their own request or a request about themselves. A request expires after 72 hours." /> : view === "signin" ? <SignIn /> : view === "retention" ? <ApiRetention /> : view === "uploads" ? <UploadLimit manage /> : view === "exports" ? <ExportPermissions manage /> : view === "timezone" ? <TimeZoneSetting manage /> : <ApiSupportAccess />}
         </div>
       </div>
     </Page>
@@ -46,7 +47,7 @@ export function ApiTeam() {
 function Members() {
   const v = useData();
   const [rows, setRows] = useState<svc.MemberRow[] | null>(null); const [err, setErr] = useState("");
-  const L = useLayer();
+  const L = useLayer(); const exportMembers = useTableExport("team-members");
   useEffect(() => { let on = true; svc.listMembers().then((x) => { if (on) { setRows(x); setErr(""); } }, (e) => { if (on) setErr(why(e, "Could not load the members")); }); return () => { on = false; }; }, [v]);
   const cols: DTColumn<svc.MemberRow>[] = [
     { key: "name", header: "Member", value: (m) => m.name, locked: true, render: (m) => <span className="person"><Avatar name={m.name} /><span className="strong">{m.name}</span></span> },
@@ -62,7 +63,7 @@ function Members() {
       {err ? <p role="alert" style={{ padding: "0 12px", color: "var(--bad-ink)" }}>{err}</p> : null}
       {rows ? (
         <DataTable<svc.MemberRow> id="team-members-api" label="Members" rows={rows} rowKey={(m) => m.id} columns={cols} searchText={(m) => `${m.name} ${m.email} ${roleName(m.role)}`}
-          filters={[{ key: "role", label: "Workspace role", options: Array.from(new Set(rows.map((m) => roleName(m.role)))), get: (m) => roleName(m.role) }]} exportName="members" onExport={(rs, n) => recordTableExport("team.members.exported", rs.length, n)} />
+          filters={[{ key: "role", label: "Workspace role", options: Array.from(new Set(rows.map((m) => roleName(m.role)))), get: (m) => roleName(m.role) }]} export={exportMembers} />
       ) : err ? null : <p style={{ padding: 12, color: "var(--muted)" }}>Loading members…</p>}
     </>
   );
@@ -99,7 +100,7 @@ function RoleForm({ m, close }: { m: svc.MemberRow; close: () => void }) {
 }
 
 function Invitations() {
-  const v = useData(); const L = useLayer();
+  const v = useData(); const L = useLayer(); const exportInv = useTableExport("team-invitations");
   const [rows, setRows] = useState<svc.InvitationItem[] | null>(null); const [err, setErr] = useState("");
   const [email, setEmail] = useState(""); const [role, setRole] = useState("employee"); const [ferr, setFerr] = useState(""); const [busy, setBusy] = useState(false);
   useEffect(() => { let on = true; svc.listInvitations().then((x) => { if (on) { setRows(x); setErr(""); } }, (e) => { if (on) setErr(why(e, "Could not load the invitations")); }); return () => { on = false; }; }, [v]);
@@ -141,7 +142,7 @@ function Invitations() {
       <p className="field help" id="iv-help">Selvara emails the person an invitation link. It works once, only for that email address, for 72 hours. {isPrivilegedRole(role) ? "Admin and owner invitations need a second admin's approval first; then send the invitation here." : ""}</p>
       <p className="field help" id="iv-err" role="alert" style={{ color: "var(--bad-ink)", display: ferr ? "block" : "none" }}>{ferr}</p>
       {err ? <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p> : null}
-      {rows ? (rows.length ? <DataTable<svc.InvitationItem> id="team-invitations-api" label="Invitations" rows={rows} rowKey={(i) => i.id} columns={cols} searchText={(i) => `${i.email} ${roleName(i.role)} ${i.status}`} exportName="invitations" onExport={(rs, n) => recordTableExport("team.invitations.exported", rs.length, n)} />
+      {rows ? (rows.length ? <DataTable<svc.InvitationItem> id="team-invitations-api" label="Invitations" rows={rows} rowKey={(i) => i.id} columns={cols} searchText={(i) => `${i.email} ${roleName(i.role)} ${i.status}`} export={exportInv} />
         : <Empty compact icon="team" title="No invitations yet" />) : err ? null : <p style={{ color: "var(--muted)" }}>Loading invitations…</p>}
     </>
   );

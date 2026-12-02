@@ -240,3 +240,20 @@ Neither is an approval or a change, so neither is four-eyes; both are audited wh
 | Vendor portal evidence (vendor contact) | New in this phase: the invited contact, signed in with the second step, for the files now attached to their own questionnaire while its link is live (120 opens an hour) | The same person |
 
 Today View and Download give the same people on every surface; they are separate rules so that one can be narrowed without the other (for example documents under NDA as view-only), which is an owner decision. Platform staff never open company files through these routes (a platform session is refused by every workspace route).
+
+## 18. Export permission and bulk actions (WS3, phase 3a)
+
+Owner decisions D6, D8 and D10. The server is the control (`front-end/src/server/ws/exports.ts`, `exportSettings.ts`, `stepup.ts`; the rules in `front-end/src/lib/exportPolicy.ts`, which the browser uses for hints only; CONTROLS ACC-30, ACC-31, AUTH-19, DATA-11).
+
+| Action | Who | Four-eyes | Notes |
+|---|---|---|---|
+| Export a module's table (toolbar Export) | The roles in the company's export permission for that module; by default Company Admin, Owner and External Auditor, each only where the role opens the module | No | An auditor only within a live engagement, and only what the list shows them. The rows are always the list's own, for that person. Sensitive datasets (Access, People & Devices, Team members and invitations, the audit log, RoPA) also need a fresh step-up: a code from the person's authenticator app or a passkey assertion, bound to the session and that export, used once within 5 minutes |
+| Narrow the export permission (remove a role) | Company Admin | No: applies at once, audited with the roles before and after | A company admin always keeps the permission, so it can always be widened again |
+| Widen the export permission (add a role) | Requested by a Company Admin | Yes: a different Company Admin approves (`export.permission.widen`, 72 hours); the requester never approves, also enforced by the database's guard (0003) | Approval adds the requested roles to the list as it is then; a narrowing made meanwhile stays for the other roles |
+| Bulk: assign owner (Controls) | Company Admin, Owner | No | Each control through its own owner route: nobody makes themselves the owner; frozen engagement populations refused |
+| Bulk: assign reviewer (Evidence) | Company Admin, Owner, Analyst (evidence writers; analysts do not open Evidence) | No | The reviewer is a Company Admin or Owner who did not collect, version or attach to the evidence; they decide with the usual review SoD (a contributor never accepts), checked again at the decision |
+| Bulk: start recertification (Access account inventory) | Company Admin, Owner | No | One access review of the selected grants (the existing review model); the review's own rules apply (nobody decides their own access; a review with privileged accounts is completed by someone other than its creator) |
+| Bulk: assign owner (Risk register) | Company Admin, Owner | No | Each risk through its owner route, with a reason: never yourself; an approved risk goes back to Draft for its new owner |
+| Bulk: assign owner (Issues) | Company Admin, Owner | No | Each issue through its owner route: not while a closure waits for verification; the owner's role must work on issues |
+
+Every other table has no selection and no bulk action (the Admin Console Users tab lost its "Suspend", which had no server route, and its demonstration-only "Export"). A bulk action never weakens a single-record rule: each record is decided on its own, audited on its own, and reported on its own.

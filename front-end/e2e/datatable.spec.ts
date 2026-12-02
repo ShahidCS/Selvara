@@ -59,7 +59,10 @@ test("issues register: sort cycles asc, desc, off and exposes aria-sort", async 
   await s.close();
 });
 
-test("issues register: select rows, bulk toolbar, export selected (formula-safe CSV), clear", async ({ browser }, ti) => {
+/* WS3 (phase 3a): selection exists only for a bulk action, the bulk actions sit in the table's own flow (never a floating bar) and there is
+   no "Export selected"; the one Export in the toolbar exports what the table's filter shows (formula-safe CSV, file named by company,
+   dataset and UTC time). */
+test("issues register: select rows, inline bulk toolbar (Assign owner, no export), toolbar Export of the filtered view, clear", async ({ browser }, ti) => {
   const s = await openAs(browser, ti, "admin");
   const p = s.page;
   await gotoModule(p, "/ws/issues");
@@ -69,17 +72,23 @@ test("issues register: select rows, bulk toolbar, export selected (formula-safe 
   const bar = p.getByRole("toolbar", { name: /Actions for 1 selected/ });
   await expect(bar).toBeVisible();
   await expect(bar).toContainText("1 selected");
-
-  const [dl] = await Promise.all([p.waitForEvent("download"), bar.getByRole("button", { name: "Export selected" }).click()]);
-  expect(dl.suggestedFilename()).toBe("issues.csv");
-  const csv = readFileSync((await dl.path())!, "utf8");
-  const lines = csv.split("\r\n");
-  expect(lines[0]).toContain('"ID"'); expect(lines[1]).toContain(`"${firstId}"`); expect(lines.length).toBe(2);
+  await expect(bar.getByRole("button", { name: "Assign owner" })).toBeVisible();
+  await expect(bar.getByRole("button", { name: /Export/ })).toHaveCount(0);
+  expect(await bar.evaluate((el) => getComputedStyle(el).position)).toBe("static"); // part of the table, not floating
 
   await p.getByRole("checkbox", { name: "Select all rows" }).check();
   await expect(p.getByRole("toolbar")).toContainText(/\d+ selected/);
   await p.getByRole("button", { name: "Clear selection" }).click();
   await expect(p.getByRole("toolbar")).toHaveCount(0);
+
+  // the toolbar Export: the tab's rows only
+  const tabs = p.getByRole("tablist", { name: "Issues status" });
+  const openTab = tabs.getByRole("tab", { name: /^Open/ }); const openN = Number((await openTab.innerText()).match(/\d+/)![0]);
+  await openTab.click();
+  const [dl] = await Promise.all([p.waitForEvent("download"), p.getByRole("button", { name: "Export Issues" }).click()]);
+  expect(dl.suggestedFilename()).toMatch(/^demo-issues-\d{8}T\d{6}Z\.csv$/);
+  const lines = readFileSync((await dl.path())!, "utf8").split("\r\n");
+  expect(lines[0]).toContain('"ID"'); expect(lines.length).toBe(openN + 1);
   expect(s.errors).toEqual([]);
   await s.close();
 });

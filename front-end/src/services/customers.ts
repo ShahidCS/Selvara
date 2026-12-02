@@ -132,15 +132,6 @@ export function userAction(cid: string, uid: string, kind: UserAction) {
     return u;
   }, () => post<TenantUser>(`/customers/${encodeURIComponent(cid)}/users/${encodeURIComponent(uid)}/actions`, { kind }));
 }
-export function bulkUsers(cid: string, uids: string[], kind: "mfa" | "suspend") {
-  return viaApi<number>(() => {
-    guard("tenant user changes"); const c = must(cid); if (kind !== "suspend") throw new SodError(MFA_RESET_VIA_MODULE);
-    let n = 0;
-    uids.forEach((id) => { const u = USERS.find((x) => x.id === id); if (!u || u.custId !== cid) return; u.status = "Suspended"; n++; });
-    audit("users.suspended.bulk", n + " users, " + c.name, { tenant: cid });
-    return n;
-  }, () => post<number>(`/customers/${encodeURIComponent(cid)}/users/bulk`, { ids: uids, kind }));
-}
 export function removeUser(cid: string, uid: string) {
   return viaApi<TenantUser>(() => {
     guard("tenant user removal"); const u = userOf(cid, uid); USERS.splice(USERS.indexOf(u), 1);
@@ -175,11 +166,6 @@ export function changeUserRole(cid: string, uid: string, role: string) {
     if (role === u.role) return null; const from = u.role; u.role = role;
     audit("user.role.changed", u.name + ": " + from + " → " + role, { tenant: cid, before: from, after: role }); return { from, to: role };
   }, () => post<{ from: string; to: string } | null>(`/customers/${encodeURIComponent(cid)}/users/${encodeURIComponent(uid)}/role`, { role }));
-}
-/** Bulk user export is a read (no elevation) but it moves personal data out of the console, so it is audited. */
-export function auditUserExport(cid: string, n: number) {
-  assertRole("user export", "super", "support");
-  adminLog("users.exported", n + " users, " + must(cid).name, { tenant: cid, categories: ["Account"] });
 }
 
 /* ---- GAP-077: closing a company (demonstration build; the server does this with migration 0022, src/server/closure.ts) ----

@@ -16,6 +16,7 @@ import { useGo, useRoute } from "@/lib/route";
 import { ScoreChip, VendorDetail, scoreColor } from "./VendorDetail";
 import { ReassessFormPage, VendorFormPage, WaiverFormPage } from "./VendorForms";
 import { PortalContacts } from "./PortalContacts";
+import { useTableExport } from "@/components/kit/TableExport";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Vendor = any;
@@ -50,6 +51,7 @@ function VendorsList() {
     wsLog("vendor.request.dismissed", r.name, "Vendor"); L.toast("Request dismissed"); bumpData();
   });
   const list = vt === "All" ? DATA.vendors : DATA.vendors.filter((v) => v.tier === vt);
+  const exportVendors = useTableExport("vendors", { extra: () => (vt === "All" ? {} : { tier: vt }) }); // the tier chosen above the table is part of the view
   const cats = Array.from(new Set<string>(DATA.vendors.map((v: Vendor) => String(v.cat)))).sort();
   const statuses = Array.from(new Set<string>(DATA.vendors.map((v: Vendor) => String(v.status)))).sort();
   const cols: DTColumn<Vendor>[] = [
@@ -102,7 +104,7 @@ function VendorsList() {
         <div className="c-body flush scroll" style={{ padding: 0 }}>
           <DataTable<Vendor> id="vendors" label="Third parties" rows={list} rowKey={(v) => v.id} columns={cols} searchText={(v) => `${v.name} ${v.cat} ${v.tier} ${v.status}`}
             filters={[{ key: "cat", label: "Category", options: cats, get: (v: Vendor) => v.cat }, { key: "status", label: "Status", options: statuses, get: (v: Vendor) => v.status }]}
-            onOpen={(v) => go(`/ws/vendors/${encodeURIComponent(v.id)}`)} exportName="vendors" />
+            onOpen={(v) => go(`/ws/vendors/${encodeURIComponent(v.id)}`)} export={exportVendors} />
         </div>
       </div>
     </Page>

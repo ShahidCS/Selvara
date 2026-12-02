@@ -32,6 +32,8 @@ async function call(method: string, path: string, body: Record<string, unknown> 
 }
 const cookieOf = (res: Res) => res.cookies?.[0]?.match(new RegExp(`${COOKIE}=([^;]*)`))?.[1] || "";
 const body = <T,>(r: Res) => r.body as T;
+/** WS3: the audit log's exports need a fresh step-up (an authenticator code with the password), used once. */
+const su = async (email: string, cookie: string) => body<{ token: string }>(await call("POST", "me/step-up", { purpose: "export:auditlog", method: "totp", password: PW, code: await code(email) }, cookie)).token;
 const err = (r: Res) => (r.body as { error?: string }).error ?? "";
 const log = (action: string) => store.auditLog.filter((x) => x.action === action);
 async function code(email: string) {
@@ -121,7 +123,7 @@ describe("closing a company: four eyes, suspended at once, 30 days of read and e
     expect((await call("GET", "ws/data/auditlog", {}, p.priya.cookie)).status).toBe(401); // an employee's session ends
     expect((await signIn("priya@acme.example")).status).toBe(409); // and cannot sign in
     expect((await call("GET", "ws/data/auditlog", {}, p.jordan.cookie)).status).toBe(200); // the admin reads
-    expect((await call("POST", "ws/auditlog/exports", { format: "json" }, p.jordan.cookie)).status).toBe(200); // and exports
+    expect((await call("POST", "ws/auditlog/exports", { format: "json", stepUp: await su("jordan@acme.example", p.jordan.cookie) }, p.jordan.cookie)).status).toBe(200); // and exports
     const write = await call("POST", "ws/answer-library", { q: "Encryption at rest?", a: "Yes" }, p.jordan.cookie);
     expect(write.status).toBe(403); expect(err(write)).toMatch(/^This company is closing\. Until .* UTC its admins and owners can only read and export its data\.$/);
     const again = await signIn("jordan@acme.example"); expect(again.status).toBe(200); // a new sign-in in the window

@@ -521,7 +521,7 @@
       "cells": {
         "super": "N",
         "support": "N",
-        "admin": "Y",
+        "admin": "N",
         "owner": "N",
         "analyst": "N",
         "employee": "N",
@@ -529,14 +529,12 @@
         "vendor": "N",
         "viewer": "N"
       },
-      "notes": {
-        "admin": "Client-side CSV of the connections list; the provider account list has no export; not audit-logged."
-      },
+      "notes": {},
       "sources": [
         {
-          "file": "front-end/src/features/integrations/ProdIntegrations.tsx",
-          "find": "exportName=\"integrations\"",
-          "what": "connections table export"
+          "file": "front-end/src/components/ui/DataTable.tsx",
+          "find": "const selectable = !!p.bulk?.length; // WS3: selection only where a real bulk action exists",
+          "what": "WS3: no export of the connections table: the per-selection export was removed and a server-built export for it is not built yet"
         }
       ]
     },

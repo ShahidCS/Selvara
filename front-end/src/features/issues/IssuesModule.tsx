@@ -2,7 +2,10 @@ import { issueNextStep } from "@/lib/insights";
 import { DataTable, Icon, KpiStrip, KpiTile, Page, Person, Segmented, SeverityBars, StatusChip, activate, type DTColumn } from "@/components/ui";
 import { DATA } from "@/lib/data";
 import { useApp, useData, useModState } from "@/lib/store";
-import { ISSUE_SEVS, ISSUE_STATUSES, isHighSev, whyCannotWrite } from "@/features/issues/services/issues";
+import { ISSUE_SEVS, ISSUE_STATUSES, isHighSev, setIssueOwnerDemo, whyCannotEditCore, whyCannotWrite } from "@/features/issues/services/issues";
+import { useTableExport } from "@/components/kit/TableExport";
+import { demoPeople, openBulkAssign } from "@/components/kit/BulkAssign";
+import { runBulk } from "@/services/bulk";
 import { useLayer } from "@/hooks/useLayer";
 import { useGo, useRoute } from "@/lib/route";
 import { DueText } from "./IssueLayers";
@@ -36,7 +39,10 @@ function IssuesList() {
   useData();
   const L = useLayer(); const go = useGo();
   useApp((s) => s.role);
-  const writeWhy = whyCannotWrite();
+  const writeWhy = whyCannotWrite(); const coreWhy = whyCannotEditCore(); const exportIss = useTableExport("issues");
+  // WS3 (decision D6): the one bulk action on issues
+  const assignOwner = (rows: Issue[]) => openBulkAssign(L, { title: "Assign owner", noun: rows.length === 1 ? "issue" : "issues", ids: rows.map((i) => String(i.id)), pick: { label: "Owner", demoPeople: demoPeople() },
+    run: ({ person }) => runBulk("issues.owner", "Issues: assign owner", rows.map((i) => String(i.id)), { ownerId: person!.id }, (id) => setIssueOwnerDemo(id, person!.name)) });
   const [view, setView] = useModState<"table" | "kanban">("issues.view", "table");
   const open = (id: string) => go(`/ws/issues/${encodeURIComponent(id)}`);
   const cols: DTColumn<Issue>[] = [
@@ -66,7 +72,7 @@ function IssuesList() {
             <DataTable<Issue> id="issues" label="Issues" rows={DATA.issues} rowKey={(i) => i.id} columns={cols}
               tabs={COLS.map((c) => ({ key: c, label: c, match: (i: Issue) => i.status === c }))}
               filters={[{ key: "sev", label: "Severity", options: ISSUE_SEVS, get: (i: Issue) => i.sev }, { key: "owner", label: "Owner", options: owners, get: (i: Issue) => i.owner }, { key: "due", label: "Due", options: ["Overdue", "Due this week", "Later"], get: (i: Issue) => dueBucket(i.due), more: true }]}
-              exportName="issues" onOpen={(i) => open(i.id)}
+              onOpen={(i) => open(i.id)} export={exportIss} bulk={coreWhy ? undefined : [{ label: "Assign owner", icon: "user", run: assignOwner }]}
               rowActions={(i) => [{ label: "Open issue", run: () => open(i.id) }, { label: "Copy ID", run: async () => { try { await navigator.clipboard.writeText(i.id); L.toast("Issue ID copied"); } catch { L.toast(`Copy is not allowed here. The issue ID is ${i.id}.`, false); } } }]} />
           ) : (
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))", gap: 12, alignItems: "start" }}>

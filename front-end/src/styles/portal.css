@@ -739,7 +739,7 @@ main#content{container:content/inline-size}
 /* print: light theme on white (AppShell switches it on beforeprint), no chrome, no inner scrolling, tables break between rows */
 @media print{
   @page{margin:14mm}
-  #sidebar,#topbar,.page-head .acts,.icon-btn,.btn,.no-print,.dt-bulk,.dt-bar,.dt-foot,.toast,.chart-tip,.back-link,[role="dialog"]{display:none!important}
+  #sidebar,#topbar,.page-head .acts,.icon-btn,.btn,.no-print,.dt-selbar,.dt-bar,.dt-foot,.toast,.chart-tip,.back-link,[role="dialog"]{display:none!important}
   #app{display:block;height:auto;width:auto} main#content{overflow:visible;height:auto}
   .page,.scroll,.rec-scroll,.tbl-wrap{overflow:visible!important;max-height:none!important;height:auto!important}
   .card,.kpi,figure.chart{break-inside:avoid;box-shadow:none;border:1px solid var(--line)}
@@ -864,11 +864,9 @@ aside#sidebar{background:var(--glass-chrome);-webkit-backdrop-filter:var(--glass
 .pg-gap{color:var(--muted);padding:0 2px}
 .dt-rows{display:inline-flex;align-items:center;gap:8px;font-size:.75rem;color:var(--muted)}
 .dt-rows .select{width:auto;height:1.75rem;padding:0 8px;font-size:.78125rem}
-.dt-bulk{position:sticky;bottom:12px;align-self:center;margin:0 auto 12px;display:flex;align-items:center;gap:4px;padding:6px 8px 6px 16px;border-radius:var(--radius-full);background:var(--bg-inverse);color:var(--text-inverse);box-shadow:var(--shadow-floating);z-index:5;max-width:calc(100% - 24px);flex-wrap:wrap}
-.dt-bulk-n{font-size:.78125rem;font-weight:600;margin-inline-end:8px;font-variant-numeric:tabular-nums}
-.dt-bulk-b{display:inline-flex;align-items:center;gap:6px;height:1.875rem;padding:0 12px;border:0;border-radius:var(--radius-full);background:transparent;color:inherit;font:inherit;font-size:.78125rem;font-weight:500;cursor:pointer}
-.dt-bulk-b:hover:not(:disabled){background:var(--bg-inverse-2)} .dt-bulk-b:disabled{opacity:.5;cursor:default} .dt-bulk-b svg{width:14px;height:14px}
-.dt-bulk-b:focus-visible{outline-color:var(--ring-inverse)}
+/* WS3: the bulk actions of the selected rows, in the table's own flow under its toolbar (no floating bar, no export of a selection) */
+.dt-selbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 14px;border-top:1px solid var(--line);background:var(--accent-weak)}
+.dt-selbar-n{font-size:.78125rem;font-weight:600;margin-inline-end:4px;font-variant-numeric:tabular-nums;color:var(--ink)}
 /* KPI */
 /* KPI strip: columns follow the tile count (KpiStrip sets --n and data-n), so a row never ends in one orphan tile. Hairlines sit in the middle of the
    column gap and the row gap; the strip clips the ones that fall outside it, so the first tile of every row has no leading line and every row starts

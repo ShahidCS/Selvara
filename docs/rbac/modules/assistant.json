@@ -570,7 +570,7 @@
       "cells": {
         "super": "N",
         "support": "N",
-        "admin": "Y",
+        "admin": "N",
         "owner": "N",
         "analyst": "N",
         "employee": "N",
@@ -578,14 +578,12 @@
         "vendor": "N",
         "viewer": "N"
       },
-      "notes": {
-        "admin": "Client-side CSV of agents, runs and MCP grants; not audit-logged."
-      },
+      "notes": {},
       "sources": [
         {
-          "file": "front-end/src/features/assistant/Tables.tsx",
-          "find": "exportName=\"agent-runs\"",
-          "what": "runs table export"
+          "file": "front-end/src/components/ui/DataTable.tsx",
+          "find": "const selectable = !!p.bulk?.length; // WS3: selection only where a real bulk action exists",
+          "what": "WS3: no export of the agents, runs and MCP tables: the per-selection export was removed and a server-built export for it is not built yet"
         }
       ]
     },

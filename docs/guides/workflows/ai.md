@@ -109,7 +109,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Reject / return | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Return an impact assessment (same people rules, reason of 10+ characters, submitter told); reject a guardrail or archive request (not requester or system owner, reason). · Control, Policy & Risk Owner: As Company Admin. |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Company Admin: Evidence is linked to an existing evidence record, not uploaded here. |
-| Download / export | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: 'Export selected' of the inventory built in the browser; not audit-logged. · Control, Policy & Risk Owner: As Company Admin. |
+| Download / export | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
 | Archive | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Request archiving; it applies only when a different admin or owner (not the system owner) approves within 24 h; then read-only. · Control, Policy & Risk Owner: As Company Admin. |
 | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Soft delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Company Admin: Archive is the end state; only discovered (shadow) AI entries are dismissed (see extra action). |
@@ -200,4 +200,4 @@ From the [gap report](../../rbac-gap-report.md):
 | GAP-043 | Medium | Fixed in v0.4.7 (#162) | System-owner exclusion can be removed by reassigning ownership |
 | GAP-044 | Low | Open | Reclassification after approval keeps the system Approved |
 | GAP-045 | Low | Open | System-owner rule is unreachable and owners need not hold a usable role |
-| GAP-046 | Low | Open | AI inventory export is not audit-logged |
+| GAP-046 | Low | Fixed in phase 3a (WS3) | AI inventory export is not audit-logged |

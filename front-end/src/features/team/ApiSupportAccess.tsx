@@ -63,10 +63,10 @@ export function ApiSupportAccess() {
         </form>
       )}
       <div className="sectitle">Grants</div>
-      {data.grants.length ? <DataTable<svc.SupportGrant> id="team-support-grants" label="Support grants" rows={data.grants} rowKey={(g) => g.id} columns={cols} searchText={(g) => `${g.reason} ${g.grantedBy} ${g.status}`} exportName="support-grants" />
+      {data.grants.length ? <DataTable<svc.SupportGrant> id="team-support-grants" label="Support grants" rows={data.grants} rowKey={(g) => g.id} columns={cols} searchText={(g) => `${g.reason} ${g.grantedBy} ${g.status}`} />
         : <Empty compact icon="access" title="No support access given yet" />}
       <div className="sectitle">Support activity in your workspace</div>
-      {data.log.length ? <DataTable<svc.SupportLogLine> id="team-support-log" label="Support activity" rows={data.log} rowKey={(x) => `${x.at}-${x.action}-${x.target}`} columns={logCols} searchText={(x) => `${x.actor} ${x.action} ${x.target}`} exportName="support-activity" />
+      {data.log.length ? <DataTable<svc.SupportLogLine> id="team-support-log" label="Support activity" rows={data.log} rowKey={(x) => `${x.at}-${x.action}-${x.target}`} columns={logCols} searchText={(x) => `${x.actor} ${x.action} ${x.target}`} />
         : <Empty compact icon="access" title="No support activity" />}
     </>
   );

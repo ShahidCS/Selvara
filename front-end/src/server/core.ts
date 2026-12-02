@@ -22,6 +22,7 @@ import { findMatch, recordMatch } from "./aliasMatch";
 import { checkRegistration, verifyAssertion } from "@/lib/webauthn";
 import { randomId, same, seal, sha256Hex, unseal } from "./crypto";
 import { adminRoutes } from "./admin";
+import { stepUpRoutes } from "./stepup";
 import { supportRoutes } from "./support";
 import { helpRoutes } from "./helpdesk";
 import { workspaceRoutes } from "./ws/routes";
@@ -46,7 +47,7 @@ export const RESPONSE_HEADERS = new Set(["clear-site-data", "retry-after"]);
 /** The headers a file answer sets (WS2, phase 1b): its type and name, nosniff, the sandbox CSP of inline bytes, caching and CORP. */
 export const FILE_RESPONSE_HEADERS = new Set(["content-type", "content-length", "content-disposition", "content-security-policy", "x-content-type-options", "cache-control", "cross-origin-resource-policy"]);
 /** The only routes that answer with a file's bytes (server/files/serve.ts); any other route returning bytes is an error. */
-export const BYTES_ROUTES = new Set(["GET files/:surface/:record/:file/:as", "GET trust-public/:ref/files/:id/:as", "GET vendor-portal/files/:q/:as"]);
+export const BYTES_ROUTES = new Set(["GET files/:surface/:record/:file/:as", "GET trust-public/:ref/files/:id/:as", "GET vendor-portal/files/:q/:as", /* WS3: a server-built export (ws/exports.ts) */ "POST ws/exports/:dataset"]);
 const ok = (body?: unknown, cookies?: string[]): Res => ({ status: body === undefined ? 204 : 200, body, cookies });
 const err = (status: number, error: string): Res => ({ status, body: { error } });
 export const SIGNIN_FAILED = "Email or password is incorrect.";
@@ -834,7 +835,8 @@ export const ROUTES: Record<string, H> = {
 const helperEntry = (d: Deps, r: Req, p: Profile, a: Access, action: string, target: string) => entry(d, r, actorOf(p, a), action, target);
 Object.assign(ROUTES, adminRoutes({ signed, entry: helperEntry, randomId, sha256Hex }), supportRoutes({ signed, companyAdmin: admin, entry: helperEntry }));
 Object.assign(ROUTES, helpRoutes({ signed, entry: helperEntry, notify: async (d, u, t) => { await notify(d, u, t); } }));
-Object.assign(ROUTES, workspaceRoutes({ signed }), vendorPortalRoutes(), trustPublicRoutes());
+Object.assign(ROUTES, workspaceRoutes({ signed, route: (m, p) => match(m, p) }), vendorPortalRoutes(), trustPublicRoutes());
+Object.assign(ROUTES, stepUpRoutes({ signed, entry: helperEntry, randomId, sha256Hex, blocked, fail: failAuth }));
 Object.assign(ROUTES, v1Routes());
 Object.assign(ROUTES, admin8Routes({ signed, entry: helperEntry }), { "POST billing/stripe/webhook": stripeWebhook, "GET cron/purge": (d: Deps, r: Req) => cronPurge(d, r) });
 /** Payment-provider webhooks: signed by the provider over the raw body (JSON), never by the session cookie. */

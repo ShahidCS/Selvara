@@ -596,25 +596,73 @@
         "support": "N",
         "admin": "Y",
         "owner": "Y",
-        "analyst": "Y",
+        "analyst": "C",
         "employee": "N",
         "auditor": "C",
         "vendor": "N",
         "viewer": "N"
       },
       "notes": {
-        "auditor": "Statement of Applicability, matrix and workpaper built from the controls shared with them."
+        "admin": "Export in the table toolbar: the server builds the file from the list (filters applied), audited data.exported. The Statement of Applicability, the cross-framework matrix and a control's workpaper (built in the browser, recorded first) use the same Controls export permission.",
+        "owner": "As Company Admin (default; a company admin may remove it at once).",
+        "analyst": "Not by default: a company admin may add the role (a second company admin approves; Team & Rules › Export permissions).",
+        "auditor": "Only within a live engagement, and only what the list shows them (shared with that engagement)."
       },
       "sources": [
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "\"POST ws/exports/:dataset\": exportRun",
+          "what": "WS3: the one table export, built by the server"
+        },
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "if (!canExportModule(settings, me.role, ds.module))",
+          "what": "the company's export permission for the module (deny by default; 403)"
+        },
+        {
+          "file": "front-end/src/lib/exportPolicy.ts",
+          "find": "export const DEFAULT_EXPORT_ROLES: readonly string[] = [\"admin\", \"owner\", \"auditor\"];",
+          "what": "default: Company Admin, Owner and External Auditor (where the role opens the module)"
+        },
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "const res = await runRoute(h, r, \"GET\", ds.list, {}, d);",
+          "what": "rows from the module's own list route, answered for this person (never a row the list would not show)"
+        },
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "if (!(await tx(d, c, (t) => auditorLive(t)))) refuse(\"External auditors export only within a live engagement.\");",
+          "what": "an external auditor only within a live engagement"
+        },
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "await tx(d, c, (t) => t.audit(\"data.exported\",",
+          "what": "audited (data.exported: dataset, filters, row count, file name) before the file is sent"
+        },
+        {
+          "file": "front-end/src/lib/exportDatasets.ts",
+          "find": "id: \"controls\", label:",
+          "what": "the \"controls\" dataset (columns, filters, sensitivity)"
+        },
+        {
+          "file": "front-end/src/features/controls/ControlsModule.tsx",
+          "find": "const exportControls = useTableExport(\"controls\");",
+          "what": "the table offers Export"
+        },
+        {
+          "file": "front-end/src/components/ui/DataTable.tsx",
+          "find": "const selectable = !!p.bulk?.length; // WS3: selection only where a real bulk action exists",
+          "what": "no per-selection export: rows are selectable only for a bulk action"
+        },
         {
           "file": "front-end/src/server/ws/routes.ts",
           "find": "\"controls.soa.exported\": \"controls\", \"controls.matrix.exported\": \"controls\", \"control.workpaper.exported\": \"controls\"",
           "what": "export kinds recorded for any role that may open Controls"
         },
         {
-          "file": "front-end/src/features/controls/services/controls.ts",
-          "find": "const logged = <T,>(make: () => T, action: string, target: string) => async () => { const out = make(); await wsPost(\"/ws/exports\", { action, target }); return out; };",
-          "what": "built in the browser from loaded data, then recorded"
+          "file": "front-end/src/server/ws/routes.ts",
+          "find": "if (mod === \"controls\") { const gate = await exportGate(d, r, c, \"controls\", null); if (gate) return gate; }",
+          "what": "the controls documents pass the Controls export permission"
         }
       ]
     },
@@ -802,22 +850,35 @@
     {
       "action": "Bulk edit",
       "cells": {
-        "super": "NI",
-        "support": "NI",
-        "admin": "NI",
-        "owner": "NI",
-        "analyst": "NI",
-        "employee": "NI",
-        "auditor": "NI",
-        "vendor": "NI",
-        "viewer": "NI"
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
       },
-      "notes": {},
+      "notes": {
+        "admin": "Assign owner to the selected controls: each through POST ws/controls/<id>/owner (admin or owner, never themselves, frozen populations refused), each audited control.owner.changed; outcomes per control.",
+        "owner": "As Company Admin."
+      },
       "sources": [
         {
-          "file": "front-end/src/server/ws/assurance.ts",
-          "find": "\"GET ws/data/controls\": ctrlData, \"POST ws/controls\": ctrlCreate, \"POST ws/controls/adopt\": ctrlAdopt, \"POST ws/controls/:id/:action\": ctrlAction,",
-          "what": "the full controls route list: no delete, archive, edit-details or comment route. No bulk change (Sync all tests is listed below)."
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "\"POST ws/bulk/:action\": bulk",
+          "what": "WS3: bulk actions run the single-record route for each selected record (its own checks and audit entry)"
+        },
+        {
+          "file": "front-end/src/features/controls/ControlsModule.tsx",
+          "find": "bulk={manageWhy ? undefined : [{ label: \"Assign owner\"",
+          "what": "the Controls list's bulk action"
+        },
+        {
+          "file": "front-end/src/components/ui/DataTable.tsx",
+          "find": "const selectable = !!p.bulk?.length; // WS3: selection only where a real bulk action exists",
+          "what": "no per-selection export: rows are selectable only for a bulk action"
         }
       ]
     },

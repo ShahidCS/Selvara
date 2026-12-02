@@ -15,6 +15,9 @@ import { MappingMatrix, matrixCols } from "./MappingViews";
 import { TestDetail } from "./TestDetail";
 import { ControlFormPage, ExceptionFormPage, TestFormPage } from "./ControlForms";
 import { scoped, scopedTests } from "@/services/audits";
+import { useTableExport } from "@/components/kit/TableExport";
+import { demoPeople, openBulkAssign } from "@/components/kit/BulkAssign";
+import { runBulk } from "@/services/bulk";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Control = any;
@@ -56,6 +59,11 @@ function ControlsList() {
   const controls: Control[] = scoped("controls", DATA.controls), tests: Test[] = scopedTests(DATA.tests); // an external auditor: only what is shared with them
   const [view, setView] = useModState<View>("controls.view", "controls");
   const [mxSel, setMxSel] = useModState<string[] | null>("controls.mxSel", null);
+  const exportControls = useTableExport("controls");
+  // WS3 (decision D6): the one bulk action on controls ("Request evidence" comes with WS4)
+  const assignOwner = (rows: Control[]) => openBulkAssign(L, { title: "Assign owner", noun: rows.length === 1 ? "control" : "controls", ids: rows.map((c) => String(c.id)),
+    pick: { label: "Owner", help: "Nobody can make themselves the owner of a control.", demoPeople: demoPeople() },
+    run: ({ person }) => runBulk("controls.owner", "Controls: assign owner", rows.map((c) => String(c.id)), { ownerId: person!.id }, (id) => svc.assignControlOwnerDemo(id, person!.name)) });
 
   const seg = (
     <div className="seg" role="tablist" data-tour="controls-views">
@@ -132,7 +140,7 @@ function ControlsList() {
             <DataTable<Test> id="tests" label="Tests" rows={tests} rowKey={(t) => t.id} columns={testCols} searchText={(t) => `${t.id} ${t.name} ${t.source} ${t.controls.join(" ")}`}
               tabs={testTabs.map((x) => ({ key: x, label: x, match: (t: Test) => testLabel(t.result) === x }))}
               filters={[{ key: "source", label: "Source", options: Array.from(new Set<string>(tests.map((t: Test) => String(t.source)))), get: (t: Test) => t.source }]}
-              onOpen={(t) => go(`/ws/controls/test/${encodeURIComponent(t.id)}`)} exportName="tests" />
+              onOpen={(t) => go(`/ws/controls/test/${encodeURIComponent(t.id)}`)} />
           </div>
         </div>
       </Page>
@@ -161,7 +169,7 @@ function ControlsList() {
           <DataTable<Control> id="controls" label="Controls" rows={controls} rowKey={(c) => c.id} columns={cols} searchText={(c) => `${c.id} ${c.title} ${c.owner} ${c.domain}`}
             tabs={STATUSES.filter((x) => x !== "All").map((x) => ({ key: x, label: x, match: (c: Control) => c.status === x }))}
             filters={[{ key: "fw", label: "Framework", options: scoped("frameworks", DATA.frameworks).map((f) => f.id), labels: FW_ID, get: () => "", test: (c: Control, want: string) => !!(c.map && c.map[want]) }]}
-            onOpen={(c) => go(`/ws/controls/${encodeURIComponent(c.id)}`)} exportName="controls" emptyText={emptyText} />
+            onOpen={(c) => go(`/ws/controls/${encodeURIComponent(c.id)}`)} emptyText={emptyText} export={exportControls} bulk={manageWhy ? undefined : [{ label: "Assign owner", icon: "user", run: assignOwner }]} />
         </div>
       </div>
     </Page>

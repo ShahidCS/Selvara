@@ -11,7 +11,7 @@ import { approvalRecord } from "./structured";
 
 type H = (d: Deps, r: Req) => Promise<Res>;
 export type WsHandler = (d: Deps, r: Req, c: Ctx & { actor: Actor }) => Promise<Res>;
-export interface WsHelpers { signed: (h: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => H }
+export interface WsHelpers { signed: (h: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => H; /** WS3: the route table's own lookup (core.ts match), for a bulk action that runs the single-record route and an export built from a list route. */ route?: (method: string, path: string[]) => [string, H] | null }
 
 const MODS = (roles as unknown as { ROLE_MODS: Record<string, { ws?: string[] | "*" }> }).ROLE_MODS;
 /** Whether a company role may open a workspace module (deny by default; platform staff never). */

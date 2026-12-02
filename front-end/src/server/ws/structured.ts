@@ -31,14 +31,14 @@ const policyView = (p: Obj): Obj => {
     versions: Object.fromEntries(vs.map((v) => [String(v.ver), v.status])), exceptions: Object.fromEntries(arr(p.exceptions).map((x) => [String(x.id), x.status])) };
 };
 /** Evidence: its fields and review, and the names of its files. */
-const evidenceView = (e: Obj): Obj => ({ name: e.name, type: e.type, ver: e.ver, review: e.review, controls: e.controls, files: arr(e.attachments).map((a) => a.name) });
+const evidenceView = (e: Obj): Obj => ({ name: e.name, type: e.type, ver: e.ver, review: e.review, controls: e.controls, files: arr(e.attachments).map((a) => a.name), reviewerId: (e.reviewer as Obj | undefined)?.userId ?? null });
 const GENERIC = ["status", "ownerId", "assigneeId", "sev", "severity", "dueDate", "due", "tier", "result", "stage"];
 /** The record kinds that have a record page (and so an Activity tab), with their actions and key fields. Others get no record reference
  *  unless the route names one. */
 export const RECORD_KINDS: Record<string, Kind> = {
   control: { actions: ["control.", "approval.control."], keys: ["status", "ownerId", "map.*"] },
   test: { actions: ["test."], keys: ["result", "controls", "cadence"] },
-  evidence: { actions: ["evidence.", "approval.evidence."], keys: ["name", "type", "ver", "review.status", "review.byId", "controls", "files"], derive: evidenceView },
+  evidence: { actions: ["evidence.", "approval.evidence."], keys: ["name", "type", "ver", "review.status", "review.byId", "controls", "files", "reviewerId"], derive: evidenceView },
   policy: { actions: ["policy.", "approval.policy."], keys: ["status", "ownerId", "review", "mappedControls", "approverId", "effective", "versions.*", "exceptions.*"], derive: policyView },
   risk: { actions: ["risk.", "approval.risk."], keys: ["status", "review", "ownerId", "l", "i", "cl", "ci", "rl", "ri", "treat", "linked", "planned"] },
   issue: { actions: ["issue.", "approval.issue."], keys: ["status", "sev", "ownerId", "dueDate", "linkedControls", "linkedRisks"] },

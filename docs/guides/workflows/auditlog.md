@@ -89,7 +89,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Reject / return | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Download / export | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: The support view has no export. · Platform Support: As super. · Company Admin: JSON or CSV built by the server: newest 5,000 entries; at most 10 exports or packages per company per hour; each export is logged. |
+| Download / export | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: The support view has no export. · Platform Support: As super. · Company Admin: JSON or CSV built by the server: newest 5,000 entries; at most 10 exports or packages per company per hour; each export is logged. WS3: needs the audit log's export permission and a fresh code from an authenticator app or a passkey (the step-up is used once, for that export). |
 | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Soft delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |

@@ -1,5 +1,4 @@
 import { Chip, DataTable, Icon, KpiStrip, KpiTile, Page, type DTColumn, Avatar } from "@/components/ui";
-import { recordTableExport } from "@/services/exports";
 import { DATA } from "@/lib/data";
 import { useApp, useData, useModState } from "@/lib/store";
 import { canManagePeople } from "@/services/people";
@@ -11,6 +10,7 @@ import { useResetMfa } from "./actions";
 import { PendingApprovals } from "@/features/mfa";
 import { KINDS } from "@/services/people";
 import { sodReason } from "@/lib/sod";
+import { useTableExport } from "@/components/kit/TableExport";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Person = any;
@@ -25,7 +25,7 @@ export default function PeopleModule() {
 function PeopleList() {
   useData();
   const go = useGo(); const resetMfa = useResetMfa();
-  const canAct = canManagePeople(useApp((s) => s.role));
+  const canAct = canManagePeople(useApp((s) => s.role)); const exportPeople = useTableExport("people");
   const [v, setV] = useModState<string>("people.view", "People");
   const view = v === "Access" ? "Access" : "People";
   const depts = Array.from(new Set<string>(DATA.people.map((p: Person) => String(p.dept)))).sort();
@@ -63,7 +63,7 @@ function PeopleList() {
           {view === "People" ? (
             <DataTable<Person> id="people" label="People" rows={DATA.people} rowKey={(p) => p.id} columns={cols} searchText={(p) => `${p.name} ${p.role} ${p.dept}`}
               filters={[{ key: "dept", label: "Department", options: depts, get: (p: Person) => p.dept }, { key: "device", label: "Device", options: devices, get: (p: Person) => p.device, more: true }, { key: "mfa", label: "MFA", options: ["Enrolled", "Not enrolled"], get: (p: Person) => (p.mfa ? "Enrolled" : "Not enrolled") }]}
-              onOpen={(p) => go(`/ws/people/${encodeURIComponent(p.id)}`)} exportName="people" onExport={(rs, n) => recordTableExport("people.workforce.exported", rs.length, n)} />
+              onOpen={(p) => go(`/ws/people/${encodeURIComponent(p.id)}`)} export={exportPeople} />
           ) : <GrantsTable />}
         </div>
       </div>

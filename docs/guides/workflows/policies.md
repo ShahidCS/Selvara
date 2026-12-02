@@ -141,7 +141,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Reject / return | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: The named approver or delegate (changes requested, not an author or editor) or the policy owner (withdraw); version in review; reason of at least 10 characters. · Control, Policy & Risk Owner: Same as admin. |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Download / export | ❌ | ❌ | ✅ | ✅ | ❌ | ✅ | ⚠️ | ❌ | ❌ | Company Admin: Register CSV built in the browser only (no server export, not recorded); an admin's read API key also returns full policy records. · Control, Policy & Risk Owner: Register CSV only, not recorded. · Employee: Register CSV only, not recorded. · External Auditor: Register CSV of the shared policies only, not recorded. |
+| Download / export | ❌ | ❌ | ✅ | ✅ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | Company Admin: Export in the table toolbar: the server builds the file from the list (filters applied), audited data.exported. · Control, Policy & Risk Owner: As Company Admin (default; a company admin may remove it at once). · Employee: Not by default: a company admin may add the role (a second company admin approves; Team & Rules › Export permissions). · External Auditor: Only within a live engagement, and only what the list shows them (shared with that engagement). |
 | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Soft delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |

@@ -141,6 +141,24 @@ export function createReview(input: { name: string; scope: string }) {
   }, () => post<{ id: string }>("/access/reviews", input));
 }
 
+/** WS3 (decision D6): the demonstration build's "Start recertification" for one selected grant (`key`: the table's row key), as the server
+ *  does it (POST ws/access/recertifications): admins and owners; all the grants of one run go into one new access review (`run.review`);
+ *  a grant already in an open review is refused. */
+export function recertifyDemo(run: { review: any | null; name: string }, key: string, keyOf: (a: any) => string) {
+  assertRole("start an access review", "admin", "owner");
+  const g = DATA.access.find((a) => keyOf(a) === key); if (!g) throw new SodError("Grant not found.");
+  const busy = ACCESS_REVIEWS.find((v) => v.status === "Open" && v.accounts.some((a: any) => a.user === g.user && a.system === g.system && a.level === g.level));
+  if (busy) throw new SodError(`Already in an open access review (${busy.id} ${busy.name}).`);
+  if (!run.review) {
+    let id = ""; do { id = "REV-" + Math.floor(100 + Math.random() * 900); } while (ACCESS_REVIEWS.some((x) => x.id === id)); // demo id only
+    run.review = { id, name: run.name || `Recertification ${new Date().toISOString().slice(0, 10)}`, scope: "Selected accounts", status: "Open", createdBy: getActor().name, accounts: [] };
+    ACCESS_REVIEWS.unshift(run.review);
+    wsLog("access.review.created", `${run.review.name}; by ${getActor().name}; selected accounts`, "Access");
+  }
+  run.review.accounts.push({ user: g.user, system: g.system, level: g.level, decision: "" });
+  wsLog("access.recertification.started", `${g.user} → ${g.system} (${g.level}); review ${run.review.id} by ${getActor().name}`, "Access");
+}
+
 export type ReviewDecision = "Keep" | "Revoke";
 /** Reason the signed-in person cannot decide this account row (null = may). */
 export function whyCannotReview(a: any): string | null {

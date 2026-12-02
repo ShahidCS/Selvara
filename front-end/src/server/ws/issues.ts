@@ -98,6 +98,21 @@ export function issueRoutes(h: WsHelpers) {
       return ok(true);
     });
   });
+  /** WS3 (decision D6): the owner alone, as the edit route changes it (an admin or owner; never while a closure waits; a member whose role
+   *  can work on issues). Also what the Issues list's bulk "Assign owner" runs for each selected issue (exports.ts BULK). */
+  const owner = write(async (d, t, rec, b) => {
+    const x = rec.data; const me = t.actor;
+    refuse(issueCoreBlock(me.role));
+    if (await pendingOf(t, x)) invalid("Withdraw the pending closure before changing the owner.");
+    const ownerId = str(b.ownerId, 100); const to = (await membersOf(d, me)).find((m) => m.id === ownerId && (modAllowed(m.role, "issues") || modAllowed(m.role, "work")));
+    if (!to) invalid("Choose a member whose role can work on this.");
+    if (to!.id === x.ownerId) return { owner: x.owner, unchanged: true };
+    const from = x.owner; x.owner = to!.name; x.ownerId = to!.id;
+    await t.update("issue", rec.id, x, rec.version);
+    await t.audit("issue.owner.changed", `${x.id}: ${from} → ${x.owner} by ${me.name}`, "Control");
+    if (to!.id !== me.id) await t.notify(to!.id, `${me.name} assigned you issue ${x.id} ${x.title.slice(0, 80)}.`);
+    return { owner: x.owner };
+  });
   const status = write(async (_d, t, rec, b) => {
     const x = rec.data; const to = str(b.status, 20); const me = t.actor;
     if (!(ISSUE_STATES as readonly string[]).includes(to)) invalid("Unknown status.");
@@ -184,7 +199,7 @@ export function issueRoutes(h: WsHelpers) {
   });
 
   return {
-    "GET ws/data/issues": data, "POST ws/issues": create, "POST ws/issues/:id": update, "POST ws/issues/:id/status": status, "POST ws/issues/:id/delete": del,
+    "GET ws/data/issues": data, "POST ws/issues": create, "POST ws/issues/:id": update, "POST ws/issues/:id/owner": owner, "POST ws/issues/:id/status": status, "POST ws/issues/:id/delete": del,
     "POST ws/issues/:id/closure": propose, "POST ws/issues/:id/closure/decision": decideClosure, "POST ws/issues/:id/closure/withdraw": withdraw,
     "POST ws/issues/:id/rca": rca, "POST ws/issues/:id/tasks": addTask, "POST ws/issues/:id/tasks/:n/toggle": toggleTask, "POST ws/issues/:id/links": link,
   };

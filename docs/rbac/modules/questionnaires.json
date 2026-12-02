@@ -680,9 +680,9 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Knowledge-base documents viewed or downloaded through the server (audited file.viewed / file.downloaded when served). The in-flight list and the answer library can be exported as CSV in the browser, which is not audited.",
-        "owner": "Knowledge-base documents viewed or downloaded through the server (audited file.viewed / file.downloaded when served). The in-flight list and the answer library can be exported as CSV in the browser, which is not audited.",
-        "employee": "Knowledge-base documents viewed or downloaded through the server (audited file.viewed / file.downloaded when served). The in-flight list and the answer library can be exported as CSV in the browser, which is not audited."
+        "admin": "Knowledge-base documents viewed or downloaded through the server (audited file.viewed / file.downloaded when served).",
+        "owner": "Knowledge-base documents viewed or downloaded through the server (audited file.viewed / file.downloaded when served).",
+        "employee": "Knowledge-base documents viewed or downloaded through the server (audited file.viewed / file.downloaded when served)."
       },
       "sources": [
         {
@@ -696,9 +696,9 @@
           "what": "audited when the file is served (file.viewed or file.downloaded), with the record version and SHA-256"
         },
         {
-          "file": "front-end/src/features/questionnaires/QuestionnairesModule.tsx",
-          "find": "exportName=\"questionnaires\"",
-          "what": "browser CSV export"
+          "file": "front-end/src/components/ui/DataTable.tsx",
+          "find": "const selectable = !!p.bulk?.length; // WS3: selection only where a real bulk action exists",
+          "what": "no per-selection export: rows are selectable only for a bulk action"
         }
       ]
     },
@@ -1123,21 +1123,17 @@
       "id": "GAP-053",
       "title": "Questionnaire and answer-library exports are not audit-logged",
       "category": "Not audit-logged",
-      "description": "Both tables offer CSV export built in the browser; nothing is recorded, unlike the risk register and control exports.",
+      "description": "Before phase 3a: Both tables offer CSV export built in the browser; nothing is recorded, unlike the risk register and control exports.",
       "evidence": [
         {
-          "file": "front-end/src/features/questionnaires/QuestionnairesModule.tsx",
-          "find": "exportName=\"answer-library\"",
-          "what": "library export"
-        },
-        {
-          "file": "front-end/src/server/ws/routes.ts",
-          "find": "\"risk.register.exported\": \"risk\"",
-          "what": "export kinds the audit log accepts"
+          "file": "front-end/src/components/ui/DataTable.tsx",
+          "find": "const selectable = !!p.bulk?.length; // WS3: selection only where a real bulk action exists",
+          "what": "no per-selection export: rows are selectable only for a bulk action"
         }
       ],
       "risk": "L",
-      "recommendation": "Record these exports through POST ws/exports."
+      "recommendation": "Done for the per-selection export (removed). A server-built export of these tables can follow the same pattern.",
+      "fixed": "phase 3a (WS3)"
     }
   ]
 }

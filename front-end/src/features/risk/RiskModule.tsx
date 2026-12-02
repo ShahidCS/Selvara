@@ -2,11 +2,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import { Icon, Page } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
-import { wsLog } from "@/lib/audit";
-import { DATA } from "@/lib/data";
-import { downloadText } from "@/lib/format";
 import { riskCanEdit } from "@/lib/risk";
-import { safeFileName } from "@/lib/security";
 import { useGo } from "@/lib/route";
 import { bumpData, setModState, useApp, useData, useModState } from "@/lib/store";
 import * as svc from "@/features/risk/services/risks";
@@ -49,19 +45,11 @@ export default function RiskModule() {
     if (!riskCanEdit()) { L.toast("You do not have permission to import risks", false); return; }
     openImportWizard(L, { onDone: () => { setModState(K_TAB, "reg"); setModState<string | null>(K_SEL, null); bumpData(); } });
   };
-  const doExport = async () => {
-    try {
-      const csv = await svc.exportRegisterCsv();
-      downloadText(safeFileName("risk-register.csv"), csv);
-      wsLog("risk.register.exported", DATA.risks.length + " risks", "Risk"); L.toast("Risk register exported (CSV)");
-    } catch { L.toast("Something went wrong. Please try again.", false); }
-  };
   const add = () => L.openModal("Add risk", (close) => <AddRiskForm close={close} />);
 
   const acts = (
     <>
       {canEdit ? <button className="btn btn-secondary" data-tour="risk-import" onClick={doImport}><Icon name="ext" />Import</button> : null}
-      <button className="btn btn-secondary" data-tour="risk-export" onClick={doExport}><Icon name="download" />Export</button>
       {canEdit ? <button className="btn btn-primary" data-tour="risk-add" onClick={add}><Icon name="plus" />Add risk</button> : null}
     </>
   );

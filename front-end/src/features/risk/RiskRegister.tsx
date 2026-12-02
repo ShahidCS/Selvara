@@ -1,5 +1,4 @@
 /* Risk register tab (source renderRiskReg, lines 2559-2603). */
-import { recordTableExport } from "@/services/exports";
 import { riskNextStep } from "@/lib/insights";
 import { DataTable, StatusChip, type DTColumn } from "@/components/ui";
 import { DATA } from "@/lib/data";
@@ -12,6 +11,13 @@ import { K_RF, K_SEL, RF_INIT, RiskFilter, riskClearFilters, riskOpenDetail } fr
 import { ScoreBars } from "./RiskBits";
 import PendingImports from "./PendingImports";
 import RiskDetail from "./RiskDetail";
+import { norm } from "@/lib/dataTable";
+import { SodError } from "@/lib/sod";
+import { useLayer } from "@/hooks/useLayer";
+import { useTableExport } from "@/components/kit/TableExport";
+import { demoPeople, openBulkAssign } from "@/components/kit/BulkAssign";
+import { runBulk } from "@/services/bulk";
+import * as svc from "./services/risks";
 
 function Sel({ id, val, opts, label, set }: { id: keyof RiskFilter; val: string; opts: string[]; label: string; set: (v: string) => void }) {
   return (
@@ -47,7 +53,7 @@ export default function RiskRegister() {
   const patch = (p: Partial<RiskFilter>) => setRf({ ...RF, ...p });
   const uniq = (f: (r: { cat: string; team: string; jur: string }) => string) => [...new Set(DATA.risks.map(f))].sort();
   const cats = uniq((r) => r.cat), teams = uniq((r) => r.team), jurs = uniq((r) => r.jur);
-  const q = (RF.q || "").toLowerCase();
+  const q = (RF.q || "").toLowerCase(); const words = norm(RF.q || "").split(/\s+/).filter(Boolean); const L = useLayer();
   const list = DATA.risks.filter((r) => {
     if (RF.rating !== "all" && riskRatingOf(r) !== RF.rating) return false;
     if (RF.status !== "all" && r.status !== RF.status) return false;
@@ -61,9 +67,21 @@ export default function RiskRegister() {
       const ik = RF.cell.v === "inh" ? r.i : RF.cell.v === "res" ? r.ri : r.ci || r.i;
       if (lk !== RF.cell.l || ik !== RF.cell.i) return false;
     }
-    if (q && !(r.id + " " + r.title + " " + r.cat + " " + r.team + " " + (r.desc || "")).toLowerCase().includes(q)) return false;
+    // every word typed, as the shared table search and the server's export match it (lib/dataTable.ts norm)
+    if (q && !words.every((w) => norm(r.id + " " + r.title + " " + r.cat + " " + r.team + " " + (r.desc || "")).includes(w))) return false;
     return true;
   }).sort((a, b) => sCur(b) - sCur(a));
+  /* WS3: the register's Export sends the filters above the table, so the server exports the same view (lib/exportDatasets.ts "risks") */
+  const exportRisks = useTableExport("risks", {
+    extra: () => Object.fromEntries(Object.entries({ rating: RF.rating, status: RF.status, cat: RF.cat, team: RF.team, jur: RF.jur, mine: RF.mine ? "yes" : "", cell: RF.cell ? `${RF.cell.v}:${RF.cell.l}:${RF.cell.i}` : "", q: "" })
+      .filter(([k, v]) => k !== "q" && v && v !== "all")),
+    q: () => RF.q || "", mine: (r) => /Avery/.test(String(r.owner)),
+  });
+  const ownerWhy = svc.ownerChangeBlock({ status: "Open" });
+  const assignOwner = (rows: Risk[]) => openBulkAssign(L, { title: "Assign owner", noun: rows.length === 1 ? "risk" : "risks", ids: rows.map((r) => r.id), reason: true,
+    pick: { label: "Owner", help: "Nobody makes themselves a risk's owner. An approved risk goes back to Draft for its new owner.", demoPeople: demoPeople() },
+    run: ({ person, reason }) => runBulk("risks.owner", "Risks: assign owner", rows.map((r) => r.id), { ownerId: person!.id, reason }, async (id) => {
+      const out = await svc.changeRiskOwner(id, { name: person!.name, id: person!.id }, reason); if (out.ok === false) throw new SodError(out.msg ?? "Not changed."); }) });
   const hasFilter = RF.rating !== "all" || RF.status !== "all" || RF.cat !== "all" || RF.team !== "all" || RF.jur !== "all" || RF.mine || RF.cell || RF.q;
   const cellOk = RF.cell && RF.cell.i >= 1 && RF.cell.i <= 5 && RF.cell.l >= 1 && RF.cell.l <= 5;
   const cellLabel = cellOk && RF.cell ? `Heat cell ${Ib[RF.cell.i - 1]}×${Lb[RF.cell.l - 1]}` : "";
@@ -91,7 +109,7 @@ export default function RiskRegister() {
         {/* A3 (C-41): the shared table (sort, pages, columns, export). The filters above stay, because the risk dashboard's click-throughs set them. */}
         <div className="c-body flush" data-tour="risk-table" style={{ padding: 0 }}>
           <DataTable<Risk> id="risk-register" label="Risk register" rows={list} rowKey={(r) => r.id} rowLabel={(r) => `${r.id} ${r.title}`} columns={COLS}
-            onOpen={(r) => riskOpenDetail(r.id)} activeKey={sel || undefined} exportName="risk-register" onExport={(rs, n) => recordTableExport("risk.selection.exported", rs.length, n)} sizes={[25, 50, 100]}
+            onOpen={(r) => riskOpenDetail(r.id)} activeKey={sel || undefined} sizes={[25, 50, 100]} export={exportRisks} bulk={ownerWhy ? undefined : [{ label: "Assign owner", icon: "user", run: assignOwner }]}
             emptyText={hasFilter ? "No risks match this view. Clear the filters to see every risk." : "No risks yet."} />
         </div>
       </div></section>

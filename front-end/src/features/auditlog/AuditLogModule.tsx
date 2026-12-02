@@ -10,6 +10,11 @@ import * as svc from "@/features/auditlog/services/auditlog";
 import { ChainView } from "./ChainView";
 import { EvidenceView } from "./EvidenceView";
 import { RopaRegister } from "./RopaRegister";
+import { askStepUp } from "@/components/kit/TableExport";
+import { exportTable } from "@/services/exports";
+import { ApiError } from "@/services/http";
+import { STEP_UP_REQUIRED, exportPurpose } from "@/lib/exportPolicy";
+import { ROPA } from "@/lib/platform";
 
 const VIEWS = SUBNAV.auditlog.items;
 const RISKY = "Could not complete that action";
@@ -26,9 +31,14 @@ export default function AuditLogModule() {
     try { done(await fn()); } catch (e) { L.toast(API_ON ? uiMessage(e) : RISKY, false); }
   };
   const doVerify = () => run(svc.verifyChain, (ok) => L.toast(ok ? "Chain verified: intact" : "Chain verification FAILED", !!ok));
-  const doExport = (fmt: "json" | "csv") => run(() => svc.exportLog(fmt), () => L.toast("Audit log exported (" + fmt.toUpperCase() + ")"));
-  const doRopa = (fmt: "json" | "csv") => run(() => svc.exportRopa(fmt), () => L.toast("RoPA register exported (" + fmt.toUpperCase() + ")"));
-  const doPackage = () => run(svc.generatePackage, (id) => L.toast("Evidence package " + String(id) + " generated"));
+  /* WS3: the audit log's exports (with their chain heads) need the audit log's export permission and a fresh step-up: asked when refused */
+  const stepped = async <T,>(fn: (token?: string) => Promise<T>): Promise<T | null> => {
+    try { return await fn(); }
+    catch (e) { if (!(e instanceof ApiError && e.code === STEP_UP_REQUIRED)) throw e; const t = await askStepUp(L, exportPurpose("auditlog")); return t ? fn(t) : null; }
+  };
+  const doExport = (fmt: "json" | "csv") => run(() => stepped((t) => svc.exportLog(fmt, t)), (ok) => { if (ok !== null) L.toast("Audit log exported (" + fmt.toUpperCase() + ")"); });
+  const doRopa = (fmt: "json" | "csv") => run(() => exportTable("ropa", {}, ROPA, (p) => askStepUp(L, p), undefined, fmt), (r) => { if (r) L.toast("RoPA register exported (" + fmt.toUpperCase() + ")"); });
+  const doPackage = () => run(() => stepped((t) => svc.generatePackage(t)), (id) => { if (id !== null) L.toast("Evidence package " + String(id) + " generated"); });
   const expBtns = (fn: (f: "json" | "csv") => void) => (
     <><button className="btn btn-secondary" data-tour="auditlog-export" disabled={!can} onClick={() => fn("json")}><Icon name="download" />Export JSON</button><button className="btn btn-secondary" disabled={!can} onClick={() => fn("csv")}><Icon name="download" />Export CSV</button></>
   );
@@ -63,7 +73,7 @@ export default function AuditLogModule() {
             : view === "exp" ? <EvidenceView onGenerate={doPackage} can={can} />
             : (
               <DataTable<Entry> id="audit-log" label="Audit log" rows={rows} rowKey={(l) => String(l.seq)} columns={cols} searchText={(l) => `${l.actor} ${l.action} ${l.target} ${l.cat}`}
-                tabs={svc.AUDIT_CATS.filter((c) => c !== "All").map((c) => ({ key: c, label: c, match: (l: Entry) => l.cat === c }))} exportName={API_ON ? undefined : "audit-log"} />
+                tabs={svc.AUDIT_CATS.filter((c) => c !== "All").map((c) => ({ key: c, label: c, match: (l: Entry) => l.cat === c }))} />
             )}
         </div>
       </div>

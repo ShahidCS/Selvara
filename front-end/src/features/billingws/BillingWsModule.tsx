@@ -89,7 +89,7 @@ function BillingOverview() {
             <div className="c-head"><h2>Invoices</h2><span className="tag" style={{ marginLeft: "auto" }}>{s.invoices.length}</span></div>
             <div className="c-body flush scroll" style={{ padding: 0 }}>
               <DataTable<Invoice> id="invoices" label="Invoices" rows={s.invoices} rowKey={(iv) => iv.id} columns={invCols} searchText={(iv) => `${iv.id} ${iv.period}`}
-                tabs={Array.from(new Set(s.invoices.map((iv) => iv.status))).map((st) => ({ key: st, label: st, match: (iv: Invoice) => iv.status === st }))} exportName="invoices" />
+                tabs={Array.from(new Set(s.invoices.map((iv) => iv.status))).map((st) => ({ key: st, label: st, match: (iv: Invoice) => iv.status === st }))} />
             </div>
           </div>
         </div>

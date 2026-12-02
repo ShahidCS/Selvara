@@ -27,7 +27,7 @@ describe("response guard", () => {
   it("allows exceptions only for routes that exist (or are added with the authenticator work), and only the agreed fields", () => {
     const planned = new Set(["POST me/authenticators", "POST me/authenticators/verify"]);
     for (const r of Object.keys(ALLOWED)) expect(r in ROUTES || planned.has(r), r).toBe(true);
-    expect(new Set(Object.values(ALLOWED).flat())).toEqual(new Set(["secret", "uri", "recoveryCodes", "codes", "full", /* WS2: a file preview's own text */ "content"]));
+    expect(new Set(Object.values(ALLOWED).flat())).toEqual(new Set(["secret", "uri", "recoveryCodes", "codes", "full", /* WS2: a file preview's own text */ "content", /* WS3: the single-use step-up token, to its own session */ "token"]));
   });
   it("never returns an invitation link: links go only by email", () => {
     expect(guardBody("POST team/invitations", { emailed: false, link: "https://app.example.test/login#invite=abc" }).body).toEqual({ emailed: false });

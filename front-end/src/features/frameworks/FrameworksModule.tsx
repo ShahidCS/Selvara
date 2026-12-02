@@ -111,7 +111,7 @@ function FrameworksList() {
           <DataTable<Fw> id="frameworks" label="Frameworks" rows={rows} rowKey={(f) => f.id} columns={cols} searchText={(f) => `${f.name} ${f.title || ""} ${f.publisher || ""} ${f.id} ${f.region || ""}`}
             tabs={KINDS.map((k) => ({ key: k, label: k + "s", match: (f: Fw) => f.kind === k }))}
             filters={[{ key: "region", label: "Region", options: regions, get: (f: Fw) => f.region || "" }]}
-            onOpen={(f) => open(f.id)} exportName="frameworks" />
+            onOpen={(f) => open(f.id)} />
         </div>
       </div>
     </Page>

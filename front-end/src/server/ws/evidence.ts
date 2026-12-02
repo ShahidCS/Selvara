@@ -28,6 +28,8 @@ export interface Evidence {
   deleteRequest?: { approvalId: string; by: string; byId: string; at: string; reason: string; category?: string };
   /** GAP-091: the controls this evidence supports. Part of what a reviewer accepts: changing the links sends it back to review. */
   controls?: string[];
+  /** WS3: the reviewer asked to review it (never a contributor); `userId` and `byId` are emptied for an external auditor. */
+  reviewer?: { userId: string; name: string; at: string; by: string; byId: string };
 }
 const MAX_LINKS = 20;
 /** The controls named, each an existing control of the company (unknown ids are refused). Undefined when the request does not send the list. */
@@ -145,6 +147,20 @@ export function evidenceRoutes(h: WsHelpers) {
         await t.update("evidence", id, e, rec.version);
         await t.audit("evidence.delete.requested", `${id} v${e.ver} (${a.id}): ${EVIDENCE_DELETE_REASONS[category]}${rule.exception ? ` within ${EVIDENCE_ERROR_DAYS} days of upload, before the retention period ends (${rule.deletableFrom})` : ""}: ${reason}`);
         return ok(a.id);
+      }
+      if (what === "reviewer") {
+        // WS3 (decision D6): a named reviewer, told by a notice. Never a contributor (the collector, a versioner, an uploader): the same SoD
+        // the review itself applies, which is checked again when they decide (evidenceReviewBlock). Also the Evidence list's bulk action.
+        refuse(evidenceWriteBlock(me.role), e.review.status === "Accepted" ? "Already accepted." : null);
+        const ms = await membersOf(d, me); const to = ms.find((m) => m.id === str(r.body.reviewerId, 100)) ?? invalid("Choose an active member of your company.");
+        if (!["admin", "owner"].includes(to.role)) refuse(`${to.name} cannot review evidence: only company admins and owners do.`);
+        if (contributors(e).has(to.id)) refuse(`Segregation of duties: ${to.name} collected, versioned or attached to this evidence, so they cannot review it. Choose someone else.`);
+        if (e.reviewer?.userId === to.id) return ok(e);
+        e.reviewer = { userId: to.id, name: to.name, at: isoUtc(t.now), by: me.name, byId: me.id };
+        await t.update("evidence", id, e, rec.version);
+        await t.audit("evidence.reviewer.assigned", `${id} v${e.ver}: ${to.name} by ${me.name}`);
+        if (to.id !== me.id) await t.notify(to.id, `${me.name} asked you to review evidence ${id} ${e.name.slice(0, 80)}.`);
+        return ok(e);
       }
       return missing("Action");
     });

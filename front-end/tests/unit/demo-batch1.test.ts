@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+vi.mock("@/lib/format", async (orig) => ({ ...(await orig<typeof import("@/lib/format")>()), downloadText: () => true })); // no browser download here
 import { appStore } from "@/lib/store";
 import { DATA } from "@/lib/data";
 import { WS_AUDIT } from "@/lib/audit";
 import { approvals } from "@/lib/approvals";
-import { recordTableExport } from "@/services/exports";
+import { confirmStepUp, exportTable, resetExportDemo, stepUpOptions } from "@/services/exports";
 import { createEvidence, decideDelete, deleteRetention, evInit, requestDelete, reviewEvidence, updateEvidence } from "@/features/evidence/services/evidence";
 import { setControlStatus, whyCannotSetStatus, whyCannotSetStatusTo } from "@/features/controls/services/controls";
 import "@/features/team/services/governance"; // registers the retention period the evidence rules read
@@ -12,12 +13,20 @@ import "@/features/team/services/governance"; // registers the retention period 
 afterEach(() => { approvals.set({ list: [] }); appStore.set({ role: "admin" }); });
 const logged = (action: string) => WS_AUDIT.filter((e) => e.action === action);
 
-describe("demonstration: table exports are logged (GAP-032, GAP-038, GAP-041, GAP-066)", () => {
-  it("'Export selected' writes the same action as production, with the count", async () => {
-    await recordTableExport("people.workforce.exported", 3, 10);
-    await recordTableExport("access.inventory.exported", 2, 2);
-    expect(logged("people.workforce.exported").at(-1)).toMatchObject({ target: "3 of 10 people, selected rows (CSV)", cat: "Access" });
-    expect(logged("access.inventory.exported").at(-1)!.target).toBe("2 of 2 access grants, selected rows (CSV)");
+describe("demonstration: table exports are logged (GAP-032, GAP-038, GAP-041, GAP-066; WS3)", () => {
+  it("a table's Export applies the same permission, filter, step-up and audit entry as production", async () => {
+    resetExportDemo(); appStore.set({ role: "analyst" });
+    await expect(exportTable("issues", {}, DATA.issues, async () => null)).rejects.toThrow(/permission to export Issues/); // analysts may not, by default
+    appStore.set({ role: "admin" });
+    const r = await exportTable("issues", { tab: "Open" }, DATA.issues, async () => null);
+    expect(r!.rows).toBe(DATA.issues.filter((i) => i.status === "Open").length);
+    expect(logged("data.exported").at(-1)).toMatchObject({ cat: "Data", target: expect.stringMatching(/^Issues: \d+ of \d+ rows, CSV; filters: tab Open; file demo-issues-\d{8}T\d{6}Z\.csv$/) });
+    // personal data: a step-up for exactly this export, used once
+    expect(await exportTable("people", {}, DATA.people, async () => null)).toBeNull(); // cancelled
+    const step = async (purpose: string) => { const o = await stepUpOptions(purpose); return confirmStepUp(purpose, { method: "totp", password: "", code: o.demoCode! }); };
+    await expect(exportTable("people", {}, DATA.people, () => step("export:access"))).rejects.toThrow(/not valid any more/);
+    expect((await exportTable("people", {}, DATA.people, step))!.rows).toBe(DATA.people.length);
+    expect(logged("data.exported").at(-1)).toMatchObject({ cat: "Security" });
   });
 });
 

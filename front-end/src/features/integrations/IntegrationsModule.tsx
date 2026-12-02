@@ -56,7 +56,7 @@ function IntegrationsList() {
           <DataTable<Integration> id="integrations" label="Connectors" rows={rows} rowKey={(r) => r.name} columns={cols} searchText={(r) => `${r.name} ${r.cat} ${r.scope}`}
             tabs={["Connected", "Not connected"].map((st) => ({ key: st, label: st, match: (r: Integration) => r.status === st }))}
             filters={[{ key: "cat", label: "Category", options: cats, get: (r: Integration) => r.cat }]}
-            onOpen={(r) => go(`/ws/integrations/${encodeURIComponent(r.name)}`)} exportName="integrations" />
+            onOpen={(r) => go(`/ws/integrations/${encodeURIComponent(r.name)}`)} />
         </div>
       </div>
     </Page>

@@ -93,7 +93,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Reject / return | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Download / export | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: CSV export of the commitments table built in the browser; not written to the audit log. · Control, Policy & Risk Owner: CSV export of the commitments table built in the browser; not written to the audit log. |
+| Download / export | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
 | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Soft delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
@@ -177,4 +177,4 @@ From the [gap report](../../rbac-gap-report.md):
 |---|---|---|---|
 | GAP-058 | Low | Open | Mark reviewed is offered to the importer, who the server refuses |
 | GAP-059 | Low | Open | Checklist says incidents also go to the platform log; the server writes only the company log |
-| GAP-060 | Low | Open | Commitments export is not audit-logged |
+| GAP-060 | Low | Fixed in phase 3a (WS3) | Commitments export is not audit-logged |

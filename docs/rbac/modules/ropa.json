@@ -318,28 +318,38 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "The server records ropa.exported first (admins only); the browser then builds JSON or CSV from the static register."
+        "admin": "Built by the server (dataset ropa, JSON or CSV), with the audit log's export permission and a fresh code from an authenticator app or a passkey; audited data.exported."
       },
       "sources": [
         {
-          "file": "front-end/src/server/ws/routes.ts",
-          "find": "else if (action === \"ropa.exported\") { if (c.actor.role !== \"admin\") refuse(\"Not permitted.\");",
-          "what": "admin-only export record"
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "\"POST ws/exports/:dataset\": exportRun",
+          "what": "WS3: the one table export, built by the server"
         },
         {
-          "file": "front-end/src/server/ws/routes.ts",
-          "find": "\"ropa.exported\": \"auditlog\"",
-          "what": "export kind belongs to auditlog"
+          "file": "front-end/src/lib/exportDatasets.ts",
+          "find": "id: \"ropa\", label:",
+          "what": "the \"ropa\" dataset (columns, filters, sensitivity)"
         },
         {
-          "file": "front-end/src/features/auditlog/services/auditlog.ts",
-          "find": "JSON.stringify({ action: \"ropa.exported\", target: fmt })",
-          "what": "browser records then downloads"
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "const gate = await exportGate(d, r, c, ds.module, ds.sensitive ? exportPurpose(ds.id) : null); if (gate) return gate;",
+          "what": "sensitive datasets need a fresh step-up for this export (STEP_UP_REQUIRED)"
         },
         {
-          "file": "front-end/src/lib/ropa.ts",
-          "find": "export function downloadRopa(fmt: \"json\" | \"csv\"): boolean {",
-          "what": "file built in the browser"
+          "file": "front-end/src/server/stepup.ts",
+          "find": "export async function consumeStepUp(",
+          "what": "the step-up token: this session, this person, this export, 5 minutes, used once"
+        },
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "await tx(d, c, (t) => t.audit(\"data.exported\",",
+          "what": "audited (data.exported: dataset, filters, row count, file name) before the file is sent"
+        },
+        {
+          "file": "front-end/src/features/auditlog/AuditLogModule.tsx",
+          "find": "exportTable(\"ropa\", {}, ROPA,",
+          "what": "the RoPA view's Export JSON and Export CSV"
         }
       ]
     },

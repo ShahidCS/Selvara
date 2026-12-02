@@ -9,6 +9,7 @@ import { useGo, useRoute } from "@/lib/route";
 import { PolicyDetail } from "./PolicyDetail";
 import { PolicyFormPage } from "./PolicyFormPage";
 import { scoped } from "@/services/audits";
+import { useTableExport } from "@/components/kit/TableExport";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Policy = any;
@@ -30,7 +31,7 @@ function PoliciesList() {
   const role = useApp((s) => s.role);
   const policies: Policy[] = scoped("policies", DATA.policies); // an external auditor: only what is shared with them
   policies.forEach(polInit);
-  const canCreate = hasRole(role, "admin", "owner");
+  const canCreate = hasRole(role, "admin", "owner"); const exportPol = useTableExport("policies");
   const STATES = Array.from(new Set<string>(policies.map((p: Policy) => policyState(p))));
   const owners = Array.from(new Set(policies.map((p: Policy) => String(p.owner)))).sort();
   const cols: DTColumn<Policy>[] = [
@@ -60,7 +61,7 @@ function PoliciesList() {
           <DataTable<Policy> id="policies" label="Policies" rows={policies} rowKey={(p) => p.id} columns={cols} searchText={(p) => `${p.id} ${p.name} ${p.owner}`}
             tabs={STATES.map((s) => ({ key: s, label: s, match: (p: Policy) => policyState(p) === s }))}
             filters={[{ key: "owner", label: "Owner", options: owners, get: (p: Policy) => p.owner }]}
-            onOpen={(p) => go(`/ws/policies/${encodeURIComponent(p.id)}`)} exportName="policies" />
+            onOpen={(p) => go(`/ws/policies/${encodeURIComponent(p.id)}`)} export={exportPol} />
         </div>
       </div>
     </Page>

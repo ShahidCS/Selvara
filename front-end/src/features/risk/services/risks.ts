@@ -6,12 +6,12 @@ import { getMe, hashStr, wsLog } from "@/lib/audit";
 import { approve as approveReq, getApproval, reject as rejectReq, requestApproval, sweepExpired, withdraw as withdrawReq, whyCannotApprove } from "@/lib/approvals";
 import { SOD, SodError, assertNotSelf, assertRole, getActor, isMe, isSamePerson } from "@/lib/sod";
 import { type BoardEvidence, type BoardEvidenceInput, riskNeedsBoard, validateAcceptExpiry, validateBoardEvidence } from "@/lib/riskBoard";
-import { csvCell, nowStamp } from "@/lib/format";
+import { nowStamp } from "@/lib/format";
 import { clampText, isIsoDate } from "@/lib/security";
 import {
-  ACCEPT_AUTH, ACCEPT_RANK, RISK_CATS, RISK_CSV_COLS, RISK_CSV_HEADERS, RISK_PARTIES, RISK_SCORE_FIELDS, RISK_SNAPSHOTS, RISK_TREATS,
-  isoInDays, rband, riskAcceptState, riskCancelPending, riskCanApprove, riskCanEdit, riskCtrl, riskFindR, riskLog, riskNorm, riskNormAll, riskOpen, riskOpenActions,
-  riskPriority, riskResetReview, riskRevalidateAcceptance, riskScoresOf, sCur, sInh, sRes, todayIso, type RiskScores,
+  ACCEPT_AUTH, ACCEPT_RANK, RISK_CATS, RISK_PARTIES, RISK_SCORE_FIELDS, RISK_SNAPSHOTS, RISK_TREATS,
+  isoInDays, rband, riskCancelPending, riskCanApprove, riskCanEdit, riskCtrl, riskFindR, riskLog, riskNorm, riskOpen, riskOpenActions,
+  riskResetReview, riskRevalidateAcceptance, riskScoresOf, sCur, sInh, sRes, todayIso, type RiskScores,
 } from "@/lib/risk";
 import { API_ON } from "@/lib/rbac";
 import { RISK_OWNER_SELF, riskAcceptRoleBlock, riskCloseRoleBlock, riskClosedBlock, riskOwnerRoleBlock } from "@/lib/rulesWs";
@@ -362,24 +362,7 @@ export function takeSnapshot(scopeIn: string): Promise<Res<{ count: number; scop
   }, () => post<Res<{ count: number; scope: string; hash: string }>>("/risks/snapshots", { scope: scopeIn }));
 }
 
-/** CSV text of the whole register (every cell through csvCell: formula-injection guard). */
-function registerCsv(): string {
-  riskNormAll();
-  const rows = DATA.risks.map((r) => ({
-    id: r.id, title: r.title, cat: r.cat, team: r.team, jur: r.jur, owner: r.owner, l: r.l, i: r.i, cl: r.cl, ci: r.ci, rl: r.rl, ri: r.ri,
-    inherentScore: sInh(r), currentScore: sCur(r), residualScore: sRes(r), rating: rband(sCur(r)).name, priority: riskPriority(r),
-    treat: r.treat, status: r.status, review: r.review, identified: r.identified, reviewed: r.reviewed,
-    boardRef: (r.acceptance?.board || r.pendingAcceptance?.board)?.ref || "", boardDate: (r.acceptance?.board || r.pendingAcceptance?.board)?.date || "", acceptanceState: riskAcceptState(r),
-  } as Record<string, unknown>));
-  return [RISK_CSV_HEADERS.join(",")].concat(rows.map((r) => RISK_CSV_COLS.map((c) => csvCell(r[c])).join(","))).join("\r\n");
-}
-/** The register as CSV. Production builds it from the register the server sent and records the export in the company's log first. */
-export function exportRegisterCsv(): Promise<string> {
-  return viaApi<string>(registerCsv, async () => {
-    await apiFetch("/ws/exports", { method: "POST", body: JSON.stringify({ action: "risk.register.exported" }) });
-    return registerCsv();
-  });
-}
+/* WS3: the register's CSV is built by the server from its own list (Export in the register's table toolbar, lib/exportDatasets.ts "risks"). */
 /** A snapshot's frozen content (production, admins), as JSON text for download. */
 export async function snapshotContent(id: string): Promise<string> {
   return JSON.stringify(await apiFetch<unknown>(`/ws/risks/snapshots/${enc(id)}`), null, 2);

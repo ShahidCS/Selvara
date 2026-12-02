@@ -90,7 +90,7 @@ function Accounts({ b, lock }: { b: api.Billing; lock?: string }) {
   return <DataTable<api.Account> id="billing-accounts-api" label="Billing accounts" rows={b.accounts} rowKey={(a) => a.tenantId} columns={cols} searchText={(a) => `${a.company} ${a.ref} ${a.plan}`}
     onOpen={(a) => go(`/admin/billing/${encodeURIComponent(a.tenantId)}`)}
     rowActions={(a) => [{ label: "Open", run: () => go(`/admin/billing/${encodeURIComponent(a.tenantId)}`) }, { label: "Change account", whyNot: lock ?? null, run: () => L.openModal("Change billing account", (close) => <><p style={{ margin: "0 0 10px" }}>For <strong>{a.company}</strong>.</p><AccountForm b={b} acc={a} close={close} /></>) }]}
-    filters={[{ key: "status", label: "Status", options: ["Active", "Trial", "Past due"], get: (a) => (a.pastDue ? "Past due" : a.status) }, { key: "plan", label: "Plan", options: Object.keys(b.prices.plans), get: (a) => a.plan }]} exportName="billing-accounts" />;
+    filters={[{ key: "status", label: "Status", options: ["Active", "Trial", "Past due"], get: (a) => (a.pastDue ? "Past due" : a.status) }, { key: "plan", label: "Plan", options: Object.keys(b.prices.plans), get: (a) => a.plan }]} />;
 }
 
 function AccountDetail({ b, acc, lock }: { b: api.Billing; acc: api.Account; lock?: string }) {
@@ -151,7 +151,7 @@ function Invoices({ b, rows, lock }: { b: api.Billing; rows: api.Invoice[]; lock
   ];
   if (!rows.length) return <Empty icon="billing" title="No invoices yet">Invoices appear once they are issued from the billing accounts (Issue invoices).</Empty>;
   return <DataTable<api.Invoice> id="billing-invoices-api" label="Invoices" rows={rows} rowKey={(i) => i.id} columns={cols} searchText={(i) => `${i.id} ${i.company} ${i.ref}`} rowActions={actions}
-    tabs={["Open", "Past due", "Paid", "Void", "Written off"].map((st) => ({ key: st, label: st, match: (i: api.Invoice) => i.status === st }))} exportName="invoices" />;
+    tabs={["Open", "Past due", "Paid", "Void", "Written off"].map((st) => ({ key: st, label: st, match: (i: api.Invoice) => i.status === st }))} />;
 }
 
 function Ledger({ b, rows }: { b: api.Billing; rows: api.Entry[] }) {
@@ -168,7 +168,7 @@ function Ledger({ b, rows }: { b: api.Billing; rows: api.Entry[] }) {
   if (!rows.length) return <Empty icon="log" title="No ledger entries yet">Payments, credits, refunds, write-offs and voids are recorded here, each with who, why and the ticket.</Empty>;
   return <DataTable<api.Entry> id="billing-ledger-api" label="Ledger" rows={rows} rowKey={(e) => e.id} columns={cols} searchText={(e) => `${e.invoiceId} ${e.by} ${e.reason} ${e.ticket}`}
     tabs={[{ key: "review", label: "Needs review", match: (e: api.Entry) => !!e.review }]}
-    filters={[{ key: "type", label: "Entry", options: Object.keys(ENTRY_LABEL), labels: ENTRY_LABEL, get: (e) => e.type }]} exportName="billing-ledger" />;
+    filters={[{ key: "type", label: "Entry", options: Object.keys(ENTRY_LABEL), labels: ENTRY_LABEL, get: (e) => e.type }]} />;
 }
 
 function PlanRequests({ b, lock }: { b: api.Billing; lock?: string }) {
