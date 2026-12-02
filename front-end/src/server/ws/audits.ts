@@ -385,7 +385,7 @@ export function auditRoutes(h: WsHelpers) {
     refuse(roleBlock(c.actor.role, "reading the audit log", "admin"));
     return tx(d, c, async (t) => ok(await fn(d, t, r.body, r.body)));
   });
-  const shape = (e: CompanyAuditEntry) => ({ seq: e.chainN, at: new Date(e.at).toISOString().slice(0, 16).replace("T", " "), actor: e.actor, action: e.action, target: e.target, cat: e.cat, hash: e.hash, prev: e.prevHash,
+  const shape = (e: CompanyAuditEntry) => ({ seq: e.chainN, at: new Date(e.at).toISOString().slice(0, 16).replace("T", " "), /** WS7: the instant, shown in the reader's zone */ atMs: e.at, actor: e.actor, action: e.action, target: e.target, cat: e.cat, hash: e.hash, prev: e.prevHash,
     ...(e.v ? { v: e.v } : {}), ...(e.piiHash ? { piiHash: e.piiHash } : {}), ...(e.redacted ? { redacted: true } : {}) });
   const logData = logRoute(async (_d, t) => ({
     entries: (await t.auditPage(null, 500)).map(shape), verification: (await t.get<{ at: string; by: string; firstBad: number | null; entries: number }>("audit-verify", "last"))?.data ?? null,

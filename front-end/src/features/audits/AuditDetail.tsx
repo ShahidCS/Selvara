@@ -16,6 +16,9 @@ import { AddPbcForm, AuditReportBody, openDraftFinding, openEndAccess, openRaise
 import { hasRole } from "@/lib/sod";
 import { attempt } from "./util";
 import { SharedTab } from "./SharedTab";
+import { ActivityPanel, useCanSeeActivity } from "@/components/kit/ActivityPanel";
+import { RecordStamps } from "@/components/ui";
+import { stampsOf } from "@/services/activity";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const TABS: [string, string][] = [["over", "Overview"], ["pbc", "Requests (PBC)"], ["ir", "Information requests"], ["tests", "Control testing"], ["findings", "Findings"], ["shared", "Shared with the auditor"]];
@@ -40,7 +43,7 @@ export function AuditDetail({ id }: { id: string }) {
   const L = useLayer(); const go = useGo();
   const role = useApp((s) => s.role);
   const auditors = useSyncExternalStore(g4Meta.subscribe, () => g4Meta.get().auditors, () => g4Meta.get().auditors);
-  const [tab, setTab] = useModState("audits.tab", "over");
+  const [tab, setTab] = useModState("audits.tab", "over"); const history = useCanSeeActivity("audit");
   const a = svc.findAudit(id);
   if (!a || (!API_ON && role === "auditor" && !/External/.test(a.lead))) return <AuditNotFound />; // auditors only see external engagements (the API must scope per engagement)
   svc.auditInit(a);
@@ -187,6 +190,8 @@ export function AuditDetail({ id }: { id: string }) {
     );
   } else if (tab === "shared") {
     body = <SharedTab L={L} a={a} canManage={canManage} />;
+  } else if (tab === "activity" && history) {
+    body = <ActivityPanel kind="audit" id={a.id} />;
   } else {
     body = (
       <>
@@ -226,14 +231,14 @@ export function AuditDetail({ id }: { id: string }) {
       <div className="card">
         <div className="c-head" style={{ padding: "0 8px" }}>
           <div className="tabs" role="tablist" aria-label="Audit sections" style={{ overflowX: "auto", flexWrap: "nowrap", maxWidth: "100%", scrollbarWidth: "thin" }}>
-            {TABS.map((t) => (
+            {(history ? [...TABS, ["activity", "Activity"] as [string, string]] : TABS).map((t) => (
               <button key={t[0]} className="tab" role="tab" id={`aud-tab-${t[0]}`} aria-controls="audDtBody" aria-selected={tab === t[0]} style={{ whiteSpace: "nowrap", flex: "0 0 auto" }} onClick={() => setTab(t[0])}>
                 {t[1]}{t[0] === "findings" && a.findings.length ? <> <span className="tag" style={{ marginLeft: 4 }}>{a.findings.length}</span></> : null}
               </button>
             ))}
           </div>
         </div>
-        <div className="c-body scroll" id="audDtBody" role="tabpanel" aria-labelledby={`aud-tab-${tab}`}>{body}</div>
+        <div className="c-body scroll" id="audDtBody" role="tabpanel" aria-labelledby={`aud-tab-${tab}`}><RecordStamps stamps={stampsOf("audit", a, API_ON)} />{body}</div>
       </div>
     </Page>
   );

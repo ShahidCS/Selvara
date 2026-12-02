@@ -16,7 +16,7 @@ import { approvalsView, invalid, membersOf, missing, ok, refuse, str, sweepAppro
 import { assertNotFrozen, auditorScope, scopeGuard, withoutMemberIds } from "./audits";
 import { acceptUpload, uploadLimitMb, type ScanRecord } from "../upload";
 import { uploadLimitBytes } from "@/lib/uploadPolicy";
-import { WsConflict, type Actor, type Rec, type WsTx } from "./store";
+import { WsConflict, isoUtc, type Actor, type Rec, type WsTx } from "./store";
 import { fileCan } from "@/lib/fileAccess";
 import type { FileSurfaceDef } from "../files/routes";
 
@@ -48,8 +48,8 @@ async function evidenceRetention(d: Deps, tenantId: string, actorId: string) {
   const row = resolveRetention(await d.dir.retentionOf(tenantId, actorId)).find((x) => x.id === "evidence")!;
   return { held: !!row.hold, months: row.months };
 }
-/** The day an item went in (its first version). */
-const uploadedOn = (e: Evidence) => e.history[0]?.at ?? e.updated;
+/** The day an item went in (its first version). WS7: newer items keep the UTC instant; the rule compares days. */
+const uploadedOn = (e: Evidence) => (e.history[0]?.at ?? e.updated).slice(0, 10);
 /** Any content change on reviewed evidence sends it back for review (audited). */
 async function touch(t: WsTx, e: Evidence) {
   if (e.review.status === "Pending review") return;
@@ -88,7 +88,7 @@ export function evidenceRoutes(h: WsHelpers) {
   const create = wsRoute(h, "evidence", async (d, r, c) => {
     refuse(evidenceWriteBlock(c.actor.role)); const x = input(r.body); const me = c.actor;
     return tx(d, c, async (t) => {
-      const id = `EV-${await t.next("evidence", 208)}`; const day = isoDayOf(t.now);
+      const id = `EV-${await t.next("evidence", 208)}`; const day = isoUtc(t.now); // WS7: the instant, shown in the reader's time zone
       const links = (await controlLinks(t, r.body.controls)) ?? [];
       await t.insert("evidence", id, { id, name: x.name, type: x.type ?? EVIDENCE_TYPES[0], updated: day, by: me.name, byId: me.id, note: x.note, ver: 1, attachments: [],
         history: [{ ver: 1, at: day, by: me.name, byId: me.id, note: "Evidence created" }], review: { status: "Pending review" }, controls: links } satisfies Evidence);
@@ -102,7 +102,7 @@ export function evidenceRoutes(h: WsHelpers) {
     await assertNotFrozen(d, c.actor, "evidence", id, "edit"); // GAP-025
     return tx(d, c, async (t) => {
       const rec = await item(t, id); const e = rec.data;
-      e.name = x.name; if (x.type) e.type = x.type; e.note = x.note; e.updated = isoDayOf(t.now); // the collector never changes
+      e.name = x.name; if (x.type) e.type = x.type; e.note = x.note; e.updated = isoUtc(t.now); // the collector never changes
       const links = await controlLinks(t, r.body.controls); const before = (e.controls ?? []).join(", ");
       if (links) e.controls = links; const after = (e.controls ?? []).join(", ");
       await touch(t, e); await t.update("evidence", id, e, rec.version); await t.audit("evidence.updated", `${id} v${e.ver}${after !== before ? `; supports ${after || "no control"} (was ${before || "none"})` : ""}`);
@@ -121,7 +121,7 @@ export function evidenceRoutes(h: WsHelpers) {
         const decision = str(r.body.decision, 10); if (decision !== "Accepted" && decision !== "Rejected") invalid("Choose Accepted or Rejected.");
         refuse(evidenceReviewBlock(e.review.status, me.role, contributors(e).has(me.id)), decision === "Rejected" && e.review.status === "Rejected" ? "Already rejected." : null);
         const note = txt(r.body.note, 500); if (decision === "Rejected") { const bad = textBlock(note, 10, "A review note"); if (bad) invalid(bad); }
-        e.review = { status: decision as "Accepted" | "Rejected", by: me.name, byId: me.id, at: isoDayOf(t.now), note };
+        e.review = { status: decision as "Accepted" | "Rejected", by: me.name, byId: me.id, at: isoUtc(t.now), note };
         await t.update("evidence", id, e, rec.version);
         await t.audit(decision === "Accepted" ? "evidence.accepted" : "evidence.rejected", `${id} v${e.ver} by ${me.name} (collector ${e.by})`);
         return ok(e);
@@ -129,7 +129,7 @@ export function evidenceRoutes(h: WsHelpers) {
       if (what === "versions") {
         refuse(evidenceWriteBlock(me.role));
         const note = txt(r.body.note, 300); const bad = textBlock(note, 1, "A note"); if (bad) invalid(bad);
-        e.ver += 1; e.updated = isoDayOf(t.now); e.history.push({ ver: e.ver, at: e.updated, by: me.name, byId: me.id, note });
+        e.ver += 1; e.updated = isoUtc(t.now); e.history.push({ ver: e.ver, at: e.updated, by: me.name, byId: me.id, note });
         await touch(t, e); await t.update("evidence", id, e, rec.version); await t.audit("evidence.version.created", `${id} v${e.ver} by ${me.name}`);
         return ok(e);
       }
@@ -206,7 +206,7 @@ export function evidenceRoutes(h: WsHelpers) {
       return await tx(d, c, async (t) => {
         const rec = await item(t, id); const e = rec.data; const me = c.actor;
         if (e.attachments.length >= EVIDENCE_FILES_PER_ITEM) invalid(`At most ${EVIDENCE_FILES_PER_ITEM} files per evidence item.`); // again, under the row lock
-        e.attachments.push({ id: fileId, name: ok1.name, size: kb(bytes.length), bytes: bytes.length, by: me.name, byId: me.id, at: isoDayOf(t.now), path, sha256: ok1.sha256, type: ok1.type, scan: ok1.scan });
+        e.attachments.push({ id: fileId, name: ok1.name, size: kb(bytes.length), bytes: bytes.length, by: me.name, byId: me.id, at: isoUtc(t.now), path, sha256: ok1.sha256, type: ok1.type, scan: ok1.scan });
         await touch(t, e); await t.update("evidence", id, e, rec.version);
         await t.audit("evidence.attachment.added", `${id} v${e.ver}: ${ok1.name} (${kb(bytes.length)}; malware scan: ${ok1.scan.status})`);
         return ok({ id: fileId });

@@ -11,6 +11,9 @@ import { ErrP, PwField } from "./AuthFields";
 import { AuthenticatorSetup } from "@/components/kit/AuthenticatorSetup";
 import { bumpData } from "@/lib/store";
 import { localWhen, utcWhen } from "@/lib/format";
+import { ZonePicker } from "@/components/kit/ZonePicker";
+import { browserZone, useZonePrefs, zoneSource } from "@/lib/timeZone";
+import { setMyZone } from "@/services/timeZone";
 
 /** A time in the person's own time zone, with UTC in its tooltip. */
 const When = ({ ms }: { ms: number }) => <time dateTime={new Date(ms).toISOString()} title={utcWhen(ms)}>{localWhen(ms)}</time>;
@@ -95,6 +98,8 @@ export function YourAccount() {
 
       <GuidedTours />
 
+      <MyTimeZone />
+
       <section className="card span-all" aria-labelledby="ya-act"><div className="c-head"><h2 id="ya-act">Security activity</h2></div>
         <div className="c-body">
           {view.notices.length ? (
@@ -122,6 +127,22 @@ function GuidedTours() {
         <Segmented<TourFreq> label="Start tours" value={prefs.freq} onChange={(f) => void pick(f)} options={(["first", "updates", "off"] as const).map((f) => ({ value: f, label: TOUR_FREQ_LABEL[f] }))} />
         <p className="field help" style={{ margin: 0 }}>{prefs.freq === "first" ? "Each page's tour starts the first time you open the page." : prefs.freq === "updates" ? "Each page's tour starts the first time you open the page, and again when the tour changes in a later release." : "Tours never start by themselves."}{loaded ? "" : " Your setting could not be loaded; tours will not start by themselves until it is."}</p>
         <div><button className="btn btn-secondary sm" onClick={() => void again()}><Icon name="refresh" />Show all tours again</button></div>
+      </div>
+    </section>
+  );
+}
+
+/** WS7: the person's own time zone for showing times; without one, the company's default, else this browser's. Saved on the account. */
+function MyTimeZone() {
+  const L = useLayer(); const prefs = useZonePrefs(); const src = zoneSource(prefs);
+  const save = async (tz: string | null) => {
+    try { await setMyZone(tz); L.toast(tz ? `Your time zone: ${tz.replace(/_/g, " ")}` : "Your time zone cleared"); } catch (e) { L.toast(msg(e, "Could not change your time zone"), false); }
+  };
+  return (
+    <section className="card" id="time-zone" aria-labelledby="ya-tz"><div className="c-head"><h2 id="ya-tz">Time zone</h2></div>
+      <div className="c-body" data-testid="my-time-zone">
+        <p className="field help" style={{ margin: "0 0 8px" }}>Times are shown in this zone, with its name. {src === "user" ? "You chose it." : src === "company" ? "Now: your company's default." : "Now: this browser's zone (your company has no default)."}</p>
+        <ZonePicker id="my-tz" label="Your time zone" value={prefs.user} none={prefs.company ? `Company default (${prefs.company.replace(/_/g, " ")})` : "This browser's zone"} fallback={prefs.company ?? browserZone()} onSave={save} />
       </div>
     </section>
   );

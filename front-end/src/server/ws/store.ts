@@ -89,7 +89,7 @@ const entry = (a: Actor, at: number, action: string, target: string, cat = "Cont
   ({ at, actor: system ? "System" : a.name, actorId: system || !isUuid(a.id) ? null : a.id, tenantId: a.tenantId, action, target: target.slice(0, 1000), cat, space: "ws", ip: system ? "system" : a.ip,
     ...(s?.record && KIND_RE.test(s.record.kind) && s.record.id && s.record.id.length <= 160 && !/[\u0000-\u001f]/.test(s.record.id) ? { recordKind: s.record.kind, recordId: s.record.id } : {}),
     ...(s?.onBehalfOf && isUuid(s.onBehalfOf) ? { onBehalfOf: s.onBehalfOf } : {}), ...(s?.changes && Object.keys(s.changes).length ? { changes: s.changes } : {}) });
-/** An entry written before 0024 is about the record when its target starts with the id as a whole word (as RecordHistory matched it). */
+/** An entry written before 0024 is about the record when its target starts with the id as a whole word (as the History card matched it). */
 const legacyRe = (id: string) => `^${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^A-Za-z0-9_-]|$)`;
 /** Ms to the stamps' ISO 8601 UTC form. */
 const isoOf = (v: unknown) => new Date(Number(v)).toISOString();

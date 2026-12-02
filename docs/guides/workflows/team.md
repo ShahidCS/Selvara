@@ -179,6 +179,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Give a support access grant * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Reason of 10+ characters; 1 to 8 hours; one live grant at a time. |
 | Revoke a support access grant * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
 | Remove a member (People › Offboard) * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: In the People module: not themselves; password confirmed in the last 5 minutes; owned items transferred to another admin or owner; a privileged person needs a second admin or owner; never the last admin. · Control, Policy & Risk Owner: Same rules as a Company Admin (Control, Policy and Risk Owner can offboard in People). |
+| Set company time zone * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). · Control, Policy & Risk Owner: Sees the company's default (with the session and on Team & Rules); only a company admin sets it. · Risk Analyst: Sees the company's default with the session; cannot set it. · Employee: Sees the company's default with the session; cannot set it. · External Auditor: Sees the company's default with the session; cannot set it. · Vendor Contact: Sees the company's default with the session; cannot set it. · Trust Center Viewer: Sees the company's default with the session; cannot set it. |
 
 ## 6. Approval and segregation of duties
 

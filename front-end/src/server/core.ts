@@ -34,6 +34,8 @@ import { CSP_PER_HOUR, rawReports, reduceReport } from "./cspReport";
 import type { Company, Lockout, Log, Outcome } from "./directory";
 import type { Deps, Profile, SessionRow } from "./types";
 import { cronPurge } from "./purge";
+import { companyZone, userZone, zoneOf } from "./ws/timezone";
+import { WsRefused } from "./ws/store";
 import { CLOSING_WRITES, closingOnly, type ClosingAccess } from "./closure";
 
 export interface Req { method: string; path: string[]; body: Record<string, unknown>; headers: Record<string, string | undefined>; cookies: Record<string, string>; ip: string; /** Raw bytes, only for the upload routes (RAW_ROUTES). */ raw?: Uint8Array; /** The matched route pattern ("POST ws/exports"), set by handle(). */ route?: string }
@@ -302,7 +304,10 @@ const ready: H = async (d, r) => {
 const sessionInfo: H = async (d, r) => {
   const c = await current(d, r); if (!c) return err(401, "Signed out.");
   const companies = c.a.platform ? [] : (await d.dir.companiesOf(c.p.id)).map((x) => ({ ...companyView(x.company), role: x.role }));
-  return ok({ roleId: c.a.role, who: c.p.person, company: companyView(c.a.company), companies, ...(c.a.closing ? { closing: c.a.closing } : {}) }); // GAP-077: the export window
+  // WS7: the zones times are shown in (the person's own, else the company's default; the browser's when neither is set)
+  const company = c.a.company && !c.a.platform ? await companyZone(d, { id: c.p.id, name: c.p.person, role: c.a.role, tenantId: c.a.company.id, ip: r.ip }).catch(() => null) : null;
+  const timeZone = { user: await userZone(d, c.p.id), company };
+  return ok({ roleId: c.a.role, who: c.p.person, company: companyView(c.a.company), companies, timeZone, ...(c.a.closing ? { closing: c.a.closing } : {}) }); // GAP-077: the export window
 };
 const signOut: H = async (d, r) => {
   const c = await current(d, r);
@@ -448,6 +453,17 @@ const TOUR_FREQ = ["first", "updates", "off"] as const;
 type TourPrefs = { freq: (typeof TOUR_FREQ)[number]; seen: Record<string, number> };
 const tourPrefs = async (d: Deps, id: string): Promise<TourPrefs> => (await d.store.kvGet<TourPrefs>("tours", id)) ?? { freq: "first", seen: {} };
 const getTours = signed(async (d, _r, { p }) => ok(await tourPrefs(d, p.id)));
+/* WS7: the person's own time zone for showing times (an IANA name, or null for the company's default). Kept with the person, audited with
+   the value before and after (in the session's company log, or the platform's). */
+const getZone = signed(async (d, _r, { p }) => ok({ timeZone: await userZone(d, p.id) }));
+const putZone = signed(async (d, r, { p, a }) => {
+  let tz: string | null;
+  try { tz = zoneOf(r.body.timeZone); } catch (e) { if (e instanceof WsRefused) return err(400, e.message); throw e; }
+  const before = await userZone(d, p.id); if (before === tz) return ok({ timeZone: tz });
+  if (tz) await d.store.kvSet("time-zone", p.id, tz); else await d.store.kvDel("time-zone", p.id);
+  await d.store.audit({ ...entry(d, r, actorOf(p, a), "account.time_zone.changed", `${before ?? "company default"} → ${tz ?? "company default"}`, "Access"), changes: { timeZone: { from: before, to: tz } } });
+  return ok({ timeZone: tz });
+});
 const putTours = signed(async (d, r, { p }) => {
   const cur = await tourPrefs(d, p.id); const b = r.body;
   if (b.freq !== undefined) { if (!TOUR_FREQ.includes(b.freq as TourPrefs["freq"])) return err(400, "Unknown tour setting."); cur.freq = b.freq as TourPrefs["freq"]; }
@@ -807,7 +823,7 @@ export const ROUTES: Record<string, H> = {
   "POST auth/challenge": challenge, "POST auth/sign-in": signIn, "POST auth/sign-in/verify": verify, "POST auth/sign-in/passkey": passkeyStep,
   "GET system/ready": ready, "GET auth/session": sessionInfo, "POST auth/sign-out": signOut, "POST auth/join-requests": join,
   "POST auth/password/reset-request": resetRequest, "GET auth/password/reset/:token": resetCheck, "POST auth/password/reset": resetDo,
-  "GET me/security": security, "GET me/tours": getTours, "PUT me/tours": putTours, "POST auth/company": switchCompany, "GET team/members": memberList, "POST me/reauth": reauth, "POST me/password": changePassword, "POST me/recovery-codes": newCodes,
+  "GET me/security": security, "GET me/tours": getTours, "PUT me/tours": putTours, "GET me/time-zone": getZone, "PUT me/time-zone": putZone, "POST auth/company": switchCompany, "GET team/members": memberList, "POST me/reauth": reauth, "POST me/password": changePassword, "POST me/recovery-codes": newCodes,
   "POST me/sessions/revoke-others": revokeOthers, "POST me/authenticators": appAdd, "POST me/authenticators/verify": appVerify, "POST me/authenticators/:id/remove": appRemove, "POST me/passkeys/options": passkeyOptions, "POST me/passkeys": passkeyAdd, "DELETE me/passkeys/:id": passkeyDelete,
   "GET team/join-requests": joinList, "POST team/join-requests/:id/:decision": joinDecide, "POST team/settings": lockoutSet, "GET team/settings": lockoutGet,
   "GET team/retention": retentionGet, "POST team/retention/:id": retentionSet, "POST team/retention/:id/:action": retentionHold,

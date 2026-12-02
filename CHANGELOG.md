@@ -4,6 +4,21 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+Phase 2b, WS7: times in the reader's time zone, record stamps and the Activity tab. No migration beyond phase 2a (the schema stays at 25); no new setting, secret or dependency (`Intl` only). New routes: `GET`/`POST /api/ws/time-zone` (the company's default), `GET`/`PUT /api/me/time-zone` (a person's own).
+
+### Added
+- Every record page has **Details and Activity tabs** (controls, tests, evidence, policies, frameworks, issues, vendors, questionnaires; audits and AI systems beside their own tabs; risks, access grants, Trust Center documents and framework requirements in a dialog): who did what, on whose behalf, what changed (before → after for status, owner, assignee, severity, due date, control mappings, not-applicable justifications, review decisions), files viewed or downloaded, acknowledgements and approvals, from the server (phase 2a). It replaces the History card, which only admins saw.
+- A **"Created by · Last modified by"** line on record pages, from the server's stamps.
+- **Time zones:** a company admin sets the company's default time zone (Team & Rules › Time zone; audited `team.time_zone.changed` with before and after) and each person may choose their own (Your account › Time zone; audited `account.time_zone.changed`). Times read in the person's zone, else the company's, else the browser's, always with the zone's name ("1 Dec 2026, 14:09 PKT"); the zone in use is sent with each request, so "today" on the server is the reader's day.
+- Shared kit: `When`, `RelTime` and `RecordStamps` (`components/ui/When.tsx`), `ActivityPanel`, `RecordTabs` and `openActivity` (`components/kit/ActivityPanel.tsx`), `ZonePicker`.
+
+### Changed
+- New event times are stored as the full UTC instant instead of the day: evidence updates, versions, reviews and attachments; policy change log, versions, approvals, publications, emergency exceptions and acknowledgements; control attestations and exception requests; requirement mapping and not-applicable edits; access grants. Older records keep the day they were stored with and are shown as dates, never with an invented time. The acknowledgement routes return the stored value instead of a formatted day.
+- Lists show how long ago ("2h ago", the date after a week) with the full time in the tooltip and for screen readers; detail pages, the audit log and its chain view show the full time with the zone's name (the audit log adds `atMs` to each entry; `at` is unchanged).
+- Demonstration build: the time zone choices are kept in the browser; Activity and the stamps are built from the in-browser log.
+
+**Deploy notes (phase 2b; staging first, then production):** deploy after phase 2a's migrations (0024 and 0025). Nothing else to run or set. Behaviour people will notice: the Activity tab and the stamps line on record pages; times with a zone name everywhere in the workspace; Team & Rules and Your account each have a Time zone setting.
+
 Phase 2a, WS7: structured audit entries and server timestamps. Two migrations (`0024_audit_structured`, `0025_record_timestamps`; the schema moves to 25); no new setting, secret or dependency. One new route (`GET /api/ws/activity/<kind>/<id>`, and `/before/<n>`).
 
 ### Security

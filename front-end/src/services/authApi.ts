@@ -9,6 +9,7 @@ import { appStore as store } from "@/lib/store";
 import { createPasskey } from "@/lib/webauthn";
 import { THROTTLED_MSG } from "@/lib/credentials";
 import { API_BASE, API_MODE, ApiError, apiFetch } from "./http";
+import { setZones } from "@/lib/timeZone";
 
 /** Mock mode runs `mock` (sync or async); production calls `real`. */
 const mode = <T,>(mock: () => T | Promise<T>, real: () => Promise<T>): Promise<T> => (API_MODE === "http" && API_BASE ? real() : Promise.resolve().then(mock));
@@ -77,7 +78,12 @@ export async function signOut(): Promise<void> {
 /** Production: confirms the server session on load (the cookie is HttpOnly, so only the server knows). False means signed out. */
 export async function confirmSession(): Promise<boolean> {
   return mode(() => true, async () => {
-    try { const r = await apiFetch<{ roleId: string; who: string | null; company?: Company | null; companies?: (Company & { role: string })[]; closing?: { exportUntil: number } }>("/auth/session"); local.applyServerSession(r.roleId, r.who, r.company ?? null, r.companies ?? [], r.closing ?? null); return true; }
+    try {
+      const r = await apiFetch<{ roleId: string; who: string | null; company?: Company | null; companies?: (Company & { role: string })[]; closing?: { exportUntil: number }; timeZone?: { user: string | null; company: string | null } }>("/auth/session");
+      local.applyServerSession(r.roleId, r.who, r.company ?? null, r.companies ?? [], r.closing ?? null);
+      setZones({ user: r.timeZone?.user ?? null, company: r.timeZone?.company ?? null }); // WS7: the zone times are shown in
+      return true;
+    }
     catch { local.signOut(false); return false; }
   });
 }

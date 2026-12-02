@@ -1,18 +1,19 @@
 import { inAuditorScope } from "@/services/audits";
 import { DATA, mappedFws, testsForControl } from "@/lib/data";
 import { RequirementsSatisfied } from "./MappingViews";
-import { RecordHistory } from "@/components/kit/RecordHistory";
 import { bumpData, setModState, useApp, useData } from "@/lib/store";
 import { iAm, uiMessage } from "@/lib/grcSod";
 import { API_ON } from "@/lib/rbac";
 import { useState, type ReactNode } from "react";
 import { MemberSelect } from "@/components/kit/MemberSelect";
 import { useGo } from "@/lib/route";
-import { Empty, Icon, Page, StatusChip } from "@/components/ui";
+import { Empty, Icon, Page, StatusChip, When } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import * as svc from "@/features/controls/services/controls";
 import { ctrlJira, ctrlWorkpaper, openAttestModal, openMappingModal, testChip } from "./controlDialogs";
 import { openReasonModal, openStatusModal } from "./exceptionModals";
+import { RecordTabs } from "@/components/kit/ActivityPanel";
+import { stampsOf } from "@/services/activity";
 
 /** A control as a page (`/ws/controls/:id`): attestation, status, exceptions, mappings and linked tests. Same service calls as the old drawer; the short dialogs
  *  (attestation, mapping, status change, exception decision) stay dialogs, and requesting an exception is a form page. */
@@ -43,6 +44,7 @@ export function ControlDetail({ id }: { id: string }) {
       {API_ON ? <button className="btn btn-secondary" {...dis(mapWhy)} onClick={() => L.openModal("Change owner", (close) => <OwnerForm id={c.id} current={c.ownerId} close={close} intro={<><strong>{c.title}</strong> ({c.id}) is owned by {c.owner}.</>} />)}><Icon name="user" />Change owner</button> : null}
       <button className="btn btn-primary" {...dis(askWhy)} onClick={askEvidence}>Request evidence</button>
     </>}>
+      <RecordTabs kind="control" id={c.id} stamps={stampsOf("control", c, API_ON)}>
       <div className="scroll rec-scroll">
         <div className="rec-grid">
           <div className="rec-main">
@@ -99,17 +101,16 @@ export function ControlDetail({ id }: { id: string }) {
               {att ? (
                 <div className="card" style={{ boxShadow: "none", background: "var(--accent-weak)", borderColor: "transparent" }}><div className="c-body" style={{ padding: 11 }}>
                   <div style={{ fontWeight: 500 }}><Icon name="check" /> Attested by {att.by}</div>
-                  <div style={{ fontSize: ".75rem", color: "var(--muted)", marginTop: 3 }}>{att.at}: &quot;{att.note}&quot;</div>
+                  <div style={{ fontSize: ".75rem", color: "var(--muted)", marginTop: 3 }}><When at={att.at} />: &quot;{att.note}&quot;</div>
                 </div></div>
               ) : <Empty compact icon="controls" title="No current attestation">The control owner should confirm the control is designed and operating.</Empty>}
               <div style={{ marginTop: 8 }}><button className="btn btn-secondary sm" {...dis(attestWhy)} onClick={() => openAttestModal(L, id)}><Icon name="check" />Record attestation</button></div>
               {attestWhy ? <p className="field help" style={{ margin: "6px 0 0" }}>{attestWhy}</p> : null}
             </div></div>
-
-            <RecordHistory id={c.id} />
           </aside>
         </div>
       </div>
+      </RecordTabs>
     </Page>
   );
 }

@@ -45,6 +45,9 @@ export const baseRole = (role: string) => role.replace(/\d+$/, "");
 export const activityKind = (kind: string): ActivityKind | null => (Object.hasOwn(ACTIVITY_KINDS, kind) ? ACTIVITY_KINDS[kind] : null);
 export const activityRoleAllowed = (role: string, kind: string): boolean => !!activityKind(kind)?.roles.includes(baseRole(role));
 
+/** A record's created and modified stamps as the screens receive them (`_stamps`: ISO 8601 UTC, display names; null: someone without an
+ *  account, a platform job, or unknown). `backfilled`: created before 0025, so the creator may be unknown. */
+export interface RecordStamps { createdAt?: string | null; createdBy?: string | null; updatedAt?: string | null; updatedBy?: string | null; backfilled?: boolean }
 /** One entry as the server sends it: people by name only, never by id. */
 export interface ActivityChange { field: string; label: string; from: string | null; to: string | null }
 export interface ActivityEntry {

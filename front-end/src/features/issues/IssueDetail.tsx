@@ -1,8 +1,7 @@
 import { useState } from "react";
-import { RecordHistory } from "@/components/kit/RecordHistory";
 import { ExplainCard } from "@/components/kit/ExplainCard";
 import { explainIssue } from "@/lib/insights";
-import { Empty, Icon, Page, Stepper, StatusChip } from "@/components/ui";
+import { Empty, Icon, Page, Stepper, StatusChip, When } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { bumpData, useApp, useData } from "@/lib/store";
 import { useGo } from "@/lib/route";
@@ -12,6 +11,9 @@ import { iAm } from "@/lib/grcSod";
 import * as svc from "@/features/issues/services/issues";
 import { useRiskDrawer } from "@/features/risk";
 import { DueText, attempt, openAddTask, openDecideClosure, openDelete, openLink, openProposeClosure } from "./IssueLayers";
+import { RecordTabs } from "@/components/kit/ActivityPanel";
+import { stampsOf } from "@/services/activity";
+import { API_ON } from "@/lib/rbac";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const STEPS = svc.ISSUE_STATUSES.map((s) => ({ key: s, label: s }));
@@ -45,6 +47,7 @@ export function IssueDetail({ id }: { id: string }) {
       <button className="btn btn-ghost" {...dis(writeWhy)} onClick={() => go(`/ws/issues/${encodeURIComponent(id)}/edit`)}><Icon name="edit" />Edit</button>
       <button className="btn btn-ghost" {...dis(delWhy)} onClick={() => openDelete(L, id, () => go("/ws/issues"))}><Icon name="trash" />Delete</button>
     </>}>
+      <RecordTabs kind="issue" id={i.id} stamps={stampsOf("issue", i, API_ON)}>
       <div className="scroll rec-scroll">
         {pend ? (
           <div className="card" style={{ background: "var(--warn-bg)", borderColor: "var(--warn-ink)", marginBottom: 12 }} role="alert"><div className="c-body" style={{ padding: 12 }}>
@@ -100,7 +103,7 @@ export function IssueDetail({ id }: { id: string }) {
             <div className="card"><div className="c-head"><h2>Details</h2></div><div className="c-body">
               <dl className="meta-grid"><dt>Severity</dt><dd><StatusChip s={i.sev} /></dd><dt>Owner</dt><dd>{i.owner}</dd><dt>Due</dt><dd><DueText due={i.due} />{i.dueDate ? <span style={{ color: "var(--muted)" }}> ({i.dueDate})</span> : null}</dd><dt>Status</dt><dd><StatusChip s={i.status} /></dd>
                 {delWhy && !writeWhy ? <><dt>Delete</dt><dd style={{ color: "var(--muted)" }}>{delWhy}</dd></> : null}
-                {i.verification ? <><dt>Verified closure</dt><dd>{i.verification.by} on {i.verification.at}: {i.verification.note} (proposed by {i.verification.proposedBy})</dd></> : null}</dl>
+                {i.verification ? <><dt>Verified closure</dt><dd>{i.verification.by} on <When at={i.verification.at} />: {i.verification.note} (proposed by {i.verification.proposedBy})</dd></> : null}</dl>
             </div></div>
             <div className="card"><div className="c-head"><h2>Linked controls &amp; risks</h2></div><div className="c-body">
               <div className="btngrp" style={{ marginBottom: 8 }}>
@@ -113,10 +116,10 @@ export function IssueDetail({ id }: { id: string }) {
                 <button className="btn btn-ghost sm" {...dis(writeWhy)} onClick={() => openLink(L, id, "risk")}><Icon name="risk" />Link risk</button>
               </div>
             </div></div>
-            <RecordHistory id={id} />
           </aside>
         </div>
       </div>
+      </RecordTabs>
     </Page>
   );
 }

@@ -13,7 +13,7 @@ import type { Deps } from "../types";
 import { LIB_CONTROLS, LIB_FRAMEWORKS, LIB_REQS } from "./catalogue";
 import { assertNotFrozen, auditorScope, frozenIn, scopeGuard, withoutMemberIds, type AuditorScope } from "./audits";
 import { approvalsView, invalid, memberRef, membersOf, missing, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
-import { WsConflict, type Actor, type Rec, type WsTx } from "./store";
+import { WsConflict, isoUtc, type Actor, type Rec, type WsTx } from "./store";
 import type { Evidence } from "./evidence";
 
 export interface Exception { id: string; requestedBy: string; requestedById: string; at: string; reason: string; compensating: string; expires: string; /** EDGE-16: the UTC instant the expiry day ends where it was chosen */ expiresAt?: number; approvalId: string; expiryLogged?: boolean }
@@ -61,7 +61,7 @@ async function setMapping(t: WsTx, fw: string, req: string, ctrlId: string, on: 
   const has = list.includes(ctrlId);
   if (on && !has) s.data.reqCtrl[req] = [...list, ctrlId];
   if (!on && has) { s.data.reqCtrl[req] = list.filter((x) => x !== ctrlId); if (!s.data.reqCtrl[req].length) delete s.data.reqCtrl[req]; }
-  s.data.mod[req] = { by, date: isoDayOf(t.now) };
+  s.data.mod[req] = { by, date: isoUtc(t.now) }; // WS7: the instant (older edits keep their day)
   await saveFw(t, s);
   const c = await t.get<Control>("control", ctrlId); if (!c) return;
   const refs = c.data.map[fw] ?? [];
@@ -186,7 +186,7 @@ export function assuranceRoutes(h: WsHelpers) {
       const reqs = await reqsOf(t, fw); if (!reqs) missing("Framework");
       if (!reqs!.some((x) => x[0] === req)) missing("Requirement");
       const s = await fwState(t, fw); const was = s.data.na[req]?.reason ?? null;
-      if (on) s.data.na[req] = { reason, by: c.actor.name, byId: c.actor.id, date: isoDayOf(t.now) };
+      if (on) s.data.na[req] = { reason, by: c.actor.name, byId: c.actor.id, date: isoUtc(t.now) };
       else if (s.data.na[req]) delete s.data.na[req]; else return ok();
       await saveFw(t, s);
       await t.audit(on ? "framework.req.na" : "framework.req.applicable", `${fw} ${req}`, "Control", false, { record: { kind: "fw-req", id: `${fw}:${req}` }, changes: { notApplicable: { from: was, to: on ? reason : null } } });
@@ -238,7 +238,7 @@ export function assuranceRoutes(h: WsHelpers) {
       if (action === "attestation") {
         refuse(attestBlock(me.role, isOwner, x.owner));
         const note = txt(r.body.note, 500); const bad = textBlock(note, 1, "A statement"); if (bad) invalid(bad);
-        x.attestation = { by: me.name, byId: me.id, at: isoDayOf(t.now), note };
+        x.attestation = { by: me.name, byId: me.id, at: isoUtc(t.now), note };
         await t.update("control", id, x, rec.version); await t.audit("control.attested", `${id} by ${me.name}`);
         return ok(x.attestation);
       }
@@ -262,7 +262,7 @@ export function assuranceRoutes(h: WsHelpers) {
         const aps = await t.approvals(EXC);
         if ((x.exceptions ?? []).some((e) => exceptionStateOf(aps.find((a) => a.id === e.approvalId)?.status, e.expires, isoDayOf(t.now), { now: t.now, expiresAt: e.expiresAt }) === "Pending")) invalid("An exception request for this control is already pending.");
         const a = await t.request({ kind: "control.exception", title: `Exception for ${id} ${x.title}`, subject: id, payload: { controlId: id, expires: input.expires }, needs: 1, approverRoles: ["admin", "owner"], forbid: [x.ownerId], ttlMs: EXCEPTION_TTL_H * 3600_000 });
-        (x.exceptions ??= []).push({ id: `EX-${await t.next("exception", 0)}`, requestedBy: me.name, requestedById: me.id, at: isoDayOf(t.now), ...input, expiresAt: endOfLocalDay(input.expires, t.actor.tz), approvalId: a.id });
+        (x.exceptions ??= []).push({ id: `EX-${await t.next("exception", 0)}`, requestedBy: me.name, requestedById: me.id, at: isoUtc(t.now), ...input, expiresAt: endOfLocalDay(input.expires, t.actor.tz), approvalId: a.id });
         await t.update("control", id, x, rec.version); await t.audit("control.exception.requested", `${id} ${a.id} until ${input.expires} by ${me.name}`);
         return ok(a.id);
       }

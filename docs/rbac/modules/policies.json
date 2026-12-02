@@ -1002,7 +1002,7 @@
         },
         {
           "file": "front-end/src/server/ws/policies.ts",
-          "find": "for (const a of acks) if (a.userId === c.actor.id) mine[a.policyId] = { at: DAY_FMT(a.at), ver: a.ver };",
+          "find": "for (const a of acks) if (a.userId === c.actor.id) mine[a.policyId] = { at: a.at, ver: a.ver };",
           "what": "own acknowledgements only"
         }
       ],

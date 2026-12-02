@@ -17,7 +17,7 @@ import type { Deps } from "../types";
 import { approvalsView, invalid, membersOf, modAllowed, missing, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
 import { assertNotFrozen, auditorScope, scopeGuard, withoutMemberIds } from "./audits";
 import { actsAs, delegationsOf, sweepDelegations } from "./delegation";
-import type { Actor, Rec, WsTx } from "./store";
+import { isoUtc, type Actor, type Rec, type WsTx } from "./store";
 
 type VStatus = "Draft" | "In review" | "Approved" | "Published" | "Superseded";
 export interface Version {
@@ -48,7 +48,8 @@ function syncTop(p: Policy) {
   if (l) { p.status = "Active"; p.ver = l.ver; p.name = l.name; }
   else if (w) { p.status = w.status; p.ver = w.status === "Draft" ? w.ver + " draft" : w.ver; p.name = w.name; }
 }
-const log = (t: WsTx, p: Policy, ver: string, action: string, reason = "") => { p.changeLog.push({ at: isoDayOf(t.now), ver, by: t.actor.name, action, reason: reason.slice(0, 500) }); };
+/** WS7: events keep their UTC instant (older entries keep the day they were stored with; the screens show those as dates). */
+const log = (t: WsTx, p: Policy, ver: string, action: string, reason = "") => { p.changeLog.push({ at: isoUtc(t.now), ver, by: t.actor.name, action, reason: reason.slice(0, 500) }); };
 const cycleOf = (v: unknown, fallback: number) => ((POLICY_CYCLES as readonly number[]).includes(Number(v)) ? Number(v) : fallback);
 async function policy(t: WsTx, id: string) { return (await t.get<Policy>("policy", id)) ?? missing("Policy"); }
 /** An admin or owner of the company, by id (or, from the demonstration's dialogs, an exact name that only one member has). */
@@ -64,11 +65,11 @@ async function adminOrOwner(d: Deps, a: Actor, v: { id?: unknown; name?: unknown
 async function acknowledge(t: WsTx, p: Policy) {
   const me = t.actor; const l = live(p); if (!l) invalid("Only a published policy can be acknowledged.");
   const key = `${p.id}:${me.id}`; const prev = await t.get<Ack>("policy-ack", key);
-  if (prev?.data.ver === l!.ver) return { at: DAY_FMT(prev.data.at), ver: l!.ver };
-  const a: Ack = { policyId: p.id, userId: me.id, name: me.name, ver: l!.ver, at: isoDayOf(t.now) };
+  if (prev?.data.ver === l!.ver) return { at: prev.data.at, ver: l!.ver };
+  const a: Ack = { policyId: p.id, userId: me.id, name: me.name, ver: l!.ver, at: isoUtc(t.now) };
   if (prev) await t.update("policy-ack", key, a, prev.version); else await t.insert("policy-ack", key, a);
   await t.audit("policy.acknowledged", `${p.id} v${l!.ver} by ${me.name}`, "Policy", false, { record: { kind: "policy", id: p.id }, changes: { acknowledgedVersion: { from: prev?.data.ver ?? null, to: l!.ver } } });
-  return { at: DAY_FMT(a.at), ver: a.ver };
+  return { at: a.at, ver: a.ver }; // WS7: the stored value (an instant, or an older day); the screen formats it
 }
 
 /** Acting as the named approver: the approver, or their live delegate, but never the owner or the submitter of the version by delegation. */
@@ -144,7 +145,7 @@ export function policyRoutes(h: WsHelpers) {
       return scope ? withoutMemberIds({ ...p, mappedControls: p.mappedControls.filter((id) => scope.controls.has(id)) }) : p;
     });
     const mine: Record<string, { at: string; ver: string }> = {};
-    for (const a of acks) if (a.userId === c.actor.id) mine[a.policyId] = { at: DAY_FMT(a.at), ver: a.ver };
+    for (const a of acks) if (a.userId === c.actor.id) mine[a.policyId] = { at: a.at, ver: a.ver };
     return { policies, acks: mine, approvals: manager ? await approvalsView(t, EMG, names) : [], delegations: await delegationsOf(t, c.actor.id) };
   })));
 
@@ -153,7 +154,7 @@ export function policyRoutes(h: WsHelpers) {
     const name = txt(r.body.name, 160); if (!name) invalid("Policy name is required.");
     const me = c.actor;
     return tx(d, c, async (t) => {
-      const id = "P-" + String(await t.next("policy", 0)).padStart(3, "0"); const day = isoDayOf(t.now);
+      const id = "P-" + String(await t.next("policy", 0)).padStart(3, "0"); const day = isoUtc(t.now);
       const v: Version = { ver: "0.1", name, status: "Draft", body: txt(r.body.body, 8000), note: "Policy created", cycle: cycleOf(r.body.cycle, 12), author: me.name, authorId: me.id, editors: [me.name], editorIds: [me.id], lastEditor: me.name, lastEditorId: me.id, createdAt: day };
       const p: Policy = { id, name, status: "Draft", ver: "0.1 draft", owner: me.name, ownerId: me.id, creator: me.name, creatorId: me.id, review: "Not started", body: "", versions: [v], changeLog: [], exceptions: [], mappedControls: [] };
       log(t, p, "0.1", "Policy created", "Creator is recorded as the policy owner");
@@ -170,7 +171,7 @@ export function policyRoutes(h: WsHelpers) {
     if (fresh) { const bad = textBlock(note, 10, "A change reason"); if (bad) invalid(bad); }
     if (!w) {
       const l = live(p); if (!l) invalid("There is nothing to edit.");
-      w = { ver: bumpMinor(l!.ver), name: l!.name, status: "Draft", body: l!.body, note, cycle: l!.cycle, author: me.name, authorId: me.id, editors: [me.name], editorIds: [me.id], lastEditor: me.name, lastEditorId: me.id, createdAt: isoDayOf(t.now) };
+      w = { ver: bumpMinor(l!.ver), name: l!.name, status: "Draft", body: l!.body, note, cycle: l!.cycle, author: me.name, authorId: me.id, editors: [me.name], editorIds: [me.id], lastEditor: me.name, lastEditorId: me.id, createdAt: isoUtc(t.now) };
       p.versions.push(w);
     }
     w.name = name; w.body = txt(r.body.body, 8000); w.cycle = cycleOf(r.body.cycle, w.cycle); w.note = note;
@@ -198,7 +199,7 @@ export function policyRoutes(h: WsHelpers) {
         else { if (!w || w.status !== "In review") invalid("Only a version in review has an approver."); refuse(roleBlock(me.role, "naming an approver", "admin", "owner"), p.ownerId === me.id ? null : `Only the policy owner (${p.owner}) can name the approver.`); }
         const bad = policyApproverBlock(editorIds(w!).has(named!.id), named!.id === p.ownerId || named!.id === me.id); if (bad) refuse(bad);
         w!.approver = named!.name; w!.approverId = named!.id; w!.approverRole = named!.role === "admin" ? "Company Admin" : "Control, Policy and Risk Owner";
-        if (what === "submit") { w!.status = "In review"; w!.submittedAt = isoDayOf(t.now); w!.submittedById = me.id; log(t, p, w!.ver, "Submitted for review", "Approver: " + named!.name); }
+        if (what === "submit") { w!.status = "In review"; w!.submittedAt = isoUtc(t.now); w!.submittedById = me.id; log(t, p, w!.ver, "Submitted for review", "Approver: " + named!.name); }
         else log(t, p, w!.ver, "Approver named", named!.name);
         await save(t, rec);
         await t.audit(what === "submit" ? "policy.submitted" : "policy.approver.named", what === "submit" ? `${p.id} v${w!.ver} → approver ${named!.name}` : `${p.id} v${w!.ver} → ${named!.name}`, "Policy");
@@ -223,7 +224,7 @@ export function policyRoutes(h: WsHelpers) {
         const reason = txt(r.body.reason, 500); const bad = textBlock(reason, 10, "An approval reason"); if (bad) invalid(bad);
         const eff = str(r.body.effective, 10) || isoDayOf(t.now); const effBad = policyEffectiveBlock(eff, t.now, t.actor.tz); if (effBad) invalid(effBad);
         if (w!.ver.startsWith("0.")) w!.ver = "1.0";
-        Object.assign(w!, { status: "Approved", approvedBy: me.name, approvedById: me.id, approvedOnBehalfOf: as.onBehalfOf ?? undefined, approvedAt: isoDayOf(t.now), approvalReason: reason, effective: eff });
+        Object.assign(w!, { status: "Approved", approvedBy: me.name, approvedById: me.id, approvedOnBehalfOf: as.onBehalfOf ?? undefined, approvedAt: isoUtc(t.now), approvalReason: reason, effective: eff });
         log(t, p, w!.ver, "Approved (immutable)", as.onBehalfOf ? `${reason} (on behalf of ${as.onBehalfOf}, by delegation)` : reason);
         await save(t, rec); await t.audit("policy.approved", `${p.id} v${w!.ver} by ${me.name}${as.onBehalfOf ? ` on behalf of ${as.onBehalfOf} (delegation)` : ""}, effective ${eff}`, "Policy", false, { onBehalfOf: as.onBehalfOfId ?? null });
         return ok({ ver: w!.ver });
@@ -232,7 +233,7 @@ export function policyRoutes(h: WsHelpers) {
         const as = await viaDelegate(t, me, p, w); const today = isoDayOf(t.now);
         refuse(policyPublishBlock({ role: me.role, workStatus: w?.status ?? null, approver: w?.approver ?? null, isEditor: !!w && editorIds(w).has(me.id), actsAsApprover: as.ok, effective: w?.effective, today }), ownerBlock(p, w, me, "publish"));
         const prev = live(p); if (prev) { prev.status = "Superseded"; prev.supersededAt = today; }
-        Object.assign(w!, { status: "Published", publishedBy: me.name, publishedById: me.id, publishedAt: today });
+        Object.assign(w!, { status: "Published", publishedBy: me.name, publishedById: me.id, publishedAt: isoUtc(t.now) });
         p.body = w!.body; p.review = DAY_FMT(addMonthsIso(w!.effective || today, w!.cycle));
         log(t, p, w!.ver, "Published", "Effective " + (w!.effective || today) + (prev ? "; v" + prev.ver + " superseded (kept in history)" : ""));
         await save(t, rec); await t.audit("policy.published", `${p.id} v${w!.ver} by ${me.name}${as.onBehalfOf ? ` on behalf of ${as.onBehalfOf} (delegation)` : ""}` + (prev ? `, supersedes v${prev.ver}` : ""), "Policy", false, { onBehalfOf: as.onBehalfOfId ?? null });
@@ -248,8 +249,8 @@ export function policyRoutes(h: WsHelpers) {
           approverRoles: ["admin", "owner"], forbid: [...new Set([me.id, ...editorIds(w!)])].filter((x) => x !== t.actor.id), ttlMs: endOfLocalDay(due) - t.now });
         const prev = live(p); if (prev) { prev.status = "Superseded"; prev.supersededAt = today; }
         const exId = "PX-" + (p.exceptions.length + 1);
-        p.exceptions.push({ id: exId, ver: w!.ver, by: me.name, byId: me.id, at: today, reason, dueBy: due, approvalId: ap.id, status: "Pending" });
-        Object.assign(w!, { status: "Published", emergency: true, exceptionId: exId, effective: today, publishedBy: me.name, publishedById: me.id, publishedAt: today });
+        p.exceptions.push({ id: exId, ver: w!.ver, by: me.name, byId: me.id, at: isoUtc(t.now), reason, dueBy: due, approvalId: ap.id, status: "Pending" });
+        Object.assign(w!, { status: "Published", emergency: true, exceptionId: exId, effective: today, publishedBy: me.name, publishedById: me.id, publishedAt: isoUtc(t.now) });
         delete w!.approver; delete w!.approverId;
         p.body = w!.body; p.review = DAY_FMT(addMonthsIso(today, w!.cycle));
         log(t, p, w!.ver, "EMERGENCY publish (exception " + exId + ")", reason);

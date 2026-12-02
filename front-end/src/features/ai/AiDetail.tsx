@@ -1,7 +1,9 @@
 /* An AI system as a page (`/ws/ai/:id`) with the same tabs the drawer had: overview, EU AI Act, impact, bias, signals. The short dialogs (guardrail, EU
    classification, impact assessment, bias test, oversight, owner) stay dialogs; the page re-renders from the data store behind them. */
 import type { ReactNode } from "react";
-import { Chip, Empty, Icon, Page, StatusChip } from "@/components/ui";
+import { Chip, Empty, Icon, Page, RecordStamps, StatusChip, When } from "@/components/ui";
+import { ActivityPanel, useCanSeeActivity } from "@/components/kit/ActivityPanel";
+import { stampsOf } from "@/services/activity";
 import { useLayer } from "@/components/shell/LayerProvider";
 import { getApproval } from "@/lib/approvals";
 import { sodReason } from "@/lib/sod";
@@ -26,7 +28,8 @@ export function AiDetail({ id }: { id: string }) {
   useData(); useApp((s) => s.role);
   const L = useLayer(); const go = useGo();
   const [tabRaw, setTab] = useModState<string>("ai.tab", "over");
-  const tab = AI_TABS.some((t) => t[0] === tabRaw) ? tabRaw : "over";
+  const history = useCanSeeActivity("ai-system");
+  const tab = AI_TABS.some((t) => t[0] === tabRaw) || (history && tabRaw === "activity") ? tabRaw : "over";
   const a = aiFind(id);
   const back = { href: "/ws/ai", label: "AI governance" };
   if (!a) return <Page title="AI system not found" back={back}><Empty icon="ai" title="No such AI system">There is no AI system with the ID &ldquo;{id}&rdquo;. It may have been archived, or the link may be wrong.</Empty></Page>;
@@ -43,7 +46,7 @@ export function AiDetail({ id }: { id: string }) {
 
   const tabs = (
     <div className="tabs" role="tablist" style={{ marginBottom: 14, flexWrap: "wrap" }}>
-      {AI_TABS.map((t) => <button key={t[0]} className="tab" role="tab" aria-selected={tab === t[0]} onClick={() => setTab(t[0])}>{t[1]}</button>)}
+      {(history ? [...AI_TABS, ["activity", "Activity"] as [string, string]] : AI_TABS).map((t) => <button key={t[0]} className="tab" role="tab" aria-selected={tab === t[0]} onClick={() => setTab(t[0])}>{t[1]}</button>)}
     </div>
   );
 
@@ -100,7 +103,7 @@ export function AiDetail({ id }: { id: string }) {
         <dl className="meta-grid lstart" style={{ marginTop: 8 }}>
           <dt>Basis</dt><dd>Art. 5 (prohibited), Art. 6 with Annexes I &amp; III (high-risk), Art. 50 (transparency)</dd>
           <dt>Drafted by</dt><dd>{st.draftBy || a.owner}</dd>
-          <dt>Confirmed by</dt><dd>{st.state === "Confirmed" ? st.by + (st.at ? " · " + st.at : "") : <span style={{ color: "var(--muted)" }}>Awaiting a second person</span>}</dd>
+          <dt>Confirmed by</dt><dd>{st.state === "Confirmed" ? <>{st.by}{st.at ? <> · <When at={st.at} /></> : null}</> : <span style={{ color: "var(--muted)" }}>Awaiting a second person</span>}</dd>
         </dl>
         {st.state === "Draft" ? <div className="card" style={card("var(--warn-bg)", { marginTop: 10 })}><div className="c-body" style={{ padding: "10px 12px", fontSize: ".78125rem", color: "var(--warn-ink)" }}>Draft legal determination. It must be confirmed by an admin or owner other than the drafter (and not the system owner) before the tier, guardrail and the ISO 42001 AI-inventory test take effect.</div></div> : null}
         <div className="hr" /><div className="sectitle">What the categories mean</div>
@@ -147,6 +150,8 @@ export function AiDetail({ id }: { id: string }) {
         ) : GATE}
       </>
     );
+  } else if (tab === "activity") {
+    body = <ActivityPanel kind="ai-system" id={a.id} />;
   } else if (tab === "bias") {
     const bz = a.bias;
     body = (
@@ -173,7 +178,7 @@ export function AiDetail({ id }: { id: string }) {
             return (
               <div key={s.id ?? si} style={{ border: "1px solid var(--line)", borderRadius: 10, padding: "11px 13px" }}>
                 <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 5 }}>
-                  <Chip cls={sevc}>{s.sev}</Chip><span style={{ fontSize: ".75rem", color: "var(--muted)" }}>{s.at} · {s.source}{s.count > 1 ? ` · ${s.count} times` : ""}</span>
+                  <Chip cls={sevc}>{s.sev}</Chip><span style={{ fontSize: ".75rem", color: "var(--muted)" }}><When at={s.at} /> · {s.source}{s.count > 1 ? ` · ${s.count} times` : ""}</span>
                   {done ? <Chip cls={s.status === "Dismissed" ? "neutral" : "ok"} icon={s.status === "Dismissed" ? "x" : "check"}>{s.status}</Chip> : null}
                 </div>
                 <div style={{ fontSize: ".8125rem", color: "var(--ink)" }}>{s.text}</div>
@@ -196,7 +201,7 @@ export function AiDetail({ id }: { id: string }) {
   return (
     <Page title={a.name} sub={`${a.id} · ${a.purpose}`} back={back} acts={<><AiEuChip c={a.euClass} /><AiGuardChip g={a.guardrail} /><StatusChip s={a.status} /></>}>
       <div className="card">
-        <div className="c-body scroll" id="aiDBody">{tabs}<div style={{ maxWidth: 860 }}>{body}</div></div>
+        <div className="c-body scroll" id="aiDBody">{tabs}<RecordStamps stamps={stampsOf("ai-system", a, API_ON)} /><div style={{ maxWidth: 860 }}>{body}</div></div>
       </div>
     </Page>
   );

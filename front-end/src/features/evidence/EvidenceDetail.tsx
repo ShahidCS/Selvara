@@ -12,6 +12,9 @@ import { safeFileName } from "@/lib/security";
 import { iAm, uiMessage } from "@/lib/grcSod";
 import * as svc from "@/features/evidence/services/evidence";
 import { AttachFile, ConfirmRemoveFile, DeleteEvidence, NewVersion, ReasonModal } from "./EvidenceForms";
+import { RecordTabs } from "@/components/kit/ActivityPanel";
+import { When } from "@/components/ui";
+import { stampsOf } from "@/services/activity";
 
 /** Review state as a chip with icon and words. One name for the waiting state everywhere: "Pending review" (tab, KPI and chip). */
 export function ReviewChip({ status }: { status: string }) {
@@ -57,6 +60,7 @@ export function EvidenceDetail({ id }: { id: string }) {
       {btn("Edit", "edit", writeWhy, () => go(`/ws/evidence/${encodeURIComponent(id)}/edit`), "btn-secondary", "")}
       {btn("Request deletion", "trash", delWhy, () => L.openModal("Request deletion", (close) => <DeleteEvidence id={id} close={close} />), "btn-ghost", "")}
     </>}>
+      <RecordTabs kind="evidence" id={id} stamps={stampsOf("evidence", e, API_ON)}>
       <div className="scroll rec-scroll">
         {pend ? (
           <div className="card" style={{ background: "var(--warn-bg)", borderColor: "var(--warn-ink)", marginBottom: 12 }} role="status"><div className="c-body" style={{ padding: 12 }}>
@@ -74,7 +78,7 @@ export function EvidenceDetail({ id }: { id: string }) {
         <div className="rec-grid">
           <div className="rec-main">
             <div className="card"><div className="c-head"><h2>Review</h2><ReviewChip status={rv.status} /></div><div className="c-body">
-              <p className="field help" style={{ marginTop: 0 }}>{rv.status}{rv.by ? ` by ${rv.by} on ${rv.at}` : ""}{rv.note ? `: ${rv.note}` : ""}. A reviewer who did not collect, version or attach to this evidence accepts or rejects it.</p>
+              <p className="field help" style={{ marginTop: 0 }}>{rv.status}{rv.by ? <> by {rv.by} on <When at={rv.at} /></> : ""}{rv.note ? `: ${rv.note}` : ""}. A reviewer who did not collect, version or attach to this evidence accepts or rejects it.</p>
               <div className="btngrp" style={{ marginTop: 12 }}>
                 {btn("Accept", "check", reviewWhy, () => review("Accepted"), "btn-primary")}
                 {btn("Reject", "x", rv.status === "Rejected" ? "Already rejected." : reviewWhy, () => review("Rejected"), "btn-secondary")}
@@ -103,7 +107,7 @@ export function EvidenceDetail({ id }: { id: string }) {
               <div className="c-body flush" style={{ padding: 0 }}>
                 <Table cols={[{ t: "Version" }, { t: "Date" }, { t: "By" }, { t: "Note" }]}>
                   {e.history.slice().reverse().map((h: { ver: number; at: string; by: string; note: string }, i: number) => (
-                    <tr key={i}><td className="strong num">v{h.ver}</td><td>{h.at}</td><td>{h.by}</td><td>{h.note}</td></tr>
+                    <tr key={i}><td className="strong num">v{h.ver}</td><td><When at={h.at} /></td><td>{h.by}</td><td>{h.note}</td></tr>
                   ))}
                 </Table>
               </div></div>
@@ -111,12 +115,13 @@ export function EvidenceDetail({ id }: { id: string }) {
 
           <aside className="rec-side">
             <div className="card"><div className="c-head"><h2>Details</h2></div><div className="c-body">
-              <dl className="meta-grid"><dt>Type</dt><dd>{e.type}</dd><dt>Current version</dt><dd>v{e.ver}</dd><dt>Updated</dt><dd>{e.updated}</dd><dt>Collected by</dt><dd>{e.by}</dd><dt>ID</dt><dd className="num">{e.id}</dd></dl>
+              <dl className="meta-grid"><dt>Type</dt><dd>{e.type}</dd><dt>Current version</dt><dd>v{e.ver}</dd><dt>Updated</dt><dd><When at={e.updated} /></dd><dt>Collected by</dt><dd>{e.by}</dd><dt>ID</dt><dd className="num">{e.id}</dd></dl>
             </div></div>
             <div className="card"><div className="c-head"><h2>Notes</h2></div><div className="c-body"><p className="field help" style={{ margin: 0 }}>{e.note || "No notes."}</p></div></div>
           </aside>
         </div>
       </div>
+      </RecordTabs>
     </Page>
   );
 }

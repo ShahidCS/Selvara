@@ -8,10 +8,12 @@ import { bumpData, useApp, useData } from "@/lib/store";
 import { wsLog } from "@/lib/audit";
 import { uiMessage } from "@/lib/grcSod";
 import { useGo } from "@/lib/route";
-import { Empty, Icon, Page, Table } from "@/components/ui";
+import { Empty, Icon, Page, Table, When } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import * as svc from "@/features/controls/services/controls";
 import { testChip } from "./controlDialogs";
+import { RecordTabs } from "@/components/kit/ActivityPanel";
+import { stampsOf } from "@/services/activity";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /** An automated test as a page (`/ws/controls/test/:id`). */
@@ -32,6 +34,7 @@ export function TestDetail({ id }: { id: string }) {
       <button className="btn btn-secondary" {...dis(runWhy)} onClick={run}><Icon name="refresh" />Run now</button>
       <button className="btn btn-ghost" {...dis(manageWhy)} onClick={off}><Icon name="x" />Deactivate</button>
     </>}>
+      <RecordTabs kind="test" id={t.id} stamps={stampsOf("test", t, API_ON)}>
       <div className="scroll rec-scroll">
         <div className="rec-grid">
           <div className="rec-main">
@@ -46,7 +49,7 @@ export function TestDetail({ id }: { id: string }) {
           </div>
           <aside className="rec-side">
             <div className="card"><div className="c-head"><h2>Details</h2></div><div className="c-body">
-              <dl className="meta-grid"><dt>Latest result</dt><dd>{testChip(t.result)}</dd><dt>Cadence</dt><dd>{t.cadence}</dd><dt>Last run</dt><dd>{t.last}</dd><dt>Source</dt><dd>{t.source}</dd></dl>
+              <dl className="meta-grid"><dt>Latest result</dt><dd>{testChip(t.result)}</dd><dt>Cadence</dt><dd>{t.cadence}</dd><dt>Last run</dt><dd><When at={t.last} /></dd><dt>Source</dt><dd>{t.source}</dd></dl>
             </div></div>
             <div className="card"><div className="c-head"><h2>Controls this test supports</h2></div><div className="c-body">
               <div className="btngrp">{t.controls.map((c: string) => <button key={c} className="fchip" onClick={() => go(`/ws/controls/${encodeURIComponent(c)}`)}><Icon name="controls" />{c}</button>)}</div>
@@ -54,6 +57,7 @@ export function TestDetail({ id }: { id: string }) {
           </aside>
         </div>
       </div>
+      </RecordTabs>
     </Page>
   );
 }

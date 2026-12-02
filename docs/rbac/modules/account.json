@@ -861,6 +861,37 @@
           "what": "ends the session (and any platform elevation or support session)"
         }
       ]
+    },
+    {
+      "action": "Set my time zone",
+      "extra": true,
+      "cells": {
+        "super": "Y",
+        "support": "Y",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "Y",
+        "employee": "Y",
+        "auditor": "Y",
+        "vendor": "Y",
+        "viewer": "Y"
+      },
+      "notes": {
+        "super": "Their own display preference only; it changes no record.",
+        "support": "Their own display preference only; it changes no record."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const putZone = signed(async (d, r, { p, a }) => {",
+          "what": "PUT me/time-zone: any signed-in person, for themselves only"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "\"account.time_zone.changed\"",
+          "what": "audited with the value before and after"
+        }
+      ]
     }
   ],
   "gaps": [

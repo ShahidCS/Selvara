@@ -71,7 +71,7 @@ describe("sign-in with MFA", () => {
     const a = await account("alex.kim@company.example");
     expect(a.codes.length).toBe(10);
     const s = await call("GET", "auth/session", {}, { cookie: a.cookie });
-    expect(s.body).toEqual({ roleId: "employee", who: "Alex Kim", company: { ref: "acme-eu", name: "Acme Test Co" }, companies: [{ ref: "acme-eu", name: "Acme Test Co", role: "employee" }] });
+    expect(s.body).toEqual({ roleId: "employee", who: "Alex Kim", company: { ref: "acme-eu", name: "Acme Test Co" }, companies: [{ ref: "acme-eu", name: "Acme Test Co", role: "employee" }], timeZone: { user: null, company: null } });
     const res = await signIn("alex.kim@company.example"); expect(res.cookies![0]).toMatch(/HttpOnly; Secure; SameSite=Strict/);
     expect([...store.sessions.values()].every((x) => x.idHash.length === 64 && x.idHash !== a.cookie)).toBe(true); // only a hash is stored
     expect(JSON.stringify(store.recovery)).not.toContain(a.codes[0]);

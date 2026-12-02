@@ -369,6 +369,19 @@ Recurring layout defects are fixed in the shared components and tokens, never sc
 - **Row actions (I5):** row actions sit in a visible, labelled "Actions" column, in the same order on every row. Frameworks moved Snooze and Bring in out of its Status and Scope columns.
 - **Audit logs (I1, I6):** the Admin Console page is called "Audit Logs" everywhere. A sign-in or account entry's Detail says what happened and how (method, device), never the actor's name again. Audit records can only be exported: there is no edit or delete action. An actor shown as "<Name>" was stored with those characters; React escapes every value, so this is data, not an escaping fault.
 
+## Times, record stamps and Activity (phase 2, WS7)
+
+- **Every server time** is shown with `<When at={…} />` (`components/ui/When.tsx`): "1 Dec 2026, 14:09 PKT", in the reader's zone (their own
+  choice on Your account, else the company's default in Team & Rules, else the browser's), always with the zone's name; the same instant in
+  UTC is in the tooltip and the machine value in `<time datetime>`. Never a hand-built date string and never `toLocaleString` on a server time.
+- **Lists** use `<RelTime at={…} />` ("2h ago"; the date after a week), with the full time in the tooltip and, for screen readers, in place of
+  the short form.
+- **Dates stay dates.** A value that is only a day (a due date, an effective date, an older record that kept only the day, "28 Oct 2026") is
+  shown as a date and never given a time; parse with `parseWhen` (`lib/format.ts`), which says which kind a value is.
+- **Record pages** show `<RecordStamps>` ("Created by X · time · Last modified by Y · time") and Details and Activity tabs (`RecordTabs`,
+  `components/kit/ActivityPanel.tsx`); a record without its own page opens its Activity in a dialog (`openActivity`). Changes read "Field: from
+  → to" in words, never as colour alone; "on behalf of" names the delegator.
+
 ## Mapping views (November 2026)
 
 The three mapping views follow the original sources (`GRC_Unified_Compliance_Dashboard.html`, "Controls and tests") and read each control's own mappings (`map`):
