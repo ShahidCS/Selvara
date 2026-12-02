@@ -7,6 +7,7 @@ import { bumpData, useData } from "@/lib/store";
 import { sodMessage } from "@/lib/approvalFlow";
 import { isSamePerson } from "@/lib/sod";
 import * as svc from "@/services/people";
+import { offboardLeftText } from "@/lib/offboard";
 
 /** Offboarding confirmation modal (prototype: pplOffboard / pplDoOffboard). The checklist is informational (it always runs), so it is a list, not checkboxes. */
 export function OffboardForm({ id, close }: { id: string; close: () => void }) {
@@ -21,7 +22,9 @@ export function OffboardForm({ id, close }: { id: string; close: () => void }) {
     try {
       const r = await svc.offboardPerson(id, target);
       close();
-      L.toast(r.pending ? r.name + ": offboarding sent for second approval" : r.name + " offboarded, " + r.revoked + " access grant(s) revoked"); bumpData();
+      L.toast(r.pending ? r.name + ": offboarding sent for second approval"
+        : r.remaining ? `${r.name} offboarded, ${r.revoked} access grant(s) revoked. Not finished: ${offboardLeftText(r.remaining)} left. Continue it on People.`
+        : r.name + " offboarded, " + r.revoked + " access grant(s) revoked"); bumpData();
     } catch (e) { L.toast(sodMessage(e, "Could not complete offboarding"), false); }
   };
   return (
