@@ -20,6 +20,10 @@
      (otherwise refused without naming it). The earlier due date wins while the request waits for its assignee. A co-requester sees the
      request as its requester does (in scope only), is told on submission, return, acceptance, reassignment and cancellation, may withdraw
      themselves with a reason, and never reassigns, cancels or reviews.
+   - Added by a company admin (phase 4c follow-up 3): a Company Admin (not an Owner, not an Analyst) adds an External Auditor of the company to
+     an open request as a co-requester, when that person has a live engagement and every control and requirement the request names (or its
+     engagement) is inside it; never the requester or someone already on it (an auditor who withdrew, or was removed, is added again). The
+     due date does not change. A company admin removes an auditor an admin added, with a reason (one who joined themselves withdraws).
    - Engagement-level requests (follow-up decision B): a request tied to an audit engagement instead of a control or requirement ("Q3 board
      minutes"), by the engagement's external auditor while it is live, or by a company admin or owner for any engagement not yet complete. One
      open request per assignee, engagement and title. What is submitted is shared with the engagement. If the engagement ends, the request
@@ -78,15 +82,42 @@ export function erInScopeOf(s: { controls: ReadonlySet<string>; frameworks: Read
 }
 
 /* ---------- co-requesters (follow-up decision A) ---------- */
-export interface ErCoRequester { userId: string; name: string; at: string; /** their instructions, shown to the assignee and requesters */ note: string; /** the due date they asked for */ due: string; withdrawn?: { at: string; reason: string } | null }
-/** The co-requesters still on the request (one who withdrew is kept for the record, not counted). */
-export const erCoRequesters = <T extends { withdrawn?: unknown }>(x: { coRequesters?: T[] | null }): T[] => (x.coRequesters ?? []).filter((c) => !c.withdrawn);
+export interface ErCoRequester { userId: string; name: string; at: string; /** their instructions, shown to the assignee and requesters */ note: string; /** the due date they asked for */ due: string; withdrawn?: { at: string; reason: string } | null;
+  /** follow-up 3: a company admin added them (the note is the admin's; `due` is the request's due date then) */ added?: { by: string; byId: string; at: string } | null;
+  /** follow-up 3: a company admin removed them, with a reason */ removed?: { by: string; byId: string; at: string; reason: string } | null }
+/** The co-requesters still on the request (one who withdrew or was removed is kept for the record, not counted). */
+export const erCoRequesters = <T extends { withdrawn?: unknown; removed?: unknown }>(x: { coRequesters?: T[] | null }): T[] => (x.coRequesters ?? []).filter((c) => !c.withdrawn && !c.removed);
 /** An auditor's duplicate when the open request names something outside their scope: refused without naming it (deny by default). */
 export const ER_JOIN_HIDDEN = "This person already has an open request for this evidence. Ask a company admin to add you to it.";
 /** An auditor's duplicate of a request they already made or joined: it is theirs to see, so it is named and linked. */
 export const erAlreadyYoursBlock = (id: string) => `You already requested this evidence: ${id} (${erPathFor(id, "auditor")}).`;
 /** Whether a co-requester's due date replaces the request's: earlier, and the request still waits for its assignee (never once submitted). */
 export const erEarlierDue = (x: { status: ErStatus; due: string }, due: string): boolean => ER_WAITING.includes(x.status) && due < x.due;
+/* follow-up 3: a company admin adds an External Auditor as a co-requester, or removes one an admin added */
+/** Only a Company Admin (not an Owner, not an Analyst, never the auditor) adds or removes an auditor co-requester (deny by default). */
+export const erCoAdminBlock = (role: string): string | null => (base(role) === "admin" ? null : "Only a company admin can add an external auditor to an evidence request, or remove one.");
+export const ER_CO_PICK = "Choose an external auditor of your company.";
+/** What a request names that is outside an auditor's live scope, in words (empty: all of it is inside). Deny by default: a request that names
+ *  nothing, or an engagement together with a control or requirement, is outside. Agrees with erInScopeOf. */
+export function erOutsideScope(s: { controls: ReadonlySet<string>; frameworks: ReadonlySet<string>; engagements?: ReadonlySet<string> },
+  x: { controlId?: string | null; fw?: string | null; ref?: string | null; engagementId?: string | null }): string[] {
+  if (x.engagementId) return erInScopeOf(s, x) ? [] : [`engagement ${x.engagementId}`];
+  if (!x.controlId && !x.fw) return ["this request"];
+  return [...(x.controlId && !s.controls.has(x.controlId) ? [`control ${x.controlId}`] : []), ...(x.fw && !s.frameworks.has(x.fw) ? [`requirement ${x.ref ? `${x.ref} ` : ""}(${x.fw})`] : [])];
+}
+/** Why this person cannot be added to the request as a co-requester (null: they can). `outside`: what the request names outside their live
+ *  scope (erOutsideScope). The order: the request, the person's role, already on it, a live engagement, the scope. */
+export function erCoAddBlock(p: { status: ErStatus; name: string; auditor: boolean; requester: boolean; onIt: boolean; live: boolean; outside: string[] }): string | null {
+  if (!ER_LIVE.includes(p.status)) return `This request is already ${p.status.toLowerCase()}.`;
+  if (!p.auditor) return `${p.name} is not an external auditor: only an external auditor can be added as a co-requester.`;
+  if (p.requester) return `${p.name} made this request.`;
+  if (p.onIt) return `${p.name} is already a co-requester of this request.`;
+  if (!p.live) return `${p.name} has no live engagement. Grant them auditor access to an engagement first.`;
+  return p.outside.length ? `${p.outside.join(" and ")} ${p.outside.length === 1 ? "is" : "are"} outside ${p.name}'s live engagement scope. Share it with their engagement first.` : null;
+}
+/** Why a company admin cannot remove this co-requester: one who joined by themselves withdraws (only an entry an admin added is removed). */
+export const erCoRemoveBlock = (c: { name: string; added?: unknown }): string | null =>
+  c.added ? null : `${c.name} joined this request themselves: only they can withdraw from it.`;
 export const erWithdrawBlock = (p: { status: ErStatus; coRequester: boolean }): string | null =>
   !p.coRequester ? "Only a co-requester can withdraw from this request." : ER_LIVE.includes(p.status) ? null : `This request is already ${p.status.toLowerCase()}.`;
 

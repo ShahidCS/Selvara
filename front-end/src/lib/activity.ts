@@ -85,6 +85,6 @@ export function fieldLabel(field: string): string {
 export function actionText(action: string): string {
   if (action === "file.viewed") return "File viewed"; if (action === "file.downloaded") return "File downloaded";
   const parts = action.replace(/^approval\./, "").split(".");
-  const words = (parts.length > 1 ? parts.slice(1) : parts).join(" ").replace(/[_-]/g, " ").trim();
+  const words = (parts.length > 1 ? parts.slice(1) : parts).join(" ").replace(/[_-]/g, " ").replace(/\bcoRequester\b/g, "co-requester").trim(); // phase 4c follow-up 3
   return words ? words[0].toUpperCase() + words.slice(1) : action;
 }

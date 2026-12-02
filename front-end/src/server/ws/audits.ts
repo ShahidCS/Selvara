@@ -95,10 +95,14 @@ export interface AuditorScope { frameworks: Set<string>; controls: Set<string>; 
  *  today, of the engagement's framework and what management shared with it. Null for every other role (their role decides). Computed on
  *  each request, so it disappears when access ends or runs out. */
 export async function auditorScope(t: WsTx): Promise<AuditorScope | null> {
-  if (t.actor.role !== "auditor") return null;
+  return t.actor.role === "auditor" ? auditorScopeOf(t, t.actor.id) : null;
+}
+/** The same scope for a named auditor (phase 4c follow-up 3: a company admin adds an External Auditor to an evidence request only within it).
+ *  The caller checks that the person is an active External Auditor of the company. */
+export async function auditorScopeOf(t: WsTx, userId: string): Promise<AuditorScope> {
   const s: AuditorScope = { frameworks: new Set(), controls: new Set(), evidence: new Set(), policies: new Set(), engagements: new Set() }; const today = isoDayOf(t.now);
   for (const { data: a } of await t.list<Audit>("audit")) {
-    if (a.access.auditorId !== t.actor.id || !live(a, today, t.now)) continue;
+    if (!userId || a.access.auditorId !== userId || !live(a, today, t.now)) continue;
     s.engagements.add(a.id);
     const fw = await fwIdOf(t, a.fw); if (fw) s.frameworks.add(fw);
     const sh = sharedOf(a); for (const k of Object.keys(SHARE_KINDS) as ShareKind[]) for (const id of sh[k]) s[k].add(id);

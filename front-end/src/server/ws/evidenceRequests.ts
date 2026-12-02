@@ -42,12 +42,20 @@
      any engagement not yet complete. One open request per assignee, engagement and title. What the assignee submits is shared with the
      engagement (audit.shared.added, as management shares it). An auditor's has no control owner, so a company admin assigns its reviewer.
      When the engagement is no longer live, the auditor loses sight of it; it stays for the assignee and company admins, who may cancel it.
+   - Added by a company admin (follow-up 3): a Company Admin (only; not an Owner) adds an External Auditor of the company to an open request as a
+     co-requester (POST ws/evidence-requests/<id>/co-requesters, by member id), when that auditor has a live engagement and every control and
+     requirement the request names (or its engagement) is inside it; never its requester or someone on it already. An auditor who withdrew or
+     was removed is added again (the entry reactivated). The due date does not change; the admin's optional note is kept on the entry. The
+     auditor is told in the app and by email (title, due date, link); the assignee and the requester in the app. A company admin removes an
+     auditor an admin added, with a reason (POST .../co-requesters/<member id>/remove): they lose sight of the request at once and are told;
+     the due date stays. One who joined by themselves withdraws. Audited evidence.request.coRequester.added / .removed (co-requesters by user
+     id before and after). The list sends a company admin the eligible auditors (active, with a live engagement).
    Every change is audited (evidence.request.*), with the record, the changes and the server's time. */
 import { createHmac, randomUUID } from "node:crypto";
 import {
-  ER_ASSIGNEE_ROLES, ER_ENGAGEMENT_DONE, ER_ID, ER_JOIN_HIDDEN, ER_NO_ENGAGEMENT, ER_NOTE_MAX, ER_OVERDUE_AT_BAD, ER_REMINDER, ER_TYPES_BAD, ER_VIEW_ROLES, erAlreadyYoursBlock,
-  erAssigneeBlock, erAuditor, erCancelBlock, erCoRequesters, erDeadlineBlock, erDueAt, erDueBlock, erDuplicateBlock, erEarlierDue, erEvidenceType, erInScopeOf, erInstructionsBlock,
-  erLibrary, erOverdueAt, erOverdueAtOf, erOverdueAtText, erPath, erPathFor, erReassignBlock, erReminderDays, erReminderNow, erRequestBlock, erSameTarget, erSubmitBlock, erTitle,
+  ER_ASSIGNEE_ROLES, ER_CO_PICK, ER_ENGAGEMENT_DONE, ER_ID, ER_LIVE, ER_JOIN_HIDDEN, ER_NO_ENGAGEMENT, ER_NOTE_MAX, ER_OVERDUE_AT_BAD, ER_REMINDER, ER_TYPES_BAD, ER_VIEW_ROLES, erAlreadyYoursBlock,
+  erAssigneeBlock, erAuditor, erCancelBlock, erCoAddBlock, erCoAdminBlock, erCoRemoveBlock, erCoRequesters, erDeadlineBlock, erDueAt, erDueBlock, erDuplicateBlock, erEarlierDue, erEvidenceType, erInScopeOf, erInstructionsBlock,
+  erLibrary, erOutsideScope, erOverdueAt, erOverdueAtOf, erOverdueAtText, erPath, erPathFor, erReassignBlock, erReminderDays, erReminderNow, erRequestBlock, erSameTarget, erSubmitBlock, erTitle,
   erTitleBlock, erTypeBlock, erTypesOf, erUploadBlock, erWithdrawBlock, type ErCoRequester, type ErOverdueAt, type ErStatus,
 } from "@/lib/evidenceRequests";
 import { isoDayOf } from "@/lib/rulesWs";
@@ -63,7 +71,7 @@ import { acceptUpload, uploadLimitMb } from "../upload";
 import type { FileSurfaceDef } from "../files/routes";
 import { invalid, missing, ok, refuse, str, txt, wsRoute, type WsHelpers } from "./common";
 import { LIB_FRAMEWORKS, LIB_REQS } from "./catalogue";
-import { addShared, assertNotFrozen, auditorScope, engagementLive, live, withoutMemberIds, type Audit, type AuditorScope } from "./audits";
+import { addShared, assertNotFrozen, auditorScope, auditorScopeOf, engagementLive, live, withoutMemberIds, type Audit, type AuditorScope } from "./audits";
 import { companyZoneIn } from "./timezone";
 import { isoUtc, WsConflict, WsRefused, type Actor, type WsTx } from "./store";
 import type { Attachment, Evidence } from "./evidence";
@@ -98,13 +106,13 @@ export interface EvidenceRequest {
   rejection: { reason: string; by: string; byId: string; at: string; evidenceId: string } | null;
   cancelled: { reason: string; by: string; byId: string; at: string } | null;
   /** every status change and reassignment, with the server's time */
-  events: { status: ErStatus | "Reassigned" | "Joined" | "Withdrawn"; at: string; by: string; note?: string }[];
+  events: { status: ErStatus | "Reassigned" | "Joined" | "Withdrawn" | /* follow-up 3 */ "Added" | "Removed"; at: string; by: string; note?: string }[];
   /** the reminder and the overdue notice, once each per due date (the time they were sent) */
   notified: { reminder: number | null; overdue: number | null };
 }
 interface ErSettings { reminderDays: number; /** phase 4c: when Overdue starts (missing: the end of the due day) */ overdueAt?: ErOverdueAt; changedBy?: string; changedAt?: number }
 interface Person { id: string; name: string; role: string; email: string }
-interface Mail { to: string; stage: "assigned" | "reminder" | "overdue" | "due-changed"; title: string; due: string; path: string }
+interface Mail { to: string; stage: "assigned" | "reminder" | "overdue" | "due-changed" | "co-requester-added"; title: string; due: string; path: string }
 
 const kb = (n: number) => `${Math.max(1, Math.round(n / 1024))} KB`;
 /** Whether this person is a co-requester still on the request. */
@@ -124,6 +132,13 @@ async function tellCo(t: WsTx, x: EvidenceRequest, text: string) {
 /** The engagements whose auditor access is live now (an engagement-level request outside them is left to the company admins). */
 async function liveEngagementIds(t: WsTx): Promise<Set<string>> {
   const today = isoDayOf(t.now); return new Set((await t.list<Audit>("audit")).filter((r) => live(r.data, today, t.now)).map((r) => r.id));
+}
+/** Follow-up 3: the External Auditors a company admin may add to a request: active members with a live engagement (by member id, as
+ *  company admins receive members). Whether a request is inside an auditor's scope is checked when they are added. */
+async function eligibleAuditorsIn(t: WsTx, people: Map<string, Person>) {
+  const today = isoDayOf(t.now);
+  const withLive = new Set((await t.list<Audit>("audit")).filter((r) => live(r.data, today, t.now)).map((r) => r.data.access.auditorId).filter((v): v is string => !!v));
+  return [...people.values()].filter((p) => p.role === "auditor" && withLive.has(p.id)).map((p) => ({ id: p.id, name: p.name })).sort((a, b) => a.name.localeCompare(b.name));
 }
 /** The requester's page of the request (under Evidence for an external auditor). */
 const requesterPath = (x: EvidenceRequest) => erPathFor(x.id, x.byAuditor ? "auditor" : "");
@@ -251,7 +266,9 @@ function view(x: EvidenceRequest & { _v?: number; _stamps?: unknown }, a: Actor,
     // phase 4c follow-up: co-requesters with their notes (seen by everyone who sees the request; user ids only for the Evidence library) and,
     // for an engagement-level request, the engagement; `orphan`: an external auditor asked for it and its engagement is no longer live (a
     // company admin may cancel it)
-    coRequesters: (x.coRequesters ?? []).map((c) => ({ name: c.name, at: c.at, note: c.note, due: c.due, withdrawn: c.withdrawn ?? null, ...(lib ? { userId: c.userId } : {}) })),
+    coRequesters: (x.coRequesters ?? []).map((c) => ({ name: c.name, at: c.at, note: c.note, due: c.due, withdrawn: c.withdrawn ?? null, ...(lib ? { userId: c.userId } : {}),
+      // follow-up 3: added by a company admin, or removed by one (names only)
+      added: c.added ? { by: c.added.by, at: c.added.at } : null, removed: c.removed ? { by: c.removed.by, at: c.removed.at, reason: c.removed.reason } : null })),
     engagementId: x.engagementId ?? null, engagementName: x.engagementName ?? null, orphan: !!x.engagementId && !!x.byAuditor && !!liveIds && !liveIds.has(x.engagementId),
     events: x.events, you: { requester: x.requesterId === a.id, assignee: x.assigneeId === a.id, library: lib, coRequester: coOf(x, a.id) },
     _v: x._v, _stamps: x._stamps,
@@ -398,14 +415,17 @@ export function evidenceRequestRoutes(h: WsHelpers) {
 
   const list = wsRoute(h, null, async (d, _r, c) => {
     gate(c.actor); await sweep(d, c.actor);
-    const people = erAuditor(c.actor.role) ? await peopleOf(d, c.actor) : null;
+    const admin = !erCoAdminBlock(c.actor.role);
+    const people = erAuditor(c.actor.role) || admin ? await peopleOf(d, c.actor) : null;
     return ok(await tx(d, c.actor, async (t) => {
       const scope = await auditorScope(t); const liveIds = await liveEngagementIds(t);
       return {
         requests: (await t.list<EvidenceRequest>(ER_KIND)).map((x) => x.data).filter((x) => sees(c.actor, x, scope)).map((x) => view(x, c.actor, liveIds)).reverse(),
         ...(await settingsIn(t)), filesConfigured: d.files.configured, uploadMax: uploadLimitBytes(await uploadLimitMb(t)),
         // phase 4c: an external auditor gets no member list (GET ws/members): the people they may ask, by name and reference only
-        ...(people ? { assignees: assigneesFor(d, c.actor, people) } : {}),
+        ...(people && erAuditor(c.actor.role) ? { assignees: assigneesFor(d, c.actor, people) } : {}),
+        // follow-up 3: for a company admin, the External Auditors who may be added to a request (member ids, as admins receive them)
+        ...(people && admin ? { auditors: await eligibleAuditorsIn(t, people) } : {}),
       };
     }));
   });
@@ -599,6 +619,59 @@ export function evidenceRequestRoutes(h: WsHelpers) {
     return res;
   });
 
+  /** Follow-up 3: a company admin adds an External Auditor to an open request as a co-requester (deny by default; see the header). */
+  const coAdd = wsRoute(h, null, async (d, r, c) => {
+    const me = c.actor; gate(me); refuse(erCoAdminBlock(me.role));
+    const id = str(r.path[2], 20);
+    const note = txt(r.body.note, ER_NOTE_MAX + 1); if (note.length > ER_NOTE_MAX) invalid(`A note can be at most ${ER_NOTE_MAX} characters.`);
+    const people = await peopleOf(d, me);
+    const who = people.get(str(r.body.auditorId, 100)) ?? invalid(ER_CO_PICK);
+    let mails: Mail[] = [];
+    const res = await tx(d, me, async (t) => {
+      const rec = await request(t, me, id); const x = rec.data; const at = isoUtc(t.now);
+      const scope = await auditorScopeOf(t, who.id); const inScope = erInScopeOf(scope, x);
+      const outside = inScope ? [] : erOutsideScope(scope, x);
+      const bad = erCoAddBlock({ status: x.status, name: who.name, auditor: who.role === "auditor", requester: x.requesterId === who.id, onIt: coOf(x, who.id),
+        live: scope.engagements.size > 0, outside: inScope ? [] : outside.length ? outside : ["this request"] });
+      if (bad) { if (!ER_LIVE.includes(x.status)) refuse(bad); invalid(bad); }
+      // an entry of theirs that withdrew or was removed is reactivated (the events and the audit log keep what happened before)
+      const prior = (x.coRequesters ?? []).filter((y) => y.userId === who.id).at(-1);
+      const again = prior ? `; added again (${prior.removed ? "removed" : "withdrew"} earlier)` : "";
+      const entry: ErCoRequester = { userId: who.id, name: who.name, at, note, due: x.due, withdrawn: null, removed: null, added: { by: me.name, byId: me.id, at } };
+      x.coRequesters = prior ? (x.coRequesters ?? []).map((y) => (y === prior ? entry : y)) : [...(x.coRequesters ?? []), entry];
+      x.events.push({ status: "Added", at, by: me.name, note: `${who.name} added as a co-requester${again}; due ${x.due} unchanged` });
+      await t.update(ER_KIND, x.id, x, rec.version);
+      await t.audit("evidence.request.coRequester.added", `${x.id}: ${who.name} (external auditor) added as a co-requester by ${me.name} (company admin)${again}; due ${x.due} unchanged${note ? "; with a note" : ""}`, CAT, false, { record: { kind: ER_KIND, id: x.id } });
+      await t.notify(who.id, `${me.name} added you to the evidence request ${x.id} for ${x.title}, due ${x.due}.`, erPathFor(x.id, "auditor"));
+      if (x.assigneeId !== me.id) await t.notify(x.assigneeId, `${me.name} added ${who.name} (external auditor) as a co-requester of ${x.title}.`, erPath(x.id));
+      if (x.requesterId !== me.id) await t.notify(x.requesterId, `${me.name} added ${who.name} (external auditor) as a co-requester of your request ${x.id} for ${x.title}.`, x.byAuditor ? requesterPath(x) : erPath(x.id));
+      if (who.email) mails = [{ to: who.email, stage: "co-requester-added", title: x.title, due: x.due, path: erPathFor(x.id, "auditor") }];
+      return ok({ added: who.name, due: x.due });
+    });
+    await sendAll(d, me.tenantId, mails, me.name, me.ip);
+    return res;
+  });
+  /** Follow-up 3: a company admin removes an auditor an admin added (by member id), with a reason: they no longer see the request. */
+  const coRemove = wsRoute(h, null, async (d, r, c) => {
+    const me = c.actor; gate(me); refuse(erCoAdminBlock(me.role));
+    const id = str(r.path[2], 20); const uid = str(r.path[4], 100);
+    const reason = txt(r.body.reason, 300);
+    return tx(d, me, async (t) => {
+      const rec = await request(t, me, id); const x = rec.data; const at = isoUtc(t.now);
+      const co = erCoRequesters(x).find((y) => y.userId === uid) ?? missing("Co-requester");
+      refuse(erCoRemoveBlock(co));
+      const rb = reasonBlock(reason); if (rb) invalid(rb);
+      co.removed = { by: me.name, byId: me.id, at, reason };
+      x.events.push({ status: "Removed", at, by: me.name, note: `${co.name} removed as a co-requester; due ${x.due} kept: ${reason}` });
+      await t.update(ER_KIND, x.id, x, rec.version);
+      await t.audit("evidence.request.coRequester.removed", `${x.id}: ${co.name} (external auditor) removed as a co-requester by ${me.name} (company admin); due ${x.due} kept; reason: ${reason}`, CAT, false, { record: { kind: ER_KIND, id: x.id } });
+      await t.notify(co.userId, `${me.name} removed you from the evidence request ${x.id} for ${x.title}. You no longer see it.`); // no link: they cannot open it now
+      if (x.assigneeId !== me.id) await t.notify(x.assigneeId, `${me.name} removed ${co.name} (external auditor) from ${x.title}.`, erPath(x.id));
+      if (x.requesterId !== me.id) await t.notify(x.requesterId, `${me.name} removed ${co.name} (external auditor) from your request ${x.id} for ${x.title}.`, x.byAuditor ? requesterPath(x) : erPath(x.id));
+      return ok({ removed: co.name });
+    });
+  });
+
   const settingsGet = wsRoute(h, null, async (d, _r, c) => { gate(c.actor); return ok(await tx(d, c.actor, settingsIn)); });
   /** A company admin changes the reminder lead time and/or when Overdue starts (phase 4c), audited with the values before and after. A new
    *  `overdueAt` applies to requests made, or whose due date changes, from now on: existing deadlines stay as they are. */
@@ -625,9 +698,10 @@ export function evidenceRequestRoutes(h: WsHelpers) {
     }));
   });
 
-  // the upload route comes before ":what" so that "files" is never taken for an action
+  // the upload and co-requester routes come before ":what" so that "files" or "co-requesters" is never taken for an action
   return {
     "GET ws/data/evidence-requests": list, "GET ws/evidence-requests/:id": detail, "POST ws/evidence-requests": create,
+    "POST ws/evidence-requests/:id/co-requesters": coAdd, "POST ws/evidence-requests/:id/co-requesters/:ref/remove": coRemove,
     "POST ws/evidence-requests/:id/files": upload, "POST ws/evidence-requests/:id/files/:fileId/:what": fileAction, "POST ws/evidence-requests/:id/:what": action,
     "GET ws/evidence-request-settings": settingsGet, "POST ws/evidence-request-settings": settingsSet,
   };

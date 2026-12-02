@@ -32,9 +32,9 @@ const policyView = (p: Obj): Obj => {
 };
 /** Evidence: its fields and review, and the names of its files. */
 const evidenceView = (e: Obj): Obj => ({ name: e.name, type: e.type, ver: e.ver, review: e.review, controls: e.controls, files: arr(e.attachments).map((a) => a.name), reviewerId: (e.reviewer as Obj | undefined)?.userId ?? null });
-/** WS4: an evidence request: its fields, and (phase 4c follow-up) the co-requesters still on it, by user id. */
+/** WS4: an evidence request: its fields, and (phase 4c follow-up) the co-requesters still on it (not withdrawn or removed), by user id. */
 const requestView = (x: Obj): Obj => ({ status: x.status, assigneeId: x.assigneeId, due: x.due, types: x.types, evidenceIds: x.evidenceIds, engagementId: x.engagementId ?? null,
-  coRequesterIds: arr(x.coRequesters).filter((c) => !c.withdrawn).map((c) => c.userId) });
+  coRequesterIds: arr(x.coRequesters).filter((c) => !c.withdrawn && !c.removed).map((c) => c.userId) });
 const GENERIC = ["status", "ownerId", "assigneeId", "sev", "severity", "dueDate", "due", "tier", "result", "stage"];
 /** The record kinds that have a record page (and so an Activity tab), with their actions and key fields. Others get no record reference
  *  unless the route names one. */
