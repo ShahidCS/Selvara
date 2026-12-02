@@ -1145,12 +1145,12 @@
         "admin": "WS4: an evidence request for this control to an eligible colleague (never themselves), with a due date and instructions; also the bulk action, one request per selected control.",
         "owner": "Same as admin.",
         "analyst": "Before phase 4b analysts could send the owner a notice; requesting evidence now needs a company admin or owner.",
-        "auditor": "Phase 4c: only for a control shared with their live engagement (404 otherwise, also per control through the bulk action, which their screens do not offer)."
+        "auditor": "Phase 4c: only for a control shared with their live engagement (404 otherwise, also per control through the bulk action, which their screens do not offer). Follow-up: a duplicate of an open request someone else made joins it as a co-requester (the bulk outcome says joined ER-n); also from the Request evidence shortcut beside a shared control that needs evidence on the engagement page."
       },
       "sources": [
         {
           "file": "front-end/src/server/ws/assurance.ts",
-          "find": "if (action === \"evidence-request\") return createRequest(d, me, { ...r.body, controlId: id, fw: undefined, ref: undefined });",
+          "find": "if (action === \"evidence-request\") return createRequest(d, me, { ...r.body, controlId: id, fw: undefined, ref: undefined, engagementId: undefined, title: undefined });",
           "what": "the control route creates an evidence request"
         },
         {

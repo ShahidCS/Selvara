@@ -196,7 +196,8 @@
     "**Company Admin or Owner** shares controls, evidence items and policies with the engagement → the auditor can open only those records (plus the engagement's framework) in Controls, Evidence, Policies and Frameworks; anything else answers 404.",
     "**External Auditor** raises an information request → the engagement's creator is notified → **Company Admin or Owner** responds → the auditor (or management, once answered) closes it.",
     "**External Auditor** drafts a finding (title, severity, recommendation) → the creator is notified → **Company Admin or Owner** accepts it (a real issue is created, owned by the accepting manager, due in 14 days, linked to the finding) or declines it with a reason → the auditor is notified.",
-    "**Company Admin or Owner** completes the engagement (\"Complete & end auditor access\" while access is live) → refused while drafts await a decision or IRs are open; a reason is required if findings or PBC items are still open → access ends, answered IRs close, the engagement is locked."
+    "**Company Admin or Owner** completes the engagement (\"Complete & end auditor access\" while access is live) → refused while drafts await a decision or IRs are open; a reason is required if findings or PBC items are still open → access ends, answered IRs close, the engagement is locked.",
+    "Phase 4c follow-up: **External Auditor** (live access) or **Company Admin or Owner** chooses Request evidence on the engagement page (or Request evidence beside a shared control that needs evidence) → an evidence request (Evidence section 20) → the assignee submits → the evidence is shared with the engagement"
   ],
   "sod": [
     "Role separation by design: only the External Auditor drafts findings and raises information requests (auditor-only routes refuse every other role); only management (Company Admin or Owner) accepts or declines findings, answers requests, moves stages, grants and ends access. An auditor cannot create issues, advance stages, freeze populations or change PBC status.",
@@ -351,7 +352,7 @@
     },
     {
       "q": "How is evidence requested?",
-      "a": "Two channels. (1) PBC requests: management (Admin/Owner) adds text requests with an owner and cycles their status Requested → Outstanding → Received; the owner gets an in-app notice. (2) Information requests: only the assigned External Auditor raises them while access is live; management responds (5+ characters); the auditor closes any request, management can close only answered ones. Neither carries files: the auditor sees evidence only when management shares the Evidence item."
+      "a": "Two channels. (1) PBC requests: management (Admin/Owner) adds text requests with an owner and cycles their status Requested → Outstanding → Received; the owner gets an in-app notice. (2) Information requests: only the assigned External Auditor raises them while access is live; management responds (5+ characters); the auditor closes any request, management can close only answered ones. Neither carries files: the auditor sees evidence only when management shares the Evidence item. (3) Evidence requests (WS4): the auditor, or management, may ask a named person for evidence of a shared control, a requirement of the engagement's framework or (phase 4c follow-up) the engagement itself (\"Q3 board minutes\"); what is submitted for an engagement-level request is shared with the engagement automatically. An auditor's request that repeats an open one joins it as a co-requester."
     },
     {
       "q": "Who drafts findings and who confirms them?",
@@ -916,7 +917,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Known control, evidence or policy ids, and risk register snapshots (shared only this way, GAP-021); at most 500 per kind; not on a completed engagement."
+        "admin": "Known control, evidence or policy ids, and risk register snapshots (shared only this way, GAP-021); at most 500 per kind; not on a completed engagement. Phase 4c follow-up: evidence submitted for an engagement-level evidence request is shared with that engagement by the same path, recorded with the assignee as actor."
       },
       "sources": [
         {
@@ -933,6 +934,43 @@
           "file": "front-end/src/server/ws/audits.ts",
           "find": "\"POST ws/audits/:id/snapshots\": shareSnapshot",
           "what": "share or unshare a snapshot"
+        }
+      ]
+    },
+    {
+      "action": "Request evidence for the engagement (evidence request)",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "C",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Phase 4c follow-up: from the engagement page, for any engagement of the company that is not complete: a title (\"Q3 board minutes\"), the assignee, a due date, instructions and optional expected types (Evidence section 20 rules). The submitted evidence is shared with the engagement (audit.shared.added).",
+        "owner": "Same as admin.",
+        "auditor": "Phase 4c follow-up: only their own engagement while access is live (another engagement: 404; none live: 403). One open request per assignee, engagement and title; a duplicate of someone else's joins it as a co-requester. No reviewer is named for it: a Company Admin assigns one. When the engagement is no longer live they lose sight of it; it stays for the assignee and the Company Admins, who may cancel it."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/evidenceRequests.ts",
+          "find": "if (engagementId) { // decision B: an engagement of the company, not complete (an auditor's is live: checked above)",
+          "what": "an engagement of the company, not complete"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "export async function addShared(",
+          "what": "the submitted evidence is shared as management shares it"
+        },
+        {
+          "file": "front-end/src/server/ws/evidenceRequests.ts",
+          "find": "const r = arec ? await addShared(t, arec, \"evidence\", ev.id,",
+          "what": "on submission"
         }
       ]
     },
