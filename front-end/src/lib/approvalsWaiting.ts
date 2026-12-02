@@ -73,6 +73,14 @@ export function actionableFor(role: string): Actionable {
     if (((DATA as any).evidenceRequests ?? []).some((q: any) => (e.requestIds ?? []).includes(q.id) && isSamePerson(q.assignee, me))) continue;
     tasks.push({ id: `review:${e.id}`, kind: "evidence-review", title: `Review evidence ${e.id} ${e.name}`, detail: `v${e.ver}, collected by ${e.by}`, path: `/ws/evidence/${encodeURIComponent(e.id)}`, due: null, decision: true, sev: "Medium" });
   }
+  // phase 4c: evidence for an external auditor's request with no reviewer yet: a company admin assigns one (as the server's list)
+  if (modAllowed(role, "ws", "evidence") && hasRole(role, "admin")) {
+    const byAuditor = new Set(((DATA as any).evidenceRequests ?? []).filter((q: any) => q.byAuditor).map((q: any) => q.id));
+    if (byAuditor.size) for (const e of DATA.evidence as any[]) {
+      if (e.reviewer?.name || (e.review?.status ?? "Pending review") !== "Pending review" || !(e.requestIds ?? []).some((id: string) => byAuditor.has(id))) continue;
+      tasks.push({ id: `assign-reviewer:${e.id}`, kind: "evidence-review", title: `Assign a reviewer: evidence ${e.id} ${e.name}`, detail: `v${e.ver}, for an external auditor's evidence request; collected by ${e.by}`, path: `/ws/evidence/${encodeURIComponent(e.id)}`, due: null, decision: false, sev: "Medium" });
+    }
+  }
   return actionable(tasks, acks, today);
 }
 /** How many decisions are waiting for this person (the header pill and My Work's "Decisions waiting"). */

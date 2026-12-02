@@ -1,5 +1,6 @@
 /* Evidence requests (WS4) in the browser, shared by Controls, Frameworks, Evidence and My Work. Contract: docs/security/SOD_MATRIX.md section
- * 20. Production (API mode): every call goes to the server (server/ws/evidenceRequests.ts), which decides and audits; the workspace then
+ * 20. Phase 4c: an external auditor requests too (only within their live engagement scope; never the reviewer), and the company decides when
+ * Overdue starts (the end of the due day or a time of day on it). Production (API mode): every call goes to the server (server/ws/evidenceRequests.ts), which decides and audits; the workspace then
  * reloads. The demonstration build runs the same rules (lib/evidenceRequests.ts) over its in-memory data, with the personas as people and
  * in-app notices kept in this tab (lib/demoNotices.ts). Nothing here is the control: a refusal is explained before the server is asked. */
 import { DATA } from "@/lib/data";
@@ -11,11 +12,13 @@ import { keepDemoFile, dropDemoFile } from "@/lib/demoFiles";
 import { sizeText } from "@/lib/uploadPolicy";
 import { notifyDemo } from "@/lib/demoNotices";
 import {
-  ER_ASSIGNEE_ROLES, ER_ID, ER_LIBRARY_ROLES, ER_REMINDER, ER_TYPES_BAD, ER_VIEW_ROLES, erAssigneeBlock, erCancelBlock, erDueBlock, erEvidenceType, erInstructionsBlock,
-  erPath, erReassignBlock, erReminderNow, erRequestBlock, erReviewerBlock, erStatusNow, erSubmitBlock, erTitle, erTypeBlock, erTypesOf, erUploadBlock, type ErStatus,
+  ER_ASSIGNEE_ROLES, ER_ID, ER_LIBRARY_ROLES, ER_NO_ENGAGEMENT, ER_OVERDUE_AT, ER_OVERDUE_AT_BAD, ER_REMINDER, ER_TYPES_BAD, ER_VIEW_ROLES, erAssigneeBlock, erAuditor, erCancelBlock,
+  erDeadlineBlock, erDueAt, erDueBlock, erDuplicateBlock, erEvidenceType, erInScope, erInstructionsBlock, erOverdueAtOf, erOverdueAtText, erPath, erPathFor, erReassignBlock,
+  erReminderNow, erRequestBlock, erReviewerBlock, erStatusNow, erSubmitBlock, erTitle, erTypeBlock, erTypesOf, erUploadBlock, type ErOverdueAt, type ErStatus,
 } from "@/lib/evidenceRequests";
-import { endOfLocalDay, localDayOf } from "@/lib/rulesWs";
-import { effectiveZone } from "@/lib/timeZone";
+import { localDayOf } from "@/lib/rulesWs";
+import { effectiveZone, validZone, zoneStore } from "@/lib/timeZone";
+import { auditorScope } from "./audits";
 import { viaApi } from "./http";
 import { wsPost, wsUpload } from "./ws";
 
@@ -23,7 +26,9 @@ import { wsPost, wsUpload } from "./ws";
 export interface ErFile { id: string; name: string; size: string; by: string; at: string; can?: { view: boolean; download: boolean }; localId?: string }
 export interface EvRequest {
   id: string; title: string; controlId: string | null; controlTitle: string | null; fw: string | null; ref: string | null;
-  requester: string; assignee: string; requesterId?: string; assigneeId?: string; due: string; dueAt: number; instructions: string; types: string[]; status: ErStatus;
+  requester: string; assignee: string; requesterId?: string; assigneeId?: string; due: string; dueAt: number;
+  /** phase 4c: the deadline's time of day ("HH:MM") when the company set one; null or missing: the end of the due day */ dueTime?: string | null;
+  /** phase 4c: asked by an external auditor */ byAuditor?: boolean; instructions: string; types: string[]; status: ErStatus;
   evidenceIds: string[]; drafts: ErFile[];
   submissions: { n: number; at: string; by: string; evidenceId: string; ver: number; files: ErFile[]; note: string }[];
   rejection: { reason: string; by: string; at: string; evidenceId: string } | null; cancelled: { reason: string; by: string; at: string } | null;
@@ -31,8 +36,9 @@ export interface EvRequest {
   /** the demonstration: when the reminder and the overdue notice were sent (once each per due date) */ notified?: { reminder: number | null; overdue: number | null };
   _v?: number; _stamps?: unknown;
 }
-/** The company's reminder setting (days before the due date), as the server last sent it. */
-export const erMeta = createStore<{ reminderDays: number }>({ reminderDays: ER_REMINDER.default });
+/** The company's settings (reminder days before the due date; when Overdue starts), as the server last sent them; for an external auditor in
+ *  production, the people they may ask (names and opaque references: an auditor never receives member ids or the member list). */
+export const erMeta = createStore<{ reminderDays: number; overdueAt: ErOverdueAt; assignees: { id: string; name: string }[] }>({ reminderDays: ER_REMINDER.default, overdueAt: ER_OVERDUE_AT.default, assignees: [] });
 const enc = encodeURIComponent;
 const PRODUCTION = (process.env.NEXT_PUBLIC_API_MODE || "mock") === "http" && !!process.env.NEXT_PUBLIC_API_BASE_URL;
 const base = (role: string) => role.replace(/\d+$/, "");
@@ -45,10 +51,19 @@ const tz = () => { try { return effectiveZone(); } catch { return undefined; } }
 /** The people who may be asked (production: the company's active members with My Work; the demonstration: the company's personas). */
 export interface ErPerson { id: string; name: string; role: string }
 export function eligibleAssignees(members: { id: string; name: string; role: string }[] = []): ErPerson[] {
+  // an external auditor in production: the server's list of eligible people (already filtered; references, never member ids)
+  if (PRODUCTION && erAuditor(me().base)) return erMeta.get().assignees.map((p) => ({ ...p, role: "member" })).filter((p) => !isSamePerson(p.name, me().name));
   const list = PRODUCTION ? members : ROLES.filter((r) => r.tenant && r.spaces.includes("ws")).map((r) => ({ id: r.person, name: r.person, role: base(r.id) }));
   return list.filter((p) => (ER_ASSIGNEE_ROLES as readonly string[]).includes(base(p.role)) && !isSamePerson(p.name, me().name)).sort((a, b) => a.name.localeCompare(b.name));
 }
-export const whyCannotRequest = (): string | null => erRequestBlock(me().base);
+/** Why this person may not request evidence: their role, or (an external auditor) no live engagement. Production: the server decides. */
+export function whyCannotRequest(): string | null {
+  const role = erRequestBlock(me().base); if (role) return role;
+  const s = erAuditor(me().base) ? auditorScope() : null; // null in production: the server checks the auditor's scope
+  return s && s.frameworks.size + s.controls.size + s.evidence.size + s.policies.size === 0 ? ER_NO_ENGAGEMENT : null;
+}
+/** The page of a request for the signed-in person (an external auditor's are under Evidence). */
+export const requestPath = (id: string) => erPathFor(id, me().base);
 export const canViewRequests = (role: string = me().roleId): boolean => (ER_VIEW_ROLES as readonly string[]).includes(base(role));
 export const inLibrary = (role: string = me().roleId): boolean => (ER_LIBRARY_ROLES as readonly string[]).includes(base(role));
 /** The requests this person sees: the Evidence library all of them, anyone else theirs (the server sends only those in production). */
@@ -57,6 +72,7 @@ export function visibleRequests(): EvRequest[] {
   sweepDemo();
   const all = (DATA as any).evidenceRequests as EvRequest[];
   if (PRODUCTION || inLibrary()) return all;
+  if (erAuditor(me().base)) { const s = auditorScope(); return s ? all.filter((x) => isSamePerson(x.requester, me().name) && erInScope(s, x)) : []; } // their own, in scope
   return all.filter((x) => isSamePerson(x.assignee, me().name) || isSamePerson(x.requester, me().name));
 }
 export const findRequest = (id: string): EvRequest | undefined => visibleRequests().find((x) => x.id === id);
@@ -70,7 +86,8 @@ export function whyCannot(x: EvRequest, what: "upload" | "submit" | "reassign" |
   return erCancelBlock({ status: x.status, requester: y.requester, role: me().base });
 }
 /** The demonstration's own files of a request for this person: the library all of them, the assignee their own. */
-const mineOnly = (x: EvRequest) => (inLibrary() ? x : { ...x, drafts: x.drafts.filter((f) => isSamePerson(f.by, me().name)), submissions: x.submissions.filter((s) => isSamePerson(s.by, me().name)) });
+const mineOnly = (x: EvRequest) => (inLibrary() ? x : erAuditor(me().base) ? { ...x, drafts: [] } // an external auditor: what was submitted for them, never drafts
+  : { ...x, drafts: x.drafts.filter((f) => isSamePerson(f.by, me().name)), submissions: x.submissions.filter((s) => isSamePerson(s.by, me().name)) });
 export const viewOf = (x: EvRequest): EvRequest => (PRODUCTION ? x : mineOnly(x));
 
 /* ---------------- the demonstration's sweep: overdue and reminders, once each ---------------- */
@@ -86,7 +103,7 @@ export function sweepDemo(now = Date.now()) {
       wsLog("evidence.request.overdue", `${x.id}: ${from} → Overdue; due ${x.due}`, "Control", "System");
       if (!x.notified.overdue) {
         x.notified.overdue = now;
-        for (const who of new Set([x.requester, controlOwner(x.controlId) ?? x.requester])) notifyDemo(who, `Overdue: ${x.assignee} has not submitted ${x.title} (due ${x.due}).`, erPath(x.id));
+        for (const who of new Set([x.requester, controlOwner(x.controlId) ?? x.requester])) notifyDemo(who, `Overdue: ${x.assignee} has not submitted ${x.title} (due ${x.due}).`, who === x.requester ? reqPath(x) : erPath(x.id));
         notifyDemo(x.assignee, `Overdue: ${x.title}, due ${x.due}. Upload and submit the evidence.`, erPath(x.id));
       }
     } else if (erReminderNow(x, now, days)) {
@@ -96,6 +113,19 @@ export function sweepDemo(now = Date.now()) {
     }
   }
 }
+
+/** The requester's page of a request (under Evidence when an external auditor asked). */
+const reqPath = (x: EvRequest) => erPathFor(x.id, x.byAuditor ? "auditor" : "");
+/** The demonstration's company zone for a set time of day (UTC when none is set, as on the server). */
+const companyZone = () => validZone(zoneStore.get().company) ?? undefined;
+/** A deadline under the company's setting as it is now: the end of the due day (in the viewer's zone, as before), or the set time of day. */
+function deadline(due: string): { dueAt: number; dueTime: string | null } {
+  const at = erMeta.get().overdueAt;
+  const dueAt = at === "end-of-day" ? erDueAt(due, at, tz()) : erDueAt(due, at, companyZone());
+  const late = erDeadlineBlock(dueAt, Date.now()); if (late) throw new SodError(late);
+  return { dueAt, dueTime: at === "end-of-day" ? null : at };
+}
+const personaRole = (name: string) => base(ROLES.find((r) => isSamePerson(r.person, name))?.id ?? "");
 
 /* ---------------- requesting ---------------- */
 export interface NewRequestInput { controlId?: string | null; fw?: string | null; ref?: string | null; assignee: ErPerson | null; due: string; instructions: string; types: string[] }
@@ -109,19 +139,27 @@ function checkInput(i: NewRequestInput) {
   if (!erTypesOf(i.types)) throw new SodError(ER_TYPES_BAD);
 }
 function createDemo(i: NewRequestInput): { id: string } {
+  const auditor = erAuditor(me().base);
+  if (auditor && !erRequestBlock(me().base)) { // phase 4c: an external auditor, only inside a live engagement's scope (as the server)
+    const s = auditorScope(); if (!s || s.frameworks.size + s.controls.size + s.evidence.size + s.policies.size === 0) throw new SodError(ER_NO_ENGAGEMENT);
+    const t = { controlId: i.controlId ?? null, fw: i.fw && i.ref ? i.fw : null };
+    if (!erInScope(s, t)) throw new SodError(t.controlId && !s.controls.has(t.controlId) ? "Control not found." : "Requirement not found.");
+  }
   checkInput(i);
   const list = (DATA as any).evidenceRequests as EvRequest[]; const who = i.assignee!;
   const c = i.controlId ? DATA.controls.find((x: any) => x.id === i.controlId) : null;
   if (i.controlId && !c) throw new SodError("Control not found.");
   const live = list.find((x) => ["Open", "Submitted", "Rejected", "Overdue"].includes(x.status) && isSamePerson(x.assignee, who.name) && x.controlId === (i.controlId ?? null) && (i.controlId ? true : x.fw === i.fw && x.ref === i.ref));
-  if (live) throw new SodError(`${who.name} already has an open request for this evidence (${live.id}).`);
+  if (live) throw new SodError(erDuplicateBlock(who.name, live.id, me().base));
+  const dl = deadline(i.due);
   let n = list.length + 1; while (list.some((x) => x.id === `ER-${n}`)) n++;
   const id = `ER-${n}`; const fw = (DATA.frameworks as any[]).find((f) => f.id === i.fw);
   const x: EvRequest = { id, title: erTitle({ controlId: i.controlId, controlTitle: c?.title ?? null, fw: i.fw, ref: i.ref, fwName: fw?.name }), controlId: i.controlId ?? null, controlTitle: c?.title ?? null,
-    fw: i.fw && i.ref ? i.fw : null, ref: i.fw && i.ref ? i.ref : null, requester: me().name, assignee: who.name, due: i.due, dueAt: endOfLocalDay(i.due, tz()), instructions: i.instructions.trim(), types: erTypesOf(i.types)!,
+    fw: i.fw && i.ref ? i.fw : null, ref: i.fw && i.ref ? i.ref : null, requester: me().name, assignee: who.name, due: i.due, dueAt: dl.dueAt, dueTime: dl.dueTime, ...(auditor ? { byAuditor: true } : {}),
+    instructions: i.instructions.trim(), types: erTypesOf(i.types)!,
     status: "Open", evidenceIds: [], drafts: [], submissions: [], rejection: null, cancelled: null, events: [{ status: "Open", at: isoNow(), by: me().name }], notified: { reminder: null, overdue: null } };
   list.unshift(x);
-  wsLog("evidence.request.created", `${id}: ${x.title}; assigned to ${who.name} by ${me().name}; due ${x.due}${x.types.length ? `; expects ${x.types.join(", ")}` : ""}`, "Control");
+  wsLog("evidence.request.created", `${id}: ${x.title}; assigned to ${who.name} by ${me().name}${auditor ? " (external auditor)" : ""}; due ${x.due}${dl.dueTime ? ` at ${dl.dueTime}` : ""}${x.types.length ? `; expects ${x.types.join(", ")}` : ""}`, "Control");
   notifyDemo(who.name, `${me().name} asked you for evidence: ${x.title}, due ${x.due}.`, erPath(id));
   bumpData();
   return { id };
@@ -178,14 +216,21 @@ function submitDemo(id: string, noteIn: string) {
   }
   ev.requestIds = [...new Set([...(ev.requestIds ?? []), id])];
   const contributors = [ev.by, ...ev.history.map((h: any) => h.by), ...ev.attachments.map((a: any) => a.by)];
-  const ok = (name?: string) => !!name && !contributors.some((c: string) => isSamePerson(c, name)) && !isSamePerson(name, x.assignee);
-  if (!ok(ev.reviewer?.name) && ok(x.requester)) { ev.reviewer = { name: x.requester, at, by: who }; wsLog("evidence.reviewer.assigned", `${ev.id} v${ev.ver}: ${x.requester} (the requester of ${id})`, "Control"); }
+  const ok = (name?: string) => !!name && !contributors.some((c: string) => isSamePerson(c, name)) && !isSamePerson(name, x.assignee) && !(x.byAuditor && isSamePerson(name, x.requester));
+  if (x.byAuditor) { // phase 4c (independence): never the auditor; the control's owner when they may review, else a company admin assigns one
+    if (!ok(ev.reviewer?.name)) {
+      const owner = controlOwner(x.controlId);
+      if (owner && ["admin", "owner"].includes(personaRole(owner)) && ok(owner)) { ev.reviewer = { name: owner, at, by: who }; wsLog("evidence.reviewer.assigned", `${ev.id} v${ev.ver}: ${owner} (the owner of ${x.controlId})`, "Control"); }
+      else if (ev.reviewer) { delete ev.reviewer; wsLog("evidence.reviewer.unassigned", `${ev.id} v${ev.ver}: the named reviewer may not review it now (a contributor or the assignee of ${id}); a company admin assigns one`, "Control"); }
+    }
+  } else if (!ok(ev.reviewer?.name) && ok(x.requester)) { ev.reviewer = { name: x.requester, at, by: who }; wsLog("evidence.reviewer.assigned", `${ev.id} v${ev.ver}: ${x.requester} (the requester of ${id})`, "Control"); }
   const from = x.status; x.status = "Submitted"; x.evidenceIds = [...new Set([...x.evidenceIds, ev.id])];
   x.submissions.push({ n: x.submissions.length + 1, at, by: who, evidenceId: ev.id, ver: ev.ver, files: files.map((f) => ({ ...f })), note });
   x.events.push({ status: "Submitted", at, by: who, ...(note ? { note } : {}) });
   wsLog("evidence.request.submitted", `${id}: ${from} → Submitted by ${who}; ${files.length} file${files.length === 1 ? "" : "s"} as ${ev.id} v${ev.ver}, waiting for review`, "Control");
-  notifyDemo(x.requester, `${who} submitted evidence for ${x.title} (${ev.id}). It is waiting for review.`, `/ws/evidence/${ev.id}`);
+  notifyDemo(x.requester, `${who} submitted evidence for ${x.title} (${ev.id}). It is waiting for review.`, x.byAuditor ? reqPath(x) : `/ws/evidence/${ev.id}`);
   if (ev.reviewer?.name && !isSamePerson(ev.reviewer.name, x.requester)) notifyDemo(ev.reviewer.name, `${who} submitted evidence ${ev.id} for ${x.title}. Review it.`, `/ws/evidence/${ev.id}`);
+  else if (x.byAuditor && !ev.reviewer) for (const r of ROLES.filter((p) => p.tenant && base(p.id) === "admin")) notifyDemo(r.person, `Evidence ${ev.id} for ${x.title} (requested by the external auditor ${x.requester}) needs a reviewer. Assign one.`, `/ws/evidence/${ev.id}`);
   bumpData();
   return { evidenceId: ev.id as string, ver: ev.ver as number };
 }
@@ -201,7 +246,7 @@ export function reassignRequest(id: string, to: ErPerson | null, reason: string,
     if (!to) throw new SodError("Choose who should provide the evidence.");
     const a = erAssigneeBlock({ role: to.role, self: isSamePerson(to.name, me().name), name: to.name }); if (a) throw new SodError(a);
     if (isSamePerson(to.name, x.assignee)) throw new SodError(`${to.name} is already assigned.`);
-    if (due && due !== x.due) { const d = erDueBlock(due, Date.now(), tz()); if (d) throw new SodError(d); x.due = due; x.dueAt = endOfLocalDay(due, tz()); x.notified = { reminder: null, overdue: null }; }
+    if (due && due !== x.due) { const d = erDueBlock(due, Date.now(), tz()); if (d) throw new SodError(d); const dl = deadline(due); x.due = due; x.dueAt = dl.dueAt; x.dueTime = dl.dueTime; x.notified = { reminder: null, overdue: null }; }
     else x.notified = { reminder: null, overdue: x.notified?.overdue ?? null };
     const old = x.assignee; for (const f of x.drafts) dropDemoFile(f.localId); const dropped = x.drafts.length; x.drafts = []; x.assignee = to.name;
     const from = x.status; if (x.status === "Overdue" && Date.now() < x.dueAt) x.status = x.rejection ? "Rejected" : "Open";
@@ -225,11 +270,21 @@ export function cancelRequest(id: string, reason: string) {
 }
 export function setReminderDays(days: number) {
   return viaApi(() => {
-    if (me().base !== "admin") throw new SodError("Only a company admin can change evidence request reminders.");
+    if (me().base !== "admin") throw new SodError("Only a company admin can change evidence request settings.");
     if (!Number.isInteger(days) || days < ER_REMINDER.min || days > ER_REMINDER.max) throw new SodError(`Choose from ${ER_REMINDER.min} (no reminder) to ${ER_REMINDER.max} days.`);
-    const before = erMeta.get().reminderDays; if (before !== days) { erMeta.set({ reminderDays: days }); wsLog("evidence.request.settings.changed", `Reminder before the due date: ${before} → ${days} day(s)${days === 0 ? " (off)" : ""}`, "Security"); }
+    const before = erMeta.get().reminderDays; if (before !== days) { erMeta.set({ ...erMeta.get(), reminderDays: days }); wsLog("evidence.request.settings.changed", `Reminder before the due date: ${before} → ${days} day(s)${days === 0 ? " (off)" : ""}`, "Security"); }
     bumpData(); return { reminderDays: days };
-  }, () => wsPost<{ reminderDays: number }>("/ws/evidence-request-settings", { reminderDays: days }).then((r) => { erMeta.set({ reminderDays: r.reminderDays }); return r; }));
+  }, () => wsPost<{ reminderDays: number; overdueAt: ErOverdueAt }>("/ws/evidence-request-settings", { reminderDays: days }).then((r) => { erMeta.set({ ...erMeta.get(), reminderDays: r.reminderDays, overdueAt: r.overdueAt }); return r; }));
+}
+/** Phase 4c: when Overdue starts, for requests made (or given a new due date) from now on: "end-of-day" or a time of day "HH:MM". */
+export function setOverdueAt(v: string) {
+  return viaApi(() => {
+    if (me().base !== "admin") throw new SodError("Only a company admin can change evidence request settings.");
+    const to = erOverdueAtOf(v); if (!to) throw new SodError(ER_OVERDUE_AT_BAD);
+    const before = erMeta.get().overdueAt;
+    if (before !== to) { erMeta.set({ ...erMeta.get(), overdueAt: to }); wsLog("evidence.request.settings.changed", `Overdue from: ${erOverdueAtText(before)} → ${erOverdueAtText(to)} (${companyZone() ?? "UTC"}; for requests made or given a new due date from now on)`, "Security"); }
+    bumpData(); return { overdueAt: to };
+  }, () => wsPost<{ reminderDays: number; overdueAt: ErOverdueAt }>("/ws/evidence-request-settings", { overdueAt: v }).then((r) => { erMeta.set({ ...erMeta.get(), reminderDays: r.reminderDays, overdueAt: r.overdueAt }); return r; }));
 }
 
 /* ---------------- the evidence review (the demonstration; the server does the same in production) ---------------- */
@@ -247,12 +302,12 @@ export function onEvidenceReviewedDemo(e: { id: string; ver: number; requestIds?
       x.status = "Accepted"; x.rejection = null; x.events.push({ status: "Accepted", at, by });
       wsLog("evidence.request.accepted", `${x.id}: ${e.id} v${e.ver} accepted by ${by}; request closed`, "Control");
       notifyDemo(x.assignee, `Accepted: your evidence for ${x.title}. The request is closed.`, erPath(x.id));
-      if (!isSamePerson(x.requester, by)) notifyDemo(x.requester, `${by} accepted the evidence for ${x.title}. The request is closed.`, erPath(x.id));
+      if (!isSamePerson(x.requester, by)) notifyDemo(x.requester, `${by} accepted the evidence for ${x.title}. The request is closed.`, reqPath(x));
     } else {
       x.status = "Rejected"; x.rejection = { reason: note, by, at, evidenceId: e.id }; x.events.push({ status: "Rejected", at, by, note });
       wsLog("evidence.request.returned", `${x.id}: ${e.id} v${e.ver} returned to ${x.assignee} by ${by}: ${note}`, "Control");
       notifyDemo(x.assignee, `Returned: ${x.title} needs changes. Read the reviewer's reason, then submit again.`, erPath(x.id));
-      if (!isSamePerson(x.requester, by)) notifyDemo(x.requester, `${by} returned the evidence for ${x.title} to ${x.assignee}.`, erPath(x.id));
+      if (!isSamePerson(x.requester, by)) notifyDemo(x.requester, `${by} returned the evidence for ${x.title} to ${x.assignee}.`, reqPath(x));
     }
   }
 }

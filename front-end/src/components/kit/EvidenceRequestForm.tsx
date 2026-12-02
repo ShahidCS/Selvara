@@ -13,6 +13,7 @@ import { ER_INSTRUCTIONS, erInstructionsBlock, type ErStatus } from "@/lib/evide
 import { dayAhead, dueProblem, eligibleAssignees, requestEvidence, requestEvidenceDemo, type ErPerson } from "@/services/evidenceRequests";
 import { runBulk, type BulkOutcome } from "@/services/bulk";
 import { scoped } from "@/services/audits";
+import { useGo } from "@/lib/route";
 
 /** A request's status in words and an icon (never colour alone). "Rejected" reads "Returned": it went back to the assignee. */
 const ER_CHIP: Record<ErStatus, [string, string, string]> = {
@@ -20,6 +21,18 @@ const ER_CHIP: Record<ErStatus, [string, string, string]> = {
   Rejected: ["bad", "back", "Returned"], Cancelled: ["neutral", "x", "Cancelled"], Overdue: ["bad", "alert", "Overdue"],
 };
 export function ErStatusChip({ s }: { s: ErStatus }) { const [cls, icon, label] = ER_CHIP[s] ?? ["neutral", "dot", s]; return <Chip cls={cls} icon={icon}>{label}</Chip>; }
+
+/** A message from the request rules, with the page of a request it names as a link (decision 5: a refusal names the open request). */
+export function ErMessage({ text }: { text: string }) {
+  const go = useGo();
+  // "ER-3 (/ws/work/ER-3)" becomes a link "ER-3" to that page
+  const parts = text.split(/(ER-\d{1,7} \(\/ws\/(?:work|evidence)\/ER-\d{1,7}\))/);
+  return <>{parts.map((s, i) => {
+    if (!(i % 2)) return s;
+    const [id, path] = [s.slice(0, s.indexOf(" ")), s.slice(s.indexOf("(") + 1, -1)];
+    return <a key={i} href={path} onClick={(e) => { e.preventDefault(); go(path); }}>{id}</a>;
+  })}</>;
+}
 
 export interface ErTarget { controlId?: string | null; fw?: string | null; ref?: string | null; /** what the request is for, in words */ label?: string }
 export function openRequestEvidence(L: LayerApi, target: ErTarget, done?: (id: string) => void) {
@@ -62,7 +75,7 @@ function RequestForm({ target, bulk, close, toast, done }: { target?: ErTarget; 
     try {
       if (bulk) {
         const o = await runBulk("controls.request-evidence", "Controls: request evidence", bulk, { assigneeId: who!.id, due, instructions: ins, types }, (id) => requestEvidenceDemo(id, { assignee: who, due, instructions: ins, types }));
-        setOut(o); toast(o.failed ? `${o.done} of ${bulk.length} requested; ${o.failed} not requested` : `Evidence requested for ${o.done} control${o.done === 1 ? "" : "s"}`, o.failed ? "info" : "ok");
+        setOut(o); toast(o.failed ? `${o.done} of ${bulk.length} requested; ${o.failed} skipped` : `Evidence requested for ${o.done} control${o.done === 1 ? "" : "s"}`, o.failed ? "info" : "ok");
       } else {
         const r = await requestEvidence({ controlId: target?.controlId ?? (ctl || null), fw: target?.fw ?? null, ref: target?.ref ?? null, assignee: who, due, instructions: ins, types });
         close(); toast(`Evidence requested from ${who!.name} (${r.id})`, "ok"); done?.(r.id);
@@ -72,9 +85,9 @@ function RequestForm({ target, bulk, close, toast, done }: { target?: ErTarget; 
   };
   if (out) return (
     <div data-testid="bulk-outcome">
-      <p style={{ marginTop: 0 }} role="status">{out.done} of {bulk!.length} controls requested{out.failed ? `; ${out.failed} not requested` : ""}.</p>
+      <p style={{ marginTop: 0 }} role="status">{out.done} of {bulk!.length} controls requested{out.failed ? `; ${out.failed} skipped` : ""}.</p>
       <ul style={{ margin: 0, paddingLeft: 0, listStyle: "none", display: "grid", gap: 6 }}>
-        {out.results.map((r) => <li key={r.id} style={{ display: "flex", gap: 6, alignItems: "baseline" }}><Icon name={r.ok ? "check" : "alert"} /><span><strong className="num">{r.id}</strong>: {r.ok ? "requested" : <span style={{ color: "var(--bad-ink)" }}>not requested. {r.error}</span>}</span></li>)}
+        {out.results.map((r) => <li key={r.id} style={{ display: "flex", gap: 6, alignItems: "baseline" }}><Icon name={r.ok ? "check" : "alert"} /><span><strong className="num">{r.id}</strong>: {r.ok ? "requested" : <span style={{ color: "var(--bad-ink)" }}>skipped. <ErMessage text={r.error ?? ""} /></span>}</span></li>)}
       </ul>
       <LayerFoot><button type="button" className="btn btn-primary" onClick={close}>Close</button></LayerFoot>
     </div>
@@ -106,7 +119,7 @@ function RequestForm({ target, bulk, close, toast, done }: { target?: ErTarget; 
           </div>
         ))}
       </fieldset>
-      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}><ErMessage text={err} /></p>
       <LayerFoot>
         <button type="button" className="btn btn-secondary" onClick={close}>Cancel</button>
         <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void go()}>{busy ? "Sending…" : bulk ? "Request evidence" : "Send request"}</button>

@@ -15,6 +15,9 @@ import { AttachFile, DeleteEvidence, NewVersion, ReasonModal } from "./EvidenceF
 import { RecordTabs } from "@/components/kit/ActivityPanel";
 import { When } from "@/components/ui";
 import { stampsOf } from "@/services/activity";
+import { requestPath } from "@/services/evidenceRequests";
+import { demoPeople, openBulkAssign } from "@/components/kit/BulkAssign";
+import { runBulk } from "@/services/bulk";
 
 /** Review state as a chip with icon and words. One name for the waiting state everywhere: "Pending review" (tab, KPI and chip). */
 export function ReviewChip({ status }: { status: string }) {
@@ -54,10 +57,15 @@ export function EvidenceDetail({ id }: { id: string }) {
   const review = (d: "Accepted" | "Rejected") => L.openModal(d === "Accepted" ? "Accept evidence" : "Reject evidence", (close) =>
     <ReasonModal title={`Collected by ${e.by}. You confirm you did not collect or change this evidence.`} label={d === "Accepted" ? "Review note (optional)" : "What needs fixing"} min={d === "Accepted" ? 0 : 10} confirm={d === "Accepted" ? "Accept" : "Reject"} close={close}
       run={async (r) => { await svc.reviewEvidence(id, d, r); return d === "Accepted" ? "Evidence accepted" : "Evidence rejected"; }} />);
+  // a reviewer for evidence nobody may review yet (phase 4c: evidence for an external auditor's request whose control owner cannot review it)
+  const assignReviewer = () => openBulkAssign(L, { title: "Assign reviewer", noun: "evidence item", ids: [String(e.id)],
+    pick: { label: "Reviewer", help: "A company admin or owner who did not collect, version or attach to the evidence, and is not the assignee of a request it answers. External auditors never review.", demoPeople: demoPeople() },
+    run: ({ person }) => runBulk("evidence.reviewer", "Evidence: assign reviewer", [String(e.id)], { reviewerId: person!.id }, (x) => svc.assignReviewerDemo(x, person!.name)) });
   const btn = (label: string, icon: string, why: string | null, onClick: () => void, cls = "btn-ghost", size = "sm") => <button className={`btn ${cls}${size ? " " + size : ""}`} disabled={!!why} title={why || undefined} onClick={onClick}><Icon name={icon} />{label}</button>;
 
   return (
     <Page title={e.name} sub={`${e.id}, ${e.type}, v${e.ver}`} back={back} acts={<>
+      {!writeWhy && !e.reviewer?.name && rv.status === "Pending review" ? btn("Assign reviewer", "user", null, assignReviewer, "btn-secondary", "") : null}
       {btn("Edit", "edit", writeWhy, () => go(`/ws/evidence/${encodeURIComponent(id)}/edit`), "btn-secondary", "")}
       {btn("Request deletion", "trash", delWhy, () => L.openModal("Request deletion", (close) => <DeleteEvidence id={id} close={close} />), "btn-ghost", "")}
     </>}>
@@ -131,7 +139,7 @@ export function EvidenceDetail({ id }: { id: string }) {
 
           <aside className="rec-side">
             <div className="card"><div className="c-head"><h2>Details</h2></div><div className="c-body">
-              <dl className="meta-grid"><dt>Type</dt><dd>{e.type}</dd><dt>Current version</dt><dd>v{e.ver}</dd><dt>Updated</dt><dd><When at={e.updated} /></dd><dt>Collected by</dt><dd>{e.by}</dd>{e.reviewer?.name ? <><dt>Reviewer</dt><dd>{e.reviewer.name}</dd></> : null}{(e.requestIds ?? []).length ? <><dt>Evidence request</dt><dd>{(e.requestIds as string[]).map((r, i) => <span key={r}>{i ? ", " : ""}<a href={`/ws/work/${encodeURIComponent(r)}`} onClick={(ev) => { ev.preventDefault(); go(`/ws/work/${encodeURIComponent(r)}`); }}>{r}</a></span>)}</dd></> : null}<dt>ID</dt><dd className="num">{e.id}</dd></dl>
+              <dl className="meta-grid"><dt>Type</dt><dd>{e.type}</dd><dt>Current version</dt><dd>v{e.ver}</dd><dt>Updated</dt><dd><When at={e.updated} /></dd><dt>Collected by</dt><dd>{e.by}</dd>{e.reviewer?.name ? <><dt>Reviewer</dt><dd>{e.reviewer.name}</dd></> : null}{(e.requestIds ?? []).length ? <><dt>Evidence request</dt><dd>{(e.requestIds as string[]).map((r, i) => <span key={r}>{i ? ", " : ""}<a href={requestPath(encodeURIComponent(r))} onClick={(ev) => { ev.preventDefault(); go(requestPath(encodeURIComponent(r))); }}>{r}</a></span>)}</dd></> : null}<dt>ID</dt><dd className="num">{e.id}</dd></dl>
             </div></div>
             <div className="card"><div className="c-head"><h2>Notes</h2></div><div className="c-body"><p className="field help" style={{ margin: 0 }}>{e.note || "No notes."}</p></div></div>
           </aside>

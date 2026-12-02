@@ -1,6 +1,8 @@
-/* WS4: one evidence request as a page (`/ws/work/ER-n`): what is asked, by whom and by when; the assignee's files and submission; the
-   requester's reassign and cancel; the request's Activity. A person outside the Evidence library sees only their own request and uploads (the
-   server sends nothing else). Every action asks the service, which the server checks again (production). */
+/* WS4: one evidence request as a page (`/ws/work/ER-n`; an external auditor's at `/ws/evidence/ER-n`, phase 4c): what is asked, by whom and
+   by when (the exact deadline when the company set a time of day); the assignee's files and submission; the requester's reassign and cancel;
+   the request's Activity. A person outside the Evidence library sees only their own request and uploads (the server sends nothing else); an
+   external auditor sees the requests they made and the files submitted for them. Every action asks the service, which the server checks
+   again (production). */
 import { useState, useSyncExternalStore } from "react";
 import { DocGrid, Empty, Icon, Page, When } from "@/components/ui";
 import { Attachment } from "@/components/kit/Attachment";
@@ -16,7 +18,7 @@ import { useGo } from "@/lib/route";
 import { wsLog } from "@/lib/audit";
 import { demoFile } from "@/lib/demoFiles";
 import { safeFileName } from "@/lib/security";
-import { ER_NOTE_MAX } from "@/lib/evidenceRequests";
+import { ER_NOTE_MAX, erAuditor } from "@/lib/evidenceRequests";
 import { acceptFor } from "@/lib/uploadPolicy";
 import { memberFile } from "@/services/files";
 import { stampsOf } from "@/services/activity";
@@ -28,12 +30,13 @@ const daysLeft = (dueAt: number) => Math.ceil((dueAt - Date.now()) / 86_400_000)
 export function EvidenceRequestPage({ id }: { id: string }) {
   useData(); const role = useApp((s) => s.role);
   const L = useLayer(); const go = useGo();
-  const back = { href: "/ws/work", label: "My Work" };
+  const auditor = erAuditor(role);
+  const back = auditor ? { href: "/ws/evidence", label: "Evidence" } : { href: "/ws/work", label: "My Work" };
   const found = findRequest(id);
   if (!found) return <Page title="Evidence request not found" back={back}><Empty icon="evidence" title="No such request">There is no evidence request &ldquo;{id}&rdquo; for you. It may have been reassigned to someone else, or the link may be wrong.</Empty></Page>;
   const x = viewOf(found); const you = youOf(found);
   const upWhy = whyCannot(found, "upload"); const subWhy = whyCannot(found, "submit"); const reWhy = whyCannot(found, "reassign"); const caWhy = whyCannot(found, "cancel");
-  const left = daysLeft(x.dueAt); const canControls = modAllowed(role, "ws", "controls"); const canEvidence = modAllowed(role, "ws", "evidence");
+  const left = daysLeft(x.dueAt); const canControls = modAllowed(role, "ws", "controls"); const canEvidence = modAllowed(role, "ws", "evidence") && !auditor; // an auditor sees evidence only when shared
   const fileRef = (f: ErFile) => {
     const name = safeFileName(f.name);
     return API_ON ? { name, base: memberFile("evidence-request", id, f.id), can: f.can }
@@ -92,7 +95,7 @@ export function EvidenceRequestPage({ id }: { id: string }) {
             <div className="card"><div className="c-head"><h2>Details</h2></div><div className="c-body">
               <dl className="meta-grid">
                 <dt>Status</dt><dd><ErStatusChip s={x.status} /></dd>
-                <dt>Due</dt><dd><When at={x.due} />{["Open", "Rejected"].includes(x.status) ? <span className="sub"> ({left > 0 ? `${left} day${left === 1 ? "" : "s"} left` : "due today"})</span> : null}</dd>
+                <dt>Due</dt><dd data-testid="er-due">{x.dueTime ? <When at={x.dueAt} /> : <><When at={x.due} /><span className="sub">, end of day</span></>}{["Open", "Rejected"].includes(x.status) ? <span className="sub"> ({left > 0 ? `${left} day${left === 1 ? "" : "s"} left` : "due today"})</span> : null}</dd>
                 {x.controlId ? <><dt>Control</dt><dd>{canControls ? <a href={`/ws/controls/${encodeURIComponent(x.controlId)}`} onClick={(e) => { e.preventDefault(); go(`/ws/controls/${encodeURIComponent(x.controlId!)}`); }}>{x.controlId}</a> : x.controlId} {x.controlTitle}</dd></> : null}
                 {x.fw && x.ref ? <><dt>Requirement</dt><dd>{x.ref} ({x.fw})</dd></> : null}
                 <dt>Requested by</dt><dd>{x.requester}</dd><dt>Assigned to</dt><dd>{x.assignee}</dd><dt>ID</dt><dd className="num">{x.id}</dd>
