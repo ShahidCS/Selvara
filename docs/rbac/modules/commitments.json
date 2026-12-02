@@ -508,13 +508,13 @@
         },
         {
           "file": "front-end/src/server/ws/exports.ts",
-          "find": "const g = guardBody(r.route ?? \"POST ws/exports/:dataset\", { cells: raw });",
-          "what": "phase 3c-1: credential-named columns and secret-looking values never leave in the file"
+          "find": "const found = findSecretCells(ds.columns, out, cells);",
+          "what": "phase 3c-1: credential-named columns stay empty; phase 3c-1c: a secret-looking value refuses the export for a company admin's review, never shown"
         },
         {
           "file": "front-end/src/server/ws/exports.ts",
-          "find": "await tx(d, c, (t) => t.audit(\"data.exported\",",
-          "what": "audited (data.exported: dataset, filters, row count, file name) before the file is sent"
+          "find": "await t.audit(\"data.exported\",",
+          "what": "audited (data.exported: dataset, filters, row count, file name, a cut at the store's limit) before the file is sent"
         },
         {
           "file": "front-end/src/lib/exportDatasets.ts",
