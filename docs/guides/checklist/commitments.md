@@ -30,3 +30,5 @@ Source: lines 3479-3495 (`INCIDENT`, `STANDARD_TERMS`, `REND.commitments`, incid
 **Security notes (additions):** the incident is a single global flag (no per tenant); the real API must use server time for the clock, tie it to the tenant and write the immutable legal-obligation log entry itself.
 
 > Wave F update: a summary strip (commitments, standard terms, incident mode) sits above the tables.
+
+**Phase 3c-1**: the Commitments table has the toolbar Export (id, commitment, detail, status, reviewed by). The server builds the file from the module's own list for that person (an External Auditor: only within a live engagement, and only what it shares), with the table's tab, search and filters, formula-safe cells, credential-named columns and secret-looking values kept out, and records `data.exported`. Default permission: Company Admin and Owner where the role opens the module (Team & Rules › Export permissions). No step-up by default; a company admin may add one at once (Team & Rules › Export permissions › Step-up before export).

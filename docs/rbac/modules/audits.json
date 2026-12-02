@@ -727,11 +727,56 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Draft engagement report (text) and the risk register snapshots management shared with the engagement (GAP-021).",
+        "admin": "Export in the table toolbar (phase 3c-1): the server builds the file from the module's list (filters applied), audited data.exported; no step-up by default (a company admin may add one at once). Draft engagement report (text) and the risk register snapshots management shared with the engagement (GAP-021).",
         "owner": "As admin (including risk snapshots, which the Risk module itself limits to admins; see gap).",
-        "auditor": "Only for their own engagement while access is live: the draft report and the risk snapshots management shared with that engagement (member ids removed). Otherwise 404."
+        "auditor": "Only their own engagements while access is live: the Audits table export (the list's own scope), the draft report and the risk snapshots management shared with that engagement (member ids removed). Otherwise 404."
       },
       "sources": [
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "\"POST ws/exports/:dataset\": exportRun",
+          "what": "WS3: the one table export, built by the server"
+        },
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "if (!canExportModule(settings, me.role, ds.module))",
+          "what": "the company's export permission for the module (deny by default; 403)"
+        },
+        {
+          "file": "front-end/src/lib/exportPolicy.ts",
+          "find": "export const DEFAULT_EXPORT_ROLES: readonly string[] = [\"admin\", \"owner\", \"auditor\"];",
+          "what": "default: Company Admin, Owner and External Auditor (where the role opens the module)"
+        },
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "for (const path of [ds.list, ...(ds.also ?? [])]) {",
+          "what": "rows from the module's own list routes, answered for this person (never a row the list would not show)"
+        },
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "const gate = await exportCheck(d, r, c, ds.module, ds.id);",
+          "what": "phase 3c-1: a step-up only when the company's step-up setting says so (no step-up by default for this dataset)"
+        },
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "const g = guardBody(r.route ?? \"POST ws/exports/:dataset\", { cells: raw });",
+          "what": "phase 3c-1: credential-named columns and secret-looking values never leave in the file"
+        },
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "await tx(d, c, (t) => t.audit(\"data.exported\",",
+          "what": "audited (data.exported: dataset, filters, row count, file name) before the file is sent"
+        },
+        {
+          "file": "front-end/src/lib/exportDatasets.ts",
+          "find": "id: \"audits\", label:",
+          "what": "phase 3c-1: the \"audits\" dataset (columns chosen: no secrets, names not emails)"
+        },
+        {
+          "file": "front-end/src/features/audits/AuditsModule.tsx",
+          "find": "const exportAud = useTableExport(\"audits\");",
+          "what": "the table offers Export"
+        },
         {
           "file": "front-end/src/server/ws/audits.ts",
           "find": "\"POST ws/audits/:id/report\": report",
@@ -746,6 +791,11 @@
           "file": "front-end/src/server/ws/audits.ts",
           "find": "if (!sharedSnapshotsOf(a).includes(s.id)) missing(\"Snapshot\");",
           "what": "only snapshots shared with the engagement"
+        },
+        {
+          "file": "front-end/src/components/ui/DataTable.tsx",
+          "find": "const selectable = !!p.bulk?.length; // WS3: selection only where a real bulk action exists",
+          "what": "no per-selection export: rows are selectable only for a bulk action"
         }
       ]
     },

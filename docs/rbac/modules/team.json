@@ -768,13 +768,13 @@
         },
         {
           "file": "front-end/src/server/ws/exports.ts",
-          "find": "const res = await runRoute(h, r, \"GET\", ds.list, {}, d);",
+          "find": "const res = await runRoute(h, r, \"GET\", path, {}, d);",
           "what": "rows from the module's own list route, answered for this person (never a row the list would not show)"
         },
         {
           "file": "front-end/src/server/ws/exports.ts",
-          "find": "const gate = await exportGate(d, r, c, ds.module, ds.sensitive ? exportPurpose(ds.id) : null); if (gate) return gate;",
-          "what": "sensitive datasets need a fresh step-up for this export (STEP_UP_REQUIRED)"
+          "find": "const gate = await exportCheck(d, r, c, ds.module, ds.id); if (\"refused\" in gate) return gate.refused;",
+          "what": "a fresh step-up for this export when the company's step-up setting says so (default on for this dataset; STEP_UP_REQUIRED)"
         },
         {
           "file": "front-end/src/server/stepup.ts",
@@ -1387,6 +1387,56 @@
           "what": "a second company admin"
         }
       ]
+    },
+    {
+      "action": "Change which exports need a step-up (Export permissions)",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Phase 3c-1 (owner decision D1 of phase 3): adding an export to the step-up list applies at once (export.stepup.tightened); taking one off is a request a different company admin approves (export.stepup.relax, export.stepup.relaxed); the requester never approves. Default: personal data and the workspace's configuration. The server decides every export from the setting."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "\"POST ws/export-settings/step-up\": stepUpSet",
+          "what": "the setting (company admins only)"
+        },
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "if (added.length) { // stricter: at once",
+          "what": "stricter at once, audited with before and after"
+        },
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "registerFourEyes(EXPORT_STEPUP_RELAX_KIND, {",
+          "what": "relaxing through the four-eyes engine, applied only on approval"
+        },
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "invalid(\"A request to take exports off the step-up list is already waiting.\")",
+          "what": "one waiting request at a time"
+        },
+        {
+          "file": "front-end/src/lib/exportDatasets.ts",
+          "find": "export function needsStepUp(s: unknown, id: string): boolean {",
+          "what": "deny by default: an unknown export, or a missing or malformed decision, keeps the default"
+        },
+        {
+          "file": "front-end/src/server/ws/exportSettings.ts",
+          "find": "const need = item !== null && needsStepUp(stepUp, item);",
+          "what": "the export gate reads the setting on every export"
+        }
+      ]
     }
   ],
   "gaps": [
@@ -1474,8 +1524,8 @@
         },
         {
           "file": "front-end/src/server/ws/exports.ts",
-          "find": "const gate = await exportGate(d, r, c, ds.module, ds.sensitive ? exportPurpose(ds.id) : null); if (gate) return gate;",
-          "what": "sensitive datasets need a fresh step-up for this export (STEP_UP_REQUIRED)"
+          "find": "const gate = await exportCheck(d, r, c, ds.module, ds.id); if (\"refused\" in gate) return gate.refused;",
+          "what": "a fresh step-up for this export when the company's step-up setting says so (default on for this dataset; STEP_UP_REQUIRED)"
         },
         {
           "file": "front-end/src/server/ws/exports.ts",

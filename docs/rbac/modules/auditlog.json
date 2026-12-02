@@ -466,7 +466,7 @@
         },
         {
           "file": "front-end/src/server/ws/audits.ts",
-          "find": "if (exporting) { const gate = await exportGate(d, r, c, \"auditlog\", exportPurpose(\"auditlog\")); if (gate) return gate; }",
+          "find": "if (exporting) { const gate = await exportGate(d, r, c, \"auditlog\", STEP_UP_AUDITLOG); if (gate) return gate; }",
           "what": "the export and the evidence package pass the export gate (permission and step-up)"
         }
       ]

@@ -690,7 +690,7 @@
         },
         {
           "file": "front-end/src/server/ws/exports.ts",
-          "find": "const res = await runRoute(h, r, \"GET\", ds.list, {}, d);",
+          "find": "const res = await runRoute(h, r, \"GET\", path, {}, d);",
           "what": "rows from the module's own list route, answered for this person (never a row the list would not show)"
         },
         {
