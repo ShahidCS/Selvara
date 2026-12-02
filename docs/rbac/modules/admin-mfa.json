@@ -846,6 +846,27 @@
       ],
       "risk": "L",
       "recommendation": "Run a scheduled sweep that marks overdue platform requests Expired and writes approval.<kind>.expired."
+    },
+    {
+      "id": "GAP-098",
+      "title": "The named super admin of an older admin MFA reset was not enforced",
+      "category": "Missing segregation of duties",
+      "description": "Before this fix: the Admin Console checked the named approver on the request found among the platform's newest 200 requests. A request outside that window was decided without the check, so another elevated super admin could approve an admin-level MFA reset that named someone else.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const row = await d.plat.approval(c.p.id, id);",
+          "what": "the request is read by its id"
+        },
+        {
+          "file": "front-end/tests/unit/paging1c-approvals.test.ts",
+          "find": "only the named super admin decides an admin MFA reset, even when 200 newer platform requests exist",
+          "what": "test"
+        }
+      ],
+      "risk": "H",
+      "recommendation": "Read the request by its id for every check that needs it.",
+      "fixed": "Unreleased (paging phases 1c and 1a)"
     }
   ]
 }

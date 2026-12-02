@@ -802,7 +802,7 @@
         },
         {
           "file": "front-end/src/server/ws/access.ts",
-          "find": "if (!privilegedRequest({ system, level }, (await t.list<Grant>(\"grant\")).map((x) => x.data))) {",
+          "find": "if (!(await privilegedAccess(t, { system, level }))) {",
           "what": "privileged access goes to a second approver"
         }
       ],
@@ -983,7 +983,7 @@
       "evidence": [
         {
           "file": "front-end/src/server/ws/access.ts",
-          "find": "if (!privilegedRequest({ system, level }, (await t.list<Grant>(\"grant\")).map((x) => x.data))) {",
+          "find": "if (!(await privilegedAccess(t, { system, level }))) {",
           "what": "only non-privileged access is recorded at once"
         },
         {
@@ -1092,6 +1092,32 @@
       "risk": "M",
       "recommendation": "Use the same privileged test for completion as for the review's scope (Admin-level account or privileged system).",
       "fixed": "v0.4.7 (#162)"
+    },
+    {
+      "id": "GAP-096",
+      "title": "An admin-level grant past the first 5,000 did not make its system privileged",
+      "category": "Missing segregation of duties",
+      "description": "Before this fix: whether an access request (or access recorded from elsewhere) needed a second approver looked for an admin-level grant on the same system among the oldest 5,000 grants a list returns. With more grants, a request on a system someone administers through a newer grant was approved by one person.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/access.ts",
+          "find": "await t.scan<Grant>(\"grant\", { adminLike: true }, (batch) => {",
+          "what": "every grant that may be admin-level is read"
+        },
+        {
+          "file": "front-end/src/server/ws/access.ts",
+          "find": "if (await privilegedAccess(t, q)) {",
+          "what": "the decision uses it"
+        },
+        {
+          "file": "front-end/tests/unit/paging1a-defects.test.ts",
+          "find": "an admin-level grant past the limit makes its system privileged: the access request needs a second approver",
+          "what": "test"
+        }
+      ],
+      "risk": "H",
+      "recommendation": "Decide privileged access from every grant (a targeted read), never from a capped list.",
+      "fixed": "Unreleased (paging phases 1c and 1a)"
     }
   ]
 }

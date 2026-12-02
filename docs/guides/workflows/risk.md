@@ -269,3 +269,5 @@ From the [gap report](../../rbac-gap-report.md):
 | GAP-034 | Low | Open | Recorded accepting authority is a free label |
 | GAP-035 | Low | Open | Import assigns owners without the role check used elsewhere |
 | GAP-036 | Low | Open | SOD matrix names analyst/admin as importers; owners can import too |
+| GAP-094 | High | Fixed in Unreleased (paging phases 1c and 1a) | A risk import updated risks past the first 5,000 without the second admin |
+| GAP-095 | Medium | Fixed in Unreleased (paging phases 1c and 1a) | A pending Board acceptance was cancelled when 200 newer requests existed |
