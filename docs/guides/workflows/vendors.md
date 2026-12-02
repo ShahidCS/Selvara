@@ -166,6 +166,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Send security questionnaire * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: One open questionnaire per vendor. To a member with the Vendor role, or by email (email set up, a work address, due in 3 to 60 days). · Control, Policy & Risk Owner: One open questionnaire per vendor. To a member with the Vendor role, or by email (email set up, a work address, due in 3 to 60 days). |
 | Reopen questionnaire for clarification * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only a submitted questionnaire; a note of 10+ characters; portal: chosen questions only, new link emailed. · Control, Policy & Risk Owner: Only a submitted questionnaire; a note of 10+ characters; portal: chosen questions only, new link emailed. |
 | Withdraw a four-eyes request * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only their own pending request. · Control, Policy & Risk Owner: Only their own pending request. |
+| View activity * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). |
 
 ## 6. Approval and segregation of duties
 

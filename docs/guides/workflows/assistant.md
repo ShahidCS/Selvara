@@ -152,6 +152,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Reject a change an acting agent applied * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
 | Revoke an MCP grant * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
 | Mark an AI draft as reviewed * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
+| View activity * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). |
 
 ## 6. Approval and segregation of duties
 

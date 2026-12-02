@@ -115,6 +115,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Request member MFA reset * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not for themselves; member must have MFA; three identity checks, reason from the list, details, ticket such as SEC-1234, named approver among other admins/owners; 24 h; two approvers for a privileged member. |
 | Offboard * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Immediate for a non-privileged person; a privileged person (admin/owner role or Admin-level grant) needs a second admin or owner within 72 h. The leaver's pending access requests are denied and any second approval still waiting on them is closed, so it cannot grant access later. Owned controls, policies, risks, open risk treatment actions, open issues and AI systems move to the chosen admin or owner in the same unit of work, counted in person.offboarded (GAP-037). · Control, Policy & Risk Owner: As Company Admin. |
 | Withdraw own MFA reset or offboarding request * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the requester, while pending. · Control, Policy & Risk Owner: Only the requester (offboarding requests), while pending. |
+| View activity * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). |
 
 ## 6. Approval and segregation of duties
 

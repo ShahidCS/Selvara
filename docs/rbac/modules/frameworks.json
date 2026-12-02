@@ -794,6 +794,53 @@
         }
       ],
       "extra": true
+    },
+    {
+      "action": "View activity",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "C",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Platform staff are refused by every workspace route (no company in the session).",
+        "support": "Platform staff are refused by every workspace route (no company in the session).",
+        "auditor": "Only their live engagements' frameworks and requirements; anything else is 404."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/activity.ts",
+          "find": "const read = wsRoute(h, null, async (d, r, c) => {",
+          "what": "GET ws/activity/:kind/:id (and /before/:n): deny by default"
+        },
+        {
+          "file": "front-end/src/server/ws/activity.ts",
+          "find": "if (!activityRoleAllowed(c.actor.role, kind) || !modAllowed(c.actor.role, k.mod)) return err(403, \"Not permitted.\");",
+          "what": "403 for a role without the whole record's view or the module"
+        },
+        {
+          "file": "front-end/src/server/ws/activity.ts",
+          "find": "if (!(await visible(t, c.actor, kind, id))) return null;",
+          "what": "404 for a record the person cannot see (another company, auditor scope, someone else's grant)"
+        },
+        {
+          "file": "front-end/src/lib/activity.ts",
+          "find": "  fw: { mod: ",
+          "what": "who may open fw Activity"
+        },
+        {
+          "file": "front-end/src/lib/activity.ts",
+          "find": "  \"fw-req\": { mod: ",
+          "what": "who may open fw-req Activity"
+        }
+      ]
     }
   ],
   "gaps": [

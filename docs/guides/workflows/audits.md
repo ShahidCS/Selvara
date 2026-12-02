@@ -184,6 +184,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Advance stage (short of Complete) * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Planned → Fieldwork → Reporting; the move is remembered for Undo. |
 | Undo stage move * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the latest move, only by the person who made it, only while the engagement is still at that stage, never back to Planned while access is live; a completed engagement stays locked. · Control, Policy & Risk Owner: As admin. |
 | Complete engagement (ends auditor access) * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Refused while a drafted finding awaits a decision or an information request is Open; reason of 10+ characters when findings are open or PBC items not Received; with live access it must be "Complete & end auditor access". · Control, Policy & Risk Owner: As admin. |
+| View activity * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). · External Auditor: Only their own engagement while their access is live; any other is 404. |
 
 ## 6. Approval and segregation of duties
 

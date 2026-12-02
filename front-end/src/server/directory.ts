@@ -101,8 +101,12 @@ export function refuse(a: ApprovalRow | undefined, actor: { id: string; role: st
 export const names = (a: ApprovalRow, extra?: string) => [...a.votes.map((v) => v.byName), ...(extra ? [extra] : [])].join(", ");
 
 const LIMIT = 500;
-export const auditSql = "insert into audit_log (at_ms, actor, action, target, cat, space, ip, tenant_id, actor_id) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)";
-export const auditArgs = (a: AuditRow) => [a.at, a.actor, a.action, a.target, a.cat, a.space, a.ip, a.tenantId ?? null, a.actorId ?? null];
+export const auditSql = "insert into audit_log (at_ms, actor, action, target, cat, space, ip, tenant_id, actor_id, record_kind, record_id, on_behalf_of, changes) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)";
+/** The entry's columns. The structured fields (0024) are written only together: a record needs both its kind and id. */
+export const auditArgs = (a: AuditRow) => {
+  const rec = a.recordKind && a.recordId ? [a.recordKind, a.recordId] : [null, null];
+  return [a.at, a.actor, a.action, a.target, a.cat, a.space, a.ip, a.tenantId ?? null, a.actorId ?? null, ...rec, a.onBehalfOf ?? null, a.changes && Object.keys(a.changes).length ? JSON.stringify(a.changes) : null];
+};
 const row = (r: Record<string, unknown>): MemberRow => ({ userId: String(r.user_id), person: String(r.person), email: String(r.email), role: String(r.role), status: r.status as MemberStatus, since: Number(r.created_ms), decidedAt: r.decided_ms == null ? undefined : Number(r.decided_ms) });
 
 export class PgDirectory implements Directory {

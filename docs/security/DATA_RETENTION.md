@@ -96,6 +96,13 @@ decision, 2026-11-26: this design in place of per-person encryption keys):
 3. **Entries written before migration 0014 (chain version 1)** hash the personal fields directly and cannot be changed. Erasure keeps them as
    they are under Art. 17(3)(b) and (e), restricted to admins and auditors, until their retention ends; the person is told so.
 4. Deleting a whole chain at the end of its period (or contract) is allowed and audited at the platform level.
+5. **What changed, field by field (chain version 3, migration 0024, WS7):** entries may also name their record, a delegator and the fields
+   that changed. People in them are user ids, never names or email addresses (an id is pseudonymous: erasure pseudonymises the profile it
+   points to, so Activity then shows "Former member · M-…"); statuses, dates and similar values are stored as they are. `changes` can hold
+   free text a person wrote (a not-applicable justification, a note), so it is committed through the same salted hash as the actor, target
+   and address, and `audit_redact_person` rewrites the person's name and address in it exactly as in the target (JSON-escaped, so it stays
+   valid JSON). The record, the delegator's id and the hash itself are not personal and are kept, so the chain still verifies after an
+   erasure. Values are clipped (300 characters a field, 40 fields).
 
 ## 6. Implementation status and gaps
 
@@ -104,7 +111,7 @@ decision, 2026-11-26: this design in place of per-person encryption keys):
 | Schedule, minimums, four-eyes shortening, legal hold (company workspace) | **Built on the server** (EDGE-19, migration 0016, controls GOV-03 and GOV-04): periods and holds per company in `tenant_settings.retention`, rules in `src/lib/retention.ts` (shared with the demonstration's `features/team/services/governance.ts`), routes `team/retention`; shorter periods and hold releases through the company approvals engine (`team-retention`, `team-hold`) |
 | Session, reset and code expiry | Built |
 | Account erasure and anonymisation | **Built** (EDGE-19, migration 0015, control ACC-29): platform super admins only, four-eyes, blocked at once, erased after 14 days. Differences from section 3: requests reach the platform through support (no self-service); the person must first be offboarded by every company; deleted (tombstoned) workspace records keep the name until their purge; the sign-in account is emptied and blocked rather than deleted, because records keep its id |
-| Erasable audit entries (section 5) | **Built** for entries written after migration 0014; older entries kept as section 5 says |
+| Erasable audit entries (section 5) | **Built** for entries written after migration 0014; older entries kept as section 5 says; version 3 entries' `changes` are redacted too (0024) |
 | Purge job (server, skips holds, audited) | **Built** (EDGE-19, migration 0017, control GOV-06): daily (Vercel Cron, `CRON_SECRET`); the database decides what is past its period and skips held kinds; report-only for its first 30 days; deletion is switched on with four-eyes between platform super admins (checked again by the database) and off at once; every run in the platform's audit log, every deletion in the company's, with ids; files named in deleted records are removed from storage. Covered: closed risks, issues and access reviews, removed evidence and its deletion records, superseded policy versions, rejected requests to join (marked from migration 0017; earlier ones are kept) and decided invitations, ended sessions, notices, CSP reports, expired short-lived entries. **Not covered yet:** audit log entries (counted only: removing entries from the hash chain needs a checkpoint design, owner decision open); evidence still in use (only removed evidence); records of other modules (vendors, audits, questionnaires) until their closed states are mapped |
 | End of contract (section 4) | **Built** (GAP-077, migration 0022, control ACC-15): close with four eyes, 30-day export window for admins and owners, cancellable with four eyes, then deleted by the purge job through `close_company_delete` (checks the approval and the 30 days itself; platform entry first; billing kept). Files not named in a record (none are kept by design) are not listed from storage |
 | Backups at most 35 days | Provider setting: to confirm |

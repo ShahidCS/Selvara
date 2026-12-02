@@ -169,8 +169,11 @@ export function assuranceRoutes(h: WsHelpers) {
       const reqs = await reqsOf(t, fw); if (!reqs) missing("Framework");
       if (!reqs!.some((x) => x[0] === req)) missing("Requirement");
       await control(t, ctrl);
+      const before = [...((await fwState(t, fw)).data.reqCtrl[req] ?? [])];
       await setMapping(t, fw, req, ctrl, on, c.actor.name);
-      await t.audit(on ? "framework.req.map" : "framework.req.unmap", `${fw} ${req} ${on ? "←" : "✕"} ${ctrl}`);
+      const after = (await fwState(t, fw)).data.reqCtrl[req] ?? [];
+      // WS7: the requirement is the record (its Activity), and the control's own Activity finds the entry through `controls`
+      await t.audit(on ? "framework.req.map" : "framework.req.unmap", `${fw} ${req} ${on ? "←" : "✕"} ${ctrl}`, "Control", false, { record: { kind: "fw-req", id: `${fw}:${req}` }, changes: { controls: { from: before, to: after } } });
       return ok();
     });
   });
@@ -182,11 +185,11 @@ export function assuranceRoutes(h: WsHelpers) {
     return tx(d, c, async (t) => {
       const reqs = await reqsOf(t, fw); if (!reqs) missing("Framework");
       if (!reqs!.some((x) => x[0] === req)) missing("Requirement");
-      const s = await fwState(t, fw);
+      const s = await fwState(t, fw); const was = s.data.na[req]?.reason ?? null;
       if (on) s.data.na[req] = { reason, by: c.actor.name, byId: c.actor.id, date: isoDayOf(t.now) };
       else if (s.data.na[req]) delete s.data.na[req]; else return ok();
       await saveFw(t, s);
-      await t.audit(on ? "framework.req.na" : "framework.req.applicable", `${fw} ${req}`);
+      await t.audit(on ? "framework.req.na" : "framework.req.applicable", `${fw} ${req}`, "Control", false, { record: { kind: "fw-req", id: `${fw}:${req}` }, changes: { notApplicable: { from: was, to: on ? reason : null } } });
       return ok();
     });
   });

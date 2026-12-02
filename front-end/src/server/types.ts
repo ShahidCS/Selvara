@@ -3,7 +3,12 @@
 export interface Profile { id: string; email: string; person: string; status: "Pending" | "Active" | "Rejected" | "Erased"; requestedAt: number; decidedBy?: string; reason?: string }
 export interface SessionRow { idHash: string; userId: string; device: string; ip: string; createdAt: number; lastSeen: number; expiresAt: number; revokedAt?: number; revokedWhy?: string; /** The company this session works in (null for platform staff). */ tenantId?: string | null }
 export interface NoticeRow { id: string; userId: string; at: number; text: string }
-export interface AuditRow { at: number; actor: string; action: string; target: string; cat: string; space: "ws" | "admin"; ip: string; /** Company log (null: platform log). */ tenantId?: string | null; actorId?: string | null }
+export interface AuditRow { at: number; actor: string; action: string; target: string; cat: string; space: "ws" | "admin"; ip: string; /** Company log (null: platform log). */ tenantId?: string | null; actorId?: string | null;
+  /** Structured fields (migration 0024, chain version 3): the record the entry is about, the person acted for by delegation, and what changed. */
+  recordKind?: string | null; recordId?: string | null; onBehalfOf?: string | null; changes?: AuditChanges | null;
+  /** The stand-ins only: an entry as it was written before 0024 (chain version 1 or 2), for tests of the older entries. */ legacyV?: 1 | 2 }
+/** What an entry changed, field by field. People are named by user id (fields ending in "Id" or "Ids"), never by name or address. */
+export type AuditChanges = Record<string, { from: unknown; to: unknown }>;
 export interface PasskeyRow { id: string; userId: string; publicKey: string; signCount: number; createdAt: number; label: string }
 export interface RecoveryRow { userId: string; salt: string; hash: string; usedAt?: number }
 

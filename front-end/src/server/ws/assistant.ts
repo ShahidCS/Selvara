@@ -400,7 +400,7 @@ export function assistantRoutes(h: WsHelpers) {
     if (a.status === "Active") { a.status = "Paused"; await t.update("agent", rec!.id, a, rec!.version); await t.audit("assistant.agent.paused", a.name, "System"); return ok({ agent: a, pending: false }); }
     if ((await pendingOf(t, ["assistant.agent.enable"])).some((x) => x.subject === a.id)) invalid("Enabling is already awaiting approval.");
     await t.request({ kind: "assistant.agent.enable", title: `Enable agent ${a.name} (${a.autonomy}, runs as ${a.runsAs})`, subject: a.id, payload: { id: a.id }, needs: 1, approverRoles: ["admin", "owner"], forbid: a.createdById && a.createdById !== c.actor.id ? [a.createdById] : [], ttlMs: TTL });
-    await t.audit("assistant.agent.enable_requested", a.name, "System");
+    await t.audit("assistant.agent.enable_requested", a.name, "System", false, { record: { kind: "agent", id: a.id } });
     return ok({ agent: a, pending: true });
   }));
   /** R33: stop every agent at once (the safe direction, so immediate), with a reason in the audit log. Pending requests to enable an agent are
@@ -439,7 +439,7 @@ export function assistantRoutes(h: WsHelpers) {
       a.lastRunAt = t.now; await t.update("agent", rec!.id, a, rec!.version);
       if (!items.length) {
         const id = `RUN-${await t.next("agent-run", 0)}`; await t.insert("agent-run", id, { id, ...base, change: "Nothing to do: no records match the trigger", draft: "", recipients: [], decision: "No change" } satisfies Run);
-        await t.audit("assistant.agent.run", `${a.name}: no records match "${a.trigger}"`, "System"); return { done: true as const, agent: a };
+        await t.audit("assistant.agent.run", `${a.name}: no records match "${a.trigger}"`, "System", false, { record: { kind: "agent", id: a.id } }); return { done: true as const, agent: a };
       }
       const names = await peopleNames(d, t, c.actor);
       const sent = prepare(s.mode, names, items.flatMap((x) => partsOf(x.ref, x.data)), (m) => ({
@@ -519,7 +519,7 @@ export function assistantRoutes(h: WsHelpers) {
       if (pend.some((x) => x.kind === "assistant.agent.autonomy" && x.subject === a.id)) invalid("Raising is already awaiting approval.");
       const s = await aiSettings(t); refuse(recordBlock(a, await runs(t), s.trackRecord));
       const ap = await t.request({ kind: "assistant.agent.autonomy", title: `Raise agent ${a.name} to ${to} (runs as ${a.runsAs})`, subject: a.id, payload: { id: a.id, from: a.autonomy, to, reason }, needs: approversFor(a), approverRoles: ["admin", "owner"], forbid: a.createdById && a.createdById !== c.actor.id ? [a.createdById] : [], ttlMs: TTL });
-      await t.audit("assistant.agent.autonomy_requested", `${a.name}: ${a.autonomy} → ${to} (${ap.id}; reason: ${reason})`, "System");
+      await t.audit("assistant.agent.autonomy_requested", `${a.name}: ${a.autonomy} → ${to} (${ap.id}; reason: ${reason})`, "System", false, { record: { kind: "agent", id: a.id } });
       return ok({ agent: a, approvalId: ap.id });
     });
   });

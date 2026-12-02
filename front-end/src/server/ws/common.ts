@@ -7,6 +7,7 @@ import { REAUTH_MS } from "@/lib/accountSecurity";
 import type { Ctx, Req, Res } from "../core";
 import type { Deps } from "../types";
 import { WsConflict, WsRefused, type Actor, type WsTx } from "./store";
+import { approvalRecord } from "./structured";
 
 type H = (d: Deps, r: Req) => Promise<Res>;
 export type WsHandler = (d: Deps, r: Req, c: Ctx & { actor: Actor }) => Promise<Res>;
@@ -90,5 +91,5 @@ export async function approvalsView(t: WsTx, kinds: string[], names: Map<string,
 }
 /** Marks pending requests of these kinds that ran out as Expired, once, with their audit entry. */
 export async function sweepApprovals(t: WsTx, kinds: string[]) {
-  for (const a of await t.approvals(kinds)) if (a.status === "Pending" && a.expiresAt <= t.now) { await t.setApproval(a.id, "Expired"); await t.audit(`approval.${a.kind}.expired`, `${a.title} (${a.id})`, "Approval", true); }
+  for (const a of await t.approvals(kinds)) if (a.status === "Pending" && a.expiresAt <= t.now) { await t.setApproval(a.id, "Expired"); await t.audit(`approval.${a.kind}.expired`, `${a.title} (${a.id})`, "Approval", true, { record: approvalRecord(a) }); }
 }

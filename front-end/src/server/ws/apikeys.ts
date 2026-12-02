@@ -210,7 +210,7 @@ export function apiRoutes(h: WsHelpers) {
     if (!w.approved) refuse("This webhook has not been approved by a second admin.");
     if (w.status !== "Active") invalid("This webhook is paused. Resume it to send a test event.");
     const out = await deliverOne(d, c.actor, w.id, "test.ping", { records: [] });
-    await tx(d, c, (t) => t.audit("webhook.tested", `${logSafeUrl(w.url)}: ${out.status || out.error}`, "System"));
+    await tx(d, c, (t) => t.audit("webhook.tested", `${logSafeUrl(w.url)}: ${out.status || out.error}`, "System", false, { record: { kind: "webhook", id: w.id } }));
     return ok({ status: out.status, ms: out.ms, error: out.error ?? (out.status >= 200 && out.status < 300 ? "" : `HTTP ${out.status}`) });
   });
   const toggleHook = route(async (d, r, c) => tx(d, c, async (t) => {

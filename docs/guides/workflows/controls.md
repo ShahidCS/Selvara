@@ -136,6 +136,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Run test / Sync all tests * | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | Company Admin: Re-stamps the last-run time and re-derives status; no test is executed. · Control, Policy & Risk Owner: Same as admin. · Risk Analyst: Same as admin. |
 | Record manual test result * | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: Manual tests only; note of at least 10 characters; not by the owner of a control the test covers. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
 | Request evidence from the control owner * | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | — |
+| View activity * | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ⚠️ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). · External Auditor: Only for records shared with a live engagement of theirs (and that engagement's framework); anything else is 404. |
 
 ## 6. Approval and segregation of duties
 

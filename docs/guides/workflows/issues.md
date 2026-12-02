@@ -107,6 +107,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Reopen a closed issue * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: The earlier verification is cleared (it stays in the audit log), so a High/Critical issue is verified again before it closes. · Control, Policy & Risk Owner: As Company Admin. |
 | Withdraw a closure proposal * | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the proposer, while pending. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
 | Record root cause, tasks and links * | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | — |
+| View activity * | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). |
 
 ## 6. Approval and segregation of duties
 

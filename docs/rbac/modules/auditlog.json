@@ -272,7 +272,7 @@
       "sources": [
         {
           "file": "front-end/src/server/ws/store.ts",
-          "find": "const entry = (a: Actor, at: number, action: string, target: string, cat = \"Control\", system = false): AuditRow =>",
+          "find": "const entry = (a: Actor, at: number, action: string, target: string, cat = \"Control\", system = false, s?: Structured): AuditRow =>",
           "what": "entry built from the session's actor"
         }
       ]

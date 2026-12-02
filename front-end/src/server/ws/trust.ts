@@ -378,7 +378,7 @@ export function trustRoutes(h: WsHelpers) {
     await t.insert("trust-resource", id, { id, name, access: "On request, NDA", status: "Active", editedBy: me.name, editedById: me.id, at: isoDayOf(t.now) } satisfies Resource);
     if (wantsPublic) {
       await t.request({ kind: "trust.publish", title: `Publish "${name.slice(0, 100)}" publicly`, subject: id, payload: { resourceId: id, mode: "new" }, needs: 1, approverRoles: ["admin", "owner"], forbid: [me.id], ttlMs: 24 * 3600_000 });
-      await t.audit("trust.resource.publish_requested", `${name} (public)`, "Policy");
+      await t.audit("trust.resource.publish_requested", `${name} (public)`, "Policy", false, { record: { kind: "trust-resource", id } });
     } else { await t.audit("trust.resource.published", name, "Policy"); await history(t, `${name} published on request, NDA`); }
     return { name, pending: wantsPublic, id };
   });
@@ -392,7 +392,7 @@ export function trustRoutes(h: WsHelpers) {
     if ((await pendingOf(t, TRUST_KINDS)).some((a) => a.payload.resourceId === x.id)) invalid("Publishing is already awaiting approval.");
     await t.request({ kind: "trust.publish", title: `Make "${x.name.slice(0, 100)}" public`, subject: x.id, payload: { resourceId: x.id, mode: "toggle" }, needs: 1, approverRoles: ["admin", "owner"],
       forbid: [x.editedById], ttlMs: 24 * 3600_000 });
-    await t.audit("trust.visibility.publish_requested", x.name, "Policy");
+    await t.audit("trust.visibility.publish_requested", x.name, "Policy", false, { record: { kind: "trust-resource", id: x.id } });
     return { name: x.name, access: x.access, pending: true };
   });
   /** The document's file (replacing any earlier one), checked and stored privately under the company. */

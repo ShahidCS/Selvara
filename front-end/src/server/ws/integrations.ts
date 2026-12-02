@@ -221,7 +221,7 @@ export function integrationRoutes(h: WsHelpers) {
     try { label = await p.test(ctxOf(d), { ...cfg, externalId: x.externalId ?? "", privateKey: x.sealedKey ?? "" }); }
     catch (e) {
       const why = e instanceof ProviderError ? e.message : "The provider's answer could not be read.";
-      await tx(d, c, (t) => t.audit("integration.connect_failed", `${p.name} (${x.id}): ${why}`, "System"));
+      await tx(d, c, (t) => t.audit("integration.connect_failed", `${p.name} (${x.id}): ${why}`, "System", false, { record: { kind: "integration", id: x.id } }));
       return invalid(`The connection test failed. ${why}`);
     }
     return tx(d, c, async (t) => {
@@ -286,7 +286,7 @@ export function integrationRoutes(h: WsHelpers) {
     try { got = await p.verify!.check(ctxOf(d, 20_000), code, d.site.origin); }
     catch (e) {
       const why = e instanceof ProviderError ? e.message : "The provider's answer could not be read.";
-      await tx(d, c, (t) => t.audit("integration.verify_failed", `${p.name} (${x.id}): ${why}`, "System")); return invalid(why);
+      await tx(d, c, (t) => t.audit("integration.verify_failed", `${p.name} (${x.id}): ${why}`, "System", false, { record: { kind: "integration", id: x.id } })); return invalid(why);
     }
     return tx(d, c, async (t) => {
       const rec = await load(t, id); const y = rec.data; if (y.nonce !== x.nonce) invalid("This sign-in link was already used. Start again from the connection.");

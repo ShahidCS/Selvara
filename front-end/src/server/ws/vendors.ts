@@ -175,7 +175,7 @@ export function vendorRoutes(h: WsHelpers) {
       if (q.crit === "Critical") {
         await t.request({ kind: "vendor.request.critical", title: `Onboard Critical-tier vendor ${q.name.slice(0, 80)} (${q.id})`, subject: q.id, payload: { reqId: q.id, firstApprover: c.actor.name }, needs: 1,
           approverRoles: ["admin", "owner"], forbid: [q.requesterId], ttlMs: VENDOR_CRITICAL_TTL_H * 3600_000 });
-        await t.audit("vendor.request.approval_requested", `${q.name} (Critical tier, first approval by ${c.actor.name}; a second approver is needed)`, "Vendor");
+        await t.audit("vendor.request.approval_requested", `${q.name} (Critical tier, first approval by ${c.actor.name}; a second approver is needed)`, "Vendor", false, { record: { kind: "vendor-request", id: q.id } });
         return ok({ ok: true, name: q.name, pending: true });
       }
       const v = await onboard(t, q, c.actor.name); await closeRequest(t, rec, "Approved", "");
@@ -228,7 +228,7 @@ export function vendorRoutes(h: WsHelpers) {
     if (v.tier === "Critical") {
       await t.request({ kind: "vendor.gate", title: `Approve onboarding gate for Critical-tier vendor ${v.name.slice(0, 80)}`, subject: v.id, payload: { vendorId: v.id, firstApprover: t.actor.name }, needs: 1,
         approverRoles: ["admin", "owner"], forbid: forbidOf(v), ttlMs: VENDOR_CRITICAL_TTL_H * 3600_000 });
-      await t.audit("vendor.gate.approval_requested", `${v.name} (Critical tier, first approval by ${t.actor.name}; a second approver is needed)`, "Vendor");
+      await t.audit("vendor.gate.approval_requested", `${v.name} (Critical tier, first approval by ${t.actor.name}; a second approver is needed)`, "Vendor", false, { record: { kind: "vendor", id: v.id } });
       return { name: v.name, pending: true };
     }
     v.gate = "Approved"; delete v.gateReason; if (v.status === "Needs evidence") v.status = "Active"; await save(t, rec);
@@ -250,7 +250,7 @@ export function vendorRoutes(h: WsHelpers) {
     if ((await pendingOf(t, ["vendor.waiver"])).some((a) => a.payload.vendorId === v.id)) invalid("A waiver is already awaiting approval for this vendor");
     await t.request({ kind: "vendor.waiver", title: `Waive ${type} for ${v.name.slice(0, 80)} until ${exp}`, subject: v.id, payload: { vendorId: v.id, type, reason, expires: exp }, needs: 1,
       approverRoles: ["admin", "owner"], forbid: forbidOf(v), ttlMs: 24 * 3600_000 });
-    await t.audit("vendor.waiver.requested", `${type} for ${v.name}`, "Vendor");
+    await t.audit("vendor.waiver.requested", `${type} for ${v.name}`, "Vendor", false, { record: { kind: "vendor", id: v.id } });
     return { type, name: v.name };
   });
   const finding = manage(async (_d, t, rec, b) => {
@@ -295,7 +295,7 @@ export function vendorRoutes(h: WsHelpers) {
     if ((await pendingOf(t, ["vendor.tier"])).some((a) => a.payload.vendorId === v.id)) invalid("A tier change is already awaiting approval for this vendor");
     await t.request({ kind: "vendor.tier", title: `Change tier of ${v.name.slice(0, 80)}: ${v.tier} → ${to}`, subject: v.id, payload: { vendorId: v.id, from: v.tier, to }, needs: 1,
       approverRoles: ["admin", "owner"], forbid: forbidOf(v), ttlMs: 24 * 3600_000 });
-    await t.audit("vendor.tier.change_requested", `${v.name}: ${v.tier} → ${to}`, "Vendor");
+    await t.audit("vendor.tier.change_requested", `${v.name}: ${v.tier} → ${to}`, "Vendor", false, { record: { kind: "vendor", id: v.id } });
     return { changed: true, pending: true, name: v.name, from: v.tier, to };
   });
   /** Sends the company's vendor questionnaire to the vendor's contact (a member with the Vendor role). */

@@ -124,6 +124,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Decide a review item (Keep or Revoke) * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not their own account; open review; each item decided once. · Control, Policy & Risk Owner: As Company Admin. |
 | Complete access review * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Every item decided. The creator cannot complete a review that contains a privileged account (Admin level, or any level on a privileged system: the same test as the review's privileged scope). Revocations apply on completion. · Control, Policy & Risk Owner: As Company Admin. |
 | Withdraw a second-approval request * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the first approver (who raised the second-approval request), while pending; the access request then shows Expired. · Control, Policy & Risk Owner: As Company Admin. |
+| View activity * | ❌ | ❌ | ✅ | ✅ | ❌ | ⚠️ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). · Employee: Their own grants and requests only (as the module shows them); access reviews and others' records are 404 or 403. |
 
 ## 6. Approval and segregation of duties
 

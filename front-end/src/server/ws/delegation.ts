@@ -20,13 +20,13 @@ export async function sweepDelegations(t: WsTx) {
 }
 /** True when the actor may act as the named approver `namedId`: they are that person, or hold a live delegation from them (and the request was
  *  neither raised by nor excludes the delegator). Returns the delegator's name when acting by delegation. */
-export async function actsAs(t: WsTx, actor: Actor, namedId: string | null | undefined, conflict: { requestedBy?: string; forbid?: string[] } = {}): Promise<{ ok: boolean; onBehalfOf: string | null }> {
+export async function actsAs(t: WsTx, actor: Actor, namedId: string | null | undefined, conflict: { requestedBy?: string; forbid?: string[] } = {}): Promise<{ ok: boolean; onBehalfOf: string | null; /** WS7: the delegator's user id, for the entry's on_behalf_of */ onBehalfOfId?: string | null }> {
   if (!namedId) return { ok: false, onBehalfOf: null };
   if (actor.id === namedId) return { ok: true, onBehalfOf: null };
   if (!["admin", "owner"].includes(actor.role)) return { ok: false, onBehalfOf: null };
   if (conflict.requestedBy === namedId || (conflict.forbid ?? []).includes(namedId)) return { ok: false, onBehalfOf: null };
   const d = (await t.list<Delegation>("delegation")).map((x) => x.data).find((x) => x.fromId === namedId && x.toId === actor.id && live(x, t.now));
-  return d ? { ok: true, onBehalfOf: d.from } : { ok: false, onBehalfOf: null };
+  return d ? { ok: true, onBehalfOf: d.from, onBehalfOfId: d.fromId } : { ok: false, onBehalfOf: null };
 }
 /** The delegations the person gave or received (for My Work, Delegation tab), with whether each is live. */
 export async function delegationsOf(t: WsTx, userId: string) {

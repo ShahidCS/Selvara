@@ -545,7 +545,7 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
     it("the company audit log (migration 0009): a company admin reads and verifies only their own chain; other roles cannot verify", async () => {
       await ws.tx(me(casey, B, "Casey B"), Date.now(), (t) => t.audit("audit.created", "AUD-01 Company B engagement", "Audit"));
       const page = await ws.tx(me(casey, B), Date.now(), (t) => t.auditPage(null, 50));
-      expect(page[0]).toMatchObject({ action: "audit.created", cat: "Audit", v: 2, piiHash: expect.stringMatching(/^[0-9a-f]{64}$/) }); expect(page[0].hash).toMatch(/^[0-9a-f]{64}$/);
+      expect(page[0]).toMatchObject({ action: "audit.created", cat: "Audit", v: 3, piiHash: expect.stringMatching(/^[0-9a-f]{64}$/) }); expect(page[0].hash).toMatch(/^[0-9a-f]{64}$/);
       expect(page.every((e) => !/Company A/.test(e.target))).toBe(true);
       expect(await ws.tx(me(casey, B), Date.now(), (t) => t.auditVerify())).toBeNull();
       expect(await ws.tx(me(alex, A), Date.now(), (t) => t.auditVerify())).toBe(2); // the tampering test above, A's own chain only
@@ -730,7 +730,7 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       await admin.query("update public.elevations set ended_ms = expires_ms where ended_ms is null");
       await admin.query("insert into public.elevations (user_id, reason, ticket, started_ms, expires_ms) values ($1, 'Erasure test elevation', 'OPS-14', $2, $3)", [drew, Date.now(), Date.now() + 3600_000]);
     };
-    it("new entries are version 2 with a per-entry salt, and the chain verifies (older version 1 entries too)", async () => {
+    it("new entries are salted (version 2 from 0014, version 3 from 0024), and the chain verifies (older version 1 entries too)", async () => {
       // repair the chain the tamper test above broke on purpose, so this scope can be verified again
       await admin.query("alter table public.audit_log disable trigger audit_log_no_change");
       await admin.query("delete from public.audit_log where tenant_id = $1", [A]); await admin.query("delete from public.audit_chain where scope = $1", [A]);
@@ -744,7 +744,7 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       await put("member.role.changed", "Alex Kim", alex, "Blair Ng <blair@a.example.test>: viewer → owner");
       await put("evidence.added", "Blair Ng", blair, "Access review Q3");
       const rows = (await admin.query("select chain_n, hash_v, pii_salt is not null as salted, pii_hash from public.audit_log where tenant_id = $1 order by chain_n", [A])).rows;
-      expect(rows.map((r) => [Number(r.chain_n), r.hash_v, r.salted])).toEqual([[1, 1, false], [2, 2, true], [3, 2, true]]);
+      expect(rows.map((r) => [Number(r.chain_n), r.hash_v, r.salted])).toEqual([[1, 1, false], [2, 3, true], [3, 3, true]]);
       expect(await verifyA()).toBeNull();
     });
     it("a changed personal field is detected through the salted hash; nothing else may change an entry", async () => {
@@ -958,7 +958,10 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       await admin.query("insert into public.approval_votes (approval_id, by_user, at_ms, reason) values ($1, $2, $3, 'Thirty days of reports reviewed')", [appr, blair, at]);
       expect(await block()).toBe("the first 30 days are report-only");
       expect(await code(app.tx({ tenantId: null, userId: null, platform: true, system: "retention-purge" }, (q) => q.query("select public.retention_purge(true)")))).toBe("42501");
+      // thirty days later: the stamp trigger (0025) keeps created_ms as it was inserted, so the test goes around it as a database owner would
+      await admin.query("alter table public.platform_records disable trigger platform_records_stamp");
       await admin.query("update public.platform_records set created_ms = $1, version = version + 1 where kind = 'purge-run'", [at - 31 * 86_400_000]);
+      await admin.query("alter table public.platform_records enable trigger platform_records_stamp");
       expect(await block()).toBeNull();
 
       // deletion: only what is past its period, not held; files of this company only; each deletion in the company's log
@@ -1123,7 +1126,8 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
     it("running 0020 and 0021 again changes nothing", async () => {
       const policies = async () => (await admin.query("select tablename, policyname, permissive, cmd from pg_policies where tablename in ('tenants', 'platform_staff') order by 1, 2")).rows;
       const before = { p: await policies(), v: (await admin.query("select count(*)::int as n from public.schema_version")).rows[0].n, plat: (await admin.query("select public.audit_verify('platform') as bad")).rows[0].bad };
-      for (const f of ["0020_audit_chain_head.sql", "0021_platform_tables_elevated.sql"]) await admin.query(readFileSync(path.join(MIGRATIONS, f), "utf8"));
+      // 0024 replaces 0020's chain check (chain version 3): migrations are run again in their order, so 0024 follows
+      for (const f of ["0020_audit_chain_head.sql", "0021_platform_tables_elevated.sql", "0024_audit_structured.sql"]) await admin.query(readFileSync(path.join(MIGRATIONS, f), "utf8"));
       expect({ p: await policies(), v: (await admin.query("select count(*)::int as n from public.schema_version")).rows[0].n, plat: (await admin.query("select public.audit_verify('platform') as bad")).rows[0].bad }).toEqual(before);
       expect(before.p.filter((x) => x.permissive === "RESTRICTIVE").map((x) => `${x.tablename}.${x.policyname}`)).toEqual(expect.arrayContaining(["platform_staff.app_platform_staff_no_ins", "tenants.app_tenants_elevated_upd"]));
     });
@@ -1242,7 +1246,7 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
     });
 
     it("is safe to run again", async () => {
-      await admin.query(readFileSync(path.join(MIGRATIONS, "0022_company_closure.sql"), "utf8"));
+      for (const f of ["0022_company_closure.sql", "0024_audit_structured.sql"]) await admin.query(readFileSync(path.join(MIGRATIONS, f), "utf8")); // 0024 replaces 0022's append-only guard: run again in order
       expect((await admin.query("select status from public.tenants where id = $1", [C])).rows[0].status).toBe("Closed");
     });
   });
@@ -1338,6 +1342,185 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect((await admin.query("select count(*)::int as n from public.schema_version where version = 23")).rows[0].n).toBe(1);
       expect((await heads()).find((h) => h.scope === "platform")).toBeTruthy();
       expect((await plat().checkCheckpoint(drew, cp.filter((h) => h.scope === "platform")))[0]).toMatchObject({ scope: "platform" });
+    });
+  });
+
+  describe("structured audit entries, chain version 3 (0024, WS7)", () => {
+    const D = randomUUID(); const dana = randomUUID(), quinn = randomUUID(); // a company of its own: Dana (admin) and Quinn (owner)
+    let ws: PgWsStore;
+    const me = (userId: string, name: string, role = "admin"): Actor => ({ id: userId, name, role, tenantId: D, ip: "198.51.100.40" });
+    const verifyD = async () => (await admin.query("select public.audit_verify($1) as bad", [D])).rows[0].bad;
+    const rows = async () => (await admin.query("select chain_n, hash_v, record_kind, record_id, on_behalf_of, changes, pii_salt is not null as salted from public.audit_log where tenant_id = $1 order by chain_n", [D])).rows;
+    const raw = async (sql: string, args: unknown[]) => { // a database owner, past the append-only trigger
+      await admin.query("alter table public.audit_log disable trigger audit_log_no_change");
+      try { await admin.query(sql, args); } finally { await admin.query("alter table public.audit_log enable trigger audit_log_no_change"); }
+    };
+    beforeAll(async () => {
+      for (const [id, email, name] of [[dana, "dana@d.example.test", "Dana Reyes"], [quinn, "quinn@d.example.test", "Quinn Doyle"]]) {
+        await admin.query("insert into auth.users (id, email) values ($1, $2)", [id, email]);
+        await admin.query("insert into public.profiles (id, email, person, status, requested_ms) values ($1, $2, $3, 'Active', $4)", [id, email, name, now]);
+      }
+      await admin.query("insert into public.tenants (id, ref, name, created_ms) values ($1, 'cust-nw', 'Northwind Payments', $2)", [D, now]);
+      await admin.query("insert into public.memberships (tenant_id, user_id, role, status, created_ms) values ($1, $2, 'admin', 'Active', $4), ($1, $3, 'owner', 'Active', $4)", [D, dana, quinn, now]);
+      ws = new PgWsStore(app, new MemoryStore(() => Date.now()));
+      // an entry as 0003 wrote it (version 1) and one as 0014 wrote it (version 2), each with the chain trigger set aside for that row
+      await admin.query("alter table public.audit_log disable trigger audit_log_chain");
+      const h1 = (await admin.query(`select encode(sha256(convert_to(concat_ws(chr(31), $1::text, '1', repeat('0', 64), $2::text, $3::text, 'Dana Reyes', 'risk.created', 'R-1: Vendor lock-in', 'Control', 'ws', '198.51.100.1', '', ''), 'UTF8')), 'hex') as h`, [D, String(now), dana])).rows[0].h;
+      await admin.query("insert into public.audit_log (at_ms, actor, action, target, cat, space, ip, tenant_id, actor_id, chain_n, prev_hash, hash) values ($1, 'Dana Reyes', 'risk.created', 'R-1: Vendor lock-in', 'Control', 'ws', '198.51.100.1', $2, $3, 1, repeat('0', 64), $4)", [now, D, dana, h1]);
+      const salt = randomBytes(16);
+      const pii = (await admin.query("select public.audit_pii_hash($1, 'Dana Reyes', 'R-1: Open → In review', '198.51.100.1') as p", [salt])).rows[0].p;
+      const h2 = (await admin.query("select public.audit_hash_v2($1, 2, $2, $3, $4, 'risk.submitted', 'Control', 'ws', null, null, $5) as h", [D, h1, now + 1, dana, pii])).rows[0].h;
+      await admin.query("insert into public.audit_log (at_ms, actor, action, target, cat, space, ip, tenant_id, actor_id, chain_n, prev_hash, hash, hash_v, pii_salt, pii_hash) values ($1, 'Dana Reyes', 'risk.submitted', 'R-1: Open → In review', 'Control', 'ws', '198.51.100.1', $2, $3, 2, $4, $5, 2, $6, $7)", [now + 1, D, dana, h1, h2, salt, pii]);
+      await admin.query("insert into public.audit_chain (scope, n, last_hash) values ($1, 2, $2)", [D, h2]);
+      await admin.query("alter table public.audit_log enable trigger audit_log_chain");
+    });
+
+    it("version 1 and 2 entries still verify beside version 3 entries, which carry the record, the delegator and the changes", async () => {
+      expect(await verifyD()).toBeNull();
+      await ws.tx(me(dana, "Dana Reyes"), Date.now(), async (t) => {
+        await t.insert("risk", "R-2", { id: "R-2", title: "Card data in logs", status: "Open", ownerId: dana });
+        await t.audit("risk.created", "R-2: Card data in logs");
+        const r = (await t.get<{ status: string; ownerId: string }>("risk", "R-2"))!;
+        await t.update("risk", "R-2", { ...r.data, status: "In review", ownerId: quinn }, r.version);
+        await t.audit("risk.submitted", "R-2 submitted for review", "Control", false, { onBehalfOf: quinn, changes: { note: { from: null, to: "Reviewed with Quinn Doyle" } } });
+        await t.audit("evidence.viewed.elsewhere", "no record here", "Control", false, { record: null });
+      });
+      const rs = await rows();
+      expect(rs.map((r) => [Number(r.chain_n), r.hash_v])).toEqual([[1, 1], [2, 2], [3, 3], [4, 3], [5, 3]]);
+      expect(rs[2]).toMatchObject({ record_kind: "risk", record_id: "R-2", on_behalf_of: null, changes: { status: { from: null, to: "Open" }, ownerId: { from: null, to: dana } }, salted: true });
+      expect(rs[3]).toMatchObject({ record_kind: "risk", record_id: "R-2", on_behalf_of: quinn,
+        changes: { status: { from: "Open", to: "In review" }, ownerId: { from: dana, to: quinn }, note: { from: null, to: "Reviewed with Quinn Doyle" } } });
+      expect(rs[4]).toMatchObject({ record_kind: null, record_id: null, changes: null });
+      expect(await verifyD()).toBeNull();
+      // the record's Activity reads its own entries by index, and the older entries by their text
+      const act = await ws.tx(me(dana, "Dana Reyes"), Date.now(), (t) => t.recordAudit({ kind: "risk", id: "R-2", legacy: ["risk."], before: null, limit: 50 }));
+      expect(act.map((e) => e.chainN)).toEqual([4, 3]);
+      const old = await ws.tx(me(dana, "Dana Reyes"), Date.now(), (t) => t.recordAudit({ kind: "risk", id: "R-1", legacy: ["risk."], before: null, limit: 50 }));
+      expect(old.map((e) => [e.chainN, e.v])).toEqual([[2, 2], [1, 1]]);
+      expect(await app.tx({ tenantId: A, userId: alex }, (q) => q.query("select seq from audit_log where tenant_id = $1", [D]))).toEqual([]); // another company sees none of it
+      expect((await admin.query("select indexdef from pg_indexes where indexname = 'audit_log_record'")).rows[0].indexdef).toMatch(/\(tenant_id, record_kind, record_id, seq\)/);
+    });
+
+    it("changing the record, the delegator or the changes of an entry, or giving an older entry any of them, breaks verification", async () => {
+      for (const [col, val, n] of [["record_id", "R-9", 3], ["record_kind", "issue", 3], ["on_behalf_of", dana, 4], ["changes", JSON.stringify({ status: { from: "Open", to: "Closed" } }), 4],
+        ["record_id", "R-1", 2], ["changes", "{}", 1]] as [string, string, number][]) {
+        const before = (await admin.query(`select ${col} as v, record_kind as k from public.audit_log where tenant_id = $1 and chain_n = $2`, [D, n])).rows[0];
+        const extra = col === "record_id" && before.k == null ? ", record_kind = 'risk'" : "";
+        await raw(`update public.audit_log set ${col} = $3${extra} where tenant_id = $1 and chain_n = $2`, [D, n, val]);
+        expect(Number(await verifyD()), `${col} on entry ${n}`).toBe(n);
+        await raw(`update public.audit_log set ${col} = $3${extra ? ", record_kind = null" : ""} where tenant_id = $1 and chain_n = $2`, [D, n, before.v]);
+      }
+      expect(await verifyD()).toBeNull();
+      // the database refuses half a reference and malformed changes
+      expect(await code(app.tx({ tenantId: D, userId: dana }, (q) => q.query("insert into audit_log (at_ms, actor, action, target, cat, space, ip, tenant_id, record_kind) values (1, 'Dana Reyes', 'x.y', 't', 'Control', 'ws', '-', $1, 'risk')", [D])))).toBe("23514");
+      expect(await code(app.tx({ tenantId: D, userId: dana }, (q) => q.query("insert into audit_log (at_ms, actor, action, target, cat, space, ip, tenant_id, changes) values (1, 'Dana Reyes', 'x.y', 't', 'Control', 'ws', '-', $1, '[1]')", [D])))).toBe("23514");
+      // nobody changes an entry, not even inside a redaction, except its personal fields
+      await expect(admin.query("update public.audit_log set record_id = 'R-3' where tenant_id = $1 and chain_n = 4", [D])).rejects.toThrow(/append-only/);
+      await admin.query("begin"); await admin.query("select set_config('app.audit_redact', 'on', true)");
+      await expect(admin.query("update public.audit_log set record_id = 'R-3', pii_salt = null, redacted_ms = 1 where tenant_id = $1 and chain_n = 4", [D])).rejects.toThrow(/append-only/);
+      await admin.query("rollback");
+    });
+
+    it("erasing a person rewrites their name in a version 3 entry's changes and target; the record and the ids stay; the chain still verifies", async () => {
+      await admin.query("update public.elevations set ended_ms = expires_ms where ended_ms is null");
+      await admin.query("insert into public.elevations (user_id, reason, ticket, started_ms, expires_ms) values ($1, 'Erasure test elevation', 'OPS-24', $2, $3)", [drew, Date.now(), Date.now() + 3600_000]);
+      const n = await app.tx({ tenantId: null, userId: drew, platform: true }, (q) => q.query<{ n: number }>("select public.audit_redact_person($1, $2, $3, $4) as n", [quinn, ["Quinn Doyle"], ["quinn@d.example.test"], "Former member · M-0d0e0f"]));
+      expect(Number(n[0].n)).toBe(1); // the entry whose changes name Quinn
+      const e = (await admin.query("select record_kind, record_id, on_behalf_of, changes, pii_salt is null as shredded, redacted_ms is not null as redacted from public.audit_log where tenant_id = $1 and chain_n = 4", [D])).rows[0];
+      expect(e).toMatchObject({ record_kind: "risk", record_id: "R-2", on_behalf_of: quinn, shredded: true, redacted: true });
+      expect(e.changes.note).toEqual({ from: null, to: "Reviewed with Former member · M-0d0e0f" });
+      expect(e.changes.ownerId).toEqual({ from: dana, to: quinn }); // ids are pseudonymous: the profile is pseudonymised by the erasure itself (0015)
+      expect(await verifyD()).toBeNull();
+      // a redacted entry's changes are trusted through pii_hash, which the chain covers; its record still is not
+      await raw("update public.audit_log set record_id = 'R-7' where tenant_id = $1 and chain_n = 4", [D]);
+      expect(Number(await verifyD())).toBe(4);
+      await raw("update public.audit_log set record_id = 'R-2' where tenant_id = $1 and chain_n = 4", [D]);
+      await admin.query("update public.elevations set ended_ms = expires_ms where ended_ms is null");
+    });
+
+    it("the signed checkpoint's heads and check cover version 3 chains; running 0024 again changes nothing", async () => {
+      const heads = await app.tx({ tenantId: null, userId: null, platform: true, system: "retention-purge" }, (q) => q.query<{ h: { scope: string; companyRef: string; n: number; hash: string }[] }>("select public.audit_checkpoint_heads() as h")).then((r) => r[0].h);
+      const mine = heads.find((h) => h.scope === D)!; expect(mine.n).toBe(5);
+      expect((await new PgPlatform(app).checkCheckpoint(drew, [mine]))[0]).toMatchObject({ scope: D, contained: true, reason: "ok" });
+      await admin.query(readFileSync(path.join(MIGRATIONS, "0024_audit_structured.sql"), "utf8"));
+      expect((await admin.query("select count(*)::int as n from public.schema_version where version = 24")).rows[0].n).toBe(1);
+      expect(await verifyD()).toBeNull();
+      expect((await rows()).map((r) => r.hash_v)).toEqual([1, 2, 3, 3, 3]);
+    });
+  });
+
+  describe("server stamps on every record (0025, WS7)", () => {
+    const E = randomUUID(); const eli = randomUUID(), fin = randomUUID();
+    let ws: PgWsStore;
+    const me = (userId: string, name: string): Actor => ({ id: userId, name, role: "admin", tenantId: E, ip: "198.51.100.41" });
+    const row = async (id: string) => (await admin.query("select created_ms, created_by, created_backfilled, updated_ms, updated_by, version from public.ws_records where tenant_id = $1 and id = $2", [E, id])).rows[0];
+    beforeAll(async () => {
+      for (const [id, email, name] of [[eli, "eli@e.example.test", "Eli Marsh"], [fin, "fin@e.example.test", "Fin Okafor"]]) {
+        await admin.query("insert into auth.users (id, email) values ($1, $2)", [id, email]);
+        await admin.query("insert into public.profiles (id, email, person, status, requested_ms) values ($1, $2, $3, 'Active', $4)", [id, email, name, now]);
+      }
+      await admin.query("insert into public.tenants (id, ref, name, created_ms) values ($1, 'cust-stamps', 'Company E', $2)", [E, now]);
+      await admin.query("insert into public.memberships (tenant_id, user_id, role, status, created_ms) values ($1, $2, 'admin', 'Active', $4), ($1, $3, 'owner', 'Active', $4)", [E, eli, fin, now]);
+      ws = new PgWsStore(app, new MemoryStore(() => Date.now()));
+    });
+
+    it("the database sets who created and changed a record; get and list return the stamps; a browser's `_stamps` are never stored", async () => {
+      const t0 = Date.now() - 60_000;
+      await ws.tx(me(eli, "Eli Marsh"), t0, async (t) => { await t.insert("issue", "ISS-1", { id: "ISS-1", status: "Open", _stamps: { createdAt: "1999-01-01T00:00:00.000Z", createdBy: "Mallory" } }); });
+      expect(await row("ISS-1")).toMatchObject({ created_ms: String(t0), created_by: eli, created_backfilled: false, updated_ms: String(t0), updated_by: eli });
+      const t1 = t0 + 30_000;
+      const got = await ws.tx(me(fin, "Fin Okafor"), t1, async (t) => {
+        const r = (await t.get<Record<string, unknown>>("issue", "ISS-1"))!;
+        expect(r.stamps).toEqual({ createdAt: new Date(t0).toISOString(), createdBy: eli, createdByName: "Eli Marsh", updatedAt: new Date(t0).toISOString(), updatedBy: eli, updatedByName: "Eli Marsh", backfilled: false });
+        expect(r.data._stamps).toEqual({ createdAt: new Date(t0).toISOString(), createdBy: "Eli Marsh", updatedAt: new Date(t0).toISOString(), updatedBy: "Eli Marsh" });
+        await t.update("issue", "ISS-1", { ...r.data, status: "Closed" }, r.version);
+        return (await t.list<Record<string, unknown>>("issue"))[0];
+      });
+      expect(got.stamps).toMatchObject({ createdBy: eli, updatedAt: new Date(t1).toISOString(), updatedBy: fin, updatedByName: "Fin Okafor" });
+      expect((await admin.query("select data from public.ws_records where tenant_id = $1 and id = 'ISS-1'", [E])).rows[0].data).toEqual({ id: "ISS-1", status: "Closed" });
+      expect(await row("ISS-1")).toMatchObject({ created_ms: String(t0), created_by: eli, updated_ms: String(t1), updated_by: fin });
+    });
+
+    it("created_ms and created_by never change; updated_by is the session's person; updated_ms never goes back", async () => {
+      await app.tx({ tenantId: E, userId: fin }, (q) => q.query("update ws_records set created_ms = 1, created_by = $2, updated_ms = 2, updated_by = $3, created_backfilled = true, version = version + 1 where tenant_id = $1 and id = 'ISS-1'", [E, fin, eli]));
+      const r = await row("ISS-1");
+      expect(r).toMatchObject({ created_by: eli, created_backfilled: false, updated_by: fin, version: 3 });
+      expect(Number(r.created_ms)).toBeGreaterThan(1); expect(Number(r.updated_ms)).toBeGreaterThan(2);
+      // a platform job (an erasure, a purge) changes a record as "System"
+      await admin.query("begin"); await admin.query("select set_config('app.platform', 'on', true), set_config('app.user_id', $1, true)", [drew]);
+      await admin.query("update public.ws_records set data = data || '{\"note\": \"erased\"}', version = version + 1 where tenant_id = $1 and id = 'ISS-1'", [E]);
+      await admin.query("commit");
+      expect(await row("ISS-1")).toMatchObject({ created_by: eli, updated_by: null });
+      // platform records keep their writer too (an elevated super admin, or nobody for the webhook)
+      await admin.query("begin"); await admin.query("select set_config('app.user_id', $1, true)", [drew]);
+      await admin.query("insert into public.platform_records (kind, id, data, created_ms, updated_ms, updated_by) values ('stamp-test', 'S-1', '{}', 5, 5, $1)", [eli]);
+      await admin.query("commit");
+      expect((await admin.query("select created_by, updated_by, created_ms from public.platform_records where kind = 'stamp-test'")).rows[0]).toEqual({ created_by: drew, updated_by: drew, created_ms: "5" });
+      await admin.query("delete from public.platform_records where kind = 'stamp-test'");
+    });
+
+    it("the backfill takes the creator from the audit entry of the same instant, else leaves it unknown; running 0025 again changes nothing", async () => {
+      // the database as it was before 0025: the columns and triggers are taken away, records and entries are written as the server wrote them
+      await admin.query("drop trigger ws_records_stamp on public.ws_records; drop trigger platform_records_stamp on public.platform_records");
+      await admin.query("alter table public.ws_records drop column created_by, drop column created_backfilled; alter table public.platform_records drop column created_by, drop column created_backfilled");
+      const at = Date.now() - 86_400_000;
+      const rec = (id: string, ms: number) => admin.query("insert into public.ws_records (tenant_id, kind, id, data, created_ms, updated_ms, updated_by) values ($1, 'risk', $2, '{}', $3, $3, null)", [E, id, ms]);
+      const log = (ms: number, who: string, name: string, target: string) => admin.query("insert into public.audit_log (at_ms, actor, action, target, cat, space, ip, tenant_id, actor_id) values ($1, $2, 'risk.created', $3, 'Control', 'ws', '198.51.100.9', $4, $5)", [ms, name, target, E, who]);
+      await rec("R-BF1", at); await log(at, eli, "Eli Marsh", "R-BF1: Data residency"); await log(at, fin, "Fin Okafor", "R-BF10: something else at the same instant");
+      await rec("R-BF2", at + 1); await log(at + 1, fin, "Fin Okafor", "Imported 1 risk");
+      await rec("R-BF3", at + 2); await log(at + 2, eli, "Eli Marsh", "two people"); await log(at + 2, fin, "Fin Okafor", "at the same instant");
+      await rec("R-BF4", at + 3);
+      await admin.query(readFileSync(path.join(MIGRATIONS, "0025_record_timestamps.sql"), "utf8"));
+      const got = (await admin.query("select id, created_by, created_backfilled, version from public.ws_records where tenant_id = $1 and id like 'R-BF%' order by id", [E])).rows;
+      expect(got).toEqual([{ id: "R-BF1", created_by: eli, created_backfilled: true, version: 1 }, { id: "R-BF2", created_by: fin, created_backfilled: true, version: 1 },
+        { id: "R-BF3", created_by: null, created_backfilled: true, version: 1 }, { id: "R-BF4", created_by: null, created_backfilled: true, version: 1 }]);
+      expect((await row("ISS-1")).created_backfilled).toBe(true); // it existed too; its entry has no actor at that instant here
+      await admin.query(readFileSync(path.join(MIGRATIONS, "0025_record_timestamps.sql"), "utf8"));
+      expect((await admin.query("select id, created_by, created_backfilled, version from public.ws_records where tenant_id = $1 and id like 'R-BF%' order by id", [E])).rows).toEqual(got);
+      expect((await admin.query("select count(*)::int as n from public.schema_version where version = 25")).rows[0].n).toBe(1);
+      // the trigger is back: a new record is the session's person's, not backfilled
+      await ws.tx(me(fin, "Fin Okafor"), Date.now(), (t) => t.insert("risk", "R-NEW", { id: "R-NEW" }));
+      expect(await row("R-NEW")).toMatchObject({ created_by: fin, created_backfilled: false });
     });
   });
 

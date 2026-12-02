@@ -8,9 +8,11 @@ import { randomId, sha256Hex } from "./crypto";
 import type { AuthProvider, NoticeRow, PasskeyRow, Profile, RecoveryRow, SessionRow, Store, AuditRow } from "./types";
 
 const ZERO = "0".repeat(64);
-/** The stand-in's chain hash (SHA-256 over the entry's fields and the previous hash; the database's own formula is in migrations 0003 and 0014). */
+/** The stand-in's chain hash (SHA-256 over the entry's fields and the previous hash; the database's own formula is in migrations 0003, 0014
+ *  and 0024). Like chain version 3, it covers the structured fields (record, on behalf of, changes). */
 const sealOf = (scope: string, n: number, prev: string, a: AuditRow) =>
-  createHash("sha256").update(JSON.stringify([scope, n, prev, a.at, a.actorId ?? "", a.actor, a.action, a.target, a.cat, a.space, a.ip])).digest("hex");
+  createHash("sha256").update(JSON.stringify([scope, n, prev, a.at, a.actorId ?? "", a.actor, a.action, a.target, a.cat, a.space, a.ip,
+    a.recordKind ?? "", a.recordId ?? "", a.onBehalfOf ?? "", a.changes ?? null])).digest("hex");
 const scopeOf = (a: AuditRow) => a.tenantId ?? "platform";
 
 type MFactor = { id: string; secret: string; verified: boolean; lastStep: number; label: string; createdAt: number };

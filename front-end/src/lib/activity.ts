@@ -1,0 +1,81 @@
+/* A record's Activity (phase 2, WS7): who did what to it, on whose behalf, what changed, from the company's tamper-evident audit log. Shared
+   by the server (server/ws/activity.ts, which decides: deny by default, the record's own visibility rules on top of these) and the screens
+   (which only hide the tab a role could never open). Display helpers for the entries live here too, so both builds word them the same way. */
+
+/** Who may open a record kind's Activity: the module that shows the record, and the roles that see the whole record there. A role with a
+ *  narrower view of the record (an employee's published-policy page, a vendor's questionnaire) gets no Activity: the log would say more
+ *  than their page does. */
+export interface ActivityKind { mod: string; roles: readonly string[]; /** action prefixes of entries written before 0024 (no record column) */ legacy: readonly string[] }
+const MANAGERS = ["admin", "owner"] as const;
+export const ACTIVITY_KINDS: Record<string, ActivityKind> = {
+  control: { mod: "controls", roles: ["admin", "owner", "analyst", "auditor"], legacy: ["control.", "approval.control."] },
+  test: { mod: "controls", roles: ["admin", "owner", "analyst", "auditor"], legacy: ["test."] },
+  evidence: { mod: "evidence", roles: ["admin", "owner", "auditor"], legacy: ["evidence.", "approval.evidence."] },
+  policy: { mod: "policies", roles: ["admin", "owner", "auditor"], legacy: ["policy.", "approval.policy."] },
+  fw: { mod: "frameworks", roles: ["admin", "owner", "auditor"], legacy: ["framework."] },
+  "fw-req": { mod: "frameworks", roles: ["admin", "owner", "auditor"], legacy: [] },
+  risk: { mod: "risk", roles: ["admin", "owner", "analyst"], legacy: ["risk.", "approval.risk."] },
+  issue: { mod: "issues", roles: ["admin", "owner", "analyst"], legacy: ["issue.", "approval.issue."] },
+  vendor: { mod: "vendors", roles: MANAGERS, legacy: ["vendor."] },
+  "vendor-questionnaire": { mod: "vendors", roles: MANAGERS, legacy: [] },
+  "vendor-request": { mod: "vendors", roles: MANAGERS, legacy: [] },
+  audit: { mod: "audits", roles: ["admin", "owner", "auditor"], legacy: ["audit."] },
+  "trust-resource": { mod: "trust", roles: MANAGERS, legacy: [] },
+  "trust-request": { mod: "trust", roles: MANAGERS, legacy: [] },
+  questionnaire: { mod: "questionnaires", roles: ["admin", "owner", "employee"], legacy: [] },
+  answer: { mod: "questionnaires", roles: ["admin", "owner", "employee"], legacy: [] },
+  "kb-doc": { mod: "questionnaires", roles: ["admin", "owner", "employee"], legacy: [] },
+  "ai-system": { mod: "ai", roles: MANAGERS, legacy: [] },
+  grant: { mod: "access", roles: ["admin", "owner", "employee"], legacy: [] },
+  "access-request": { mod: "access", roles: ["admin", "owner", "employee"], legacy: [] },
+  "access-review": { mod: "access", roles: MANAGERS, legacy: [] },
+  commitment: { mod: "commitments", roles: MANAGERS, legacy: [] },
+  incident: { mod: "commitments", roles: MANAGERS, legacy: [] },
+  agent: { mod: "assistant", roles: ["admin"], legacy: [] },
+  "api-key": { mod: "api", roles: ["admin"], legacy: [] },
+  webhook: { mod: "api", roles: ["admin"], legacy: [] },
+  integration: { mod: "integrations", roles: ["admin"], legacy: [] },
+  delegation: { mod: "me", roles: MANAGERS, legacy: [] },
+  contractor: { mod: "people", roles: MANAGERS, legacy: [] },
+  "report-schedule": { mod: "reports", roles: MANAGERS, legacy: [] },
+};
+/** A company role without the demonstration's persona suffix ("admin2" is an admin). */
+export const baseRole = (role: string) => role.replace(/\d+$/, "");
+/** Whether a role could ever open this kind's Activity (the server still checks the record itself). */
+export const activityKind = (kind: string): ActivityKind | null => (Object.hasOwn(ACTIVITY_KINDS, kind) ? ACTIVITY_KINDS[kind] : null);
+export const activityRoleAllowed = (role: string, kind: string): boolean => !!activityKind(kind)?.roles.includes(baseRole(role));
+
+/** One entry as the server sends it: people by name only, never by id. */
+export interface ActivityChange { field: string; label: string; from: string | null; to: string | null }
+export interface ActivityEntry {
+  n: number; at: string; actor: string; onBehalfOf: string | null; action: string; text: string; detail: string; cat: string;
+  changes: ActivityChange[]; /** written before 0024: found by its text, without a record or changes */ legacy?: boolean; redacted?: boolean;
+}
+export interface ActivityPage { kind: string; id: string; entries: ActivityEntry[]; next: number | null }
+
+const LABELS: Record<string, string> = {
+  status: "Status", ownerId: "Owner", assigneeId: "Assignee", sev: "Severity", severity: "Severity", dueDate: "Due date", due: "Due date", tier: "Tier",
+  result: "Result", stage: "Stage", controls: "Controls", "review.status": "Review", "review.byId": "Reviewer", review: "Review", ver: "Version", name: "Name", type: "Type",
+  files: "Files", mappedControls: "Mapped controls", approverId: "Approver", effective: "Effective date", linkedControls: "Linked controls", linkedRisks: "Linked risks",
+  l: "Likelihood", i: "Impact", cl: "Current likelihood", ci: "Current impact", rl: "Residual likelihood", ri: "Residual impact", treat: "Treatment", linked: "Linked controls",
+  planned: "Planned", score: "Score", gate: "Gate", nextReview: "Next review", populationsFrozen: "Populations frozen", "access.status": "Auditor access",
+  "access.auditorId": "Auditor", "access.until": "Access until", progress: "Progress", scope: "In scope", snooze: "Snoozed", access: "Access", answered: "Answered",
+  verified: "Verified", euClass: "EU AI Act class", autonomy: "Autonomy", guardrail: "Guardrail", level: "Level", userId: "Person", crit: "Criticality",
+  closedAt: "Closed", certifiedUntil: "Certified until", expiresAt: "Expires", until: "Until", revokedAt: "Ended", role: "Role", dept: "Department", freq: "Frequency",
+  next: "Next run", cadence: "Cadence", notApplicable: "Not applicable", acknowledgedVersion: "Acknowledged version", file: "File", fileId: "File id", note: "Note",
+};
+/** "map[ISO27001]" -> "Mapping ISO27001"; "versions[1.0]" -> "Version 1.0"; known fields by their label; others as words. */
+export function fieldLabel(field: string): string {
+  const m = /^([A-Za-z.]+)\[(.+)\]$/.exec(field);
+  if (m) return `${{ map: "Mapping", versions: "Version", exceptions: "Exception" }[m[1]] ?? (LABELS[m[1]] ?? m[1])} ${m[2]}`;
+  if (LABELS[field]) return LABELS[field];
+  const w = field.replace(/Ids?$/, "").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[._-]/g, " ").trim().toLowerCase();
+  return w ? w[0].toUpperCase() + w.slice(1) : field;
+}
+/** "issue.closure.proposed" -> "Closure proposed"; the record type prefix is dropped (the page already says what it is). */
+export function actionText(action: string): string {
+  if (action === "file.viewed") return "File viewed"; if (action === "file.downloaded") return "File downloaded";
+  const parts = action.replace(/^approval\./, "").split(".");
+  const words = (parts.length > 1 ? parts.slice(1) : parts).join(" ").replace(/[_-]/g, " ").trim();
+  return words ? words[0].toUpperCase() + words.slice(1) : action;
+}

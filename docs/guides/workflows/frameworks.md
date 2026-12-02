@@ -108,6 +108,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Snooze / resume * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
 | Mark requirement not applicable / applicable again * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not applicable needs a reason of at least 15 characters; applicable again needs none. · Control, Policy & Risk Owner: Same as admin. |
 | Map / unmap a control on a requirement * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
+| View activity * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). · External Auditor: Only their live engagements' frameworks and requirements; anything else is 404. |
 
 ## 6. Approval and segregation of duties
 

@@ -29,6 +29,10 @@ export interface ServedFile {
   /** the audit category the surface uses for its other entries */ cat: string;
   /** anything else the surface records when the file is served (the Trust Center's activity line) */ onServed?: (t: WsTx, as: FileAs) => Promise<void>;
 }
+/** WS7: the record kind each surface's files belong to (the entry names that record, so it shows on the record's Activity). */
+export const SURFACE_KIND: Record<FileSurface, string> = {
+  evidence: "evidence", kb: "kb-doc", trust: "trust-resource", "vendor-q": "vendor-questionnaire", "trust-public": "trust-resource", "vendor-portal": "vendor-questionnaire",
+};
 export const SURFACE_LABEL: Record<FileSurface, string> = {
   evidence: "Evidence", kb: "Knowledge base", trust: "Trust Center", "vendor-q": "Vendor questionnaire", "trust-public": "Public Trust Center", "vendor-portal": "Vendor portal",
 };
@@ -66,7 +70,8 @@ export async function serveFile(d: Deps, r: Req, t: WsTx, f: ServedFile, as: Fil
     catch (e) { if (e instanceof PreviewUnreadable) return err(422, "This file could not be read for a preview. Download it to open it."); throw e; }
   }
   const what = `${SURFACE_LABEL[f.surface]} ${f.recordId}${f.recordLabel ? ` ${f.recordLabel}` : ""} (record version ${f.recordVersion}): ${f.name} [file ${f.fileId}, sha256 ${f.sha256 || sha}]${as === "preview" ? " (preview)" : ""}`;
-  await t.audit(as === "download" ? "file.downloaded" : "file.viewed", what, f.cat);
+  await t.audit(as === "download" ? "file.downloaded" : "file.viewed", what, f.cat, false,
+    { record: { kind: SURFACE_KIND[f.surface], id: f.recordId }, changes: { fileId: { from: null, to: f.fileId }, file: { from: null, to: f.name } } });
   if (f.onServed) await f.onServed(t, as);
   if (as === "preview") return { status: 200, body: preview }; // JSON: no-store, as every API answer
   const type = FILE_TYPES[ext] ?? "application/octet-stream";
