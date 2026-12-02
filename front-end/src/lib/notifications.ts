@@ -6,7 +6,7 @@
    issue's severity is its own. */
 import { DATA } from "./data";
 import { custList } from "./platform";
-import { modAllowed } from "./rbac";
+import { API_ON, modAllowed, roleOf } from "./rbac";
 import { getModState, setModState } from "./store";
 import { isOn, type NotifCat } from "./notifPrefs";
 import { noticesFor } from "./accountSecurity";
@@ -18,6 +18,7 @@ import { overdueIssues, vendorsDue } from "./metrics";
 import { getActor } from "./sod";
 import { scoped } from "@/services/audits";
 import { unseededMfaApprovals } from "@/services/mfa";
+import { demoNoticesFor } from "./demoNotices";
 
 export type NotifKind = "approval" | "alert";
 export type NotifTone = "bad" | "warn" | "info";
@@ -66,6 +67,8 @@ export function notificationsFor(role: string, space: Space): Notif[] {
   const me = currentAccount();
   if (me) for (const n of noticesFor(me.email).slice(0, 10)) out.push({ id: `sec:${n.id}`, kind: "alert", tone: "warn", icon: "access", title: n.text, detail: new Date(n.at).toISOString().slice(0, 16).replace("T", " ") + " UTC", status: "Security", path: "/auth", cat: "security" });
   if (space === "ws") {
+    // phase 4 (the demonstration): notices sent to this persona in this tab, such as an evidence request (production: the server's feed)
+    if (!API_ON) for (const x of demoNoticesFor(roleOf(role).person)) out.push({ id: `dn:${x.id}`, kind: "alert", tone: "info", icon: "bell", title: x.text, detail: new Date(x.at).toISOString().slice(0, 16).replace("T", " ") + " UTC", status: "Notice", path: x.path ?? "/ws/work" });
     for (const d of decisionsFor(role)) {
       out.push({ id: `ap:${d.id}`, kind: "approval", tone: "info", icon: "check", title: d.title, detail: d.detail, status: "Awaiting decision", path: d.path, approvalId: d.approvalId, cat: "approvals" });
     }

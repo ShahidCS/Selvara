@@ -1,30 +1,25 @@
 import { localGreeting } from "@/lib/greeting";
 import { useEffect, type KeyboardEvent, type ReactNode } from "react";
 import { useRouter } from "next/router";
-import { Icon, KpiStrip, KpiTile, Page, Table, StatusChip, activate , SeverityBars, Empty } from "@/components/ui";
+import { Icon, KpiStrip, KpiTile, Page } from "@/components/ui";
 import { useApp, useData, useModState } from "@/lib/store";
 import { useGo } from "@/lib/route";
 import { useLayer } from "@/hooks/useLayer";
 import { AccessRequestForm, VendorRequestForm } from "./RequestModals";
-import { useSyncExternalStore } from "react";
 import { API_ON, modAllowed } from "@/lib/rbac";
-import { appStore } from "@/lib/store";
-import { wsMeta } from "@/services/ws";
 import { getMe } from "@/lib/audit";
 import { DELEGATION } from "@/lib/delegation";
 import { hasRole } from "@/lib/sod";
 import AccountSecurity from "./AccountSecurity";
 import { DelegationCard } from "./DelegationCard";
 import MyRemarks from "./MyRemarks";
-import MyTasks, { useTasks } from "./MyTasks";
+import MyTasks, { useActionable } from "./MyTasks";
 import PublishedPolicies from "./PublishedPolicies";
-import { approvalsWaiting, assignedIssues, decisionsFor } from "@/lib/approvalsWaiting";
-import { taskSummary } from "@/lib/me";
+import { workSummary } from "@/lib/actionable";
+import { EvidenceRequestPage } from "./EvidenceRequestPage";
+import { ER_ID } from "@/lib/evidenceRequests";
+import { useRoute } from "@/lib/route";
 
-/** An issue counts as due this week when it is due in 7 days or fewer (and not already overdue). */
-const dueThisWeek = (due: string) => { const m = /^Due (\d+)d/.exec(due); return !!m && Number(m[1]) <= 7; };
-/** The ID column never wraps at the hyphen. */
-const ID_CELL = { whiteSpace: "nowrap" } as const;
 
 /** The tabs of My Work. Tasks is first and the default; the others need the `me` permission (the personal part of the page, formerly
  *  "My Workspace" at /ws/me, which now opens the Policies tab). Delegation is only for the roles that can hold an approver slot. */
@@ -41,6 +36,11 @@ const queryTab = (asPath: string): string | null => {
 
 /** My Work: the greeting and counts, then Tasks, Policies, Account security and Delegation. Deny by default: a tab the role may not see is not offered. */
 export default function WorkModule() {
+  const { param } = useRoute();
+  if (param && ER_ID.test(param)) return <EvidenceRequestPage id={param} />; // WS4: a request's page, /ws/work/ER-n
+  return <WorkHome />;
+}
+function WorkHome() {
   useData();
   const role = useApp((s) => s.role);
   const router = useRouter();
@@ -67,13 +67,11 @@ export default function WorkModule() {
     : tab === "security" ? (API_ON ? <YourAccountLink /> : <AccountSecurity />)
     : tab === "delegation" ? <DelegationCard />
     : <>
-        {API_ON ? <WorkLive /> : <WorkDemo />}
-        {personal ? (
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 14, alignItems: "stretch" }}>
-            <MyTasks role={role} />
-            {API_ON ? null : <MyRemarks role={role} />}
-          </div>
-        ) : null}
+        <WorkSummary />
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 14, alignItems: "stretch" }}>
+          <MyTasks role={role} />
+          {API_ON || !personal ? null : <MyRemarks role={role} />}
+        </div>
       </>;
   // the member banner explains what a member cannot do; a role that manages the team (company admin) does not need it
   const member = personal && !modAllowed(role, "ws", "team");
@@ -109,16 +107,13 @@ export default function WorkModule() {
   );
 }
 
-/** "Good Morning, Priya. You have 9 open tasks, including 5 policies to acknowledge": counted from the "My tasks" list itself, which lists the
- *  policies to acknowledge too (lib/me.ts), so the greeting and the card always agree. */
+/** "Good Morning, Priya. You have 3 open tasks and 2 policies to acknowledge": from the same object as the cards, My tasks, the pill and the
+ *  badge (WS9, lib/actionable.ts), so they always agree. */
 function useGreeting(role: string): string {
-  const me = getMe();
-  const { tasks } = useTasks(role);
-  const open = tasks.filter((t) => !t.isDone);
+  const me = getMe(); const a = useActionable(role);
   const first = me.name.split(" ")[0];
   // the shell renders only on the client (after hydration), so the local hour is safe to read here
-  const greet = localGreeting();
-  return `${greet}, ${first}. ${taskSummary(open.length, open.filter((t) => t.kind === "Acknowledge").length)}`;
+  return `${localGreeting()}, ${first}. ${workSummary(a.counts)}`;
 }
 
 /** Production: account security lives on Your account (/auth), which re-checks the password before a change. */
@@ -142,110 +137,16 @@ export function MeRedirect() {
   return null;
 }
 
-/** Production: what is really assigned to the signed-in person and the decisions waiting for them (server/ws/insight.ts). */
-function WorkLive() {
-  useData();
-  const go = useGo();
-  const w = useSyncExternalStore(wsMeta.subscribe, () => wsMeta.get().work, () => wsMeta.get().work);
-  const canIssues = modAllowed(appStore.get().role, "ws", "issues"); const canRisk = modAllowed(appStore.get().role, "ws", "risk");
-  const k = w?.kpis ?? { assigned: 0, overdue: 0, dueWeek: 0, approvals: 0 };
+/** WS9: the summary cards, counted from the same lists as My tasks, the header pill and the sidebar badge. */
+function WorkSummary() {
+  const role = useApp((s) => s.role); const k = useActionable(role).counts;
   return (
-    <>
-      <KpiStrip label="Your work summary">
-        <KpiTile label="Assigned to you" value={k.assigned} caption="Issues, actions and reviews" />
-        <KpiTile label="Overdue" value={k.overdue} delta={k.overdue ? { tone: "bad", text: "Past due" } : undefined} caption="Past their due date" />
-        <KpiTile label="Due this week" value={k.dueWeek} caption="Due in the next 7 days" />
-        <KpiTile label="Approvals waiting" value={k.approvals} caption="Decisions waiting for you" />
-      </KpiStrip>
-      <div className="split" style={{ gridTemplateColumns: "1fr 1fr" }}>
-        <div className="card">
-          <div className="c-head"><h2>Assigned to you</h2></div>
-          <div className="c-body flush scroll" style={{ padding: 0 }}>
-            <Table cols={[{ t: "ID" }, { t: "Item" }, { t: "Severity" }, { t: "Due" }]}>
-              {!w || (!w.issues.length && !w.actions.length) ? <tr><td colSpan={4} style={{ color: "var(--muted)" }}>Nothing is assigned to you right now.</td></tr> : null}
-              {(w?.issues ?? []).map((i) => (
-                <tr key={i.id} className={canIssues ? "clickable" : undefined} {...(canIssues ? activate(() => go(`/ws/issues/${encodeURIComponent(i.id)}`)) : {})}>
-                  <td className="strong num" style={ID_CELL}>{i.id}</td><td>{i.title}</td><td><SeverityBars level={i.sev} /></td>
-                  <td>{/Overdue/.test(i.due) ? <span style={{ color: "var(--bad-ink)", fontWeight: 500 }}>{i.due}</span> : i.due}</td>
-                </tr>
-              ))}
-              {(w?.actions ?? []).map((a, n) => (
-                <tr key={a.riskId + n} className={canRisk ? "clickable" : undefined} {...(canRisk ? activate(() => go("/ws/risk")) : {})}>
-                  <td className="strong num" style={ID_CELL}>{a.riskId}</td><td>{a.text}<div style={{ fontSize: ".75rem", color: "var(--muted)" }}>Treatment action{a.risk ? " · " + a.risk : ""}</div></td><td>—</td>
-                  <td>{a.due || "—"}</td>
-                </tr>
-              ))}
-            </Table>
-          </div>
-        </div>
-        <div className="card">
-          <div className="c-head"><h2>Reviews &amp; approvals</h2></div>
-          <div className="c-body scroll flush" style={{ padding: "6px 14px" }}>
-            <div className="feed">
-              {!w?.reviews.length ? <Empty compact icon="check" title="No decisions are waiting for you" /> : null}
-              {(w?.reviews ?? []).map((r, n) => (
-                <div key={r.t + n} className="feed-item clickable" {...activate(() => go(r.path))}>
-                  <div className="fi"><div className="ft">{r.t}</div><div className="fm" style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", marginTop: 4 }}><StatusChip s={r.sev} /><span>{r.m}</span></div></div>
-                  <span className="btn btn-ghost sm" aria-hidden="true">Open</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
-    </>
-  );
-}
-
-/** Demo: the signed-in person's own lists (lib/approvalsWaiting.ts), the same ones the header pill, the sidebar badge and the bell count. */
-function WorkDemo() {
-  useData();
-  const go = useGo();
-  const role = useApp((s) => s.role);
-  const mine = assignedIssues(role);
-  const reviews = decisionsFor(role);
-  const canIssues = modAllowed(role, "ws", "issues");
-  /* Every tile is counted from the two lists on this page. */
-  const overdue = mine.filter((i) => /Overdue/.test(i.due)).length + reviews.filter((r) => r.overdue).length;
-  const week = mine.filter((i) => dueThisWeek(i.due)).length + reviews.filter((r) => r.week).length;
-  return (
-    <>
-      <KpiStrip label="Your work summary">
-        <KpiTile label="Assigned to you" value={mine.length} caption="Open issues you own" />
-        <KpiTile label="Overdue" value={overdue} delta={overdue ? { tone: "bad", text: "Past due" } : undefined} caption="Past their due date" />
-        <KpiTile label="Due this week" value={week} caption="Due in the next 7 days" />
-        <KpiTile label="Approvals waiting" value={approvalsWaiting(role)} caption="Reviews and approvals below" />
-      </KpiStrip>
-      <div className="split" style={{ gridTemplateColumns: "1fr 1fr" }}>
-        <div className="card">
-          <div className="c-head"><h2>Issues assigned to you</h2></div>
-          <div className="c-body flush scroll" style={{ padding: 0 }}>
-            <Table cols={[{ t: "ID" }, { t: "Issue" }, { t: "Severity" }, { t: "Due" }]}>
-              {!mine.length ? <tr><td colSpan={4} style={{ color: "var(--muted)" }}>Nothing is assigned to you right now.</td></tr> : null}
-              {mine.map((i) => (
-                <tr key={i.id} className={canIssues ? "clickable" : undefined} {...(canIssues ? activate(() => go(`/ws/issues/${encodeURIComponent(i.id)}`)) : {})}>
-                  <td className="strong num" style={ID_CELL}>{i.id}</td><td>{i.title}</td><td><SeverityBars level={i.sev} /></td>
-                  <td>{/Overdue/.test(i.due) ? <span style={{ color: "var(--bad-ink)", fontWeight: 500 }}>{i.due}</span> : i.due}</td>
-                </tr>
-              ))}
-            </Table>
-          </div>
-        </div>
-        <div className="card">
-          <div className="c-head"><h2>Reviews &amp; approvals</h2></div>
-          <div className="c-body scroll flush" style={{ padding: "6px 14px" }}>
-            <div className="feed">
-              {!reviews.length ? <Empty compact icon="check" title="No decisions are waiting for you" /> : null}
-              {reviews.map((r) => (
-                <div key={r.id} className="feed-item clickable" {...activate(() => go(r.path))}>
-                  <div className="fi"><div className="ft">{r.title}</div><div className="fm" style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", marginTop: 4 }}><StatusChip s={r.sev} /><span>{r.detail}</span></div></div>
-                  <span className="btn btn-ghost sm" aria-hidden="true">Open</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
-    </>
+    <KpiStrip label="Your work summary">
+      <KpiTile label="Open tasks" value={k.open} caption="Assigned to you or waiting for your decision" />
+      <KpiTile label="Overdue" value={k.overdue} delta={k.overdue ? { tone: "bad", text: "Past due" } : undefined} caption="Past their due date" />
+      <KpiTile label="Due this week" value={k.dueWeek} caption="Due in the next 7 days" />
+      <KpiTile label="Decisions waiting" value={k.decisions} caption="Reviews and approvals you can decide" />
+      <KpiTile label="Policies to acknowledge" value={k.policies} caption="Read and acknowledge" />
+    </KpiStrip>
   );
 }

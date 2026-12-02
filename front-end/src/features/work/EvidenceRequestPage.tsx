@@ -1,0 +1,175 @@
+/* WS4: one evidence request as a page (`/ws/work/ER-n`): what is asked, by whom and by when; the assignee's files and submission; the
+   requester's reassign and cancel; the request's Activity. A person outside the Evidence library sees only their own request and uploads (the
+   server sends nothing else). Every action asks the service, which the server checks again (production). */
+import { useState, useSyncExternalStore } from "react";
+import { DocGrid, Empty, Icon, Page, When } from "@/components/ui";
+import { Attachment } from "@/components/kit/Attachment";
+import { RecordTabs } from "@/components/kit/ActivityPanel";
+import { AssigneePicker, ErStatusChip } from "@/components/kit/EvidenceRequestForm";
+import { askReason } from "@/components/kit/ReasonDialog";
+import { UploadHint, uploadProblem, useUploadLimit } from "@/components/kit/UploadHint";
+import { apiMessage } from "@/components/kit/serverRequests";
+import { useLayer, LayerFoot, type LayerApi } from "@/hooks/useLayer";
+import { API_ON, modAllowed } from "@/lib/rbac";
+import { useApp, useData } from "@/lib/store";
+import { useGo } from "@/lib/route";
+import { wsLog } from "@/lib/audit";
+import { demoFile } from "@/lib/demoFiles";
+import { safeFileName } from "@/lib/security";
+import { ER_NOTE_MAX } from "@/lib/evidenceRequests";
+import { acceptFor } from "@/lib/uploadPolicy";
+import { memberFile } from "@/services/files";
+import { stampsOf } from "@/services/activity";
+import { wsMeta } from "@/services/ws";
+import { cancelRequest, dayAhead, discardDraft, findRequest, reassignRequest, submitRequest, uploadToRequest, viewOf, whyCannot, youOf, type ErFile, type ErPerson, type EvRequest } from "@/services/evidenceRequests";
+
+const daysLeft = (dueAt: number) => Math.ceil((dueAt - Date.now()) / 86_400_000);
+
+export function EvidenceRequestPage({ id }: { id: string }) {
+  useData(); const role = useApp((s) => s.role);
+  const L = useLayer(); const go = useGo();
+  const back = { href: "/ws/work", label: "My Work" };
+  const found = findRequest(id);
+  if (!found) return <Page title="Evidence request not found" back={back}><Empty icon="evidence" title="No such request">There is no evidence request &ldquo;{id}&rdquo; for you. It may have been reassigned to someone else, or the link may be wrong.</Empty></Page>;
+  const x = viewOf(found); const you = youOf(found);
+  const upWhy = whyCannot(found, "upload"); const subWhy = whyCannot(found, "submit"); const reWhy = whyCannot(found, "reassign"); const caWhy = whyCannot(found, "cancel");
+  const left = daysLeft(x.dueAt); const canControls = modAllowed(role, "ws", "controls"); const canEvidence = modAllowed(role, "ws", "evidence");
+  const fileRef = (f: ErFile) => {
+    const name = safeFileName(f.name);
+    return API_ON ? { name, base: memberFile("evidence-request", id, f.id), can: f.can }
+      : { name, local: demoFile(f.localId), onLocal: (as: "view" | "download") => wsLog(as === "view" ? "file.viewed" : "file.downloaded", `${id}: ${name} (this browser tab)`, "Control") };
+  };
+  const cancel = () => askReason(L, { title: "Cancel request", label: "Why is it cancelled?", confirm: "Cancel request", danger: true, intro: <>The assignee, {x.assignee}, is told. Evidence already submitted stays.</>,
+    run: async (reason) => { await cancelRequest(id, reason); return "Request cancelled"; } });
+  const reassign = () => L.openModal("Reassign request", (close) => <Reassign x={x} close={close} toast={L.toast} />);
+
+  return (
+    <Page title={x.title} sub={`${x.id}, requested by ${x.requester}, assigned to ${x.assignee}`} back={back} status={<ErStatusChip s={x.status} />} acts={<>
+      {you.requester ? <button className="btn btn-secondary" disabled={!!reWhy} title={reWhy || undefined} onClick={reassign}><Icon name="user" />Reassign</button> : null}
+      {you.requester ? <button className="btn btn-ghost" disabled={!!caWhy} title={caWhy || undefined} onClick={cancel}><Icon name="x" />Cancel request</button> : null}
+    </>}>
+      <RecordTabs kind="evidence-request" id={id} stamps={stampsOf("evidence-request", x, API_ON)}>
+      <div className="scroll rec-scroll">
+        {x.status === "Rejected" || (x.status === "Overdue" && x.rejection) ? (
+          <div className="banner warn" role="status" data-testid="er-returned"><Icon name="back" /> <strong>Returned by {x.rejection?.by}</strong>: {x.rejection?.reason}. Upload what is needed, then submit again.</div>
+        ) : null}
+        {x.status === "Cancelled" ? <div className="banner info" role="status"><Icon name="x" /> <strong>Cancelled by {x.cancelled?.by}</strong>: {x.cancelled?.reason}</div> : null}
+        {x.status === "Accepted" ? <div className="banner info" role="status"><Icon name="check" /> <strong>Accepted.</strong> The request is closed.</div> : null}
+        <div className="rec-grid">
+          <div className="rec-main">
+            <div className="card"><div className="c-head"><h2>What is asked</h2></div><div className="c-body">
+              <p style={{ marginTop: 0, whiteSpace: "pre-wrap" }} data-testid="er-instructions">{x.instructions}</p>
+              <p className="field help" style={{ margin: 0 }}>{x.types.length ? `Expected file types: ${x.types.join(", ")}.` : "Any file type allowed for evidence."}</p>
+            </div></div>
+
+            {you.assignee || x.drafts.length ? (
+              <div className="card" data-testid="er-files"><div className="c-head"><h2>Your files</h2><span className="sub">{x.drafts.length}</span></div><div className="c-body">
+                {x.drafts.length ? (
+                  <DocGrid>{x.drafts.map((f) => <Attachment key={f.id} file={fileRef(f)} meta={`${f.size}; not submitted yet`}
+                    extra={you.assignee ? <button className="btn btn-ghost sm" aria-label={`Discard ${f.name}`} onClick={() => discardDraft(id, f.id).then(() => L.toast(`${f.name} discarded`)).catch((e) => L.toast(apiMessage(e, "Could not discard the file."), false))}><Icon name="x" />Discard</button> : null} />)}</DocGrid>
+                ) : <p className="field help" style={{ marginTop: 0 }}>No files yet.</p>}
+                {you.assignee ? <Upload x={x} why={upWhy} /> : null}
+              </div></div>
+            ) : null}
+
+            {you.assignee ? <Submit x={x} why={subWhy} /> : null}
+
+            <div className="card"><div className="c-head"><h2>Submissions</h2><span className="sub">{x.submissions.length}</span></div><div className="c-body">
+              {x.submissions.length ? x.submissions.slice().reverse().map((s) => (
+                <div key={s.n} style={{ borderBottom: "1px solid var(--line)", padding: "8px 0" }}>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                    <strong>Submission {s.n}</strong><span className="sub">by {s.by}, <When at={s.at} /></span>
+                    {canEvidence ? <button className="btn btn-ghost sm" onClick={() => go(`/ws/evidence/${encodeURIComponent(s.evidenceId)}`)}><Icon name="evidence" />Open {s.evidenceId} v{s.ver}</button> : <span className="tag num">{s.evidenceId} v{s.ver}</span>}
+                  </div>
+                  {s.note ? <p className="field help" style={{ margin: "4px 0" }}>Note: {s.note}</p> : null}
+                  <DocGrid>{s.files.map((f) => <Attachment key={f.id} file={fileRef(f)} meta={f.size} />)}</DocGrid>
+                </div>
+              )) : <Empty compact icon="evidence" title="Nothing submitted yet" />}
+            </div></div>
+          </div>
+
+          <aside className="rec-side">
+            <div className="card"><div className="c-head"><h2>Details</h2></div><div className="c-body">
+              <dl className="meta-grid">
+                <dt>Status</dt><dd><ErStatusChip s={x.status} /></dd>
+                <dt>Due</dt><dd><When at={x.due} />{["Open", "Rejected"].includes(x.status) ? <span className="sub"> ({left > 0 ? `${left} day${left === 1 ? "" : "s"} left` : "due today"})</span> : null}</dd>
+                {x.controlId ? <><dt>Control</dt><dd>{canControls ? <a href={`/ws/controls/${encodeURIComponent(x.controlId)}`} onClick={(e) => { e.preventDefault(); go(`/ws/controls/${encodeURIComponent(x.controlId!)}`); }}>{x.controlId}</a> : x.controlId} {x.controlTitle}</dd></> : null}
+                {x.fw && x.ref ? <><dt>Requirement</dt><dd>{x.ref} ({x.fw})</dd></> : null}
+                <dt>Requested by</dt><dd>{x.requester}</dd><dt>Assigned to</dt><dd>{x.assignee}</dd><dt>ID</dt><dd className="num">{x.id}</dd>
+              </dl>
+            </div></div>
+            <div className="card"><div className="c-head"><h2>Timeline</h2></div><div className="c-body">
+              <ol style={{ margin: 0, paddingLeft: 18, fontSize: ".8125rem", display: "grid", gap: 4 }} aria-label="Status changes">
+                {x.events.map((v, i) => <li key={i}><strong>{v.status === "Rejected" ? "Returned" : v.status}</strong> by {v.by}, <When at={v.at} />{v.note ? `: ${v.note}` : ""}</li>)}
+              </ol>
+            </div></div>
+          </aside>
+        </div>
+      </div>
+      </RecordTabs>
+    </Page>
+  );
+}
+
+function Upload({ x, why }: { x: EvRequest; why: string | null }) {
+  const L = useLayer(); const max = useUploadLimit();
+  const configured = useSyncExternalStore(wsMeta.subscribe, () => wsMeta.get().filesConfigured, () => false);
+  const [file, setFile] = useState<File | null>(null); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const accept = x.types.length ? x.types.map((t) => `.${t}`).join(",") : acceptFor("evidence");
+  const go = async () => {
+    if (busy) return; if (!file) { setErr("Choose a file."); return; }
+    const bad = uploadProblem({ name: file.name, size: file.size }, "evidence", max); if (bad) { setErr(bad); return; }
+    setBusy(true); setErr("");
+    try { await uploadToRequest(x.id, file); setFile(null); L.toast(`${file.name} added: submit when you are ready`); } catch (e) { setErr(apiMessage(e, "The file could not be uploaded. Try again.")); }
+    setBusy(false);
+  };
+  if (API_ON && !configured) return <p className="field help">File uploads aren&apos;t available yet. Contact your platform administrator.</p>;
+  return (
+    <div style={{ marginTop: 10, display: "grid", gap: 6 }}>
+      <div className="field" style={{ margin: 0 }}><label htmlFor="er-file">Add a file</label>
+        <input className="input" type="file" id="er-file" accept={accept} disabled={!!why} onChange={(e) => { setFile(e.target.files?.[0] ?? null); setErr(""); }} aria-describedby="er-file-help er-file-err" /></div>
+      <UploadHint surface="evidence" id="er-file-help" note={x.types.length ? `This request expects ${x.types.join(", ")} files.` : undefined} />
+      <p className="field help" id="er-file-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none", margin: 0 }}>{err}</p>
+      <div><button className="btn btn-secondary sm" disabled={!!why || busy} title={why || undefined} onClick={() => void go()}><Icon name="upload" />{busy ? "Uploading…" : "Upload file"}</button></div>
+      {why ? <p className="field help" style={{ margin: 0 }}>{why}</p> : null}
+    </div>
+  );
+}
+
+function Submit({ x, why }: { x: EvRequest; why: string | null }) {
+  const L = useLayer(); const [note, setNote] = useState(""); const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
+  const go = async () => {
+    if (busy) return; setBusy(true); setErr("");
+    try { const r = await submitRequest(x.id, note); setNote(""); L.toast(`Submitted as ${r.evidenceId} v${r.ver}: waiting for review`); } catch (e) { setErr(apiMessage(e, "The evidence could not be submitted. Try again.")); }
+    setBusy(false);
+  };
+  return (
+    <div className="card" data-testid="er-submit"><div className="c-head"><h2>Submit</h2></div><div className="c-body">
+      <div className="field"><label htmlFor="er-note">Note for the reviewer (optional)</label><textarea className="input" id="er-note" rows={2} maxLength={ER_NOTE_MAX} value={note} onChange={(e) => setNote(e.target.value)} /></div>
+      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <button className="btn btn-primary" disabled={!!why || busy} title={why || undefined} onClick={() => void go()}><Icon name="check" />{busy ? "Submitting…" : "Submit evidence"}</button>
+      {why ? <p className="field help" style={{ margin: "6px 0 0" }}>{why}</p> : <p className="field help" style={{ margin: "6px 0 0" }}>Your files become evidence waiting for review by someone else. You cannot review it yourself.</p>}
+    </div></div>
+  );
+}
+
+function Reassign({ x, close, toast }: { x: EvRequest; close: () => void; toast: LayerApi["toast"] }) {
+  const [who, setWho] = useState<ErPerson | null>(null); const [reason, setReason] = useState(""); const [due, setDue] = useState(x.due >= dayAhead(0) ? x.due : dayAhead(7));
+  const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const go = async () => {
+    if (busy) return; if (!who) { setErr("Choose who should provide the evidence."); return; }
+    if (reason.trim().length < 10) { setErr("Give a reason of at least 10 characters."); return; }
+    setBusy(true); setErr("");
+    try { await reassignRequest(x.id, who, reason, due !== x.due ? due : undefined); close(); toast(`Reassigned to ${who.name}`, "ok"); } catch (e) { setErr(apiMessage(e, "The request could not be reassigned. Try again.")); setBusy(false); }
+  };
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); void go(); }} noValidate>
+      <p className="field help" style={{ marginTop: 0 }}>{x.assignee} and the new assignee are told. Files {x.assignee} uploaded but did not submit are discarded.</p>
+      <AssigneePicker idBase="er-re" value={who?.id ?? ""} onChange={(p) => { setWho(p); setErr(""); }} label="New assignee" />
+      <div className="field"><label htmlFor="er-re-due">Due date</label><input className="input" type="date" id="er-re-due" value={due} min={dayAhead(0)} onChange={(e) => setDue(e.target.value)} /></div>
+      <div className="field"><label htmlFor="er-re-why">Reason <span style={{ color: "var(--bad-ink)" }}>*</span></label><textarea className="input" id="er-re-why" rows={2} maxLength={300} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} /></div>
+      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <LayerFoot><button type="button" className="btn btn-secondary" onClick={close}>Cancel</button><button type="button" className="btn btn-primary" disabled={busy} onClick={() => void go()}>Reassign</button></LayerFoot>
+    </form>
+  );
+}

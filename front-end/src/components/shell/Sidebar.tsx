@@ -194,7 +194,7 @@ export function Sidebar() {
                 <button className="grp-title" onClick={() => toggleGroup(g.g, open)} aria-expanded={open}>{g.g}<Icon name="chevd" className="chev" /></button>
                 <div className="grp-items">
                   {g.items.map(([key, label, icon]) => {
-                    const active = key === route.mod; const c = API_ON ? 0 : countFor(key); /* the counts come from the demonstration data */ const sn = SUBNAV[key];
+                    const active = key === route.mod; const c = API_ON ? (key === "work" ? countFor("work") : 0) : countFor(key); /* WS9: My Work's badge is the server's in production (open tasks + policies to acknowledge); the others come from the demonstration data */ const sn = SUBNAV[key];
                     if (sn) {
                       const opened = s.navOpen === key; const subId = "subnav-" + key; const curTab = getModState(sn.stateKey, sn.initial);
                       return (

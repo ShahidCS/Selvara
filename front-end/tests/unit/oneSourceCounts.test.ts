@@ -8,7 +8,7 @@ import { ROLES, modAllowed } from "@/lib/rbac";
 import { RISK_APPETITE, auditsByDate, metrics, nextAudit, overdueIssues, overdueVendors, riskOpen, risksAboveAppetite, sCur, vendorsDue } from "@/lib/metrics";
 import { riskNormAll } from "@/lib/risk";
 import { postureBrief } from "@/lib/insights";
-import { approvalsWaiting, assignedIssues, decisionsFor, myWorkCount } from "@/lib/approvalsWaiting";
+import { actionableFor, approvalsWaiting, assignedIssues, decisionsFor, myWorkCount } from "@/lib/approvalsWaiting";
 import { countFor } from "@/lib/counts";
 import { notificationsFor } from "@/lib/notifications";
 import { approvals, requestApproval } from "@/lib/approvals";
@@ -84,16 +84,24 @@ describe("waiting for you: one figure for the pill, the bell, the sidebar, the t
       as(role);
       const decisions = decisionsFor(role);
       const work = modAllowed(role, "ws", "work");
-      expect(approvalsWaiting(role), role).toBe(work ? decisions.length : 0);
+      // WS9 (D12): the pill is the decisions among the open tasks; the badge is open tasks plus policies to acknowledge, from one object
+      const a = actionableFor(role);
+      expect(approvalsWaiting(role), role).toBe(a.counts.decisions);
+      expect(a.counts.decisions, role).toBe(a.tasks.filter((t) => t.decision).length);
+      if (work) for (const d of decisions) expect(a.tasks.some((t) => t.id === `approval:${d.id}` && t.decision), `${role} ${d.id}`).toBe(true);
+      else expect(a.tasks, role).toEqual([]);
       expect(notificationsFor(role, "ws").filter((n) => n.kind === "approval").map((n) => n.id), role).toEqual(decisions.map((d) => `ap:${d.id}`));
       expect(countFor("work", role), role).toBe(myWorkCount(role));
-      expect(myWorkCount(role), role).toBe(work ? assignedIssues(role).length + approvalsWaiting(role) : 0);
+      expect(myWorkCount(role), role).toBe(work ? a.counts.open + a.counts.policies : 0);
+      expect(a.counts.open, role).toBe(a.tasks.length); expect(a.counts.policies, role).toBe(a.acks.length);
       for (const d of decisions) expect(modAllowed(role, "ws", d.mod), `${role} ${d.id}`).toBe(true); // every item opens
     }
   });
-  it("has no demo fallback: the badge is assigned plus approvals", () => {
+  it("has no demo fallback: the badge is open tasks plus policies to acknowledge", () => {
     as("admin");
-    expect(countFor("work", "admin")).toBe(assignedIssues("admin").length + decisionsFor("admin").length);
+    const a = actionableFor("admin");
+    expect(countFor("work", "admin")).toBe(assignedIssues("admin").length + decisionsFor("admin").length + a.acks.length + a.tasks.filter((t) => t.kind === "policy-review").length);
+    expect(countFor("work", "admin")).toBe(a.counts.badge);
     expect(src("lib/counts.ts")).not.toMatch(/\|\|\s*5/);
   });
   it("each role sees its own lists in the demo", () => {

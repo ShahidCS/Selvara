@@ -8,7 +8,8 @@ import { WS_AUDIT } from "@/lib/audit";
 import { fwEdits, touchFw } from "@/lib/frameworks";
 import { approvals, type Approval } from "@/lib/approvals";
 import { delegations } from "@/lib/delegation";
-import { setAcks, setTasks } from "@/lib/me";
+import { setAcks } from "@/lib/me";
+import type { Actionable } from "@/lib/actionable";
 import { ACCESS_REQUESTS, ACCESS_REVIEWS, VENDOR_REQS } from "@/lib/requests";
 import { RISK_ENT, RISK_LIVE_AUDITS, RISK_PARTIES, RISK_SNAPSHOTS } from "@/lib/risk";
 import { riskNormRows } from "@/lib/riskData";
@@ -21,11 +22,11 @@ import { clearG6, G6, g6Settings } from "@/lib/g6";
 import { clearG7, g7 } from "@/lib/g7";
 import { ApiError, apiFetch, API_BASE, netFetch, UPLOAD_TIMEOUT_MS } from "./http";
 import { clearNotices, refreshNotices } from "./notices";
+import { erMeta } from "./evidenceRequests";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export interface WsMember { id: string; name: string; role: string }
 /** The company's active members (owner and assignee pickers), and what the server says about optional services. */
-export interface WsTask { id: string; title: string; policyId: string; kind: "ack" | "approve" | "publish" | "emergency" }
 /** Group 4 data the screens read beside DATA: the vendor's contacts and questionnaires, what was sent to a Vendor-role member, the Trust
  *  Center's public page and the incident history. */
 export interface WsVendorQ { id: string; vendorId: string; vendor: string; contact: string; contactId: string; customer: string; questions: { q: string; required: boolean }[]; answers: string[]; status: string; sentBy: string; at: string; submittedAt?: string; note?: string;
@@ -47,14 +48,7 @@ export const g4Meta = createStore<{ contacts: { id: string; name: string }[]; ve
   /** The pending request to show the live control status (F1-02), for admins and owners. */ trustSectionsPending?: string | null; assigned: WsVendorQ[]; trustPublic: WsTrustPublic | null; incidents: any[]; subscribers: number;
   auditors: { id: string; name: string }[]; auditlog: WsAuditLog;
   /** GAP-021: the register's snapshots management may share with an engagement (not sent to an auditor). */ riskSnapshots?: { id: string; at: string; count: number; scope: string; hash: string }[] }>({ contacts: [], vendorQs: [], assigned: [], trustPublic: null, incidents: [], subscribers: 0, auditors: [], auditlog: { firstBad: null, verifiedAt: null, packages: [] }, riskSnapshots: [] });
-/** My Work as the server computes it for the signed-in person. */
-export interface WsWork {
-  issues: { id: string; title: string; sev: string; status: string; dueDate: string; due: string }[];
-  actions: { riskId: string; risk: string; text: string; due: string }[];
-  reviews: { t: string; m: string; sev: string; path: string }[];
-  kpis: { assigned: number; overdue: number; dueWeek: number; approvals: number };
-}
-export const wsMeta = createStore<{ members: WsMember[]; library: any[]; filesConfigured: boolean; loaded: Record<string, boolean>; error: string; tasks: WsTask[]; work: WsWork | null; /** C2: true while the records are being fetched (screens show their skeleton). */ loading?: boolean; /** WS5: the company's upload limit in bytes, as the server last sent it (0: not yet known, 4 MB is shown) */ uploadMax?: number }>({ members: [], library: [], filesConfigured: false, loaded: {}, error: "", tasks: [], work: null });
+export const wsMeta = createStore<{ members: WsMember[]; library: any[]; filesConfigured: boolean; loaded: Record<string, boolean>; error: string; /** WS9: what is waiting for the person (GET ws/data/actionable), the one list behind every count */ actionable: Actionable | null; /** C2: true while the records are being fetched (screens show their skeleton). */ loading?: boolean; /** WS5: the company's upload limit in bytes, as the server last sent it (0: not yet known, 4 MB is shown) */ uploadMax?: number }>({ members: [], library: [], filesConfigured: false, loaded: {}, error: "", actionable: null });
 const fill = (arr: any[], items: any[]) => { arr.length = 0; arr.push(...items); };
 const setDelegations = (list: any[]) => delegations.set({ list: list.map((x) => ({ ...x, fromRoleId: "", toRoleId: "" })) });
 
@@ -85,10 +79,10 @@ const LOADERS: Record<string, (b: any) => void> = {
     DATA.policies = b.policies; setAcks(appStore.get().who || "", b.acks || {});
     setApprovals(["policy.emergency"], b.approvals); setDelegations(b.delegations || []);
   },
-  /** My Work (Policies and Delegation tabs): published policies (also for roles without the Policies module), acknowledgements, delegations, tasks. */
+  /** My Work (Policies and Delegation tabs): published policies (also for roles without the Policies module), acknowledgements, delegations. */
   me(b) {
     if (!modAllowed(appStore.get().role, "ws", "policies")) DATA.policies = b.published;
-    setAcks(appStore.get().who || "", b.acks || {}); setDelegations(b.delegations || []); wsMeta.set({ tasks: b.tasks || [] }); setTasks(b.tasks || []);
+    setAcks(appStore.get().who || "", b.acks || {}); setDelegations(b.delegations || []);
   },
   people(b) { DATA.people = b.people; setApprovals(["mfa-reset-member", "offboard"], b.approvals); },
   access(b) { DATA.access = b.grants; fill(ACCESS_REQUESTS, b.requests); fill(ACCESS_REVIEWS, b.reviews); setApprovals(["access-request"], b.approvals); },
@@ -104,7 +98,8 @@ const LOADERS: Record<string, (b: any) => void> = {
   },
   issues(b) { DATA.issues = b.issues; setApprovals(["issue.close"], b.approvals); },
   reports(b) { DATA.reports = b.reports.map((x: any) => ({ ...x })); fill(SCHED_PACKS, b.schedules); setApprovals(["report.distribution"], b.approvals); },
-  work(b) { wsMeta.set({ work: b }); },
+  /** WS9: GET ws/data/actionable (see PATHS). */
+  work(b) { wsMeta.set({ actionable: b }); },
   vendors(b) { DATA.vendors = b.vendors; fill(VENDOR_REQS, b.requests); setApprovals(["vendor.request.critical", "vendor.gate", "vendor.tier", "vendor.waiver", "vendor.portal.mfa-reset"], b.approvals); g4Meta.set({ contacts: b.contacts, vendorQs: b.questionnaires, mail: !!b.mail, portalContacts: b.portalContacts ?? [] }); },
   questionnaires(b) {
     DATA.questionnaires = b.questionnaires; fill(ANSWER_LIB, b.answers); fill(KB_DOCS, b.docs); setApprovals(["q.send"], b.approvals);
@@ -158,6 +153,8 @@ const LOADERS: Record<string, (b: any) => void> = {
   },
 
 };
+/** A loader whose route is not named after its module: My Work reads what is waiting for the person (WS9). */
+const PATHS: Record<string, string> = { work: "actionable" };
 function setApprovals(kinds: string[], list: Approval[]) {
   approvals.set((s) => ({ list: [...list, ...s.list.filter((a) => !kinds.includes(a.kind))] }));
 }
@@ -167,14 +164,14 @@ let loadedFor = "";
 /** Empties every server-backed collection (another company or role: nothing of the previous one may remain on screen). */
 function clearAll() {
   DATA.frameworks = []; DATA.controls = []; DATA.tests = []; DATA.evidence = []; DATA.policies = []; DATA.people = []; DATA.access = [];
-  DATA.risks = []; DATA.issues = []; DATA.reports = []; DATA.audits = []; fill(WS_AUDIT, []); DATA.vendors = []; DATA.questionnaires = []; DATA.trust = []; DATA.commitments = []; DATA.ai = []; clearG6(); clearG7();
+  DATA.evidenceRequests = []; DATA.risks = []; DATA.issues = []; DATA.reports = []; DATA.audits = []; fill(WS_AUDIT, []); DATA.vendors = []; DATA.questionnaires = []; DATA.trust = []; DATA.commitments = []; DATA.ai = []; clearG6(); clearG7();
   fill(ANSWER_LIB, []); fill(KB_DOCS, []); fill(TRUST_FAQ, []); fill(TRUST_SUBPROC, []); fill(TRUST_UPDATES, []); fill(STANDARD_TERMS, []);
   TRUST.accounts = []; TRUST.requests = []; TRUST.decisions = []; TRUST.blocked = []; TRUST.chats = []; TRUST.activity = []; TRUST.modeHist = [];
   g4Meta.set({ contacts: [], vendorQs: [], portalContacts: [], assigned: [], trustPublic: null, incidents: [], subscribers: 0, auditors: [], auditlog: { firstBad: null, verifiedAt: null, packages: [] } });
-  fill(ACCESS_REQUESTS, []); fill(ACCESS_REVIEWS, []); setAcks("", {}); setTasks([]); delegations.set({ list: [] });
+  fill(ACCESS_REQUESTS, []); fill(ACCESS_REVIEWS, []); setAcks("", {}); delegations.set({ list: [] });
   fill(RISK_PARTIES, []); fill(RISK_SNAPSHOTS, []); fill(RISK_ENT, []); fill(RISK_LIVE_AUDITS, []); fill(SCHED_PACKS, []); fill(VENDOR_REQS, []);
   approvals.set((s) => ({ list: s.list.filter((a) => !SERVER_KINDS.includes(a.kind)) }));
-  wsMeta.set({ members: [], library: [], loaded: {}, tasks: [], work: null });
+  wsMeta.set({ members: [], library: [], loaded: {}, actionable: null });
   clearNotices();
 }
 /** Loads every server module the person's role may open. Safe to call often: concurrent calls share one load. */
@@ -193,8 +190,13 @@ export function loadWorkspace(): Promise<void> {
       // each module on its own: one that fails (a server error, a missing setting) must not leave every other module empty
       for (const mod of Object.keys(LOADERS)) {
         if (!modAllowed(role, "ws", mod)) continue;
-        try { LOADERS[mod](await apiFetch<any>(`/ws/data/${mod}`)); loaded[mod] = true; }
+        try { LOADERS[mod](await apiFetch<any>(`/ws/data/${PATHS[mod] ?? mod}`)); loaded[mod] = true; }
         catch (e) { failed.push(TITLE[mod]?.[0] ?? mod); if (!why && e instanceof ApiError && e.status > 0 && e.status < 500) why = e.message; }
+      }
+      // WS4: evidence requests (not a module of their own: the request pages are under My Work; the server sends only what the person may see)
+      if (["admin", "owner", "analyst", "employee"].includes(role.replace(/\d+$/, ""))) {
+        try { const b = await apiFetch<any>("/ws/data/evidence-requests"); DATA.evidenceRequests = b.requests; erMeta.set({ reminderDays: b.reminderDays }); loaded.requests = true; }
+        catch (e) { failed.push("Evidence requests"); if (!why && e instanceof ApiError && e.status > 0 && e.status < 500) why = e.message; }
       }
       refreshFrameworkCounts();
       wsMeta.set({ members, loaded, error: failed.length ? `Could not load ${failed.join(", ")}${why ? ` (${why})` : ""}. Reload the page to try again.` : "" });

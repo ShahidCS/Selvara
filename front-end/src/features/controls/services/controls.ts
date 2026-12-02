@@ -187,7 +187,6 @@ export function exportWorkpaper(id: string) {
 /* ---------- production only (the server keeps these records; the demonstration has no equivalent or simulates it) ---------- */
 export const withdrawException = (id: string, exId: string) => post<boolean>(`/controls/${encodeURIComponent(id)}/exceptions/${encodeURIComponent(exId)}`, { decision: "withdraw" });
 /** Asks the control's owner for evidence: an in-app notice to them, recorded in the audit log. */
-export const requestEvidence = (id: string) => viaApi(() => true, () => post<void>(`/controls/${encodeURIComponent(id)}/evidence-request`, {}).then(() => true));
 export const setControlOwner = (id: string, ownerId: string) => post<void>(`/controls/${encodeURIComponent(id)}/owner`, { ownerId });
 /** WS3: the demonstration build's owner change for one control (the Controls list's bulk "Assign owner"), with the server's rules: admins and
  *  owners only, never yourself, the control under a frozen engagement population refused. Production runs POST ws/bulk/controls.owner. */

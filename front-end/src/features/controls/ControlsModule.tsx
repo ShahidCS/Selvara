@@ -18,6 +18,8 @@ import { scoped, scopedTests } from "@/services/audits";
 import { useTableExport } from "@/components/kit/TableExport";
 import { demoPeople, openBulkAssign } from "@/components/kit/BulkAssign";
 import { runBulk } from "@/services/bulk";
+import { openRequestEvidenceBulk } from "@/components/kit/EvidenceRequestForm";
+import { whyCannotRequest } from "@/services/evidenceRequests";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Control = any;
@@ -60,7 +62,7 @@ function ControlsList() {
   const [view, setView] = useModState<View>("controls.view", "controls");
   const [mxSel, setMxSel] = useModState<string[] | null>("controls.mxSel", null);
   const exportControls = useTableExport("controls");
-  // WS3 (decision D6): the one bulk action on controls ("Request evidence" comes with WS4)
+  // WS3 (decision D6) and WS4: assign owner, and request evidence (one evidence request per selected control)
   const assignOwner = (rows: Control[]) => openBulkAssign(L, { title: "Assign owner", noun: rows.length === 1 ? "control" : "controls", ids: rows.map((c) => String(c.id)),
     pick: { label: "Owner", help: "Nobody can make themselves the owner of a control.", demoPeople: demoPeople() },
     run: ({ person }) => runBulk("controls.owner", "Controls: assign owner", rows.map((c) => String(c.id)), { ownerId: person!.id }, (id) => svc.assignControlOwnerDemo(id, person!.name)) });
@@ -169,7 +171,7 @@ function ControlsList() {
           <DataTable<Control> id="controls" label="Controls" rows={controls} rowKey={(c) => c.id} columns={cols} searchText={(c) => `${c.id} ${c.title} ${c.owner} ${c.domain}`}
             tabs={STATUSES.filter((x) => x !== "All").map((x) => ({ key: x, label: x, match: (c: Control) => c.status === x }))}
             filters={[{ key: "fw", label: "Framework", options: scoped("frameworks", DATA.frameworks).map((f) => f.id), labels: FW_ID, get: () => "", test: (c: Control, want: string) => !!(c.map && c.map[want]) }]}
-            onOpen={(c) => go(`/ws/controls/${encodeURIComponent(c.id)}`)} emptyText={emptyText} export={exportControls} bulk={manageWhy ? undefined : [{ label: "Assign owner", icon: "user", run: assignOwner }]} />
+            onOpen={(c) => go(`/ws/controls/${encodeURIComponent(c.id)}`)} emptyText={emptyText} export={exportControls} bulk={manageWhy ? undefined : [{ label: "Assign owner", icon: "user", run: assignOwner }, ...(whyCannotRequest() ? [] : [{ label: "Request evidence", icon: "evidence", run: (rows: Control[]) => openRequestEvidenceBulk(L, rows.map((c) => String(c.id))) }])]} />
         </div>
       </div>
     </Page>
