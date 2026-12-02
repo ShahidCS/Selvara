@@ -13,6 +13,7 @@ import { uiMessage } from "@/lib/grcSod";
 import { ApprovalsPanel, attempt } from "@/components/kit/sodKit";
 import { askReason } from "@/components/kit/ReasonDialog";
 import * as svc from "@/features/integrations/services/integrations";
+import { useTableExport } from "@/components/kit/TableExport";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Conn = any;
@@ -46,6 +47,7 @@ function CallbackPage() {
 
 function ConnectionList() {
   useData(); const L = useLayer(); const go = useGo(); const { providers, connections, runs } = useG7();
+  const exportConn = useTableExport("integrations"); // phase 3c-1: never the configuration or the accounts, step-up by default
   const ran = useRef(false);
   useEffect(() => { // a connection not synced for a day syncs when an admin opens the page (there is no scheduler)
     if (ran.current || !connections.some((c: Conn) => c.due)) return; ran.current = true;
@@ -94,7 +96,7 @@ function ConnectionList() {
           </CardGrid>
         </section>
         <div className="card" data-tour="integrations-table"><div className="c-head"><h2>Your connections</h2></div><div className="c-body flush" style={{ padding: 0 }}>
-          {connections.length ? <DataTable<Conn> id="integration-connections" label="Connections" rows={connections} rowKey={(c) => c.id} columns={cols} searchText={(c) => `${c.label} ${c.name}`} onOpen={(c) => go(`${LIST}/${encodeURIComponent(c.id)}`)} />
+          {connections.length ? <DataTable<Conn> id="integration-connections" label="Connections" rows={connections} rowKey={(c) => c.id} columns={cols} searchText={(c) => `${c.label} ${c.name}`} onOpen={(c) => go(`${LIST}/${encodeURIComponent(c.id)}`)} export={exportConn} />
             : <Empty icon="ext" title="No connections yet">Set up a connector above. Each one is read-only and is approved by a second admin before it reads anything.</Empty>}
         </div></div>
         {runs.length ? <div className="card"><div className="c-head"><h2>Recent syncs</h2></div><div className="c-body" style={{ padding: "8px 14px" }}>

@@ -10,6 +10,7 @@ import { RevealKeyModal, RevealSecretModal, RevokeKeyForm } from "./ApiModals";
 import { API_ON } from "@/lib/rbac";
 import { askReason } from "@/components/kit/ReasonDialog";
 import { NewKeyPage, NewTestPage, NewWebhookPage } from "./ApiForms";
+import { useTableExport } from "@/components/kit/TableExport";
 
 const TABS: [string, string][] = [["Keys", "API keys"], ["Hooks", "Webhooks"], ["Tests", "Custom tests"], ["Stream", "Event stream"]];
 
@@ -28,6 +29,7 @@ function ApiTabs() {
   useData();
   const L = useLayer(); const go = useGo();
   const manage = svc.apiCanManage(useApp((s) => s.role));
+  const exportKeys = useTableExport("api-keys"); const exportHooks = useTableExport("webhooks"); // phase 3c-1: never a key, prefix, secret or endpoint path
   const [t, setT] = useModState<string>("api.tab", "Keys");
   const tab = TABS.some((x) => x[0] === t) ? t : "Keys";
   const fail = (m: string) => L.toast(m, false);
@@ -122,11 +124,11 @@ function ApiTabs() {
         <div className="c-body flush scroll" style={{ padding: 0 }} id="apiBody" data-tour="api-table">
           {tab === "Keys" || tab === "Hooks" ? <div className="empty:hidden" data-tour="api-approvals" style={{ padding: "12px 12px 0" }}><ApprovalsPanel prefix="api." title="API approvals (second admin)" /></div> : null}
           {tab === "Keys" ? (
-            <DataTable<Key> id="api-keys" label="API keys" rows={svc.API.keys} rowKey={(k) => k.id} columns={keyCols} searchText={(k) => `${k.label} ${k.prefix} ${k.scope}`}
+            <DataTable<Key> id="api-keys" label="API keys" rows={svc.API.keys} rowKey={(k) => k.id} columns={keyCols} searchText={(k) => `${k.label} ${k.prefix} ${k.scope}`} export={exportKeys}
               tabs={["Active", "Pending approval", ...(API_ON ? ["Approved, not yet issued", "Expired"] : []), "Not approved", "Revoked"].map((st) => ({ key: st, label: st, match: (k: Key) => k.status === st }))} />
           ) : tab === "Hooks" ? (
             svc.API.hooks.length ? (
-              <DataTable<Hook> id="webhooks" label="Webhooks" rows={svc.API.hooks} rowKey={(w) => w.id} columns={hookCols} searchText={(w) => `${w.url} ${w.events.join(" ")}`}
+              <DataTable<Hook> id="webhooks" label="Webhooks" rows={svc.API.hooks} rowKey={(w) => w.id} columns={hookCols} searchText={(w) => `${w.url} ${w.events.join(" ")}`} export={exportHooks}
                 tabs={["Active", "Paused", "Pending approval", "Not approved"].map((st) => ({ key: st, label: st, match: (w: Hook) => w.status === st }))} />
             ) : <Empty icon="ext" title="No webhooks">Add an endpoint to receive signed events.</Empty>
           ) : tab === "Tests" ? (

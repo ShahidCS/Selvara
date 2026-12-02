@@ -9,6 +9,7 @@ import { safeFileName } from "@/lib/security";
 import { bumpData, useApp, useData } from "@/lib/store";
 import { apiFetch } from "@/services/http";
 import { wsMeta } from "@/services/ws";
+import { useTableExport } from "@/components/kit/TableExport";
 
 /* Billing & Invoices in production (programme group 8a): the company's own billing account, invoices and payments as the platform's ledger
    keeps them. Company admins only (the server checks). A plan change is a request for the next period that the Selvara team accepts or
@@ -23,7 +24,7 @@ interface Data {
 }
 
 export function ApiBillingWs() {
-  const v = useData(); const L = useLayer(); const company = useApp((s) => s.company?.name ?? "");
+  const v = useData(); const L = useLayer(); const company = useApp((s) => s.company?.name ?? ""); const exportInv = useTableExport("invoices"); // phase 3c-1
   const [d, setD] = useState<Data | null>(null); const [err, setErr] = useState("");
   const [paid] = useState(() => (typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("paid") : null));
   useEffect(() => { let on = true; apiFetch<Data>("/ws/data/billingws").then((x) => { if (on) { setD(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load billing")); }); return () => { on = false; }; }, [v]);
@@ -77,7 +78,7 @@ export function ApiBillingWs() {
               <div className="card" data-tour="billingws-invoices">
                 <div className="c-head"><h2>Invoices</h2><span className="tag" style={{ marginLeft: "auto" }}>{d.invoices.length}</span></div>
                 <div className="c-body flush scroll" style={{ padding: 0 }}>
-                  {d.invoices.length ? <DataTable<Inv> id="invoices-api" label="Invoices" rows={d.invoices} rowKey={(i) => i.id} columns={cols} searchText={(i) => `${i.id} ${i.from} ${i.to}`}
+                  {d.invoices.length ? <DataTable<Inv> id="invoices-api" label="Invoices" export={exportInv} rows={d.invoices} rowKey={(i) => i.id} columns={cols} searchText={(i) => `${i.id} ${i.from} ${i.to}`}
                     tabs={["Open", "Past due", "Paid", "Void"].map((st) => ({ key: st, label: st, match: (i: Inv) => i.status === st }))} />
                     : <p style={{ padding: 16, color: "var(--muted)" }}>No invoices yet{a.status === "Trial" ? ": you are on a trial." : "."}</p>}
                 </div>
