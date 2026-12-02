@@ -136,7 +136,8 @@ test("a company admin adds an auditor to a request, the auditor finds it in thei
   // Add auditor: the eligible auditors (a live engagement) and an optional note; the due date does not change
   await p.getByRole("button", { name: "Add auditor" }).click();
   const dlg = p.getByRole("dialog", { name: "Add an external auditor" });
-  await dlg.getByLabel("External auditor").selectOption({ label: "Morgan Blake" });
+  await dlg.getByLabel("External auditor").click(); // the shared listbox (SelectList), not a native select
+  await p.getByRole("option", { name: "Morgan Blake" }).click();
   await dlg.getByLabel("Note for the auditor (optional)").fill("Morgan samples GOV-1 for the surveillance audit.");
   await dlg.getByRole("button", { name: "Add auditor" }).click();
   await expect(dlg).toBeHidden();
