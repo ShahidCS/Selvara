@@ -766,7 +766,7 @@
         "super": "N",
         "support": "N",
         "admin": "C",
-        "owner": "C",
+        "owner": "N",
         "analyst": "N",
         "employee": "N",
         "auditor": "N",
@@ -774,34 +774,28 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Single files of evidence not yet accepted: Remove deletes the stored file at once. Refused on accepted evidence and while a legal hold covers evidence. Files of an item whose deletion is approved are deleted too. The evidence record itself is never hard-deleted by a person.",
-        "owner": "Single files only, as for admin."
+        "admin": "WS10: no person deletes a single file any more. Remove keeps the file (a new version); bytes go only with the two-admin deletion of the whole item (Soft delete row: every version's files) or with the retention purge. The evidence record itself is never hard-deleted by a person."
       },
       "sources": [
         {
           "file": "front-end/src/server/ws/evidence.ts",
-          "find": "refuse(evidenceFileRemoveBlock(c.actor.role, e.review.status, held));",
-          "what": "remove one file: not on accepted evidence, not under a legal hold"
-        },
-        {
-          "file": "front-end/src/lib/rulesWs.ts",
-          "find": "export function evidenceFileRemoveBlock(role: string, status: string, held: boolean): string | null {",
-          "what": "the shared rule"
+          "find": "(e.retained ??= []).push({ ...f, ver: from, removedInVer: from + 1, removedAt: at, removedBy: me.name, removedById: me.id, note });",
+          "what": "Remove keeps the file with the version it left (no bytes deleted)"
         },
         {
           "file": "front-end/src/server/ws/evidence.ts",
-          "find": "e.attachments = e.attachments.filter((x) => x.id !== fileId); path = f.path;",
-          "what": "remove one file"
-        },
-        {
-          "file": "front-end/src/server/ws/evidence.ts",
-          "find": "await d.files.remove([path]).catch(() => undefined);",
-          "what": "file deleted from storage"
+          "find": "const all = [...e.attachments, ...(e.retained ?? [])]; // WS10: the files of earlier versions go with it",
+          "what": "the approved two-admin deletion takes every version's files"
         },
         {
           "file": "front-end/src/server/ws/evidence.ts",
           "find": "if (gone.length) await d.files.remove(gone)",
-          "what": "files deleted when an item's deletion is approved"
+          "what": "bytes removed only after that approval"
+        },
+        {
+          "file": "supabase/migrations/0026_evidence_versions_purge.sql",
+          "find": "if k = 'evidence' and old_files > 0 then",
+          "what": "or by the retention purge, past the evidence period, never under a legal hold"
         }
       ]
     },
@@ -1013,7 +1007,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Adds a history entry with a note; files are not versioned. Resets the review.",
+        "admin": "Adds a history entry with a note and resets the review. WS10: removing a file also makes a new version (a note of 10 to 300 characters is required); the removed file stays viewable and downloadable from the version history.",
         "owner": "Same as admin."
       },
       "sources": [
@@ -1026,6 +1020,16 @@
           "file": "front-end/src/lib/rulesWs.ts",
           "find": "export const evidenceWriteBlock = (role: string) => roleBlock(role, \"changing evidence\", \"admin\", \"owner\", \"analyst\");",
           "what": "write rule (analysts never reach it: no Evidence module in ROLE_MODS)"
+        },
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "const note = txt(r.body.note, EVIDENCE_REMOVE_NOTE.max); const bad = textBlock(note, EVIDENCE_REMOVE_NOTE.min, \"A note on why the file is removed\"); if (bad) invalid(bad);",
+          "what": "the removal's required note"
+        },
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "e.history.push({ ver: e.ver, at, by: me.name, byId: me.id, note: `Removed ${f.name}: ${note}`, removed: { id: f.id, name: f.name } });",
+          "what": "the remover's version (they become a contributor and cannot accept it)"
         }
       ],
       "extra": true
@@ -1044,7 +1048,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Any file: PDF and pictures drawn in the viewer, email, CSV and TXT as text previews built on the server, Office files: no preview (download only). Audited file.viewed when served.",
+        "admin": "Any file: PDF and pictures drawn in the viewer, email, CSV and TXT as text previews built on the server, Office files: no preview (download only). Audited file.viewed when served. WS10: also the files of earlier versions (kept when removed), with the same rule, audited against that version.",
         "owner": "Same as admin.",
         "auditor": "Only files of evidence shared with their live engagement; anything else answers 404, for view and download alike."
       },
@@ -1073,6 +1077,11 @@
           "file": "front-end/src/server/files/serve.ts",
           "find": "await t.audit(as === \"download\" ? \"file.downloaded\" : \"file.viewed\", what, f.cat, false,",
           "what": "audited when the file is served (file.viewed or file.downloaded), with the record version and SHA-256"
+        },
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "const old = (e.retained ?? []).find((x) => x.id === fileId) ?? missing(\"File\");",
+          "what": "earlier versions' files served by the same endpoint and checks"
         }
       ],
       "extra": true
@@ -1091,7 +1100,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "The file's bytes as an attachment from Selvara's server (no storage link). Audited file.downloaded when served.",
+        "admin": "The file's bytes as an attachment from Selvara's server (no storage link). Audited file.downloaded when served. WS10: also the files of earlier versions (kept when removed), with the same rule, audited against that version.",
         "owner": "Same as admin.",
         "auditor": "Only files of evidence shared with their live engagement (404 otherwise)."
       },
@@ -1115,6 +1124,11 @@
           "file": "front-end/src/server/files/serve.ts",
           "find": "await t.audit(as === \"download\" ? \"file.downloaded\" : \"file.viewed\", what, f.cat, false,",
           "what": "audited when the file is served (file.viewed or file.downloaded), with the record version and SHA-256"
+        },
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "const old = (e.retained ?? []).find((x) => x.id === fileId) ?? missing(\"File\");",
+          "what": "earlier versions' files served by the same endpoint and checks"
         }
       ],
       "extra": true
@@ -1171,13 +1185,13 @@
       "evidence": [
         {
           "file": "front-end/src/lib/rulesWs.ts",
-          "find": "export function evidenceFileRemoveBlock(role: string, status: string, held: boolean): string | null {",
-          "what": "the fix: accepted evidence keeps its files; a legal hold stops removal"
+          "find": "export function evidenceFileRemoveBlock(role: string): string | null {",
+          "what": "WS10: removing a file is an evidence writer's change; nothing is destroyed"
         },
         {
           "file": "front-end/src/server/ws/evidence.ts",
-          "find": "refuse(evidenceFileRemoveBlock(c.actor.role, e.review.status, held));",
-          "what": "applied on the server before a file is removed"
+          "find": "(e.retained ??= []).push({ ...f, ver: from, removedInVer: from + 1, removedAt: at, removedBy: me.name, removedById: me.id, note });",
+          "what": "the removed file is kept with its version"
         },
         {
           "file": "docs/security/SOD_MATRIX.md",
@@ -1187,7 +1201,7 @@
       ],
       "risk": "H",
       "recommendation": "Keep removed files (mark them superseded, tombstone with SHA-256) or put file removal on accepted evidence through the same four-eyes request.",
-      "fixed": "v0.4.6 (#158)"
+      "fixed": "v0.4.6 (#158); kept files since phase 3b (WS10)"
     },
     {
       "id": "GAP-011",

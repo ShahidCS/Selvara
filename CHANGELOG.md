@@ -4,6 +4,24 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+Phase 3b, WS10: no destructive removal of evidence files (owner decision D13). One migration (`0026_evidence_versions_purge`; the schema moves from 25 to 26); no new setting, secret or dependency; no new route (`POST /api/ws/evidence/<id>/files/<file>/remove` now takes a `note`).
+
+### Security
+- **Remove keeps the file** (CONTROLS DATA-12, SOD_MATRIX section 19): removing an attachment makes a new evidence version without it, with a required note (10 to 300 characters). The file is kept with the version it left and stays viewable and downloadable from the version history through the same file endpoint (`GET /api/files/evidence/...`) with the same permissions; its views and downloads are audited against that version. Nothing is deleted from storage on Remove.
+- **Review starts again**: the new version goes back to Pending review (`evidence.review.reset`) and the person who removed the file is a contributor of it, so they cannot accept it (the existing evidence review rule).
+- **Hard deletion only through the two-admin request** (unchanged route): an approved deletion now takes the files of every version, records them in the tombstone, and those files are never served again. A legal hold still stops it.
+- **Retention purge covers earlier versions** (decision D13, migration 0026, CONTROLS GOV-06): files out of use longer than the company's evidence period are counted in the purge report and, when deletion is switched on, taken out of the record and deleted from storage, audited `retention.purged`; skipped under a legal hold on evidence; report-only first, like every purge.
+
+### Changed
+- The rules "accepted evidence keeps its files" and "a legal hold stops removing a file" are replaced: Remove destroys nothing now, so it is allowed on accepted evidence and under a hold (the new version goes back to review). Requests to delete evidence under a hold are still refused.
+- Evidence pages show "Files of earlier versions" in the version history, and Remove asks why the file is removed. The demonstration build keeps the removed file's bytes in the tab.
+- An external auditor never receives the member id of the person who removed a file (`removedById` is emptied like every member id).
+
+**Deploy notes (phase 3b; staging first, then production; after phase 3a):**
+1. Run `supabase/migrations/0026_evidence_versions_purge.sql` in the staging project, deploy staging and check `/api/system/ready`; then the same in production **before** approving the production deployment. The server refuses to start on a schema older than 26 (`SCHEMA_OUTDATED`). The migration only replaces `retention_purge` (0017) and records schema 26; it is safe to run more than once and while the previous release is live. If 0017 is ever run again, run 0026 after it.
+2. Nothing to change in the storage bucket: removed files stay where they are.
+3. Behaviour people will notice: Remove on an evidence file asks for a note and creates a new version waiting for review; removed files appear under Version history › Files of earlier versions; the purge report counts files of earlier versions under Evidence once they are past the evidence period (none for years on a new company).
+
 Phase 3a, WS3: the floating "N selected · Export selected" bar is gone; one controlled, audited, server-built Export per table; bulk actions only where the owner approved them (decision D6). No migration (the schema stays at 25); no new setting, secret or dependency. New routes: `POST /api/ws/exports/<dataset>`, `GET /api/ws/exports/access`, `GET` and `POST /api/ws/export-settings`, `POST /api/ws/bulk/<action>`, `POST /api/ws/issues/<id>/owner`, `POST /api/ws/evidence/<id>/reviewer`, `POST /api/ws/access/recertifications`, `POST /api/me/step-up/options`, `POST /api/me/step-up`.
 
 ### Security

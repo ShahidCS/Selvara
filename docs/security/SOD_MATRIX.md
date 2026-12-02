@@ -35,7 +35,7 @@ Every decision below writes an audit entry (`wsLog`, and `adminLog` for platform
 | Risk | Change a risk's owner (GAP-037) | owner/admin, with a reason (10+ characters) | - | nobody makes themselves the owner (another admin or owner does); the person who changes it becomes last editor | new owner is an active member whose role opens Risk or My Work (never a removed person); an approved risk returns to Draft; not on a closed risk; audited `risk.owner.changed` |
 | Policy | Edit content | policy owner (creator) only; admin may reassign owner to a role successor with reason | - | | editing an Active policy creates a new draft version |
 | Policy | Approve and publish | named approver (admin or owner role) | approver != author, != last editor, != policy owner (re-checked at approve and publish) | | making the named approver the owner (by offboarding, or by reassigning an approved version) returns the version to draft; approved version immutable; employees read + acknowledge only; approval and publication logged with version |
-| Evidence | Mark collected evidence as accepted | owner/analyst | reviewer != collector | | delete needs admin + reason + second admin approval; accepted evidence keeps its files (a single file can be removed only before acceptance; attaching a corrected file sends it back to review); a legal hold on evidence stops every deletion request, approval and file removal; evidence younger than the company's evidence retention period is not deleted (section 14), except an item uploaded by mistake |
+| Evidence | Mark collected evidence as accepted | owner/analyst | reviewer != collector | | delete needs admin + reason + second admin approval; removing a file (WS10) makes a new version without it, which goes back to review and which its author cannot accept, and keeps the file in the version history (nothing is deleted, so it is allowed on accepted evidence and under a legal hold); a legal hold on evidence stops every deletion request and approval; evidence younger than the company's evidence retention period is not deleted (section 14), except an item uploaded by mistake |
 | Control | Attest / change status / accept exception | control owner | exception approver != requester | | exception has expiry + compensating-control note; no one assigns a control to themselves (another admin or owner does); a manual test result is recorded, and the test deactivated, by someone who owns none of the controls it covers; a manual Pass needs at least one evidence item linked to the control and accepted by someone other than the control owner (GAP-091; without it the owner sets Needs evidence or Fail) |
 | Issue | Close High/Critical | assignee/owner proposes | verifier != assignee, != owner, with verification note | | Medium/Low: closer != creator recommended, not enforced. A High/Critical issue keeps its severity, open or closed; reopening clears the earlier verification |
 | Audit | Auditor actions | auditor: read-only on organisation records, may raise information requests and draft findings | management (admin/owner) accepts a finding into an issue | auditor cannot advance stage, freeze, end access, create issues, edit PBC status of management items | |
@@ -228,7 +228,7 @@ Every attachment has two rights, checked by the server on every request (`front-
 - **View**: open the file in Selvara's viewer (PDF drawn by PDF.js, pictures, or the text of an email, CSV or TXT). Owner's rule: anyone who can read the parent record **and** who could download the file before this phase. A preview never reaches anyone who could not already download.
 - **Download**: the file's bytes as an attachment. Each surface keeps the rule that issued download links before.
 
-Neither is an approval or a change, so neither is four-eyes; both are audited when the file is served (`file.viewed`, `file.downloaded`). Uploading, replacing and removing files keep their own rules (unchanged; evidence Remove changes in Phase 3, WS10).
+Neither is an approval or a change, so neither is four-eyes; both are audited when the file is served (`file.viewed`, `file.downloaded`). Uploading, replacing and removing files keep their own rules. Since WS10 (phase 3b) removing an evidence file keeps it: the files of earlier versions have exactly the View and Download rules of the evidence below.
 
 | Surface | View | Download |
 |---|---|---|
@@ -257,3 +257,15 @@ Owner decisions D6, D8 and D10. The server is the control (`front-end/src/server
 | Bulk: assign owner (Issues) | Company Admin, Owner | No | Each issue through its owner route: not while a closure waits for verification; the owner's role must work on issues |
 
 Every other table has no selection and no bulk action (the Admin Console Users tab lost its "Suspend", which had no server route, and its demonstration-only "Export"). A bulk action never weakens a single-record rule: each record is decided on its own, audited on its own, and reported on its own.
+
+## 19. Evidence versions (WS10, phase 3b)
+
+Owner decision D13 (CONTROLS DATA-12, GOV-06). Removing a file is a change to the evidence, never a deletion.
+
+| Action | Who | Four-eyes | Notes |
+|---|---|---|---|
+| Remove a file from evidence | An evidence writer (Company Admin, Owner; Analysts do not open Evidence) | No | A note of 10 to 300 characters; a new version without the file; the file is kept with the version it left. Allowed on accepted evidence and under a legal hold, because nothing is destroyed |
+| Review the new version | A Company Admin, Owner or Analyst who is not a contributor | No (a second person by construction) | The new version goes back to Pending review; whoever removed the file has made a version and becomes a contributor, so they cannot accept it (the same rule as any version) |
+| View or download a file of an earlier version | The people who may view or download the evidence's files (section 17) | No | Audited when served, against the earlier version |
+| Delete evidence with every version's files | Requested by a Company Admin, approved by a different Company Admin | Yes (unchanged) | Stopped by a legal hold; within the retention period only as uploaded in error (GAP-090); the files of every version go with it and are never served again |
+| Purge files of earlier versions | The daily purge job, no person | Switching deletion on is four-eyes between platform super admins (unchanged) | Only files removed from use longer ago than the company's evidence period; never under a legal hold; report-only first |
