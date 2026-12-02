@@ -180,12 +180,15 @@ export async function createRiskIn(t: WsTx, f: { title: string; desc: string; ca
   return risk;
 }
 
-/** Applies an import's rows (re-validated on the server) as `editor`. Existing ids update, others are new; an import never sets a status. */
-async function applyRows(t: WsTx, rows: ImportRow[], fileName: string, editor: { id: string; name: string }, members: { id: string; name: string }[]) {
-  let nNew = 0, nUpd = 0, nClosed = 0; const today = isoDayOf(t.now);
+/** Applies an import's rows (re-validated on the server) as `editor`. Existing ids update, others are new; an import never sets a status.
+ *  `updates` false (an import applied at once, without the `risk.import` approval): a row whose risk exists by now refuses the whole import,
+ *  so an update is never applied without its second admin (paging phase 1a; deny by default). */
+async function applyRows(t: WsTx, rows: ImportRow[], fileName: string, editor: { id: string; name: string }, members: { id: string; name: string }[], updates: boolean) {
+  let nNew = 0, nUpd = 0, nClosed = 0; const today = isoDayOf(t.now); const added = new Set<string>(); // risks this import created (a later row may repeat one)
   const ownerOf = (name: string) => { const hits = members.filter((m) => m.name.toLowerCase() === name.toLowerCase()); return hits.length === 1 ? hits[0] : null; };
   for (const a of rows) {
     const rec = a.id ? await t.get<Risk>("risk", a.id) : null;
+    if (rec && !updates && !added.has(rec.id)) throw new WsConflict("The register changed while the file was imported. Import it again.");
     if (rec) {
       const r = rec.data; const o = a.owner ? ownerOf(a.owner) : null;
       if (riskClosedBlock(r.status)) { nClosed++; continue; } // GAP-030: a closed risk is final, an import leaves it as it is
@@ -208,7 +211,7 @@ async function applyRows(t: WsTx, rows: ImportRow[], fileName: string, editor: {
       const r = newRisk(t, id, { title: a.title, desc: a.controls ? "Existing controls: " + a.controls : "", cat: a.cat, owner: o, l: a.l, i: a.i, rl: a.rl, ri: a.ri, treat: a.treat === "Accept" ? "Mitigate" : a.treat });
       r.imported = true; r.lastEditedBy = editor.name; r.lastEditedById = editor.id; if (a.due) r.planned = a.due;
       log(t, r, `Imported from ${fileName}`);
-      await t.insert("risk", id, r); nNew++;
+      await t.insert("risk", id, r); added.add(id); nNew++;
     }
   }
   await t.audit("risk.register.imported", `${nNew} new, ${nUpd} updated (${fileName})${nClosed ? `; ${nClosed} closed risk${nClosed === 1 ? "" : "s"} left unchanged` : ""}`, "Risk");
@@ -524,9 +527,11 @@ export function riskRoutes(h: WsHelpers) {
     const rows = raw.map((x) => (x && typeof x === "object" ? cleanRow(x) : null)).filter((x): x is ImportRow => !!x);
     const ms = (await membersOf(d, c.actor)).map((m) => ({ id: m.id, name: m.name }));
     return tx(d, c, async (t) => {
-      const existing = new Set((await t.list<Risk>("risk")).map((x) => x.id));
+      // paging phase 1a: the rows' own ids are looked up (every risk of the company, not the first 5,000 of a list), so an update to any
+      // existing risk is counted and waits for the second admin
+      const existing = new Set((await t.getMany<Risk>("risk", rows.map((x) => x.id).filter(Boolean))).map((x) => x.id));
       const nUpd = rows.filter((x) => x.id && existing.has(x.id)).length; const nNew = rows.length - nUpd;
-      if (!nUpd) return ok(await applyRows(t, rows, fileName, c.actor, ms));
+      if (!nUpd) return ok(await applyRows(t, rows, fileName, c.actor, ms, false));
       const id = `IM-${await t.next("risk-import", 0)}`;
       const ap = await t.request({
         kind: "risk.import", title: `Risk import ${fileName}: ${nNew} new, ${nUpd} update${nUpd !== 1 ? "s" : ""}`, subject: fileName, needs: 1, approverRoles: ["admin"],
@@ -565,7 +570,7 @@ export function riskRoutes(h: WsHelpers) {
       if (!rec || rec.data.applied) invalid("The staged import is no longer available.");
       await t.vote(a.id, reason); await t.setApproval(a.id, "Approved", reason);
       await t.audit("approval.risk.import.approved", `${a.title} (${a.id}); reason: ${reason}`, "Approval");
-      const res = await applyRows(t, rec!.data.rows, rec!.data.fileName, { id: rec!.data.importerId, name: rec!.data.importer }, ms);
+      const res = await applyRows(t, rec!.data.rows, rec!.data.fileName, { id: rec!.data.importerId, name: rec!.data.importer }, ms, true);
       await t.remove("risk-import", rec!.id, rec!.version); // applied once: the staged rows go
       await t.audit("risk.import.approved", `${a.id}: applied ${res.nNew} new, ${res.nUpd} updated (${rec!.data.fileName})`, "Risk");
       return ok(res);
