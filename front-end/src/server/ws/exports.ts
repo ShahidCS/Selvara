@@ -4,7 +4,7 @@
    Export (POST ws/exports/<dataset>): deny by default, in this order: the dataset is known (404); the person's role opens its module (403);
    the company's export permission for that module includes the role (403); an external auditor has a live engagement (403; the list itself is
    already limited to the engagement's scope); the filter only uses keys the dataset knows (400); an export on the company's step-up list
-   (phase 3c-1; by default the personal data and the platform's configuration) needs a step-up token issued to this session for exactly this
+   (phase 3c-1; by default the personal data and the workspace's own configuration) needs a step-up token issued to this session for exactly this
    export, used once (403, code STEP_UP_REQUIRED; server/stepup.ts). The rows come from the module's own list route (and any further list the
    dataset needs, `also`), answered for this person (so an export never holds a row the list would not show them); the server applies the
    table's filter, passes every row through the response guard's secret checks (responseGuard.ts: a credential-named column or a
