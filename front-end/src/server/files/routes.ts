@@ -22,7 +22,8 @@ import { evidenceRequestFiles } from "../ws/evidenceRequests";
 /** A member surface: the module its records belong to, an optional check before the unit of work (a closing company's Trust Center), and
  *  how a file is found with the same checks as reading its record (throws WsRefused: 404 hides, 403 refuses, 400 explains). */
 export interface FileSurfaceDef {
-  mod: string;
+  /** the module of the parent record, or several (any one of them suffices: an auditor's evidence requests are under Evidence) */
+  mod: string | readonly string[];
   before?: (d: Deps, a: Actor, closing: boolean) => Promise<void>;
   find: (t: WsTx, a: Actor, recordId: string, fileId: string, d: Deps) => Promise<ServedFile>;
 }
@@ -33,7 +34,7 @@ export function fileRoutes(h: WsHelpers) {
     const surface = r.path[1] as FileSurface; const as = r.path[4] as FileAs;
     const def = WS_FILE_SURFACES.includes(surface) ? SURFACES[surface] : undefined;
     if (!def || !FILE_AS.includes(as)) return err(404, "Not found.");
-    if (!modAllowed(c.actor.role, def.mod)) return err(403, "Not permitted.");
+    if (!(typeof def.mod === "string" ? [def.mod] : def.mod).some((m) => modAllowed(c.actor.role, m))) return err(403, "Not permitted.");
     refuse(fileUseBlock(surface, c.actor.role, useOf(as)));
     await def.before?.(d, c.actor, !!c.a.closing);
     const recordId = str(r.path[2], 40); const fileId = str(r.path[3], 64);

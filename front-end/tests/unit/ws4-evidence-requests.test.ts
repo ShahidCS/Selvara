@@ -95,7 +95,7 @@ describe("creating a request (WS4)", () => {
   it("a company admin or owner asks an eligible member; the assignee is told in the app and by email (title, due date and link only)", async () => {
     const t = await team(); const c = await control(t.jordan, t.owen);
     for (const who of [t.priya, t.ana]) expect((await ask(who, t.sam, c)).status).toBe(403); // employees and analysts do not request
-    expect((await ask(t.mo, t.priya, c)).status).toBe(403); // an external auditor cannot open requests at all
+    expect((await ask(t.mo, t.priya, c)).status).toBe(403); // an external auditor without a live engagement cannot request (phase 4c: ws4c test)
     expect(err(await ask(t.jordan, t.jordan, c))).toMatch(/someone other than yourself/);
     expect(err(await ask(t.jordan, t.mo, c))).toMatch(/cannot be asked for evidence/);
     expect(err(await ask(t.jordan, t.cam, c))).toMatch(/active member of your company/); // another company's member
@@ -108,7 +108,7 @@ describe("creating a request (WS4)", () => {
     mail.length = 0;
     const r = await ask(t.jordan, t.priya, c, { types: ["pdf", ".XLSX"] });
     expect(r.status).toBe(201); const id = body<{ id: string }>(r).id; expect(id).toMatch(/^ER-\d+$/);
-    expect(err(await ask(t.jordan, t.priya, c))).toMatch(/already has an open request/);
+    expect(err(await ask(t.jordan, t.priya, c))).toBe(`Priya Nair already has an open request for this evidence: ${id} (/ws/work/${id}).`);
     const x = (await list(t.jordan)).find((q) => q.id === id)!;
     expect(x).toMatchObject({ status: "Open", assignee: "Priya Nair", requester: "Jordan Avery", types: ["pdf", "xlsx"], due: due(10) });
     expect(x.title).toMatch(new RegExp(`^Evidence for ${c} Quarterly access review$`));
@@ -141,8 +141,8 @@ describe("who sees a request (least privilege)", () => {
     expect((await one(t.cam, a)).status).toBe(404); expect(await list(t.cam)).toEqual([]);
     expect((await upload(t.cam, a, "x.pdf", pdf(1))).status).toBe(404);
     expect((await submit(t.cam, a)).status).toBe(404);
-    // the auditor: not at all
-    expect((await call("GET", "ws/data/evidence-requests", {}, t.mo.cookie)).status).toBe(403);
+    // the auditor (phase 4c): only the requests they made in their live scope, so none here
+    expect(await list(t.mo)).toEqual([]); expect((await one(t.mo, a)).status).toBe(404);
     // Priya sees her request, not Sam's
     expect((await list(t.priya)).map((x) => x.id)).toEqual([a]);
     expect((await one(t.priya, b)).status).toBe(404);
@@ -155,7 +155,7 @@ describe("who sees a request (least privilege)", () => {
     expect((await call("GET", `files/evidence-request/${a}/${f}/download`, {}, t.priya.cookie)).status).toBe(200);
     expect((await call("GET", `files/evidence-request/${a}/${f}/download`, {}, t.sam.cookie)).status).toBe(404);
     expect((await call("GET", `files/evidence-request/${a}/${f}/download`, {}, t.cam.cookie)).status).toBe(404);
-    expect((await call("GET", `files/evidence-request/${a}/${f}/download`, {}, t.mo.cookie)).status).toBe(403);
+    expect((await call("GET", `files/evidence-request/${a}/${f}/download`, {}, t.mo.cookie)).status).toBe(404); // not their request
     expect((await call("GET", `files/evidence-request/${a}/${f}/view`, {}, t.jordan.cookie)).status).toBe(200);
     expect(logged("file.downloaded").at(-1)).toMatchObject({ recordKind: "evidence-request", recordId: a });
     // submitted: the evidence is created, but Priya still cannot open the Evidence library or its file route
@@ -166,10 +166,10 @@ describe("who sees a request (least privilege)", () => {
     // an admin attaches another file to that evidence: it is not part of Priya's request view
     const other = body<{ id: string }>(await call("POST", `ws/evidence/${ev}/files`, { name: "admin-notes.pdf" }, t.jordan.cookie, pdf(3))).id;
     expect((await call("GET", `files/evidence-request/${a}/${other}/download`, {}, t.priya.cookie)).status).toBe(404);
-    // the Activity of the request: the assignee and the library; not another employee; not the auditor
+    // the Activity of the request: the assignee and the library; not another employee; not the auditor (not their request)
     expect((await call("GET", `ws/activity/evidence-request/${a}`, {}, t.priya.cookie)).status).toBe(200);
     expect((await call("GET", `ws/activity/evidence-request/${a}`, {}, t.sam.cookie)).status).toBe(404);
-    expect((await call("GET", `ws/activity/evidence-request/${a}`, {}, t.mo.cookie)).status).toBe(403);
+    expect((await call("GET", `ws/activity/evidence-request/${a}`, {}, t.mo.cookie)).status).toBe(404);
     const act = body<{ entries: { action: string }[] }>(await call("GET", `ws/activity/evidence-request/${a}`, {}, t.jordan.cookie)).entries.map((x) => x.action);
     expect(act).toEqual(expect.arrayContaining(["evidence.request.created", "evidence.request.file.added", "evidence.request.submitted", "file.downloaded"]));
   });

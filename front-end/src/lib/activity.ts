@@ -5,14 +5,15 @@
 /** Who may open a record kind's Activity: the module that shows the record, and the roles that see the whole record there. A role with a
  *  narrower view of the record (an employee's published-policy page, a vendor's questionnaire) gets no Activity: the log would say more
  *  than their page does. */
-export interface ActivityKind { mod: string; roles: readonly string[]; /** action prefixes of entries written before 0024 (no record column) */ legacy: readonly string[] }
+export interface ActivityKind { mod: string; /** another module that also shows the record (an auditor's request page is under Evidence) */ alsoMod?: string; roles: readonly string[]; /** action prefixes of entries written before 0024 (no record column) */ legacy: readonly string[] }
 const MANAGERS = ["admin", "owner"] as const;
 export const ACTIVITY_KINDS: Record<string, ActivityKind> = {
   control: { mod: "controls", roles: ["admin", "owner", "analyst", "auditor"], legacy: ["control.", "approval.control."] },
   test: { mod: "controls", roles: ["admin", "owner", "analyst", "auditor"], legacy: ["test."] },
   evidence: { mod: "evidence", roles: ["admin", "owner", "auditor"], legacy: ["evidence.", "approval.evidence."] },
-  /* WS4: a request's page is under My Work; its assignee (any role with My Work) sees it, the server checks the record (activity.ts) */
-  "evidence-request": { mod: "work", roles: ["admin", "owner", "analyst", "employee"], legacy: [] },
+  /* WS4: a request's page is under My Work; its assignee (any role with My Work) sees it, the server checks the record (activity.ts). Phase 4c:
+     an external auditor's own requests are under Evidence (they have no My Work), only while the request is in their live scope */
+  "evidence-request": { mod: "work", alsoMod: "evidence", roles: ["admin", "owner", "analyst", "employee", "auditor"], legacy: [] },
   policy: { mod: "policies", roles: ["admin", "owner", "auditor"], legacy: ["policy.", "approval.policy."] },
   fw: { mod: "frameworks", roles: ["admin", "owner", "auditor"], legacy: ["framework."] },
   "fw-req": { mod: "frameworks", roles: ["admin", "owner", "auditor"], legacy: [] },
@@ -46,6 +47,8 @@ export const baseRole = (role: string) => role.replace(/\d+$/, "");
 /** Whether a role could ever open this kind's Activity (the server still checks the record itself). */
 export const activityKind = (kind: string): ActivityKind | null => (Object.hasOwn(ACTIVITY_KINDS, kind) ? ACTIVITY_KINDS[kind] : null);
 export const activityRoleAllowed = (role: string, kind: string): boolean => !!activityKind(kind)?.roles.includes(baseRole(role));
+/** Whether the role opens a module that shows this kind's records (`can` is the module rule of the caller: the browser's or the server's). */
+export const activityModAllowed = (kind: string, can: (mod: string) => boolean): boolean => { const k = activityKind(kind); return !!k && (can(k.mod) || (!!k.alsoMod && can(k.alsoMod))); };
 
 /** A record's created and modified stamps as the screens receive them (`_stamps`: ISO 8601 UTC, display names; null: someone without an
  *  account, a platform job, or unknown). `backfilled`: created before 0025, so the creator may be unknown. */

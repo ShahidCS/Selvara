@@ -30,8 +30,9 @@ const ROLE_RULES: Record<"evidence" | "kb" | "trust" | "vendor-q" | "evidence-re
   // files a vendor attached in the standalone portal: vendor decisions (admins and owners)
   "vendor-q": { view: ["admin", "owner"], download: ["admin", "owner"] },
   // WS4: the files of an evidence request (drafts and submissions): the Evidence library (admins, owners) every file; the request's assignee
-  // (an analyst or employee too) only the files they uploaded themselves (the record-level check, server/ws/evidenceRequests.ts)
-  "evidence-request": { view: ["admin", "owner", "analyst", "employee"], download: ["admin", "owner", "analyst", "employee"] },
+  // (an analyst or employee too) only the files they uploaded themselves; phase 4c: an external auditor only the files submitted for a
+  // request they made, while it is in their live engagement scope (the record-level check, server/ws/evidenceRequests.ts)
+  "evidence-request": { view: ["admin", "owner", "analyst", "employee", "auditor"], download: ["admin", "owner", "analyst", "employee", "auditor"] },
 };
 export const FILE_REFUSED = "You do not have permission to open this file.";
 /** Null when the company role may use the file this way on that surface (the record-level checks still apply), otherwise why not. */
@@ -49,7 +50,7 @@ export const FILE_MATRIX: Readonly<Record<FileSurface, { label: string; view: st
   kb: { label: "Knowledge-base documents", view: "Company Admin, Owner, Employee", download: "The same people" },
   trust: { label: "Trust Center documents (members)", view: "Company Admin, Owner: every document. Viewer and Vendor members: public documents, and documents under NDA granted to them once they accepted the NDA", download: "The same people" },
   "vendor-q": { label: "Vendor portal evidence (company side)", view: "Company Admin, Owner", download: "The same people" },
-  "evidence-request": { label: "Evidence request files", view: "Company Admin, Owner: every file of a request; the assignee (any role with My Work): only the files they uploaded themselves, while the request is assigned to them", download: "The same people" },
+  "evidence-request": { label: "Evidence request files", view: "Company Admin, Owner: every file of a request; the assignee (any role with My Work): only the files they uploaded themselves, while the request is assigned to them; External Auditor: the files submitted for a request they made, while its control or requirement is in their live engagement scope", download: "The same people" },
   "trust-public": { label: "Public Trust Center documents", view: "Anyone for public documents; a verified visitor for documents under NDA granted to them, after accepting the NDA (60 opens an hour per network address, 1,000 per company)", download: "The same people, under the same limits" },
   "vendor-portal": { label: "Vendor portal evidence (vendor contact)", view: "The invited vendor contact, signed in with the second step, for the files currently attached to their own questionnaire while its link is live", download: "The same person" },
 };

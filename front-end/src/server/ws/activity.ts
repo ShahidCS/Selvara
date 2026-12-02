@@ -8,13 +8,14 @@
    What the person receives: names only, never member ids (an id in `changes` or on behalf of becomes the member's name, or "Former
    member" when the company no longer has them), the server's time as ISO 8601 UTC. Reading Activity is not itself audited: it shows
    what the record's own page shows, from a log the person may not change (docs/security/CONTROLS.md LOG-07). */
-import { activityKind, actionText, activityRoleAllowed, fieldLabel, type ActivityChange, type ActivityEntry } from "@/lib/activity";
+import { activityKind, actionText, activityModAllowed, activityRoleAllowed, fieldLabel, type ActivityChange, type ActivityEntry } from "@/lib/activity";
 import type { Deps } from "../types";
 import type { AuditChanges } from "../types";
 import { LIB_FRAMEWORKS, LIB_REQS } from "./catalogue";
 import { auditorScope, live, type Audit } from "./audits";
 import { err, modAllowed, ok, str, wsRoute, type WsHelpers } from "./common";
 import { isoDayOf } from "@/lib/rulesWs";
+import { erInScope } from "@/lib/evidenceRequests";
 import type { Actor, RecordAuditEntry, WsTx } from "./store";
 
 const PAGE = 50;
@@ -41,6 +42,7 @@ async function visible(t: WsTx, a: Actor, kind: string, id: string): Promise<boo
     if (kind === "policy") return scope.policies.has(id);
     if (kind === "test") return Array.isArray(x.controls) && (x.controls as string[]).some((c) => scope.controls.has(c));
     if (kind === "audit") { const au = x as unknown as Audit; return au.access?.auditorId === a.id && live(au, isoDayOf(t.now), t.now); }
+    if (kind === "evidence-request") return x.requesterId === a.id && erInScope(scope, x as { controlId?: string | null; fw?: string | null }); // phase 4c: their own, in scope
     return false;
   }
   if (kind === "grant") return MANAGER(a.role) || x.userId === a.id;
@@ -77,7 +79,7 @@ export function activityRoutes(h: WsHelpers) {
   const read = wsRoute(h, null, async (d, r, c) => {
     const kind = str(r.path[2], 40); const id = str(r.path[3], 400); const k = activityKind(kind);
     if (!k || !ID_RE.test(id)) return err(404, "Not found.");
-    if (!activityRoleAllowed(c.actor.role, kind) || !modAllowed(c.actor.role, k.mod)) return err(403, "Not permitted.");
+    if (!activityRoleAllowed(c.actor.role, kind) || !activityModAllowed(kind, (m) => modAllowed(c.actor.role, m))) return err(403, "Not permitted.");
     const before = r.path[4] === "before" ? Number(r.path[5]) : null;
     if (before !== null && (!Number.isSafeInteger(before) || before < 1)) return err(400, "Not a valid page.");
     const page = await d.ws.tx(c.actor, d.now(), async (t) => {
