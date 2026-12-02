@@ -118,8 +118,8 @@ const viewRole = (role: string) => (ER_VIEW_ROLES as readonly string[]).includes
 const linkFor = (p: { id: string; role: string }, x: EvidenceRequest): string | undefined =>
   erAuditor(p.role) ? (x.requesterId === p.id || coOf(x, p.id) ? erPathFor(x.id, p.role) : undefined) : erLibrary(p.role) || x.assigneeId === p.id || x.requesterId === p.id || coOf(x, p.id) ? erPath(x.id) : undefined;
 /** Tells every co-requester still on the request (external auditors: their page is under Evidence; their scope is checked when they open it). */
-async function tellCo(t: WsTx, x: EvidenceRequest, text: string, skip?: string) {
-  for (const c of erCoRequesters(x)) if (c.userId !== skip) await t.notify(c.userId, text, erPathFor(x.id, "auditor"));
+async function tellCo(t: WsTx, x: EvidenceRequest, text: string) {
+  for (const c of erCoRequesters(x)) await t.notify(c.userId, text, erPathFor(x.id, "auditor"));
 }
 /** The engagements whose auditor access is live now (an engagement-level request outside them is left to the company admins). */
 async function liveEngagementIds(t: WsTx): Promise<Set<string>> {
@@ -537,7 +537,7 @@ export function evidenceRequestRoutes(h: WsHelpers) {
         await tellCo(t, x, `${me.name} submitted evidence for ${x.title} (${ev.id}). It is waiting for review.`);
         if (ev.reviewer?.userId && ev.reviewer.userId !== x.requesterId) await t.notify(ev.reviewer.userId, `${me.name} submitted evidence ${ev.id} for ${x.title}. Review it.`, `/ws/evidence/${ev.id}`);
         else if (x.byAuditor && !ev.reviewer) { // nobody may review it yet: every company admin is told to assign a reviewer (My Work lists it too)
-          for (const p of people!.values()) if (p.role === "admin" && p.id !== me.id) await t.notify(p.id, `Evidence ${ev.id} for ${x.title} (requested by the external auditor ${x.requester}) needs a reviewer. Assign one.`, `/ws/evidence/${ev.id}`);
+          for (const p of people!.values()) if (p.role === "admin") await t.notify(p.id, `Evidence ${ev.id} for ${x.title} (requested by the external auditor ${x.requester}) needs a reviewer. Assign one.`, `/ws/evidence/${ev.id}`);
         }
         return ok({ evidenceId: ev.id, ver: ev.ver });
       }
