@@ -236,6 +236,7 @@ Neither is an approval or a change, so neither is four-eyes; both are audited wh
 | Knowledge-base documents | Company Admin, Owner, Employee (not the Vendor role, which opens Questionnaires) | The same people |
 | Trust Center documents (members) | Company Admin, Owner: every document. Viewer and Vendor members: public documents, and documents under NDA granted to them (404 otherwise) once they accepted the NDA (403 before); nothing while the company is closing | The same people |
 | Vendor portal evidence (company side) | Company Admin, Owner (vendor decisions) | The same people |
+| Evidence request files (WS4, phase 4) | Company Admin, Owner: every file of a request (unsubmitted drafts and submissions). The request's assignee (Risk Analyst or Employee too): only the files they uploaded themselves, while the request is assigned to them (404 otherwise) | The same people |
 | Public Trust Center | Anyone for public documents; a verified visitor for documents under NDA granted to them, after accepting the NDA; 60 opens an hour per network address and 1,000 per company | The same people, under the same limits |
 | Vendor portal evidence (vendor contact) | New in this phase: the invited contact, signed in with the second step, for the files now attached to their own questionnaire while its link is live (120 opens an hour) | The same person |
 
@@ -269,3 +270,18 @@ Owner decision D13 (CONTROLS DATA-12, GOV-06). Removing a file is a change to th
 | View or download a file of an earlier version | The people who may view or download the evidence's files (section 17) | No | Audited when served, against the earlier version |
 | Delete evidence with every version's files | Requested by a Company Admin, approved by a different Company Admin | Yes (unchanged) | Stopped by a legal hold; within the retention period only as uploaded in error (GAP-090); the files of every version go with it and are never served again |
 | Purge files of earlier versions | The daily purge job, no person | Switching deletion on is four-eyes between platform super admins (unchanged) | Only files removed from use longer ago than the company's evidence period; never under a legal hold; report-only first |
+
+## 20. Evidence requests (WS4, phase 4)
+
+The server is the control (`front-end/src/server/ws/evidenceRequests.ts`; the rules in `front-end/src/lib/evidenceRequests.ts`, which the browser uses for hints only; CONTROLS ACC-32, GOV-07).
+
+| Action | Who | Four-eyes | Notes |
+|---|---|---|---|
+| Request evidence (for a control and/or a framework requirement) | Company Admin, Owner | No | The assignee is an active member whose role has My Work (Company Admin, Owner, Risk Analyst, Employee), **never the requester**; External Auditors, Vendor and Viewer members are never assigned. Due date today to a year ahead; instructions required; expected file types from the evidence allowlist. One open request per person and control or requirement |
+| Upload files to a request, discard a draft, submit | Only the current assignee, while the request is Open, returned or Overdue | No | The platform's upload check (WS5) and the request's expected types. The first submission creates the evidence (collected by the assignee, linked to the request and the control); a resubmission makes a new version (the earlier submission's files stay in the version history) |
+| See a request and its files | Company Admin, Owner: every request. The assignee: their own request, and in it only their own uploads and submissions | No | Another company's request, or one the person may not see, is 404, also through the file endpoint (section 17). External Auditors: refused |
+| Review the evidence a request produced | A Company Admin or Owner who is **neither a contributor** of the evidence (collector, versioner, uploader; the existing rule) **nor the request's assignee** | No (a second person by construction) | Also refused when assigning that person as the evidence's reviewer. The requester becomes the reviewer unless they contributed. Accepting closes the request; returning needs a note of at least 10 characters and sends it back to the assignee, who may submit again |
+| Reassign a request | Only the requester (still a Company Admin or Owner), with a reason of at least 10 characters | No | While it waits for the assignee (not while submitted); the old and the new assignee are told; the old assignee's unsubmitted drafts are discarded and they no longer see the request |
+| Cancel a request | Only the requester, with a reason of at least 10 characters | No | While it is not finished; the assignee is told; evidence already submitted stays |
+| Change the reminder (days before the due date, 0 to 14, default 2) | Company Admin | No | Audited with before and after |
+| Reminders, overdue | The scheduled job and every read of the requests, as "System" | — | A reminder to the assignee before the due date, and once the due date has passed the requester and the control owner are told; each once per request and due date |

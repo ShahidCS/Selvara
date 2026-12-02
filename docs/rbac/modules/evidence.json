@@ -5,7 +5,7 @@
   "routes": [
     "/ws/evidence"
   ],
-  "purpose": "A company-wide register of audit evidence (screenshots, PDFs, reports, records, CSVs) with real files in private storage, a version history and a review (Pending review, Accepted, Rejected). In production evidence items are not linked to controls or requests; external auditors see only the items management shares with their live engagement.",
+  "purpose": "A company-wide register of audit evidence (screenshots, PDFs, reports, records, CSVs) with real files in private storage, a version history and a review (Pending review, Accepted, Rejected). Evidence can be linked to the controls it supports. WS4 (phase 4): an admin or owner can request evidence from a colleague (an evidence request with an assignee, a due date, instructions and optional expected file types); the assignee's submission creates or versions evidence linked to the request and the control. External auditors see only the items management shares with their live engagement.",
   "objects": [
     {
       "name": "Evidence item",
@@ -69,6 +69,10 @@
     {
       "name": "Removed",
       "meaning": "Deletion approved: row kept with deleted_ms, tombstone written, files deleted from storage."
+    },
+    {
+      "name": "Evidence request: Open, Submitted, Accepted, Rejected (returned), Cancelled, Overdue",
+      "meaning": "WS4: Open when asked; Submitted when the assignee submits (the evidence waits for review); Accepted when a reviewer accepts that evidence (the request closes); Rejected when a reviewer returns it with a reason (the assignee submits again); Cancelled by the requester; Overdue once its due date has passed while it waits for the assignee."
     }
   ],
   "transitions": [
@@ -120,13 +124,17 @@
     "**Company Admin or Owner** uploads a file (at most 4 MB) → the server checks the extension against 10 allowed types, the size, that the content matches the type, and active content (macros, PDF JavaScript, embedded files, external links, CSV formulas, EICAR, image bombs) → stores it in the private bucket under the company's id with its SHA-256 → the item returns to Pending review",
     "**Another Company Admin or Owner** (not the collector, a versioner or anyone who attached a file) accepts or rejects it (note of at least 10 characters to reject); a decision on a copy that changed since it was opened is refused",
     "**Admin, Owner or External Auditor (shared items only)** views a file in the viewer or downloads it → both are served by Selvara's own server after the same checks, never through a storage link (WS2) → audited `file.viewed` / `file.downloaded` when served",
-    "**Company Admin** requests deletion (reason) → **a different Company Admin** approves within 72 hours → tombstone kept, record marked removed, files deleted from storage"
+    "**Company Admin** requests deletion (reason) → **a different Company Admin** approves within 72 hours → tombstone kept, record marked removed, files deleted from storage",
+    "WS4: **Company Admin or Owner** requests evidence for a control or a framework requirement from an eligible colleague (due date, instructions, optional expected file types) → the assignee is told in the app and by email (title, due date and link only) → audited `evidence.request.created`",
+    "WS4: **the assignee** uploads files to the request (the platform's upload check, then the expected types), may discard a draft, and submits with an optional note → evidence created or versioned, Pending review, the requester as its reviewer unless they contributed → audited `evidence.request.submitted`, `evidence.created` or `evidence.version.created`",
+    "WS4: **a reviewer who is neither a contributor nor the request's assignee** accepts (the request closes) or returns it with a reason (the assignee is told and may submit again) → audited `evidence.request.accepted` or `evidence.request.returned`"
   ],
   "sod": [
     "Review: the collector and every contributor (each person who versioned it or attached a file), compared by user id, can never accept or reject it; one reviewer suffices. The analyst role allowed by the rule cannot open the module.",
     "Accepted evidence is not locked: any change by an admin or owner sends it back to Pending review (audited), which forces a new review.",
     "Deletion of an item: four-eyes between two different Company Admins (request reason of at least 15 characters, decision reason of at least 10, 72 hours), also enforced by the database trigger on approval votes. The approving admin may be the collector.",
-    "A single file can be removed by one admin or owner only before the evidence is accepted (it is deleted from storage at once); accepted evidence keeps its files, since v0.4.6 (GAP-010, fixed)."
+    "A single file can be removed by one admin or owner only before the evidence is accepted (it is deleted from storage at once); accepted evidence keeps its files, since v0.4.6 (GAP-010, fixed).",
+    "WS4 evidence requests: the requester is never the assignee; the evidence a request produces is reviewed by someone who neither contributed to it (the existing rule) nor is the request's assignee (also refused when assigning a reviewer); only the requester reassigns or cancels it, with a reason."
   ],
   "deletion": [
     "Evidence item: soft delete only, through four-eyes; the row keeps deleted_ms and the database refuses any later change (no restore); a tombstone records requester, approver, reason and each file's name, size and SHA-256.",
@@ -144,6 +152,21 @@
       "trigger": "Deletion requested, review decision, file added or removed",
       "recipients": "Nobody (a banner shows a pending deletion on the evidence page)",
       "channel": "none"
+    },
+    {
+      "trigger": "WS4: evidence requested, reassigned to you, reminder before the due date",
+      "recipients": "the assignee",
+      "channel": "in-app notice (with a link to the request) and email (title, due date and link only)"
+    },
+    {
+      "trigger": "WS4: evidence submitted for your request; the due date passed",
+      "recipients": "the requester (and the reviewer); when overdue, the requester and the control owner (email) and the assignee (in-app)",
+      "channel": "in-app notice and email for overdue; once per request and stage"
+    },
+    {
+      "trigger": "WS4: accepted, returned, reassigned away, cancelled",
+      "recipients": "the assignee (and the requester when someone else decided)",
+      "channel": "in-app notice"
     }
   ],
   "auditEvents": [
@@ -181,6 +204,11 @@
       "event": "file.viewed / file.downloaded",
       "when": "WS2: an attachment is served by the server: viewed (PDF or picture inline, or an email, CSV or TXT preview) or downloaded; never when nothing was served",
       "fields": "actor (name and user id, or the masked visitor or vendor contact), server time, target '<surface> <record id> (record version <n>): <file name> [file <id>, sha256 <hash>]' and '(preview)' for a preview, IP <IP>"
+    },
+    {
+      "event": "evidence.request.created / .file.added / .file.discarded / .submitted / .accepted / .returned / .reassigned / .cancelled / .overdue / .reminder.sent / .reopened / .settings.changed",
+      "when": "WS4: each step of an evidence request",
+      "fields": "actor (System for overdue and reminders), user id, server time, record evidence-request <id>, changes (status, assignee, due date, expected types, evidence ids); company hash-chained log"
     }
   ],
   "edgeCases": [
@@ -208,7 +236,7 @@
   "specific": [
     {
       "q": "Who can add evidence (to any control or only to controls/requests assigned to them)?",
-      "a": "A Company Admin or Owner, to the company-wide register. In production evidence items are not linked to controls or evidence requests at all (the record has no control field), and 'Request evidence' on a control only sends the owner an in-app notice. So nothing limits a person to 'their' controls: any admin or owner can create, edit, version and attach files to any item. The rule also names Risk Analysts, but they cannot open the module (ROLE_MODS), so they cannot add evidence."
+      "a": "A Company Admin or Owner, to the company-wide register, linked to any of the company's controls. WS4 (phase 4): an admin or owner may also request evidence from any active member whose role has My Work (admin, owner, risk analyst, employee), never themselves; only that assignee may then upload files to the request and submit them, which creates the evidence (collected by the assignee, linked to the request and its control) or a new version of it. An assignee whose role has no Evidence library (analyst, employee) sees only their own requests and their own uploads, also through the file endpoint."
     },
     {
       "q": "Who reviews and accepts it?",
@@ -463,8 +491,8 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Accept: not a contributor (collector, versioner, attacher), not already accepted. Also approves a deletion request as a different admin than the requester.",
-        "owner": "Accept only, when not a contributor; owners cannot decide deletion requests."
+        "admin": "Accept: not a contributor (collector, versioner, attacher), not already accepted. Also approves a deletion request as a different admin than the requester. WS4: never the assignee of an evidence request the evidence answers; a decision closes (Accepted) or returns (Rejected) that request.",
+        "owner": "Accept only, when not a contributor; owners cannot decide deletion requests. WS4: never the assignee of an evidence request the evidence answers; a decision closes (Accepted) or returns (Rejected) that request."
       },
       "sources": [
         {
@@ -486,6 +514,11 @@
           "file": "front-end/src/server/ws/evidence.ts",
           "find": "\"POST ws/evidence/:id/delete-requests/:decision\": deleteDecide",
           "what": "decide a deletion request"
+        },
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "const asked = (await requestsOfEvidence(t, e)).find((x) => x.assigneeId === me.id); refuse(asked ? erReviewerBlock(asked.id) : null); // WS4",
+          "what": "WS4: the request's assignee never reviews"
         }
       ]
     },
@@ -503,8 +536,8 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Reject with a note of at least 10 characters, when not a contributor; also rejects a deletion request (different admin).",
-        "owner": "Reject evidence only, when not a contributor."
+        "admin": "Reject with a note of at least 10 characters, when not a contributor; also rejects a deletion request (different admin). WS4: never the assignee of an evidence request the evidence answers; a decision closes (Accepted) or returns (Rejected) that request.",
+        "owner": "Reject evidence only, when not a contributor. WS4: never the assignee of an evidence request the evidence answers; a decision closes (Accepted) or returns (Rejected) that request."
       },
       "sources": [
         {
@@ -516,6 +549,11 @@
           "file": "front-end/src/server/ws/evidence.ts",
           "find": "\"POST ws/evidence/:id/delete-requests/:decision\": deleteDecide",
           "what": "decide a deletion request"
+        },
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "const asked = (await requestsOfEvidence(t, e)).find((x) => x.assigneeId === me.id); refuse(asked ? erReviewerBlock(asked.id) : null); // WS4",
+          "what": "WS4: the request's assignee never reviews"
         }
       ]
     },
@@ -1172,6 +1210,206 @@
           "file": "front-end/src/lib/activity.ts",
           "find": "  evidence: { mod: ",
           "what": "who may open evidence Activity"
+        }
+      ]
+    },
+    {
+      "action": "Request evidence (evidence request)",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Platform staff are refused by every workspace route (no company in the session).",
+        "support": "Platform staff are refused by every workspace route (no company in the session).",
+        "admin": "WS4: for a control and/or a framework requirement, from an active member with My Work (never themselves); due date today to a year ahead; instructions required; expected types from the evidence allowlist.",
+        "owner": "Same as admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/lib/evidenceRequests.ts",
+          "find": "export const ER_REQUESTER_ROLES = [\"admin\", \"owner\"] as const;",
+          "what": "who requests"
+        },
+        {
+          "file": "front-end/src/server/ws/evidenceRequests.ts",
+          "find": "refuse(erRequestBlock(me.role));",
+          "what": "checked on the server before anything else"
+        },
+        {
+          "file": "front-end/src/server/ws/evidenceRequests.ts",
+          "find": "refuse(erAssigneeBlock({ role: to.role, self: to.id === me.id, name: to.name }));",
+          "what": "an eligible assignee, never the requester"
+        }
+      ]
+    },
+    {
+      "action": "Answer an evidence request (upload, discard a draft, submit)",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "C",
+        "employee": "C",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Only the current assignee, while the request is Open, returned or Overdue. Files pass the platform's upload check and the request's expected types.",
+        "owner": "Same as admin.",
+        "analyst": "Same, without the Evidence library: the submission creates the evidence for them.",
+        "employee": "Same as analyst."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/evidenceRequests.ts",
+          "find": "refuse(erUploadBlock({ status: x0.status, assignee: x0.assigneeId === me.id, files: x0.drafts.length }));",
+          "what": "only the assignee uploads, while the request waits for them"
+        },
+        {
+          "file": "front-end/src/server/ws/evidenceRequests.ts",
+          "find": "const typeBad = erTypeBlock(name, x0.types);",
+          "what": "the expected file types (422, file.refused)"
+        },
+        {
+          "file": "front-end/src/server/ws/evidenceRequests.ts",
+          "find": "refuse(erSubmitBlock({ status: x.status, assignee: x.assigneeId === me.id, files: x.drafts.length }));",
+          "what": "only the assignee submits"
+        }
+      ]
+    },
+    {
+      "action": "Reassign or cancel an evidence request",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Only the requester, with a reason of at least 10 characters; reassigning while it waits for the assignee (not while submitted), cancelling while it is not finished. The old and new assignee are told; unsubmitted drafts are discarded.",
+        "owner": "Same as admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/lib/evidenceRequests.ts",
+          "find": "!p.requester ? \"Only the person who requested this evidence can reassign it.\"",
+          "what": "requester only"
+        },
+        {
+          "file": "front-end/src/lib/evidenceRequests.ts",
+          "find": "!p.requester ? \"Only the person who requested this evidence can cancel it.\"",
+          "what": "requester only"
+        }
+      ]
+    },
+    {
+      "action": "View evidence requests",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "C",
+        "employee": "C",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Every request of the company (the Evidence library).",
+        "owner": "Same as admin.",
+        "analyst": "Only the requests assigned to them, and in them only their own uploads and submissions; another company's or another person's request is 404.",
+        "employee": "Same as analyst.",
+        "auditor": "Refused (403): external auditors take no part in evidence requests."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/evidenceRequests.ts",
+          "find": "const sees = (a: { id: string; role: string }, x: EvidenceRequest) => erLibrary(a.role) || x.assigneeId === a.id || x.requesterId === a.id;",
+          "what": "who sees a request"
+        },
+        {
+          "file": "front-end/src/server/ws/evidenceRequests.ts",
+          "find": "const mine = (byId: string) => lib || byId === a.id;",
+          "what": "own uploads only outside the library"
+        }
+      ]
+    },
+    {
+      "action": "Open evidence request files",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "C",
+        "employee": "C",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Every file of the request (drafts and submissions), through GET /api/files/evidence-request/...; audited file.viewed or file.downloaded.",
+        "owner": "Same as admin.",
+        "analyst": "Only the files they uploaded themselves to a request assigned to them (404 otherwise).",
+        "employee": "Same as analyst.",
+        "auditor": "Refused (403)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/lib/fileAccess.ts",
+          "find": "\"evidence-request\": { view: [\"admin\", \"owner\", \"analyst\", \"employee\"], download: [\"admin\", \"owner\", \"analyst\", \"employee\"] },",
+          "what": "the role rule"
+        },
+        {
+          "file": "front-end/src/server/ws/evidenceRequests.ts",
+          "find": "if (!lib && draft.byId !== a.id) missing(\"File\");",
+          "what": "own files only outside the library"
+        }
+      ]
+    },
+    {
+      "action": "Change evidence request reminders",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "0 (off) to 14 days before the due date, default 2; audited evidence.request.settings.changed with before and after."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/evidenceRequests.ts",
+          "find": "refuse(c.actor.role === \"admin\" ? null : \"Only a company admin can change evidence request reminders.\");",
+          "what": "company admins only"
         }
       ]
     }

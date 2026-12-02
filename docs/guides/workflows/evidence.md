@@ -8,7 +8,7 @@
 
 ## 1. Purpose
 
-A company-wide register of audit evidence (screenshots, PDFs, reports, records, CSVs) with real files in private storage, a version history and a review (Pending review, Accepted, Rejected). In production evidence items are not linked to controls or requests; external auditors see only the items management shares with their live engagement.
+A company-wide register of audit evidence (screenshots, PDFs, reports, records, CSVs) with real files in private storage, a version history and a review (Pending review, Accepted, Rejected). Evidence can be linked to the controls it supports. WS4 (phase 4): an admin or owner can request evidence from a colleague (an evidence request with an assignee, a due date, instructions and optional expected file types); the assignee's submission creates or versions evidence linked to the request and the control. External auditors see only the items management shares with their live engagement.
 
 ## 2. Key objects and fields
 
@@ -53,6 +53,7 @@ A company-wide register of audit evidence (screenshots, PDFs, reports, records, 
 | Rejected | A reviewer rejected it with a note; it can still be accepted later. |
 | Deletion pending | An admin asked to delete it; a different admin decides within 72 hours. |
 | Removed | Deletion approved: row kept with deleted_ms, tombstone written, files deleted from storage. |
+| Evidence request: Open, Submitted, Accepted, Rejected (returned), Cancelled, Overdue | WS4: Open when asked; Submitted when the assignee submits (the evidence waits for review); Accepted when a reviewer accepts that evidence (the request closes); Rejected when a reviewer returns it with a reason (the assignee submits again); Cancelled by the requester; Overdue once its due date has passed while it waits for the assignee. |
 
 ```mermaid
 stateDiagram-v2
@@ -62,16 +63,17 @@ stateDiagram-v2
     state "Rejected" as s2
     state "Deletion pending" as s3
     state "Removed" as s4
-    state "Accepted / Rejected" as s5
-    state "Any" as s6
-    state "previous state" as s7
+    state "Evidence request, Open, Submitted, Accepted, Rejected (returned), Cancelled, Overdue" as s5
+    state "Accepted / Rejected" as s6
+    state "Any" as s7
+    state "previous state" as s8
     s0 --> s1 : Accept (Company Admin or Owner who is not the collector, a versione…)
     s0 --> s2 : Reject (note of at least 10 characters) (same as Accept)
     s2 --> s1 : Accept (no change needed) (same as Accept)
-    s5 --> s0 : Any edit, new version, file added or file removed (Company Admin or Owner (System resets the review))
-    s6 --> s3 : Request deletion (reason of at least 15 characters) (Company Admin)
+    s6 --> s0 : Any edit, new version, file added or file removed (Company Admin or Owner (System resets the review))
+    s7 --> s3 : Request deletion (reason of at least 15 characters) (Company Admin)
     s3 --> s4 : Approve deletion (reason of at least 10 characters) (a different Company Admin)
-    s3 --> s7 : Reject (different admin), Withdraw (requester) or Expired (… (Company Admin / requester / System)
+    s3 --> s8 : Reject (different admin), Withdraw (requester) or Expired (… (Company Admin / requester / System)
 ```
 
 | From | To | Action | Who can do it |
@@ -91,6 +93,9 @@ stateDiagram-v2
 3. **Another Company Admin or Owner** (not the collector, a versioner or anyone who attached a file) accepts or rejects it (note of at least 10 characters to reject); a decision on a copy that changed since it was opened is refused
 4. **Admin, Owner or External Auditor (shared items only)** views a file in the viewer or downloads it → both are served by Selvara's own server after the same checks, never through a storage link (WS2) → audited `file.viewed` / `file.downloaded` when served
 5. **Company Admin** requests deletion (reason) → **a different Company Admin** approves within 72 hours → tombstone kept, record marked removed, files deleted from storage
+6. WS4: **Company Admin or Owner** requests evidence for a control or a framework requirement from an eligible colleague (due date, instructions, optional expected file types) → the assignee is told in the app and by email (title, due date and link only) → audited `evidence.request.created`
+7. WS4: **the assignee** uploads files to the request (the platform's upload check, then the expected types), may discard a draft, and submits with an optional note → evidence created or versioned, Pending review, the requester as its reviewer unless they contributed → audited `evidence.request.submitted`, `evidence.created` or `evidence.version.created`
+8. WS4: **a reviewer who is neither a contributor nor the request's assignee** accepts (the request closes) or returns it with a reason (the assignee is told and may submit again) → audited `evidence.request.accepted` or `evidence.request.returned`
 
 ## 5. Permissions
 
@@ -105,8 +110,8 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Edit after approval | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Allowed directly (edit, new version or add a file), but the acceptance is withdrawn and a new review is needed; earlier content is not kept. Removing a file from accepted evidence is refused. · Control, Policy & Risk Owner: Same as admin. |
 | Assign / reassign | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Submit for review | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Approve | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Accept: not a contributor (collector, versioner, attacher), not already accepted. Also approves a deletion request as a different admin than the requester. · Control, Policy & Risk Owner: Accept only, when not a contributor; owners cannot decide deletion requests. |
-| Reject / return | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Reject with a note of at least 10 characters, when not a contributor; also rejects a deletion request (different admin). · Control, Policy & Risk Owner: Reject evidence only, when not a contributor. |
+| Approve | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Accept: not a contributor (collector, versioner, attacher), not already accepted. Also approves a deletion request as a different admin than the requester. WS4: never the assignee of an evidence request the evidence answers; a decision closes (Accepted) or returns (Rejected) that request. · Control, Policy & Risk Owner: Accept only, when not a contributor; owners cannot decide deletion requests. WS4: never the assignee of an evidence request the evidence answers; a decision closes (Accepted) or returns (Rejected) that request. |
+| Reject / return | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Reject with a note of at least 10 characters, when not a contributor; also rejects a deletion request (different admin). WS4: never the assignee of an evidence request the evidence answers; a decision closes (Accepted) or returns (Rejected) that request. · Control, Policy & Risk Owner: Reject evidence only, when not a contributor. WS4: never the assignee of an evidence request the evidence answers; a decision closes (Accepted) or returns (Rejected) that request. |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Upload attachment | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Any item; returns it to Pending review. · Control, Policy & Risk Owner: Same as admin. |
 | Download / export | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Company Admin: Export in the table toolbar: the server builds the file from the list (filters applied), audited data.exported. File downloads are served by the server and audited (file.downloaded). · Control, Policy & Risk Owner: As Company Admin (default; a company admin may remove it at once). · External Auditor: Only within a live engagement, and only what the list shows them (shared with that engagement). File downloads: only evidence shared with their live engagement. |
@@ -124,6 +129,12 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | View attachment * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Company Admin: Any file: PDF and pictures drawn in the viewer, email, CSV and TXT as text previews built on the server, Office files: no preview (download only). Audited file.viewed when served. WS10: also the files of earlier versions (kept when removed), with the same rule, audited against that version. · Control, Policy & Risk Owner: Same as admin. · External Auditor: Only files of evidence shared with their live engagement; anything else answers 404, for view and download alike. |
 | Download attachment * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Company Admin: The file's bytes as an attachment from Selvara's server (no storage link). Audited file.downloaded when served. WS10: also the files of earlier versions (kept when removed), with the same rule, audited against that version. · Control, Policy & Risk Owner: Same as admin. · External Auditor: Only files of evidence shared with their live engagement (404 otherwise). |
 | View activity * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). · External Auditor: Only for records shared with a live engagement of theirs (and that engagement's framework); anything else is 404. |
+| Request evidence (evidence request) * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). · Company Admin: WS4: for a control and/or a framework requirement, from an active member with My Work (never themselves); due date today to a year ahead; instructions required; expected types from the evidence allowlist. · Control, Policy & Risk Owner: Same as admin. |
+| Answer an evidence request (upload, discard a draft, submit) * | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: Only the current assignee, while the request is Open, returned or Overdue. Files pass the platform's upload check and the request's expected types. · Control, Policy & Risk Owner: Same as admin. · Risk Analyst: Same, without the Evidence library: the submission creates the evidence for them. · Employee: Same as analyst. |
+| Reassign or cancel an evidence request * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the requester, with a reason of at least 10 characters; reassigning while it waits for the assignee (not while submitted), cancelling while it is not finished. The old and new assignee are told; unsubmitted drafts are discarded. · Control, Policy & Risk Owner: Same as admin. |
+| View evidence requests * | ❌ | ❌ | ✅ | ✅ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: Every request of the company (the Evidence library). · Control, Policy & Risk Owner: Same as admin. · Risk Analyst: Only the requests assigned to them, and in them only their own uploads and submissions; another company's or another person's request is 404. · Employee: Same as analyst. · External Auditor: Refused (403): external auditors take no part in evidence requests. |
+| Open evidence request files * | ❌ | ❌ | ✅ | ✅ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: Every file of the request (drafts and submissions), through GET /api/files/evidence-request/...; audited file.viewed or file.downloaded. · Control, Policy & Risk Owner: Same as admin. · Risk Analyst: Only the files they uploaded themselves to a request assigned to them (404 otherwise). · Employee: Same as analyst. · External Auditor: Refused (403). |
+| Change evidence request reminders * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: 0 (off) to 14 days before the due date, default 2; audited evidence.request.settings.changed with before and after. |
 
 ## 6. Approval and segregation of duties
 
@@ -131,6 +142,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 - Accepted evidence is not locked: any change by an admin or owner sends it back to Pending review (audited), which forces a new review.
 - Deletion of an item: four-eyes between two different Company Admins (request reason of at least 15 characters, decision reason of at least 10, 72 hours), also enforced by the database trigger on approval votes. The approving admin may be the collector.
 - A single file can be removed by one admin or owner only before the evidence is accepted (it is deleted from storage at once); accepted evidence keeps its files, since v0.4.6 (GAP-010, fixed).
+- WS4 evidence requests: the requester is never the assignee; the evidence a request produces is reviewed by someone who neither contributed to it (the existing rule) nor is the request's assignee (also refused when assigning a reviewer); only the requester reassigns or cancels it, with a reason.
 
 ## 7. Delete and retention
 
@@ -145,6 +157,9 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 |---|---|---|
 | Evidence created, edited or versioned | the company's webhook subscribers (evidence.updated) | webhook (company-configured) |
 | Deletion requested, review decision, file added or removed | Nobody (a banner shows a pending deletion on the evidence page) | none |
+| WS4: evidence requested, reassigned to you, reminder before the due date | the assignee | in-app notice (with a link to the request) and email (title, due date and link only) |
+| WS4: evidence submitted for your request; the due date passed | the requester (and the reviewer); when overdue, the requester and the control owner (email) and the assignee (in-app) | in-app notice and email for overdue; once per request and stage |
+| WS4: accepted, returned, reassigned away, cancelled | the assignee (and the requester when someone else decided) | in-app notice |
 
 ## 9. Audit log events
 
@@ -159,6 +174,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | file.refused | An upload with active content is refused (written in its own transaction) | actor, time, target '&lt;file name&gt;: &lt;reason&gt;', category Security, IP &lt;IP&gt; |
 | evidence.delete.requested / withdrawn / rejected / evidence.deleted (+ approval.evidence.delete.*) | Deletion four-eyes | actor, time, target with evidence id, version, request id, reason, requester and approver names, IP &lt;IP&gt; |
 | file.viewed / file.downloaded | WS2: an attachment is served by the server: viewed (PDF or picture inline, or an email, CSV or TXT preview) or downloaded; never when nothing was served | actor (name and user id, or the masked visitor or vendor contact), server time, target '&lt;surface&gt; &lt;record id&gt; (record version &lt;n&gt;): &lt;file name&gt; [file &lt;id&gt;, sha256 &lt;hash&gt;]' and '(preview)' for a preview, IP &lt;IP&gt; |
+| evidence.request.created / .file.added / .file.discarded / .submitted / .accepted / .returned / .reassigned / .cancelled / .overdue / .reminder.sent / .reopened / .settings.changed | WS4: each step of an evidence request | actor (System for overdue and reminders), user id, server time, record evidence-request &lt;id&gt;, changes (status, assignee, due date, expected types, evidence ids); company hash-chained log |
 
 ## 10. Edge cases
 
@@ -174,7 +190,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 
 **Who can add evidence (to any control or only to controls/requests assigned to them)?**
 
-A Company Admin or Owner, to the company-wide register. In production evidence items are not linked to controls or evidence requests at all (the record has no control field), and 'Request evidence' on a control only sends the owner an in-app notice. So nothing limits a person to 'their' controls: any admin or owner can create, edit, version and attach files to any item. The rule also names Risk Analysts, but they cannot open the module (ROLE_MODS), so they cannot add evidence.
+A Company Admin or Owner, to the company-wide register, linked to any of the company's controls. WS4 (phase 4): an admin or owner may also request evidence from any active member whose role has My Work (admin, owner, risk analyst, employee), never themselves; only that assignee may then upload files to the request and submit them, which creates the evidence (collected by the assignee, linked to the request and its control) or a new version of it. An assignee whose role has no Evidence library (analyst, employee) sees only their own requests and their own uploads, also through the file endpoint.
 
 **Who reviews and accepts it?**
 
