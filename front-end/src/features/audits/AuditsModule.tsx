@@ -5,6 +5,7 @@ import { isOpenFinding, whyCannotManage } from "@/services/audits";
 import { useGo, useRoute } from "@/lib/route";
 import { AuditDetail, StageChip } from "./AuditDetail";
 import { AuditFormPage } from "./AuditFormPage";
+import { useTableExport } from "@/components/kit/TableExport";
 
 export { StageChip };
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -15,6 +16,7 @@ export default function AuditsModule({ param: propParam }: { param?: string | nu
   const go = useGo();
   const role = useApp((s) => s.role);
   const { param: routeParam } = useRoute();
+  const exportAud = useTableExport("audits"); // phase 3c-1 (an external auditor: their live engagements only, as the list)
   const param = propParam ?? routeParam;
   if (param === "new") return <AuditFormPage />;
   if (param) return <AuditDetail id={param} />;
@@ -50,7 +52,7 @@ export default function AuditsModule({ param: propParam }: { param?: string | nu
             <div style={{ fontSize: ".78125rem", color: "var(--muted)", marginTop: 2 }}>As external auditor you have read-only access to each engagement&apos;s framework and the controls, evidence and policies management shares with it, while your access is live. You can raise information requests and draft findings; management accepts a finding into an issue. You cannot advance stages, freeze populations, end access, create issues or change management requests.</div>
           </div></div>
         ) : null}
-        <DataTable<Audit> id="audits" label="Audits" rows={pool} rowKey={(a) => a.id} columns={cols} searchText={(a) => `${a.name} ${a.fw} ${a.auditor}`}
+        <DataTable<Audit> id="audits" label="Audits" export={exportAud} rows={pool} rowKey={(a) => a.id} columns={cols} searchText={(a) => `${a.name} ${a.fw} ${a.auditor}`}
           tabs={DATA.auditStages.map((st: string) => ({ key: st, label: st, match: (a: Audit) => a.stage === st }))}
           onOpen={(a) => go("/ws/audits/" + encodeURIComponent(a.id))} />
       </div></div>

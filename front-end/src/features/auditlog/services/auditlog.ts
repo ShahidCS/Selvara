@@ -7,7 +7,7 @@ import { WS_AUDIT, hashStr, verifyWsChain, wsLastHash, wsLog, getMe, wsChainBody
 import { csvCell, downloadText, nowStamp } from "@/lib/format";
 import { ROPA } from "@/lib/platform";
 import { demoExportGate } from "@/services/exports";
-import { exportPurpose } from "@/lib/exportPolicy";
+import { STEP_UP_AUDITLOG } from "@/lib/exportDatasets";
 import { appStore, bumpData } from "@/lib/store";
 import { API_ON, modAllowed } from "@/lib/rbac";
 import { g4Meta, wsPost } from "@/services/ws";
@@ -81,7 +81,7 @@ export function exportLog(fmt: "json" | "csv", token?: string) {
   return viaApi<boolean>(() => {
     guard();
     if (fmt !== "json" && fmt !== "csv") throw new ApiError(400, "Bad format");
-    demoExportGate("auditlog", exportPurpose("auditlog"), token);
+    demoExportGate("auditlog", STEP_UP_AUDITLOG, token);
     const rows = WS_AUDIT.slice(); const chainHead = demoHead(); // GAP-069: the head goes out with the file, as the server's export does
     const ok = fmt === "json"
       ? downloadText(safeFileName("workspace-audit-log.json"), JSON.stringify({ chainHead, entries: rows }, null, 2))
@@ -95,7 +95,7 @@ export function exportLog(fmt: "json" | "csv", token?: string) {
 export function generatePackage(token?: string) {
   return viaApi<string>(() => {
     guard();
-    demoExportGate("auditlog", exportPurpose("auditlog"), token);
+    demoExportGate("auditlog", STEP_UP_AUDITLOG, token);
     const id = "WEXP-" + String(EXPORTS.length + 1).padStart(3, "0");
     const payload = JSON.stringify({ entries: WS_AUDIT, ropa: ROPA });
     const sha = hashStr(payload) + hashStr(payload.split("").reverse().join("")) + hashStr(id);

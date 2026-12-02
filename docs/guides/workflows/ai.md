@@ -109,7 +109,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Reject / return | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Return an impact assessment (same people rules, reason of 10+ characters, submitter told); reject a guardrail or archive request (not requester or system owner, reason). · Control, Policy & Risk Owner: As Company Admin. |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Company Admin: Evidence is linked to an existing evidence record, not uploaded here. |
-| Download / export | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
+| Download / export | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Export in the table toolbar (phase 3c-1): the server builds the file from the module's list (filters applied), audited data.exported; no step-up by default (a company admin may add one at once). · Control, Policy & Risk Owner: As Company Admin (default; a company admin may remove it at once). · External Auditor: External Auditors do not open AI governance. |
 | Archive | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Request archiving; it applies only when a different admin or owner (not the system owner) approves within 24 h; then read-only. · Control, Policy & Risk Owner: As Company Admin. |
 | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Soft delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Company Admin: Archive is the end state; only discovered (shadow) AI entries are dismissed (see extra action). |

@@ -4,6 +4,22 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Phase 3c-1 (part a): the company's step-up setting and exports for group A tables
+
+Owner decision D1 of phase 3. No migration (the schema stays at 27): the setting lives in the company's existing export settings record (`ws_records`, kind `export-settings`). No new environment variable, secret or dependency. New route: `POST /api/ws/export-settings/step-up`; `GET /api/ws/export-settings` also returns the step-up list; new four-eyes kind `export.stepup.relax` (decided through `POST /api/ws/four-eyes/<id>/<decision>`).
+
+#### Security
+- **The step-up is the company's setting** (CONTROLS AUTH-19, ACC-30, SOD_MATRIX section 18): Team & Rules › Export permissions › Step-up before export. Default: the list phase 3a hard-coded (Access, People & Devices, Team members and invitations, the audit log export and evidence package, RoPA). Adding an export applies at once (`export.stepup.tightened`, the list before and after); taking one off is a four-eyes request (`export.stepup.relax`, 72 hours, one at a time, a reason) that a different company admin approves (`export.stepup.relaxed`); the requester never approves. The server decides every export from the setting (`exportCheck`); an unknown export, or a missing or malformed setting, keeps the default.
+- **Exports never carry a secret** (CONTROLS DATA-11): every row passes the response guard's checks before the file is built; a credential-named column stays empty and a secret-looking value typed into a record is replaced with `[redacted]` (counted in `data.exported`, logged as `export.value.redacted` without the value).
+
+#### Added
+- **Group A exports** (CONTROLS DATA-11, ACC-30): the toolbar Export on Frameworks (and Export requirements on a framework), Controls › Tests and the cross-framework matrix, the AI inventory, Questionnaires and the answer library, Commitments and Audits. Each is built by the server from the module's own list for that person (a framework's readiness and requirement status also from the controls list the person sees), with a new export permission per module (Frameworks, AI governance, Questionnaires, Commitments, Audits; default Company Admin, Owner, and External Auditor within a live engagement where the role opens the module) and no step-up by default.
+
+#### Changed
+- The step-up prompt and the refusal no longer say "personal data": "Your company asks for a fresh confirmation before this export."
+
+**Deploy notes (phase 3c-1a; staging first, then production):** nothing to migrate or set. Behaviour people will notice: an Export button on the tables listed above for Company Admins and Owners (External Auditors on Frameworks, Tests, the matrix and Audits within their engagement); company admins see Step-up before export under Team & Rules › Export permissions; taking an export off the list waits for a second company admin.
+
 ## [0.4.11] - 2026-12-02
 
 Phase 3 and phase 4 of the platform programme:

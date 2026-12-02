@@ -603,7 +603,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Export in the table toolbar: the server builds the file from the list (filters applied), audited data.exported. The Statement of Applicability, the cross-framework matrix and a control's workpaper (built in the browser, recorded first) use the same Controls export permission.",
+        "admin": "Export in the table toolbar: the server builds the file from the list (filters applied), audited data.exported. The Statement of Applicability, the cross-framework matrix and a control's workpaper (built in the browser, recorded first) use the same Controls export permission. Phase 3c-1: the Tests table and the cross-framework matrix have the toolbar Export too (the test's evidence items, employees' accounts, are never in the file).",
         "owner": "As Company Admin (default; a company admin may remove it at once).",
         "analyst": "Not by default: a company admin may add the role (a second company admin approves; Team & Rules › Export permissions).",
         "auditor": "Only within a live engagement, and only what the list shows them (shared with that engagement)."
@@ -626,7 +626,7 @@
         },
         {
           "file": "front-end/src/server/ws/exports.ts",
-          "find": "const res = await runRoute(h, r, \"GET\", ds.list, {}, d);",
+          "find": "const res = await runRoute(h, r, \"GET\", path, {}, d);",
           "what": "rows from the module's own list route, answered for this person (never a row the list would not show)"
         },
         {
@@ -663,6 +663,26 @@
           "file": "front-end/src/server/ws/routes.ts",
           "find": "if (mod === \"controls\") { const gate = await exportGate(d, r, c, \"controls\", null); if (gate) return gate; }",
           "what": "the controls documents pass the Controls export permission"
+        },
+        {
+          "file": "front-end/src/lib/exportDatasets.ts",
+          "find": "id: \"control-tests\", label:",
+          "what": "phase 3c-1: the \"control-tests\" dataset"
+        },
+        {
+          "file": "front-end/src/lib/exportDatasets.ts",
+          "find": "id: \"controls-matrix\", label:",
+          "what": "phase 3c-1: the \"controls-matrix\" dataset (the catalogues shown are part of the view)"
+        },
+        {
+          "file": "front-end/src/features/controls/ControlsModule.tsx",
+          "find": "const exportTests = useTableExport(\"control-tests\");",
+          "what": "the Tests table offers Export"
+        },
+        {
+          "file": "front-end/src/features/controls/MappingViews.tsx",
+          "find": "const exportMx = useTableExport(\"controls-matrix\",",
+          "what": "the matrix offers Export"
         }
       ]
     },

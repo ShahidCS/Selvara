@@ -499,11 +499,66 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Gap assessment CSV (recorded).",
-        "owner": "Same as admin.",
-        "auditor": "Only for frameworks of their live engagements; the gap CSV lists only controls shared with them."
+        "admin": "Export in the table toolbar (phase 3c-1): the server builds the file from the module's list (filters applied), audited data.exported; no step-up by default (a company admin may add one at once). The Frameworks table and, on a framework, Export requirements (status, search and group as shown). The gap assessment CSV is still built in the browser and recorded.",
+        "owner": "As Company Admin (default; a company admin may remove it at once).",
+        "auditor": "Only within a live engagement: the engagement's frameworks, and requirement mappings that name only the controls shared with them; the gap CSV lists only controls shared with them."
       },
       "sources": [
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "\"POST ws/exports/:dataset\": exportRun",
+          "what": "WS3: the one table export, built by the server"
+        },
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "if (!canExportModule(settings, me.role, ds.module))",
+          "what": "the company's export permission for the module (deny by default; 403)"
+        },
+        {
+          "file": "front-end/src/lib/exportPolicy.ts",
+          "find": "export const DEFAULT_EXPORT_ROLES: readonly string[] = [\"admin\", \"owner\", \"auditor\"];",
+          "what": "default: Company Admin, Owner and External Auditor (where the role opens the module)"
+        },
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "for (const path of [ds.list, ...(ds.also ?? [])]) {",
+          "what": "rows from the module's own list routes, answered for this person (never a row the list would not show)"
+        },
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "const gate = await exportCheck(d, r, c, ds.module, ds.id);",
+          "what": "phase 3c-1: a step-up only when the company's step-up setting says so (no step-up by default for this dataset)"
+        },
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "const g = guardBody(r.route ?? \"POST ws/exports/:dataset\", { cells: raw });",
+          "what": "phase 3c-1: credential-named columns and secret-looking values never leave in the file"
+        },
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "await tx(d, c, (t) => t.audit(\"data.exported\",",
+          "what": "audited (data.exported: dataset, filters, row count, file name) before the file is sent"
+        },
+        {
+          "file": "front-end/src/lib/exportDatasets.ts",
+          "find": "id: \"frameworks\", label:",
+          "what": "phase 3c-1: the \"frameworks\" dataset (columns chosen: no secrets, names not emails)"
+        },
+        {
+          "file": "front-end/src/lib/exportDatasets.ts",
+          "find": "id: \"framework-requirements\", label:",
+          "what": "phase 3c-1: the \"framework-requirements\" dataset (columns chosen: no secrets, names not emails)"
+        },
+        {
+          "file": "front-end/src/features/frameworks/FrameworksModule.tsx",
+          "find": "const exportFw = useTableExport(\"frameworks\",",
+          "what": "the Frameworks table offers Export"
+        },
+        {
+          "file": "front-end/src/features/frameworks/FwDetail.tsx",
+          "find": "const exportReqs = useTableExport(\"framework-requirements\");",
+          "what": "a framework's requirements offer Export requirements"
+        },
         {
           "file": "front-end/src/server/ws/routes.ts",
           "find": "\"framework.gap.exported\": \"frameworks\"",
@@ -512,7 +567,7 @@
         {
           "file": "front-end/src/features/frameworks/FwDetail.tsx",
           "find": "void fw.logGapExport(f.name, body.length)",
-          "what": "the CSV is built in the browser, then recorded"
+          "what": "the gap CSV is built in the browser, then recorded"
         },
         {
           "file": "front-end/src/components/ui/DataTable.tsx",

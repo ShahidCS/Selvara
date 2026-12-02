@@ -10,6 +10,7 @@ import { FwDetail } from "./FwDetail";
 import { FwAdd } from "./FwAdd";
 import { FwSegsBar, readinessTone } from "./FwSegsBar";
 import { scoped } from "@/services/audits";
+import { useTableExport } from "@/components/kit/TableExport";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Fw = any;
@@ -47,6 +48,10 @@ function FrameworksList() {
   const admin = fwCanAdmin();
   const open = (id: string) => { resetReqView(); go(`/ws/frameworks/${encodeURIComponent(id)}`); };
   const L = useLayer();
+  // phase 3c-1: the server builds the file from the frameworks list (and the controls the person sees, for readiness); the demonstration from these rows
+  const exportFw = useTableExport("frameworks", { prep: (rows) => rows.map((f: Fw) => ({ id: f.id, name: f.name, title: f.title || "", kind: f.kind, region: f.region || "", publisher: f.publisher || "", version: f.version || "",
+    reqs: FRAMEWORK_REQS[f.id]?.r.length ?? 0, ready: FRAMEWORK_REQS[f.id] ? (fwAssessed(f.id) ? `${fwReadiness(f.id)}%` : NOT_ASSESSED) : "", scope: fwScopeIn(f.id) ? "In scope" : "Out of scope",
+    state: fwSnoozed(f.id) ? "Snoozed" : "Active", audit: f.audit || "Not scheduled" })) });
   const run = (p: Promise<unknown>, done?: () => void) => { p.then(() => done?.()).catch((e) => L.toast(uiMessage(e), false)); };
   /* Each change says what happened and offers Undo (the same toggle again), since it changes the readiness and gap figures at once. */
   const toggleSnooze = (f: Fw, undo = false) => { if (!fwCanAdmin()) return; const was = fwSnoozed(f.id);
@@ -111,7 +116,7 @@ function FrameworksList() {
           <DataTable<Fw> id="frameworks" label="Frameworks" rows={rows} rowKey={(f) => f.id} columns={cols} searchText={(f) => `${f.name} ${f.title || ""} ${f.publisher || ""} ${f.id} ${f.region || ""}`}
             tabs={KINDS.map((k) => ({ key: k, label: k + "s", match: (f: Fw) => f.kind === k }))}
             filters={[{ key: "region", label: "Region", options: regions, get: (f: Fw) => f.region || "" }]}
-            onOpen={(f) => open(f.id)} />
+            onOpen={(f) => open(f.id)} export={exportFw} />
         </div>
       </div>
     </Page>

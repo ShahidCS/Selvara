@@ -61,7 +61,7 @@ function ControlsList() {
   const controls: Control[] = scoped("controls", DATA.controls), tests: Test[] = scopedTests(DATA.tests); // an external auditor: only what is shared with them
   const [view, setView] = useModState<View>("controls.view", "controls");
   const [mxSel, setMxSel] = useModState<string[] | null>("controls.mxSel", null);
-  const exportControls = useTableExport("controls");
+  const exportControls = useTableExport("controls"); const exportTests = useTableExport("control-tests"); // phase 3c-1: the tests table too
   // WS3 (decision D6) and WS4: assign owner, and request evidence (one evidence request per selected control)
   const assignOwner = (rows: Control[]) => openBulkAssign(L, { title: "Assign owner", noun: rows.length === 1 ? "control" : "controls", ids: rows.map((c) => String(c.id)),
     pick: { label: "Owner", help: "Nobody can make themselves the owner of a control.", demoPeople: demoPeople() },
@@ -142,7 +142,7 @@ function ControlsList() {
             <DataTable<Test> id="tests" label="Tests" rows={tests} rowKey={(t) => t.id} columns={testCols} searchText={(t) => `${t.id} ${t.name} ${t.source} ${t.controls.join(" ")}`}
               tabs={testTabs.map((x) => ({ key: x, label: x, match: (t: Test) => testLabel(t.result) === x }))}
               filters={[{ key: "source", label: "Source", options: Array.from(new Set<string>(tests.map((t: Test) => String(t.source)))), get: (t: Test) => t.source }]}
-              onOpen={(t) => go(`/ws/controls/test/${encodeURIComponent(t.id)}`)} />
+              onOpen={(t) => go(`/ws/controls/test/${encodeURIComponent(t.id)}`)} export={exportTests} />
           </div>
         </div>
       </Page>

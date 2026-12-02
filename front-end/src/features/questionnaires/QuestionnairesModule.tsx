@@ -19,6 +19,7 @@ import VendorPortal from "./VendorPortal";
 import { API_ON } from "@/lib/rbac";
 import { useSyncExternalStore } from "react";
 import { DueCell } from "./QuestionnaireDetail";
+import { useTableExport } from "@/components/kit/TableExport";
 
 /** True below 600px: the answer library then stacks each answer under its question instead of a squeezed column. */
 const NARROW = "(max-width: 600px)";
@@ -49,6 +50,7 @@ function QuestionnairesList() {
   const [view, setView] = useModState("questionnaires.view", "flight");
   const narrow = useNarrow();
   DATA.questionnaires.forEach((q: Quest) => svc.qidOf(q));
+  const exportQ = useTableExport("questionnaires"); const exportA = useTableExport("answers"); // phase 3c-1
 
   const flightCols: DTColumn<Quest>[] = [
     { key: "name", header: "Questionnaire", value: (q) => q.name, locked: true, render: (q) => <span className="strong">{q.name}</span> },
@@ -104,14 +106,14 @@ function QuestionnairesList() {
     body = (
       <>
       <div style={{ padding: "12px 12px 0" }}><ApprovalsPanel prefix="q." title="Questionnaires awaiting review before sending" review={reviewSend} /></div>
-      <DataTable<Quest> id="questionnaires" label="Questionnaires" rows={DATA.questionnaires} rowKey={(q) => svc.qidOf(q)} columns={flightCols} searchText={(q) => String(q.name)}
+      <DataTable<Quest> id="questionnaires" label="Questionnaires" export={exportQ} rows={DATA.questionnaires} rowKey={(q) => svc.qidOf(q)} columns={flightCols} searchText={(q) => String(q.name)}
         tabs={["Not started", "In progress", "Complete"].map((st) => ({ key: st, label: st === "Complete" ? "Completed" : st, match: (q: Quest) => q.status === st }))}
         onOpen={(q) => go(`/ws/questionnaires/${encodeURIComponent(svc.qidOf(q))}`)} />
       </>
     );
   } else if (view === "library") {
     body = (
-      <DataTable<Answer> id="answer-library" label="Answer library" rows={ANSWER_LIB} rowKey={(a) => a.id ?? String(ANSWER_LIB.indexOf(a))} columns={libCols} searchText={(a) => `${a.q} ${a.a}`} onOpen={openAnswer}
+      <DataTable<Answer> id="answer-library" label="Answer library" export={exportA} rows={ANSWER_LIB} rowKey={(a) => a.id ?? String(ANSWER_LIB.indexOf(a))} columns={libCols} searchText={(a) => `${a.q} ${a.a}`} onOpen={openAnswer}
         tabs={[{ key: "Verified", label: "Verified", match: (a: Answer) => !!a.verified }, { key: "Unverified", label: "Unverified", match: (a: Answer) => !a.verified }]} />
     );
   } else {

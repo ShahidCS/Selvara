@@ -36,7 +36,7 @@ import { EXPECTED_HEAD_FORMAT, anchorText, chainText, headCsvLine, parseExpected
 import { REFUSAL_TEXT, checkpointLineText, lineReason } from "@/lib/auditCheckpoint";
 import { verifyHere } from "../checkpoint";
 import { csvCell } from "@/lib/format";
-import { exportPurpose } from "@/lib/exportPolicy";
+import { STEP_UP_AUDITLOG } from "@/lib/exportDatasets";
 import { exportGate } from "./exportSettings";
 
 export const AUDIT_STAGES = ["Planned", "Fieldwork", "Reporting", "Complete"] as const;
@@ -409,7 +409,7 @@ export function auditRoutes(h: WsHelpers) {
   const logRoute = (fn: (d: Deps, t: WsTx, b: Record<string, unknown>, q: Record<string, unknown>) => Promise<unknown>, exporting = false) => wsRoute(h, "auditlog", async (d, r, c) => {
     refuse(roleBlock(c.actor.role, "reading the audit log", "admin"));
     // WS3: the log's own exports (with their chain heads) pass the company's export permission for the audit log and a fresh step-up
-    if (exporting) { const gate = await exportGate(d, r, c, "auditlog", exportPurpose("auditlog")); if (gate) return gate; }
+    if (exporting) { const gate = await exportGate(d, r, c, "auditlog", STEP_UP_AUDITLOG); if (gate) return gate; } // phase 3c-1: the step-up when the company keeps it on
     return tx(d, c, async (t) => ok(await fn(d, t, r.body, r.body)));
   });
   const shape = (e: CompanyAuditEntry) => ({ seq: e.chainN, at: new Date(e.at).toISOString().slice(0, 16).replace("T", " "), /** WS7: the instant, shown in the reader's zone */ atMs: e.at, actor: e.actor, action: e.action, target: e.target, cat: e.cat, hash: e.hash, prev: e.prevHash,

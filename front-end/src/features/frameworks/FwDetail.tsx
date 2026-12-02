@@ -19,6 +19,7 @@ import { stampsOf } from "@/services/activity";
 import { API_ON } from "@/lib/rbac";
 import { openRequestEvidence } from "@/components/kit/EvidenceRequestForm";
 import { whyCannotRequest } from "@/services/evidenceRequests";
+import { useTableExport } from "@/components/kit/TableExport";
 
 /** The "Next audit" figure is a date when the framework's milestone text has one; the full text goes in the caption. */
 const auditDate = (s?: string) => (s ? (/\b\d{1,2} [A-Z][a-z]{2} \d{4}\b/.exec(s)?.[0] ?? /\b(19|20)\d{2}\b/.exec(s)?.[0] ?? null) : null);
@@ -34,6 +35,8 @@ export function FwDetail({ fwId }: { fwId: string }) {
   const [grp, setGrp] = useModState<string | null>("fw.grp", null);
   const [limit, setLimit] = useModState("fw.limit", REQ_PAGE);
   const back = { href: "/ws/frameworks", label: "Frameworks" };
+  // phase 3c-1: this framework's requirements, as the pane shows them (status tab, search, group), built by the server from the lists the person sees
+  const exportReqs = useTableExport("framework-requirements");
   if (!f) return <Page title="Framework not found" back={back}><Empty icon="frameworks" title="No such framework">There is no framework with the ID &ldquo;{fwId}&rdquo; in the library.</Empty></Page>;
   const cat = FRAMEWORK_REQS[f.id]; const sc = cat ? fwScore(f.id) : null; const p = sc ? sc.pct : f.pct; const ok = fwAssessed(f.id);
   const ctrls = controlsForFw(f.id).filter((c) => inAuditorScope("controls", c.id));
@@ -51,12 +54,19 @@ export function FwDetail({ fwId }: { fwId: string }) {
     void fw.logGapExport(f.name, body.length).catch((e) => L.toast(uiMessage(e), false));
     L.toast("Gap assessment exported (" + body.length + " row" + (body.length !== 1 ? "s" : "") + ")");
   };
+  const reqRows = () => (cat ? cat.r.map((r) => {
+    const na = fwEdits.get().NA[f.id]?.[r[0]];
+    return { fw: f.id, fwName: f.name, ref: r[0], title: r[1], group: r[2] ?? "", groupName: [r[2], gm[r[2] ?? ""]].filter(Boolean).join(" "), guidance: r[3] ?? "", status: reqStatus(f.id, r[0]),
+      controls: fwReqControls(f.id, r[0]).filter((c) => inAuditorScope("controls", c.id)).map((c) => `${c.id} (${c.status})`).join("; "), naReason: na ? na.reason : "" };
+  }) : []);
+  const exportRequirements = () => exportReqs?.run({ tab: reqF !== "all" ? reqF : null, q: rq.trim(), filters: { fw: f.id, ...(grp ? { group: grp } : {}) } }, reqRows());
   const viewInControls = () => { setModState("controls.fw", f.id); setModState("controls.status", "All"); setModState("controls.q", ""); setModState("controls.page", 1); go("/ws/controls"); };
 
   return (
     <Page title={f.name} sub={<Facts items={[["Type", f.kind], ["Region", f.region || "Not set"], ["Audit", f.audit]]} />} back={back} acts={<>
       <Chip cls={fwSnoozed(f.id) ? "neutral" : "ok"}>{fwSnoozed(f.id) ? "Snoozed" : "Active"}</Chip>
       {cat ? <button className="btn btn-secondary" onClick={gapExport}><Icon name="download" />Export gap assessment</button> : null}
+      {cat && exportReqs ? <button className="btn btn-secondary" onClick={exportRequirements}><Icon name="download" />Export requirements</button> : null}
       <button className="btn btn-secondary" onClick={viewInControls}>View in controls</button>
     </>}>
       <RecordTabs kind="fw" id={f.id} stamps={stampsOf("fw", f as { id: string; _stamps?: unknown }, API_ON)}>
