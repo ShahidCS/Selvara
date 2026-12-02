@@ -1,0 +1,62 @@
+/* WS9 (owner decision D12): one definition of what is waiting for a person, shared by the server (server/ws/insight.ts, GET ws/data/actionable,
+   which decides) and the screens. My Work's header, its summary cards and its My tasks list, the header's approvals pill, the sidebar and the
+   phone tab bar badge all read the same object, so they can never disagree.
+   - Open tasks: issues assigned to the person; their open risk treatment actions; the reviews and approvals they can decide now (also by
+     delegation): four-eyes requests, risk reviews, policy versions to approve or publish, each access request on its own; evidence requests
+     assigned to them (WS4); evidence reviews assigned to them (WS3). Risk follow-ups the person owns (changes requested, an acceptance that
+     ran out) are tasks too; in the demonstration, a policy review the person was invited to is one ("policy-review").
+   - Policies to acknowledge: a separate count.
+   - Badge: open tasks + policies to acknowledge.
+   My tasks lists every open task, sorted by due date, overdue first (then those with no date). */
+
+export type ActionKind = "issue" | "action" | "risk-review" | "risk-followup" | "approval" | "access-request" | "policy-approve" | "policy-publish" | "policy-review" | "evidence-request" | "evidence-review";
+export interface ActionItem {
+  id: string; kind: ActionKind; title: string; detail: string;
+  /** the page that opens it (null: the person's role does not open that module) */ path: string | null;
+  /** YYYY-MM-DD, or null when it has no date */ due: string | null;
+  /** a review or approval the person decides (counted in "Decisions waiting" and the header pill) */ decision: boolean;
+  sev?: "High" | "Medium" | "Low";
+}
+export interface AckItem { id: string; policyId: string; title: string; ver: string }
+export interface ActionCounts { open: number; policies: number; badge: number; overdue: number; dueWeek: number; decisions: number }
+export interface Actionable { tasks: ActionItem[]; acks: AckItem[]; counts: ActionCounts; /** the person's day the counts were made for */ today: string }
+
+export const KIND_LABEL: Record<ActionKind, string> = {
+  issue: "Issue", action: "Treatment action", "risk-review": "Risk review", "risk-followup": "Risk", approval: "Approval", "access-request": "Access request",
+  "policy-approve": "Policy approval", "policy-publish": "Policy to publish", "policy-review": "Policy review", "evidence-request": "Evidence request", "evidence-review": "Evidence review",
+};
+const addDays = (day: string, n: number) => new Date(Date.parse(day + "T00:00:00Z") + n * 86_400_000).toISOString().slice(0, 10);
+export const isOverdue = (t: { due: string | null }, today: string) => !!t.due && t.due < today;
+/** Overdue first (oldest due first), then by due date, then the ones without a date; ties by title. */
+export function sortTasks(tasks: ActionItem[], today: string): ActionItem[] {
+  const rank = (t: ActionItem) => (isOverdue(t, today) ? 0 : t.due ? 1 : 2);
+  return tasks.slice().sort((a, b) => rank(a) - rank(b) || (a.due ?? "").localeCompare(b.due ?? "") || a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
+}
+/** The counts, from the lists themselves. */
+export function countsOf(tasks: ActionItem[], acks: AckItem[], today: string): ActionCounts {
+  const week = addDays(today, 7);
+  return {
+    open: tasks.length, policies: acks.length, badge: tasks.length + acks.length,
+    overdue: tasks.filter((t) => isOverdue(t, today)).length, dueWeek: tasks.filter((t) => !!t.due && t.due >= today && t.due <= week).length,
+    decisions: tasks.filter((t) => t.decision).length,
+  };
+}
+export function actionable(tasks: ActionItem[], acks: AckItem[], today: string): Actionable {
+  const sorted = sortTasks(tasks, today);
+  return { tasks: sorted, acks, counts: countsOf(sorted, acks, today), today };
+}
+export const EMPTY_ACTIONABLE: Actionable = { tasks: [], acks: [], counts: { open: 0, policies: 0, badge: 0, overdue: 0, dueWeek: 0, decisions: 0 }, today: "" };
+/** The greeting's sentence: "You have 3 open tasks and 2 policies to acknowledge". */
+export function workSummary(c: Pick<ActionCounts, "open" | "policies">): string {
+  const t = `${c.open} open ${c.open === 1 ? "task" : "tasks"}`; const p = `${c.policies} ${c.policies === 1 ? "policy" : "policies"} to acknowledge`;
+  if (!c.open && !c.policies) return "You have no open tasks";
+  if (!c.policies) return `You have ${t}`;
+  if (!c.open) return `You have ${p}`;
+  return `You have ${t} and ${p}`;
+}
+/** A day as people read it in a task ("Due 20 Jan 2027", "Overdue since 3 Jan 2027"). */
+export function dueText(t: { due: string | null }, today: string): string {
+  if (!t.due) return "No due date";
+  const d = new Date(t.due + "T00:00:00Z"); const day = `${d.getUTCDate()} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+  return t.due < today ? `Overdue since ${day}` : t.due === today ? "Due today" : `Due ${day}`;
+}

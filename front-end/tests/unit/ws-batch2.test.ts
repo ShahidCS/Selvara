@@ -207,7 +207,8 @@ describe("frozen populations are a lock until the engagement is complete (GAP-02
     expect(log("audit.populations.change_refused")).toHaveLength(tries.length);
     expect(log("audit.populations.change_refused")[0]).toMatchObject({ actor: "Owen Hart", target: `control ${ctl}: control status by Owen Hart refused; populations frozen for ${a} ISO 27001 surveillance` });
     // what changes nothing, and records not shared with the engagement, still work
-    expect((await call("POST", `ws/controls/${ctl}/evidence-request`, {}, t.jordan.cookie)).status).toBeLessThan(300);
+    // WS4: asking for evidence creates an evidence request; it changes nothing on the frozen control
+    expect((await call("POST", `ws/controls/${ctl}/evidence-request`, { assigneeId: t.owen.id, due: new Date(clock + 7 * 86_400_000).toISOString().slice(0, 10), instructions: "Upload the Q3 access review record." }, t.jordan.cookie)).status).toBeLessThan(300);
     expect((await call("POST", `ws/controls/${other}/status`, { status: "Fail", reason: "Restore test overdue" }, t.owen.cookie)).status).toBe(200);
     // completing the engagement releases the lock (there is no unfreeze)
     for (let i = 0; i < 3; i++) expect((await call("POST", `ws/audits/${a}/advance`, {}, t.jordan.cookie)).status).toBe(200);

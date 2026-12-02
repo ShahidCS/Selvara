@@ -15,8 +15,8 @@
 
    Bulk actions (POST ws/bulk/<action>): each runs the single-record route for every selected record, with that route's own permission, SoD
    and frozen-population checks and its own audit entry, each record in its own unit of work: one refusal never stops the others, and the
-   answer lists every record's outcome. A new bulk action is one line in BULK (for example WS4's "Request evidence": "POST ws/controls/:id/
-   evidence-request"). */
+   answer lists every record's outcome. A new bulk action is one line in BULK (WS4's "Request evidence": "POST ws/controls/:id/
+   evidence-request", one request per control). */
 import { csvCell } from "@/lib/format";
 import { EXPORT_DATASETS, applyExportFilter, exportDataset, filterBlock, filterText, type ExportFilter } from "@/lib/exportDatasets";
 import {
@@ -69,6 +69,9 @@ export const BULK: Record<string, { mod: string; route: string; label: string; p
   "evidence.reviewer": { mod: "evidence", route: "POST ws/evidence/:id/reviewer", label: "Evidence: assign reviewer", params: (b) => ({ reviewerId: str(b.reviewerId, 100) }) },
   "risks.owner": { mod: "risk", route: "POST ws/risks/:id/owner", label: "Risks: assign owner", params: (b) => ({ ownerId: str(b.ownerId, 100), reason: txt(b.reason, 300) }) },
   "issues.owner": { mod: "issues", route: "POST ws/issues/:id/owner", label: "Issues: assign owner", params: (b) => ({ ownerId: str(b.ownerId, 100) }) },
+  /* WS4: one evidence request per selected control, each through the control's request route (the same checks and audit entry as one) */
+  "controls.request-evidence": { mod: "controls", route: "POST ws/controls/:id/evidence-request", label: "Controls: request evidence",
+    params: (b) => ({ assigneeId: str(b.assigneeId, 100), due: str(b.due, 10), instructions: txt(b.instructions, 2100), types: Array.isArray(b.types) ? b.types.slice(0, 20).map((x) => str(x, 10)) : [] }) },
 };
 export const BULK_MAX = 100;
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,39}$/;

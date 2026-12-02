@@ -6,61 +6,103 @@
    of modules it may open. The posture of a module the person cannot open comes as figures only (scores and statuses without titles, owners
    or text), so a person never sees a risk, issue or control they could not open. */
 import { approvalBlock } from "@/lib/rules";
-import { isoDayOf, issueDueText, localDayOf, roleBlock } from "@/lib/rulesWs";
+import { accessDecideBlock, evidenceReviewBlock, isoDayOf, issueDueText, localDayOf, riskDecideBlock, roleBlock } from "@/lib/rulesWs";
+import { actionable, type AckItem, type ActionItem, type Actionable } from "@/lib/actionable";
+import { erStatusNow } from "@/lib/evidenceRequests";
 import type { Deps } from "../types";
 import type { Control, FwCustom, FwState } from "./assurance";
 import { LIB_FRAMEWORKS } from "./catalogue";
 import { invalid, modAllowed, ok, refuse, txt, wsRoute, type WsHelpers } from "./common";
 import type { Issue } from "./issues";
-import type { Policy } from "./policies";
 import type { Risk } from "./risk";
 import type { AccessRequest } from "./access";
 import { vendorDueText, type Vendor } from "./vendors";
 import type { Audit } from "./audits";
 import type { Actor, WsTx } from "./store";
+import type { Evidence } from "./evidence";
+import { requestsOfEvidence, type EvidenceRequest } from "./evidenceRequests";
+import { actsAs } from "./delegation";
+import { fourEyesKinds, fourEyesMod } from "./foureyes";
+import { policyWorkOf } from "./policies";
 
 export interface VendorRequest { id: string; name: string; cat: string; reason: string; requester: string; requesterId: string; data: boolean; crit: string; at: string; status: "Pending" | "Approved" | "Rejected" }
-interface WorkItem { t: string; m: string; sev: "High" | "Medium" | "Low"; path: string; decision?: boolean }
 const CRITS = ["Critical", "Medium", "Low"];
-const GROUP4 = ["vendor.request.critical", "vendor.gate", "vendor.tier", "vendor.waiver", "trust.publish", "trust.section-controls", "q.send"];
-const HOME: Record<string, string> = { vendor: "vendors", trust: "trust", q: "questionnaires" };
+/** The four-eyes kinds of the workspace's own approval tables, with the module that decides each (the registered kinds name theirs). */
+const DECIDED_IN: Record<string, string> = {
+  "risk.board-evidence": "risk", "risk.import": "risk", "issue.close": "issues", "report.distribution": "reports", "evidence.delete": "evidence", "control.exception": "controls",
+  "policy.emergency": "policies", "mfa-reset-member": "people", offboard: "people", "access-request": "access",
+};
+/** Where an approval opens: its record's page when its subject is a record, else its module. */
+const approvalPath = (kind: string, mod: string, subject: string | null | undefined, payload: Record<string, unknown>) => {
+  const id = String(payload.issueId ?? subject ?? "");
+  if (kind === "issue.close" && id) return `/ws/issues/${id}`;
+  if ((kind === "control.exception" || kind === "evidence.delete" || kind === "policy.emergency") && subject) return `/ws/${mod === "controls" ? "controls" : mod === "evidence" ? "evidence" : "policies"}/${subject}`;
+  return `/ws/${mod}`;
+};
+const dayOfMs = (ms: number, tz?: string) => localDayOf(ms, tz);
 
-async function work(t: WsTx, me: Actor) {
-  // EDGE-16: the viewer's own day
-  const today = localDayOf(t.now, me.tz); const week = localDayOf(t.now + 7 * 86400_000, me.tz); const role = me.role;
-  const issues = (await t.list<Issue>("issue")).map((x) => x.data).filter((i) => i.ownerId === me.id && i.status !== "Closed")
-    .map((i) => ({ id: i.id, title: i.title, sev: i.sev, status: i.status, dueDate: i.dueDate, due: issueDueText(i.dueDate, today) }));
+/** WS9 (decision D12): everything waiting for this person, decided here once for every display (lib/actionable.ts). */
+export async function actionableFor(d: Deps, t: WsTx, me: Actor): Promise<Actionable> {
+  const today = localDayOf(t.now, me.tz); const role = me.role; const tasks: ActionItem[] = [];
+  const can = (mod: string) => modAllowed(role, mod);
+  // issues assigned to the person
+  for (const { data: i } of await t.list<Issue>("issue")) if (i.ownerId === me.id && i.status !== "Closed")
+    tasks.push({ id: `issue:${i.id}`, kind: "issue", title: `${i.id} ${i.title}`, detail: `${i.sev} severity, ${i.status}`, path: can("issues") ? `/ws/issues/${i.id}` : null, due: i.dueDate || null, decision: false, sev: i.sev === "Critical" || i.sev === "High" ? "High" : i.sev === "Low" ? "Low" : "Medium" });
+  // open risk treatment actions, risk reviews the person decides, and the risk follow-ups they own
   const risks = (await t.list<Risk>("risk")).map((x) => x.data);
-  const actions = risks.filter((r) => r.status !== "Closed").flatMap((r) => (r.actions ?? []).filter((a) => a.ownerId === me.id && !a.done && !a.cancelled)
-    .map((a) => ({ riskId: r.id, risk: modAllowed(role, "risk") ? r.title : "", text: a.text, due: a.due })));
-  const reviews: WorkItem[] = [];
-  const canRisk = modAllowed(role, "risk");
-  if (canRisk) for (const r of risks) {
-    if (r.review === "Submitted" && r.status !== "Closed" && role === "admin" && r.lastEditedById !== me.id && r.submittedById !== me.id) reviews.push({ t: `Approve risk ${r.id} ${r.title}`, m: `Risk review, submitted by ${r.submittedBy ?? "a colleague"}`, sev: "Medium", path: "/ws/risk", decision: true });
-    if (r.ownerId === me.id && r.review === "Changes requested") reviews.push({ t: `Update risk ${r.id} ${r.title}`, m: "Changes were requested", sev: "Medium", path: "/ws/risk" });
-    if (r.ownerId === me.id && r.acceptance && r.acceptance.until < today) reviews.push({ t: `Review risk ${r.id}: acceptance expired`, m: `Accepted until ${r.acceptance.until}`, sev: "High", path: "/ws/risk" });
+  for (const r of risks) {
+    if (r.status !== "Closed") (r.actions ?? []).forEach((a, n) => { if (a.ownerId === me.id && !a.done && !a.cancelled)
+      tasks.push({ id: `action:${r.id}:${n}`, kind: "action", title: a.text, detail: `Treatment action${can("risk") ? `, ${r.id} ${r.title}` : `, ${r.id}`}`, path: can("risk") ? "/ws/risk" : null, due: a.due || null, decision: false }); });
+    if (!can("risk")) continue;
+    if (r.review === "Submitted" && r.status !== "Closed" && !riskDecideBlock({ role, review: r.review, isEditorOrSubmitter: r.lastEditedById === me.id || r.submittedById === me.id, approve: true }))
+      tasks.push({ id: `risk-review:${r.id}`, kind: "risk-review", title: `Approve risk ${r.id} ${r.title}`, detail: `Risk review, submitted by ${r.submittedBy ?? "a colleague"}`, path: "/ws/risk", due: null, decision: true, sev: "Medium" });
+    if (r.ownerId === me.id && r.review === "Changes requested") tasks.push({ id: `risk-update:${r.id}`, kind: "risk-followup", title: `Update risk ${r.id} ${r.title}`, detail: "Changes were requested", path: "/ws/risk", due: null, decision: false, sev: "Medium" });
+    if (r.ownerId === me.id && r.acceptance && r.acceptance.until < today) tasks.push({ id: `risk-accept:${r.id}`, kind: "risk-followup", title: `Review risk ${r.id}: acceptance expired`, detail: `Accepted until ${r.acceptance.until}`, path: "/ws/risk", due: r.acceptance.until, decision: false, sev: "High" });
   }
-  const aps = await t.approvals(["risk.board-evidence", "risk.import", "issue.close", "report.distribution", ...GROUP4]);
-  const may = (a: (typeof aps)[number]) => a.status === "Pending" && a.expiresAt > t.now
-    && !approvalBlock({ key: me.id, base: role }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) }, t.now);
-  for (const a of aps.filter(may)) {
-    if (a.kind === "issue.close" && modAllowed(role, "issues")) reviews.push({ t: a.title, m: `Closure proposed by ${a.requestedByName}`, sev: "High", path: `/ws/issues/${String(a.payload.issueId ?? a.subject ?? "")}`, decision: true });
-    if (a.kind.startsWith("risk.") && canRisk) reviews.push({ t: a.title, m: `Requested by ${a.requestedByName}`, sev: a.kind === "risk.import" ? "Medium" : "High", path: "/ws/risk", decision: true });
-    const home = HOME[a.kind.split(".")[0]];
-    if (home && modAllowed(role, home)) reviews.push({ t: a.title, m: `Requested by ${a.requestedByName}`, sev: "Medium", path: `/ws/${home}`, decision: true });
-    if (a.kind === "report.distribution" && modAllowed(role, "reports")) reviews.push({ t: a.title, m: `Requested by ${a.requestedByName}`, sev: "Medium", path: "/ws/reports", decision: true });
+  // four-eyes requests the person may decide now (as the named approver's live delegate too), each on its own
+  const kinds = [...new Set([...Object.keys(DECIDED_IN), ...fourEyesKinds()])];
+  for (const a of await t.approvals(kinds)) {
+    if (a.status !== "Pending" || a.expiresAt <= t.now) continue;
+    const mod = fourEyesMod(a.kind) ?? DECIDED_IN[a.kind]; if (!mod || !can(mod)) continue;
+    if (approvalBlock({ key: me.id, base: role }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) }, t.now)) continue;
+    if (a.kind === "access-request" && a.payload.firstApproverId === me.id) continue;
+    const named = a.payload.approverId ? String(a.payload.approverId) : null;
+    const as = named ? await actsAs(t, me, named, { requestedBy: a.requestedBy, forbid: a.forbid }) : { ok: true, onBehalfOf: null };
+    if (named && a.needs < 2 && !as.ok) continue; // only the named approver (or their delegate) decides it
+    tasks.push({ id: `approval:${a.id}`, kind: a.kind === "access-request" ? "access-request" : "approval", title: a.title, detail: `Requested by ${a.requestedByName}${as.onBehalfOf ? `; on behalf of ${as.onBehalfOf} (delegation)` : ""}`,
+      path: approvalPath(a.kind, mod, a.subject, a.payload), due: dayOfMs(a.expiresAt - 1, me.tz), decision: true, sev: "Medium" });
   }
-  if (modAllowed(role, "policies")) for (const p of (await t.list<Policy>("policy")).map((x) => x.data)) {
-    const w = (p.versions ?? []).find((v) => v.status === "In review");
-    if (w && w.approverId === me.id) reviews.push({ t: `Approve ${p.id} ${w.name}`, m: `Policy review, version ${w.ver}`, sev: "Medium", path: `/ws/policies/${p.id}`, decision: true });
+  // access requests waiting for their first decision, each on its own
+  if (can("access")) for (const { data: q } of await t.list<AccessRequest>("access-request")) {
+    if (q.status !== "Pending" || q.stage !== "" || accessDecideBlock({ role, isRequester: q.requesterId === me.id, isBeneficiary: q.userId === me.id, isFirstApprover: false })) continue;
+    tasks.push({ id: `access:${q.id}`, kind: "access-request", title: `Decide access: ${q.user} → ${q.system}`, detail: `Access request ${q.id}, requested by ${q.requester}`, path: "/ws/access", due: null, decision: true, sev: "Low" });
   }
-  if (modAllowed(role, "access") && ["admin", "owner"].includes(role)) {
-    const n = (await t.list<AccessRequest>("access-request")).filter((x) => x.data.status === "Pending" && x.data.stage === "" && x.data.requesterId !== me.id && x.data.userId !== me.id).length;
-    if (n) reviews.push({ t: `Decide ${n} access request${n === 1 ? "" : "s"}`, m: "Access requests waiting", sev: "Low", path: "/ws/access", decision: true });
+  // company approvals in Team & Rules (invitations and privileged role changes): company admins
+  if (role === "admin" && can("team")) for (const a of await d.dir.approvals(me.tenantId, me.id)) {
+    if (!a.kind.startsWith("team-") || a.status !== "Pending" || a.expiresAt <= t.now) continue;
+    if (approvalBlock({ key: me.id, base: role }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) }, t.now)) continue;
+    tasks.push({ id: `team:${a.id}`, kind: "approval", title: a.title, detail: `Requested by ${a.requestedByName}`, path: "/ws/team", due: dayOfMs(a.expiresAt - 1, me.tz), decision: true, sev: "Medium" });
   }
-  const overdue = issues.filter((i) => i.dueDate < today).length + actions.filter((a) => a.due && a.due < today).length;
-  const dueWeek = issues.filter((i) => i.dueDate >= today && i.dueDate <= week).length + actions.filter((a) => a.due && a.due >= today && a.due <= week).length;
-  return { issues, actions, reviews, kpis: { assigned: issues.length + actions.length, overdue, dueWeek, approvals: reviews.filter((x) => x.decision).length } };
+  // policy versions to approve or publish (by delegation too), and the policies to acknowledge (a separate count)
+  const pol = await policyWorkOf(t, me);
+  for (const x of pol.decide) tasks.push({ id: `policy-${x.kind}:${x.id}`, kind: x.kind === "approve" ? "policy-approve" : "policy-publish", title: `${x.kind === "approve" ? "Approve" : "Publish"} ${x.name} v${x.ver}`,
+    detail: x.kind === "approve" ? `You are the named approver${x.onBehalfOf ? ` (on behalf of ${x.onBehalfOf}, by delegation)` : ""}.` : "Approved and ready to publish.", path: `/ws/policies/${x.id}`, due: null, decision: true, sev: "Medium" });
+  const acks: AckItem[] = pol.acks.map((p) => ({ id: `ack-${p.id}`, policyId: p.id, title: `${p.name} v${p.ver}`, ver: p.ver }));
+  // WS4: evidence requests assigned to the person, waiting for them
+  for (const { data: x } of await t.list<EvidenceRequest>("evidence-request")) {
+    const st = erStatusNow(x, t.now);
+    if (x.assigneeId === me.id && (st === "Open" || st === "Rejected" || st === "Overdue"))
+      tasks.push({ id: `er:${x.id}`, kind: "evidence-request", title: x.title, detail: `${x.id}, requested by ${x.requester}${st === "Rejected" ? "; returned with a reason" : ""}`, path: `/ws/work/${x.id}`, due: x.due, decision: false });
+  }
+  // WS3: evidence reviews assigned to the person, which they may decide (not a contributor, not the assignee of a request it answers)
+  if (can("evidence")) for (const { data: e } of await t.list<Evidence>("evidence")) {
+    if (e.reviewer?.userId !== me.id || e.review.status !== "Pending review") continue;
+    const contributors = new Set([e.byId, ...e.history.map((h) => h.byId), ...e.attachments.map((f) => f.byId)]);
+    if (contributors.has(me.id) || evidenceReviewBlock(e.review.status, role, false)) continue;
+    if ((await requestsOfEvidence(t, e)).some((q) => q.assigneeId === me.id)) continue;
+    tasks.push({ id: `review:${e.id}`, kind: "evidence-review", title: `Review evidence ${e.id} ${e.name}`, detail: `v${e.ver}, collected by ${e.by}`, path: `/ws/evidence/${e.id}`, due: null, decision: true, sev: "Medium" });
+  }
+  return actionable(tasks, acks, today);
 }
 
 /** Posture for the Overview: full detail of the modules the role may open is loaded by those modules; the others come as figures only. */
@@ -83,7 +125,9 @@ async function overview(t: WsTx, role: string) {
 
 export function insightRoutes(h: WsHelpers) {
   const tx = <T,>(d: Deps, c: { actor: Actor }, w: (t: WsTx) => Promise<T>) => d.ws.tx(c.actor, d.now(), w);
-  const workData = wsRoute(h, "work", async (d, _r, c) => ok(await tx(d, c, (t) => work(t, c.actor))));
+  /** WS9: GET ws/data/actionable, the one list behind My Work's header, cards and My tasks, the approvals pill and the sidebar badge (it
+   *  replaces GET ws/data/work and the tasks of GET ws/data/me, which disagreed). */
+  const actionableData = wsRoute(h, "work", async (d, _r, c) => ok(await tx(d, c, (t) => actionableFor(d, t, c.actor))));
   // an external auditor sees their engagements (Audits), never company-wide figures
   const overviewData = wsRoute(h, "overview", async (d, _r, c) => ok(c.actor.role === "auditor" ? {} : await tx(d, c, (t) => overview(t, c.actor.role))));
   const vendorRequest = wsRoute(h, "work", async (d, r, c) => {
@@ -106,5 +150,5 @@ export function insightRoutes(h: WsHelpers) {
     await tx(d, c, (t) => t.audit("overview.boardpack.exported", "Board & executive pack", "System"));
     return ok();
   });
-  return { "GET ws/data/work": workData, "GET ws/data/overview": overviewData, "POST ws/vendor-requests": vendorRequest, "POST ws/overview/board-pack": boardPack };
+  return { "GET ws/data/actionable": actionableData, "GET ws/data/overview": overviewData, "POST ws/vendor-requests": vendorRequest, "POST ws/overview/board-pack": boardPack };
 }

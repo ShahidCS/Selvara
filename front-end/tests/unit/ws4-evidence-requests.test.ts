@@ -345,3 +345,21 @@ describe("reminders, overdue and the job", () => {
     expect(r.status).toBe(200); expect((r.body as { reminders?: { overdue: number } }).reminders).toMatchObject({ overdue: 1 });
   });
 });
+
+describe("the Controls bulk action and the control route (WS4, 4b)", () => {
+  it("one request per selected control, each through the control's own route; refusals are reported per control", async () => {
+    const t = await team(); const c1 = await control(t.jordan, t.owen); const c2 = await control(t.jordan, t.owen);
+    const params = { assigneeId: t.priya.id, due: due(7), instructions: "Upload the signed Q4 access review record.", types: ["pdf"] };
+    expect((await call("POST", `ws/controls/${c1}/evidence-request`, params, t.ana.cookie)).status).toBe(403); // an analyst opens Controls but does not request
+    expect((await call("POST", `ws/controls/${c1}/evidence-request`, params, t.jordan.cookie)).status).toBe(201);
+    const r = await call("POST", "ws/bulk/controls.request-evidence", { ids: [c1, c2, "C-NOPE"], ...params }, t.owen.cookie);
+    expect(r.status).toBe(200);
+    const out = body<{ done: number; failed: number; results: { id: string; ok: boolean; error?: string }[] }>(r);
+    expect(out.done).toBe(1); expect(out.failed).toBe(2);
+    expect(out.results.find((x) => x.id === c1)!.error).toMatch(/already has an open request/);
+    expect(out.results.find((x) => x.id === "C-NOPE")!.ok).toBe(false);
+    expect((await list(t.priya)).map((x) => x.id).length).toBe(2);
+    expect(logged("bulk.action.completed").at(-1)!.target).toMatch(/^Controls: request evidence: 1 of 3 done/);
+    expect((await call("POST", "ws/bulk/controls.request-evidence", { ids: [c2], ...params }, t.priya.cookie)).status).toBe(403); // no Controls
+  });
+});
