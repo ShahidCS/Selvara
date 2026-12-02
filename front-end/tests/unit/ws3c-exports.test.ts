@@ -238,9 +238,11 @@ describe("group A exports (phase 3c-1): frameworks, requirements, tests, matrix,
     const { jordan, owen } = await team();
     const fake = ["sk", "live", "Q1w2E3r4T5y6U7i8"].join("_"); // built at run time: a synthetic value of a provider secret key's shape
     await call("POST", "ws/ai/systems", { name: "Fraud model", ownerId: owen.id, model: fake }, jordan.cookie);
-    const r = await exp("ai-systems", jordan); expect(r.status).toBe(200);
-    expect(csv(r)).not.toContain(fake); expect(csv(r)).toContain('"[redacted]"');
-    expect(logged("data.exported").at(-1)!.target).toMatch(/1 secret-looking value redacted$/);
+    // phase 3c-1c (owner decision 1): no longer redacted in the file: the export is refused and flagged for a company admin's review
+    const r = await exp("ai-systems", jordan); expect(r.status).toBe(403); expect(r.bytes).toBeUndefined();
+    expect(body<{ code: string; error: string }>(r)).toMatchObject({ code: "EXPORT_FLAGGED", error: expect.stringMatching(/^Export refused: 1 value looks like a secret \(Model in AI-\d+\)/) });
+    expect(JSON.stringify(r.body)).not.toContain(fake);
+    expect(logged("data.exported")).toHaveLength(0); expect(logged("export.secret.flagged").at(-1)!.target).not.toContain(fake);
   });
 });
 
