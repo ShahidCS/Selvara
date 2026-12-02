@@ -15,8 +15,9 @@ import { confirmStepUp, exportAccess, exportTable, loadExportAccess, stepUpOptio
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /** The Export action for a table showing `dataset`, or null when this person may not export it. `extra` adds the filters a page keeps
- *  outside the table (the risk register's); `mine` says which rows are the person's own (the risk register's "Only mine", demonstration). */
-export function useTableExport(dataset: string, opts: { extra?: () => Record<string, string>; q?: () => string; mine?: (r: any) => boolean } = {}): DTExport<any> | null {
+ *  outside the table (the risk register's); `mine` says which rows are the person's own (the risk register's "Only mine", demonstration);
+ *  `prep` turns the table's rows into the dataset's rows where they differ (demonstration only: the server builds its own from the list). */
+export function useTableExport(dataset: string, opts: { extra?: () => Record<string, string>; q?: () => string; mine?: (r: any) => boolean; prep?: (rows: readonly any[]) => any[] } = {}): DTExport<any> | null {
   const L = useLayer();
   const key = useApp((s) => `${s.role}|${s.company?.ref ?? ""}|${s.who ?? ""}`);
   const st = useSyncExternalStore(exportAccess.subscribe, exportAccess.get, exportAccess.get);
@@ -26,7 +27,7 @@ export function useTableExport(dataset: string, opts: { extra?: () => Record<str
     run: async (filter, rows) => {
       try {
         const f = { ...filter, ...(opts.q ? { q: opts.q().trim() } : {}), filters: { ...(filter.filters ?? {}), ...(opts.extra?.() ?? {}) } };
-        const r = await exportTable(dataset, f, rows, (purpose) => askStepUp(L, purpose), opts.mine);
+        const r = await exportTable(dataset, f, opts.prep ? opts.prep(rows) : rows, (purpose) => askStepUp(L, purpose), opts.mine);
         if (r) L.toast(r.rows === null ? `Exported (${r.fileName})` : `Exported ${r.rows} row${r.rows === 1 ? "" : "s"} (${r.fileName})`);
       } catch (e) { L.toast(apiMessage(e, "The export could not be made. Try again."), false); }
     },
@@ -78,7 +79,7 @@ function StepUpForm({ purpose, done, gone }: { purpose: string; done: (token: st
   if (!opt) return <p style={{ color: "var(--muted)", margin: 0 }}>Preparing the confirmation…</p>;
   return (
     <form onSubmit={withCode} noValidate data-testid="step-up">
-      <p style={{ margin: "0 0 12px", lineHeight: 1.5 }}>This export includes personal data. Confirm it&apos;s you to continue: the confirmation works once, for this export only, within 5 minutes.</p>
+      <p style={{ margin: "0 0 12px", lineHeight: 1.5 }}>Your company asks for a fresh confirmation before this export. Confirm it&apos;s you to continue: the confirmation works once, for this export only, within 5 minutes.</p>
       {demo ? <DemoCodeNotice heading="Demo account." statement="Demo accounts have no authenticator app. Your code for this export:" code={opt.demoCode!} /> : null}
       {opt.totp ? (
         <>

@@ -24,7 +24,7 @@ describe("demonstration: the audit log's head goes out with exports and is check
     const json = JSON.parse(files[0].text) as { chainHead: { scope: string; n: number; hash: string; at: string }; entries: unknown[] };
     expect(json.chainHead).toMatchObject({ scope: "workspace (demo)", n: before.n, hash: before.hash });
     expect(json.entries).toHaveLength(before.n);
-    await expect(exportLog("csv")).rejects.toThrow(/personal data/); // no step-up: refused
+    await expect(exportLog("csv")).rejects.toThrow(/fresh confirmation/); // no step-up: refused (phase 3c-1: the company's step-up list, by default on for the audit log)
     await exportLog("csv", await tok());
     const lines = files[1].text.split("\n");
     expect(lines[lines.length - 1]).toMatch(/^# chain head: scope workspace \(demo\), entry \d+, hash [0-9a-f]{8}, recorded /);

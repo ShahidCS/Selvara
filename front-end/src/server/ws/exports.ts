@@ -3,15 +3,20 @@
 
    Export (POST ws/exports/<dataset>): deny by default, in this order: the dataset is known (404); the person's role opens its module (403);
    the company's export permission for that module includes the role (403); an external auditor has a live engagement (403; the list itself is
-   already limited to the engagement's scope); the filter only uses keys the dataset knows (400); a sensitive dataset (personal data) needs a
-   step-up token issued to this session for exactly this export, used once (403, code STEP_UP_REQUIRED; server/stepup.ts). The rows come from
-   the module's own list route, answered for this person (so an export never holds a row the list would not show them); the server applies
-   the table's filter, builds the file (every cell through the shared csvCell formula guard), writes the audit entry (who, which dataset, the
-   filters, the row count, the file name; the entry's time is the server's) and only then answers with the file.
+   already limited to the engagement's scope); the filter only uses keys the dataset knows (400); an export on the company's step-up list
+   (phase 3c-1; by default the personal data and the platform's configuration) needs a step-up token issued to this session for exactly this
+   export, used once (403, code STEP_UP_REQUIRED; server/stepup.ts). The rows come from the module's own list route (and any further list the
+   dataset needs, `also`), answered for this person (so an export never holds a row the list would not show them); the server applies the
+   table's filter, passes every row through the response guard's secret checks (responseGuard.ts: a credential-named column or a
+   secret-looking value is redacted), builds the file (every cell through the shared csvCell formula guard), writes the audit entry (who, which
+   dataset, the filters, the row count, the file name; the entry's time is the server's) and only then answers with the file.
 
    Export permission (GET/POST ws/export-settings, company admins): kept in the company's workspace records (kind export-settings), no
    migration. Narrowing applies at once (export.permission.narrowed); widening is a four-eyes request (export.permission.widen) a different
    company admin approves (export.permission.widened); the requester never approves (lib/rules.ts approvalBlock, and the database's guard).
+   Step-up setting (POST ws/export-settings/step-up, company admins; phase 3c-1): adding an export to the list applies at once
+   (export.stepup.tightened); taking one off is a four-eyes request (export.stepup.relax) a different company admin approves
+   (export.stepup.relaxed), through the same engine and the same Team & Rules › Export permissions page as a widening.
 
    Bulk actions (POST ws/bulk/<action>): each runs the single-record route for every selected record, with that route's own permission, SoD
    and frozen-population checks and its own audit entry, each record in its own unit of work: one refusal never stops the others, and the
@@ -20,9 +25,12 @@
 import { csvCell } from "@/lib/format";
 import { EXPORT_DATASETS, applyExportFilter, exportDataset, filterBlock, filterText, type ExportFilter } from "@/lib/exportDatasets";
 import {
-  EXPORT_MODULES, EXPORT_MODULE_IDS, EXPORT_WIDEN_KIND, EXPORT_WIDEN_TTL_H, canExportModule, exportChange, exportFileName,
-  exportPurpose, exportRoleChoices, exportRolesInput, exportRolesOf, rolesText, DEFAULT_EXPORT_ROLES,
+  EXPORT_MODULES, EXPORT_MODULE_IDS, EXPORT_STEPUP_RELAX_KIND, EXPORT_WIDEN_KIND, EXPORT_WIDEN_TTL_H, canExportModule, exportChange, exportFileName,
+  exportRoleChoices, exportRolesInput, exportRolesOf, rolesText, DEFAULT_EXPORT_ROLES,
 } from "@/lib/exportPolicy";
+import { STEP_UP_ITEMS, STEP_UP_IDS, needsStepUp, stepUpChange, stepUpInput, stepUpLabels, stepUpListOf } from "@/lib/exportDatasets";
+import { guardBody } from "../responseGuard";
+import { logSecurityEvent } from "../errors";
 import { reasonBlock } from "@/lib/rules";
 import type { Ctx, Req, Res } from "../core";
 import type { Deps } from "../types";
@@ -30,7 +38,7 @@ import type { ApprovalRow } from "../directory";
 import { approvalsView, err, invalid, membersOf, modAllowed, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
 import { auditorScope } from "./audits";
 import { registerFourEyes } from "./foureyes";
-import { EXPORT_SETTINGS as SETTINGS, exportGate, exportLabelOf as labelOf, exportSettingsOf, writeExportSettings as writeSettings } from "./exportSettings";
+import { EXPORT_SETTINGS as SETTINGS, exportCheck, exportLabelOf as labelOf, exportSettingsOf, stepUpSettingsOf, writeExportSettings as writeSettings, writeStepUp } from "./exportSettings";
 import type { Actor, WsTx } from "./store";
 
 /** An external auditor exports only while an engagement of theirs is live (the lists are limited to its scope). */
@@ -38,6 +46,7 @@ async function auditorLive(t: WsTx): Promise<boolean> {
   const s = await auditorScope(t); if (!s) return true;
   return s.frameworks.size + s.controls.size + s.evidence.size + s.policies.size > 0;
 }
+const KINDS = [EXPORT_WIDEN_KIND, EXPORT_STEPUP_RELAX_KIND];
 const adminOnly = (role: string) => (role === "admin" ? null : "Only a company admin can change who may export.");
 
 /* A widening approved by a second company admin: the roles asked for are added to the module's list as it is now (a narrowing made since
@@ -51,6 +60,22 @@ registerFourEyes(EXPORT_WIDEN_KIND, {
     await writeSettings(t, mod, to);
     await t.audit("export.permission.widened", `${labelOf(mod)}: ${rolesText(from)} → ${rolesText(to)}; requested by ${a.requestedByName}, approved by ${by} (${a.id})`, "Security", false,
       { record: { kind: SETTINGS.kind, id: mod }, changes: { roles: { from, to } } });
+  },
+});
+
+/* Phase 3c-1: relaxing the step-up, approved by a second company admin: the exports asked for are taken off the list as it is then; the
+   other exports keep the company's decision. */
+const STEP_UP_ROW = "step-up";
+registerFourEyes(EXPORT_STEPUP_RELAX_KIND, {
+  mod: "team",
+  async apply(_d, t, a: ApprovalRow, by) {
+    const asked = Array.isArray(a.payload.removed) ? (a.payload.removed as unknown[]).filter((x): x is string => typeof x === "string" && STEP_UP_IDS.includes(x)) : [];
+    const cur = await stepUpSettingsOf(t); const from = stepUpListOf(cur);
+    const off = asked.filter((x) => from.includes(x));
+    if (off.length) await writeStepUp(t, off, false);
+    const to = stepUpListOf(await stepUpSettingsOf(t));
+    await t.audit("export.stepup.relaxed", `No step-up for ${stepUpLabels(off)}; requested by ${a.requestedByName}, approved by ${by} (${a.id})`, "Security", false,
+      { record: { kind: SETTINGS.kind, id: STEP_UP_ROW }, changes: { stepUp: { from, to } } });
   },
 });
 
@@ -91,8 +116,8 @@ export function exportRoutes(h: WsHelpers) {
 
   /** What this person may export (shows or hides the Export button; the export route decides again), and whether they can step up. */
   const access = wsRoute(h, null, async (d, _r, c) => {
-    const { settings, live } = await tx(d, c, async (t) => ({ settings: await exportSettingsOf(t), live: await auditorLive(t) }));
-    const datasets = Object.fromEntries(Object.keys(EXPORT_DATASETS).map((id) => { const ds = exportDataset(id)!; return [id, { allowed: live && canExportModule(settings, c.actor.role, ds.module), sensitive: ds.sensitive }]; }));
+    const { settings, stepUp, live } = await tx(d, c, async (t) => ({ settings: await exportSettingsOf(t), stepUp: await stepUpSettingsOf(t), live: await auditorLive(t) }));
+    const datasets = Object.fromEntries(Object.keys(EXPORT_DATASETS).map((id) => { const ds = exportDataset(id)!; return [id, { allowed: live && canExportModule(settings, c.actor.role, ds.module), sensitive: needsStepUp(stepUp, id) }]; }));
     const totp = (await d.auth.listTotp(c.actor.id)).length > 0; const passkey = (await d.store.passkeysOf(c.actor.id)).length > 0;
     return ok({ datasets, stepUp: { totp, passkey } });
   });
@@ -106,21 +131,32 @@ export function exportRoutes(h: WsHelpers) {
     const bad = filterBlock(ds, r.body.filter); if (bad) invalid(bad);
     const filter = (r.body.filter ?? {}) as ExportFilter;
     const format = r.body.format === "json" ? "json" : "csv";
-    const gate = await exportGate(d, r, c, ds.module, ds.sensitive ? exportPurpose(ds.id) : null); if (gate) return gate; // the step-up, used once
+    const gate = await exportCheck(d, r, c, ds.module, ds.id); if ("refused" in gate) return gate.refused; // the company's step-up setting decides; the token is used once
+    const sensitive = gate.stepUp;
     let rows: Record<string, unknown>[];
     if (ds.list) {
-      const res = await runRoute(h, r, "GET", ds.list, {}, d);
-      if (res.status !== 200) return res; // the list's own refusal (role, scope) stands
-      rows = ds.rows(res.body);
+      const bodies: unknown[] = [];
+      for (const path of [ds.list, ...(ds.also ?? [])]) {
+        const res = await runRoute(h, r, "GET", path, {}, d);
+        if (res.status !== 200) return res; // the list's own refusal (role, scope) stands
+        bodies.push(res.body);
+      }
+      rows = ds.rows(bodies[0], bodies.slice(1));
     } else rows = ds.rows(null);
     const out = applyExportFilter(ds, rows, filter, { mine: (x) => x.ownerId === me.id });
+    // phase 3c-1: the cells pass the response guard's checks too: a credential-named column is left empty and a secret-looking value someone
+    // typed into a record (a key pasted into a description) is replaced with "[redacted]"; the hits are logged (where, never the value)
+    const raw = out.map((x) => Object.fromEntries(ds.columns.map((col) => [col.header, col.value(x) ?? ""])));
+    const g = guardBody(r.route ?? "POST ws/exports/:dataset", { cells: raw });
+    const cells = g.hits.length ? (g.body as { cells: Record<string, unknown>[] }).cells : raw;
+    if (g.hits.length) logSecurityEvent({ event: "export.value.redacted", route: `${r.route ?? ""} ${ds.id}: ${g.hits.slice(0, 5).map((x) => x.path).join(", ")}`.slice(0, 200), status: 200, ip: r.ip, userId: me.id }, d.now());
     const company = c.a.company?.ref ?? "company"; const at = d.now();
     const name = exportFileName(company, ds.id, at, format);
     const text = format === "json"
-      ? JSON.stringify(out.map((x) => Object.fromEntries(ds.columns.map((col) => [col.header, col.value(x) ?? ""]))), null, 2)
-      : [ds.columns.map((col) => csvCell(col.header)).join(","), ...out.map((x) => ds.columns.map((col) => csvCell(col.value(x))).join(","))].join("\r\n");
-    await tx(d, c, (t) => t.audit("data.exported", `${ds.label}: ${out.length} of ${rows.length} rows, ${format.toUpperCase()}; filters: ${filterText(filter)}; file ${name}${ds.sensitive ? "; step-up confirmed" : ""}`,
-      ds.sensitive ? "Security" : "Data", false, { record: null }));
+      ? JSON.stringify(cells, null, 2)
+      : [ds.columns.map((col) => csvCell(col.header)).join(","), ...cells.map((x) => ds.columns.map((col) => csvCell(x[col.header])).join(","))].join("\r\n");
+    await tx(d, c, (t) => t.audit("data.exported", `${ds.label}: ${out.length} of ${rows.length} rows, ${format.toUpperCase()}; filters: ${filterText(filter)}; file ${name}${sensitive ? "; step-up confirmed" : ""}${g.hits.length ? `; ${g.hits.length} secret-looking value${g.hits.length === 1 ? "" : "s"} redacted` : ""}`,
+      sensitive ? "Security" : "Data", false, { record: null }));
     const bytes = new TextEncoder().encode(text);
     return { status: 200, bytes, headers: {
       "content-type": format === "json" ? "application/json; charset=utf-8" : "text/csv; charset=utf-8", "content-length": String(bytes.length),
@@ -131,11 +167,12 @@ export function exportRoutes(h: WsHelpers) {
   const settingsGet = wsRoute(h, null, async (d, _r, c) => {
     refuse(adminOnly(c.actor.role));
     return ok(await tx(d, c, async (t) => {
-      await sweepApprovals(t, [EXPORT_WIDEN_KIND]);
-      const s = await exportSettingsOf(t); const names = new Map((await membersOf(d, c.actor)).map((m) => [m.id, m.name]));
+      await sweepApprovals(t, KINDS);
+      const s = await exportSettingsOf(t); const su = await stepUpSettingsOf(t); const names = new Map((await membersOf(d, c.actor)).map((m) => [m.id, m.name]));
       return {
         modules: EXPORT_MODULES.map((m) => ({ id: m.id, label: m.label, roles: exportRolesOf(s, m.id), choices: exportRoleChoices(m.id), defaults: exportRolesOf({ [m.id]: [...DEFAULT_EXPORT_ROLES] }, m.id) })),
-        requests: (await approvalsView(t, [EXPORT_WIDEN_KIND], names)).reverse(),
+        stepUp: STEP_UP_ITEMS.map((x) => ({ id: x.id, label: x.label, module: x.module, moduleLabel: labelOf(x.module), on: needsStepUp(su, x.id), byDefault: x.byDefault })),
+        requests: (await approvalsView(t, KINDS, names)).reverse(),
       };
     }));
   });
@@ -145,7 +182,7 @@ export function exportRoutes(h: WsHelpers) {
     const want = exportRolesInput(r.body.roles, mod); if (!want) invalid("Choose the roles that may export.");
     const others = (await membersOf(d, me)).filter((m) => m.role === "admin" && m.id !== me.id);
     return tx(d, c, async (t) => {
-      await sweepApprovals(t, [EXPORT_WIDEN_KIND]);
+      await sweepApprovals(t, KINDS);
       const from = exportRolesOf(await exportSettingsOf(t), mod); const { added, removed } = exportChange(from, want!);
       if (!added.length && !removed.length) invalid("Nothing changed.");
       let now = from;
@@ -161,6 +198,35 @@ export function exportRoutes(h: WsHelpers) {
       const a = await t.request({ kind: EXPORT_WIDEN_KIND, title: `Let ${rolesText(added)} export ${labelOf(mod)}`, subject: mod, payload: { module: mod, added, from: now, reason },
         needs: 1, approverRoles: ["admin"], forbid: [], ttlMs: EXPORT_WIDEN_TTL_H * 3600_000 });
       return { status: 202, body: { roles: now, pending: a.id } };
+    });
+  });
+
+  /** Phase 3c-1: which exports need a step-up. Stricter (adding exports) applies at once; relaxing (taking exports off) waits for a second
+   *  company admin. Body: the whole list wanted (`datasets`), and a reason when relaxing. */
+  const stepUpSet = wsRoute(h, null, async (d, r, c) => {
+    const me = c.actor; refuse(adminOnly(me.role));
+    const want = stepUpInput(r.body.datasets); if ("error" in want) invalid(want.error);
+    const others = (await membersOf(d, me)).filter((m) => m.role === "admin" && m.id !== me.id);
+    return tx(d, c, async (t) => {
+      await sweepApprovals(t, KINDS);
+      const from = stepUpListOf(await stepUpSettingsOf(t)); const { added, removed } = stepUpChange(from, (want as { list: string[] }).list);
+      if (!added.length && !removed.length) invalid("Nothing changed.");
+      if (removed.length) { // checked before anything is written, so a refused relaxing never half-applies
+        const reason = txt(r.body.reason, 300); const short = reasonBlock(reason); if (short) invalid(short);
+        if (!others.length) invalid("No other company admin can approve this. Invite a second company admin first.");
+        if ((await t.approvals([EXPORT_STEPUP_RELAX_KIND])).some((a) => a.status === "Pending" && a.expiresAt > t.now)) invalid("A request to take exports off the step-up list is already waiting.");
+      }
+      let now = from;
+      if (added.length) { // stricter: at once
+        await writeStepUp(t, added, true); now = stepUpListOf(await stepUpSettingsOf(t));
+        await t.audit("export.stepup.tightened", `Step-up now needed for ${stepUpLabels(added)} by ${me.name}`, "Security", false, { record: { kind: SETTINGS.kind, id: STEP_UP_ROW }, changes: { stepUp: { from, to: now } } });
+      }
+      if (!removed.length) return ok({ stepUp: now, pending: null });
+      // relaxing: a second company admin approves (never the requester)
+      const reason = txt(r.body.reason, 300);
+      const a = await t.request({ kind: EXPORT_STEPUP_RELAX_KIND, title: `No step-up for ${stepUpLabels(removed)}`.slice(0, 200), subject: STEP_UP_ROW, payload: { removed, from: now, reason },
+        needs: 1, approverRoles: ["admin"], forbid: [], ttlMs: EXPORT_WIDEN_TTL_H * 3600_000 });
+      return { status: 202, body: { stepUp: now, pending: a.id } };
     });
   });
 
@@ -181,6 +247,6 @@ export function exportRoutes(h: WsHelpers) {
     return ok({ action: key, done, failed: ids.length - done, results });
   });
 
-  return { "GET ws/exports/access": access, "POST ws/exports/:dataset": exportRun, "GET ws/export-settings": settingsGet, "POST ws/export-settings": settingsSet, "POST ws/bulk/:action": bulk };
+  return { "GET ws/exports/access": access, "POST ws/exports/:dataset": exportRun, "GET ws/export-settings": settingsGet, "POST ws/export-settings": settingsSet, "POST ws/export-settings/step-up": stepUpSet, "POST ws/bulk/:action": bulk };
 }
 export type { Ctx };

@@ -6,8 +6,11 @@
      within a live engagement's scope, as everywhere else). A company admin always keeps it (otherwise nobody could ever widen it again).
    - A company admin may narrow a module's list at once (audited); widening it (adding a role) needs a second company admin's approval through
      the four-eyes requests (the requester never approves).
-   - Sensitive datasets (access, people and devices, team members and invitations, the audit log, RoPA: anything with personal data) also need
-     a fresh step-up: a code from the person's authenticator app or a passkey assertion, used once, for that export only. */
+   - Some exports also need a fresh step-up: a code from the person's authenticator app or a passkey assertion, used once, for that export
+     only. Which ones is the company's choice (phase 3c-1, owner decision D1 of phase 3; lib/exportDatasets.ts stepUpListOf): by default the
+     personal data (access, people and devices, team members and invitations, the audit log, RoPA) and the platform's own configuration
+     (integrations, API keys, webhooks, Assistant agents, billing, four-eyes requests). Adding an export to the list applies at once; taking one
+     off needs a second company admin (EXPORT_STEPUP_RELAX_KIND). */
 import roles from "@/data/roles.json";
 
 export interface ExportModule { id: string; label: string }
@@ -16,6 +19,12 @@ export const EXPORT_MODULES: readonly ExportModule[] = [
   { id: "controls", label: "Controls" }, { id: "evidence", label: "Evidence" }, { id: "policies", label: "Policies" }, { id: "risk", label: "Risk register" },
   { id: "issues", label: "Issues" }, { id: "vendors", label: "Vendors" }, { id: "access", label: "Access" }, { id: "people", label: "People & Devices" },
   { id: "team", label: "Team members and invitations" }, { id: "auditlog", label: "Audit log and RoPA" },
+  /* phase 3c-1, group A */
+  { id: "frameworks", label: "Frameworks" }, { id: "ai", label: "AI governance" }, { id: "questionnaires", label: "Questionnaires" },
+  { id: "commitments", label: "Commitments" }, { id: "audits", label: "Audits" },
+  /* phase 3c-1, group B (company admins only open these modules) */
+  { id: "integrations", label: "Integrations" }, { id: "api", label: "API keys and webhooks" }, { id: "assistant", label: "AI Assistant" },
+  { id: "billingws", label: "Billing" }, { id: "approvals", label: "Four-eyes requests" },
 ];
 export const EXPORT_MODULE_IDS = EXPORT_MODULES.map((m) => m.id);
 /** Who may export by default (decision D8). */
@@ -27,6 +36,8 @@ export const EXPORT_ROLE_LABEL: Record<string, string> = { admin: "Company Admin
 export type ExportSettings = Record<string, string[]>;
 export const EXPORT_WIDEN_KIND = "export.permission.widen";
 export const EXPORT_WIDEN_TTL_H = 72;
+/** Phase 3c-1: taking an export off the step-up list waits for a second company admin (72 hours, as a widening). */
+export const EXPORT_STEPUP_RELAX_KIND = "export.stepup.relax";
 
 const MODS = (roles as unknown as { ROLE_MODS: Record<string, { ws?: string[] | "*" }> }).ROLE_MODS;
 /** The base role of a demonstration persona ("admin2" is a second Company Admin). */
@@ -65,7 +76,7 @@ export const rolesText = (list: string[]) => list.map((r) => EXPORT_ROLE_LABEL[r
 export const STEP_UP_REQUIRED = "STEP_UP_REQUIRED";
 /** The answer's code when the person has neither an authenticator app nor a passkey to step up with (409). */
 export const STEP_UP_NO_FACTOR = "STEP_UP_NO_FACTOR";
-export const STEP_UP_NEEDED_MSG = "This export includes personal data. Confirm it's you with your authenticator app or a passkey.";
+export const STEP_UP_NEEDED_MSG = "Your company asks for a fresh confirmation before this export. Confirm it's you with your authenticator app or a passkey.";
 export const STEP_UP_NO_FACTOR_MSG = "This export needs a code from your authenticator app or a passkey, and your account has neither. Add one under Your account › Security, then try again.";
 export const STEP_UP_FAILED_MSG = "That confirmation is not valid any more. Confirm again.";
 /** How long a step-up stays usable, and that it is used once. */
