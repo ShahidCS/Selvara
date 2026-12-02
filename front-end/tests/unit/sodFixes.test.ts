@@ -30,18 +30,19 @@ describe("demonstration: role changes", () => {
 });
 
 describe("demonstration: accepted evidence and legal holds", () => {
-  it("a file cannot be removed from accepted evidence, and nothing of evidence is deleted under a legal hold", async () => {
+  // WS10 (phase 3b): removing a file destroys nothing (a new version, the file kept in the version history, back to review), so it is
+  // allowed on accepted evidence and under a legal hold; deleting evidence is not.
+  it("removing a file from accepted evidence makes a new version that goes back to review; nothing of evidence is deleted under a legal hold", async () => {
     appStore.set({ role: "admin" });
-    const e = evInit(DATA.evidence[0]);
+    const e = evInit(DATA.evidence[0]); const ver = e.ver; const name = e.attachments[0].name;
     e.review = { status: "Accepted", by: "Casey Morgan", at: "2026-01-01" };
-    expect(whyCannotRemoveFile(e)).toMatch(/^Accepted evidence keeps its files/);
-    await expect(removeAttachment(e.id, 0)).rejects.toThrow(/^Accepted evidence keeps its files/);
-    expect(e.attachments).toHaveLength(1);
-    e.review = { status: "Pending review" };
+    expect(whyCannotRemoveFile(e)).toBeNull();
+    await expect(removeAttachment(e.id, 0, "short")).rejects.toThrow(/at least 10 characters/);
     placeHold("evidence", "Regulator inquiry REF-1234 opened");
-    await expect(removeAttachment(e.id, 0)).rejects.toThrow(/^Control evidence is under a legal hold/);
+    await removeAttachment(e.id, 0, "Superseded by the signed copy");
+    expect(e.attachments).toHaveLength(0); expect(e.ver).toBe(ver + 1); expect(e.review.status).toBe("Pending review");
+    expect(e.retained.map((f: { name: string; ver: number }) => [f.name, f.ver])).toEqual([[name, ver]]);
     await expect(requestDelete(e.id, "Superseded by a newer screenshot")).rejects.toThrow(/^Control evidence is under a legal hold/);
-    expect(e.attachments).toHaveLength(1);
   });
 });
 

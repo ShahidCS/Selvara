@@ -11,7 +11,7 @@ import { useGo } from "@/lib/route";
 import { safeFileName } from "@/lib/security";
 import { iAm, uiMessage } from "@/lib/grcSod";
 import * as svc from "@/features/evidence/services/evidence";
-import { AttachFile, ConfirmRemoveFile, DeleteEvidence, NewVersion, ReasonModal } from "./EvidenceForms";
+import { AttachFile, DeleteEvidence, NewVersion, ReasonModal } from "./EvidenceForms";
 import { RecordTabs } from "@/components/kit/ActivityPanel";
 import { When } from "@/components/ui";
 import { stampsOf } from "@/services/activity";
@@ -44,9 +44,10 @@ export function EvidenceDetail({ id }: { id: string }) {
   const pend = svc.pendingDelete(e);
   const decideWhy = pend ? svc.whyCannotDecideDelete(e) : null;
   const rv = e.review as { status: string; by?: string; at?: string; note?: string };
-  const detach = (ai: number, file: string) => L.openModal("Remove file", (close) => <ConfirmRemoveFile file={file} evidence={e.name} close={close} run={async () => {
-    try { await svc.removeAttachment(id, ai); L.toast(file + " removed"); bumpData(); } catch (x) { L.toast(uiMessage(x), false); }
-  }} />);
+  // WS10: removing a file makes v(n+1) without it; the file stays in the version history, viewable and downloadable; review starts again
+  const detach = (ai: number, file: string) => L.openModal("Remove file", (close) => <ReasonModal close={close} min={svc.EVIDENCE_REMOVE_NOTE.min} label="Why is it removed?" confirm="Remove file" danger
+    title={`Removing ${file} makes version v${e.ver + 1} of ${e.name} without it. Nothing is deleted: the file stays in the version history (v${e.ver}), and the new version goes back to review. You cannot accept a version you made.`}
+    run={async (note) => { await svc.removeAttachment(id, ai, note); return `${file} removed: v${e.ver + 1} is waiting for review`; }} />);
   const decide = (decision: "approve" | "reject") => L.openModal(decision === "approve" ? "Approve deletion" : "Reject deletion", (close) =>
     <ReasonModal title={`Deletion of ${e.name} requested by ${pend?.requestedBy} (${svc.EVIDENCE_DELETE_REASONS[e.deleteRequest?.category] ?? svc.EVIDENCE_DELETE_REASONS.retention}): ${e.deleteRequest?.reason}${deleteNote(e)}`} label={decision === "approve" ? "Approval reason" : "Reason"} min={10} confirm={decision === "approve" ? "Approve and delete" : "Reject"} danger={decision === "approve"} close={close}
       run={async (r) => { const done = await svc.decideDelete(id, decision, r); if (done) go("/ws/evidence"); return done ? "Evidence deleted (second admin approved)" : "Deletion rejected"; }} />);
@@ -110,6 +111,21 @@ export function EvidenceDetail({ id }: { id: string }) {
                     <tr key={i}><td className="strong num">v{h.ver}</td><td><When at={h.at} /></td><td>{h.by}</td><td>{h.note}</td></tr>
                   ))}
                 </Table>
+                {/* WS10: files removed from earlier versions are kept: viewable and downloadable with the same permissions */}
+                {(e.retained ?? []).length ? (
+                  <div style={{ padding: 12 }} data-testid="earlier-files">
+                    <div className="sectitle" style={{ marginTop: 0 }}>Files of earlier versions</div>
+                    <p className="field help" style={{ margin: "0 0 8px" }}>Removed from the current version and kept. They are deleted only with the evidence (a second admin approves) or by the retention schedule.</p>
+                    <DocGrid>
+                      {(e.retained as { id?: string; name: string; size: string; ver: number; removedInVer: number; removedBy: string; note: string; can?: FileCan; localId?: string }[]).slice().reverse().map((a, ri) => {
+                        const name = safeFileName(a.name);
+                        const file = API_ON ? { name, base: a.id ? memberFile("evidence", id, a.id) : undefined, can: a.can }
+                          : { name, local: demoFile(a.localId), onLocal: (as: "view" | "download") => wsLog(as === "view" ? "file.viewed" : "file.downloaded", `Evidence ${id} v${a.ver} (earlier version): ${name} (this browser tab)`, "Control") };
+                        return <Attachment key={a.id ?? `r${ri}`} file={file} meta={`${a.size}; in v${a.ver}, removed in v${a.removedInVer} by ${a.removedBy}: ${a.note}`} />;
+                      })}
+                    </DocGrid>
+                  </div>
+                ) : null}
               </div></div>
           </div>
 
