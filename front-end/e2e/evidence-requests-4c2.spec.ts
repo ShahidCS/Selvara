@@ -3,8 +3,8 @@ import { gotoModule, heading, nextPush, openAs, switchTo } from "./helpers";
 
 /* Phase 4c follow-up (WS4, owner decisions A and B), in the demonstration build: an external auditor who asks the same person for the same
    evidence as an open request joins it as a co-requester, and the earlier due date wins; an auditor asks for evidence of the engagement itself
-   ("Q3 board minutes") from the engagement page, the assignee submits it, and the evidence is shared with the engagement. Synthetic people,
-   files and records only. */
+   ("Q3 board minutes") from the engagement page, the assignee submits it, and the evidence is shared with the engagement. Follow-up 3: a
+   company admin adds an auditor to an open request and removes them. Synthetic people, files and records only. */
 const INSTRUCTIONS = "Upload the signed Q4 user access review record for the payments platform.";
 const AUDITOR_NOTE = "Please include the reviewer sign-off page for the sampled quarter.";
 const idOf = (p: Page) => new URL(p.url()).pathname.split("/").pop()!;
@@ -120,6 +120,58 @@ test("an auditor requests evidence for the engagement itself; the assignee submi
   // and the request shows it submitted
   await nextPush(p, `/ws/evidence/${er}`);
   await expect(status(p)).toContainText("Submitted");
+  expect(s.errors).toEqual([]);
+  await s.close();
+});
+
+test("a company admin adds an auditor to a request, the auditor finds it in their list, and the admin removes them", async ({ browser }, ti) => {
+  test.setTimeout(120_000);
+  const s = await openAs(browser, ti, "admin"); const p = s.page;
+  await grantAud01(p, "GOV-1");
+  await nextPush(p, "/ws/controls/GOV-1");
+  await p.getByRole("button", { name: "Request evidence" }).click();
+  const due = await fillRequest(p, "Priya Nair");
+  await p.waitForURL(/\/ws\/work\/ER-\d+$/); const er = idOf(p);
+
+  // Add auditor: the eligible auditors (a live engagement) and an optional note; the due date does not change
+  await p.getByRole("button", { name: "Add auditor" }).click();
+  const dlg = p.getByRole("dialog", { name: "Add an external auditor" });
+  await dlg.getByLabel("External auditor").selectOption({ label: "Morgan Blake" });
+  await dlg.getByLabel("Note for the auditor (optional)").fill("Morgan samples GOV-1 for the surveillance audit.");
+  await dlg.getByRole("button", { name: "Add auditor" }).click();
+  await expect(dlg).toBeHidden();
+  await expect(p.locator("#toast")).toContainText(`Morgan Blake added to ${er}`);
+  await expect(p.getByTestId("er-co")).toContainText("added by Jordan Avery");
+  await expect(p.getByTestId("er-due").locator("time")).toHaveAttribute("datetime", due);
+  await expect(p.getByRole("button", { name: "Add auditor" })).toBeDisabled(); // the only eligible auditor is on it now
+
+  // the auditor finds it in their list and opens it
+  await switchTo(p, "Morgan Blake");
+  await nextPush(p, "/ws/evidence");
+  await p.getByRole("tab", { name: "Requests" }).click();
+  const table = p.getByRole("table", { name: "Evidence requests" });
+  await expect(table.locator("tbody tr", { hasText: er })).toHaveCount(1);
+  await nextPush(p, `/ws/evidence/${er}`);
+  await expect(heading(p)).toHaveText(/^Evidence for GOV-1 /);
+  await expect(p.getByTestId("er-co")).toContainText("Morgan samples GOV-1");
+  await expect(p.getByRole("button", { name: "Add auditor" })).toHaveCount(0);
+
+  // the admin removes them, with a reason
+  await switchTo(p, "Jordan Avery");
+  await nextPush(p, `/ws/work/${er}`);
+  await p.getByRole("button", { name: "Remove Morgan Blake" }).click();
+  const rm = p.getByRole("dialog", { name: "Remove Morgan Blake" });
+  await rm.getByLabel("Why are they removed?").fill("Added to the wrong request by mistake.");
+  await rm.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(rm).toBeHidden();
+  await expect(p.getByTestId("er-co")).toContainText("Removed by Jordan Avery");
+  await expect(p.getByTestId("er-due").locator("time")).toHaveAttribute("datetime", due);
+
+  // the request has left the auditor's list
+  await switchTo(p, "Morgan Blake");
+  await nextPush(p, "/ws/evidence");
+  await p.getByRole("tab", { name: "Requests" }).click();
+  await expect(p.getByRole("main")).not.toContainText(er);
   expect(s.errors).toEqual([]);
   await s.close();
 });
