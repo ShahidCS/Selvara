@@ -137,7 +137,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Reject / return | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Same people rules as approving, with a reason. · Control, Policy & Risk Owner: Named as an approver in these requests, but owners cannot open the AI Assistant module, so the decision route refuses them (see gaps). |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Download / export | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Client-side CSV of agents, runs and MCP grants; not audit-logged. |
+| Download / export | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
 | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Soft delete | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |

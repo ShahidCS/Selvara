@@ -468,28 +468,20 @@
       "cells": {
         "super": "N",
         "support": "N",
-        "admin": "Y",
-        "owner": "Y",
+        "admin": "N",
+        "owner": "N",
         "analyst": "N",
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
         "viewer": "N"
       },
-      "notes": {
-        "admin": "CSV export of the commitments table built in the browser; not written to the audit log.",
-        "owner": "CSV export of the commitments table built in the browser; not written to the audit log."
-      },
+      "notes": {},
       "sources": [
         {
-          "file": "front-end/src/features/commitments/CommitmentsModule.tsx",
-          "find": "exportName=\"commitments\"",
-          "what": "export offered"
-        },
-        {
           "file": "front-end/src/components/ui/DataTable.tsx",
-          "find": "const exportSelected = async () => {",
-          "what": "browser-side CSV"
+          "find": "const selectable = !!p.bulk?.length; // WS3: selection only where a real bulk action exists",
+          "what": "WS3: no export of the commitments table: the per-selection export was removed and a server-built export for it is not built yet"
         }
       ]
     },
@@ -837,21 +829,17 @@
       "id": "GAP-060",
       "title": "Commitments export is not audit-logged",
       "category": "Not audit-logged",
-      "description": "Contract commitments can be exported as CSV in the browser without any audit entry, unlike the risk register and control exports.",
+      "description": "Before phase 3a: Contract commitments can be exported as CSV in the browser without any audit entry, unlike the risk register and control exports.",
       "evidence": [
         {
-          "file": "front-end/src/features/commitments/CommitmentsModule.tsx",
-          "find": "exportName=\"commitments\"",
-          "what": "export offered"
-        },
-        {
-          "file": "front-end/src/server/ws/routes.ts",
-          "find": "\"risk.register.exported\": \"risk\"",
-          "what": "export kinds the audit log accepts"
+          "file": "front-end/src/components/ui/DataTable.tsx",
+          "find": "const selectable = !!p.bulk?.length; // WS3: selection only where a real bulk action exists",
+          "what": "no per-selection export: rows are selectable only for a bulk action"
         }
       ],
       "risk": "L",
-      "recommendation": "Record the export through POST ws/exports."
+      "recommendation": "Done for the per-selection export (removed). A server-built export can follow the same pattern.",
+      "fixed": "phase 3a (WS3)"
     }
   ]
 }

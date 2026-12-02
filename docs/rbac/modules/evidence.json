@@ -590,11 +590,56 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "File downloads (served by the server, audited file.downloaded) and the register's browser CSV (not recorded); a read API key created by an admin also returns the register.",
-        "owner": "File downloads (audited) and the register's browser CSV.",
-        "auditor": "Only files of evidence shared with their live engagement; each download audited."
+        "admin": "Export in the table toolbar: the server builds the file from the list (filters applied), audited data.exported. File downloads are served by the server and audited (file.downloaded).",
+        "owner": "As Company Admin (default; a company admin may remove it at once).",
+        "auditor": "Only within a live engagement, and only what the list shows them (shared with that engagement). File downloads: only evidence shared with their live engagement."
       },
       "sources": [
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "\"POST ws/exports/:dataset\": exportRun",
+          "what": "WS3: the one table export, built by the server"
+        },
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "if (!canExportModule(settings, me.role, ds.module))",
+          "what": "the company's export permission for the module (deny by default; 403)"
+        },
+        {
+          "file": "front-end/src/lib/exportPolicy.ts",
+          "find": "export const DEFAULT_EXPORT_ROLES: readonly string[] = [\"admin\", \"owner\", \"auditor\"];",
+          "what": "default: Company Admin, Owner and External Auditor (where the role opens the module)"
+        },
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "const res = await runRoute(h, r, \"GET\", ds.list, {}, d);",
+          "what": "rows from the module's own list route, answered for this person (never a row the list would not show)"
+        },
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "if (!(await tx(d, c, (t) => auditorLive(t)))) refuse(\"External auditors export only within a live engagement.\");",
+          "what": "an external auditor only within a live engagement"
+        },
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "await tx(d, c, (t) => t.audit(\"data.exported\",",
+          "what": "audited (data.exported: dataset, filters, row count, file name) before the file is sent"
+        },
+        {
+          "file": "front-end/src/lib/exportDatasets.ts",
+          "find": "id: \"evidence\", label:",
+          "what": "the \"evidence\" dataset (columns, filters, sensitivity)"
+        },
+        {
+          "file": "front-end/src/features/evidence/EvidenceModule.tsx",
+          "find": "const exportEv = useTableExport(\"evidence\");",
+          "what": "the table offers Export"
+        },
+        {
+          "file": "front-end/src/components/ui/DataTable.tsx",
+          "find": "const selectable = !!p.bulk?.length; // WS3: selection only where a real bulk action exists",
+          "what": "no per-selection export: rows are selectable only for a bulk action"
+        },
         {
           "file": "front-end/src/lib/fileAccess.ts",
           "find": "evidence: { view: [\"admin\", \"owner\", \"auditor\"], download: [\"admin\", \"owner\", \"auditor\"] },",
@@ -606,14 +651,19 @@
           "what": "audited when the file is served (file.viewed or file.downloaded), with the record version and SHA-256"
         },
         {
-          "file": "front-end/src/features/evidence/EvidenceModule.tsx",
-          "find": "exportName=\"evidence\"",
-          "what": "register CSV export in the browser (not recorded)"
-        },
-        {
           "file": "front-end/src/server/ws/apikeys.ts",
           "find": "\"GET v1/:collection\": read",
           "what": "admins' read API keys also read the register (attachments as a count)"
+        },
+        {
+          "file": "front-end/src/lib/fileAccess.ts",
+          "find": "evidence: { view: [\"admin\", \"owner\", \"auditor\"], download: [\"admin\", \"owner\", \"auditor\"] },",
+          "what": "the Download rule for files"
+        },
+        {
+          "file": "front-end/src/server/files/serve.ts",
+          "find": "await t.audit(as === \"download\" ? \"file.downloaded\" : \"file.viewed\", what, f.cat, false,",
+          "what": "files audited when served"
         }
       ]
     },
@@ -802,22 +852,35 @@
     {
       "action": "Bulk edit",
       "cells": {
-        "super": "NI",
-        "support": "NI",
-        "admin": "NI",
-        "owner": "NI",
-        "analyst": "NI",
-        "employee": "NI",
-        "auditor": "NI",
-        "vendor": "NI",
-        "viewer": "NI"
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
       },
-      "notes": {},
+      "notes": {
+        "admin": "Assign reviewer to the selected evidence: each through POST ws/evidence/<id>/reviewer (a writer; the reviewer an admin or owner who is not a contributor), audited evidence.reviewer.assigned, the reviewer told; SoD applies again when they decide.",
+        "owner": "As Company Admin."
+      },
       "sources": [
         {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "\"POST ws/bulk/:action\": bulk",
+          "what": "WS3: bulk actions run the single-record route for each selected record (its own checks and audit entry)"
+        },
+        {
           "file": "front-end/src/server/ws/evidence.ts",
-          "find": "\"GET ws/data/evidence\": data, \"POST ws/evidence\": create, \"PATCH ws/evidence/:id\": update, \"POST ws/evidence/:id/files\": upload, \"POST ws/evidence/:id/:what\": action,",
-          "what": "full route list: no assignment, archive, restore, comment or import route. No bulk change."
+          "find": "if (contributors(e).has(to.id)) refuse(",
+          "what": "never a contributor (SoD)"
+        },
+        {
+          "file": "front-end/src/components/ui/DataTable.tsx",
+          "find": "const selectable = !!p.bulk?.length; // WS3: selection only where a real bulk action exists",
+          "what": "no per-selection export: rows are selectable only for a bulk action"
         }
       ]
     },
@@ -1217,21 +1280,32 @@
       "id": "GAP-014",
       "title": "Register CSV exports are not recorded",
       "category": "Not audit-logged",
-      "description": "The shared table's 'Export selected' builds a CSV of the Evidence register (and of the Policies and Frameworks registers) in the browser with no audit entry, while Controls exports are recorded.",
+      "description": "Before phase 3a: The shared table's 'Export selected' builds a CSV of the Evidence register (and of the Policies and Frameworks registers) in the browser with no audit entry, while Controls exports are recorded.",
       "evidence": [
         {
-          "file": "front-end/src/components/ui/DataTable.tsx",
-          "find": "const exportSelected = async () => {",
-          "what": "browser-only export"
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "\"POST ws/exports/:dataset\": exportRun",
+          "what": "WS3: the one table export, built by the server"
         },
         {
-          "file": "front-end/src/features/evidence/EvidenceModule.tsx",
-          "find": "exportName=\"evidence\"",
-          "what": "enabled on the register"
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "await tx(d, c, (t) => t.audit(\"data.exported\",",
+          "what": "audited (data.exported: dataset, filters, row count, file name) before the file is sent"
+        },
+        {
+          "file": "front-end/src/lib/exportDatasets.ts",
+          "find": "id: \"evidence\", label:",
+          "what": "the \"evidence\" dataset (columns, filters, sensitivity)"
+        },
+        {
+          "file": "front-end/src/components/ui/DataTable.tsx",
+          "find": "const selectable = !!p.bulk?.length; // WS3: selection only where a real bulk action exists",
+          "what": "no per-selection export: rows are selectable only for a bulk action"
         }
       ],
       "risk": "L",
-      "recommendation": "Record register exports through POST ws/exports like the Controls exports."
+      "recommendation": "Done: the register is exported by the server, audited data.exported.",
+      "fixed": "phase 3a (WS3)"
     },
     {
       "id": "GAP-015",

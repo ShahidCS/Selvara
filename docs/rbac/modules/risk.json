@@ -673,37 +673,57 @@
         "support": "N",
         "admin": "Y",
         "owner": "Y",
-        "analyst": "Y",
+        "analyst": "C",
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
         "viewer": "N"
       },
       "notes": {
-        "admin": "Export (whole register CSV) is recorded as risk.register.exported; 'Export selected' in the register table is recorded first as risk.selection.exported (row count checked by the server).",
-        "owner": "As Company Admin.",
-        "analyst": "As Company Admin."
+        "admin": "Export in the table toolbar: the server builds the file from the list (filters applied), audited data.exported.",
+        "owner": "As Company Admin (default; a company admin may remove it at once).",
+        "analyst": "Not by default: a company admin may add the role (a second company admin approves; Team & Rules › Export permissions)."
       },
       "sources": [
         {
-          "file": "front-end/src/server/ws/routes.ts",
-          "find": "else if (action === \"risk.register.exported\") target =",
-          "what": "whole-register export entry"
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "\"POST ws/exports/:dataset\": exportRun",
+          "what": "WS3: the one table export, built by the server"
         },
         {
-          "file": "front-end/src/server/ws/routes.ts",
-          "find": "\"risk.selection.exported\": \"risk\"",
-          "what": "the export kind, in the risk module"
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "if (!canExportModule(settings, me.role, ds.module))",
+          "what": "the company's export permission for the module (deny by default; 403)"
+        },
+        {
+          "file": "front-end/src/lib/exportPolicy.ts",
+          "find": "export const DEFAULT_EXPORT_ROLES: readonly string[] = [\"admin\", \"owner\", \"auditor\"];",
+          "what": "default: Company Admin, Owner and External Auditor (where the role opens the module)"
+        },
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "const res = await runRoute(h, r, \"GET\", ds.list, {}, d);",
+          "what": "rows from the module's own list route, answered for this person (never a row the list would not show)"
+        },
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "await tx(d, c, (t) => t.audit(\"data.exported\",",
+          "what": "audited (data.exported: dataset, filters, row count, file name) before the file is sent"
+        },
+        {
+          "file": "front-end/src/lib/exportDatasets.ts",
+          "find": "id: \"risks\", label:",
+          "what": "the \"risks\" dataset (columns, filters, sensitivity)"
         },
         {
           "file": "front-end/src/features/risk/RiskRegister.tsx",
-          "find": "onExport={(rs, n) => recordTableExport(\"risk.selection.exported\", rs.length, n)}",
-          "what": "the register table records the export first"
+          "find": "const exportRisks = useTableExport(\"risks\", {",
+          "what": "the register's Export sends the filters above the table too"
         },
         {
           "file": "front-end/src/components/ui/DataTable.tsx",
-          "find": "try { await p.onExport(picked, p.rows.length); }",
-          "what": "no file unless the entry was written"
+          "find": "const selectable = !!p.bulk?.length; // WS3: selection only where a real bulk action exists",
+          "what": "no per-selection export: rows are selectable only for a bulk action"
         }
       ]
     },
@@ -884,8 +904,8 @@
       "cells": {
         "super": "N",
         "support": "N",
-        "admin": "C",
-        "owner": "C",
+        "admin": "Y",
+        "owner": "Y",
         "analyst": "C",
         "employee": "N",
         "auditor": "N",
@@ -893,11 +913,26 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Only by importing a file that updates existing risk ids; nothing changes until a different admin approves (72 h).",
+        "admin": "Assign owner to the selected risks with a reason: each through POST ws/risks/<id>/owner (never themselves; an approved risk back to Draft), each audited risk.owner.changed. Also: importing a file that updates risk ids (a second admin approves).",
         "owner": "As Company Admin.",
-        "analyst": "As Company Admin."
+        "analyst": "Only by importing a file that updates existing risk ids (a different admin approves); not the owner change."
       },
       "sources": [
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "\"POST ws/bulk/:action\": bulk",
+          "what": "WS3: bulk actions run the single-record route for each selected record (its own checks and audit entry)"
+        },
+        {
+          "file": "front-end/src/features/risk/RiskRegister.tsx",
+          "find": "bulk={ownerWhy ? undefined : [{ label: \"Assign owner\"",
+          "what": "the register's bulk action"
+        },
+        {
+          "file": "front-end/src/components/ui/DataTable.tsx",
+          "find": "const selectable = !!p.bulk?.length; // WS3: selection only where a real bulk action exists",
+          "what": "no per-selection export: rows are selectable only for a bulk action"
+        },
         {
           "file": "front-end/src/server/ws/risk.ts",
           "find": "kind: \"risk.import\", title:",
@@ -1346,24 +1381,29 @@
       "description": "Before this fix: 'Export selected' in the register table does not build the same CSV as Export. It builds, in the browser, a CSV of the selected rows using the table's visible columns, with no server call and no audit entry. The Export button records risk.register.exported before building the full register CSV.",
       "evidence": [
         {
-          "file": "front-end/src/server/ws/routes.ts",
-          "find": "\"risk.selection.exported\": \"risk\"",
-          "what": "the export kind, in the risk module"
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "\"POST ws/exports/:dataset\": exportRun",
+          "what": "WS3: the one table export, built by the server"
         },
         {
-          "file": "front-end/src/server/ws/routes.ts",
-          "find": "if (!Number.isSafeInteger(n) || n < 1 || n > total) invalid(\"The number of exported rows does not match your records. Reload and try again.\");",
-          "what": "the count checked against the server's own records"
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "const res = await runRoute(h, r, \"GET\", ds.list, {}, d);",
+          "what": "rows from the module's own list route, answered for this person (never a row the list would not show)"
         },
         {
-          "file": "front-end/src/features/risk/RiskRegister.tsx",
-          "find": "onExport={(rs, n) => recordTableExport(\"risk.selection.exported\", rs.length, n)}",
-          "what": "the register table records the export first"
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "await tx(d, c, (t) => t.audit(\"data.exported\",",
+          "what": "audited (data.exported: dataset, filters, row count, file name) before the file is sent"
+        },
+        {
+          "file": "front-end/src/lib/exportDatasets.ts",
+          "find": "id: \"risks\", label:",
+          "what": "the \"risks\" dataset (columns, filters, sensitivity)"
         },
         {
           "file": "front-end/src/components/ui/DataTable.tsx",
-          "find": "try { await p.onExport(picked, p.rows.length); }",
-          "what": "no file unless the entry was written"
+          "find": "const selectable = !!p.bulk?.length; // WS3: selection only where a real bulk action exists",
+          "what": "no per-selection export: rows are selectable only for a bulk action"
         }
       ],
       "risk": "M",

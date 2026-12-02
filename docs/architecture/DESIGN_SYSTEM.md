@@ -77,7 +77,7 @@ All of it is exported from `@/components/ui`. Pure logic is in `src/lib/dataTabl
 
 | Component | Use it for | Accessibility contract |
 |---|---|---|
-| `DataTable` | Every register: status tabs with counts, filter chips, sortable headers, row select with a bulk bar, Export selected (CSV with the formula-injection guard), pagination, columns menu, row menu | `table` with a name; `th scope="col"` and `aria-sort`; tabs are a `tablist`; filter chips are `aria-haspopup="listbox"` and open a `listbox`; row and select-all checkboxes are labelled; the bulk bar is a `role="toolbar"`; pagination is a labelled `nav` with `aria-current="page"`; rows open on click and on Enter |
+| `DataTable` | Every register: status tabs with counts, filter chips, sortable headers, one toolbar Export (WS3: the server builds the file from what the table's filter shows), row select only where the table has a real bulk action, pagination, columns menu, row menu | `table` with a name; `th scope="col"` and `aria-sort`; tabs are a `tablist`; filter chips are `aria-haspopup="listbox"` and open a `listbox`; row and select-all checkboxes are labelled; the selected rows' bar is a `role="toolbar"` in the table's own flow under its toolbar; Export is named "Export <table>"; pagination is a labelled `nav` with `aria-current="page"`; rows open on click and on Enter |
 | `KpiStrip`, `KpiTile`, `KpiCard`, `DeltaPill` | Metric tiles and drill-down cards. The pill colour follows desirability, not direction | group with a name; the pill carries icon and words |
 | `AIPanel` | Anything a model wrote | says "AI-assisted" and "Review before you rely on this" in text |
 | `Stepper`, `Timeline` | Remediation stages, audit trail | ordered lists; `aria-current="step"`; Done, Current, Overdue and Projected in words; `time` elements in the mono face |
@@ -214,7 +214,7 @@ Tokens (`portal.css`, both themes unless noted):
 
 | Token | Use |
 |---|---|
-| `--bg-inverse`, `--bg-inverse-2`, `--text-inverse`, `--text-inverse-muted`, `--border-inverse` | Inverse surfaces (bulk bar, chart tooltip, toast, vendor portal security panel). The dark theme now flips them to a light surface, so they no longer vanish into the dark canvas. |
+| `--bg-inverse`, `--bg-inverse-2`, `--text-inverse`, `--text-inverse-muted`, `--border-inverse` | Inverse surfaces (chart tooltip, toast, vendor portal security panel). The dark theme now flips them to a light surface, so they no longer vanish into the dark canvas. |
 | `--ring-inverse`, `--ok-ink-inverse`, `--bad-ink-inverse` | Focus ring, success tick and error icon on an inverse surface. |
 | `--high-ink` | The High risk band in charts (between warning and danger), so a chart can match the heat map. Chart `Tone` has `high`. |
 | `--brand-mark` | The second square of the Selvara mark (`BrandMark`). Platform identity, not a status colour; a tenant preset does not change it. |
@@ -405,3 +405,10 @@ Every view carries the draft-for-compliance-review note.
 - **Targets and structure (B4, C4):** 24px minimum targets (WCAG 2.5.8) for checkboxes, sort buttons, table search, calendar markers and chart points; card titles are `h2` under the page `h1`; an empty table header is a hidden "Actions"; a scrolling `Table` takes a `label`. Below 760px buttons, selects, tabs and pagination are at least 44px.
 - **Facts (C1):** structured facts (version, owner, approval date) use `Facts` (labelled pairs), not middle-dot strings.
 
+
+## Table export and bulk actions (WS3, phase 3a)
+
+- **No floating selection bar.** The former `.dt-bulk` bar (a sticky, inverse "N selected · Export selected" pill) is gone. When rows are selected, the bulk actions sit in `.dt-selbar`, a plain band in the table's own flow directly under its toolbar (`--accent-weak` background, a hairline above, `btn-secondary sm` buttons, "Clear selection" as a ghost button with an icon and a label). It is a `role="toolbar"` named "Actions for N selected", with the count in a polite live region. Deliberate deviation from the earlier floating bar: a band in the flow never covers the last rows or the pager, and it scrolls with the table it belongs to.
+- **Selection only for a real bulk action.** `DataTable` shows checkboxes only when `bulk` is given. Approved bulk actions (decision D6): Controls (Assign owner), Evidence (Assign reviewer), Access account inventory (Start recertification), Risk register (Assign owner), Issues (Assign owner). Every other table has no checkbox column. A bulk action opens `openBulkAssign` (`components/kit/BulkAssign.tsx`): the choice, then each record's outcome with an icon and a word (never colour alone), so a partial result reads as one.
+- **One Export, in the toolbar.** `export={useTableExport("<dataset>")}` (`components/kit/TableExport.tsx`) adds an `Export` button (download icon, `btn-secondary sm`, accessible name "Export <table label>") at the end of the toolbar, before Columns. It is shown only to people the server says may export (the module's export permission). It sends the table's tab, search and filters; a page that keeps filters outside the table (the risk register, the vendor tier cards) adds them with `extra`. There is no export of a selection.
+- **Step-up prompt.** A sensitive export opens "Confirm it's you" (`askStepUp`): password and authenticator code, or "Use a passkey"; without either factor it says to add one under Your account. The demonstration build shows its one-time code in the standard `DemoCodeNotice`.

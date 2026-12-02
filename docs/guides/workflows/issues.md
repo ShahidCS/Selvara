@@ -95,14 +95,14 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Reject / return | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: Reject the proposed closure: same people rules and note as verifying; the proposer is told. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Download / export | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | Company Admin: 'Export selected' CSV built in the browser from loaded rows; not audit-logged. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
+| Download / export | ❌ | ❌ | ✅ | ✅ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: Export in the table toolbar: the server builds the file from the list (filters applied), audited data.exported. · Control, Policy & Risk Owner: As Company Admin (default; a company admin may remove it at once). · Risk Analyst: Not by default: a company admin may add the role (a second company admin approves; Team & Rules › Export permissions). |
 | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Soft delete | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not an open High/Critical issue; not an issue referenced by an audit finding. The row stays (deleted_ms) and a pending closure is withdrawn. · Control, Policy & Risk Owner: As Company Admin. |
 | Hard delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Platform Super Admin: No role hard-deletes an issue. The retention purge removes closed and removed issues after the retention period (draft 3 years) when platform deletion is switched on with a second super admin's approval. |
 | Change owner | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not while a closure awaits verification; new owner must be a member whose role opens Issues or My Work. · Control, Policy & Risk Owner: As Company Admin. |
 | Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Bulk edit | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Assign owner to the selected issues: each through POST ws/issues/&lt;id&gt;/owner (admin or owner; not while a closure waits; an owner whose role works on issues), each audited issue.owner.changed. · Control, Policy & Risk Owner: As Company Admin. |
 | Close (Medium or Low) * | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: Medium or Low only, no pending closure; the closer may be the creator or owner (logged as '(closer is the creator)'). · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
 | Reopen a closed issue * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: The earlier verification is cleared (it stays in the audit log), so a High/Critical issue is verified again before it closes. · Control, Policy & Risk Owner: As Company Admin. |
 | Withdraw a closure proposal * | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the proposer, while pending. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
@@ -192,4 +192,4 @@ From the [gap report](../../rbac-gap-report.md):
 |---|---|---|---|
 | GAP-027 | Medium | Fixed in v0.4.7 (#162) | Severity can be lowered on a closed High/Critical issue, then reopened and closed without verification |
 | GAP-028 | Low | Open | Employees can own issues and treatment actions they cannot update |
-| GAP-029 | Low | Open | Issue list export is not audit-logged |
+| GAP-029 | Low | Fixed in phase 3a (WS3) | Issue list export is not audit-logged |

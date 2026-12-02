@@ -651,7 +651,7 @@
         "viewer": "N"
       },
       "notes": {
-        "super": "Invoice as a text file and CSV of loaded tables (accounts, invoices, ledger), built in the browser; not audited.",
+        "super": "An invoice as a text file, built in the browser; not audited. The tables have no export (WS3 removed the per-selection export; a server-built one is not built yet).",
         "support": "Same."
       },
       "sources": [
@@ -661,19 +661,14 @@
           "what": "invoice download in the browser"
         },
         {
-          "file": "front-end/src/features/billing/ApiBilling.tsx",
-          "find": "exportName=\"billing-ledger\"",
-          "what": "ledger CSV"
-        },
-        {
-          "file": "front-end/src/components/ui/DataTable.tsx",
-          "find": "const exportSelected = async () => {",
-          "what": "table export is built in the browser from rows already loaded (no server call, no audit entry)"
-        },
-        {
           "file": "front-end/src/server/admin8.ts",
           "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
           "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
+        },
+        {
+          "file": "front-end/src/components/ui/DataTable.tsx",
+          "find": "const selectable = !!p.bulk?.length; // WS3: selection only where a real bulk action exists",
+          "what": "no per-selection export: rows are selectable only for a bulk action"
         }
       ]
     },

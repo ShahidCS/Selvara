@@ -148,7 +148,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Reject / return | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Dismiss a vendor request (reason of 10+ characters; not while its Critical approval is pending), block the gate (reason), or reject a four-eyes request (not its requester or a forbidden person; reason of 10+ characters). · Control, Policy & Risk Owner: Dismiss a vendor request (reason of 10+ characters; not while its Critical approval is pending), block the gate (reason), or reject a four-eyes request (not its requester or a forbidden person; reason of 10+ characters). |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Upload attachment | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the vendor logo: a PNG data URL of at most 64 KB, checked again on the server; no approval. Certificates are metadata (type, expiry), not files. · Control, Policy & Risk Owner: Only the vendor logo: a PNG data URL of at most 64 KB, checked again on the server; no approval. Certificates are metadata (type, expiry), not files. |
-| Download / export | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Export selected rows of the register as CSV, built in the browser and not written to the audit log. Portal evidence downloads: see Vendor portal. · Control, Policy & Risk Owner: Export selected rows of the register as CSV, built in the browser and not written to the audit log. Portal evidence downloads: see Vendor portal. |
+| Download / export | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Export in the table toolbar: the server builds the file from the list (filters applied), audited data.exported. · Control, Policy & Risk Owner: As Company Admin (default; a company admin may remove it at once). |
 | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Soft delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
@@ -273,4 +273,4 @@ From the [gap report](../../rbac-gap-report.md):
 | GAP-047 | Low | Open | An open vendor questionnaire can never be cancelled or reassigned |
 | GAP-048 | Low | Open | Screen says continuous monitoring is enabled for Critical vendors; production has none |
 | GAP-049 | Low | Open | Vendors added directly can never be listed as sub-processors |
-| GAP-050 | Low | Open | Vendor register export is not audit-logged |
+| GAP-050 | Low | Fixed in phase 3a (WS3) | Vendor register export is not audit-logged |

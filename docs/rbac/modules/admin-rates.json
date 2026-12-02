@@ -499,8 +499,8 @@
     {
       "action": "Download / export",
       "cells": {
-        "super": "Y",
-        "support": "Y",
+        "super": "N",
+        "support": "N",
         "admin": "N",
         "owner": "N",
         "analyst": "N",
@@ -509,25 +509,17 @@
         "vendor": "N",
         "viewer": "N"
       },
-      "notes": {
-        "super": "CSV of the loaded rates, built in the browser; not audited.",
-        "support": "Same."
-      },
+      "notes": {},
       "sources": [
-        {
-          "file": "front-end/src/features/rates/ApiRates.tsx",
-          "find": "exportName=\"rates\"",
-          "what": "rates CSV"
-        },
-        {
-          "file": "front-end/src/components/ui/DataTable.tsx",
-          "find": "const exportSelected = async () => {",
-          "what": "table export is built in the browser from rows already loaded (no server call, no audit entry)"
-        },
         {
           "file": "front-end/src/server/admin8.ts",
           "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
           "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
+        },
+        {
+          "file": "front-end/src/components/ui/DataTable.tsx",
+          "find": "const selectable = !!p.bulk?.length; // WS3: selection only where a real bulk action exists",
+          "what": "WS3: no export of the rates table: the per-selection export was removed and a server-built export for it is not built yet"
         }
       ]
     },

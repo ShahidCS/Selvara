@@ -552,28 +552,20 @@
       "cells": {
         "super": "N",
         "support": "N",
-        "admin": "Y",
-        "owner": "Y",
+        "admin": "N",
+        "owner": "N",
         "analyst": "N",
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
         "viewer": "N"
       },
-      "notes": {
-        "admin": "'Export selected' of the inventory built in the browser; not audit-logged.",
-        "owner": "As Company Admin."
-      },
+      "notes": {},
       "sources": [
         {
-          "file": "front-end/src/features/ai/AiModule.tsx",
-          "find": "exportName=\"ai-inventory\"",
-          "what": "table export"
-        },
-        {
           "file": "front-end/src/components/ui/DataTable.tsx",
-          "find": "const exportSelected = async () => {",
-          "what": "'Export selected' builds a CSV in the browser from loaded rows; no server call, no audit entry"
+          "find": "const selectable = !!p.bulk?.length; // WS3: selection only where a real bulk action exists",
+          "what": "WS3: no export of the AI inventory: the per-selection export was removed and a server-built export for it is not built yet"
         }
       ]
     },
@@ -1006,21 +998,17 @@
       "id": "GAP-046",
       "title": "AI inventory export is not audit-logged",
       "category": "Not audit-logged",
-      "description": "'Export selected' produces a CSV of the AI inventory in the browser without an audit entry.",
+      "description": "Before phase 3a: 'Export selected' produces a CSV of the AI inventory in the browser without an audit entry.",
       "evidence": [
         {
-          "file": "front-end/src/features/ai/AiModule.tsx",
-          "find": "exportName=\"ai-inventory\"",
-          "what": "table export"
-        },
-        {
           "file": "front-end/src/components/ui/DataTable.tsx",
-          "find": "const exportSelected = async () => {",
-          "what": "'Export selected' builds a CSV in the browser from loaded rows; no server call, no audit entry"
+          "find": "const selectable = !!p.bulk?.length; // WS3: selection only where a real bulk action exists",
+          "what": "no per-selection export: rows are selectable only for a bulk action"
         }
       ],
       "risk": "L",
-      "recommendation": "Record exports through POST ws/exports."
+      "recommendation": "Done for the per-selection export (removed). A server-built AI inventory export can follow the same pattern (lib/exportDatasets.ts).",
+      "fixed": "phase 3a (WS3)"
     }
   ]
 }

@@ -718,19 +718,49 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Export selected rows of the register as CSV, built in the browser and not written to the audit log. Portal evidence downloads: see Vendor portal.",
-        "owner": "Export selected rows of the register as CSV, built in the browser and not written to the audit log. Portal evidence downloads: see Vendor portal."
+        "admin": "Export in the table toolbar: the server builds the file from the list (filters applied), audited data.exported.",
+        "owner": "As Company Admin (default; a company admin may remove it at once)."
       },
       "sources": [
         {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "\"POST ws/exports/:dataset\": exportRun",
+          "what": "WS3: the one table export, built by the server"
+        },
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "if (!canExportModule(settings, me.role, ds.module))",
+          "what": "the company's export permission for the module (deny by default; 403)"
+        },
+        {
+          "file": "front-end/src/lib/exportPolicy.ts",
+          "find": "export const DEFAULT_EXPORT_ROLES: readonly string[] = [\"admin\", \"owner\", \"auditor\"];",
+          "what": "default: Company Admin, Owner and External Auditor (where the role opens the module)"
+        },
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "const res = await runRoute(h, r, \"GET\", ds.list, {}, d);",
+          "what": "rows from the module's own list route, answered for this person (never a row the list would not show)"
+        },
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "await tx(d, c, (t) => t.audit(\"data.exported\",",
+          "what": "audited (data.exported: dataset, filters, row count, file name) before the file is sent"
+        },
+        {
+          "file": "front-end/src/lib/exportDatasets.ts",
+          "find": "id: \"vendors\", label:",
+          "what": "the \"vendors\" dataset (columns, filters, sensitivity)"
+        },
+        {
           "file": "front-end/src/features/vendors/VendorsModule.tsx",
-          "find": "exportName=\"vendors\"",
-          "what": "register export"
+          "find": "const exportVendors = useTableExport(\"vendors\",",
+          "what": "the table offers Export"
         },
         {
           "file": "front-end/src/components/ui/DataTable.tsx",
-          "find": "const exportSelected = async () => {",
-          "what": "CSV built in the browser, no server call"
+          "find": "const selectable = !!p.bulk?.length; // WS3: selection only where a real bulk action exists",
+          "what": "no per-selection export: rows are selectable only for a bulk action"
         }
       ]
     },
@@ -1320,21 +1350,32 @@
       "id": "GAP-050",
       "title": "Vendor register export is not audit-logged",
       "category": "Not audit-logged",
-      "description": "Exporting vendor rows as CSV happens in the browser and is not recorded, while other register exports (risk register, controls) are recorded through POST ws/exports.",
+      "description": "Before phase 3a: Exporting vendor rows as CSV happens in the browser and is not recorded, while other register exports (risk register, controls) are recorded through POST ws/exports.",
       "evidence": [
         {
-          "file": "front-end/src/features/vendors/VendorsModule.tsx",
-          "find": "exportName=\"vendors\"",
-          "what": "export offered"
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "\"POST ws/exports/:dataset\": exportRun",
+          "what": "WS3: the one table export, built by the server"
         },
         {
-          "file": "front-end/src/server/ws/routes.ts",
-          "find": "\"risk.register.exported\": \"risk\"",
-          "what": "the export kinds the audit log accepts do not include vendors"
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "await tx(d, c, (t) => t.audit(\"data.exported\",",
+          "what": "audited (data.exported: dataset, filters, row count, file name) before the file is sent"
+        },
+        {
+          "file": "front-end/src/lib/exportDatasets.ts",
+          "find": "id: \"vendors\", label:",
+          "what": "the \"vendors\" dataset (columns, filters, sensitivity)"
+        },
+        {
+          "file": "front-end/src/components/ui/DataTable.tsx",
+          "find": "const selectable = !!p.bulk?.length; // WS3: selection only where a real bulk action exists",
+          "what": "no per-selection export: rows are selectable only for a bulk action"
         }
       ],
       "risk": "L",
-      "recommendation": "Record vendor exports through POST ws/exports like the risk register."
+      "recommendation": "Done: exported by the server, audited data.exported.",
+      "fixed": "phase 3a (WS3)"
     }
   ]
 }

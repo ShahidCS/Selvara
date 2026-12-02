@@ -58,3 +58,5 @@ Verifier independence, severity-change rights and delete rules must be enforced 
 ### Open questions
 1. Should verification also be required when a Medium issue is edited up to High and closed in the same session? Not needed today because a severity edit is admin/owner-only and logged.
 2. Add a separate `assignee` field to issues?
+
+**Phase 3a (WS3, owner decisions D6, D8, D10)**: No floating selection bar and no 'Export selected' (it replaces the batch 1 'Export selected' recording above). The table's one Export is in its toolbar for the roles in the company's export permission for this module (Team & Rules › Export permissions; default Company Admin, Owner and External Auditor where the role opens the module): the server builds the file from the list it would show the person, with the table's filters, formula-safe cells and the name `company-dataset-UTC time.csv`, and records `data.exported`. The demonstration build runs the same rules over the rows in the tab. Bulk: select issues to **Assign owner** (`POST /api/ws/issues/:id/owner`: admin or owner; not while a closure waits).

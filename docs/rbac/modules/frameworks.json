@@ -499,7 +499,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Gap assessment CSV (recorded) and the register's Export selected CSV (browser only, not recorded).",
+        "admin": "Gap assessment CSV (recorded).",
         "owner": "Same as admin.",
         "auditor": "Only for frameworks of their live engagements; the gap CSV lists only controls shared with them."
       },
@@ -515,9 +515,9 @@
           "what": "the CSV is built in the browser, then recorded"
         },
         {
-          "file": "front-end/src/features/frameworks/FrameworksModule.tsx",
-          "find": "exportName=\"frameworks\"",
-          "what": "the register's Export selected CSV (browser only, not recorded)"
+          "file": "front-end/src/components/ui/DataTable.tsx",
+          "find": "const selectable = !!p.bulk?.length; // WS3: selection only where a real bulk action exists",
+          "what": "no per-selection export: rows are selectable only for a bulk action"
         }
       ]
     },
