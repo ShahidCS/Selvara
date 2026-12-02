@@ -33,6 +33,12 @@ export function endOfLocalDay(day: string, tz?: string): number {
   const next = Date.parse(day + "T00:00:00Z") + 86_400_000; if (!tz) return next;
   let at = next - offsetAt(next, tz); at = next - offsetAt(at, tz); return at;
 }
+/** The UTC instant of a wall-clock time ("HH:MM") on a calendar day in a time zone (UTC when none). A time skipped by a daylight-saving
+ *  change resolves to the same wall-clock reading just after it. */
+export function localTimeOn(day: string, hhmm: string, tz?: string): number {
+  const wall = Date.parse(`${day}T${hhmm}:00Z`); if (!tz) return wall;
+  let at = wall - offsetAt(wall, tz); at = wall - offsetAt(at, tz); return at;
+}
 
 /* ---------- frameworks ---------- */
 /** Framework administration (scope, snooze, add, requirement mapping and applicability): company admin or owner. */

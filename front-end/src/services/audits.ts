@@ -249,17 +249,40 @@ export const myEngagements = (): any[] => (isAuditor() ? DATA.audits.filter((a) 
 /** The framework an engagement names ("ISO 27001") as the id the frameworks data uses, or null. */
 const fwIdOf = (fw: string): string | null =>
   Object.entries(FW_SHORT).find(([k, v]) => v === fw && DATA.frameworks.some((f) => f.id === k))?.[0] ?? DATA.frameworks.find((f) => f.name === fw)?.id ?? null;
-export interface AuditorScope { frameworks: Set<string>; controls: Set<string>; evidence: Set<string>; policies: Set<string> }
+export interface AuditorScope { frameworks: Set<string>; controls: Set<string>; evidence: Set<string>; policies: Set<string>; /** the live engagements themselves (engagement-level evidence requests) */ engagements: Set<string> }
 /** What an external auditor may see in Frameworks, Controls, Evidence and Policies: their live engagements' frameworks and what management
  *  shared with them. Null when nothing is limited: other roles, and production, where the server sends an auditor only this (server/ws/audits.ts). */
 export function auditorScope(): AuditorScope | null {
   if (API_ON || !isAuditor()) return null;
-  const s: AuditorScope = { frameworks: new Set(), controls: new Set(), evidence: new Set(), policies: new Set() };
-  for (const a of myEngagements()) {
+  return scopeOf(myEngagements());
+}
+function scopeOf(engagements: any[]): AuditorScope {
+  const s: AuditorScope = { frameworks: new Set(), controls: new Set(), evidence: new Set(), policies: new Set(), engagements: new Set() };
+  for (const a of engagements) {
+    s.engagements.add(a.id);
     const fw = fwIdOf(a.fw); if (fw) s.frameworks.add(fw);
     const sh = sharedOf(a); for (const k of SHARE_KINDS) for (const x of sh[k]) s[k].add(x);
   }
   return s;
+}
+/** Phase 4c follow-up 3 (the demonstration): the same scope for a named external auditor (a company admin adds one to an evidence request only
+ *  within it): the engagements they lead whose access is granted. Production: the server decides (server/ws/audits.ts auditorScopeOf). */
+export const auditorScopeFor = (name: string): AuditorScope =>
+  scopeOf(DATA.audits.filter((a) => /External/.test(a.lead) && samePerson(name, leadName(a)) && auditInit(a).auditorAccess === "granted"));
+/** Whether an engagement's auditor access is live (the demonstration: granted and not complete). Engagement-level evidence requests of one that
+ *  is not are left to the company admins. Production: the server decides. */
+export const engagementLive = (id: string): boolean => { const a = findAudit(id); return !!a && auditInit(a).auditorAccess === "granted" && a.stage !== "Complete"; };
+/** Puts a record in what the engagement shares with its auditor, as management's share does (the submission of an engagement-level evidence
+ *  request uses it); recorded. The demonstration's copy of the server's addShared. */
+export function addSharedDemo(id: string, kind: ShareKind, itemId: string, how: string): "added" | "already" | "complete" | "full" {
+  const a = findAudit(id); if (!a) return "complete";
+  const sh = sharedOf(auditInit(a));
+  if (sh[kind].includes(itemId)) return "already";
+  if (a.stage === "Complete") return "complete";
+  if (sh[kind].length >= SHARE_MAX) return "full";
+  sh[kind] = [...sh[kind], itemId]; a.shared = sh;
+  wsLog("audit.shared.added", `${a.id} ${a.name}: ${kind} ${itemId} ${how}`, "Audit");
+  return "added";
 }
 /** Whether the signed-in person may see this record (always, unless they are an auditor and it is outside their scope). */
 export const inAuditorScope = (kind: keyof AuditorScope, id: string): boolean => { const s = auditorScope(); return !s || s[kind].has(id); };

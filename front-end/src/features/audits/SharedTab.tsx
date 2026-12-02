@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { useState, useSyncExternalStore } from "react";
-import { Empty, Icon, Table } from "@/components/ui";
+import { Empty, Icon, StatusChip, Table } from "@/components/ui";
+import { openRequestEvidence } from "@/components/kit/EvidenceRequestForm";
+import { requestPath } from "@/services/evidenceRequests";
 import type { LayerApi } from "@/components/shell/LayerProvider";
 import { DATA } from "@/lib/data";
 import { bumpData } from "@/lib/store";
@@ -76,8 +78,9 @@ function SnapshotShare({ L, a, editable, canManage }: { L: LayerApi; a: any; edi
   );
 }
 
-/** The "Shared with the auditor" tab: management adds and removes; the auditor reads the same lists, each item linking to its record. */
-export function SharedTab({ L, a, canManage }: { L: LayerApi; a: any; canManage: boolean }) {
+/** The "Shared with the auditor" tab: management adds and removes; the auditor reads the same lists, each item linking to its record. A shared
+ *  control's status shows; one that needs evidence has a "Request evidence" shortcut for whoever may request it (phase 4c follow-up). */
+export function SharedTab({ L, a, canManage, canRequest = false }: { L: LayerApi; a: any; canManage: boolean; canRequest?: boolean }) {
   const go = useGo();
   const sh = svc.sharedOf(a); const editable = canManage && a.stage !== "Complete";
   const remove = (kind: svc.ShareKind, x: string) => attempt(L, async () => { await svc.setShared(a.id, kind, x, false); L.toast(`${x} is no longer shared`); bumpData(); });
@@ -91,13 +94,16 @@ export function SharedTab({ L, a, canManage }: { L: LayerApi; a: any; canManage:
             <div className="sectitle" id={`sh-h-${kind}`}>{k.label} <span className="tag" style={{ marginLeft: 4 }}>{ids.length}</span></div>
             {editable ? <ShareAdd L={L} id={a.id} kind={kind} have={ids} /> : null}
             {ids.length ? (
-              <Table cols={[{ t: "ID" }, { t: "Name" }, ...(editable ? [{ t: "" }] : [])]}>
+              <Table cols={[{ t: "ID" }, { t: "Name" }, ...(kind === "controls" ? [{ t: "Status" }] : []), ...(editable ? [{ t: "" }] : [])]}>
                 {ids.map((x) => {
                   const rec = listOf(kind).find((y) => y.id === x); const href = k.path + encodeURIComponent(x);
+                  const needs = kind === "controls" && rec?.status === "Needs evidence";
                   return (
                     <tr key={x}>
                       <td className="strong num">{rec ? <Link href={href} onClick={(e) => { e.preventDefault(); go(href); }}>{x}</Link> : x}</td>
                       <td>{rec ? k.name(rec) : <span style={{ color: "var(--muted)" }}>Not available</span>}</td>
+                      {kind === "controls" ? <td><div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>{rec?.status ? <StatusChip s={rec.status} /> : null}
+                        {needs && canRequest ? <button className="btn btn-ghost sm" aria-label={`Request evidence for ${x}`} onClick={() => openRequestEvidence(L, { controlId: x, label: `${x} ${k.name(rec)}` }, (rid) => go(requestPath(encodeURIComponent(rid))))}><Icon name="evidence" />Request evidence</button> : null}</div></td> : null}
                       {editable ? <td className="r"><button className="btn btn-ghost sm" aria-label={`Stop sharing ${x}`} onClick={() => remove(kind, x)}><Icon name="x" />Remove</button></td> : null}
                     </tr>
                   );

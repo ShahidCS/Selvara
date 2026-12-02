@@ -109,7 +109,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Mark requirement not applicable / applicable again * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not applicable needs a reason of at least 15 characters; applicable again needs none. · Control, Policy & Risk Owner: Same as admin. |
 | Map / unmap a control on a requirement * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
 | View activity * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). · External Auditor: Only their live engagements' frameworks and requirements; anything else is 404. |
-| Request evidence for a mapped control (WS4) * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: On a requirement, each mapped control that needs evidence offers Request evidence: an evidence request naming the control and the requirement. · Control, Policy & Risk Owner: Same as admin. · External Auditor: Never (no evidence requests for external auditors). |
+| Request evidence for a mapped control (WS4) * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Company Admin: On a requirement, each mapped control that needs evidence offers Request evidence (an evidence request naming the control and the requirement); phase 4c: the requirement itself offers Request evidence too. · Control, Policy & Risk Owner: Same as admin. · External Auditor: Phase 4c: for their engagement's framework, and a mapped control only when it is shared with the engagement; the server checks the scope (404 outside it). |
 
 ## 6. Approval and segregation of duties
 

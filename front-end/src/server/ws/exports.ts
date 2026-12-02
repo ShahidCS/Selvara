@@ -83,7 +83,8 @@ export function bulkIds(v: unknown): string[] {
   if (ids.some((x) => !ID_RE.test(x))) invalid("A selected record id is not valid.");
   return ids;
 }
-export interface BulkResult { id: string; ok: boolean; status: number; error?: string }
+/** `outcome`: what the single-record route did when it was not the usual change ("joined ER-4": an external auditor joined an open request). */
+export interface BulkResult { id: string; ok: boolean; status: number; error?: string; outcome?: string }
 
 export function exportRoutes(h: WsHelpers) {
   const tx = <T,>(d: Deps, c: { actor: Actor }, w: (t: WsTx) => Promise<T>) => d.ws.tx(c.actor, d.now(), w);
@@ -172,7 +173,8 @@ export function exportRoutes(h: WsHelpers) {
     for (const id of ids) {
       const res = await runRoute(h, r, "POST", b.route.replace(/^POST /, "").replace(":id", id), params, d);
       const e = res.body && typeof res.body === "object" && typeof (res.body as { error?: unknown }).error === "string" ? (res.body as { error: string }).error : undefined;
-      results.push(res.status < 300 ? { id, ok: true, status: res.status } : { id, ok: false, status: res.status, error: e ?? "Not done." });
+      const outcome = res.body && typeof res.body === "object" && typeof (res.body as { outcome?: unknown }).outcome === "string" ? String((res.body as { outcome: string }).outcome).slice(0, 80) : undefined;
+      results.push(res.status < 300 ? { id, ok: true, status: res.status, ...(outcome ? { outcome } : {}) } : { id, ok: false, status: res.status, error: e ?? "Not done." });
     }
     const done = results.filter((x) => x.ok).length;
     await tx(d, c, (t) => t.audit("bulk.action.completed", `${b.label}: ${done} of ${ids.length} done${done < ids.length ? `; refused: ${results.filter((x) => !x.ok).map((x) => x.id).slice(0, 20).join(", ")}` : ""}`, "Data", false, { record: null }));

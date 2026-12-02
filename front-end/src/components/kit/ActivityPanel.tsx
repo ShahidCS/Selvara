@@ -3,7 +3,7 @@
    decides who may read it (server/ws/activity.ts); the tab is shown only to roles that could (lib/activity.ts). Replaces the History card. */
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Avatar, Empty, Icon } from "@/components/ui";
-import { activityKind, activityRoleAllowed, type ActivityEntry, type RecordStamps as Stamps } from "@/lib/activity";
+import { activityModAllowed, activityRoleAllowed, type ActivityEntry, type RecordStamps as Stamps } from "@/lib/activity";
 import { API_ON, modAllowed } from "@/lib/rbac";
 import { useApp, useData } from "@/lib/store";
 import { activityOf } from "@/services/activity";
@@ -12,8 +12,8 @@ import { apiMessage } from "./serverRequests";
 
 /** Whether the signed-in role could open this kind's Activity (the server still checks the record). */
 export function useCanSeeActivity(kind: string): boolean {
-  const role = useApp((s) => s.role); const k = activityKind(kind);
-  return !!k && activityRoleAllowed(role, kind) && modAllowed(role, "ws", k.mod);
+  const role = useApp((s) => s.role);
+  return activityRoleAllowed(role, kind) && activityModAllowed(kind, (m) => modAllowed(role, "ws", m));
 }
 
 function Entry({ e }: { e: ActivityEntry }) {

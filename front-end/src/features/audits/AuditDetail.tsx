@@ -19,6 +19,8 @@ import { SharedTab } from "./SharedTab";
 import { ActivityPanel, useCanSeeActivity } from "@/components/kit/ActivityPanel";
 import { RecordStamps } from "@/components/ui";
 import { stampsOf } from "@/services/activity";
+import { openRequestEvidence } from "@/components/kit/EvidenceRequestForm";
+import { requestPath, whyCannotRequestFor } from "@/services/evidenceRequests";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const TABS: [string, string][] = [["over", "Overview"], ["pbc", "Requests (PBC)"], ["ir", "Information requests"], ["tests", "Control testing"], ["findings", "Findings"], ["shared", "Shared with the auditor"]];
@@ -53,6 +55,9 @@ export function AuditDetail({ id }: { id: string }) {
   const completeWhy = svc.whyCannotComplete(a);
   const dis = (why: string | null) => ({ disabled: !!why, title: why || undefined });
   const open = a.findings.filter(svc.isOpenFinding).length;
+  // phase 4c follow-up (decision B): evidence for the engagement itself ("Q3 board minutes"), by its live auditor or management
+  const askWhy = whyCannotRequestFor(a.id);
+  const askEvidence = () => openRequestEvidence(L, { engagementId: a.id, label: `${a.id} ${a.name}` }, (rid) => go(requestPath(encodeURIComponent(rid))));
 
   const grant = () => API_ON ? askReason(L, { title: "Send to auditor", label: "Access ends on", textType: "date", min: 10, confirm: "Grant access", select: auditors, selectLabel: "External auditor",
     intro: auditors.length ? "The auditor sees this engagement only, until the end date, and can raise requests and draft findings. Access ends by itself." : "Invite the external auditor in Team & Rules with the Auditor role first.",
@@ -189,7 +194,7 @@ export function AuditDetail({ id }: { id: string }) {
       </>
     );
   } else if (tab === "shared") {
-    body = <SharedTab L={L} a={a} canManage={canManage} />;
+    body = <SharedTab L={L} a={a} canManage={canManage} canRequest={!askWhy} />;
   } else if (tab === "activity" && history) {
     body = <ActivityPanel kind="audit" id={a.id} />;
   } else {
@@ -225,6 +230,7 @@ export function AuditDetail({ id }: { id: string }) {
     <Page title={a.name} sub={`${a.fw} · ${a.auditor} · ${a.lead}`} back={{ href: "/ws/audits", label: "Audits" }} acts={
       <>
         <StageChip st={a.stage} />
+        {!askWhy ? <button className="btn btn-secondary" onClick={askEvidence}><Icon name="evidence" />Request evidence</button> : null}
         <button className="btn btn-secondary" onClick={report}><Icon name="reports" />Generate report</button>
         {a.stage !== "Complete" && next ? <button className="btn btn-primary" {...dis(manageWhy)} onClick={advance}><Icon name="check" />{nextIsComplete ? "Complete engagement" : `Move to ${next}`}</button> : null}
       </>}>

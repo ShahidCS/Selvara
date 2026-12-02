@@ -32,6 +32,9 @@ const policyView = (p: Obj): Obj => {
 };
 /** Evidence: its fields and review, and the names of its files. */
 const evidenceView = (e: Obj): Obj => ({ name: e.name, type: e.type, ver: e.ver, review: e.review, controls: e.controls, files: arr(e.attachments).map((a) => a.name), reviewerId: (e.reviewer as Obj | undefined)?.userId ?? null });
+/** WS4: an evidence request: its fields, and (phase 4c follow-up) the co-requesters still on it (not withdrawn or removed), by user id. */
+const requestView = (x: Obj): Obj => ({ status: x.status, assigneeId: x.assigneeId, due: x.due, types: x.types, evidenceIds: x.evidenceIds, engagementId: x.engagementId ?? null,
+  coRequesterIds: arr(x.coRequesters).filter((c) => !c.withdrawn && !c.removed).map((c) => c.userId) });
 const GENERIC = ["status", "ownerId", "assigneeId", "sev", "severity", "dueDate", "due", "tier", "result", "stage"];
 /** The record kinds that have a record page (and so an Activity tab), with their actions and key fields. Others get no record reference
  *  unless the route names one. */
@@ -40,7 +43,7 @@ export const RECORD_KINDS: Record<string, Kind> = {
   test: { actions: ["test."], keys: ["result", "controls", "cadence"] },
   evidence: { actions: ["evidence.", "approval.evidence."], keys: ["name", "type", "ver", "review.status", "review.byId", "controls", "files", "reviewerId"], derive: evidenceView },
   /* WS4: an evidence request (its actions are longer than evidence's "evidence.", so an entry about the request never names the evidence) */
-  "evidence-request": { actions: ["evidence.request."], keys: ["status", "assigneeId", "due", "types", "evidenceIds"] },
+  "evidence-request": { actions: ["evidence.request."], keys: ["status", "assigneeId", "due", "types", "evidenceIds", "coRequesterIds", "engagementId"], derive: requestView },
   policy: { actions: ["policy.", "approval.policy."], keys: ["status", "ownerId", "review", "mappedControls", "approverId", "effective", "versions.*", "exceptions.*"], derive: policyView },
   risk: { actions: ["risk.", "approval.risk."], keys: ["status", "review", "ownerId", "l", "i", "cl", "ci", "rl", "ri", "treat", "linked", "planned"] },
   issue: { actions: ["issue.", "approval.issue."], keys: ["status", "sev", "ownerId", "dueDate", "linkedControls", "linkedRisks"] },

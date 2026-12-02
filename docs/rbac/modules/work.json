@@ -711,21 +711,21 @@
         "owner": "Y",
         "analyst": "C",
         "employee": "C",
-        "auditor": "N",
+        "auditor": "C",
         "vendor": "N",
         "viewer": "N"
       },
       "notes": {
-        "admin": "Every request of the company (the Evidence library).",
+        "admin": "Every request of the company (the Evidence library). Phase 4c follow-up: a company admin may cancel an external auditor's engagement-level request whose engagement is no longer live.",
         "owner": "Same as admin.",
         "analyst": "Only a request assigned to them, with their own uploads only; anything else is 404.",
         "employee": "Same as analyst.",
-        "auditor": "Refused (403)."
+        "auditor": "Phase 4c: only the requests they made or (follow-up) joined as a co-requester, in their live scope; their pages are under Evidence (/ws/evidence/ER-n), as they have no My Work. A co-requester may withdraw with a reason; never reassigns or cancels."
       },
       "sources": [
         {
           "file": "front-end/src/server/ws/evidenceRequests.ts",
-          "find": "const sees = (a: { id: string; role: string }, x: EvidenceRequest) => erLibrary(a.role) || x.assigneeId === a.id || x.requesterId === a.id;",
+          "find": "const sees = (a: { id: string; role: string }, x: EvidenceRequest, scope: AuditorScope | null) =>",
           "what": "who sees a request"
         }
       ]
@@ -745,7 +745,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Their own only: one list for the header, the cards, My tasks, the pill and the badge (WS9).",
+        "admin": "Their own only: one list for the header, the cards, My tasks, the pill and the badge (WS9). An evidence request joined by co-requesters is still one task for its assignee.",
         "owner": "Same as admin.",
         "analyst": "Same as admin.",
         "employee": "Same as admin.",

@@ -1,7 +1,9 @@
 /* WS4: asking a colleague for evidence, the same form wherever it starts (a control's page, a framework requirement's mapped control, the
    Evidence page, the Controls bulk action). Assignee (any eligible active member, found by typing), due date, instructions (required) and the
    file types expected (optional, from the evidence allowlist). The rules are checked here only to explain; the server decides (production)
-   or the demonstration's service applies the same rules. A bulk request makes one request per selected control and shows each outcome. */
+   or the demonstration's service applies the same rules. A bulk request makes one request per selected control and shows each outcome.
+   Phase 4c follow-up: for an audit engagement (decision B) the form asks for a title instead of a control; an external auditor whose request
+   repeats an open one joins it (decision A), and the form says so. */
 import { useMemo, useState } from "react";
 import { Chip, Icon } from "@/components/ui";
 import { LayerFoot, type LayerApi } from "@/hooks/useLayer";
@@ -9,10 +11,11 @@ import { useMembers } from "@/components/kit/MemberSelect";
 import { apiMessage } from "@/components/kit/serverRequests";
 import { DATA } from "@/lib/data";
 import { TYPE_GROUPS, SURFACE_TYPES } from "@/lib/uploadPolicy";
-import { ER_INSTRUCTIONS, erInstructionsBlock, type ErStatus } from "@/lib/evidenceRequests";
+import { ER_INSTRUCTIONS, ER_TITLE, erInstructionsBlock, erTitleBlock, type ErStatus } from "@/lib/evidenceRequests";
 import { dayAhead, dueProblem, eligibleAssignees, requestEvidence, requestEvidenceDemo, type ErPerson } from "@/services/evidenceRequests";
 import { runBulk, type BulkOutcome } from "@/services/bulk";
 import { scoped } from "@/services/audits";
+import { useGo } from "@/lib/route";
 
 /** A request's status in words and an icon (never colour alone). "Rejected" reads "Returned": it went back to the assignee. */
 const ER_CHIP: Record<ErStatus, [string, string, string]> = {
@@ -21,7 +24,20 @@ const ER_CHIP: Record<ErStatus, [string, string, string]> = {
 };
 export function ErStatusChip({ s }: { s: ErStatus }) { const [cls, icon, label] = ER_CHIP[s] ?? ["neutral", "dot", s]; return <Chip cls={cls} icon={icon}>{label}</Chip>; }
 
-export interface ErTarget { controlId?: string | null; fw?: string | null; ref?: string | null; /** what the request is for, in words */ label?: string }
+/** A message from the request rules, with the page of a request it names as a link (decision 5: a refusal names the open request). */
+export function ErMessage({ text }: { text: string }) {
+  const go = useGo();
+  // "ER-3 (/ws/work/ER-3)" becomes a link "ER-3" to that page
+  const parts = text.split(/(ER-\d{1,7} \(\/ws\/(?:work|evidence)\/ER-\d{1,7}\))/);
+  return <>{parts.map((s, i) => {
+    if (!(i % 2)) return s;
+    const [id, path] = [s.slice(0, s.indexOf(" ")), s.slice(s.indexOf("(") + 1, -1)];
+    return <a key={i} href={path} onClick={(e) => { e.preventDefault(); go(path); }}>{id}</a>;
+  })}</>;
+}
+
+export interface ErTarget { controlId?: string | null; fw?: string | null; ref?: string | null; /** decision B: an audit engagement (the request then has a title) */ engagementId?: string | null;
+  /** what the request is for, in words */ label?: string }
 export function openRequestEvidence(L: LayerApi, target: ErTarget, done?: (id: string) => void) {
   L.openModal("Request evidence", (close) => <RequestForm target={target} close={close} toast={L.toast} done={done} />);
 }
@@ -51,30 +67,33 @@ function RequestForm({ target, bulk, close, toast, done }: { target?: ErTarget; 
   const [who, setWho] = useState<ErPerson | null>(null);
   const [due, setDue] = useState(dayAhead(14)); const [ins, setIns] = useState(""); const [types, setTypes] = useState<string[]>([]);
   const [ctl, setCtl] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false); const [out, setOut] = useState<BulkOutcome | null>(null);
-  const pickControl = !bulk && !target?.controlId && !(target?.fw && target?.ref);
+  const [title, setTitle] = useState(""); const forEngagement = !bulk && !!target?.engagementId;
+  const pickControl = !bulk && !forEngagement && !target?.controlId && !(target?.fw && target?.ref);
   const controls = pickControl ? scoped("controls", DATA.controls) as { id: string; title: string }[] : [];
   const flip = (x: string) => setTypes((t) => (t.includes(x) ? t.filter((y) => y !== x) : [...t, x]));
   const go = async () => {
     if (busy) return;
-    const problem = (!who ? "Choose who should provide the evidence." : null) || (pickControl && !ctl ? "Choose the control the evidence is for." : null) || dueProblem(due) || erInstructionsBlock(ins);
+    const problem = (forEngagement ? erTitleBlock(title) : null) || (!who ? "Choose who should provide the evidence." : null) || (pickControl && !ctl ? "Choose the control the evidence is for." : null) || dueProblem(due) || erInstructionsBlock(ins);
     if (problem) { setErr(problem); return; }
     setBusy(true); setErr("");
     try {
       if (bulk) {
         const o = await runBulk("controls.request-evidence", "Controls: request evidence", bulk, { assigneeId: who!.id, due, instructions: ins, types }, (id) => requestEvidenceDemo(id, { assignee: who, due, instructions: ins, types }));
-        setOut(o); toast(o.failed ? `${o.done} of ${bulk.length} requested; ${o.failed} not requested` : `Evidence requested for ${o.done} control${o.done === 1 ? "" : "s"}`, o.failed ? "info" : "ok");
+        setOut(o); toast(o.failed ? `${o.done} of ${bulk.length} requested; ${o.failed} skipped` : `Evidence requested for ${o.done} control${o.done === 1 ? "" : "s"}`, o.failed ? "info" : "ok");
       } else {
-        const r = await requestEvidence({ controlId: target?.controlId ?? (ctl || null), fw: target?.fw ?? null, ref: target?.ref ?? null, assignee: who, due, instructions: ins, types });
-        close(); toast(`Evidence requested from ${who!.name} (${r.id})`, "ok"); done?.(r.id);
+        const r = await requestEvidence(forEngagement ? { engagementId: target!.engagementId, title, assignee: who, due, instructions: ins, types }
+          : { controlId: target?.controlId ?? (ctl || null), fw: target?.fw ?? null, ref: target?.ref ?? null, assignee: who, due, instructions: ins, types });
+        // decision A: an external auditor's duplicate joins the open request (the earlier due date wins while it waits for its assignee)
+        close(); toast(r.joined ? `${who!.name} already had an open request for this evidence: you joined ${r.id}` : `Evidence requested from ${who!.name} (${r.id})`, "ok"); done?.(r.id);
       }
     } catch (e) { setErr(apiMessage(e, "The request could not be sent. Try again.")); }
     setBusy(false);
   };
   if (out) return (
     <div data-testid="bulk-outcome">
-      <p style={{ marginTop: 0 }} role="status">{out.done} of {bulk!.length} controls requested{out.failed ? `; ${out.failed} not requested` : ""}.</p>
+      <p style={{ marginTop: 0 }} role="status">{out.done} of {bulk!.length} controls requested{out.failed ? `; ${out.failed} skipped` : ""}.</p>
       <ul style={{ margin: 0, paddingLeft: 0, listStyle: "none", display: "grid", gap: 6 }}>
-        {out.results.map((r) => <li key={r.id} style={{ display: "flex", gap: 6, alignItems: "baseline" }}><Icon name={r.ok ? "check" : "alert"} /><span><strong className="num">{r.id}</strong>: {r.ok ? "requested" : <span style={{ color: "var(--bad-ink)" }}>not requested. {r.error}</span>}</span></li>)}
+        {out.results.map((r) => <li key={r.id} style={{ display: "flex", gap: 6, alignItems: "baseline" }}><Icon name={r.ok ? "check" : "alert"} /><span><strong className="num">{r.id}</strong>: {r.ok ? r.outcome ?? "requested" : <span style={{ color: "var(--bad-ink)" }}>skipped. <ErMessage text={r.error ?? ""} /></span>}</span></li>)}
       </ul>
       <LayerFoot><button type="button" className="btn btn-primary" onClick={close}>Close</button></LayerFoot>
     </div>
@@ -82,6 +101,11 @@ function RequestForm({ target, bulk, close, toast, done }: { target?: ErTarget; 
   return (
     <form data-testid="er-form" onSubmit={(e) => { e.preventDefault(); void go(); }} noValidate>
       <p className="field help" style={{ marginTop: 0 }}>{bulk ? `One request for each of the ${bulk.length} selected controls, each checked on its own.` : target?.label ? <>For <strong>{target.label}</strong>.</> : "Ask a colleague for evidence. They are told in Selvara and by email (the title, the due date and a link only)."}</p>
+      {forEngagement ? (
+        <div className="field"><label htmlFor="er-title">What is needed <span style={{ color: "var(--bad-ink)" }}>*</span></label>
+          <input className="input" id="er-title" maxLength={ER_TITLE.max} placeholder="For example: Q3 board minutes" value={title} onChange={(e) => { setTitle(e.target.value); setErr(""); }} aria-describedby="er-title-help" />
+          <p className="field help" id="er-title-help">The request&apos;s title, in the email too. What is submitted is shared with the engagement.</p></div>
+      ) : null}
       {pickControl ? (
         <div className="field"><label htmlFor="er-ctl">Control <span style={{ color: "var(--bad-ink)" }}>*</span></label>
           <select className="select" id="er-ctl" value={ctl} onChange={(e) => { setCtl(e.target.value); setErr(""); }}>
@@ -106,7 +130,7 @@ function RequestForm({ target, bulk, close, toast, done }: { target?: ErTarget; 
           </div>
         ))}
       </fieldset>
-      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}><ErMessage text={err} /></p>
       <LayerFoot>
         <button type="button" className="btn btn-secondary" onClick={close}>Cancel</button>
         <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void go()}>{busy ? "Sending…" : bulk ? "Request evidence" : "Send request"}</button>

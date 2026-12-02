@@ -15,7 +15,7 @@ import { openReasonModal, openStatusModal } from "./exceptionModals";
 import { RecordTabs } from "@/components/kit/ActivityPanel";
 import { stampsOf } from "@/services/activity";
 import { openRequestEvidence } from "@/components/kit/EvidenceRequestForm";
-import { whyCannotRequest } from "@/services/evidenceRequests";
+import { requestPath, whyCannotRequest } from "@/services/evidenceRequests";
 
 /** A control as a page (`/ws/controls/:id`): attestation, status, exceptions, mappings and linked tests. Same service calls as the old drawer; the short dialogs
  *  (attestation, mapping, status change, exception decision) stay dialogs, and requesting an exception is a form page. */
@@ -30,7 +30,7 @@ export function ControlDetail({ id }: { id: string }) {
   const ticketWhy = svc.whyCannotTicket();
   // WS4: "Request evidence" asks a colleague for evidence (an evidence request with an assignee, a due date and instructions)
   const askWhy = whyCannotRequest();
-  const askEvidence = () => openRequestEvidence(L, { controlId: c.id, label: `${c.id} ${c.title}` }, (rid) => go(`/ws/work/${encodeURIComponent(rid)}`));
+  const askEvidence = () => openRequestEvidence(L, { controlId: c.id, label: `${c.id} ${c.title}` }, (rid) => go(requestPath(encodeURIComponent(rid))));
   const refresh = () => bumpData();
   const dis = (why: string | null) => ({ disabled: !!why, title: why || undefined });
   const tests = testsForControl(c.id);

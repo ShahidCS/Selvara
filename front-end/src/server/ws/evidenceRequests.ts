@@ -3,14 +3,23 @@
    - Requesting: a company admin or owner, about a control and/or a framework requirement of the company, from an active member whose role has
      My Work (never themselves), with a due date (today to a year ahead), instructions and optionally the expected file types (from the
      evidence allowlist). The assignee is told in the app and by email; the email holds only the title, the due date and the link.
+   - Phase 4c (owner decision 1): an external auditor may request too, only for controls and framework requirements inside their live
+     engagement scope (`auditorScope`, the one scope model): anything outside it is "not found" (404), and without a live engagement the
+     request is refused (403). They choose the assignee from names with opaque references (never member ids). They see only the requests
+     they made, while the request is in their scope, with the files submitted for them (never drafts); never member ids.
    - Who sees a request: company admins and owners (the Evidence library) every request; anyone else only the requests assigned to them (or
      that they asked for), and only their OWN uploads in them. Another company's request, or one the person may not see, is "not found". The
      file endpoint (GET files/evidence-request/...) applies the same rule.
+   - The deadline (`dueAt`) is the end of the due day, or the company's set time of day on it (setting `overdueAt`, phase 4c decision 3), in
+     the company's time zone (UTC when none is set). It is computed when the request is made or its due date changes and kept on the request:
+     a later change of the setting never moves an existing deadline.
    - Answering: only the current assignee, while the request waits for them (Open, returned or Overdue): files are checked by the platform's
      upload check (WS5) and against the expected types, kept as drafts, and submitted with an optional note. The first submission creates the
      evidence (collected by the assignee, linked to the control and the request); a resubmission makes a new version of it (the files of the
      earlier submission stay in its version history, as WS10 keeps removed files). The evidence waits for review and the requester becomes its
-     reviewer unless they contributed to it; the requester is told.
+     reviewer unless they contributed to it; the requester is told. An external auditor is never the reviewer (independence): for their
+     request the reviewer is the control's owner when that person may review evidence (a company admin or owner) and is neither a contributor
+     nor the assignee; otherwise it stays unassigned and the company admins are told to assign one.
    - Review: on the evidence itself (POST ws/evidence/<id>/review) with the existing evidence rules (never a contributor); in addition the
      request's assignee never reviews it. Accepting closes the request (Accepted); returning it needs the reviewer's note (at least 10
      characters), sends the request back to its assignee (Rejected, "returned") and tells them; they may submit again.
@@ -21,14 +30,35 @@
      Each stage is sent once per request and due date (stamped on the record in the same unit of work as the notice). The protected job
      (GET or POST /api/cron/reminders, CRON_SECRET) runs it for every company; until it is scheduled hourly the daily purge job runs it too,
      and every read of the requests runs it for the reader's company, so a status on screen is never stale.
+   - Co-requesters (phase 4c follow-up, owner decision A): when an external auditor asks the same person for the same evidence as an open
+     request made by someone else, they join it as a co-requester instead of being refused, provided every control and requirement it names
+     is in their live scope (otherwise refused without naming it); one they already made or joined is named. Their instructions are kept as
+     their note, shown to the assignee and the requesters; an earlier due date replaces the request's while it waits for its assignee (the
+     deadline under the company's setting now, reminders reset), a later or equal one is kept. A co-requester sees the request as its
+     requester does (in scope only, no member ids), is told on submission, return, acceptance, Overdue, reassignment and cancellation, may
+     withdraw themselves with a reason (the due date stays), and never reassigns, cancels or reviews. Other requesters are still refused.
+   - Engagement-level requests (owner decision B): tied to an audit engagement instead of a control or requirement, with a title ("Q3 board
+     minutes"). The engagement's external auditor while it is live (another engagement: 404; none live: 403), or a company admin or owner for
+     any engagement not yet complete. One open request per assignee, engagement and title. What the assignee submits is shared with the
+     engagement (audit.shared.added, as management shares it). An auditor's has no control owner, so a company admin assigns its reviewer.
+     When the engagement is no longer live, the auditor loses sight of it; it stays for the assignee and company admins, who may cancel it.
+   - Added by a company admin (follow-up 3): a Company Admin (only; not an Owner) adds an External Auditor of the company to an open request as a
+     co-requester (POST ws/evidence-requests/<id>/co-requesters, by member id), when that auditor has a live engagement and every control and
+     requirement the request names (or its engagement) is inside it; never its requester or someone on it already. An auditor who withdrew or
+     was removed is added again (the entry reactivated). The due date does not change; the admin's optional note is kept on the entry. The
+     auditor is told in the app and by email (title, due date, link); the assignee and the requester in the app. A company admin removes an
+     auditor an admin added, with a reason (POST .../co-requesters/<member id>/remove): they lose sight of the request at once and are told;
+     the due date stays. One who joined by themselves withdraws. Audited evidence.request.coRequester.added / .removed (co-requesters by user
+     id before and after). The list sends a company admin the eligible auditors (active, with a live engagement).
    Every change is audited (evidence.request.*), with the record, the changes and the server's time. */
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import {
-  ER_ID, ER_NOTE_MAX, ER_REMINDER, ER_TYPES_BAD, ER_VIEW_ROLES, erAssigneeBlock, erCancelBlock, erDueBlock, erEvidenceType, erInstructionsBlock,
-  erLibrary, erPath, erReassignBlock, erReminderDays, erReminderNow, erRequestBlock, erSubmitBlock, erTitle, erTypeBlock, erTypesOf, erUploadBlock,
-  type ErStatus,
+  ER_ASSIGNEE_ROLES, ER_CO_PICK, ER_ENGAGEMENT_DONE, ER_ID, ER_LIVE, ER_JOIN_HIDDEN, ER_NO_ENGAGEMENT, ER_NOTE_MAX, ER_OVERDUE_AT_BAD, ER_REMINDER, ER_TYPES_BAD, ER_VIEW_ROLES, erAlreadyYoursBlock,
+  erAssigneeBlock, erAuditor, erCancelBlock, erCoAddBlock, erCoAdminBlock, erCoRemoveBlock, erCoRequesters, erDeadlineBlock, erDueAt, erDueBlock, erDuplicateBlock, erEarlierDue, erEvidenceType, erInScopeOf, erInstructionsBlock,
+  erLibrary, erOutsideScope, erOverdueAt, erOverdueAtOf, erOverdueAtText, erPath, erPathFor, erReassignBlock, erReminderDays, erReminderNow, erRequestBlock, erSameTarget, erSubmitBlock, erTitle,
+  erTitleBlock, erTypeBlock, erTypesOf, erUploadBlock, erWithdrawBlock, type ErCoRequester, type ErOverdueAt, type ErStatus,
 } from "@/lib/evidenceRequests";
-import { endOfLocalDay } from "@/lib/rulesWs";
+import { isoDayOf } from "@/lib/rulesWs";
 import { reasonBlock } from "@/lib/rules";
 import { fileCan } from "@/lib/fileAccess";
 import { uploadLimitBytes } from "@/lib/uploadPolicy";
@@ -41,7 +71,7 @@ import { acceptUpload, uploadLimitMb } from "../upload";
 import type { FileSurfaceDef } from "../files/routes";
 import { invalid, missing, ok, refuse, str, txt, wsRoute, type WsHelpers } from "./common";
 import { LIB_FRAMEWORKS, LIB_REQS } from "./catalogue";
-import { assertNotFrozen } from "./audits";
+import { addShared, assertNotFrozen, auditorScope, auditorScopeOf, engagementLive, live, withoutMemberIds, type Audit, type AuditorScope } from "./audits";
 import { companyZoneIn } from "./timezone";
 import { isoUtc, WsConflict, WsRefused, type Actor, type WsTx } from "./store";
 import type { Attachment, Evidence } from "./evidence";
@@ -56,8 +86,17 @@ export interface EvidenceRequest {
   id: string; title: string;
   controlId: string | null; controlTitle: string | null; fw: string | null; ref: string | null;
   requester: string; requesterId: string; assignee: string; assigneeId: string;
-  /** the due day (YYYY-MM-DD) and its end in the company's time zone (UTC when it has none), when the request becomes Overdue */
+  /** the due day (YYYY-MM-DD) and the deadline: its end, or the company's set time of day on it (phase 4c), in the company's time zone (UTC
+   *  when it has none), computed when the request was made or its due date changed, when the request becomes Overdue */
   due: string; dueAt: number;
+  /** phase 4c: the time of day of the deadline ("HH:MM") when the company set one; missing or null: the end of the due day */
+  dueTime?: string | null;
+  /** phase 4c: asked by an external auditor (never the reviewer; their pages are under Evidence) */
+  byAuditor?: boolean;
+  /** phase 4c follow-up (decision A): external auditors who joined it (one who withdrew stays, marked) */
+  coRequesters?: ErCoRequester[];
+  /** decision B: the audit engagement it is for, instead of a control or requirement (its name as when it was made) */
+  engagementId?: string | null; engagementName?: string | null;
   instructions: string; types: string[];
   status: ErStatus;
   evidenceIds: string[];
@@ -67,30 +106,87 @@ export interface EvidenceRequest {
   rejection: { reason: string; by: string; byId: string; at: string; evidenceId: string } | null;
   cancelled: { reason: string; by: string; byId: string; at: string } | null;
   /** every status change and reassignment, with the server's time */
-  events: { status: ErStatus | "Reassigned"; at: string; by: string; note?: string }[];
+  events: { status: ErStatus | "Reassigned" | "Joined" | "Withdrawn" | /* follow-up 3 */ "Added" | "Removed"; at: string; by: string; note?: string }[];
   /** the reminder and the overdue notice, once each per due date (the time they were sent) */
   notified: { reminder: number | null; overdue: number | null };
 }
-interface ErSettings { reminderDays: number; changedBy?: string; changedAt?: number }
+interface ErSettings { reminderDays: number; /** phase 4c: when Overdue starts (missing: the end of the due day) */ overdueAt?: ErOverdueAt; changedBy?: string; changedAt?: number }
 interface Person { id: string; name: string; role: string; email: string }
-interface Mail { to: string; stage: "assigned" | "reminder" | "overdue"; title: string; due: string; id: string }
+interface Mail { to: string; stage: "assigned" | "reminder" | "overdue" | "due-changed" | "co-requester-added"; title: string; due: string; path: string }
 
 const kb = (n: number) => `${Math.max(1, Math.round(n / 1024))} KB`;
-const sees = (a: { id: string; role: string }, x: EvidenceRequest) => erLibrary(a.role) || x.assigneeId === a.id || x.requesterId === a.id;
+/** Whether this person is a co-requester still on the request. */
+const coOf = (x: EvidenceRequest, uid: string) => erCoRequesters(x).some((c) => c.userId === uid);
+/** Who sees a request. An external auditor (their live scope given): only a request they made or joined, while its control and requirement
+ *  (or its engagement) are in it. */
+export const sees = (a: { id: string; role: string }, x: EvidenceRequest, scope: AuditorScope | null) =>
+  erAuditor(a.role) ? !!scope && (x.requesterId === a.id || coOf(x, a.id)) && erInScopeOf(scope, x) : erLibrary(a.role) || x.assigneeId === a.id || x.requesterId === a.id || coOf(x, a.id);
 const viewRole = (role: string) => (ER_VIEW_ROLES as readonly string[]).includes(role);
+/** The page a notice to this person links to, or none when they cannot open the request (an auditor's scope is checked when they open it). */
+const linkFor = (p: { id: string; role: string }, x: EvidenceRequest): string | undefined =>
+  erAuditor(p.role) ? (x.requesterId === p.id || coOf(x, p.id) ? erPathFor(x.id, p.role) : undefined) : erLibrary(p.role) || x.assigneeId === p.id || x.requesterId === p.id || coOf(x, p.id) ? erPath(x.id) : undefined;
+/** Tells every co-requester still on the request (external auditors: their page is under Evidence; their scope is checked when they open it). */
+async function tellCo(t: WsTx, x: EvidenceRequest, text: string) {
+  for (const c of erCoRequesters(x)) await t.notify(c.userId, text, erPathFor(x.id, "auditor"));
+}
+/** The engagements whose auditor access is live now (an engagement-level request outside them is left to the company admins). */
+async function liveEngagementIds(t: WsTx): Promise<Set<string>> {
+  const today = isoDayOf(t.now); return new Set((await t.list<Audit>("audit")).filter((r) => live(r.data, today, t.now)).map((r) => r.id));
+}
+/** Follow-up 3: the External Auditors a company admin may add to a request: active members with a live engagement (by member id, as
+ *  company admins receive members). Whether a request is inside an auditor's scope is checked when they are added. */
+async function eligibleAuditorsIn(t: WsTx, people: Map<string, Person>) {
+  const today = isoDayOf(t.now);
+  const withLive = new Set((await t.list<Audit>("audit")).filter((r) => live(r.data, today, t.now)).map((r) => r.data.access.auditorId).filter((v): v is string => !!v));
+  return [...people.values()].filter((p) => p.role === "auditor" && withLive.has(p.id)).map((p) => ({ id: p.id, name: p.name })).sort((a, b) => a.name.localeCompare(b.name));
+}
+/** The requester's page of the request (under Evidence for an external auditor). */
+const requesterPath = (x: EvidenceRequest) => erPathFor(x.id, x.byAuditor ? "auditor" : "");
+/** Phase 4c: an assignee as an external auditor names them, by an opaque reference (an auditor never receives member ids). Stable for a
+ *  company and member, not reversible without the server's secret. */
+const refOf = (d: Deps, tenantId: string, userId: string) => `m-${createHmac("sha256", d.secret).update(`er-assignee\u0000${tenantId}\u0000${userId}`).digest("base64url").slice(0, 24)}`;
+/** The member a request names as assignee: by member id, or by reference for an external auditor (who never has ids). */
+function assigneeOf(d: Deps, me: Actor, people: Map<string, Person>, v: unknown): Person | undefined {
+  const k = str(v, 100); if (!k) return undefined;
+  if (!erAuditor(me.role)) return people.get(k);
+  for (const p of people.values()) if (refOf(d, me.tenantId, p.id) === k) return p;
+  return undefined;
+}
+/** The people an external auditor may ask: the eligible active members, by name and reference only. */
+const assigneesFor = (d: Deps, me: Actor, people: Map<string, Person>) => [...people.values()]
+  .filter((p) => p.id !== me.id && (ER_ASSIGNEE_ROLES as readonly string[]).includes(p.role)).map((p) => ({ id: refOf(d, me.tenantId, p.id), name: p.name })).sort((a, b) => a.name.localeCompare(b.name));
+/** For an auditor: their live scope, and the request's control or requirement (or engagement) must be inside it (404 otherwise, before
+ *  anything else; 403 without a live engagement). Returns the scope (null for every other role). */
+async function auditorGuard(t: WsTx, x: { controlId?: string | null; fw?: string | null; engagementId?: string | null }): Promise<AuditorScope | null> {
+  const s = await auditorScope(t); if (!s) return null;
+  if (s.engagements.size === 0) refuse(ER_NO_ENGAGEMENT);
+  if (!erInScopeOf(s, x)) missing(x.engagementId ? "Audit" : x.controlId && !s.controls.has(x.controlId) ? "Control" : "Requirement");
+  return s;
+}
 /** The company's active members, with their email (for the request emails). */
 async function peopleOf(d: Deps, a: Actor): Promise<Map<string, Person>> {
   return new Map((await d.dir.members(a.tenantId, a.id, "Active")).map((m) => [m.userId, { id: m.userId, name: m.person, role: m.role, email: m.email }]));
 }
-export async function reminderDaysIn(t: WsTx): Promise<number> { return erReminderDays((await t.get<ErSettings>(SETTINGS.kind, SETTINGS.id))?.data.reminderDays); }
+/** The company's settings (reminder lead time, when Overdue starts), with their defaults. */
+async function settingsIn(t: WsTx): Promise<{ reminderDays: number; overdueAt: ErOverdueAt }> {
+  const x = (await t.get<ErSettings>(SETTINGS.kind, SETTINGS.id))?.data;
+  return { reminderDays: erReminderDays(x?.reminderDays), overdueAt: erOverdueAt(x?.overdueAt) };
+}
+export async function reminderDaysIn(t: WsTx): Promise<number> { return (await settingsIn(t)).reminderDays; }
+/** A deadline for a due day under the company's setting, now (kept on the request), or a refusal when it has already passed. */
+async function deadlineIn(t: WsTx, due: string): Promise<{ dueAt: number; dueTime: string | null }> {
+  const { overdueAt } = await settingsIn(t); const zone = (await companyZoneIn(t)) ?? undefined;
+  const dueAt = erDueAt(due, overdueAt, zone); const late = erDeadlineBlock(dueAt, t.now); if (late) invalid(late);
+  return { dueAt, dueTime: overdueAt === "end-of-day" ? null : overdueAt };
+}
 async function request(t: WsTx, a: Actor, id: string) {
   const rec = ER_ID.test(id) ? await t.get<EvidenceRequest>(ER_KIND, id) : null;
-  if (!rec || !sees(a, rec.data)) missing("Evidence request");
+  if (!rec || !sees(a, rec.data, await auditorScope(t))) missing("Evidence request");
   return rec!;
 }
 /** Emails after the change committed: only the title, the due date and the link. A failure never undoes the change (mail.ts). */
 async function sendAll(d: Deps, tenantId: string, mails: Mail[], actor: string, ip: string) {
-  for (const m of mails) await sendMail(d, m.to, { t: "evidence-request", stage: m.stage, title: m.title, due: m.due, link: `${d.site.origin}${erPath(m.id)}` }, { tenantId, actor, ip }).catch(() => undefined);
+  for (const m of mails) await sendMail(d, m.to, { t: "evidence-request", stage: m.stage, title: m.title, due: m.due, link: `${d.site.origin}${m.path}` }, { tenantId, actor, ip }).catch(() => undefined);
 }
 
 /** Overdue and reminders for one company, in one unit of work. Returns the emails to send once it has committed. */
@@ -107,10 +203,11 @@ async function sweepIn(t: WsTx, people: Map<string, Person>): Promise<{ mails: M
       const ownerId = x.controlId ? (await t.get<Control>("control", x.controlId))?.data.ownerId ?? null : null;
       for (const uid of new Set([x.requesterId, ownerId, x.assigneeId].filter((v): v is string => !!v))) {
         const p = people.get(uid); if (!p) continue; // only active members
-        const link = sees(p, x) ? erPath(x.id) : undefined;
+        const link = linkFor(p, x);
         await t.notify(uid, uid === x.assigneeId ? `Overdue: ${x.title}, due ${x.due}. Upload and submit the evidence.` : `Overdue: ${x.assignee} has not submitted ${x.title} (due ${x.due}).`, link);
-        if (uid !== x.assigneeId && p.email) mails.push({ to: p.email, stage: "overdue", title: x.title, due: x.due, id: x.id });
+        if (uid !== x.assigneeId && p.email) mails.push({ to: p.email, stage: "overdue", title: x.title, due: x.due, path: link ?? erPath(x.id) });
       }
+      for (const c of erCoRequesters(x)) if (people.has(c.userId)) await t.notify(c.userId, `Overdue: ${x.assignee} has not submitted ${x.title} (due ${x.due}).`, erPathFor(x.id, "auditor")); // in the app only
       continue;
     }
     if (erReminderNow(x, t.now, days)) {
@@ -118,7 +215,7 @@ async function sweepIn(t: WsTx, people: Map<string, Person>): Promise<{ mails: M
       await t.audit("evidence.request.reminder.sent", `${x.id}: due ${x.due}; reminder ${days} day${days === 1 ? "" : "s"} before`, CAT, true, { record: { kind: ER_KIND, id: x.id } });
       const p = people.get(x.assigneeId); if (!p) continue;
       await t.notify(p.id, `Reminder: ${x.title} is due ${x.due}.`, erPath(x.id));
-      if (p.email) mails.push({ to: p.email, stage: "reminder", title: x.title, due: x.due, id: x.id });
+      if (p.email) mails.push({ to: p.email, stage: "reminder", title: x.title, due: x.due, path: erPath(x.id) });
     }
   }
   return { mails, overdue, reminders };
@@ -151,23 +248,32 @@ export async function cronReminders(d: Deps, r: { headers: Record<string, string
   return { status: 200, body: await runReminders(d) };
 }
 
-/** The request as this person may see it: the Evidence library sees everything; anyone else their own uploads only, and no member ids. */
-function view(x: EvidenceRequest & { _v?: number; _stamps?: unknown }, a: Actor) {
-  const lib = erLibrary(a.role); const can = fileCan("evidence-request", a.role);
+/** The request as this person may see it: the Evidence library sees everything; anyone else their own uploads only, and no member ids. An
+ *  external auditor (only their own requests reach here) sees the files submitted for them, never drafts, and no member ids at all. */
+function view(x: EvidenceRequest & { _v?: number; _stamps?: unknown }, a: Actor, liveIds?: Set<string>) {
+  const lib = erLibrary(a.role); const can = fileCan("evidence-request", a.role); const auditor = erAuditor(a.role);
   const mine = (byId: string) => lib || byId === a.id;
-  const subs = x.submissions.filter((s) => mine(s.byId));
-  return {
+  const subs = x.submissions.filter((s) => auditor || mine(s.byId));
+  const out = {
     id: x.id, title: x.title, controlId: x.controlId, controlTitle: x.controlTitle, fw: x.fw, ref: x.ref, requester: x.requester, assignee: x.assignee,
     ...(lib ? { requesterId: x.requesterId, assigneeId: x.assigneeId } : {}),
-    due: x.due, dueAt: x.dueAt, instructions: x.instructions, types: x.types, status: x.status,
+    due: x.due, dueAt: x.dueAt, dueTime: x.dueTime ?? null, instructions: x.instructions, types: x.types, status: x.status,
     evidenceIds: lib ? x.evidenceIds : [...new Set(subs.map((s) => s.evidenceId))],
     drafts: x.drafts.filter((f) => mine(f.byId)).map((f) => ({ id: f.id, name: f.name, size: f.size, by: f.by, at: f.at, type: f.type, scan: f.scan, can })),
     submissions: subs.map((s) => ({ n: s.n, at: s.at, by: s.by, evidenceId: s.evidenceId, ver: s.ver, files: s.files.map((f) => ({ ...f, can })), note: s.note, ...(lib ? { byId: s.byId } : {}) })),
     rejection: x.rejection ? { reason: x.rejection.reason, by: x.rejection.by, at: x.rejection.at, evidenceId: x.rejection.evidenceId } : null,
     cancelled: x.cancelled ? { reason: x.cancelled.reason, by: x.cancelled.by, at: x.cancelled.at } : null,
-    events: x.events, you: { requester: x.requesterId === a.id, assignee: x.assigneeId === a.id, library: lib },
+    // phase 4c follow-up: co-requesters with their notes (seen by everyone who sees the request; user ids only for the Evidence library) and,
+    // for an engagement-level request, the engagement; `orphan`: an external auditor asked for it and its engagement is no longer live (a
+    // company admin may cancel it)
+    coRequesters: (x.coRequesters ?? []).map((c) => ({ name: c.name, at: c.at, note: c.note, due: c.due, withdrawn: c.withdrawn ?? null, ...(lib ? { userId: c.userId } : {}),
+      // follow-up 3: added by a company admin, or removed by one (names only)
+      added: c.added ? { by: c.added.by, at: c.added.at } : null, removed: c.removed ? { by: c.removed.by, at: c.removed.at, reason: c.removed.reason } : null })),
+    engagementId: x.engagementId ?? null, engagementName: x.engagementName ?? null, orphan: !!x.engagementId && !!x.byAuditor && !!liveIds && !liveIds.has(x.engagementId),
+    events: x.events, you: { requester: x.requesterId === a.id, assignee: x.assigneeId === a.id, library: lib, coRequester: coOf(x, a.id) },
     _v: x._v, _stamps: x._stamps,
   };
+  return auditor ? withoutMemberIds(out) : out;
 }
 
 /** The requirement named (a catalogue framework's, or a custom framework's), or a refusal. */
@@ -179,40 +285,85 @@ async function requirementOf(t: WsTx, fw: string, ref: string): Promise<string> 
   return custom!.data.name;
 }
 
-export interface NewRequest { controlId?: unknown; fw?: unknown; ref?: unknown; assigneeId?: unknown; due?: unknown; instructions?: unknown; types?: unknown }
-/** Creates one request (also the Controls bulk action, through POST ws/controls/<id>/evidence-request). */
+export interface NewRequest { controlId?: unknown; fw?: unknown; ref?: unknown; engagementId?: unknown; title?: unknown; assigneeId?: unknown; due?: unknown; instructions?: unknown; types?: unknown }
+/** Creates one request (also the Controls bulk action, through POST ws/controls/<id>/evidence-request). An external auditor's duplicate of an
+ *  open request someone else made joins it (200, `joined`); anyone else's is refused, naming the open request. */
 export async function createRequest(d: Deps, me: Actor, b: NewRequest): Promise<Res> {
   refuse(erRequestBlock(me.role));
+  const engagementId = str(b.engagementId, 20) || null;
   const controlId = str(b.controlId, 40) || null; const fw = str(b.fw, 80) || null; const ref = txt(b.ref, 40) || null;
-  if (!controlId && !(fw && ref)) invalid("Choose the control or the framework requirement the evidence is for.");
+  if (engagementId && (controlId || fw || ref)) invalid("A request for an engagement names no control or requirement: choose one or the other.");
+  if (!engagementId && !controlId && !(fw && ref)) invalid("Choose the control or the framework requirement the evidence is for.");
+  const target = { controlId, fw: fw && ref ? fw : null, engagementId };
+  const auditor = erAuditor(me.role);
+  if (auditor) await d.ws.tx(me, d.now(), (t) => auditorGuard(t, target)); // phase 4c: scope first (404 outside it)
+  const title = engagementId ? txt(b.title, 200) : "";
+  if (engagementId) { const tb = erTitleBlock(title); if (tb) invalid(tb); }
   const instructions = txt(b.instructions, 2100); const bad = erInstructionsBlock(instructions); if (bad) invalid(bad);
   const types = erTypesOf(b.types); if (!types) invalid(ER_TYPES_BAD);
   const dueBad = erDueBlock(b.due, d.now(), me.tz); if (dueBad) invalid(dueBad);
   const due = String(b.due);
   const people = await peopleOf(d, me);
-  const to = people.get(str(b.assigneeId, 100)) ?? invalid("Choose who should provide the evidence: an active member of your company.");
+  const to = assigneeOf(d, me, people, b.assigneeId) ?? invalid("Choose who should provide the evidence: an active member of your company.");
   refuse(erAssigneeBlock({ role: to.role, self: to.id === me.id, name: to.name }));
+  let mails: Mail[] = [];
   const out = await d.ws.tx(me, d.now(), async (t) => {
-    let controlTitle: string | null = null; let fwName: string | null = null;
+    const scope = auditor ? await auditorGuard(t, target) : null; // again, in the unit of work that writes
+    let controlTitle: string | null = null; let fwName: string | null = null; let engagementName: string | null = null;
+    if (engagementId) { // decision B: an engagement of the company, not complete (an auditor's is live: checked above)
+      const a = await t.get<Audit>("audit", engagementId); if (!a) missing("Audit");
+      if (a!.data.stage === "Complete") invalid(ER_ENGAGEMENT_DONE);
+      engagementName = a!.data.name;
+    }
     if (controlId) { const c = await t.get<Control>("control", controlId); if (!c) missing("Control"); controlTitle = c!.data.title; }
     if (fw && ref) fwName = await requirementOf(t, fw, ref);
-    const live = (await t.list<EvidenceRequest>(ER_KIND)).map((x) => x.data).find((x) => ["Open", "Submitted", "Rejected", "Overdue"].includes(x.status) && x.assigneeId === to.id
-      && x.controlId === controlId && (controlId ? true : x.fw === fw && x.ref === ref));
-    if (live) invalid(`${to.name} already has an open request for this evidence (${live.id}).`);
+    const newTitle = engagementId ? title.trim().replace(/\s+/g, " ") : erTitle({ controlId, controlTitle, fw, ref, fwName });
+    const asked = { controlId, fw: fw && ref ? fw : null, ref: fw && ref ? ref : null, engagementId, title: newTitle };
+    const liveRec = (await t.list<EvidenceRequest>(ER_KIND)).find((x) => ["Open", "Submitted", "Rejected", "Overdue"].includes(x.data.status) && x.data.assigneeId === to.id
+      && erSameTarget({ ...x.data, engagementId: x.data.engagementId ?? null }, asked));
+    if (liveRec) {
+      // decision 5: one open request per person and control (or requirement, or engagement and title). Decision A: an external auditor joins it.
+      if (!auditor) invalid(erDuplicateBlock(to.name, liveRec.id, me.role));
+      const j = await joinIn(t, liveRec, scope!, instructions, due, people);
+      mails = j.mails; return { id: liveRec.id, joined: true, title: j.title, due: j.due };
+    }
+    const { dueAt, dueTime } = await deadlineIn(t, due);
     const id = `ER-${await t.next(ER_KIND, 0)}`; const at = isoUtc(t.now);
-    const zone = (await companyZoneIn(t)) ?? undefined;
     const x: EvidenceRequest = {
-      id, title: erTitle({ controlId, controlTitle, fw, ref, fwName }), controlId, controlTitle, fw: fw && ref ? fw : null, ref: fw && ref ? ref : null,
-      requester: me.name, requesterId: me.id, assignee: to.name, assigneeId: to.id, due, dueAt: endOfLocalDay(due, zone), instructions, types, status: "Open",
+      id, title: newTitle, controlId, controlTitle, fw: asked.fw, ref: asked.ref, ...(engagementId ? { engagementId, engagementName } : {}),
+      requester: me.name, requesterId: me.id, assignee: to.name, assigneeId: to.id, due, dueAt, dueTime, ...(auditor ? { byAuditor: true } : {}), instructions, types, status: "Open",
       evidenceIds: [], drafts: [], submissions: [], rejection: null, cancelled: null, events: [{ status: "Open", at, by: me.name }], notified: { reminder: null, overdue: null },
     };
     await t.insert(ER_KIND, id, x);
-    await t.audit("evidence.request.created", `${id}: ${x.title}; assigned to ${to.name} by ${me.name}; due ${due}${types.length ? `; expects ${types.join(", ")}` : ""}`, CAT);
+    await t.audit("evidence.request.created", `${id}: ${x.title}${engagementId ? `; for engagement ${engagementId} ${engagementName}` : ""}; assigned to ${to.name} by ${me.name}${auditor ? " (external auditor)" : ""}; due ${due}${dueTime ? ` at ${dueTime}` : ""}${types.length ? `; expects ${types.join(", ")}` : ""}`, CAT);
     await t.notify(to.id, `${me.name} asked you for evidence: ${x.title}, due ${due}.`, erPath(id));
-    return x;
+    mails = to.email ? [{ to: to.email, stage: "assigned", title: x.title, due: x.due, path: erPath(id) }] : [];
+    return { id, joined: false, title: x.title, due: x.due };
   });
-  await sendAll(d, me.tenantId, to.email ? [{ to: to.email, stage: "assigned", title: out.title, due: out.due, id: out.id }] : [], me.name, me.ip);
-  return { status: 201, body: { id: out.id } };
+  await sendAll(d, me.tenantId, mails, me.name, me.ip);
+  return out.joined ? { status: 200, body: { id: out.id, joined: true, outcome: `joined ${out.id}`, due: out.due } } : { status: 201, body: { id: out.id } };
+}
+
+/** Decision A: the acting external auditor joins an open request someone else made, for the same person and evidence. Refused without naming
+ *  it when something it names is outside their live scope; named when they already made or joined it. The earlier due date wins while it
+ *  waits for its assignee (the deadline under the company's setting now; the reminder and overdue notices start again). Audited
+ *  (evidence.request.joined, with the due date and the co-requesters before and after); the assignee and the requester are told. */
+async function joinIn(t: WsTx, rec: { data: EvidenceRequest; version: number }, scope: AuditorScope, note: string, due: string, people: Map<string, Person>) {
+  const me = t.actor; const x = rec.data; const at = isoUtc(t.now);
+  if (!erInScopeOf(scope, x)) invalid(ER_JOIN_HIDDEN); // every control and requirement it names must be theirs to see (deny by default)
+  if (x.requesterId === me.id || coOf(x, me.id)) invalid(erAlreadyYoursBlock(x.id));
+  const before = x.due; const moved = erEarlierDue(x, due);
+  x.coRequesters = [...(x.coRequesters ?? []), { userId: me.id, name: me.name, at, note, due }];
+  if (moved) { const dl = await deadlineIn(t, due); x.due = due; x.dueAt = dl.dueAt; x.dueTime = dl.dueTime; x.notified = { reminder: null, overdue: null }; }
+  const kept = moved ? `due ${before} → ${x.due}` : `due ${x.due} kept (${x.status === "Submitted" ? "already submitted" : due === before ? "the same date" : `${due} asked, later`})`;
+  x.events.push({ status: "Joined", at, by: me.name, note: `${me.name} joined as a co-requester; ${kept}` });
+  await t.update(ER_KIND, x.id, x, rec.version);
+  await t.audit("evidence.request.joined", `${x.id}: ${me.name} (external auditor) joined as a co-requester; ${kept}`, CAT, false, { record: { kind: ER_KIND, id: x.id } });
+  const when = moved ? ` The due date is now ${x.due}.` : "";
+  await t.notify(x.assigneeId, `${me.name} also asked you for ${x.title}. Read their note on the request.${when}`, erPath(x.id));
+  await t.notify(x.requesterId, `${me.name} (external auditor) joined your request ${x.id} for ${x.title}.${when}`, x.byAuditor ? requesterPath(x) : erPath(x.id));
+  const p = people.get(x.assigneeId);
+  return { title: x.title, due: x.due, mails: moved && p?.email ? [{ to: p.email, stage: "due-changed" as const, title: x.title, due: x.due, path: erPath(x.id) }] : [] };
 }
 
 /** The evidence a request produced, as the reviewer sees the SoD: the requests whose assignee may not review it. */
@@ -232,13 +383,15 @@ export async function onEvidenceReviewed(t: WsTx, e: Evidence, decision: "Accept
       await t.update(ER_KIND, id, x, rec.version);
       await t.audit("evidence.request.accepted", `${id}: ${e.id} v${e.ver} accepted by ${me.name}; request closed`, CAT, false, { record: { kind: ER_KIND, id } });
       await t.notify(x.assigneeId, `Accepted: your evidence for ${x.title}. The request is closed.`, erPath(id));
-      if (x.requesterId !== me.id) await t.notify(x.requesterId, `${me.name} accepted the evidence for ${x.title}. The request is closed.`, erPath(id));
+      if (x.requesterId !== me.id) await t.notify(x.requesterId, `${me.name} accepted the evidence for ${x.title}. The request is closed.`, requesterPath(x));
+      await tellCo(t, x, `${me.name} accepted the evidence for ${x.title}. The request is closed.`);
     } else {
       x.status = "Rejected"; x.rejection = { reason: note, by: me.name, byId: me.id, at, evidenceId: e.id }; x.events.push({ status: "Rejected", at, by: me.name, note });
       await t.update(ER_KIND, id, x, rec.version);
       await t.audit("evidence.request.returned", `${id}: ${e.id} v${e.ver} returned to ${x.assignee} by ${me.name}: ${note}`, CAT, false, { record: { kind: ER_KIND, id } });
       await t.notify(x.assigneeId, `Returned: ${x.title} needs changes. Read the reviewer's reason, then submit again.`, erPath(id));
-      if (x.requesterId !== me.id) await t.notify(x.requesterId, `${me.name} returned the evidence for ${x.title} to ${x.assignee}.`, erPath(id));
+      if (x.requesterId !== me.id) await t.notify(x.requesterId, `${me.name} returned the evidence for ${x.title} to ${x.assignee}.`, requesterPath(x));
+      await tellCo(t, x, `${me.name} returned the evidence for ${x.title} to ${x.assignee}.`);
     }
   }
 }
@@ -262,14 +415,23 @@ export function evidenceRequestRoutes(h: WsHelpers) {
 
   const list = wsRoute(h, null, async (d, _r, c) => {
     gate(c.actor); await sweep(d, c.actor);
-    return ok(await tx(d, c.actor, async (t) => ({
-      requests: (await t.list<EvidenceRequest>(ER_KIND)).map((x) => x.data).filter((x) => sees(c.actor, x)).map((x) => view(x, c.actor)).reverse(),
-      reminderDays: await reminderDaysIn(t), filesConfigured: d.files.configured, uploadMax: uploadLimitBytes(await uploadLimitMb(t)),
-    })));
+    const admin = !erCoAdminBlock(c.actor.role);
+    const people = erAuditor(c.actor.role) || admin ? await peopleOf(d, c.actor) : null;
+    return ok(await tx(d, c.actor, async (t) => {
+      const scope = await auditorScope(t); const liveIds = await liveEngagementIds(t);
+      return {
+        requests: (await t.list<EvidenceRequest>(ER_KIND)).map((x) => x.data).filter((x) => sees(c.actor, x, scope)).map((x) => view(x, c.actor, liveIds)).reverse(),
+        ...(await settingsIn(t)), filesConfigured: d.files.configured, uploadMax: uploadLimitBytes(await uploadLimitMb(t)),
+        // phase 4c: an external auditor gets no member list (GET ws/members): the people they may ask, by name and reference only
+        ...(people && erAuditor(c.actor.role) ? { assignees: assigneesFor(d, c.actor, people) } : {}),
+        // follow-up 3: for a company admin, the External Auditors who may be added to a request (member ids, as admins receive them)
+        ...(people && admin ? { auditors: await eligibleAuditorsIn(t, people) } : {}),
+      };
+    }));
   });
   const detail = wsRoute(h, null, async (d, r, c) => {
     gate(c.actor); const id = str(r.path[2], 20); await sweep(d, c.actor);
-    return ok(await tx(d, c.actor, async (t) => view((await request(t, c.actor, id)).data, c.actor)));
+    return ok(await tx(d, c.actor, async (t) => view((await request(t, c.actor, id)).data, c.actor, await liveEngagementIds(t))));
   });
   const create = wsRoute(h, null, async (d, r, c) => { gate(c.actor); return createRequest(d, c.actor, r.body); });
 
@@ -320,8 +482,8 @@ export function evidenceRequestRoutes(h: WsHelpers) {
 
   const action = wsRoute(h, null, async (d, r, c) => {
     gate(c.actor); const id = str(r.path[2], 20); const what = r.path[3]; const me = c.actor;
-    if (!["submit", "reassign", "cancel"].includes(what)) return missing("Action");
-    const people = what === "reassign" ? await peopleOf(d, me) : null;
+    if (!["submit", "reassign", "cancel", "withdraw"].includes(what)) return missing("Action");
+    const people = what === "reassign" || what === "submit" ? await peopleOf(d, me) : null;
     if (what === "submit") { // frozen populations (GAP-025): a new version of evidence an engagement holds is refused, as on the evidence page
       const evId = await tx(d, me, async (t) => (await request(t, me, id)).data.evidenceIds.at(-1) ?? null);
       if (evId) await assertNotFrozen(d, me, "evidence", evId, "new version (evidence request)");
@@ -356,9 +518,18 @@ export function evidenceRequestRoutes(h: WsHelpers) {
         ev.requestIds = [...new Set([...(ev.requestIds ?? []), id])];
         // the requester reviews it unless they contributed to it (the evidence rule); a named reviewer who now is a contributor is replaced
         const contributors = new Set([ev.byId, ...ev.history.map((h) => h.byId), ...ev.attachments.map((a) => a.byId)].filter(Boolean));
-        const reviewerOk = (uid: string | undefined) => !!uid && !contributors.has(uid) && uid !== x.assigneeId;
-        let reviewerSet = false;
-        if (!reviewerOk(ev.reviewer?.userId) && reviewerOk(x.requesterId)) { ev.reviewer = { userId: x.requesterId, name: x.requester, at, by: me.name, byId: me.id }; reviewerSet = true; }
+        const reviewerOk = (uid: string | undefined) => !!uid && !contributors.has(uid) && uid !== x.assigneeId && !(x.byAuditor && uid === x.requesterId) && !coOf(x, uid);
+        let reviewerSet: string | null = null; let reviewerCleared = false;
+        if (x.byAuditor) {
+          // phase 4c (independence): an external auditor never reviews. The control's owner does when they may review evidence (a company
+          // admin or owner, active) and are neither a contributor nor the assignee; otherwise a company admin assigns a reviewer.
+          if (!reviewerOk(ev.reviewer?.userId)) {
+            const ownerId = x.controlId ? (await t.get<Control>("control", x.controlId))?.data.ownerId ?? null : null;
+            const owner = ownerId ? people!.get(ownerId) : undefined;
+            if (owner && ["admin", "owner"].includes(owner.role) && reviewerOk(owner.id)) { ev.reviewer = { userId: owner.id, name: owner.name, at, by: me.name, byId: me.id }; reviewerSet = `${owner.name} (the owner of ${x.controlId})`; }
+            else if (ev.reviewer) { delete ev.reviewer; reviewerCleared = true; }
+          }
+        } else if (!reviewerOk(ev.reviewer?.userId) && reviewerOk(x.requesterId)) { ev.reviewer = { userId: x.requesterId, name: x.requester, at, by: me.name, byId: me.id }; reviewerSet = `${x.requester} (the requester of ${id})`; }
         if (created) {
           await t.insert("evidence", ev.id, ev);
           await t.audit("evidence.created", `${ev.id} v1 collected by ${me.name} for evidence request ${id}${ev.controls?.length ? `; supports ${ev.controls.join(", ")}` : ""}`);
@@ -367,21 +538,46 @@ export function evidenceRequestRoutes(h: WsHelpers) {
           await t.audit("evidence.version.created", `${ev.id} v${ev.ver} by ${me.name} for evidence request ${id}`);
         }
         for (const f of files) await t.audit("evidence.attachment.added", `${ev.id} v${ev.ver}: ${f.name} (${f.size}; malware scan: ${f.scan?.status ?? "Not scanned"}) from evidence request ${id}`, CAT, false, { record: { kind: "evidence", id: ev.id } });
-        if (reviewerSet) await t.audit("evidence.reviewer.assigned", `${ev.id} v${ev.ver}: ${x.requester} (the requester of ${id})`, CAT, false, { record: { kind: "evidence", id: ev.id } });
+        // decision B: what an engagement-level request produced is shared with its engagement, as management shares evidence (audited there);
+        // a completed engagement is locked, so nothing is added to it
+        let shared = "";
+        if (x.engagementId) {
+          const arec = await t.get<Audit>("audit", x.engagementId);
+          const r = arec ? await addShared(t, arec, "evidence", ev.id, `shared with the engagement on submission of evidence request ${id} by ${me.name}`) : "complete";
+          shared = r === "added" || r === "already" ? `; shared with ${x.engagementId}` : `; not shared with ${x.engagementId} (${r === "full" ? "it shares the most evidence allowed" : "the engagement is complete"})`;
+        }
+        if (reviewerSet) await t.audit("evidence.reviewer.assigned", `${ev.id} v${ev.ver}: ${reviewerSet}`, CAT, false, { record: { kind: "evidence", id: ev.id } });
+        if (reviewerCleared) await t.audit("evidence.reviewer.unassigned", `${ev.id} v${ev.ver}: the named reviewer may not review it now (a contributor or the assignee of ${id}); a company admin assigns one`, CAT, false, { record: { kind: "evidence", id: ev.id } });
         const from = x.status; x.status = "Submitted"; x.evidenceIds = [...new Set([...x.evidenceIds, ev.id])];
         x.submissions.push({ n: x.submissions.length + 1, at, by: me.name, byId: me.id, evidenceId: ev.id, ver: ev.ver, files: files.map((f) => ({ id: f.id, name: f.name })), note });
         x.events.push({ status: "Submitted", at, by: me.name, ...(note ? { note } : {}) });
         await t.update(ER_KIND, id, x, rec.version);
-        await t.audit("evidence.request.submitted", `${id}: ${from} → Submitted by ${me.name}; ${files.length} file${files.length === 1 ? "" : "s"} as ${ev.id} v${ev.ver}, waiting for review`, CAT);
-        await t.notify(x.requesterId, `${me.name} submitted evidence for ${x.title} (${ev.id}). It is waiting for review.`, `/ws/evidence/${ev.id}`);
+        await t.audit("evidence.request.submitted", `${id}: ${from} → Submitted by ${me.name}; ${files.length} file${files.length === 1 ? "" : "s"} as ${ev.id} v${ev.ver}, waiting for review${shared}`, CAT, false, { record: { kind: ER_KIND, id } });
+        await t.notify(x.requesterId, `${me.name} submitted evidence for ${x.title} (${ev.id}). It is waiting for review.`, x.byAuditor ? requesterPath(x) : `/ws/evidence/${ev.id}`);
+        await tellCo(t, x, `${me.name} submitted evidence for ${x.title} (${ev.id}). It is waiting for review.`);
         if (ev.reviewer?.userId && ev.reviewer.userId !== x.requesterId) await t.notify(ev.reviewer.userId, `${me.name} submitted evidence ${ev.id} for ${x.title}. Review it.`, `/ws/evidence/${ev.id}`);
+        else if (x.byAuditor && !ev.reviewer) { // nobody may review it yet: every company admin is told to assign a reviewer (My Work lists it too)
+          for (const p of people!.values()) if (p.role === "admin") await t.notify(p.id, `Evidence ${ev.id} for ${x.title} (requested by the external auditor ${x.requester}) needs a reviewer. Assign one.`, `/ws/evidence/${ev.id}`);
+        }
         return ok({ evidenceId: ev.id, ver: ev.ver });
       }
       const reason = txt(r.body.reason, 300); const rb = reasonBlock(reason);
+      if (what === "withdraw") { // decision A: a co-requester leaves the request (it stays for everyone else; its due date does not change back)
+        const mine = erCoRequesters(x).find((y) => y.userId === me.id);
+        refuse(erWithdrawBlock({ status: x.status, coRequester: !!mine }));
+        if (rb) invalid(rb);
+        mine!.withdrawn = { at, reason };
+        x.events.push({ status: "Withdrawn", at, by: me.name, note: reason });
+        await t.update(ER_KIND, id, x, rec.version);
+        await t.audit("evidence.request.withdrawn", `${id}: ${me.name} withdrew as a co-requester; due ${x.due} kept; reason: ${reason}`, CAT, false, { record: { kind: ER_KIND, id } });
+        await t.notify(x.requesterId, `${me.name} is no longer a co-requester of ${x.title} (${id}).`, x.byAuditor ? requesterPath(x) : erPath(id));
+        await t.notify(x.assigneeId, `${me.name} no longer needs ${x.title}. The request stays open for ${x.requester}.`, erPath(id));
+        return ok({ withdrawn: true });
+      }
       if (what === "reassign") {
         refuse(erReassignBlock({ status: x.status, requester: x.requesterId === me.id, role: me.role }));
         if (rb) invalid(rb);
-        const to = people!.get(str(r.body.assigneeId, 100)) ?? invalid("Choose who should provide the evidence: an active member of your company.");
+        const to = assigneeOf(d, me, people!, r.body.assigneeId) ?? invalid("Choose who should provide the evidence: an active member of your company.");
         refuse(erAssigneeBlock({ role: to.role, self: to.id === me.id, name: to.name }), to.id === x.assigneeId ? `${to.name} is already assigned.` : null);
         let due = x.due;
         if (r.body.due !== undefined && r.body.due !== "" && r.body.due !== x.due) {
@@ -390,7 +586,8 @@ export function evidenceRequestRoutes(h: WsHelpers) {
         }
         const old = { id: x.assigneeId, name: x.assignee }; drop = x.drafts.map((f) => f.path);
         x.drafts = []; x.assignee = to.name; x.assigneeId = to.id;
-        if (due !== x.due) { x.due = due; x.dueAt = endOfLocalDay(due, (await companyZoneIn(t)) ?? undefined); x.notified = { reminder: null, overdue: null }; }
+        // a new due date takes the company's setting as it is now (phase 4c); an unchanged one keeps its deadline
+        if (due !== x.due) { const dl = await deadlineIn(t, due); x.due = due; x.dueAt = dl.dueAt; x.dueTime = dl.dueTime; x.notified = { reminder: null, overdue: null }; }
         else x.notified = { ...x.notified, reminder: null }; // the new assignee gets their own reminder
         const from = x.status;
         if (x.status === "Overdue" && t.now < x.dueAt) x.status = x.rejection ? "Rejected" : "Open";
@@ -400,17 +597,21 @@ export function evidenceRequestRoutes(h: WsHelpers) {
         await t.audit("evidence.request.reassigned", `${id}: ${old.name} → ${to.name} by ${me.name}; due ${x.due}; reason: ${reason}${drop.length ? `; ${drop.length} unsubmitted file(s) of ${old.name} discarded` : ""}`, CAT);
         await t.notify(old.id, `${me.name} reassigned ${x.title} to someone else. You no longer need to provide it.`);
         await t.notify(to.id, `${me.name} asked you for evidence: ${x.title}, due ${x.due}.`, erPath(id));
-        if (to.email) mails = [{ to: to.email, stage: "assigned", title: x.title, due: x.due, id }];
+        await tellCo(t, x, `${me.name} reassigned ${x.title} to ${to.name}; due ${x.due}.`);
+        if (to.email) mails = [{ to: to.email, stage: "assigned", title: x.title, due: x.due, path: erPath(id) }];
         return ok({ assignee: to.name, status: x.status });
       }
-      // cancel
-      refuse(erCancelBlock({ status: x.status, requester: x.requesterId === me.id, role: me.role }));
+      // cancel: the requester; decision B: a company admin too when an external auditor asked for it and its engagement is no longer live
+      const orphan = !!x.engagementId && !!x.byAuditor && x.requesterId !== me.id && !(await engagementLive(t, x.engagementId));
+      refuse(erCancelBlock({ status: x.status, requester: x.requesterId === me.id, role: me.role, orphan }));
       if (rb) invalid(rb);
       const from = x.status; drop = x.drafts.map((f) => f.path); x.drafts = [];
       x.status = "Cancelled"; x.cancelled = { reason, by: me.name, byId: me.id, at }; x.events.push({ status: "Cancelled", at, by: me.name, note: reason });
       await t.update(ER_KIND, id, x, rec.version);
-      await t.audit("evidence.request.cancelled", `${id}: ${from} → Cancelled by ${me.name}; reason: ${reason}${drop.length ? `; ${drop.length} unsubmitted file(s) discarded` : ""}`, CAT);
+      await t.audit("evidence.request.cancelled", `${id}: ${from} → Cancelled by ${me.name}${orphan ? ` (company admin; engagement ${x.engagementId} no longer live)` : ""}; reason: ${reason}${drop.length ? `; ${drop.length} unsubmitted file(s) discarded` : ""}`, CAT);
       await t.notify(x.assigneeId, `${me.name} cancelled the request for ${x.title}. You no longer need to provide it.`, erPath(id));
+      if (orphan) await t.notify(x.requesterId, `${me.name} cancelled the request for ${x.title} (${id}).`); // they may no longer see it: no link
+      await tellCo(t, x, `${me.name} cancelled the request for ${x.title}.`);
       return ok({ status: "Cancelled" });
     });
     if (drop.length) await d.files.remove(drop).catch(() => undefined); // drafts never became evidence
@@ -418,33 +619,99 @@ export function evidenceRequestRoutes(h: WsHelpers) {
     return res;
   });
 
-  const settingsGet = wsRoute(h, null, async (d, _r, c) => { gate(c.actor); return ok({ reminderDays: await tx(d, c.actor, reminderDaysIn) }); });
+  /** Follow-up 3: a company admin adds an External Auditor to an open request as a co-requester (deny by default; see the header). */
+  const coAdd = wsRoute(h, null, async (d, r, c) => {
+    const me = c.actor; gate(me); refuse(erCoAdminBlock(me.role));
+    const id = str(r.path[2], 20);
+    const note = txt(r.body.note, ER_NOTE_MAX + 1); if (note.length > ER_NOTE_MAX) invalid(`A note can be at most ${ER_NOTE_MAX} characters.`);
+    const people = await peopleOf(d, me);
+    const who = people.get(str(r.body.auditorId, 100)) ?? invalid(ER_CO_PICK);
+    let mails: Mail[] = [];
+    const res = await tx(d, me, async (t) => {
+      const rec = await request(t, me, id); const x = rec.data; const at = isoUtc(t.now);
+      const scope = await auditorScopeOf(t, who.id); const inScope = erInScopeOf(scope, x);
+      const outside = inScope ? [] : erOutsideScope(scope, x);
+      const bad = erCoAddBlock({ status: x.status, name: who.name, auditor: who.role === "auditor", requester: x.requesterId === who.id, onIt: coOf(x, who.id),
+        live: scope.engagements.size > 0, outside: inScope ? [] : outside.length ? outside : ["this request"] });
+      if (bad) { if (!ER_LIVE.includes(x.status)) refuse(bad); invalid(bad); }
+      // an entry of theirs that withdrew or was removed is reactivated (the events and the audit log keep what happened before)
+      const prior = (x.coRequesters ?? []).filter((y) => y.userId === who.id).at(-1);
+      const again = prior ? `; added again (${prior.removed ? "removed" : "withdrew"} earlier)` : "";
+      const entry: ErCoRequester = { userId: who.id, name: who.name, at, note, due: x.due, withdrawn: null, removed: null, added: { by: me.name, byId: me.id, at } };
+      x.coRequesters = prior ? (x.coRequesters ?? []).map((y) => (y === prior ? entry : y)) : [...(x.coRequesters ?? []), entry];
+      x.events.push({ status: "Added", at, by: me.name, note: `${who.name} added as a co-requester${again}; due ${x.due} unchanged` });
+      await t.update(ER_KIND, x.id, x, rec.version);
+      await t.audit("evidence.request.coRequester.added", `${x.id}: ${who.name} (external auditor) added as a co-requester by ${me.name} (company admin)${again}; due ${x.due} unchanged${note ? "; with a note" : ""}`, CAT, false, { record: { kind: ER_KIND, id: x.id } });
+      await t.notify(who.id, `${me.name} added you to the evidence request ${x.id} for ${x.title}, due ${x.due}.`, erPathFor(x.id, "auditor"));
+      if (x.assigneeId !== me.id) await t.notify(x.assigneeId, `${me.name} added ${who.name} (external auditor) as a co-requester of ${x.title}.`, erPath(x.id));
+      if (x.requesterId !== me.id) await t.notify(x.requesterId, `${me.name} added ${who.name} (external auditor) as a co-requester of your request ${x.id} for ${x.title}.`, x.byAuditor ? requesterPath(x) : erPath(x.id));
+      if (who.email) mails = [{ to: who.email, stage: "co-requester-added", title: x.title, due: x.due, path: erPathFor(x.id, "auditor") }];
+      return ok({ added: who.name, due: x.due });
+    });
+    await sendAll(d, me.tenantId, mails, me.name, me.ip);
+    return res;
+  });
+  /** Follow-up 3: a company admin removes an auditor an admin added (by member id), with a reason: they no longer see the request. */
+  const coRemove = wsRoute(h, null, async (d, r, c) => {
+    const me = c.actor; gate(me); refuse(erCoAdminBlock(me.role));
+    const id = str(r.path[2], 20); const uid = str(r.path[4], 100);
+    const reason = txt(r.body.reason, 300);
+    return tx(d, me, async (t) => {
+      const rec = await request(t, me, id); const x = rec.data; const at = isoUtc(t.now);
+      const co = erCoRequesters(x).find((y) => y.userId === uid) ?? missing("Co-requester");
+      refuse(erCoRemoveBlock(co));
+      const rb = reasonBlock(reason); if (rb) invalid(rb);
+      co.removed = { by: me.name, byId: me.id, at, reason };
+      x.events.push({ status: "Removed", at, by: me.name, note: `${co.name} removed as a co-requester; due ${x.due} kept: ${reason}` });
+      await t.update(ER_KIND, x.id, x, rec.version);
+      await t.audit("evidence.request.coRequester.removed", `${x.id}: ${co.name} (external auditor) removed as a co-requester by ${me.name} (company admin); due ${x.due} kept; reason: ${reason}`, CAT, false, { record: { kind: ER_KIND, id: x.id } });
+      await t.notify(co.userId, `${me.name} removed you from the evidence request ${x.id} for ${x.title}. You no longer see it.`); // no link: they cannot open it now
+      if (x.assigneeId !== me.id) await t.notify(x.assigneeId, `${me.name} removed ${co.name} (external auditor) from ${x.title}.`, erPath(x.id));
+      if (x.requesterId !== me.id) await t.notify(x.requesterId, `${me.name} removed ${co.name} (external auditor) from your request ${x.id} for ${x.title}.`, x.byAuditor ? requesterPath(x) : erPath(x.id));
+      return ok({ removed: co.name });
+    });
+  });
+
+  const settingsGet = wsRoute(h, null, async (d, _r, c) => { gate(c.actor); return ok(await tx(d, c.actor, settingsIn)); });
+  /** A company admin changes the reminder lead time and/or when Overdue starts (phase 4c), audited with the values before and after. A new
+   *  `overdueAt` applies to requests made, or whose due date changes, from now on: existing deadlines stay as they are. */
   const settingsSet = wsRoute(h, null, async (d, r, c) => {
-    refuse(c.actor.role === "admin" ? null : "Only a company admin can change evidence request reminders.");
-    const v = r.body.reminderDays;
-    if (!Number.isInteger(v) || (v as number) < ER_REMINDER.min || (v as number) > ER_REMINDER.max) invalid(`Choose from ${ER_REMINDER.min} (no reminder) to ${ER_REMINDER.max} days.`);
+    refuse(c.actor.role === "admin" ? null : "Only a company admin can change evidence request settings.");
+    const v = r.body.reminderDays; const o = r.body.overdueAt;
+    if (v === undefined && o === undefined) invalid("Choose a setting to change.");
+    if (v !== undefined && (!Number.isInteger(v) || (v as number) < ER_REMINDER.min || (v as number) > ER_REMINDER.max)) invalid(`Choose from ${ER_REMINDER.min} (no reminder) to ${ER_REMINDER.max} days.`);
+    const overdueAt = o === undefined ? undefined : erOverdueAtOf(o) ?? invalid(ER_OVERDUE_AT_BAD);
     return ok(await tx(d, c.actor, async (t) => {
-      const rec = await t.get<ErSettings>(SETTINGS.kind, SETTINGS.id); const before = erReminderDays(rec?.data.reminderDays); const to = v as number;
-      if (before === to) return { reminderDays: to };
-      const data: ErSettings = { reminderDays: to, changedBy: t.actor.name, changedAt: t.now };
+      const rec = await t.get<ErSettings>(SETTINGS.kind, SETTINGS.id); const before = await settingsIn(t);
+      const after = { reminderDays: v === undefined ? before.reminderDays : (v as number), overdueAt: overdueAt ?? before.overdueAt };
+      const changes: Record<string, { from: unknown; to: unknown }> = {}; const words: string[] = [];
+      if (after.reminderDays !== before.reminderDays) { changes.reminderDays = { from: before.reminderDays, to: after.reminderDays }; words.push(`Reminder before the due date: ${before.reminderDays} → ${after.reminderDays} day(s)${after.reminderDays === 0 ? " (off)" : ""}`); }
+      if (after.overdueAt !== before.overdueAt) {
+        changes.overdueAt = { from: before.overdueAt, to: after.overdueAt };
+        words.push(`Overdue from: ${erOverdueAtText(before.overdueAt)} → ${erOverdueAtText(after.overdueAt)} (${(await companyZoneIn(t)) ?? "UTC"}; for requests made or given a new due date from now on)`);
+      }
+      if (!words.length) return after;
+      const data: ErSettings = { ...after, changedBy: t.actor.name, changedAt: t.now };
       if (rec) await t.update(SETTINGS.kind, SETTINGS.id, data, rec.version); else await t.insert(SETTINGS.kind, SETTINGS.id, data);
-      await t.audit("evidence.request.settings.changed", `Reminder before the due date: ${before} → ${to} day(s)${to === 0 ? " (off)" : ""}`, "Security", false, { record: null, changes: { reminderDays: { from: before, to } } });
-      return { reminderDays: to };
+      await t.audit("evidence.request.settings.changed", words.join("; "), "Security", false, { record: null, changes });
+      return after;
     }));
   });
 
-  // the upload route comes before ":what" so that "files" is never taken for an action
+  // the upload and co-requester routes come before ":what" so that "files" or "co-requesters" is never taken for an action
   return {
     "GET ws/data/evidence-requests": list, "GET ws/evidence-requests/:id": detail, "POST ws/evidence-requests": create,
+    "POST ws/evidence-requests/:id/co-requesters": coAdd, "POST ws/evidence-requests/:id/co-requesters/:ref/remove": coRemove,
     "POST ws/evidence-requests/:id/files": upload, "POST ws/evidence-requests/:id/files/:fileId/:what": fileAction, "POST ws/evidence-requests/:id/:what": action,
     "GET ws/evidence-request-settings": settingsGet, "POST ws/evidence-request-settings": settingsSet,
   };
 }
 
 /** WS4: a request's files for the viewer or a download, with the same checks as reading the request: the request must be visible to the
- *  person, and someone outside the Evidence library opens only the files they uploaded themselves (drafts, or files they submitted). */
+ *  person, and someone outside the Evidence library opens only the files they uploaded themselves (drafts, or files they submitted); an
+ *  external auditor the files submitted for a request they made, while it is in their live scope. */
 export const evidenceRequestFiles: FileSurfaceDef = {
-  mod: "work",
+  mod: ["work", "evidence"], // phase 4c: an external auditor's own requests are under Evidence
   async find(t: WsTx, a: Actor, id: string, fileId: string) {
     const rec = await request(t, a, id); const x = rec.data; const lib = erLibrary(a.role);
     const draft = x.drafts.find((f) => f.id === fileId);
@@ -453,7 +720,8 @@ export const evidenceRequestFiles: FileSurfaceDef = {
       return { surface: "evidence-request", recordId: id, recordVersion: rec.version, recordLabel: "(not submitted)", fileId, name: draft.name, path: draft.path, sha256: draft.sha256, cat: CAT };
     }
     const sub = x.submissions.find((s) => s.files.some((f) => f.id === fileId));
-    if (!sub || (!lib && sub.byId !== a.id)) missing("File");
+    // an external auditor reaches only their own request in scope (request() above): the files submitted for it, never drafts
+    if (!sub || (!lib && sub.byId !== a.id && !erAuditor(a.role))) missing("File");
     const ev = await t.get<Evidence>("evidence", sub!.evidenceId);
     const f = ev ? [...ev.data.attachments, ...(ev.data.retained ?? [])].find((y) => y.id === fileId) : undefined;
     if (!f) missing("File");

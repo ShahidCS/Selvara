@@ -223,7 +223,7 @@ function ReqRow({ fwId, r }: { fwId: string; r: string[] }) {
                     <StatusChip s={c.status} />
                     <span style={{ display: "inline-flex", gap: 4 }}>
                       {/* WS4: a mapped control that needs evidence can be asked for it, for this requirement */}
-                      {c.status === "Needs evidence" && !whyCannotRequest() ? <button className="btn btn-ghost sm" style={{ minHeight: 28, padding: "0 8px" }} onClick={() => openRequestEvidence(L, { controlId: c.id, fw: fwId, ref: id, label: `${c.id} ${c.title}, for ${id}` })} aria-label={`Request evidence for ${c.id}`}>Request evidence</button> : null}
+                      {c.status === "Needs evidence" && !whyCannotRequest() && inAuditorScope("controls", c.id) ? <button className="btn btn-ghost sm" style={{ minHeight: 28, padding: "0 8px" }} onClick={() => openRequestEvidence(L, { controlId: c.id, fw: fwId, ref: id, label: `${c.id} ${c.title}, for ${id}` })} aria-label={`Request evidence for ${c.id}`}>Request evidence</button> : null}
                       {admin ? <button className="btn btn-ghost sm" style={{ minHeight: 28, padding: "0 8px" }} onClick={() => mapCtrl(c.id)} aria-label={`Remove ${c.id} from ${id}`}>Remove</button> : null}
                     </span>
                   </li>
@@ -233,7 +233,11 @@ function ReqRow({ fwId, r }: { fwId: string; r: string[] }) {
           </div>
           {mod ? <div style={{ fontSize: ".75rem", color: "var(--warn-ink)" }}>Mapping edited by {mod.by} on <When at={mod.date} />; draft until compliance review.</div> : null}
           {naRec ? <div style={{ background: "var(--surface-2)", borderRadius: 8, padding: "8px 12px", fontSize: ".8125rem", color: "var(--ink-2)" }}>Not applicable: {naRec.reason} ({naRec.by}, <When at={naRec.date} />)</div> : null}
-          {history ? <div><button className="btn btn-ghost sm" onClick={() => openActivity(L, "fw-req", `${fwId}:${id}`, `${id} mappings`)} aria-label={`Activity of requirement ${id}`}><Icon name="log" />Activity</button></div> : null}
+          {history || !whyCannotRequest() ? <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+            {history ? <button className="btn btn-ghost sm" onClick={() => openActivity(L, "fw-req", `${fwId}:${id}`, `${id} mappings`)} aria-label={`Activity of requirement ${id}`}><Icon name="log" />Activity</button> : null}
+            {/* WS4, phase 4c: evidence for the requirement itself (an external auditor too, for their engagement's framework) */}
+            {!whyCannotRequest() ? <button className="btn btn-ghost sm" onClick={() => openRequestEvidence(L, { fw: fwId, ref: id, label: `${id} ${title}` })} aria-label={`Request evidence for requirement ${id}`}><Icon name="evidence" />Request evidence</button> : null}
+          </div> : null}
           {admin ? (
             <div style={{ display: "flex", flexDirection: "column", gap: 8, borderTop: "1px dashed var(--line-2)", paddingTop: 10, marginTop: 2 }}>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "flex-end" }}>

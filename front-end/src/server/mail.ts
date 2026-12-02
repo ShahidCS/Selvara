@@ -56,9 +56,10 @@ export type Template =
   | { t: "help-question"; ref: string; company: string; subject: string; link: string }
   | { t: "help-answered"; ref: string; subject: string; link: string }
   | { t: "audit-checkpoint"; date: string; scopes: number; kid: string; json: string }
-  /* WS4: an evidence request assigned, a reminder before its due date, and its due date passed. Only the title, the due date and the link:
+  /* WS4: an evidence request assigned, a reminder before its due date, its due date passed, and (phase 4c follow-up) an earlier due date.
+     Only the title, the due date and the link:
      never the instructions, the files or anyone's note (owner's rule). */
-  | { t: "evidence-request"; stage: "assigned" | "reminder" | "overdue"; title: string; due: string; link: string };
+  | { t: "evidence-request"; stage: "assigned" | "reminder" | "overdue" | "due-changed" | "co-requester-added"; title: string; due: string; link: string };
 function render(m: Template): { subject: string; lines: string[]; link: string; button: string; foot?: string; pre?: string } {
   switch (m.t) {
     case "invite": return { subject: `${clip(m.company, 80)} invited you to Selvara`, lines: [`${clip(m.company, 80)} invited you to join its Selvara workspace as ${clip(m.role, 30)}.`, `The link works once, with this email address, until ${m.expires}.`], link: m.link, button: "Accept the invitation" };
@@ -79,6 +80,10 @@ function render(m: Template): { subject: string; lines: string[]; link: string; 
       const title = clip(m.title, 160);
       if (m.stage === "assigned") return { subject: `Evidence requested: ${title}`, lines: [`You are asked for evidence: ${title}.`, `Due ${m.due}.`], link: m.link, button: "Open the request" };
       if (m.stage === "reminder") return { subject: `Reminder: evidence due ${m.due}`, lines: [`Reminder: ${title}.`, `Due ${m.due}.`], link: m.link, button: "Open the request" };
+      // phase 4c follow-up: an earlier due date asked for by a co-requester (the request itself is unchanged otherwise)
+      if (m.stage === "due-changed") return { subject: `New due date: evidence due ${m.due}`, lines: [`The due date of ${title} is now earlier.`, `Due ${m.due}.`], link: m.link, button: "Open the request" };
+      // phase 4c follow-up 3: a company admin added an external auditor to a request as a co-requester (never the admin's note)
+      if (m.stage === "co-requester-added") return { subject: `Added to an evidence request: ${title}`, lines: [`You were added as a co-requester of: ${title}.`, `Due ${m.due}.`], link: m.link, button: "Open the request" };
       return { subject: `Overdue: evidence was due ${m.due}`, lines: [`Overdue: ${title}.`, `It was due ${m.due}.`], link: m.link, button: "Open the request" };
     }
     case "invoice": return { subject: `Selvara invoice ${m.id}${m.resent ? " (copy)" : ""}`, lines: [`Invoice ${m.id} for ${m.amount} is due on ${m.due}.`, "Your company admins can see it and pay it in Selvara, under Billing & Invoices."], link: m.link, button: "Open Billing & Invoices" };

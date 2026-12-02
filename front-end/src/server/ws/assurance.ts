@@ -234,7 +234,7 @@ export function assuranceRoutes(h: WsHelpers) {
     const id = str(r.path[2], 40); const action = r.path[3]; const me = c.actor;
     await hide(d, c, "controls", id, "Control");
     // WS4: "Request evidence" creates an evidence request for this control (also the Controls bulk action); asking changes nothing on the control
-    if (action === "evidence-request") return createRequest(d, me, { ...r.body, controlId: id, fw: undefined, ref: undefined });
+    if (action === "evidence-request") return createRequest(d, me, { ...r.body, controlId: id, fw: undefined, ref: undefined, engagementId: undefined, title: undefined });
     await assertNotFrozen(d, me, "control", id, `control ${action}`); // GAP-025
     return tx(d, c, async (t) => {
       const rec = await control(t, id); const x = rec.data; const isOwner = x.ownerId === me.id;

@@ -8,7 +8,8 @@ import { bumpData } from "@/lib/store";
 import { API_BASE, API_MODE, ApiError } from "@/services/http";
 import { wsPost } from "@/services/ws";
 
-export interface BulkItem { id: string; ok: boolean; status?: number; error?: string }
+/** `outcome`: what was done when it was not the usual change (an external auditor's evidence request "joined ER-4"). */
+export interface BulkItem { id: string; ok: boolean; status?: number; error?: string; outcome?: string }
 export interface BulkOutcome { done: number; failed: number; results: BulkItem[] }
 const reason = (e: unknown) => (e instanceof SodError || (e instanceof ApiError && e.status > 0 && e.status < 500) ? (e as Error).message : "Not done.");
 
@@ -18,8 +19,9 @@ export function runBulk(action: string, label: string, ids: string[], params: Re
     const results: BulkItem[] = [];
     for (const id of ids) {
       try {
-        const out = await one(id) as { ok?: boolean; msg?: string } | undefined;
-        if (out && typeof out === "object" && out.ok === false) results.push({ id, ok: false, error: out.msg || "Not done." }); else results.push({ id, ok: true });
+        const out = await one(id) as { ok?: boolean; msg?: string; outcome?: string } | undefined;
+        if (out && typeof out === "object" && out.ok === false) results.push({ id, ok: false, error: out.msg || "Not done." });
+        else results.push({ id, ok: true, ...(out && typeof out === "object" && typeof out.outcome === "string" ? { outcome: out.outcome } : {}) });
       } catch (e) { results.push({ id, ok: false, error: reason(e) }); }
     }
     const done = results.filter((x) => x.ok).length;

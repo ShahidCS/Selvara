@@ -24,3 +24,5 @@
 2. Adding a framework with a name that slugs to an existing id is blocked ("already in the library"); custom ids are derived from the short name. No uniqueness check beyond that.
 
 **Phase 4 (WS4)**: on a requirement, each mapped control with the status Needs evidence offers **Request evidence** (Company Admins and Owners): an evidence request naming the control and the requirement. The page stays open; the toast names the request.
+
+**Phase 4c (WS4)**: an open requirement also offers **Request evidence** for the requirement itself (no control), next to Activity. An **External Auditor** sees it on their engagement's framework, and the mapped-control button only for controls shared with the engagement; the server checks the scope.

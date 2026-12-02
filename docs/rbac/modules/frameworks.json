@@ -822,7 +822,7 @@
         },
         {
           "file": "front-end/src/server/ws/activity.ts",
-          "find": "if (!activityRoleAllowed(c.actor.role, kind) || !modAllowed(c.actor.role, k.mod)) return err(403, \"Not permitted.\");",
+          "find": "if (!activityRoleAllowed(c.actor.role, kind) || !activityModAllowed(kind, (m) => modAllowed(c.actor.role, m))) return err(403, \"Not permitted.\");",
           "what": "403 for a role without the whole record's view or the module"
         },
         {
@@ -852,19 +852,19 @@
         "owner": "Y",
         "analyst": "N",
         "employee": "N",
-        "auditor": "N",
+        "auditor": "C",
         "vendor": "N",
         "viewer": "N"
       },
       "notes": {
-        "admin": "On a requirement, each mapped control that needs evidence offers Request evidence: an evidence request naming the control and the requirement.",
+        "admin": "On a requirement, each mapped control that needs evidence offers Request evidence (an evidence request naming the control and the requirement); phase 4c: the requirement itself offers Request evidence too.",
         "owner": "Same as admin.",
-        "auditor": "Never (no evidence requests for external auditors)."
+        "auditor": "Phase 4c: for their engagement's framework, and a mapped control only when it is shared with the engagement; the server checks the scope (404 outside it)."
       },
       "sources": [
         {
           "file": "front-end/src/features/frameworks/FwDetail.tsx",
-          "find": "{c.status === \"Needs evidence\" && !whyCannotRequest() ?",
+          "find": "{c.status === \"Needs evidence\" && !whyCannotRequest() && inAuditorScope(\"controls\", c.id) ?",
           "what": "the button on mapped controls that need evidence"
         },
         {

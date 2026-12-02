@@ -102,6 +102,15 @@ export async function actionableFor(d: Deps, t: WsTx, me: Actor): Promise<Action
     if ((await requestsOfEvidence(t, e)).some((q) => q.assigneeId === me.id)) continue;
     tasks.push({ id: `review:${e.id}`, kind: "evidence-review", title: `Review evidence ${e.id} ${e.name}`, detail: `v${e.ver}, collected by ${e.by}`, path: `/ws/evidence/${e.id}`, due: null, decision: true, sev: "Medium" });
   }
+  // phase 4c: evidence an external auditor's request produced that nobody may review yet (the control's owner could not): a company admin
+  // assigns a reviewer (never the auditor, a contributor or the request's assignee: the reviewer route checks it)
+  if (role === "admin" && can("evidence")) {
+    const byAuditor = new Set((await t.list<EvidenceRequest>("evidence-request")).filter((x) => x.data.byAuditor).map((x) => x.id));
+    if (byAuditor.size) for (const { data: e } of await t.list<Evidence>("evidence")) {
+      if (e.reviewer?.userId || e.review.status !== "Pending review" || !(e.requestIds ?? []).some((id) => byAuditor.has(id))) continue;
+      tasks.push({ id: `assign-reviewer:${e.id}`, kind: "evidence-review", title: `Assign a reviewer: evidence ${e.id} ${e.name}`, detail: `v${e.ver}, for an external auditor's evidence request; collected by ${e.by}`, path: `/ws/evidence/${e.id}`, due: null, decision: false, sev: "Medium" });
+    }
+  }
   return actionable(tasks, acks, today);
 }
 
