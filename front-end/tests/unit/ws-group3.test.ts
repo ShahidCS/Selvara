@@ -239,8 +239,10 @@ describe("risk register", () => {
     const list = await risks(jordan.cookie); expect(list.snapshots[0]).not.toHaveProperty("content");
     const full = body<{ sha256: string; content: { id: string }[] }>(await call("GET", `ws/risks/snapshots/${list.snapshots[0].id}`, {}, jordan.cookie));
     expect(full.content[0].id).toBe("RK-01"); expect(full.sha256.startsWith(s.hash)).toBe(true);
-    expect((await call("POST", "ws/exports", { action: "risk.register.exported" }, ana.cookie)).status).toBe(204);
-    expect(log("risk.register.exported")[0].target).toBe("1 risks");
+    // WS3: the register is exported by the server, with the company's export permission (analysts may not by default)
+    expect((await call("POST", "ws/exports/risks", {}, ana.cookie)).status).toBe(403);
+    expect((await call("POST", "ws/exports/risks", {}, jordan.cookie)).status).toBe(200);
+    expect(log("data.exported")[0].target).toMatch(/^Risk register: 1 of 1 rows, CSV/);
   });
 
   it("import: new rows apply at once; updates wait for a different admin; rows are checked again; never sets a status", async () => {

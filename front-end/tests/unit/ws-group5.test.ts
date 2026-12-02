@@ -46,6 +46,8 @@ async function signIn(email: string) {
 }
 const log = (action: string) => store.auditLog.filter((x) => x.action === action);
 const body = <T,>(r: Res) => r.body as T;
+/** WS3: the audit log's exports need a fresh step-up (an authenticator code with the password), used once. */
+const su = async (email: string, cookie: string) => body<{ token: string }>(await call("POST", "me/step-up", { purpose: "export:auditlog", method: "totp", password: PW, code: await code(email) }, cookie)).token;
 
 
 const day = (n: number) => new Date(clock + n * 86400_000).toISOString().slice(0, 10);
@@ -147,15 +149,16 @@ describe("company audit log", () => {
     expect(d1.entries.every((e) => !/other\.example/.test(JSON.stringify(e)))).toBe(true);
     expect(body<{ intact: boolean }>(await call("POST", "ws/auditlog/verify", {}, jordan.cookie)).intact).toBe(true);
     expect(body<{ verification: { by: string; firstBad: number | null } }>(await call("GET", "ws/data/auditlog", {}, jordan.cookie)).verification).toMatchObject({ by: "Jordan Avery", firstBad: null });
-    const f = body<{ fileName: string; content: string }>(await call("POST", "ws/auditlog/exports", { format: "csv" }, jordan.cookie));
+    const f = body<{ fileName: string; content: string }>(await call("POST", "ws/auditlog/exports", { format: "csv", stepUp: await su("jordan@acme.example", jordan.cookie) }, jordan.cookie));
     expect(f.fileName).toBe("workspace-audit-log.csv"); expect(f.content).toMatch(/audit\.created/);
-    const p = body<{ content: string }>(await call("POST", "ws/auditlog/packages", {}, jordan.cookie));
+    const p = body<{ content: string }>(await call("POST", "ws/auditlog/packages", { stepUp: await su("jordan@acme.example", jordan.cookie) }, jordan.cookie));
     expect(JSON.parse(p.content).manifest.sha256).toMatch(/^[0-9a-f]{64}$/);
-    for (let i = 0; i < 8; i++) await call("POST", "ws/auditlog/exports", { format: "json" }, jordan.cookie);
-    expect((await call("POST", "ws/auditlog/exports", { format: "json" }, jordan.cookie)).body).toEqual({ error: "At most 10 exports an hour. Try again later." });
+    for (let i = 0; i < 8; i++) await call("POST", "ws/auditlog/exports", { format: "json", stepUp: await su("jordan@acme.example", jordan.cookie) }, jordan.cookie);
+    expect((await call("POST", "ws/auditlog/exports", { format: "json", stepUp: await su("jordan@acme.example", jordan.cookie) }, jordan.cookie)).body).toEqual({ error: "At most 10 exports an hour. Try again later." });
     for (const a of ["auditlog.chain.verified", "auditlog.exported", "evidence.package.generated"]) expect(log(a).length, a).toBeGreaterThan(0);
     const other = await member("zed@other.example", "admin", "Zed Other", OTHER);
     expect(body<{ entries: { action: string }[] }>(await call("GET", "ws/data/auditlog", {}, other.cookie)).entries.some((e) => e.action === "audit.created")).toBe(false);
-    expect((await call("POST", "ws/exports", { action: "ropa.exported", target: "csv" }, jordan.cookie)).status).toBe(204);
+    // WS3: the RoPA register is a server-built export now (POST ws/exports/ropa, step-up); the browser-built kind is refused
+    expect((await call("POST", "ws/exports", { action: "ropa.exported", target: "csv" }, jordan.cookie)).status).toBe(400);
   });
 });

@@ -30,7 +30,7 @@ export const CLOSURE_REC = CLOSURE_KIND;
 export const EXPORT_WINDOW_MS = 30 * 86_400_000;
 export const CLOSE_SYSTEM: PActor = { id: null, name: "Company closure job", ip: "system", system: "retention-purge" };
 /** Routes a session in a closing company's export window may use besides reads (GET): the exports, recorded in the company's log. */
-export const CLOSING_WRITES = new Set(["POST ws/exports", "POST ws/auditlog/exports", "POST ws/auditlog/packages", "POST ws/auditlog/verify", "POST ws/auditlog/checkpoint", "POST auth/sign-out", "POST me/reauth"]);
+export const CLOSING_WRITES = new Set(["POST ws/exports", "POST ws/exports/:dataset", "POST me/step-up/options", "POST me/step-up", "POST ws/auditlog/exports", "POST ws/auditlog/packages", "POST ws/auditlog/verify", "POST ws/auditlog/checkpoint", "POST auth/sign-out", "POST me/reauth"]);
 export const closingOnly = (until: number) => `This company is closing. Until ${new Date(until).toISOString().slice(0, 16).replace("T", " ")} UTC its admins and owners can only read and export its data.`;
 
 export interface ClosureRecord {

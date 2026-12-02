@@ -35,6 +35,9 @@ import { WsRefused, type Actor, type CompanyAuditEntry, type Rec, type WsTx } fr
 import { EXPECTED_HEAD_FORMAT, anchorText, chainText, headCsvLine, parseExpectedHead } from "@/lib/auditHead";
 import { REFUSAL_TEXT, checkpointLineText, lineReason } from "@/lib/auditCheckpoint";
 import { verifyHere } from "../checkpoint";
+import { csvCell } from "@/lib/format";
+import { exportPurpose } from "@/lib/exportPolicy";
+import { exportGate } from "./exportSettings";
 
 export const AUDIT_STAGES = ["Planned", "Fieldwork", "Reporting", "Complete"] as const;
 export const AUDIT_FWS = ["ISO 27001", "SOC 2", "GDPR", "PCI DSS", "NIST CSF", "-"] as const;
@@ -381,8 +384,10 @@ export function auditRoutes(h: WsHelpers) {
   }));
 
   /* ----- the company audit log (company admins) ----- */
-  const logRoute = (fn: (d: Deps, t: WsTx, b: Record<string, unknown>, q: Record<string, unknown>) => Promise<unknown>) => wsRoute(h, "auditlog", async (d, r, c) => {
+  const logRoute = (fn: (d: Deps, t: WsTx, b: Record<string, unknown>, q: Record<string, unknown>) => Promise<unknown>, exporting = false) => wsRoute(h, "auditlog", async (d, r, c) => {
     refuse(roleBlock(c.actor.role, "reading the audit log", "admin"));
+    // WS3: the log's own exports (with their chain heads) pass the company's export permission for the audit log and a fresh step-up
+    if (exporting) { const gate = await exportGate(d, r, c, "auditlog", exportPurpose("auditlog")); if (gate) return gate; }
     return tx(d, c, async (t) => ok(await fn(d, t, r.body, r.body)));
   });
   const shape = (e: CompanyAuditEntry) => ({ seq: e.chainN, at: new Date(e.at).toISOString().slice(0, 16).replace("T", " "), /** WS7: the instant, shown in the reader's zone */ atMs: e.at, actor: e.actor, action: e.action, target: e.target, cat: e.cat, hash: e.hash, prev: e.prevHash,
@@ -435,12 +440,12 @@ export function auditRoutes(h: WsHelpers) {
     const format = str(b.format, 4); if (format !== "json" && format !== "csv") invalid("Choose JSON or CSV.");
     await exportLimit(t);
     const rows = await newest(t); const chainHead = await t.auditHead(); // GAP-069: the head the file was taken from
-    const cell = (v: unknown) => { let s = String(v ?? ""); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+    const cell = csvCell; // the shared formula guard (lib/format.ts), as every other export
     const content = format === "json" ? JSON.stringify({ chainHead, entries: rows.map(shape) }, null, 2)
       : ["chain_n,at,actor,action,target,cat,hash,prev_hash,hash_v,pii_hash,redacted", ...rows.map((e) => [e.chainN, new Date(e.at).toISOString(), e.actor, e.action, e.target, e.cat, e.hash, e.prevHash, e.v ?? 1, e.piiHash ?? "", e.redacted ? "yes" : ""].map(cell).join(",")), headCsvLine(chainHead)].join("\r\n");
     await t.audit("auditlog.exported", `${rows.length} entries, ${format.toUpperCase()}; chain head ${chainHead.n}`, "System");
     return { fileName: `workspace-audit-log.${format}`, type: format === "json" ? "application/json" : "text/csv", content, chainHead };
-  });
+  }, true);
   const pack = logRoute(async (_d, t) => {
     await exportLimit(t);
     const rows = (await newest(t)).map(shape).reverse();
@@ -451,7 +456,7 @@ export function auditRoutes(h: WsHelpers) {
     await t.audit("evidence.package.generated", `${id}, ${rows.length} entries, SHA-256 ${sha}; chain head ${chainHead.n}`, "System");
     return { fileName: `${id}.json`, chainHead, content: JSON.stringify({ package: id, generated: at, generatedBy: t.actor.name, entries: rows, manifest: { algorithm: "SHA-256", entries: rows.length, sha256: sha, firstBad: await t.auditVerify(), chainHead },
       note: "Evidence package for an auditor. manifest.sha256 is the SHA-256 of JSON.stringify(entries) (compact, no spaces); each entry also carries the server's own hash chain. Entries with v 2 hash piiHash (a salted hash of actor, target and client address) in place of those fields; redacted entries had a person erased (EDGE-19). manifest.chainHead is the head of the company's chain when the package was made: keep it outside Selvara; a company admin can later check the log still contains it (Audit log, Chain integrity), which detects entries removed or rewritten since." }, null, 2) };
-  });
+  }, true);
 
   return {
     "GET ws/data/audits": data, "POST ws/audits": create,

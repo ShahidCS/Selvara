@@ -31,6 +31,8 @@ async function call(method: string, path: string, body: Record<string, unknown> 
 }
 const cookieOf = (res: Res) => res.cookies?.[0]?.match(new RegExp(`${COOKIE}=([^;]*)`))?.[1] || "";
 const body = <T,>(r: Res) => r.body as T;
+/** WS3: the audit log's exports need a fresh step-up (an authenticator code with the password), used once. */
+const su = async (email: string, cookie: string) => body<{ token: string }>(await call("POST", "me/step-up", { purpose: "export:auditlog", method: "totp", password: PW, code: await code(email) }, cookie)).token;
 const err = (r: Res) => (r.body as { error?: string }).error ?? "";
 const log = (action: string) => store.auditLog.filter((x) => x.action === action);
 async function code(email: string) {
@@ -169,14 +171,14 @@ describe("the platform chain's head goes out with exports and is checked (GAP-06
 describe("the company chain's head goes out with every export, package and engagement report (GAP-069)", () => {
   it("JSON and CSV exports, the evidence package and the report carry it; verify takes it back", async () => {
     const jordan = await member("jordan@acme.example", "admin", "Jordan Avery"); const owen = await member("owen@acme.example", "owner", "Owen Hart");
-    const json = body<{ content: string; chainHead: Head }>(await call("POST", "ws/auditlog/exports", { format: "json" }, jordan.cookie));
+    const json = body<{ content: string; chainHead: Head }>(await call("POST", "ws/auditlog/exports", { format: "json", stepUp: await su("jordan@acme.example", jordan.cookie) }, jordan.cookie));
     const parsed = JSON.parse(json.content) as { chainHead: Head; entries: { seq: number; hash: string }[] };
     expect(parsed.chainHead).toEqual(json.chainHead); expect(parsed.chainHead).toMatchObject({ scope: ACME, hash: expect.stringMatching(/^[0-9a-f]{64}$/) });
     expect(parsed.entries.find((e) => e.seq === parsed.chainHead.n)?.hash).toBe(parsed.chainHead.hash); // the newest exported entry is the head
-    const csv = body<{ content: string }>(await call("POST", "ws/auditlog/exports", { format: "csv" }, jordan.cookie)).content.split("\r\n");
+    const csv = body<{ content: string }>(await call("POST", "ws/auditlog/exports", { format: "csv", stepUp: await su("jordan@acme.example", jordan.cookie) }, jordan.cookie)).content.split("\r\n");
     expect(csv[0]).toBe("chain_n,at,actor,action,target,cat,hash,prev_hash,hash_v,pii_hash,redacted");
     expect(csv[csv.length - 1]).toMatch(/^# chain head: scope [0-9a-f-]{36}, entry \d+, hash [0-9a-f]{64}, recorded \d{4}-/);
-    const pkg = JSON.parse(body<{ content: string }>(await call("POST", "ws/auditlog/packages", {}, jordan.cookie)).content) as { manifest: { chainHead: Head; firstBad: number | null } };
+    const pkg = JSON.parse(body<{ content: string }>(await call("POST", "ws/auditlog/packages", { stepUp: await su("jordan@acme.example", jordan.cookie) }, jordan.cookie)).content) as { manifest: { chainHead: Head; firstBad: number | null } };
     expect(pkg.manifest.chainHead).toMatchObject({ scope: ACME, n: expect.any(Number), hash: expect.stringMatching(/^[0-9a-f]{64}$/) }); expect(pkg.manifest.firstBad).toBeNull();
     const { id } = body<{ id: string }>(await call("POST", "ws/audits", { name: "Internal GDPR review" }, owen.cookie));
     const report = body<{ content: string }>(await call("POST", `ws/audits/${id}/report`, {}, owen.cookie)).content;
@@ -189,7 +191,7 @@ describe("the company chain's head goes out with every export, package and engag
   });
   it("removing the company's newest entries is reported, and the exported head is no longer found", async () => {
     const jordan = await member("jordan@acme.example", "admin", "Jordan Avery");
-    const head = body<{ chainHead: Head }>(await call("POST", "ws/auditlog/exports", { format: "json" }, jordan.cookie)).chainHead;
+    const head = body<{ chainHead: Head }>(await call("POST", "ws/auditlog/exports", { format: "json", stepUp: await su("jordan@acme.example", jordan.cookie) }, jordan.cookie)).chainHead;
     const mine = store.auditLog.filter((x) => x.tenantId === ACME);
     for (const x of mine.slice(head.n - 1)) store.auditLog.splice(store.auditLog.indexOf(x), 1); // the exported head and everything after it
     const v = body<Check>(await call("POST", "ws/auditlog/verify", { expectedHead: { n: head.n, hash: head.hash } }, jordan.cookie));

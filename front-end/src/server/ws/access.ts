@@ -152,6 +152,36 @@ export function accessRoutes(h: WsHelpers) {
       return ok({ id });
     });
   });
+  /** WS3 (decision D6): "Start recertification" on the selected accounts of the inventory: one access review (the same model as above) holding
+   *  the selected grants, with the same rules as starting a review (an admin or owner; a review with privileged accounts is completed by
+   *  someone other than its creator). Each grant is reported on its own (not found, already in an open review) and each one added is audited
+   *  on the grant (access.recertification.started). */
+  const recertify = wsRoute(h, "access", async (d, r, c) => {
+    refuse(roleBlock(c.actor.role, "starting an access review", "admin", "owner"));
+    const ids = Array.isArray(r.body.ids) ? [...new Set((r.body.ids as unknown[]).map((x) => str(x, 20)).filter(Boolean))] : [];
+    if (!ids.length) invalid("Select at least one account."); if (ids.length > 100) invalid("Select at most 100 accounts at a time.");
+    const me = c.actor;
+    return tx(d, c, async (t) => {
+      const grants = new Map((await t.list<Grant>("grant")).map((x) => [x.data.id, x.data]));
+      const open = (await t.list<AccessReview>("access-review")).map((x) => x.data).filter((v) => v.status === "Open");
+      const inReview = (gid: string) => open.find((v) => v.accounts.some((a) => a.grantId === gid));
+      const results: { id: string; ok: boolean; status: number; error?: string }[] = []; const picked: Grant[] = [];
+      for (const id of ids) {
+        const g = grants.get(id); const busy = g ? inReview(id) : null;
+        if (!g) results.push({ id, ok: false, status: 404, error: "Grant not found." });
+        else if (busy) results.push({ id, ok: false, status: 409, error: `Already in an open access review (${busy.id} ${busy.name}).` });
+        else { picked.push(g); results.push({ id, ok: true, status: 200 }); }
+      }
+      if (!picked.length) return ok({ review: null, done: 0, failed: results.length, results });
+      const name = txt(r.body.name, 120) || `Recertification ${new Date(t.now).toISOString().slice(0, 10)}`;
+      const rid = `REV-${await t.next("access-review", 100)}`;
+      await t.insert("access-review", rid, { id: rid, name, scope: "Selected accounts", status: "Open", createdBy: me.name, createdById: me.id, at: t.now,
+        accounts: picked.map((g, i) => ({ id: `${rid}-${i + 1}`, grantId: g.id, userId: g.userId, user: g.user, system: g.system, level: g.level, decision: "" })) } satisfies AccessReview);
+      await t.audit("access.review.created", `${name}; by ${me.name}; selected accounts; ${picked.length} account(s) frozen`, "Access", false, { record: { kind: "access-review", id: rid } });
+      for (const g of picked) await t.audit("access.recertification.started", `${g.user} → ${g.system} (${g.level}); review ${rid} by ${me.name}`, "Access", false, { record: { kind: "grant", id: g.id } });
+      return ok({ review: rid, done: picked.length, failed: results.length - picked.length, results });
+    });
+  });
   const reviewDecide = wsRoute(h, "access", async (d, r, c) => {
     refuse(roleBlock(c.actor.role, "deciding access", "admin", "owner"));
     const decision = str(r.body.decision, 10); if (decision !== "Keep" && decision !== "Revoke") invalid("Choose Keep or Revoke.");
@@ -186,7 +216,7 @@ export function accessRoutes(h: WsHelpers) {
   return {
     "GET ws/data/access": data, "POST ws/access/requests": request, "POST ws/access/requests/:id/decision": decide,
     "POST ws/access/grants": grantAdd, "POST ws/access/grants/:id/revoke": grantRevoke,
-    "POST ws/access/reviews": reviewCreate, "POST ws/access/reviews/:id/accounts/:index/decision": reviewDecide, "POST ws/access/reviews/:id/complete": reviewComplete,
+    "POST ws/access/reviews": reviewCreate, "POST ws/access/recertifications": recertify, "POST ws/access/reviews/:id/accounts/:index/decision": reviewDecide, "POST ws/access/reviews/:id/complete": reviewComplete,
   };
 }
 /** Second approvals that ran out: the request expires too (recorded once, as the system). */

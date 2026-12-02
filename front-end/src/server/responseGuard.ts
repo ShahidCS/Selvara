@@ -41,6 +41,7 @@ export const ALLOWED: Record<string, readonly string[]> = {
   "POST ws/api-keys": ["full"], // a read key is issued at once (no approval needed) and shown once
   "POST ws/api-keys/:id/reveal": ["full"], // the key, shown once to the admin who requested it
   "POST ws/webhooks/:id/secret": ["secret"], // the signing secret, shown once to the admin who added the endpoint
+  "POST me/step-up": ["token"], // WS3: the step-up token, bound to this session and one action, used once within 5 minutes (server/stepup.ts)
   // a file preview's text (email, CSV, TXT) is the stored file's own content, served only after the same checks as its download
   "GET files/:surface/:record/:file/:as": ["content"], "GET trust-public/:ref/files/:id/:as": ["content"], "GET vendor-portal/files/:q/:as": ["content"],
 };
