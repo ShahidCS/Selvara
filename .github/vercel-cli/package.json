@@ -8,9 +8,10 @@
   "overrides": {
     "js-yaml": "^4.3.2",
     "smol-toml": "^1.9.1",
-    "tar": "^7.5.22",
+    "tar": "8.0.4",
     "ajv": "^8.20.0",
     "cross-spawn": "^7.1.0",
+    "ws": "8.23.0",
     "@vercel/node": {
       "path-to-regexp": "6.3.0"
     },
@@ -39,5 +40,5 @@
       }
     }
   },
-  "_overrides_comment": "Patched versions of vulnerable transitive dependencies, restricted to the SAME major version each package is already on (so behaviour cannot change). Remaining advisories need a different major version and are tracked in audit-baseline.json. Verified: the CLI installs, runs and completes 'vercel build' for this project with these pins."
+  "_overrides_comment": "Patched versions of vulnerable transitive dependencies, restricted to the SAME major version each package is already on (so behaviour cannot change). One owner-approved exception: tar is forced to 8.0.4 (the CLI's packages ask for 7.x) because nine HIGH advisories in tar 7 are fixed only in 8.x (approved 2026-12-02; 'vercel build' verified locally with it). Remaining advisories need a different major version and are tracked in audit-baseline.json. Verified: the CLI installs, runs and completes 'vercel build' for this project with these pins."
 }
