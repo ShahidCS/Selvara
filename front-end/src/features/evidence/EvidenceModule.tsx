@@ -101,9 +101,10 @@ function RequestsView({ seg }: { seg: React.ReactNode }) {
   const days = useSyncExternalStore(erMeta.subscribe, () => erMeta.get().reminderDays, () => erMeta.get().reminderDays);
   const cols: DTColumn<EvRequest>[] = [
     { key: "id", header: "ID", nowrap: true, value: (x) => x.id, locked: true, render: (x) => <span className="strong num">{x.id}</span> },
-    { key: "title", header: "Request", value: (x) => x.title, render: (x) => x.title },
+    // phase 4c follow-up: an engagement-level request names its engagement; a joined one its co-requesters
+    { key: "title", header: "Request", value: (x) => x.title, render: (x) => <>{x.title}{x.engagementId ? <div className="sub" data-testid="er-row-engagement"><Icon name="audits" /> Engagement {x.engagementId} {x.engagementName}</div> : null}</> },
     { key: "assignee", header: "Assigned to", value: (x) => x.assignee, render: (x) => <Person name={x.assignee} /> },
-    { key: "requester", header: "Requested by", value: (x) => x.requester, render: (x) => x.requester },
+    { key: "requester", header: "Requested by", value: (x) => x.requester, render: (x) => { const co = (x.coRequesters ?? []).filter((c) => !c.withdrawn); return <>{x.requester}{co.length ? <div className="sub">and {co.map((c) => c.name).join(", ")}</div> : null}</>; } },
     { key: "due", header: "Due", value: (x) => x.due, sortBy: (x) => x.dueAt, render: (x) => x.dueTime ? <When at={x.dueAt} /> : x.due },
     { key: "status", header: "Status", value: (x) => x.status, render: (x) => <ErStatusChip s={x.status} /> },
   ];
@@ -112,7 +113,7 @@ function RequestsView({ seg }: { seg: React.ReactNode }) {
   return (
     <Page mod="evidence" acts={askWhy ? undefined : <button className="btn btn-primary" onClick={() => openRequestEvidence(L, {}, (rid) => go(requestPath(encodeURIComponent(rid))))}><Icon name="user" />Request evidence</button>}>
       {seg}
-      {auditor ? <p className="field help" style={{ margin: 0 }}>{askWhy ?? "The requests you made for your engagements' controls and requirements. Someone at the company reviews what is submitted: an external auditor never reviews it."}</p> : null}
+      {auditor ? <p className="field help" style={{ margin: 0 }}>{askWhy ?? "The requests you made or joined for your engagements, their controls and requirements. Someone at the company reviews what is submitted: an external auditor never reviews it."}</p> : null}
       <KpiStrip label="Evidence request summary">
         <KpiTile label="Open" value={n("Open") + n("Rejected")} caption="Waiting for the assignee" />
         <KpiTile label="Overdue" value={n("Overdue")} delta={n("Overdue") ? { tone: "bad", text: "Past due" } : undefined} caption="Past their due date" />
@@ -128,9 +129,9 @@ function RequestsView({ seg }: { seg: React.ReactNode }) {
       ) : null}
       {role.replace(/\d+$/, "") === "admin" ? <OverdueSetting /> : null}
       <div className="card"><div className="c-body flush scroll" style={{ padding: 0 }}>
-        <DataTable<EvRequest> id="evidence-requests" label="Evidence requests" rows={rows} rowKey={(x) => x.id} columns={cols} searchText={(x) => `${x.id} ${x.title} ${x.assignee} ${x.requester}`}
+        <DataTable<EvRequest> id="evidence-requests" label="Evidence requests" rows={rows} rowKey={(x) => x.id} columns={cols} searchText={(x) => `${x.id} ${x.title} ${x.assignee} ${x.requester} ${x.engagementId ?? ""} ${x.engagementName ?? ""}`}
           tabs={ER_STATUSES.map((s) => ({ key: s, label: s === "Rejected" ? "Returned" : s, match: (x: EvRequest) => x.status === s }))}
-          onOpen={(x) => go(requestPath(encodeURIComponent(x.id)))} emptyText={auditor ? "You have not requested evidence yet. Open a control or requirement of your engagement and choose Request evidence." : "No evidence requests yet. Ask a colleague for evidence with Request evidence."} />
+          onOpen={(x) => go(requestPath(encodeURIComponent(x.id)))} emptyText={auditor ? "You have not requested evidence yet. Open your engagement, or a control or requirement of it, and choose Request evidence." : "No evidence requests yet. Ask a colleague for evidence with Request evidence."} />
       </div></div>
     </Page>
   );

@@ -1,8 +1,9 @@
 /* WS4: one evidence request as a page (`/ws/work/ER-n`; an external auditor's at `/ws/evidence/ER-n`, phase 4c): what is asked, by whom and
    by when (the exact deadline when the company set a time of day); the assignee's files and submission; the requester's reassign and cancel;
    the request's Activity. A person outside the Evidence library sees only their own request and uploads (the server sends nothing else); an
-   external auditor sees the requests they made and the files submitted for them. Every action asks the service, which the server checks
-   again (production). */
+   external auditor sees the requests they made or joined and the files submitted for them. Phase 4c follow-up: co-requesters and their
+   notes (a co-requester may withdraw), the engagement of an engagement-level request (a company admin may cancel one whose engagement is no
+   longer live). Every action asks the service, which the server checks again (production). */
 import { useState, useSyncExternalStore } from "react";
 import { DocGrid, Empty, Icon, Page, When } from "@/components/ui";
 import { Attachment } from "@/components/kit/Attachment";
@@ -23,7 +24,7 @@ import { acceptFor } from "@/lib/uploadPolicy";
 import { memberFile } from "@/services/files";
 import { stampsOf } from "@/services/activity";
 import { wsMeta } from "@/services/ws";
-import { cancelRequest, dayAhead, discardDraft, findRequest, reassignRequest, submitRequest, uploadToRequest, viewOf, whyCannot, youOf, type ErFile, type ErPerson, type EvRequest } from "@/services/evidenceRequests";
+import { cancelRequest, dayAhead, discardDraft, findRequest, orphanOf, reassignRequest, submitRequest, uploadToRequest, viewOf, whyCannot, withdrawFromRequest, youOf, type ErFile, type ErPerson, type EvRequest } from "@/services/evidenceRequests";
 
 const daysLeft = (dueAt: number) => Math.ceil((dueAt - Date.now()) / 86_400_000);
 
@@ -36,20 +37,28 @@ export function EvidenceRequestPage({ id }: { id: string }) {
   if (!found) return <Page title="Evidence request not found" back={back}><Empty icon="evidence" title="No such request">There is no evidence request &ldquo;{id}&rdquo; for you. It may have been reassigned to someone else, or the link may be wrong.</Empty></Page>;
   const x = viewOf(found); const you = youOf(found);
   const upWhy = whyCannot(found, "upload"); const subWhy = whyCannot(found, "submit"); const reWhy = whyCannot(found, "reassign"); const caWhy = whyCannot(found, "cancel");
+  const coList = x.coRequesters ?? []; const coLive = coList.filter((c) => !c.withdrawn);
+  const orphan = orphanOf(found); const adminCancel = !you.requester && orphan && role.replace(/\d+$/, "") === "admin"; // decision B
+  const canAudits = modAllowed(role, "ws", "audits");
   const left = daysLeft(x.dueAt); const canControls = modAllowed(role, "ws", "controls"); const canEvidence = modAllowed(role, "ws", "evidence") && !auditor; // an auditor sees evidence only when shared
   const fileRef = (f: ErFile) => {
     const name = safeFileName(f.name);
     return API_ON ? { name, base: memberFile("evidence-request", id, f.id), can: f.can }
       : { name, local: demoFile(f.localId), onLocal: (as: "view" | "download") => wsLog(as === "view" ? "file.viewed" : "file.downloaded", `${id}: ${name} (this browser tab)`, "Control") };
   };
-  const cancel = () => askReason(L, { title: "Cancel request", label: "Why is it cancelled?", confirm: "Cancel request", danger: true, intro: <>The assignee, {x.assignee}, is told. Evidence already submitted stays.</>,
+  const cancel = () => askReason(L, { title: "Cancel request", label: "Why is it cancelled?", confirm: "Cancel request", danger: true,
+    intro: <>The assignee, {x.assignee}{coLive.length ? <>, and the co-requesters ({coLive.map((c) => c.name).join(", ")})</> : null}{adminCancel ? <>, and {x.requester}</> : null} are told. Evidence already submitted stays.</>,
     run: async (reason) => { await cancelRequest(id, reason); return "Request cancelled"; } });
+  const withdraw = () => askReason(L, { title: "Withdraw from this request", label: "Why do you no longer need it?", confirm: "Withdraw", danger: true,
+    intro: <>{x.requester} and {x.assignee} are told. The request stays open for {x.requester}, with its due date. You no longer see it afterwards.</>,
+    run: async (reason) => { await withdrawFromRequest(id, reason); go(back.href); return "You withdrew from the request"; } });
   const reassign = () => L.openModal("Reassign request", (close) => <Reassign x={x} close={close} toast={L.toast} />);
 
   return (
     <Page title={x.title} sub={`${x.id}, requested by ${x.requester}, assigned to ${x.assignee}`} back={back} status={<ErStatusChip s={x.status} />} acts={<>
       {you.requester ? <button className="btn btn-secondary" disabled={!!reWhy} title={reWhy || undefined} onClick={reassign}><Icon name="user" />Reassign</button> : null}
-      {you.requester ? <button className="btn btn-ghost" disabled={!!caWhy} title={caWhy || undefined} onClick={cancel}><Icon name="x" />Cancel request</button> : null}
+      {you.requester || adminCancel ? <button className="btn btn-ghost" disabled={!!caWhy} title={caWhy || undefined} onClick={cancel}><Icon name="x" />Cancel request</button> : null}
+      {you.coRequester ? <button className="btn btn-ghost" disabled={!!whyCannot(found, "withdraw")} title={whyCannot(found, "withdraw") || undefined} onClick={withdraw}><Icon name="x" />Withdraw</button> : null}
     </>}>
       <RecordTabs kind="evidence-request" id={id} stamps={stampsOf("evidence-request", x, API_ON)}>
       <div className="scroll rec-scroll">
@@ -58,12 +67,33 @@ export function EvidenceRequestPage({ id }: { id: string }) {
         ) : null}
         {x.status === "Cancelled" ? <div className="banner info" role="status"><Icon name="x" /> <strong>Cancelled by {x.cancelled?.by}</strong>: {x.cancelled?.reason}</div> : null}
         {x.status === "Accepted" ? <div className="banner info" role="status"><Icon name="check" /> <strong>Accepted.</strong> The request is closed.</div> : null}
+        {orphan && ["Open", "Rejected", "Overdue", "Submitted"].includes(x.status) && !auditor ? (
+          <div className="banner info" role="status" data-testid="er-orphan"><Icon name="audits" /> <strong>The engagement is no longer live.</strong> Its external auditor no longer sees this request. A company admin may cancel it.</div>
+        ) : null}
         <div className="rec-grid">
           <div className="rec-main">
             <div className="card"><div className="c-head"><h2>What is asked</h2></div><div className="c-body">
               <p style={{ marginTop: 0, whiteSpace: "pre-wrap" }} data-testid="er-instructions">{x.instructions}</p>
               <p className="field help" style={{ margin: 0 }}>{x.types.length ? `Expected file types: ${x.types.join(", ")}.` : "Any file type allowed for evidence."}</p>
             </div></div>
+
+            {coList.length ? (
+              <div className="card" data-testid="er-co"><div className="c-head"><h2>Also requested by</h2><span className="sub">{coLive.length}</span></div><div className="c-body">
+                <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gap: 10 }}>
+                  {coList.map((c, i) => (
+                    <li key={i} style={{ borderBottom: "1px solid var(--line)", paddingBottom: 8 }}>
+                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "baseline" }}>
+                        <strong>{c.name}</strong><span className="sub">joined <When at={c.at} />; asked for <When at={c.due} /></span>
+                        {c.withdrawn ? <span className="tag"><Icon name="x" /> Withdrawn</span> : null}
+                      </div>
+                      <p style={{ margin: "4px 0 0", whiteSpace: "pre-wrap" }}>{c.note}</p>
+                      {c.withdrawn ? <p className="field help" style={{ margin: "4px 0 0" }}>Withdrew <When at={c.withdrawn.at} />: {c.withdrawn.reason}</p> : null}
+                    </li>
+                  ))}
+                </ul>
+                <p className="field help" style={{ margin: "8px 0 0" }}>An external auditor who asked {x.assignee} for the same evidence joins this request instead of making another one. The earlier due date applies until the evidence is submitted.</p>
+              </div></div>
+            ) : null}
 
             {you.assignee || x.drafts.length ? (
               <div className="card" data-testid="er-files"><div className="c-head"><h2>Your files</h2><span className="sub">{x.drafts.length}</span></div><div className="c-body">
@@ -98,7 +128,9 @@ export function EvidenceRequestPage({ id }: { id: string }) {
                 <dt>Due</dt><dd data-testid="er-due">{x.dueTime ? <When at={x.dueAt} /> : <><When at={x.due} /><span className="sub">, end of day</span></>}{["Open", "Rejected"].includes(x.status) ? <span className="sub"> ({left > 0 ? `${left} day${left === 1 ? "" : "s"} left` : "due today"})</span> : null}</dd>
                 {x.controlId ? <><dt>Control</dt><dd>{canControls ? <a href={`/ws/controls/${encodeURIComponent(x.controlId)}`} onClick={(e) => { e.preventDefault(); go(`/ws/controls/${encodeURIComponent(x.controlId!)}`); }}>{x.controlId}</a> : x.controlId} {x.controlTitle}</dd></> : null}
                 {x.fw && x.ref ? <><dt>Requirement</dt><dd>{x.ref} ({x.fw})</dd></> : null}
-                <dt>Requested by</dt><dd>{x.requester}</dd><dt>Assigned to</dt><dd>{x.assignee}</dd><dt>ID</dt><dd className="num">{x.id}</dd>
+                {x.engagementId ? <><dt>Engagement</dt><dd data-testid="er-engagement">{canAudits && !orphan ? <a href={`/ws/audits/${encodeURIComponent(x.engagementId)}`} onClick={(e) => { e.preventDefault(); go(`/ws/audits/${encodeURIComponent(x.engagementId!)}`); }}>{x.engagementId}</a> : x.engagementId} {x.engagementName}</dd></> : null}
+                <dt>Requested by</dt><dd>{x.requester}</dd>
+                {coLive.length ? <><dt>Co-requesters</dt><dd>{coLive.map((c) => c.name).join(", ")}</dd></> : null}<dt>Assigned to</dt><dd>{x.assignee}</dd><dt>ID</dt><dd className="num">{x.id}</dd>
               </dl>
             </div></div>
             <div className="card"><div className="c-head"><h2>Timeline</h2></div><div className="c-body">
