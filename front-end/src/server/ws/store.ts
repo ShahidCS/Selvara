@@ -10,6 +10,7 @@ import type { AuditRow, Store } from "../types";
 import type { MemoryStore } from "../memory";
 import type { ChainCheck, ChainHead, ExpectedHead } from "@/lib/auditHead";
 import { Tracker, approvalRecord, type AuditExtra } from "./structured";
+import { compileWhere, type Where } from "./fields";
 
 /** The database's chain check (0020) as the server returns it. */
 export const chainCheckOf = (c: Record<string, unknown>): ChainCheck => {
@@ -51,6 +52,17 @@ export class WsTooLarge extends WsRefused {
 }
 /** The most open (pending, not expired) four-eyes requests of a module's kinds one read returns; more is refused (WsTooLarge), never cut. */
 export const PENDING_APPROVALS_MAX = 2000;
+/** Paging phase 1a: the most records `find` returns unless the caller asks for fewer (at most FIND_LIMIT_MAX); more is refused, never cut. */
+export const FIND_MAX = 2000; export const FIND_LIMIT_MAX = 5000;
+/** Paging phase 1a: `scan` reads this many records a statement by default (1 to 1,000), and refuses more than SCAN_MAX in one scan by default. */
+export const SCAN_BATCH = 500; export const SCAN_MAX = 20_000;
+/** Paging phase 1a: `getMany` looks ids up this many at a time. */
+export const MANY_CHUNK = 500;
+export interface FindOptions { /** default FIND_MAX */ limit?: number; /** by (created, id): oldest first (default) or newest first */ order?: "asc" | "desc" }
+export interface ScanOptions { /** records a statement, default SCAN_BATCH */ batch?: number; /** default SCAN_MAX */ max?: number; order?: "asc" | "desc" }
+/** A scan's callback: return false to stop early. */
+export type ScanFn<T> = (batch: Rec<T>[]) => unknown;
+const clampInt = (v: unknown, lo: number, hi: number, dflt: number) => { const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, Math.floor(n))) : dflt; };
 
 export interface WsTx {
   readonly actor: Actor;
@@ -62,6 +74,20 @@ export interface WsTx {
   update(kind: string, id: string, data: object, version: number): Promise<void>;
   /** Marks the record removed (it stays, for the audit trail). */
   remove(kind: string, id: string, version: number): Promise<void>;
+  /* Paging phase 1a: targeted reads. Each statement keeps `list`'s scoping exactly (this company, this kind, not removed) in the same unit of
+     work, orders by (created, id) with ids compared as the "C" collation does (code points), and names the records it read to the tracker
+     (structured audit entries). A where names fields of the reviewed registry only (fields.ts); values are parameters. None is cut short. */
+  /** The records of `kind` with these ids (not removed, no lock), oldest first; ids that are not there are left out. */
+  getMany<T = Record<string, unknown>>(kind: string, ids: readonly string[]): Promise<Rec<T>[]>;
+  /** Every record of `kind` that matches `where`; more than `limit` (default FIND_MAX) is refused (WsTooLarge), never cut. */
+  find<T = Record<string, unknown>>(kind: string, where: Where, opts?: FindOptions): Promise<Rec<T>[]>;
+  /** Whether any record of `kind` matches `where`. */
+  exists(kind: string, where: Where): Promise<boolean>;
+  /** How many records of `kind` match `where` (all of them without one). */
+  count(kind: string, where?: Where): Promise<number>;
+  /** Calls `fn` with the matching records a batch at a time (keyset on created and id; a record changed meanwhile keeps its place), until
+   *  they are all read or `fn` returns false; returns how many were read. More than `max` (default SCAN_MAX) is refused (WsTooLarge). */
+  scan<T = Record<string, unknown>>(kind: string, where: Where, fn: ScanFn<T>, opts?: ScanOptions): Promise<number>;
   /** The next number of a per-company sequence, starting after `start`. */
   next(kind: string, start: number): Promise<number>;
   /** An entry in the company's log; `system` attributes it to "System" (an expiry noticed during someone else's action). WS7: the entry
@@ -147,6 +173,55 @@ export class PgWsStore implements WsStore {
             const r = all.slice(0, WS_LIST_LIMIT);
             track.list(kind, r.map((x) => String(x.id)));
             return r.map((x) => recOf<R>(x));
+          },
+          async getMany<R>(kind: string, ids: readonly string[]) {
+            checkKind(kind);
+            const want = [...new Set(ids.filter((x) => typeof x === "string" && x.length > 0 && x.length <= 160))]; const rows: Record<string, unknown>[] = [];
+            for (let i = 0; i < want.length; i += MANY_CHUNK) {
+              rows.push(...await q.query(`${SEL} where w.tenant_id = $1 and w.kind = $2 and w.deleted_ms is null and w.id = any($3::text[]) order by w.created_ms, w.id collate "C"`,
+                [actor.tenantId, kind, want.slice(i, i + MANY_CHUNK)]));
+            }
+            rows.sort((a, b) => Number(a.created_ms) - Number(b.created_ms) || cmpC(String(a.id), String(b.id))); // one order across chunks
+            track.list(kind, rows.map((x) => String(x.id)));
+            return rows.map((x) => recOf<R>(x));
+          },
+          async find<R>(kind: string, where: Where, opts: FindOptions = {}) {
+            checkKind(kind); const limit = clampInt(opts.limit, 1, FIND_LIMIT_MAX, FIND_MAX); const c = compileWhere(kind, where, 4);
+            const args = [actor.tenantId, kind, limit + 1, ...c.args];
+            const r = opts.order === "desc"
+              ? await q.query(`${SEL} where w.tenant_id = $1 and w.kind = $2 and w.deleted_ms is null${c.sql} order by w.created_ms desc, w.id collate "C" desc limit $3`, args)
+              : await q.query(`${SEL} where w.tenant_id = $1 and w.kind = $2 and w.deleted_ms is null${c.sql} order by w.created_ms, w.id collate "C" limit $3`, args);
+            if (r.length > limit) throw new WsTooLarge("find", kind, limit);
+            track.list(kind, r.map((x) => String(x.id)));
+            return r.map((x) => recOf<R>(x));
+          },
+          async exists(kind, where) {
+            checkKind(kind); const c = compileWhere(kind, where, 3);
+            const r = await q.query<{ x: boolean }>(`select exists (select 1 from ws_records w where w.tenant_id = $1 and w.kind = $2 and w.deleted_ms is null${c.sql}) as x`, [actor.tenantId, kind, ...c.args]);
+            return r[0]?.x === true;
+          },
+          async count(kind, where = {}) {
+            checkKind(kind); const c = compileWhere(kind, where, 3);
+            const r = await q.query<{ n: string }>(`select count(*) as n from ws_records w where w.tenant_id = $1 and w.kind = $2 and w.deleted_ms is null${c.sql}`, [actor.tenantId, kind, ...c.args]);
+            return Number(r[0]?.n ?? 0);
+          },
+          async scan<R>(kind: string, where: Where, fn: ScanFn<R>, opts: ScanOptions = {}) {
+            checkKind(kind); const c = compileWhere(kind, where, 6);
+            const batch = clampInt(opts.batch, 1, 1000, SCAN_BATCH); const max = clampInt(opts.max, 1, 1_000_000, SCAN_MAX);
+            let seen = 0; let after: [string, string] | null = null;
+            for (;;) {
+              const ask = Math.min(batch, max - seen + 1); const args = [actor.tenantId, kind, ask, after?.[0] ?? null, after?.[1] ?? null, ...c.args];
+              const r = opts.order === "desc"
+                ? await q.query(`${SEL} where w.tenant_id = $1 and w.kind = $2 and w.deleted_ms is null
+                    and ($4::bigint is null or w.created_ms < $4 or (w.created_ms = $4 and w.id collate "C" < $5::text))${c.sql} order by w.created_ms desc, w.id collate "C" desc limit $3`, args)
+                : await q.query(`${SEL} where w.tenant_id = $1 and w.kind = $2 and w.deleted_ms is null
+                    and ($4::bigint is null or w.created_ms > $4 or (w.created_ms = $4 and w.id collate "C" > $5::text))${c.sql} order by w.created_ms, w.id collate "C" limit $3`, args);
+              if (seen + r.length > max) throw new WsTooLarge("scan", kind, max);
+              if (!r.length) return seen;
+              seen += r.length; const last = r[r.length - 1]; after = [String(last.created_ms), String(last.id)];
+              track.list(kind, r.map((x) => String(x.id)));
+              if ((await fn(r.map((x) => recOf<R>(x)))) === false || r.length < ask) return seen;
+            }
           },
           async insert(kind, id, data) {
             checkKind(kind);
@@ -239,6 +314,7 @@ export const cmpC = (a: string, b: string): number => {
   return a.length === b.length ? 0 : a.length < b.length ? -1 : 1;
 };
 const byCreated = (a: { createdAt: number; id: string }, b: { createdAt: number; id: string }) => a.createdAt - b.createdAt || cmpC(a.id, b.id);
+const byRow = (a: { created: number; id: string }, b: { created: number; id: string }) => a.created - b.created || cmpC(a.id, b.id);
 /** A stand-in row, with the stamps the database keeps (0008, 0025). */
 interface MemRow { tenantId: string; kind: string; id: string; data: unknown; version: number; created: number; createdBy?: string | null; updated?: number; updatedBy?: string | null; deleted?: number; backfilled?: boolean }
 /** In-memory workspace storage for the server tests. A unit of work that throws leaves nothing behind (its company's state is restored). */
@@ -259,6 +335,10 @@ export class MemoryWsStore implements WsStore {
     const pending: AuditRow[] = []; const pending2: { userId: string; text: string; link: string | null }[] = [];
     const track = new Tracker(); const by = isUuid(actor.id) ? actor.id : null; // as the database's stamp trigger (0025): the session's person
     const nameOf = async (id: string | null | undefined) => (id ? (await store.profileById(id))?.person ?? null : null);
+    /** This company's records of `kind`, not removed, that pass `test`, in (created, id) order with ids compared by code point ("C"). */
+    const matching = (kind: string, test: (data: Record<string, unknown>, id: string) => boolean) => [...st.rows.values()]
+      .filter((r) => r.tenantId === actor.tenantId && r.kind === kind && !r.deleted && test(r.data && typeof r.data === "object" && !Array.isArray(r.data) ? r.data as Record<string, unknown> : {}, r.id))
+      .sort(byRow);
     const recOfRow = async <R,>(r: MemRow): Promise<Rec<R>> => ({
       id: r.id, data: structuredClone(r.data) as R, version: r.version, stamps: { createdAt: isoUtc(r.created), createdBy: r.createdBy ?? null, createdByName: await nameOf(r.createdBy),
         updatedAt: isoUtc(r.updated ?? r.created), updatedBy: r.updatedBy ?? null, updatedByName: await nameOf(r.updatedBy), backfilled: !!r.backfilled } });
@@ -271,6 +351,37 @@ export class MemoryWsStore implements WsStore {
         const rows = all.slice(0, WS_LIST_LIMIT);
         const out: Rec<R>[] = []; for (const r of rows) out.push(await recOfRow<R>(r));
         track.list(kind, out.map((r) => r.id)); return out;
+      },
+      async getMany<R>(kind: string, ids: readonly string[]) {
+        checkKind(kind); const want = new Set(ids.filter((x) => typeof x === "string"));
+        const out: Rec<R>[] = []; for (const r of matching(kind, (_d, id) => want.has(id))) out.push(await recOfRow<R>(r));
+        track.list(kind, out.map((r) => r.id)); return out;
+      },
+      async find<R>(kind: string, where: Where, opts: FindOptions = {}) {
+        checkKind(kind); const limit = clampInt(opts.limit, 1, FIND_LIMIT_MAX, FIND_MAX); const c = compileWhere(kind, where, 4);
+        const rows = matching(kind, c.test); if (opts.order === "desc") rows.reverse();
+        if (rows.length > limit) throw new WsTooLarge("find", kind, limit);
+        const out: Rec<R>[] = []; for (const r of rows) out.push(await recOfRow<R>(r));
+        track.list(kind, out.map((r) => r.id)); return out;
+      },
+      async exists(kind, where) { checkKind(kind); const c = compileWhere(kind, where, 3); return matching(kind, c.test).length > 0; },
+      async count(kind, where = {}) { checkKind(kind); const c = compileWhere(kind, where, 3); return matching(kind, c.test).length; },
+      async scan<R>(kind: string, where: Where, fn: ScanFn<R>, opts: ScanOptions = {}) {
+        checkKind(kind); const c = compileWhere(kind, where, 6);
+        const batch = clampInt(opts.batch, 1, 1000, SCAN_BATCH); const max = clampInt(opts.max, 1, 1_000_000, SCAN_MAX);
+        let seen = 0; let after: MemRow | null = null; const desc = opts.order === "desc";
+        for (;;) { // as the database: each batch is read anew after the last one's (created, id), so changes made by `fn` are seen as there
+          const ask = Math.min(batch, max - seen + 1); const last = after;
+          const rows = matching(kind, c.test).filter((r) => !last || (desc ? byRow(r, last) < 0 : byRow(r, last) > 0));
+          if (desc) rows.reverse();
+          const page = rows.slice(0, ask);
+          if (seen + page.length > max) throw new WsTooLarge("scan", kind, max);
+          if (!page.length) return seen;
+          seen += page.length; after = page[page.length - 1];
+          const out: Rec<R>[] = []; for (const r of page) out.push(await recOfRow<R>(r));
+          track.list(kind, out.map((r) => r.id));
+          if ((await fn(out)) === false || page.length < ask) return seen;
+        }
       },
       async insert(kind, id, data) {
         checkKind(kind); const k = key(actor.tenantId, kind, id); if (st.rows.has(k)) throw new WsConflict("That id is already taken. Reload and try again.");
@@ -365,6 +476,12 @@ export function versioned(t: WsTx): WsTx {
     ...t,
     async get<R>(kind: string, id: string) { return withVersion(await t.get<R>(kind, id)); },
     async list<R>(kind: string) { return (await t.list<R>(kind)).map((r) => withVersion(r)!); },
+    /* paging phase 1a: the targeted reads carry `_v` and `_stamps` too (spreading `t` would not wrap them) */
+    async getMany<R>(kind: string, ids: readonly string[]) { return (await t.getMany<R>(kind, ids)).map((r) => withVersion(r)!); },
+    async find<R>(kind: string, where: Where, opts?: FindOptions) { return (await t.find<R>(kind, where, opts)).map((r) => withVersion(r)!); },
+    scan<R>(kind: string, where: Where, fn: ScanFn<R>, opts?: ScanOptions) { return t.scan<R>(kind, where, (b) => fn(b.map((r) => withVersion(r)!)), opts); },
+    exists: (kind, where) => t.exists(kind, where),
+    count: (kind, where) => t.count(kind, where),
     insert: (kind, id, data) => t.insert(kind, id, withoutVersion(data)),
     update: (kind, id, data, version) => { check(id, version); return t.update(kind, id, withoutVersion(data), version); },
     remove: (kind, id, version) => { check(id, version); return t.remove(kind, id, version); },

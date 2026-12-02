@@ -1,0 +1,158 @@
+import { describe, expect, it, vi } from "vitest";
+import { MemoryStore } from "@/server/memory";
+import type { Db, Tx } from "@/server/db";
+import { MemoryWsStore, PgWsStore, cmpC, type Actor } from "@/server/ws/store";
+import { WS_FIELDS, compileWhere, jsonContains, type Where, type WhereValue } from "@/server/ws/fields";
+import { isPrivilegedLevel } from "@/lib/rulesWs";
+import { wsReadsContract } from "./wsReadsContract";
+
+/* Paging phase 1a: the store's targeted reads. The contract (wsReadsContract.ts) runs here against the in-memory stand-in and in tests/db
+   against Postgres. Here also: the where compiler (reviewed fields only, values only as parameters, fuzzed), the reviewed registry itself,
+   jsonb containment, and the exact scoping of every statement the Postgres store sends. Synthetic data only. */
+const X = "00000000-0000-4000-8000-0000000000a1", Y = "00000000-0000-4000-8000-0000000000b2";
+const actor = (tenantId: string): Actor => ({ id: "00000000-0000-4000-8000-0000000000c3", name: "Alex Kim", role: "admin", tenantId, ip: "198.51.100.7" });
+
+const mem = new MemoryStore(() => 1_800_000_000_000);
+wsReadsContract("in-memory stand-in", () => ({
+  ws: new MemoryWsStore(mem), X: actor(X), Y: actor(Y), t0: 1_800_000_000_000,
+  audits: async (tenantId, action) => mem.auditLog.filter((e) => e.tenantId === tenantId && e.action === action).map((e) => ({ recordKind: e.recordKind ?? null, recordId: e.recordId ?? null })),
+}));
+
+/** The registry as reviewed. Changing a field (or adding one) changes this list: review the SQL, and test the field in both stores. */
+const REVIEWED_FIELDS = [
+  "grant.userId (w.data ->> 'userId')", "grant.system (w.data ->> 'system')", "grant.adminLike ((w.data ->> 'level') ~* '^(super.*admin|admin)')",
+  "access-request.userId (w.data ->> 'userId')", "access-request.status (w.data ->> 'status')", "access-request.approvalId (w.data ->> 'approvalId')",
+  "delegation.fromId (w.data ->> 'fromId')", "delegation.toId (w.data ->> 'toId')", "delegation.revokedAt (w.data ->> 'revokedAt')",
+  "control.ownerId (w.data ->> 'ownerId')", "policy.ownerId (w.data ->> 'ownerId')",
+  "risk.ownerId (w.data ->> 'ownerId')", "risk.status (w.data ->> 'status')", "risk.actions (w.data -> 'actions')",
+  "issue.ownerId (w.data ->> 'ownerId')", "issue.status (w.data ->> 'status')", "ai-system.ownerId (w.data ->> 'ownerId')", "ai-system.status (w.data ->> 'status')",
+  "agent-run.agentId (w.data ->> 'agentId')", "agent-run.decision (w.data ->> 'decision')", "offboard-run.status (w.data ->> 'status')",
+];
+
+describe("paging phase 1a: the reviewed field registry and the where compiler", () => {
+  it("holds exactly the reviewed fields", () => {
+    expect(Object.entries(WS_FIELDS).flatMap(([k, fs]) => Object.entries(fs).map(([n, f]) => `${k}.${n} ${f.sql}`))).toEqual(REVIEWED_FIELDS);
+  });
+
+  it("compiles to reviewed expressions, fixed operators and numbered parameters", () => {
+    const c = compileWhere("grant", { userId: "u1", system: { in: ["Vault", "HR", "Vault"] }, adminLike: true }, 4);
+    expect(c.sql).toBe(" and (w.data ->> 'userId') = $4::text and (w.data ->> 'system') = any($5::text[]) and ((w.data ->> 'level') ~* '^(super.*admin|admin)') = $6::boolean");
+    expect(c.args).toEqual(["u1", ["Vault", "HR"], true]);
+    expect(compileWhere("risk", { ownerId: null, status: { not: "Closed" }, actions: { contains: [{ ownerId: "u1" }] } }, 3)).toEqual(expect.objectContaining({
+      sql: " and (w.data ->> 'ownerId') is null and (w.data ->> 'status') is distinct from $3::text and (w.data -> 'actions') @> $4::jsonb", args: ["Closed", '[{"ownerId":"u1"}]'] }));
+    expect(compileWhere("contractor", {}, 3)).toEqual(expect.objectContaining({ sql: "", args: [] })); // nothing to filter: any valid kind
+  });
+
+  it("refuses unknown kinds and fields, prototype keys, and values of the wrong type or size", () => {
+    const bad: [string, unknown][] = [
+      ["grant", { level: "Admin" }], ["grant", JSON.parse('{"__proto__": "x"}')], ["grant", { constructor: "x" }], ["grant", { toString: "x" }],
+      ["contractor", { userId: "u1" }], ["grant", { userId: 1 }], ["grant", { userId: ["u1"] }], ["grant", { userId: { in: [] } }], ["grant", { userId: { in: [1] } }],
+      ["grant", { userId: { in: Array.from({ length: 1001 }, (_, i) => `u${i}`) } }], ["grant", { userId: { in: ["u1"], not: "u2" } }], ["grant", { userId: { not: null } }],
+      ["grant", { adminLike: "true" }], ["grant", { adminLike: { in: ["true"] } }], ["risk", { actions: null }], ["risk", { actions: "u1" }], ["risk", { actions: { contains: undefined } }],
+      ["risk", { actions: { contains: "x".repeat(5000) } }], ["grant", null], ["grant", ["userId"]],
+    ];
+    for (const [kind, where] of bad) expect(() => compileWhere(kind, where as Where, 3), JSON.stringify(where)?.slice(0, 80)).toThrow(/^where: |^fields/);
+    expect(() => compileWhere("grant", {}, 0)).toThrow(/where:/);
+  });
+
+  it("fuzz: whatever the values, the text is only the reviewed fragments; the values travel as parameters, untouched", () => {
+    let seed = 20261202; const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
+    const CH = ["'", '"', "\\", "$", "$1", ";", "--", "/*", "*/", " or 1=1", ")", "(", "::text", "\u0000", "‮", "é", "😀", "%", "_", "\n", "w.data", "and", " "];
+    const str = () => Array.from({ length: Math.floor(rnd() * 12) }, () => CH[Math.floor(rnd() * CH.length)]).join("");
+    const OPS = { text: /^ and (\(w\.data ->> '[A-Za-z]+'\)) (= \$(\d+)::text|= any\(\$(\d+)::text\[\]\)|is distinct from \$(\d+)::text|is null)$/, bool: /^ and (\(\(w\.data ->> 'level'\) ~\* '\^\(super\.\*admin\|admin\)'\)) (= \$(\d+)::boolean|is null)$/, json: /^ and (\(w\.data -> '[A-Za-z]+'\)) @> \$(\d+)::jsonb$/ };
+    for (let n = 0; n < 500; n++) {
+      const kinds = Object.keys(WS_FIELDS); const kind = kinds[Math.floor(rnd() * kinds.length)]; const fields = Object.keys(WS_FIELDS[kind]);
+      const where: Record<string, WhereValue> = {};
+      for (const f of fields) if (rnd() < 0.6) {
+        const type = WS_FIELDS[kind][f].type; const r = rnd();
+        where[f] = type === "json" ? { contains: rnd() < 0.5 ? [{ ownerId: str() }] : str() } : type === "bool" ? (r < 0.4 ? true : r < 0.8 ? false : null)
+          : r < 0.4 ? str() : r < 0.6 ? { in: [str(), str()] } : r < 0.8 ? { not: str() } : null;
+      }
+      const first = 3 + Math.floor(rnd() * 4); const c = compileWhere(kind, where, first);
+      const parts = c.sql.split(/(?= and \()/).filter(Boolean); let next = first;
+      expect(parts.length).toBe(Object.keys(where).length);
+      for (const [i, part] of parts.entries()) {
+        const f = WS_FIELDS[kind][Object.keys(where)[i]]; const m = OPS[f.type].exec(part);
+        expect(m, part).not.toBeNull(); expect(m![1]).toBe(f.sql);
+        const num = m!.slice(3).find((x) => x !== undefined) ?? (f.type === "json" ? m![2] : undefined);
+        if (num !== undefined) expect(Number(num)).toBe(next++);
+      }
+      expect(c.args.length).toBe(next - first);
+      for (const [f, v] of Object.entries(where)) { // every text value is among the parameters exactly as given
+        if (typeof v === "string") expect(c.args).toContain(v);
+        else if (v && typeof v === "object" && "not" in v) expect(c.args).toContain(v.not);
+        else if (v && typeof v === "object" && "in" in v) expect(c.args).toContainEqual([...new Set(v.in)]);
+        else if (v && typeof v === "object" && "contains" in v) expect(c.args).toContain(JSON.stringify(v.contains));
+        void f;
+      }
+    }
+  });
+
+  it("field names never come from outside the registry: any other name is refused", () => {
+    let seed = 7; const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
+    for (let n = 0; n < 300; n++) {
+      const name = Array.from({ length: 1 + Math.floor(rnd() * 20) }, () => "abcdefghIJK_') -;*".charAt(Math.floor(rnd() * 18))).join("");
+      const known = Object.hasOwn(WS_FIELDS.grant, name);
+      if (known) expect(() => compileWhere("grant", { [name]: null }, 3)).not.toThrow();
+      else expect(() => compileWhere("grant", { [name]: "x" }, 3)).toThrow(/is not a reviewed field/);
+    }
+  });
+
+  it("the admin-like predicate is a superset of isPrivilegedLevel (callers decide with the rule itself)", () => {
+    const like = (level: unknown) => WS_FIELDS.grant.adminLike.get({ level });
+    for (const l of ["Admin", "admin", "ADMIN", "Administrator", "admin-ro", "Super Admin", "superadmin", "Super Admin", "super\nadmin", "SUPER  ADMIN"]) {
+      expect(like(l), l).toBe(true); if (isPrivilegedLevel(l)) expect(like(l)).toBe(true);
+    }
+    for (const l of ["Read", "Write", "Owner", " admin", "sudo", ""]) { expect(isPrivilegedLevel(l), l).toBe(false); expect(like(l), l).toBe(false); }
+    expect(like("superuser admin")).toBe(true); expect(isPrivilegedLevel("superuser admin")).toBe(false); // the superset; the rule decides
+    expect(like(undefined)).toBeNull(); expect(like(null)).toBeNull();
+  });
+
+  it("jsonb containment as Postgres defines it", () => {
+    expect(jsonContains([1, 2, 3], [3, 1])).toBe(true); expect(jsonContains([1, 2], [1, 1])).toBe(true);
+    expect(jsonContains({ a: [1, 2], b: "x" }, { a: [2] })).toBe(true); expect(jsonContains({ a: 1 }, { a: 1, b: null })).toBe(false);
+    expect(jsonContains({ a: null }, { a: null })).toBe(true); expect(jsonContains([{ a: 1, b: 2 }], [{ a: 1 }])).toBe(true);
+    expect(jsonContains([{ a: 1 }, { b: 2 }], [{ a: 1, b: 2 }])).toBe(false); // one element must hold both
+    expect(jsonContains(["foo", "bar"], "foo")).toBe(true); expect(jsonContains({ a: ["foo"] }, { a: "foo" })).toBe(false); // a scalar in an array: top level only
+    expect(jsonContains([[1, 2]], [1])).toBe(false); expect(jsonContains([[1, 2]], [[1]])).toBe(true);
+    expect(jsonContains(1, 1)).toBe(true); expect(jsonContains("1", 1)).toBe(false); expect(jsonContains(undefined, [])).toBe(false); expect(jsonContains(null, [])).toBe(false);
+  });
+
+  it("compares ids by code point, as the C collation does (not the locale)", () => {
+    expect(["a", "B", "g-1", "G-9", "G-10", "Z", "é", "😀", "￿"].sort(cmpC)).toEqual(["B", "G-10", "G-9", "Z", "a", "g-1", "é", "￿", "😀"]);
+  });
+});
+
+describe("paging phase 1a: every statement of the targeted reads keeps the list's scoping", () => {
+  it("this company, this kind, not removed; values only as parameters; in the unit of work's own connection", async () => {
+    const sent: { text: string; values: unknown[]; ctx: unknown }[] = [];
+    const db = { tx: async (ctx: unknown, work: (q: Tx) => Promise<unknown>) => work({ query: async (text: string, values: unknown[] = []) => { sent.push({ text, values, ctx }); return []; } } as Tx) } as unknown as Db;
+    const ws = new PgWsStore(db, new MemoryStore(() => 1));
+    const evil = "x' or tenant_id <> tenant_id --";
+    await ws.tx(actor(X), 1, async (t) => {
+      await t.getMany("grant", ["G-1", evil]); await t.find("grant", { userId: evil }); await t.find("grant", { userId: { in: [evil] } }, { order: "desc" });
+      await t.exists("risk", { actions: { contains: [{ ownerId: evil }] } }); await t.count("grant", { userId: { not: evil } }); await t.count("contractor");
+      await t.scan("grant", { adminLike: true }, () => undefined); await t.scan("grant", { userId: evil }, () => undefined, { order: "desc" });
+    });
+    expect(sent).toHaveLength(8);
+    for (const s of sent) {
+      expect(s.text).toContain("from ws_records w");
+      expect(s.text).toMatch(/where w\.tenant_id = \$1 and w\.kind = \$2 and w\.deleted_ms is null(\s|$|\))/);
+      expect(s.values[0]).toBe(X); expect(["grant", "risk", "contractor"]).toContain(s.values[1]);
+      expect(s.text).not.toContain(evil); expect(s.text).not.toContain("tenant_id <>");
+      expect(s.ctx).toEqual({ tenantId: X, userId: actor(X).id }); // the same unit of work (row level security binds the company too)
+    }
+    expect(sent.filter((s) => /order by/.test(s.text)).every((s) => /order by w\.created_ms( desc)?, w\.id collate "C"( desc)?( limit \$3)?$/.test(s.text))).toBe(true);
+    expect(JSON.stringify(sent.map((s) => s.values))).toContain(JSON.stringify(evil).slice(1, -1)); // the value went as a parameter
+  });
+
+  it("logs a refused read for the operator without any value", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const ws = new MemoryWsStore(new MemoryStore(() => 1));
+    await ws.tx(actor(X), 1, async (t) => { await t.insert("grant", "G-1", { userId: "secret-person" }); await t.insert("grant", "G-2", { userId: "secret-person" }); });
+    await expect(ws.tx(actor(X), 2, (t) => t.find("grant", { userId: "secret-person" }, { limit: 1 }))).rejects.toThrow(/more matching records/);
+    expect(err).toHaveBeenCalledWith(JSON.stringify({ level: "error", event: "ws.read.too_large", op: "find", kind: "grant", limit: 1 }));
+    expect(JSON.stringify(err.mock.calls)).not.toContain("secret-person");
+    err.mockRestore();
+  });
+});

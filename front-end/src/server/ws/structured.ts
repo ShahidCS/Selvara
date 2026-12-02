@@ -151,8 +151,12 @@ export class Tracker {
   private touched = new Map<string, Touched>(); private n = 0;
   private key = (kind: string, id: string) => `${kind}\u0000${id}`;
   private listed = new Map<string, Set<string>>();
-  /** Records read through a list (a sweep over expiries): named only when the text names one of them as a whole word. */
-  list(kind: string, ids: string[]) { if (Object.hasOwn(RECORD_KINDS, kind)) this.listed.set(kind, new Set(ids)); }
+  /** Records read through a list or a targeted read (a sweep over expiries, a scan): named only when the text names one of them as a whole
+   *  word. Paging phase 1a: every read adds to what the unit of work has read of the kind (several reads, or a scan's batches, all count). */
+  list(kind: string, ids: string[]) {
+    if (!Object.hasOwn(RECORD_KINDS, kind)) return;
+    const s = this.listed.get(kind) ?? new Set<string>(); for (const id of ids) s.add(id); this.listed.set(kind, s);
+  }
   private fromList(action: string, target: string): RecordRef | null {
     let best: { kind: string; id: string; m: number; at: number } | null = null;
     for (const [kind, ids] of this.listed) {
