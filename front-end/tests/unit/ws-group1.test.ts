@@ -160,8 +160,11 @@ describe("controls and tests", () => {
     expect(body<{ added: string[] }>(await call("POST", "ws/controls/adopt", { ids: ["GOV-1"] }, jordan.cookie)).added).toEqual([]);
     expect(body<{ id: string }>(await call("POST", "ws/controls", { title: "Board oversight", domain: "Governance", ownerId: owen.id }, jordan.cookie)).id).toBe("G-1");
     expect((await call("POST", "ws/controls", { title: "x", ownerId: "not-a-member" }, jordan.cookie)).body).toEqual({ error: "Choose an active member of your company." });
-    expect((await call("POST", "ws/controls/GOV-1/evidence-request", {}, jordan.cookie)).status).toBe(204);
-    expect(store.notices.some((n) => n.userId === owen.id && /asked for evidence for control GOV-1/.test(n.text))).toBe(true);
+    // WS4: asking for evidence is an evidence request now: the assignee, the due date and instructions are required, and the assignee is told
+    expect((await call("POST", "ws/controls/GOV-1/evidence-request", {}, jordan.cookie)).status).toBe(400);
+    const due = new Date(clock + 7 * 86_400_000).toISOString().slice(0, 10);
+    expect((await call("POST", "ws/controls/GOV-1/evidence-request", { assigneeId: owen.id, due, instructions: "Upload the board minutes for Q4." }, jordan.cookie)).status).toBe(201);
+    expect(store.notices.some((n) => n.userId === owen.id && /asked you for evidence: Evidence for GOV-1/.test(n.text) && n.link === "/ws/work/ER-1")).toBe(true);
   });
 });
 

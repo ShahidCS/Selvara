@@ -2,7 +2,7 @@
  * rules live here (SodError, deny by default) and the UI mirrors them through the `whyCannot*` helpers. In http mode each call goes to the
  * (not yet existing) API, which must re-validate every field, enforce authorization, scan/store uploaded files and own review/deletion state. */
 import { DATA } from "@/lib/data";
-import { ROLES } from "@/lib/rbac";
+import { API_ON, ROLES } from "@/lib/rbac";
 import { nowStamp } from "@/lib/format";
 import { sizeText } from "@/lib/uploadPolicy";
 import { wsLog } from "@/lib/audit";
@@ -14,6 +14,7 @@ import { wsPatch, wsPost, wsUpload } from "@/services/ws";
 import { assertNotFrozen, inAuditorScope } from "@/services/audits";
 import { EVIDENCE_DELETE_REASONS, EVIDENCE_ERROR_DAYS, EVIDENCE_HOLD_BLOCK, EVIDENCE_REMOVE_NOTE, evidenceDecideDeleteBlock, evidenceDeleteReason, evidenceFileRemoveBlock, evidenceRequestDeleteBlock, evidenceRetentionBlock, evidenceReviewBlock, evidenceWriteBlock } from "@/lib/rulesWs";
 import { legalHoldOn, retentionMonthsOf } from "@/lib/legalHold";
+import { onEvidenceReviewedDemo, requestReviewBlock } from "@/services/evidenceRequests";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const EVIDENCE_TYPES = ["Screenshot", "PDF", "Report", "Record", "CSV"];
@@ -47,7 +48,8 @@ export const contributors = (e: any): string[] =>
   [e.by, ...(e.history || []).map((h: any) => h.by), ...(e.attachments || []).map((a: any) => a.by)].filter(Boolean);
 export const whyCannotWrite = (): string | null => evidenceWriteBlock(getActor().base);
 export function whyCannotReview(e: any): string | null {
-  return evidenceReviewBlock(e.review?.status ?? "Pending review", getActor().base, !!selfReason("", ...contributors(e)));
+  // WS4: the assignee of an evidence request this evidence answers never reviews it (production: the server, on the request's records)
+  return evidenceReviewBlock(e.review?.status ?? "Pending review", getActor().base, !!selfReason("", ...contributors(e))) || (API_ON ? null : requestReviewBlock(e));
 }
 /** The pending deletion request (approval record), if any. */
 export function pendingDelete(e: any) {
@@ -130,6 +132,7 @@ export function reviewEvidence(id: string, decision: "Accepted" | "Rejected", no
     const n = reasonText(note, decision === "Rejected" ? 10 : 0, "A review note");
     e.review = { status: decision, by: getActor().name, at: today(), note: n };
     wsLog("evidence." + (decision === "Accepted" ? "accepted" : "rejected"), `${e.id} v${e.ver} by ${e.review.by} (collector ${e.by})`, "Control");
+    onEvidenceReviewedDemo(e, decision, n); // WS4: closes or returns the request it answers
     return e;
   }, () => send<any>("POST", `/evidence/${enc(id)}/review`, { decision, note, seen: findEvidence(id)?._v }));
 }
@@ -218,6 +221,7 @@ export function assignReviewerDemo(id: string, reviewer: string) {
   const p = ROLES.find((r) => r.person === reviewer && r.tenant); const base = p ? p.id.replace(/2$/, "") : "";
   if (!["admin", "owner"].includes(base)) throw new SodError(`${reviewer} cannot review evidence: only company admins and owners do.`);
   if (contributors(e).some((c: string) => c === reviewer)) throw new SodError(`Segregation of duties: ${reviewer} collected, versioned or attached to this evidence, so they cannot review it. Choose someone else.`);
+  if (requestReviewBlock(e, reviewer)) throw new SodError(`Segregation of duties: ${reviewer} is the assignee of an evidence request this evidence answers, so they cannot review it. Choose someone else.`);
   if (e.reviewer?.name === reviewer) return e;
   e.reviewer = { name: reviewer, at: today(), by: getActor().name };
   wsLog("evidence.reviewer.assigned", `${e.id} v${e.ver}: ${reviewer} by ${getActor().name}`, "Control");

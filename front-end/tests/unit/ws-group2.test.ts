@@ -76,8 +76,10 @@ describe("policies", () => {
     // a new draft from the published version needs a reason; the published one stays
     expect((await call("PATCH", `ws/policies/${id}`, { name: "Acceptable use", body: "v2", note: "short" }, jordan.cookie)).status).toBe(400);
     expect(body<{ ver: string }>(await call("PATCH", `ws/policies/${id}`, { name: "Acceptable use", body: "v2", note: "Add remote work rules" }, jordan.cookie)).ver).toBe("1.1");
-    const me = body<{ tasks: { kind: string }[]; published: { ver: string }[] }>(await call("GET", "ws/data/me", {}, priya.cookie));
-    expect(me.published[0].ver).toBe("1.0"); expect(me.tasks).toEqual([]);
+    const me = body<{ tasks?: unknown; published: { ver: string }[] }>(await call("GET", "ws/data/me", {}, priya.cookie));
+    expect(me.published[0].ver).toBe("1.0"); expect(me.tasks).toBeUndefined(); // WS9: tasks come from GET ws/data/actionable only
+    const act = body<{ tasks: { kind: string }[]; acks: { policyId: string }[] }>(await call("GET", "ws/data/actionable", {}, priya.cookie));
+    expect(act.tasks).toEqual([]); expect(act.acks).toEqual([]); // acknowledged above: nothing left
   });
   it("emergency change: any admin publishes at once; a different admin or owner, not the publisher or authors, approves retrospectively", async () => {
     const { jordan, casey, owen } = await team();

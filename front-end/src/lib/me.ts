@@ -47,14 +47,8 @@ export function recordAck(user: string, policyId: string): Ack | null {
 }
 export const toAcknowledge = (user: string) => publishedPolicies().filter((p: any) => !ackOf(user, p.id)).length;
 
-let serverTasks: MeTask[] = [];
-/** Production: the person's real tasks from the server (policies to acknowledge, approve or publish). */
-export function setTasks(t: { id: string; title: string; policyId: string; kind: string }[]) {
-  serverTasks = t.map((x) => ({ id: x.id, kind: x.kind === "ack" ? "Acknowledge" : "Review", title: x.title, policyId: x.policyId, detail: x.kind === "ack" ? "Read the published policy and acknowledge it." : x.kind === "approve" ? "You are the named approver." : "Approved and ready to publish.",
-    due: "", late: false, ack: x.kind === "ack" ? x.policyId : undefined, btn: x.kind === "ack" ? "Acknowledge" : "Open" }));
-}
 export function tasksFor(roleId: string, user: string = roleOf(roleId).person): MeTask[] {
-  if (PRODUCTION) return serverTasks;
+  if (PRODUCTION) return []; // WS9: production lists the person's tasks from GET ws/data/actionable (lib/approvalsWaiting.ts actionableFor)
   const all = seed.tasks as Record<string, MeTask[]>;
   /* a review task is open while its policy waits for review (as production lists them); once the policy is approved or returned it drops off */
   const seeded = (all[roleId] || []).filter((t) => t.kind !== "Review" || DATA.policies.some((x: any) => x.id === t.policyId && x.status === "In review")).map((t) => {

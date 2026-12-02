@@ -18,6 +18,8 @@ export interface FourEyesKind { mod: string; apply: (d: Deps, t: WsTx, a: Approv
 const KINDS = new Map<string, FourEyesKind>();
 export const registerFourEyes = (kind: string, k: FourEyesKind) => { KINDS.set(kind, k); };
 export const fourEyesKinds = () => [...KINDS.keys()];
+/** The module a registered kind belongs to (WS9: where its decision opens). */
+export const fourEyesMod = (kind: string): string | undefined => KINDS.get(kind)?.mod;
 /** Pending (and not expired) requests of these kinds, for markers such as "Awaiting approval". */
 export async function pendingOf(t: WsTx, kinds: string[]) { return (await t.approvals(kinds)).filter((a) => a.status === "Pending" && a.expiresAt > t.now); }
 

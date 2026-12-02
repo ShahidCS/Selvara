@@ -146,8 +146,8 @@ describe("risk register", () => {
     await risks(ana.cookie); await risks(ana.cookie);
     expect(log("risk.acceptance.expired").length).toBe(1); expect(log("risk.acceptance.expired")[0].actor).toBe("System");
     expect(store.notices.some((n) => n.userId === owen.id && /acceptance of risk RK-01/.test(n.text))).toBe(true);
-    const w = body<{ reviews: { t: string }[] }>(await call("GET", "ws/data/work", {}, owen.cookie));
-    expect(w.reviews.some((x) => /acceptance expired/.test(x.t))).toBe(true);
+    const w = body<{ tasks: { title: string; kind: string }[] }>(await call("GET", "ws/data/actionable", {}, owen.cookie));
+    expect(w.tasks.some((x) => /acceptance expired/.test(x.title) && x.kind === "risk-followup")).toBe(true);
     expect((await call("POST", "ws/risks/RK-01/reopen", { reason: "Expired, re-assess" }, casey.cookie)).status).toBe(200);
     expect((await riskOf(ana.cookie, "RK-01")).invalidatedAcceptance).toBeTruthy();
   });
@@ -375,14 +375,16 @@ describe("my work and overview", () => {
     await call("POST", "ws/issues", { title: "Patch VPN", sev: "High", ownerId: priya.id, due: day(-1) }, ana.cookie);
     await call("POST", "ws/risks", { title: "VPN exposure", ownerId: owen.id }, ana.cookie);
     await call("POST", "ws/risks/RK-01/actions", { text: "Patch the VPN gateway", ownerId: priya.id, due: day(3) }, ana.cookie);
-    const w = body<{ issues: { id: string }[]; actions: { riskId: string }[]; kpis: { assigned: number; overdue: number; dueWeek: number } }>(await call("GET", "ws/data/work", {}, priya.cookie));
-    expect(w.issues.map((x) => x.id)).toEqual(["R-61"]); expect(w.actions[0].riskId).toBe("RK-01");
-    expect(w.kpis).toMatchObject({ assigned: 2, overdue: 1, dueWeek: 1 });
+    // WS9: GET ws/data/actionable replaces GET ws/data/work (gone)
+    expect((await call("GET", "ws/data/work", {}, priya.cookie)).status).toBe(404);
+    const w = body<{ tasks: { id: string; kind: string; detail: string }[]; counts: { open: number; overdue: number; dueWeek: number } }>(await call("GET", "ws/data/actionable", {}, priya.cookie));
+    expect(w.tasks.map((x) => x.kind)).toEqual(["issue", "action"]); expect(w.tasks[0].id).toBe("issue:R-61"); expect(w.tasks[1].id).toMatch(/^action:RK-01:/);
+    expect(w.counts).toMatchObject({ open: 2, overdue: 1, dueWeek: 1 });
     // a submitted risk is waiting for an admin who did not edit it
     const cid = await control(jordan.cookie);
     await call("POST", "ws/risks/RK-01/controls", { controlId: cid }, ana.cookie); await call("POST", "ws/risks/RK-01/submit", {}, ana.cookie);
-    const wj = body<{ reviews: { t: string; path: string }[] }>(await call("GET", "ws/data/work", {}, casey.cookie));
-    expect(wj.reviews.some((r) => /Approve risk RK-01/.test(r.t) && r.path === "/ws/risk")).toBe(true);
+    const wj = body<{ tasks: { title: string; path: string; decision: boolean }[] }>(await call("GET", "ws/data/actionable", {}, casey.cookie));
+    expect(wj.tasks.some((r) => /Approve risk RK-01/.test(r.title) && r.path === "/ws/risk" && r.decision)).toBe(true);
     // the employee sees figures, never titles or owners
     const o = body<{ risks: { title: string; owner: string }[]; issues: { title: string; due: string }[]; controls: { title: string }[] }>(await call("GET", "ws/data/overview", {}, priya.cookie));
     expect(o.risks).toHaveLength(1); expect(o.risks[0]).toMatchObject({ title: "", owner: "" });
@@ -390,7 +392,7 @@ describe("my work and overview", () => {
     // an external auditor receives no company-wide figures at all (F1-01): their Overview lists their engagements
     expect(body<Record<string, unknown>>(await call("GET", "ws/data/overview", {}, aud.cookie))).toEqual({});
     expect(body<Record<string, unknown>>(await call("GET", "ws/data/overview", {}, jordan.cookie))).toEqual({});
-    expect((await call("GET", "ws/data/work", {}, aud.cookie)).status).toBe(403);
+    expect((await call("GET", "ws/data/actionable", {}, aud.cookie)).status).toBe(403);
     // vendor request from My Work, with limits
     expect((await call("POST", "ws/vendor-requests", { name: "", reason: "x" }, priya.cookie)).status).toBe(400);
     expect((await call("POST", "ws/vendor-requests", { name: "Northstar Analytics", reason: "Marketing attribution", crit: "Critical" }, priya.cookie)).body).toEqual({ id: "VR-01" });
@@ -402,6 +404,7 @@ describe("my work and overview", () => {
     const fw = body<{ frameworks: { state: Record<string, { na: Record<string, unknown> }> } }>(await call("GET", "ws/data/overview", {}, priya.cookie)).frameworks;
     expect(JSON.stringify(fw)).not.toMatch(/Jordan|byId/);
     // a treatment action on a risk the employee cannot open shows no risk title
-    expect(body<{ actions: { risk: string }[] }>(await call("GET", "ws/data/work", {}, priya.cookie)).actions[0].risk).toBe("");
+    const act = body<{ tasks: { kind: string; detail: string; path: string | null }[] }>(await call("GET", "ws/data/actionable", {}, priya.cookie)).tasks.find((x) => x.kind === "action")!;
+    expect(act.detail).toBe("Treatment action, RK-01"); expect(act.path).toBeNull();
   });
 });

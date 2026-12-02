@@ -1129,29 +1129,38 @@
       "extra": true
     },
     {
-      "action": "Request evidence from the control owner",
+      "action": "Request evidence (evidence request)",
       "cells": {
         "super": "N",
         "support": "N",
         "admin": "Y",
         "owner": "Y",
-        "analyst": "Y",
+        "analyst": "N",
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
         "viewer": "N"
       },
-      "notes": {},
+      "notes": {
+        "admin": "WS4: an evidence request for this control to an eligible colleague (never themselves), with a due date and instructions; also the bulk action, one request per selected control.",
+        "owner": "Same as admin.",
+        "analyst": "Before phase 4b analysts could send the owner a notice; requesting evidence now needs a company admin or owner."
+      },
       "sources": [
         {
           "file": "front-end/src/server/ws/assurance.ts",
-          "find": "if (action === \"evidence-request\") {",
-          "what": "in-app notice to the owner"
+          "find": "if (action === \"evidence-request\") return createRequest(d, me, { ...r.body, controlId: id, fw: undefined, ref: undefined });",
+          "what": "the control route creates an evidence request"
         },
         {
-          "file": "front-end/src/lib/rulesWs.ts",
-          "find": "export const runTestsBlock = (role: string) => roleBlock(role, \"running tests\", \"admin\", \"owner\", \"analyst\");",
-          "what": "running tests: admin, owner or analyst"
+          "file": "front-end/src/server/ws/evidenceRequests.ts",
+          "find": "refuse(erRequestBlock(me.role));",
+          "what": "company admins and owners"
+        },
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "\"controls.request-evidence\": { mod: \"controls\", route: \"POST ws/controls/:id/evidence-request\", label: \"Controls: request evidence\",",
+          "what": "the bulk action runs the same route per control"
         }
       ],
       "extra": true

@@ -83,6 +83,21 @@ function ownerBlock(p: Policy, w: Version | undefined, me: Actor, what: "approve
   if (w?.approverId !== p.ownerId && me.id !== p.ownerId) return null;
   return `Segregation of duties: the policy owner cannot ${what} their own policy. Return it to draft and name a different approver.`;
 }
+/** WS9: the policy versions this person can approve or publish now (also by delegation), with exactly the checks of the approve and publish
+ *  routes; and the published policies whose live version they have not acknowledged. */
+export async function policyWorkOf(t: WsTx, me: Actor) {
+  const decide: { id: string; name: string; ver: string; kind: "approve" | "publish"; onBehalfOf: string | null }[] = []; const acks: { id: string; name: string; ver: string }[] = [];
+  const today = isoDayOf(t.now); const mine = new Map((await t.list<Ack>("policy-ack")).map((x) => x.data).filter((a) => a.userId === me.id).map((a) => [a.policyId, a.ver]));
+  for (const { data: p } of await t.list<Policy>("policy")) {
+    const l = live(p); if (l && mine.get(p.id) !== l.ver) acks.push({ id: p.id, name: p.name, ver: l.ver });
+    const w = work(p); if (!w || !modAllowed(me.role, "policies") || (w.status !== "In review" && w.status !== "Approved")) continue;
+    const as = await viaDelegate(t, me, p, w);
+    const base = { role: me.role, workStatus: w.status, approver: w.approver ?? null, isEditor: editorIds(w).has(me.id), actsAsApprover: as.ok };
+    if (w.status === "In review" && !policyApproveBlock(base) && !ownerBlock(p, w, me, "approve")) decide.push({ id: p.id, name: w.name, ver: w.ver, kind: "approve", onBehalfOf: as.onBehalfOf });
+    if (w.status === "Approved" && !policyPublishBlock({ ...base, effective: w.effective, today }) && !ownerBlock(p, w, me, "publish")) decide.push({ id: p.id, name: w.name, ver: w.ver, kind: "publish", onBehalfOf: as.onBehalfOf });
+  }
+  return { decide, acks };
+}
 /** Takes a rejected or lapsed emergency change out of force (src/lib/policyEmergency.ts) and returns the sentence that describes it. */
 function unwind(p: Policy, x: PolicyException, today: string, outcome: "rejected" | "lapsed"): string {
   const u = unwindEmergency(p.versions, x, p.exceptions, today, outcome);
@@ -325,14 +340,8 @@ export function policyRoutes(h: WsHelpers) {
     const all = (await t.list<Policy>("policy")).map((x) => x.data);
     const published = all.filter((p) => live(p)).map((p) => { const l = live(p)!; return { id: p.id, name: p.name, status: "Active", ver: l.ver, owner: p.owner, body: l.body, approvedAt: l.approvedAt ?? l.publishedAt ?? "" }; });
     const mine: Record<string, { at: string; ver: string }> = {}; for (const a of acks) mine[a.policyId] = { at: DAY_FMT(a.at), ver: a.ver };
-    const tasks: { id: string; title: string; policyId: string; kind: "ack" | "approve" | "publish" | "emergency" }[] = [];
-    for (const p of published) if (mine[p.id]?.ver !== p.ver) tasks.push({ id: `ack-${p.id}`, title: `Read and acknowledge ${p.name} v${p.ver}`, policyId: p.id, kind: "ack" });
-    for (const p of all) {
-      const w = work(p); if (!w || !modAllowed(me.role, "policies")) continue;
-      if (w.status === "In review" && (await actsAs(t, me, w.approverId)).ok) tasks.push({ id: `apr-${p.id}`, title: `Approve ${w.name} v${w.ver}`, policyId: p.id, kind: "approve" });
-      if (w.status === "Approved" && (await actsAs(t, me, w.approverId)).ok) tasks.push({ id: `pub-${p.id}`, title: `Publish ${w.name} v${w.ver}`, policyId: p.id, kind: "publish" });
-    }
-    return { published, acks: mine, tasks, delegations: await delegationsOf(t, me.id) };
+    // WS9: the person's tasks (policies to approve, publish or acknowledge) come from GET ws/data/actionable, the one list every count reads
+    return { published, acks: mine, delegations: await delegationsOf(t, me.id) };
   })));
   const meAck = wsRoute(h, "me", async (d, r, c) => tx(d, c, async (t) => { await lapseEmergencies(t); return ok(await acknowledge(t, (await policy(t, str(r.body.policyId, 20))).data)); }));
 

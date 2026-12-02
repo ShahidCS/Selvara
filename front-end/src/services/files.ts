@@ -8,7 +8,7 @@ import { API_BASE, ApiError, apiFetch, netFetch, UPLOAD_TIMEOUT_MS } from "./htt
 
 const enc = encodeURIComponent;
 /** The server path of a file, without the answer kind. */
-export const memberFile = (surface: "evidence" | "kb" | "trust" | "vendor-q", record: string, file: string) => `/files/${surface}/${enc(record)}/${enc(file)}`;
+export const memberFile = (surface: "evidence" | "kb" | "trust" | "vendor-q" | "evidence-request", record: string, file: string) => `/files/${surface}/${enc(record)}/${enc(file)}`;
 export const publicTrustFile = (code: string, id: string) => `/trust-public/${enc(code)}/files/${enc(id)}`;
 export const vendorPortalFile = (question: string) => `/vendor-portal/files/${enc(question)}`;
 

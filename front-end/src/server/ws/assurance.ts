@@ -15,6 +15,7 @@ import { assertNotFrozen, auditorScope, frozenIn, scopeGuard, withoutMemberIds, 
 import { approvalsView, invalid, memberRef, membersOf, missing, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
 import { WsConflict, isoUtc, type Actor, type Rec, type WsTx } from "./store";
 import type { Evidence } from "./evidence";
+import { createRequest } from "./evidenceRequests";
 
 export interface Exception { id: string; requestedBy: string; requestedById: string; at: string; reason: string; compensating: string; expires: string; /** EDGE-16: the UTC instant the expiry day ends where it was chosen */ expiresAt?: number; approvalId: string; expiryLogged?: boolean }
 export interface Control { id: string; title: string; domain: string; owner: string; ownerId: string; status: string; map: Record<string, string[]>; custom?: boolean; library?: boolean; attestation?: { by: string; byId: string; at: string; note: string }; exceptions?: Exception[] }
@@ -232,7 +233,9 @@ export function assuranceRoutes(h: WsHelpers) {
   const ctrlAction = wsRoute(h, "controls", async (d, r, c) => {
     const id = str(r.path[2], 40); const action = r.path[3]; const me = c.actor;
     await hide(d, c, "controls", id, "Control");
-    if (action !== "evidence-request") await assertNotFrozen(d, me, "control", id, `control ${action}`); // GAP-025: asking for evidence changes nothing
+    // WS4: "Request evidence" creates an evidence request for this control (also the Controls bulk action); asking changes nothing on the control
+    if (action === "evidence-request") return createRequest(d, me, { ...r.body, controlId: id, fw: undefined, ref: undefined });
+    await assertNotFrozen(d, me, "control", id, `control ${action}`); // GAP-025
     return tx(d, c, async (t) => {
       const rec = await control(t, id); const x = rec.data; const isOwner = x.ownerId === me.id;
       if (action === "attestation") {
@@ -277,12 +280,6 @@ export function assuranceRoutes(h: WsHelpers) {
         if (reqs?.some((q) => q[0] === ref)) await setMapping(t, fw, ref, id, true, me.name); // a catalogue requirement: it counts towards readiness too
         await t.audit("control.mapping.added", `${id} → ${fw} ${ref}`);
         return ok((await control(t, id)).data.map);
-      }
-      if (action === "evidence-request") {
-        refuse(runTestsBlock(me.role));
-        await t.notify(x.ownerId, `${me.name} asked for evidence for control ${id} (${x.title}).`);
-        await t.audit("control.evidence.requested", `${id} from ${x.owner} by ${me.name}`);
-        return ok();
       }
       if (action === "owner") {
         refuse(manageControlsBlock(me.role));

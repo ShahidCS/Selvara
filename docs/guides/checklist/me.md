@@ -48,3 +48,5 @@ Per-user acknowledgements: `lib/me.ts` (`ACKS`, in memory, keyed by persona name
 5. **Role-filtered nav** (3 sections) not implemented; the shell nav is unchanged.
 6. **Role name** "Member" (board) vs "Employee" (portal).
 7. **Policies approved/published** is inferred from status Active; the portal has no per-version approval record for member-facing views.
+
+**Phase 4 (WS9)**: the tasks that were returned with the personal data (`tasks` of `GET /api/ws/data/me`) moved to `GET /api/ws/data/actionable`, the one list behind My Work's counts; the policies to acknowledge are counted there apart from the open tasks.

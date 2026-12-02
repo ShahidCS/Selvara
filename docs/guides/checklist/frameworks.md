@@ -22,3 +22,5 @@
 ## Open questions
 1. Library sort uses `KORD[kind]||3` in the source; `Standard` is `0`, so Standards sort last (Frameworks, Regulations, Standards), probably unintended. Ported as-is. Should Standards come first?
 2. Adding a framework with a name that slugs to an existing id is blocked ("already in the library"); custom ids are derived from the short name. No uniqueness check beyond that.
+
+**Phase 4 (WS4)**: on a requirement, each mapped control with the status Needs evidence offers **Request evidence** (Company Admins and Owners): an evidence request naming the control and the requirement. The page stays open; the toast names the request.

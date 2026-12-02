@@ -17,6 +17,8 @@ import { When } from "@/components/ui";
 import { RecordTabs, openActivity, useCanSeeActivity } from "@/components/kit/ActivityPanel";
 import { stampsOf } from "@/services/activity";
 import { API_ON } from "@/lib/rbac";
+import { openRequestEvidence } from "@/components/kit/EvidenceRequestForm";
+import { whyCannotRequest } from "@/services/evidenceRequests";
 
 /** The "Next audit" figure is a date when the framework's milestone text has one; the full text goes in the caption. */
 const auditDate = (s?: string) => (s ? (/\b\d{1,2} [A-Z][a-z]{2} \d{4}\b/.exec(s)?.[0] ?? /\b(19|20)\d{2}\b/.exec(s)?.[0] ?? null) : null);
@@ -219,7 +221,11 @@ function ReqRow({ fwId, r }: { fwId: string; r: string[] }) {
                     <button type="button" className="req-code num" onClick={() => openCtrl(c.id)} aria-label={`Open control ${c.id}`}>{c.id}</button>
                     <span className="req-title">{c.title}</span>
                     <StatusChip s={c.status} />
-                    {admin ? <button className="btn btn-ghost sm" style={{ minHeight: 28, padding: "0 8px" }} onClick={() => mapCtrl(c.id)} aria-label={`Remove ${c.id} from ${id}`}>Remove</button> : <span />}
+                    <span style={{ display: "inline-flex", gap: 4 }}>
+                      {/* WS4: a mapped control that needs evidence can be asked for it, for this requirement */}
+                      {c.status === "Needs evidence" && !whyCannotRequest() ? <button className="btn btn-ghost sm" style={{ minHeight: 28, padding: "0 8px" }} onClick={() => openRequestEvidence(L, { controlId: c.id, fw: fwId, ref: id, label: `${c.id} ${c.title}, for ${id}` })} aria-label={`Request evidence for ${c.id}`}>Request evidence</button> : null}
+                      {admin ? <button className="btn btn-ghost sm" style={{ minHeight: 28, padding: "0 8px" }} onClick={() => mapCtrl(c.id)} aria-label={`Remove ${c.id} from ${id}`}>Remove</button> : null}
+                    </span>
                   </li>
                 ))}
               </ul>

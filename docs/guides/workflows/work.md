@@ -8,7 +8,7 @@
 
 ## 1. Purpose
 
-The signed-in person's own page: issues and risk treatment actions assigned to them, the decisions waiting for them (with a link to where each is decided), published policies to read and acknowledge, a link to account security, and (for admins and owners) delegation of their named-approver slot. It also offers "Request access" (Access module) and "Request a new vendor".
+The signed-in person's own page. WS9 (owner decision D12): one list of what is waiting for them, served by GET ws/data/actionable and read by the header, the summary cards, My tasks, the header's approvals pill and the sidebar badge: issues assigned to them, their open risk treatment actions, the reviews and approvals they can decide now (also by delegation; each access request on its own), evidence requests assigned to them (WS4) and evidence reviews assigned to them; published policies to acknowledge are a separate count; the badge is both. My tasks is sorted by due date with the overdue first. WS4: a request's own page (/ws/work/ER-n) lets its assignee upload and submit, and its requester reassign or cancel. Also a link to account security, delegation for admins and owners, "Request access" and "Request a new vendor".
 
 ## 2. Key objects and fields
 
@@ -82,6 +82,7 @@ stateDiagram-v2
 2. **Any of those members** reads a published policy and acknowledges it → the server records the live version with the server's time → `policy.acknowledged`.
 3. **Company Admin or Owner** delegates their named-approver slot to another Admin or Owner for 1–14 days with a reason → the delegate is notified → the delegate can decide requests that name the delegator (recorded as on behalf) → the delegator or any Company Admin can end it.
 4. **Any of those members** requests a new vendor → stored as a pending vendor request (max 20 waiting per person, one per vendor name) → decided in Vendors.
+5. WS9: **anyone with My Work** opens it: the header, the cards and My tasks read the same list (GET ws/data/actionable); open tasks first by due date, overdue first; policies to acknowledge apart; the sidebar badge and the header pill are the same figures
 
 ## 5. Permissions
 
@@ -89,7 +90,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 
 | Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Employee | Auditor | Vendor | Viewer | Notes / conditions |
 |---|---|---|---|---|---|---|---|---|---|---|
-| View (list) | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: Only items assigned to them and decisions they may take now. · Control, Policy & Risk Owner: As admin. · Risk Analyst: As admin; risk titles only where the role opens Risk. · Employee: As admin; in practice acknowledgements and own items (no decisions). · External Auditor: Neither work nor me is in ROLE_MODS for this role. |
+| View (list) | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: Only what is assigned to them and the decisions they may take now (GET ws/data/actionable, WS9). · Control, Policy & Risk Owner: As admin. · Risk Analyst: As admin; risk titles only where the role opens Risk. · Employee: As admin; in practice acknowledgements and own items (no decisions). · External Auditor: Neither work nor me is in ROLE_MODS for this role. |
 | View (detail) | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Company Admin: Each item opens in its own module. |
 | Create | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: A vendor request: name and purpose required; at most 20 waiting per requester; one waiting request per vendor name. (Request access uses the Access module's route.) · Control, Policy & Risk Owner: As admin. · Risk Analyst: As admin. · Employee: As admin. |
 | Edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
@@ -111,6 +112,8 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Acknowledge a published policy * | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: Only the live published version; once per version; user and time from the session and server. · Control, Policy & Risk Owner: As admin. · Risk Analyst: As admin (through POST ws/me/acknowledgements). · Employee: As admin. · External Auditor: Refused: acknowledgement is for the company's own members. |
 | Delegate my approvals (named-approver slot) * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: To another active Admin or Owner, not self; 1–14 days; reason 10+; one live delegation; no loops. · Control, Policy & Risk Owner: As admin. · Risk Analyst: Refused: "delegating approvals requires admin or owner". · Employee: As analyst. |
 | End a delegation * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Their own, or anyone's in the company (safety valve); live delegations only. · Control, Policy & Risk Owner: Their own only. · Risk Analyst: Refused unless they delegated it (they cannot delegate). · Employee: As analyst. |
+| Open an evidence request (WS4) * | ❌ | ❌ | ✅ | ✅ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: Every request of the company (the Evidence library). · Control, Policy & Risk Owner: Same as admin. · Risk Analyst: Only a request assigned to them, with their own uploads only; anything else is 404. · Employee: Same as analyst. · External Auditor: Refused (403). |
+| See what is waiting (open tasks, policies to acknowledge, badge) * | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: Their own only: one list for the header, the cards, My tasks, the pill and the badge (WS9). · Control, Policy & Risk Owner: Same as admin. · Risk Analyst: Same as admin. · Employee: Same as admin. · External Auditor: Refused (403): no My Work. |
 
 ## 6. Approval and segregation of duties
 
@@ -182,4 +185,4 @@ From the [gap report](../../rbac-gap-report.md):
 
 | ID | Risk | Status | Finding |
 |---|---|---|---|
-| GAP-002 | Low | Open | My Work's decisions list misses several pending approvals |
+| GAP-002 | Low | Fixed in Unreleased (phase 4b, WS9) | My Work's decisions list misses several pending approvals |

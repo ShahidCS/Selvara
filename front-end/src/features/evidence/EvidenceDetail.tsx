@@ -131,7 +131,7 @@ export function EvidenceDetail({ id }: { id: string }) {
 
           <aside className="rec-side">
             <div className="card"><div className="c-head"><h2>Details</h2></div><div className="c-body">
-              <dl className="meta-grid"><dt>Type</dt><dd>{e.type}</dd><dt>Current version</dt><dd>v{e.ver}</dd><dt>Updated</dt><dd><When at={e.updated} /></dd><dt>Collected by</dt><dd>{e.by}</dd>{e.reviewer?.name ? <><dt>Reviewer</dt><dd>{e.reviewer.name}</dd></> : null}<dt>ID</dt><dd className="num">{e.id}</dd></dl>
+              <dl className="meta-grid"><dt>Type</dt><dd>{e.type}</dd><dt>Current version</dt><dd>v{e.ver}</dd><dt>Updated</dt><dd><When at={e.updated} /></dd><dt>Collected by</dt><dd>{e.by}</dd>{e.reviewer?.name ? <><dt>Reviewer</dt><dd>{e.reviewer.name}</dd></> : null}{(e.requestIds ?? []).length ? <><dt>Evidence request</dt><dd>{(e.requestIds as string[]).map((r, i) => <span key={r}>{i ? ", " : ""}<a href={`/ws/work/${encodeURIComponent(r)}`} onClick={(ev) => { ev.preventDefault(); go(`/ws/work/${encodeURIComponent(r)}`); }}>{r}</a></span>)}</dd></> : null}<dt>ID</dt><dd className="num">{e.id}</dd></dl>
             </div></div>
             <div className="card"><div className="c-head"><h2>Notes</h2></div><div className="c-body"><p className="field help" style={{ margin: 0 }}>{e.note || "No notes."}</p></div></div>
           </aside>
