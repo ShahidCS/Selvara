@@ -111,12 +111,14 @@ export function evidenceReviewBlock(status: string, role: string, isContributor:
 }
 /** A legal hold on control evidence (Team & Rules › Data retention) stops every deletion of it, files included (SOD_MATRIX section 14). */
 export const EVIDENCE_HOLD_BLOCK = "Control evidence is under a legal hold: nothing of it can be deleted until the hold is released (Team & Rules › Data retention).";
-/** Removing one file from an evidence item. Accepted evidence keeps its files: it changes only through the two-admin deletion, or by attaching a
- *  corrected file (which sends it back to review); otherwise one person could destroy accepted evidence that deleting needs two people for. */
-export function evidenceFileRemoveBlock(role: string, status: string, held: boolean): string | null {
-  return evidenceWriteBlock(role) || (held ? EVIDENCE_HOLD_BLOCK : null)
-    || (status === "Accepted" ? "Accepted evidence keeps its files. Attach a corrected file instead (the evidence goes back to review), or ask for the evidence to be deleted (a second admin approves)." : null);
+/** Removing one file from an evidence item (WS10, phase 3b): an evidence writer. Nothing is destroyed: the removal makes a new version without
+ *  the file, which goes back to review (its author cannot accept it), and the file stays in the version history; so neither acceptance nor a
+ *  legal hold stops it. Destroying a file needs the two-admin deletion (which a legal hold stops), or the retention purge. */
+export function evidenceFileRemoveBlock(role: string): string | null {
+  return evidenceWriteBlock(role);
 }
+/** WS10: the note required when a file is removed from evidence (the new version's reason), in characters. */
+export const EVIDENCE_REMOVE_NOTE = { min: 10, max: 300 } as const;
 export const EVIDENCE_DELETE_TTL_H = 72;
 /** GAP-090 (owner-approved): why a deletion is asked. Evidence younger than the company's retention period for control evidence is deleted only
  *  when it went in by mistake: asked within EVIDENCE_ERROR_DAYS of its upload, as uploaded in error or as data that must not be kept. */

@@ -5,7 +5,6 @@ import { DATA } from "@/lib/data";
 import { ROLES } from "@/lib/rbac";
 import { nowStamp } from "@/lib/format";
 import { sizeText } from "@/lib/uploadPolicy";
-import { dropDemoFile } from "@/lib/demoFiles";
 import { wsLog } from "@/lib/audit";
 import { getActor, SodError } from "@/lib/sod";
 import { approve as engineApprove, getApproval, reject as engineReject, requestApproval, sweepExpired, whyCannotApprove as engineWhy, withdraw as engineWithdraw } from "@/lib/approvals";
@@ -13,7 +12,7 @@ import { guard, reasonText, selfReason } from "@/lib/grcSod";
 import { viaApi } from "@/services/http";
 import { wsPatch, wsPost, wsUpload } from "@/services/ws";
 import { assertNotFrozen, inAuditorScope } from "@/services/audits";
-import { EVIDENCE_DELETE_REASONS, EVIDENCE_ERROR_DAYS, EVIDENCE_HOLD_BLOCK, evidenceDecideDeleteBlock, evidenceDeleteReason, evidenceFileRemoveBlock, evidenceRequestDeleteBlock, evidenceRetentionBlock, evidenceReviewBlock, evidenceWriteBlock } from "@/lib/rulesWs";
+import { EVIDENCE_DELETE_REASONS, EVIDENCE_ERROR_DAYS, EVIDENCE_HOLD_BLOCK, EVIDENCE_REMOVE_NOTE, evidenceDecideDeleteBlock, evidenceDeleteReason, evidenceFileRemoveBlock, evidenceRequestDeleteBlock, evidenceRetentionBlock, evidenceReviewBlock, evidenceWriteBlock } from "@/lib/rulesWs";
 import { legalHoldOn, retentionMonthsOf } from "@/lib/legalHold";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -59,10 +58,11 @@ export function pendingDelete(e: any) {
 export function whyCannotRequestDelete(e: any): string | null {
   return evidenceRequestDeleteBlock(getActor().base, !!pendingDelete(e)) || (legalHoldOn("evidence") ? EVIDENCE_HOLD_BLOCK : null);
 }
-/** Removing one file: accepted evidence keeps its files, and nothing is removed under a legal hold (the server reads the hold itself). */
-export function whyCannotRemoveFile(e: any): string | null {
-  return evidenceFileRemoveBlock(getActor().base, e?.review?.status ?? "", legalHoldOn("evidence"));
+/** Removing one file (WS10): an evidence writer; the removal makes a new version and keeps the file in the version history. */
+export function whyCannotRemoveFile(_e?: unknown): string | null {
+  void _e; return evidenceFileRemoveBlock(getActor().base);
 }
+export { EVIDENCE_REMOVE_NOTE };
 /** A day as YYYY-MM-DD: the demonstration's seed writes "28 Oct 2026"; one that cannot be read counts as today (the strictest reading). */
 const isoDay = (v: unknown): string => {
   const s = String(v ?? ""); if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
@@ -178,17 +178,24 @@ export function addAttachment(id: string, name: string, local?: { id: string; by
     return e;
   }, () => Promise.reject(new SodError("Choose a file to upload.")));
 }
-export function removeAttachment(id: string, index: number) {
+/** WS10: removing a file makes a new version without it, with a note (10 to 300 characters); the file is kept for the version history
+ *  (in the demonstration build its bytes stay in this tab) and the evidence goes back to review. Nothing is deleted. */
+export function removeAttachment(id: string, index: number, noteIn: string) {
   return viaApi(() => {
     const e = need(id); guard(whyCannotRemoveFile(e)); assertNotFrozen("evidence", id, "file removal");
-    const f = e.attachments[index];
-    e.attachments.splice(index, 1); dropDemoFile(f?.localId);
+    const f = e.attachments[index]; if (!f) throw new SodError("File not found.");
+    const note = reasonText(noteIn, EVIDENCE_REMOVE_NOTE.min, "A note on why the file is removed").slice(0, EVIDENCE_REMOVE_NOTE.max);
+    const me = getActor().name; const from = e.ver; const at = new Date().toISOString();
+    e.attachments.splice(index, 1);
+    (e.retained ??= []).push({ ...f, ver: from, removedInVer: from + 1, removedAt: at, removedBy: me, note });
+    e.ver = from + 1; e.updated = at;
+    e.history.push({ ver: e.ver, at, by: me, note: `Removed ${f.name}: ${note}`, removed: { name: f.name } });
     touch(e, "attachment removed");
-    wsLog("evidence.attachment.removed", `${e.id} v${e.ver}: ${f ? f.name : ""}`, "Control");
-    return f as { name: string; size: string } | undefined;
+    wsLog("evidence.attachment.removed", `${e.id} v${e.ver}: ${f.name} removed by ${me}; kept as part of v${from} (not deleted); note: ${note}`, "Control");
+    return f as { name: string; size: string };
   }, async () => {
-    const f = findEvidence(id)?.attachments?.[index]; if (!f?.id) throw new SodError("File not found.");
-    await send<void>("POST", `/evidence/${enc(id)}/files/${enc(f.id)}/remove`); return f as { name: string; size: string };
+    const e = findEvidence(id); const f = e?.attachments?.[index]; if (!f?.id) throw new SodError("File not found.");
+    await send<void>("POST", `/evidence/${enc(id)}/files/${enc(f.id)}/remove`, { note: noteIn, seen: e?._v }); return f as { name: string; size: string };
   });
 }
 export function createVersion(id: string, note: string) {

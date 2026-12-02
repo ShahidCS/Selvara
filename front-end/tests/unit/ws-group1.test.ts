@@ -208,8 +208,10 @@ describe("evidence", () => {
     const got = await call("GET", `files/evidence/${id}/${f}/download`, {}, jordan.cookie); // WS2: the bytes, served by the server
     expect(Buffer.from(got.bytes!).equals(Buffer.from(pdf))).toBe(true); expect(got.headers?.["content-disposition"]).toMatch(/^attachment; .*firewall\.pdf/);
     expect(log("file.downloaded").length).toBe(1);
-    expect((await call("POST", `ws/evidence/${id}/files/${f}/remove`, {}, jordan.cookie)).status).toBe(204);
-    expect(files.files.size).toBe(0);
+    // WS10: removing a file makes a new version with a note; the bytes stay in storage (deleted only with the evidence or by the purge)
+    expect((await call("POST", `ws/evidence/${id}/files/${f}/remove`, {}, jordan.cookie)).status).toBe(400); // a note is required
+    expect((await call("POST", `ws/evidence/${id}/files/${f}/remove`, { note: "Replaced by the signed export" }, jordan.cookie)).status).toBe(200);
+    expect(files.files.size).toBe(1);
   });
   it("deletion needs a second admin; the requester may withdraw; an approved deletion keeps a tombstone and deletes the files", async () => {
     const jordan = await member("jordan@acme.example", "admin", "Jordan Avery");
@@ -231,26 +233,20 @@ describe("evidence", () => {
     expect(files.files.size).toBe(0);
     expect(log("evidence.deleted.uploaded_in_error")[0].target).toMatch(/requested by Jordan Avery, approved by Casey Morgan/);
   });
-  it("accepted evidence keeps its files: no one removes one alone; a corrected file sends it back to review", async () => {
+  it("accepted evidence keeps its files: removing one makes a new version that goes back to review, and the file is kept (WS10)", async () => {
     const jordan = await member("jordan@acme.example", "admin", "Jordan Avery");
     const owen = await member("owen@acme.example", "owner", "Owen Hart");
     const casey = await member("casey@acme.example", "admin", "Casey Morgan");
     const id = body<{ id: string }>(await call("POST", "ws/evidence", { name: "Firewall config", type: "PDF" }, jordan.cookie)).id;
     const f = body<{ id: string }>(await call("POST", `ws/evidence/${id}/files`, { name: "rules.pdf" }, jordan.cookie, pdf)).id;
     expect((await call("POST", `ws/evidence/${id}/review`, { decision: "Accepted" }, casey.cookie)).status).toBe(200);
-    for (const who of [jordan, owen, casey]) {
-      const res = await call("POST", `ws/evidence/${id}/files/${f}/remove`, {}, who.cookie);
-      expect(res.status).toBe(403); expect(body<{ error: string }>(res).error).toMatch(/^Accepted evidence keeps its files/);
-    }
-    expect(files.files.size).toBe(1); expect(log("evidence.attachment.removed")).toEqual([]);
-    // the way to correct it: attach the corrected file, which sends the evidence back to review; files of unaccepted evidence can be removed
-    expect((await call("POST", `ws/evidence/${id}/files`, { name: "rules-corrected.pdf" }, owen.cookie, pdf)).status).toBe(200);
-    const now = body<{ evidence: { review: { status: string }; attachments: unknown[] }[] }>(await call("GET", "ws/data/evidence", {}, jordan.cookie)).evidence[0];
-    expect([now.review.status, now.attachments.length]).toEqual(["Pending review", 2]);
-    expect((await call("POST", `ws/evidence/${id}/files/${f}/remove`, {}, owen.cookie)).status).toBe(204);
-    expect(files.files.size).toBe(1);
+    expect((await call("POST", `ws/evidence/${id}/files/${f}/remove`, { note: "Superseded by the corrected rules" }, owen.cookie)).status).toBe(200);
+    const now = body<{ evidence: { ver: number; review: { status: string }; attachments: unknown[]; retained: { id: string; ver: number }[] }[] }>(await call("GET", "ws/data/evidence", {}, jordan.cookie)).evidence[0];
+    expect([now.ver, now.review.status, now.attachments.length, now.retained.map((x) => [x.id, x.ver])]).toEqual([2, "Pending review", 0, [[f, 1]]]);
+    expect(files.files.size).toBe(1); expect(log("evidence.review.reset")).toHaveLength(1);
+    expect((await call("POST", `ws/evidence/${id}/review`, { decision: "Accepted" }, owen.cookie)).status).toBe(403); // Owen made v2
   });
-  it("a legal hold on evidence stops a deletion request, its approval and the removal of a file; reject and withdraw still work", async () => {
+  it("a legal hold on evidence stops a deletion request and its approval (removing a file deletes nothing and stays allowed); reject and withdraw still work", async () => {
     const jordan = await member("jordan@acme.example", "admin", "Jordan Avery");
     const casey = await member("casey@acme.example", "admin", "Casey Morgan");
     const id = body<{ id: string }>(await call("POST", "ws/evidence", { name: "Old screenshot", type: "Screenshot" }, jordan.cookie)).id;
@@ -264,8 +260,8 @@ describe("evidence", () => {
     expect((await call("POST", `ws/evidence/${id}/delete-requests/reject`, { reason: "Kept for the inquiry" }, casey.cookie)).status).toBe(200);
     const again = await call("POST", `ws/evidence/${id}/delete-requests`, { reason: "Superseded by a newer screenshot", category: "error" }, jordan.cookie);
     expect(again.status).toBe(403); expect(body<{ error: string }>(again).error).toMatch(held);
-    const rm = await call("POST", `ws/evidence/${id}/files/${f}/remove`, {}, jordan.cookie);
-    expect(rm.status).toBe(403); expect(body<{ error: string }>(rm).error).toMatch(held);
+    const rm = await call("POST", `ws/evidence/${id}/files/${f}/remove`, { note: "Wrong screenshot attached" }, jordan.cookie);
+    expect(rm.status).toBe(200); // WS10: a new version; the file is kept
     expect(files.files.size).toBe(1);
   });
 });

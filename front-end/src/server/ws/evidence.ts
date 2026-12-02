@@ -1,12 +1,15 @@
 /* Server-only. Evidence on the server (production programme group 1; inventory: docs/architecture/inventory/group1-*.md), with real files
    (files.ts). The collector, every person who versioned it and everyone who attached a file are its contributors, compared by user id: none of
    them may accept it. Any change to accepted or rejected evidence sends it back for review. Deletion is requested by an admin and approved by a
-   different admin (four-eyes, 72 hours); the record keeps its row as removed, a tombstone records who and why, and its files are deleted.
-   Accepted evidence keeps its files (a single file can be removed only before acceptance), and a legal hold on control evidence stops every
-   deletion of it: a request, an approval and a file removal. */
+   different admin (four-eyes, 72 hours); the record keeps its row as removed, a tombstone records who and why, and its files are deleted
+   (those of earlier versions too). A legal hold on control evidence stops every deletion of it: a request and an approval.
+   WS10 (phase 3b): removing a file never deletes it. It makes a new version without the file, with a note (10 to 300 characters); the file
+   is kept in `retained` with the version it left and stays viewable and downloadable from the version history (GET files/evidence/...),
+   with the same permissions. The new version goes back to review and its author is a contributor (so they cannot accept it). Bytes go only
+   with the two-admin deletion, or with the retention purge once the file has been out of use for the evidence period (migration 0026). */
 import { randomUUID } from "node:crypto";
 import {
-  EVIDENCE_DELETE_REASONS, EVIDENCE_DELETE_TTL_H, EVIDENCE_ERROR_DAYS, EVIDENCE_FILES_PER_ITEM, evidenceDeleteReason, evidenceRetentionBlock, EVIDENCE_HOLD_BLOCK, EVIDENCE_TYPES, evidenceDecideDeleteBlock, evidenceFileRemoveBlock, evidenceRequestDeleteBlock, evidenceReviewBlock,
+  EVIDENCE_DELETE_REASONS, EVIDENCE_DELETE_TTL_H, EVIDENCE_ERROR_DAYS, EVIDENCE_FILES_PER_ITEM, evidenceDeleteReason, evidenceRetentionBlock, EVIDENCE_HOLD_BLOCK, EVIDENCE_TYPES, evidenceDecideDeleteBlock, evidenceFileRemoveBlock, evidenceRequestDeleteBlock, evidenceReviewBlock, EVIDENCE_REMOVE_NOTE,
   evidenceWriteBlock, isoDayOf, textBlock,
 } from "@/lib/rulesWs";
 import { resolveRetention } from "@/lib/retention";
@@ -21,9 +24,13 @@ import { fileCan } from "@/lib/fileAccess";
 import type { FileSurfaceDef } from "../files/routes";
 
 export interface Attachment { id: string; name: string; size: string; bytes: number; by: string; byId: string; at: string; path: string; sha256: string; type: string; /** WS5: the malware scan of the file (absent before phase 1a) */ scan?: ScanRecord }
+/** WS10: a file removed from the evidence and kept: the last version it was part of (`ver`), and when, by whom and why it was removed. */
+export interface RetainedFile extends Attachment { ver: number; removedInVer: number; removedAt: string; removedBy: string; removedById: string; note: string }
 export interface Evidence {
   id: string; name: string; type: string; updated: string; by: string; byId: string; note: string; ver: number; attachments: Attachment[];
-  history: { ver: number; at: string; by: string; byId: string; note: string }[];
+  history: { ver: number; at: string; by: string; byId: string; note: string; /** WS10: the version made by removing this file */ removed?: { id: string; name: string } }[];
+  /** WS10: files removed from earlier versions, kept for the version history (oldest first). */
+  retained?: RetainedFile[];
   review: { status: "Pending review" | "Accepted" | "Rejected"; by?: string; byId?: string; at?: string; note?: string };
   deleteRequest?: { approvalId: string; by: string; byId: string; at: string; reason: string; category?: string };
   /** GAP-091: the controls this evidence supports. Part of what a reviewer accepts: changing the links sends it back to review. */
@@ -83,7 +90,8 @@ export function evidenceRoutes(h: WsHelpers) {
     const scope = await auditorScope(t); const sees = (id: string) => !scope || scope.evidence.has(id); // an auditor: only what is shared with them
     const can = fileCan("evidence", c.actor.role); // WS2: what the viewer offers on each file (a hint; GET files/evidence/... decides)
     // newest first, as the register shows them; file paths stay on the server
-    const items = (await t.list<Evidence>("evidence")).filter((x) => sees(x.id)).map((x) => ({ ...x.data, _v: x.version, attachments: x.data.attachments.map(({ path: _p, ...a }) => (void _p, { ...a, can })) })).reverse();
+    const items = (await t.list<Evidence>("evidence")).filter((x) => sees(x.id)).map((x) => ({ ...x.data, _v: x.version, attachments: x.data.attachments.map(({ path: _p, ...a }) => (void _p, { ...a, can })),
+      retained: (x.data.retained ?? []).map(({ path: _p, ...a }) => (void _p, { ...a, can })) })).reverse(); // WS10: earlier versions' files, viewable as before
     const out = { evidence: items, approvals: (await approvalsView(t, DEL, names)).filter((a) => sees(String(a.subject ?? ""))), filesConfigured: d.files.configured, uploadMax: uploadLimitBytes(await uploadLimitMb(t)) };
     return scope ? withoutMemberIds(out) : out; // an external auditor: collector and reviewer names stay, member ids do not
   })));
@@ -196,11 +204,12 @@ export function evidenceRoutes(h: WsHelpers) {
       const category = evidenceDeleteReason(e.deleteRequest?.category);
       const rule = evidenceRetentionBlock({ uploaded: uploadedOn(e), asked: e.deleteRequest?.at ?? isoDayOf(t.now), today: isoDayOf(t.now), months: ret!.months, reason: category }); refuse(rule.block);
       await t.vote(a!.id, reason); await t.setApproval(a!.id, "Approved", reason); await t.audit("approval.evidence.delete.approved", `${a!.title} (${a!.id}); reason: ${reason}`, "Approval");
-      await t.insert("evidence-tombstone", id, { id, name: e.name, at: isoDayOf(t.now), requestedBy: a!.requestedByName, requestedById: a!.requestedBy, approvedBy: me.name, approvedById: me.id, reason: e.deleteRequest?.reason ?? "", category, files: e.attachments.map((f) => ({ name: f.name, sha256: f.sha256, bytes: f.bytes })) });
+      const all = [...e.attachments, ...(e.retained ?? [])]; // WS10: the files of earlier versions go with it
+      await t.insert("evidence-tombstone", id, { id, name: e.name, at: isoDayOf(t.now), requestedBy: a!.requestedByName, requestedById: a!.requestedBy, approvedBy: me.name, approvedById: me.id, reason: e.deleteRequest?.reason ?? "", category, files: all.map((f) => ({ name: f.name, sha256: f.sha256, bytes: f.bytes })) });
       await t.remove("evidence", id, rec.version);
       if (rule.exception) await t.audit("evidence.deleted.uploaded_in_error", `${id} v${e.ver}; ${EVIDENCE_DELETE_REASONS[category]}, before the retention period ends (${rule.deletableFrom}); requested by ${a!.requestedByName}, approved by ${me.name} (${a!.id})`);
       else await t.audit("evidence.deleted", `${id} v${e.ver}; requested by ${a!.requestedByName}, approved by ${me.name} (${a!.id})`);
-      gone = e.attachments.map((f) => f.path);
+      gone = all.map((f) => f.path);
       return ok(true);
     });
     if (gone.length) await d.files.remove(gone).catch(() => { /* the record is gone; an orphaned file is found by the storage review */ });
@@ -229,23 +238,27 @@ export function evidenceRoutes(h: WsHelpers) {
       });
     } catch (x) { await d.files.remove([path]).catch(() => undefined); throw x; }
   });
-  /** remove (the file is deleted). Viewing and downloading are GET files/evidence/<id>/<file>/<as> (server/files/routes.ts, evidenceFiles). */
+  /** remove (WS10): a new version without the file, with a note; the file is kept (retained) and nothing is deleted from storage. Viewing and
+   *  downloading, current or earlier files, are GET files/evidence/<id>/<file>/<as> (server/files/routes.ts, evidenceFiles). */
   const file = wsRoute(h, "evidence", async (d, r, c) => {
-    const id = str(r.path[2], 40); const fileId = str(r.path[4], 40); const what = r.path[5];
+    const id = str(r.path[2], 40); const fileId = str(r.path[4], 40); const what = r.path[5]; const me = c.actor;
     await hide(d, c, id);
     if (what !== "remove") return missing("Action");
-    await assertNotFrozen(d, c.actor, "evidence", id, "file removal"); // GAP-025
-    const held = (await evidenceRetention(d, c.actor.tenantId, c.actor.id)).held;
-    let path = "";
-    const res = await tx(d, c, async (t) => {
+    await assertNotFrozen(d, me, "evidence", id, "file removal"); // GAP-025
+    return tx(d, c, async (t) => {
       const rec = await item(t, id); const e = rec.data; const f = e.attachments.find((x) => x.id === fileId) ?? missing("File");
-      refuse(evidenceFileRemoveBlock(c.actor.role, e.review.status, held));
-      e.attachments = e.attachments.filter((x) => x.id !== fileId); path = f.path;
-      await touch(t, e); await t.update("evidence", id, e, rec.version); await t.audit("evidence.attachment.removed", `${id} v${e.ver}: ${f.name}`);
-      return ok();
+      refuse(evidenceFileRemoveBlock(me.role));
+      stale(r.body.seen, rec.version);
+      const note = txt(r.body.note, EVIDENCE_REMOVE_NOTE.max); const bad = textBlock(note, EVIDENCE_REMOVE_NOTE.min, "A note on why the file is removed"); if (bad) invalid(bad);
+      const at = isoUtc(t.now); const from = e.ver;
+      e.attachments = e.attachments.filter((x) => x.id !== fileId);
+      (e.retained ??= []).push({ ...f, ver: from, removedInVer: from + 1, removedAt: at, removedBy: me.name, removedById: me.id, note });
+      e.ver = from + 1; e.updated = at;
+      e.history.push({ ver: e.ver, at, by: me.name, byId: me.id, note: `Removed ${f.name}: ${note}`, removed: { id: f.id, name: f.name } }); // the remover is a contributor of the new version
+      await touch(t, e); await t.update("evidence", id, e, rec.version);
+      await t.audit("evidence.attachment.removed", `${id} v${e.ver}: ${f.name} removed by ${me.name}; kept as part of v${from} (not deleted); note: ${note}`);
+      return ok({ ver: e.ver });
     });
-    await d.files.remove([path]).catch(() => undefined);
-    return res;
   });
 
   return {
@@ -262,7 +275,11 @@ export const evidenceFiles: FileSurfaceDef = {
   mod: "evidence",
   async find(t: WsTx, a: Actor, id: string, fileId: string) {
     if (a.role === "auditor") await scopeGuard(t, "evidence", id, "Evidence");
-    const rec = await item(t, id); const e = rec.data; const f = e.attachments.find((x) => x.id === fileId) ?? missing("File");
-    return { surface: "evidence", recordId: id, recordVersion: rec.version, recordLabel: `v${e.ver}`, fileId, name: f.name, path: f.path, sha256: f.sha256, cat: "Control" };
+    const rec = await item(t, id); const e = rec.data;
+    const cur = e.attachments.find((x) => x.id === fileId);
+    if (cur) return { surface: "evidence", recordId: id, recordVersion: rec.version, recordLabel: `v${e.ver}`, fileId, name: cur.name, path: cur.path, sha256: cur.sha256, cat: "Control" };
+    // WS10: a file of an earlier version, kept when it was removed (gone only with the evidence's deletion or the retention purge)
+    const old = (e.retained ?? []).find((x) => x.id === fileId) ?? missing("File");
+    return { surface: "evidence", recordId: id, recordVersion: rec.version, recordLabel: `v${old.ver} (earlier version)`, fileId, name: old.name, path: old.path, sha256: old.sha256, cat: "Control" };
   },
 };

@@ -105,7 +105,7 @@ export async function auditorScope(t: WsTx): Promise<AuditorScope | null> {
   return s;
 }
 /** Fields that carry a company member's user id. An auditor keeps the display names already on a shared record, never the ids. */
-const MEMBER_ID_KEYS = new Set(["ownerId", "byId", "requestedById", "requesterId", "authorId", "editorIds", "lastEditorId", "approverId", "submittedById", "approvedById",
+const MEMBER_ID_KEYS = new Set(["ownerId", "byId", /* WS10 */ "removedById", "requestedById", "requesterId", "authorId", "editorIds", "lastEditorId", "approverId", "submittedById", "approvedById",
   "publishedById", "creatorId", "userId", "decidedById", "draftedById", "answeredById", "createdById", "auditorId", "forbid"]);
 /** A record as an auditor receives it: the same shape, with every member id emptied ("" or []), however deeply nested. */
 export function withoutMemberIds<T>(x: T): T {

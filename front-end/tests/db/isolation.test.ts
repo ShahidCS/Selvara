@@ -985,6 +985,47 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       await admin.query("delete from public.ws_records where id like 'PG-%'");
       await admin.query("update public.tenant_settings set retention = '{}' where tenant_id = $1", [B]);
     });
+
+    it("0026 (WS10, D13): files of earlier evidence versions past the evidence period are purged; the evidence, newer files and held companies stay", async () => {
+      const plat = new PgPlatform(app); const at = Date.now(); const M = 30.5 * 86_400_000;
+      const iso = (ms: number) => new Date(ms).toISOString();
+      const ev = (t: string, id: string, data: object) => admin.query("insert into public.ws_records (tenant_id, kind, id, data, version, created_ms, updated_ms) values ($1, 'evidence', $2, $3, 1, $4, $4)", [t, id, JSON.stringify(data), at - 100 * M]);
+      await ev(A, "PG-EV-VER", { id: "PG-EV-VER", ver: 3, attachments: [{ id: "f3", name: "current.pdf", path: `${A}/PG-EV-VER/f3.pdf` }],
+        retained: [{ id: "f1", name: "old.pdf", path: `${A}/PG-EV-VER/f1.pdf`, ver: 1, removedInVer: 2, removedAt: iso(at - 90 * M) },
+          { id: "f2", name: "recent.pdf", path: `${A}/PG-EV-VER/f2.pdf`, ver: 2, removedInVer: 3, removedAt: iso(at - 2 * M) },
+          { id: "fx", name: "foreign.pdf", path: `${B}/elsewhere.pdf`, ver: 1, removedInVer: 2, removedAt: iso(at - 90 * M) }] });
+      await ev(B, "PG-EV-HELD", { id: "PG-EV-HELD", ver: 2, attachments: [], retained: [{ id: "g1", name: "held.pdf", path: `${B}/PG-EV-HELD/g1.pdf`, ver: 1, removedInVer: 2, removedAt: iso(at - 90 * M) }] });
+      await admin.query("insert into public.tenant_settings (tenant_id, retention, updated_ms) values ($1, $2, $3) on conflict (tenant_id) do update set retention = $2", [B, JSON.stringify({ evidence: { hold: { by: "Casey", byId: casey, at, reason: "Regulator inquiry" } } }), at]);
+      // report only: counted, nothing changed
+      const r1 = await plat.retentionPurge(at);
+      expect(r1.report.mode).toBe("report");
+      expect(r1.report.companies.find((c) => c.tenantId === A)!.kinds.evidence).toEqual(expect.objectContaining({ due: 2, deleted: 0, held: false }));
+      expect(r1.report.companies.find((c) => c.tenantId === B)!.kinds.evidence).toEqual(expect.objectContaining({ due: 1, deleted: 0, held: true }));
+      expect((await admin.query("select jsonb_array_length(data->'retained') as n from public.ws_records where id = 'PG-EV-VER'")).rows[0].n).toBe(3);
+      // deletion switched on (an approved request with a second super admin's vote) after 30 days of reports
+      const appr = randomUUID();
+      await admin.query("insert into public.approvals (id, kind, title, needs, approver_roles, requested_by, status, created_ms, expires_ms, domain) values ($1, 'platform-purge-delete', 'Switch on retention deletion', 1, '{super}', $2, 'Approved', $3, $4, 'admin')", [appr, alex, at, at + 3_600_000]);
+      await admin.query("insert into public.approval_votes (approval_id, by_user, at_ms, reason) values ($1, $2, $3, 'Thirty days of reports reviewed')", [appr, blair, at]);
+      await admin.query("insert into public.platform_records (kind, id, data, created_ms, updated_ms) values ('purge-settings', 'settings', $1, $2, $2)", [JSON.stringify({ deletion: "on", approvalId: appr }), at]);
+      await admin.query("alter table public.platform_records disable trigger platform_records_stamp");
+      await admin.query("update public.platform_records set created_ms = $1, version = version + 1 where kind = 'purge-run'", [at - 31 * 86_400_000]);
+      await admin.query("alter table public.platform_records enable trigger platform_records_stamp");
+      const r2 = await plat.retentionPurge(at);
+      expect(r2.report.mode).toBe("delete");
+      expect(r2.paths).toEqual([`${A}/PG-EV-VER/f1.pdf`]); // this company's file only, and only the one past the period
+      const kept = (await admin.query("select data, version, deleted_ms from public.ws_records where id = 'PG-EV-VER'")).rows[0];
+      expect(kept.deleted_ms).toBeNull(); expect(kept.version).toBe(2);
+      expect(kept.data.retained.map((f: { id: string }) => f.id)).toEqual(["f2"]); expect(kept.data.attachments.map((f: { id: string }) => f.id)).toEqual(["f3"]);
+      expect((await admin.query("select jsonb_array_length(data->'retained') as n from public.ws_records where id = 'PG-EV-HELD'")).rows[0].n).toBe(1); // held
+      const purged = (await admin.query("select target from public.audit_log where tenant_id = $1 and action = 'retention.purged' and target like 'evidence: % earlier evidence versions%'", [A])).rows.map((x) => x.target);
+      expect(purged).toEqual([expect.stringMatching(/^evidence: 2 file\(s\) of earlier evidence versions deleted, removed from use more than 84 months ago \(PG-EV-VER\)$/)]);
+      expect((await admin.query("select count(*)::int as n from public.audit_log where tenant_id = $1 and action = 'retention.purged' and target like 'evidence:%'", [B])).rows[0].n).toBe(0);
+      expect((await app.tx(ctxA(), (q) => q.query<{ bad: string | null }>("select public.company_audit_verify() as bad")))[0].bad).toBeNull();
+
+      await admin.query("delete from public.platform_records where kind in ('purge-run', 'purge-settings')");
+      await admin.query("delete from public.ws_records where id like 'PG-%'");
+      await admin.query("update public.tenant_settings set retention = '{}' where tenant_id = $1", [B]);
+    });
   });
 
   describe("audit chain head and exported heads (0020, GAP-069)", () => {
