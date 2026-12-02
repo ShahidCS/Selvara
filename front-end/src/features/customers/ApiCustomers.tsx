@@ -66,7 +66,7 @@ function Companies({ s }: { s: ElevationState }) {
       <CreateForm locked={s.locked} />
       {err ? <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p> : null}
       {rows ? <DataTable<svc.PlatformCompany> id="platform-companies-api" label="Companies" rows={rows} rowKey={(c) => c.id} rowLabel={(c) => c.name} columns={cols} searchText={(c) => `${c.name} ${c.ref} ${c.status}`}
-        filters={[{ key: "status", label: "Status", options: ["Active", "Suspended", "Closed"], get: (c) => c.status }]} exportName="companies" />
+        filters={[{ key: "status", label: "Status", options: ["Active", "Suspended", "Closed"], get: (c) => c.status }]} />
         : err ? null : <p style={{ color: "var(--muted)" }}>Loading companies…</p>}
     </>
   );
@@ -119,7 +119,7 @@ function Closures({ s }: { s: ElevationState }) {
     <>
       <p className="field help" style={{ marginTop: 0 }}>A closed company is suspended at once; for 30 days its admins and owners can still sign in to read and export its data. Then the daily purge job deletes its workspace, files, settings, memberships and audit log. Billing records are kept, as the law requires.</p>
       {err ? <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p> : null}
-      {rows ? <DataTable<svc.CompanyClosure> id="platform-closures-api" label="Closures" rows={rows} rowKey={(c) => `${c.tenantId}-${c.approvedAt}`} rowLabel={(c) => c.name} columns={cols} searchText={(c) => `${c.name} ${c.ref} ${c.status}`} exportName="closures" />
+      {rows ? <DataTable<svc.CompanyClosure> id="platform-closures-api" label="Closures" rows={rows} rowKey={(c) => `${c.tenantId}-${c.approvedAt}`} rowLabel={(c) => c.name} columns={cols} searchText={(c) => `${c.name} ${c.ref} ${c.status}`} />
         : err ? null : <p style={{ color: "var(--muted)" }}>Loading closures…</p>}
     </>
   );

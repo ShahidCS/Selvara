@@ -6,7 +6,8 @@ import { effectiveZone } from "@/lib/timeZone";
 export const API_MODE = (process.env.NEXT_PUBLIC_API_MODE || "mock") as "mock" | "http";
 export const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL || "").replace(/\/$/, "");
 
-export class ApiError extends Error { constructor(public status: number, message: string) { super(message); } }
+/** `code`: a machine-readable reason some refusals carry (WS3: STEP_UP_REQUIRED, STEP_UP_NO_FACTOR), so a screen can react to it. */
+export class ApiError extends Error { constructor(public status: number, message: string, public code?: string) { super(message); } }
 
 /* EDGE-10, EDGE-11: a dropped connection (airplane mode) or a server that does not answer in time is said plainly, never as a generic failure
    and never as an endless spinner. The message says to check before retrying, since a change may have been saved before the answer was lost. */
@@ -48,7 +49,7 @@ async function fetchJson<T>(path: string, init: RequestInit): Promise<T> {
     headers: { "Content-Type": "application/json", Accept: "application/json", ...(init.headers || {}) },
   });
   if (res.status === 401 && MEMBER_401(path)) sessionEnded?.();
-  if (!res.ok) { let m = `${res.status} ${res.statusText}`; try { const j = await res.json(); if (j && typeof j.error === "string") m = j.error; } catch { /* no JSON body */ } throw new ApiError(res.status, m); }
+  if (!res.ok) { let m = `${res.status} ${res.statusText}`; let code: string | undefined; try { const j = await res.json(); if (j && typeof j.error === "string") m = j.error; if (j && typeof j.code === "string") code = j.code; } catch { /* no JSON body */ } throw new ApiError(res.status, m, code); }
   return (res.status === 204 ? undefined : await res.json()) as T;
 }
 /** Run `mock()` in mock mode, else call the API. Keeps the UI synchronous-feeling in mock mode. */

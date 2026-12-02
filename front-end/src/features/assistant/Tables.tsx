@@ -96,7 +96,7 @@ export function AgentsTab({ manage }: { manage: boolean }) {
       <div style={{ display: "flex", justifyContent: "flex-end" }}><Segmented<"cards" | "table"> label="Show agents as" value={view} onChange={(v) => setView(v)} options={[{ value: "cards", label: "Cards" }, { value: "table", label: "Table" }]} /></div>
       {view === "cards" ? <AgentCards rows={svc.ASST.agents} autonomy={autonomyCell} actions={cardActions} /> : (
       <DataTable<Agent> id="agents" label="Agents" rows={svc.ASST.agents} rowKey={(a) => a.id} columns={cols} searchText={(a) => `${a.name} ${a.trigger} ${a.runsAs}`}
-        tabs={["Active", "Pending approval", "Paused"].map((st) => ({ key: st, label: st, match: (a: Agent) => a.status === st }))} exportName="agents" />
+        tabs={["Active", "Pending approval", "Paused"].map((st) => ({ key: st, label: st, match: (a: Agent) => a.status === st }))} />
       )}
     </div>
   );
@@ -258,7 +258,7 @@ export function RunLogTab({ manage }: { manage: boolean }) {
         </div>
       ) : null}
       <DataTable<Run> id="agent-runs" label="Agent runs" rows={svc.ASST.runs} rowKey={(r) => r.id} columns={cols} searchText={(r) => `${r.agent} ${r.change} ${r.requestedBy || ""}`}
-        tabs={["Waiting", "Approved & applied", "Rejected"].map((d) => ({ key: d, label: d, match: (r: Run) => (d === "Rejected" ? r.decision === d || r.decision === REJECTED_AFTER : r.decision === d) }))} exportName="agent-runs" />
+        tabs={["Waiting", "Approved & applied", "Rejected"].map((d) => ({ key: d, label: d, match: (r: Run) => (d === "Rejected" ? r.decision === d || r.decision === REJECTED_AFTER : r.decision === d) }))} />
     </div>
   );
 }
@@ -288,7 +288,7 @@ export function McpTab({ manage }: { manage: boolean }) {
         <p style={{ margin: "6px 0 0" }}>{API_ON ? "Agents reach Selvara's own data only through these governed grants: no agent runs without \"Selvara workspace (read)\", and nothing an agent proposes is sent without \"Selvara notices\". Every run is recorded in the audit log with the records it read. Revoke access at any time; granting access needs approval from a different admin or owner." : "Agents reach tools only through governed MCP servers. Each grant is least-privilege and every call is logged. Revoke access at any time; granting access needs approval from a different admin or owner."}</p>
       </details></div>
       <DataTable<Mcp> id="mcp" label="MCP servers" rows={svc.ASST.mcp} rowKey={(s) => s.id ?? s.server} columns={cols} searchText={(s) => `${s.server} ${s.tools} ${s.access}`}
-        tabs={["Granted", "Revoked"].map((st) => ({ key: st, label: st, match: (s: Mcp) => s.status === st }))} exportName="mcp-servers" />
+        tabs={["Granted", "Revoked"].map((st) => ({ key: st, label: st, match: (s: Mcp) => s.status === st }))} />
     </div>
   );
 }

@@ -123,18 +123,18 @@ function ApiTabs() {
           {tab === "Keys" || tab === "Hooks" ? <div className="empty:hidden" data-tour="api-approvals" style={{ padding: "12px 12px 0" }}><ApprovalsPanel prefix="api." title="API approvals (second admin)" /></div> : null}
           {tab === "Keys" ? (
             <DataTable<Key> id="api-keys" label="API keys" rows={svc.API.keys} rowKey={(k) => k.id} columns={keyCols} searchText={(k) => `${k.label} ${k.prefix} ${k.scope}`}
-              tabs={["Active", "Pending approval", ...(API_ON ? ["Approved, not yet issued", "Expired"] : []), "Not approved", "Revoked"].map((st) => ({ key: st, label: st, match: (k: Key) => k.status === st }))} exportName="api-keys" />
+              tabs={["Active", "Pending approval", ...(API_ON ? ["Approved, not yet issued", "Expired"] : []), "Not approved", "Revoked"].map((st) => ({ key: st, label: st, match: (k: Key) => k.status === st }))} />
           ) : tab === "Hooks" ? (
             svc.API.hooks.length ? (
               <DataTable<Hook> id="webhooks" label="Webhooks" rows={svc.API.hooks} rowKey={(w) => w.id} columns={hookCols} searchText={(w) => `${w.url} ${w.events.join(" ")}`}
-                tabs={["Active", "Paused", "Pending approval", "Not approved"].map((st) => ({ key: st, label: st, match: (w: Hook) => w.status === st }))} exportName="webhooks" />
+                tabs={["Active", "Paused", "Pending approval", "Not approved"].map((st) => ({ key: st, label: st, match: (w: Hook) => w.status === st }))} />
             ) : <Empty icon="ext" title="No webhooks">Add an endpoint to receive signed events.</Empty>
           ) : tab === "Tests" ? (
-            <DataTable<Test> id="custom-tests" label="Custom tests" rows={svc.API.tests} rowKey={(x) => x.id} columns={testCols} searchText={(x) => `${x.name} ${x.target}`} exportName="custom-tests" />
+            <DataTable<Test> id="custom-tests" label="Custom tests" rows={svc.API.tests} rowKey={(x) => x.id} columns={testCols} searchText={(x) => `${x.name} ${x.target}`} />
           ) : (
             <>
               <div style={{ padding: "10px 12px", fontSize: ".75rem", color: "var(--muted)" }}>{API_ON ? <>Events your systems pushed to Selvara (<code>POST /api/v1/events</code> with a read/write key) and deliveries to your webhooks, newest first:</> : "Push API: private resources can be pushed to Selvara over the event stream for custom tests. Recent deliveries:"}</div>
-              <DataTable<Ev> id="api-events" label="Event stream" rows={svc.API.events} rowKey={(r) => r.id ?? `${r.ev}|${r.res}|${r.when}`} columns={evCols} searchText={(r) => `${r.ev} ${r.res}`} exportName="api-events"
+              <DataTable<Ev> id="api-events" label="Event stream" rows={svc.API.events} rowKey={(r) => r.id ?? `${r.ev}|${r.res}|${r.when}`} columns={evCols} searchText={(r) => `${r.ev} ${r.res}`}
                 emptyText="No events yet. Events appear here when your systems push to Selvara or a webhook is delivered." />
             </>
           )}

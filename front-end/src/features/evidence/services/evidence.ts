@@ -2,6 +2,7 @@
  * rules live here (SodError, deny by default) and the UI mirrors them through the `whyCannot*` helpers. In http mode each call goes to the
  * (not yet existing) API, which must re-validate every field, enforce authorization, scan/store uploaded files and own review/deletion state. */
 import { DATA } from "@/lib/data";
+import { ROLES } from "@/lib/rbac";
 import { nowStamp } from "@/lib/format";
 import { sizeText } from "@/lib/uploadPolicy";
 import { dropDemoFile } from "@/lib/demoFiles";
@@ -199,6 +200,21 @@ export function createVersion(id: string, note: string) {
     wsLog("evidence.version.created", `${e.id} v${e.ver} by ${getActor().name}`, "Control");
     return e;
   }, () => send<any>("POST", `/evidence/${enc(id)}/versions`, { note }));
+}
+
+/** WS3 (decision D6): the demonstration build's reviewer assignment for one evidence item (the Evidence list's bulk "Assign reviewer"), with
+ *  the server's rules: a writer assigns; the reviewer is a company admin or owner and never a contributor (collector, versioner, uploader);
+ *  accepted evidence needs no reviewer. Production runs POST ws/bulk/evidence.reviewer (each item through POST ws/evidence/<id>/reviewer). */
+export function assignReviewerDemo(id: string, reviewer: string) {
+  const e = need(id); guard(whyCannotWrite());
+  if (e.review?.status === "Accepted") throw new SodError("Already accepted.");
+  const p = ROLES.find((r) => r.person === reviewer && r.tenant); const base = p ? p.id.replace(/2$/, "") : "";
+  if (!["admin", "owner"].includes(base)) throw new SodError(`${reviewer} cannot review evidence: only company admins and owners do.`);
+  if (contributors(e).some((c: string) => c === reviewer)) throw new SodError(`Segregation of duties: ${reviewer} collected, versioned or attached to this evidence, so they cannot review it. Choose someone else.`);
+  if (e.reviewer?.name === reviewer) return e;
+  e.reviewer = { name: reviewer, at: today(), by: getActor().name };
+  wsLog("evidence.reviewer.assigned", `${e.id} v${e.ver}: ${reviewer} by ${getActor().name}`, "Control");
+  return e;
 }
 
 /* ---------- production only: real files (the demonstration records a typed name) ---------- */

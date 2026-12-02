@@ -3,9 +3,9 @@ import { ACTIONS_W, CHECKBOX_W, COLUMN_WIDTHS, COL_DEFAULT, COL_MAX, COL_MIN, sa
 import { useLayer } from "@/hooks/useLayer";
 import { useData, useModState } from "@/lib/store";
 import { useLargeText } from "@/hooks/useLargeText";
-import { downloadText } from "@/lib/format";
+import type { ExportFilter } from "@/lib/exportDatasets";
 import {
-  ALL, nextSort, pageInfo, pageWindow, queryRows, selectionState, toCsv, toggleAll, toggleOne, type TableState,
+  ALL, nextSort, pageInfo, pageWindow, queryRows, selectionState, toggleAll, toggleOne, type TableState,
 } from "@/lib/dataTable";
 import { Icon } from "./Icon";
 
@@ -44,7 +44,11 @@ export interface DTFilter<T> {
   /** R15: a less-used filter, offered under "+ Add filter" until it is added or has a value. */
   more?: boolean;
 }
+/** A bulk action on the selected rows (decision D6): only tables with a real bulk action offer selection at all (WS3). */
 export interface DTBulk<T> { label: string; icon?: string; run: (rows: T[]) => void; disabled?: boolean; title?: string }
+/** WS3: the table's one Export action, in its toolbar: the server builds the file from the list (components/kit/TableExport.tsx). It gets the
+ *  table's tab, search and filters, and the rows the table holds (used by the demonstration build only). */
+export interface DTExport<T> { run: (filter: ExportFilter, rows: readonly T[]) => void }
 export interface DTRowAction<T> { label: string; run: (row: T) => void; /** A reason the action is unavailable; shown and the item is disabled. */ whyNot?: string | null }
 
 export interface DataTableProps<T> {
@@ -63,11 +67,9 @@ export interface DataTableProps<T> {
   rowActions?: (row: T) => DTRowAction<T>[];
   onOpen?: (row: T) => void;
   sizes?: number[];
-  /** Adds "Export selected" (CSV of the visible columns that have a `value`). */
-  exportName?: string;
-  /** Runs before "Export selected" builds the file, with the picked rows and the number of rows the table holds: records the export in the
-   *  audit log (services/exports.ts). If it fails the file is not built and its message is shown. */
-  onExport?: (rows: T[], total: number) => Promise<void> | void;
+  /** WS3: the table's Export action (useTableExport), or null/absent when the person may not export this table. There is no per-selection
+   *  export: the server exports what the table's filter shows (decision D8). */
+  export?: DTExport<T> | null;
   /** Shown when the list itself is empty (no search or filter on): say what will appear here, e.g. "No events yet". */
   emptyText?: string;
   /** Human name of a row for the "Select …" and "Actions for …" labels (a person's name rather than a user id). Defaults to `rowKey`. */
@@ -162,7 +164,7 @@ export function DataTable<T>(p: DataTableProps<T>) {
   // When the default widths do not fit, they shrink together (to 70% at most); only a table that still does not fit scrolls. A column the
   // person resized keeps exactly their width; the Actions column is as wide as its buttons; a chip column never shrinks below its widest
   // chip (A3). Spare room goes to the title column.
-  const fixedW = (p.bulk?.length || p.exportName ? CHECKBOX_W : 0) + (p.rowActions ? ACTIONS_W : 0); // the checkbox column shows when rows can be selected
+  const fixedW = (p.bulk?.length ? CHECKBOX_W : 0) + (p.rowActions ? ACTIONS_W : 0); // the checkbox column shows only when the table has a bulk action
   const fixedOf = (c: DTColumn<T>): number | null => colW[c.key] ?? (c.key === "act" ? (need.act ?? baseOf(c)) : null);
   const minOf = (c: DTColumn<T>) => need[c.key] ?? 0;
   const growKey = (cols.find((c) => c.grow) || cols.find((c) => (c.key === "title" || c.key === "name") && c.grow !== false))?.key;
@@ -199,7 +201,7 @@ export function DataTable<T>(p: DataTableProps<T>) {
   const live = new Set(p.rows.map(p.rowKey));
   const selected = st.selected.filter((id) => live.has(id));
   const sel = selectionState(pageIds, selected);
-  const selectable = !!(p.bulk?.length || p.exportName);
+  const selectable = !!p.bulk?.length; // WS3: selection only where a real bulk action exists
   // "Clear filters" is offered only for a search or a filter chip; a status tab is not a filter to clear (it has its own All tab)
   const filtered = !!(st.q || "").trim() || Object.values(st.filters).some((v) => v && v !== ALL);
   const nameOf = p.rowLabel || p.rowKey;
@@ -243,16 +245,8 @@ export function DataTable<T>(p: DataTableProps<T>) {
     ), { label: `Actions for ${nameOf(r)}` });
   };
 
-  const exportSelected = async () => {
-    const picked = p.rows.filter((r) => selected.includes(p.rowKey(r)));
-    if (p.onExport) {
-      try { await p.onExport(picked, p.rows.length); }
-      catch (e) { L.toast(`Not exported: ${e instanceof Error && e.message ? e.message : "the export could not be recorded"}`, false); return; }
-    }
-    const ec = cols.filter((c) => c.value);
-    const ok = downloadText(`${p.exportName || p.id}.csv`, toCsv(ec.map((c) => c.header), picked.map((r) => ec.map((c) => c.value!(r)))), "text/csv;charset=utf-8");
-    L.toast(ok ? `Exported ${picked.length} row${picked.length === 1 ? "" : "s"}` : "Download is not available in this browser", ok);
-  };
+  /** WS3: what the table shows (tab, search, filters), sent with the export so the server applies the same view to its own list. */
+  const exportNow = () => p.export?.run({ tab: st.tab && st.tab !== ALL ? st.tab : null, q: (st.q || "").trim(), filters: Object.fromEntries(Object.entries(st.filters).filter(([, v]) => v && v !== ALL)) }, p.rows);
 
   const onRowClick = (e: React.MouseEvent, r: T) => {
     if (!p.onOpen || (e.target as HTMLElement).closest("button,a,input,select,label,textarea")) return;
@@ -295,8 +289,20 @@ export function DataTable<T>(p: DataTableProps<T>) {
         <span className="dt-spacer" />
         <span className="dt-end"><span className="dt-sum" role="status" aria-live="polite">{rows.length === p.rows.length ? `${rows.length} row${rows.length === 1 ? "" : "s"}` : `${rows.length} of ${p.rows.length} row${p.rows.length === 1 ? "" : "s"}`}{st.sort ? `, sorted by ${p.columns.find((c) => c.key === st.sort!.key)?.header}` : ""}</span>
         {sortable.length ? <button className="dt-sortbtn" aria-haspopup="menu" onClick={sortMenu}><span className="dt-sortlbl">Sorted by <b>{sortCol ? sortCol.header : "default order"}</b></span><span className="vh">{sortCol ? `, ${st.sort!.dir === "asc" ? "ascending" : "descending"}` : ""}. Change sort</span><Icon name="swap" /></button> : null}
+        {p.export ? <button type="button" className="btn btn-secondary sm dt-export" aria-label={`Export ${p.label}`} onClick={exportNow}><Icon name="download" />Export</button> : null}
         <button className="icon-btn" aria-label="Columns" aria-haspopup="menu" onClick={(e) => L.popover(e, (close) => <ColumnsMenu id={p.id} cols={p.columns} sizes={sizes} close={close} />, { label: "Columns" })}><Icon name="rows" /></button></span>
       </div>
+
+      {/* WS3: the bulk actions sit in the table's own toolbar row while rows are selected (never a floating bar, never an export) */}
+      {selectable && selected.length ? (
+        <div className="dt-selbar" role="toolbar" aria-label={`Actions for ${selected.length} selected`}>
+          <span className="dt-selbar-n" role="status" aria-live="polite">{selected.length} selected</span>
+          {(p.bulk || []).map((b) => (
+            <button key={b.label} type="button" className="btn btn-secondary sm" disabled={b.disabled} title={b.title} onClick={() => b.run(p.rows.filter((r) => selected.includes(p.rowKey(r))))}>{b.icon ? <Icon name={b.icon} /> : null}{b.label}</button>
+          ))}
+          <button type="button" className="btn btn-ghost sm" onClick={() => patch({ selected: [] })}><Icon name="x" />Clear selection</button>
+        </div>
+      ) : null}
 
       <div className="tbl-wrap" ref={wrapRef}>
         <table ref={tblRef} className="tbl dt-fixed" aria-label={p.label} style={{ width: Math.max(wrapW, fixedW + cols.reduce((a, c) => a + widthOf(c), 0)) || undefined }}>
@@ -365,17 +371,6 @@ export function DataTable<T>(p: DataTableProps<T>) {
           <select className="select" value={st.size} onChange={(e) => patch({ size: Number(e.target.value), page: 1 })}>{sizes.map((n) => <option key={n} value={n}>{n}</option>)}</select>
         </label>
       </div> : null}
-
-      {selectable && selected.length ? (
-        <div className="dt-bulk" role="toolbar" aria-label={`Actions for ${selected.length} selected`}>
-          <span className="dt-bulk-n" role="status" aria-live="polite">{selected.length} selected</span>
-          {(p.bulk || []).map((b) => (
-            <button key={b.label} className="dt-bulk-b" disabled={b.disabled} title={b.title} onClick={() => b.run(p.rows.filter((r) => selected.includes(p.rowKey(r))))}>{b.icon ? <Icon name={b.icon} /> : null}{b.label}</button>
-          ))}
-          {p.exportName ? <button className="dt-bulk-b" onClick={exportSelected}><Icon name="download" />Export selected</button> : null}
-          <button className="dt-bulk-b" aria-label="Clear selection" onClick={() => patch({ selected: [] })}><Icon name="x" /></button>
-        </div>
-      ) : null}
     </div>
   );
 }

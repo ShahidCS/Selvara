@@ -73,7 +73,7 @@ function DemoRates() {
       <div className="card" data-tour="rates-table" style={{ flex: "0 0 auto", minHeight: 360 }}>
         <div className="c-body flush" style={{ padding: 0 }} id="ratesTable">
           <DataTable<svc.RateRow> id="rates" label="Exchange rates and tax" rows={svc.RATE_ROWS} rowKey={(r) => r.code} columns={cols} searchText={(r) => `${r.country} ${r.currency}`}
-            filters={[{ key: "region", label: "Region", options: svc.REGIONS.filter((r) => r !== "All"), get: (r) => r.region, test: regionTest }, { key: "status", label: "Status", options: ["Applied", "Held"], get: (r) => r.status, labels: { Held: "Held for review" } }]} exportName="exchange-rates" emptyText="No countries match. Adjust the search or filters." />
+            filters={[{ key: "region", label: "Region", options: svc.REGIONS.filter((r) => r !== "All"), get: (r) => r.region, test: regionTest }, { key: "status", label: "Status", options: ["Applied", "Held"], get: (r) => r.status, labels: { Held: "Held for review" } }]} emptyText="No countries match. Adjust the search or filters." />
         </div>
       </div>
       <details className="card" style={{ flex: "0 0 auto" }} open={rules} onToggle={(e) => setRules((e.currentTarget as HTMLDetailsElement).open)}>

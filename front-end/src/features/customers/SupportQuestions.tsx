@@ -32,7 +32,7 @@ export function SupportQuestions() {
       <p className="field help" style={{ margin: 0 }}>Questions companies sent to Selvara support from their Help centre. Answer here; the person is told in Selvara{data.mail ? " and by email" : ""}. Never ask for passwords, codes or customer data. {data.mail ? "" : " New questions are not emailed to the support inbox yet; the platform team can turn that on."}</p>
       {data.questions.length ? (
         <DataTable<svc.HelpQ> id="support-questions" label="Support questions" rows={data.questions} rowKey={(x) => x.id} columns={cols} searchText={(x) => `${x.ref} ${x.subject} ${x.company ?? ""} ${x.asker}`}
-          tabs={["Open", "Answered", "Closed"].map((s) => ({ key: s, label: s, match: (x: svc.HelpQ) => x.status === s }))} exportName="support-questions" />
+          tabs={["Open", "Answered", "Closed"].map((s) => ({ key: s, label: s, match: (x: svc.HelpQ) => x.status === s }))} />
       ) : <Empty icon="message" title="No questions yet">Questions that companies ask from the Help centre appear here.</Empty>}
       {q ? <Thread key={q.id} q={q} onDone={refresh} onClose={() => setSel(null)} L={L} /> : null}
     </div>

@@ -2,7 +2,11 @@ import { DataTable, Icon, KpiStrip, KpiTile, Page, type DTColumn, Person } from 
 import { DATA } from "@/lib/data";
 import { useApp, useData } from "@/lib/store";
 import { useGo, useRoute } from "@/lib/route";
-import { evInit, pendingDelete, whyCannotWrite, EVIDENCE_TYPES, REVIEW_STATES } from "@/features/evidence/services/evidence";
+import { assignReviewerDemo, evInit, pendingDelete, whyCannotWrite, EVIDENCE_TYPES, REVIEW_STATES } from "@/features/evidence/services/evidence";
+import { useTableExport } from "@/components/kit/TableExport";
+import { demoPeople, openBulkAssign } from "@/components/kit/BulkAssign";
+import { useLayer } from "@/hooks/useLayer";
+import { runBulk } from "@/services/bulk";
 import { EvidenceDetail, ReviewChip } from "./EvidenceDetail";
 import { EvidenceFormPage } from "./EvidenceFormPage";
 import { scoped } from "@/services/audits";
@@ -23,7 +27,7 @@ export default function EvidenceModule() {
 function EvidenceList() {
   useData(); useApp((s) => s.role);
   const go = useGo();
-  const writeWhy = whyCannotWrite();
+  const writeWhy = whyCannotWrite(); const L = useLayer(); const exportEv = useTableExport("evidence");
   const evidence: Ev[] = scoped("evidence", DATA.evidence); // an external auditor: only what is shared with them
   evidence.forEach(evInit);
   const status = (e: Ev) => String(e.review?.status ?? "Pending review");
@@ -51,7 +55,10 @@ function EvidenceList() {
           <DataTable<Ev> id="evidence" label="Evidence" rows={evidence} rowKey={(e) => e.id} columns={cols} searchText={(e) => `${e.id} ${e.name} ${e.type} ${e.by}`}
             tabs={REVIEW_STATES.map((s) => ({ key: s, label: s, match: (e: Ev) => status(e) === s }))}
             filters={[{ key: "type", label: "Type", options: EVIDENCE_TYPES, get: (e: Ev) => e.type }, { key: "by", label: "Collected by", options: owners, get: (e: Ev) => e.by }, { key: "by", label: "Collected by", options: Array.from(new Set(evidence.map((e: Ev) => String(e.by)))).sort(), get: (e: Ev) => String(e.by), more: true }]}
-            onOpen={(e) => go(`/ws/evidence/${encodeURIComponent(e.id)}`)} exportName="evidence" />
+            onOpen={(e) => go(`/ws/evidence/${encodeURIComponent(e.id)}`)} export={exportEv}
+            bulk={writeWhy ? undefined : [{ label: "Assign reviewer", icon: "user", run: (rows) => openBulkAssign(L, { title: "Assign reviewer", noun: rows.length === 1 ? "evidence item" : "evidence items", ids: rows.map((e: Ev) => String(e.id)),
+              pick: { label: "Reviewer", help: "A company admin or owner who did not collect, version or attach to the evidence. They are told, and decide with the usual review rules.", demoPeople: demoPeople() },
+              run: ({ person }) => runBulk("evidence.reviewer", "Evidence: assign reviewer", rows.map((e: Ev) => String(e.id)), { reviewerId: person!.id }, (id) => assignReviewerDemo(id, person!.name)) }) }]} />
         </div>
       </div>
     </Page>

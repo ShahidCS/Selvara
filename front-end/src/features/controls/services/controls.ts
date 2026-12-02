@@ -7,6 +7,7 @@ import { getActor, SodError } from "@/lib/sod";
 import { approve as engineApprove, getApproval, reject as engineReject, requestApproval, whyCannotApprove as engineWhy } from "@/lib/approvals";
 import { guard, iAm, isoDay, parseIso, reasonText, selfReason } from "@/lib/grcSod";
 import { viaApi } from "@/services/http";
+import { demoExportGate } from "@/services/exports";
 import { wsPost } from "@/services/ws";
 import { assertNotFrozen, scoped } from "@/services/audits";
 import { attestBlock, decideExceptionBlock, exceptionStateOf, independentEvidence, manageControlsBlock, passEvidenceBlock, requestExceptionBlock, runTestsBlock, setStatusBlock, statusFromTests, ticketBlock } from "@/lib/rulesWs";
@@ -20,6 +21,8 @@ let TESTSEQ = 6; // source: let TESTSEQ=6
 const post = <T,>(path: string, body: unknown) => wsPost<T>(`/ws${path}`, body);
 /** Production: an export is built from the loaded data, as here, and recorded in the company's audit log by the server. */
 const logged = <T,>(make: () => T, action: string, target: string) => async () => { const out = make(); await wsPost("/ws/exports", { action, target }); return out; };
+/** WS3: the demonstration build applies the Controls export permission to these documents too, as the server does (POST ws/exports). */
+const gated = <T,>(make: () => T) => () => { demoExportGate("controls", null); return make(); };
 const csv = (head: string[], rows: unknown[][]) =>
   [head.join(",")].concat(rows.map((r) => r.map(csvCell).join(","))).join("\n");
 
@@ -160,8 +163,8 @@ export function syncAllTests() {
 
 /* exports: return file text (mock builds it from DATA) */
 export function exportSoa() {
-  return viaApi(() => csv(["Doc", "Control", "Title", "Domain", "Owner", "Status", "Frameworks"],
-    scoped("controls", DATA.controls).map((c) => ["SoA", c.id, c.title, c.domain, c.owner, c.status, mappedFws(c).map((k) => FW_SHORT[k] || k).join("|")])),
+  return viaApi(gated(() => csv(["Doc", "Control", "Title", "Domain", "Owner", "Status", "Frameworks"],
+    scoped("controls", DATA.controls).map((c) => ["SoA", c.id, c.title, c.domain, c.owner, c.status, mappedFws(c).map((k) => FW_SHORT[k] || k).join("|")]))),
   logged(() => csv(["Doc", "Control", "Title", "Domain", "Owner", "Status", "Frameworks"],
     scoped("controls", DATA.controls).map((c) => ["SoA", c.id, c.title, c.domain, c.owner, c.status, mappedFws(c).map((k) => FW_SHORT[k] || k).join("|")])), "controls.soa.exported", `${DATA.controls.length} controls`));
 }
@@ -170,7 +173,7 @@ export function exportMatrix(fws: string[]) {
   const build = () => csv(["Control", "Title", "Domain", "Status", ...fws.map((f) => FW_SHORT[f] || f)],
     scoped("controls", DATA.controls).filter((c) => fws.some((f) => ((c.map || {})[f] || []).length))
       .map((c) => [c.id, c.title, c.domain, c.status, ...fws.map((f) => ((c.map || {})[f] || []).join("|"))]));
-  return viaApi(build, logged(build, "controls.matrix.exported", `${fws.length} catalogues`));
+  return viaApi(gated(build), logged(build, "controls.matrix.exported", `${fws.length} catalogues`));
 }
 function workpaper(id: string) {
     const c = DATA.controls.find((x) => x.id === id)!;
@@ -178,7 +181,7 @@ function workpaper(id: string) {
     return `LOCKED WORKPAPER — ${c.id} ${c.title}\nDomain: ${c.domain}\nOwner: ${c.owner}\nStatus: ${c.status}\nMappings: ${mappedFws(c).map((k) => (FW_SHORT[k] || k) + " " + c.map[k].join("/")).join("; ")}\nAttestation: ${c.attestation ? c.attestation.by + " on " + c.attestation.at : "none"}\nTests:\n${tests.map((t) => " - " + t.id + " " + t.name + " [" + t.result + "]").join("\n") || " none"}\n\nDraft workpaper for audit support. Requires reviewer sign-off.`;
 }
 export function exportWorkpaper(id: string) {
-  return viaApi(() => workpaper(id), logged(() => workpaper(id), "control.workpaper.exported", id));
+  return viaApi(gated(() => workpaper(id)), logged(() => workpaper(id), "control.workpaper.exported", id));
 }
 
 /* ---------- production only (the server keeps these records; the demonstration has no equivalent or simulates it) ---------- */
@@ -186,6 +189,17 @@ export const withdrawException = (id: string, exId: string) => post<boolean>(`/c
 /** Asks the control's owner for evidence: an in-app notice to them, recorded in the audit log. */
 export const requestEvidence = (id: string) => viaApi(() => true, () => post<void>(`/controls/${encodeURIComponent(id)}/evidence-request`, {}).then(() => true));
 export const setControlOwner = (id: string, ownerId: string) => post<void>(`/controls/${encodeURIComponent(id)}/owner`, { ownerId });
+/** WS3: the demonstration build's owner change for one control (the Controls list's bulk "Assign owner"), with the server's rules: admins and
+ *  owners only, never yourself, the control under a frozen engagement population refused. Production runs POST ws/bulk/controls.owner. */
+export function assignControlOwnerDemo(id: string, owner: string) {
+  guard(whyCannotManage());
+  const c = DATA.controls.find((x: any) => x.id === id); if (!c) throw new SodError("Control not found.");
+  assertNotFrozen("control", id, "owner change");
+  if (iAm(owner)) throw new SodError("Segregation of duties: you cannot make yourself the owner of a control. Ask another admin or owner to assign it to you.");
+  if (c.owner === owner) return;
+  const from = c.owner; c.owner = owner;
+  wsLog("control.owner.changed", `${id}: ${from} → ${owner}`, "Control");
+}
 /** Adopts controls from the shared library, owned by a member. */
 export const adoptControls = (ids: string[], ownerId: string) => post<{ added: string[] }>("/controls/adopt", { ids, ownerId });
 /** A manual test's result, recorded by the person who checked (with a note on what they checked). */

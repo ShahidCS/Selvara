@@ -78,7 +78,7 @@ export function ApiBillingWs() {
                 <div className="c-head"><h2>Invoices</h2><span className="tag" style={{ marginLeft: "auto" }}>{d.invoices.length}</span></div>
                 <div className="c-body flush scroll" style={{ padding: 0 }}>
                   {d.invoices.length ? <DataTable<Inv> id="invoices-api" label="Invoices" rows={d.invoices} rowKey={(i) => i.id} columns={cols} searchText={(i) => `${i.id} ${i.from} ${i.to}`}
-                    tabs={["Open", "Past due", "Paid", "Void"].map((st) => ({ key: st, label: st, match: (i: Inv) => i.status === st }))} exportName="invoices" />
+                    tabs={["Open", "Past due", "Paid", "Void"].map((st) => ({ key: st, label: st, match: (i: Inv) => i.status === st }))} />
                     : <p style={{ padding: 16, color: "var(--muted)" }}>No invoices yet{a.status === "Trial" ? ": you are on a trial." : "."}</p>}
                 </div>
               </div>

@@ -52,7 +52,7 @@ export default function AuditsModule({ param: propParam }: { param?: string | nu
         ) : null}
         <DataTable<Audit> id="audits" label="Audits" rows={pool} rowKey={(a) => a.id} columns={cols} searchText={(a) => `${a.name} ${a.fw} ${a.auditor}`}
           tabs={DATA.auditStages.map((st: string) => ({ key: st, label: st, match: (a: Audit) => a.stage === st }))}
-          onOpen={(a) => go("/ws/audits/" + encodeURIComponent(a.id))} exportName="audits" />
+          onOpen={(a) => go("/ws/audits/" + encodeURIComponent(a.id))} />
       </div></div>
     </Page>
   );

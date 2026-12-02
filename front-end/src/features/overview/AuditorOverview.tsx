@@ -28,7 +28,7 @@ export function AuditorOverview() {
       <div className="card"><div className="c-body flush scroll" style={{ padding: 0 }}>
         {rows.length ? (
           <DataTable<Eng> id="auditor-engagements" label="Your engagements" rows={rows} rowKey={(a) => a.id} columns={cols} searchText={(a) => `${a.name} ${a.fw}`}
-            onOpen={(a) => go("/ws/audits/" + encodeURIComponent(a.id))} exportName="engagements" />
+            onOpen={(a) => go("/ws/audits/" + encodeURIComponent(a.id))} />
         ) : <Empty icon="audits" title="No engagement with live access">When management gives you access to an engagement, it appears here with what they share with you.</Empty>}
       </div></div>
     </Page>

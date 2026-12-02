@@ -73,7 +73,7 @@ export default function CommitmentsModule() {
             <div className="c-head"><h2>Commitments</h2><button className="btn btn-ghost sm" data-tour="commitments-analysis" style={{ marginLeft: "auto" }} onClick={() => openAnalysis(L)}><Icon name="search" />Run contract analysis</button></div>
             <div className="c-body flush" style={{ padding: 0 }}>
               <DataTable<Commitment> id="commitments" label="Commitments" rows={DATA.commitments} rowKey={(c) => c.id ?? c.name} columns={cols} searchText={(c) => `${c.name} ${c.detail}`}
-                filters={[{ key: "status", label: "Status", options: Array.from(new Set<string>(DATA.commitments.map((c: Commitment) => String(c.status)))), get: (c: Commitment) => c.status }]} exportName="commitments" />
+                filters={[{ key: "status", label: "Status", options: Array.from(new Set<string>(DATA.commitments.map((c: Commitment) => String(c.status)))), get: (c: Commitment) => c.status }]} />
             </div>
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>

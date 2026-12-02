@@ -161,7 +161,7 @@ export function MappingMatrix({ controls, sel, setSel }: { controls: Control[]; 
       <DataTable<Control> id="matrix" label="Cross-framework matrix" rows={rows} rowKey={(c) => c.id} columns={columns}
         searchText={(c) => `${c.id} ${c.title} ${c.domain}`} emptyText="Choose at least one catalogue to see the matrix."
         tabs={["Pass", "Needs evidence", "Fail"].map((s) => ({ key: s, label: s, match: (c: Control) => c.status === s }))}
-        onOpen={(c) => go(`/ws/controls/${encodeURIComponent(c.id)}`)} exportName="cross-framework-matrix" />
+        onOpen={(c) => go(`/ws/controls/${encodeURIComponent(c.id)}`)} />
     </div>
   );
 }

@@ -68,7 +68,7 @@ export function ApiRates() {
                 { label: "Reject, keep the rate in force", whyNot: lock ?? null, run: () => L.openModal("Reject held rate", (close) => <HeldForm r={r} release={false} close={close} />) },
               ] : r.currency === "USD" && r.code === "US" ? [] : [{ label: "Override (needs approval)", whyNot: lock ?? null, run: () => L.openDrawer(`Override ${r.country}`, "Currency, exchange rate and tax", (close) => <OverrideForm r={r} close={close} />) }]}
               tabs={[{ key: "Held", label: "Held", match: (r: Rate) => r.status === "Held" }, { key: "Applied", label: "Applied", match: (r: Rate) => r.status === "Applied" }, { key: "Reference", label: "Reference only", match: (r: Rate) => r.status === "Reference" }]}
-              filters={[{ key: "region", label: "Region", options: Array.from(new Set(d.rates.map((r) => r.region).filter(Boolean))).sort(), get: (r) => r.region }]} exportName="rates" />}
+              filters={[{ key: "region", label: "Region", options: Array.from(new Set(d.rates.map((r) => r.region).filter(Boolean))).sort(), get: (r) => r.region }]} />}
         </div>
       </div>
       <p className="field help" style={{ marginTop: 8 }}>The rate in force on an invoice&apos;s issue day is locked into that invoice. Tax rates are reference values: finance confirms them before use.</p>

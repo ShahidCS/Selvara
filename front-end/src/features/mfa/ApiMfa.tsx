@@ -47,7 +47,7 @@ export function ApiMfa() {
             : d.admins.length ? (
               <DataTable<Admin> id="mfa-admins-api" label="Company admins and owners" rows={d.admins} rowKey={(a) => `${a.tenantId}:${a.userId}`} columns={cols} searchText={(a) => `${a.person} ${a.email} ${a.company} ${a.ref}`}
                 rowActions={(a) => [{ label: "Request an MFA reset", whyNot: lock ?? (a.pending ? "A reset is already pending" : !d.supers.some((x) => x.id !== a.userId) ? "No other platform super admin can approve it" : null), run: () => L.openModal("Request an MFA reset", (close) => <><p style={{ margin: "0 0 10px" }}>For <strong>{a.person}</strong>.</p><RequestForm d={d} a={a} close={close} /></>) }]}
-                filters={[{ key: "mfa", label: "MFA", options: ["Enrolled", "Not enrolled", "Reset pending"], get: (a) => (a.pending ? "Reset pending" : a.mfa) }]} exportName="company-admins" />
+                filters={[{ key: "mfa", label: "MFA", options: ["Enrolled", "Not enrolled", "Reset pending"], get: (a) => (a.pending ? "Reset pending" : a.mfa) }]} />
             ) : <Empty icon="people" title="No company admins yet">Admins and owners of active companies appear here.</Empty>}
         </div>
       </div>
@@ -66,7 +66,7 @@ function History({ rows }: { rows: Req[] }) {
     { key: "named", header: "Approver", value: (r) => r.named, render: (r) => r.named },
     { key: "status", header: "Decision", value: (r) => r.status, render: (r) => <StatusChip s={r.status} /> },
   ];
-  return <DataTable<Req> id="mfa-history-api" label="MFA reset history" rows={rows} rowKey={(r) => r.id} columns={cols} searchText={(r) => `${r.person} ${r.company} ${r.ticket} ${r.requestedBy}`} exportName="mfa-resets" />;
+  return <DataTable<Req> id="mfa-history-api" label="MFA reset history" rows={rows} rowKey={(r) => r.id} columns={cols} searchText={(r) => `${r.person} ${r.company} ${r.ticket} ${r.requestedBy}`} />;
 }
 
 function RequestForm({ d, a, close }: { d: Data; a: Admin; close: () => void }) {

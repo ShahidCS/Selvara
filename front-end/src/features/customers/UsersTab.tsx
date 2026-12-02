@@ -1,9 +1,7 @@
 import { Chip, DataTable, Icon, StatusChip, type DTColumn, type DTRowAction } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
-import type { TableState } from "@/lib/dataTable";
 import { sodMessage } from "@/lib/elevation";
 import { useGo } from "@/lib/route";
-import { getModState, setModState } from "@/lib/store";
 import * as svc from "@/services/customers";
 import { useGate } from "@/components/kit/admin/ElevateGate";
 import { openActivity, openAddUser, openChangeRole, openEditUser, openRemoveUser, openSuspendUser } from "./UserForms";
@@ -21,8 +19,6 @@ export function UsersTab({ cid }: { cid: string }) {
   const cust = svc.findCustomer(cid); const cn = cust ? cust.name : cid;
   const list = svc.usersFor(cid);
   const tableId = "customers-users-" + cid;
-  const plural = (n: number) => (n !== 1 ? "s" : "");
-  const clearSelection = () => { const st = getModState<TableState | null>("dt." + tableId, null); if (st) setModState("dt." + tableId, { ...st, selected: [] }); };
 
   const act = async (kind: svc.UserAction, uid: string) => {
     const u = svc.findUser(uid); if (!u) return;
@@ -35,15 +31,8 @@ export function UsersTab({ cid }: { cid: string }) {
       else if (kind === "activate") L.toast(u.name + " reactivated");
     } catch (x) { L.toast(sodMessage(x, "That action could not be completed"), false); }
   };
-  const suspendMany = async (sel: User[]) => {
-    if (!sel.length) return;
-    try {
-      await svc.bulkUsers(cid, sel.map((u) => u.id), "suspend");
-      L.toast(sel.length + " user" + plural(sel.length) + " suspended");
-      clearSelection();
-    } catch (x) { L.toast(sodMessage(x, "That action could not be completed"), false); }
-  };
-  const exportMany = (sel: User[]) => { if (!sel.length) return; svc.auditUserExport(cid, sel.length); L.toast("Exported " + sel.length + " user" + plural(sel.length) + " (demo)"); };
+  // WS3 (decision D6): no bulk actions here. "Suspend" had no server route and "Export" was demonstration-only; each user is suspended from
+  // their own row (elevated, audited), and the MFA reset has its own module.
 
   // Mutating items are disabled with the exact reason unless elevated; read-only items (activity, MFA module link) are always available.
   const rowActions = (u: User): DTRowAction<User>[] => {
@@ -82,11 +71,6 @@ export function UsersTab({ cid }: { cid: string }) {
       </div>
       <DataTable<User> id={tableId} label={`Users of ${cn}`} rows={list} rowKey={(u) => u.id} rowLabel={(u) => u.name} columns={cols} searchText={(u) => `${u.name} ${u.email} ${u.role}`}
         filters={[{ key: "status", label: "Status", options: Array.from(new Set(list.map((u) => u.status))), get: (u) => u.status }]}
-        bulk={[
-          { label: "MFA Resets", icon: "access", run: () => go("/admin/mfa") },
-          { label: "Suspend", icon: "alert", disabled: gate.locked, title: gate.title, run: suspendMany },
-          { label: "Export", icon: "download", run: exportMany },
-        ]}
         rowActions={rowActions} emptyText="No users yet." />
     </>
   );
