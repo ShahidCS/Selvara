@@ -243,3 +243,65 @@ describe("group A exports (phase 3c-1): frameworks, requirements, tests, matrix,
     expect(logged("data.exported").at(-1)!.target).toMatch(/1 secret-looking value redacted$/);
   });
 });
+
+const GROUP_B = ["integrations", "api-keys", "webhooks", "agents", "invoices", "approvals"];
+describe("group B exports (phase 3c-1): integrations, API keys, webhooks, Assistant agents, invoices, four-eyes requests", () => {
+  async function seed() {
+    const t = await team(); const { jordan, ana } = t;
+    expect((await call("POST", "ws/integrations/okta/start", {}, jordan.cookie)).status).toBe(200); // a connection with a key pair (sealed key, public JWK)
+    const key = await call("POST", "ws/api-keys", { label: "Build bot", scope: "Read", days: 90 }, jordan.cookie); expect(key.status).toBe(200);
+    expect((await call("POST", "ws/api-keys", { label: "Deploy writer", scope: "Read/Write", days: 30 }, jordan.cookie)).status).toBe(200); // waits for approval
+    expect((await call("POST", "ws/webhooks", { url: "https://hooks.example.test/in/T0KENinPATH?sig=abc123", events: ["control.failed", "risk.updated"] }, jordan.cookie)).status).toBe(200);
+    expect((await call("POST", "ws/assistant/agents", { name: "=Weekly digest" }, jordan.cookie)).status).toBe(200);
+    expect((await call("POST", `team/members/${ana.id}/role`, { role: "admin" }, jordan.cookie)).status).toBe(202); // a four-eyes request
+    return { ...t, full: body<{ full: string }>(key).full };
+  }
+
+  it("step-up by default; each is the list the company admin sees, without keys, prefixes, secrets, endpoint paths or configuration", async () => {
+    const { jordan, full } = await seed();
+    for (const id of GROUP_B) expect(STEP_UP_DEFAULT, id).toContain(id);
+    for (const id of GROUP_B) {
+      const ds = EXPORT_DATASETS[id];
+      const no = await exp(id, jordan); expect(no.status, id).toBe(403); expect(body<{ code: string }>(no).code, id).toBe(STEP_UP_REQUIRED);
+      const r = await exp(id, jordan, { stepUp: await stepUp(jordan, `export:${id}`) }); expect(r.status, id).toBe(200);
+      expect(csv(r), id).toBe(await expected(ds, jordan));
+      expect(logged("data.exported").at(-1), id).toMatchObject({ actorId: jordan.id, cat: "Security", target: expect.stringMatching(new RegExp(`^${ds.label}: \\d+ of \\d+ rows, CSV; filters: none; file northwind-${id}-\\d{8}T\\d{6}Z\\.csv; step-up confirmed$`)) });
+      expect((await exp(id, jordan, { stepUp: await stepUp(jordan, `export:${id}`), filter: { filters: { nope: "x" } } })).status, id).toBe(400);
+      const text = csv(r);
+      expect(guardBody("x", { lines: text.split("\r\n") }).hits, id).toEqual([]); // nothing secret-shaped in the file
+      for (const bad of [full, full.slice(0, 16), "T0KENinPATH", "sig=abc", "BEGIN", "\"kty\"", "sealed", "kid"]) expect(text, `${id}: ${bad}`).not.toContain(bad);
+    }
+    const keys = csv(await exp("api-keys", jordan, { stepUp: await stepUp(jordan, "export:api-keys") }));
+    expect(keys.split("\r\n")[0]).toBe('"ID","Label","Scope","Created","Expires","Last used","Calls","Requested by","Status"');
+    expect(keys).toContain('"Build bot"'); expect(keys).toContain('"Deploy writer"'); expect(keys).toContain('"Pending approval"');
+    const hooks = csv(await exp("webhooks", jordan, { stepUp: await stepUp(jordan, "export:webhooks") }));
+    expect(hooks).toContain('"hooks.example.test"'); expect(hooks).toContain('"control.failed risk.updated"');
+    expect(csv(await exp("agents", jordan, { stepUp: await stepUp(jordan, "export:agents") }))).toContain(`"'=Weekly digest"`); // neutralised
+    const reqs = csv(await exp("approvals", jordan, { stepUp: await stepUp(jordan, "export:approvals") }));
+    expect(reqs.split("\r\n")).toHaveLength(2); expect(reqs).toContain('"team-role"'); expect(reqs).toContain('"Jordan Avery"');
+    const ints = csv(await exp("integrations", jordan, { stepUp: await stepUp(jordan, "export:integrations") }));
+    expect(ints).toContain('"Okta"'); expect(ints).toContain('"Setting up"');
+    for (const ds of GROUP_B) for (const c of EXPORT_DATASETS[ds].columns) expect(c.header, `${ds}: ${c.header}`).not.toMatch(/secret|token|password|prefix|url|e-?mail|config|jwk|key$/i);
+  });
+
+  it("company admins only (these modules open for no other role); a relaxed export no longer needs the step-up after the second admin approves", async () => {
+    const { jordan, casey, owen, mo } = await seed();
+    for (const id of GROUP_B) { expect((await exp(id, owen)).status, id).toBe(403); expect((await exp(id, mo)).status, id).toBe(403); }
+    for (const m of ["integrations", "api", "assistant", "billingws", "approvals"]) { expect(canExportModule({}, "admin", m)).toBe(true); expect(canExportModule({}, "owner", m)).toBe(false); }
+    // narrowing to "admin" is all there is; a company admin always keeps it
+    expect(body<{ modules: { id: string; roles: string[]; choices: string[] }[] }>(await call("GET", "ws/export-settings", {}, jordan.cookie)).modules.filter((m) => ["integrations", "api", "assistant", "billingws", "approvals"].includes(m.id)).map((m) => m.choices))
+      .toEqual([["admin"], ["admin"], ["admin"], ["admin"], ["admin"]]);
+    const r = await setStepUp(jordan, STEP_UP_DEFAULT.filter((x) => x !== "invoices"), "Finance downloads invoices monthly");
+    expect(r.status).toBe(202);
+    expect(body<{ code: string }>(await exp("invoices", jordan)).code).toBe(STEP_UP_REQUIRED);
+    await call("POST", `ws/four-eyes/${body<{ pending: string }>(r).pending}/approve`, { reason: "Monthly finance download" }, casey.cookie);
+    const ok = await exp("invoices", jordan); expect(ok.status).toBe(200); expect(lines(ok)[0]).toBe('"Invoice","Issued","Period","Due","Currency","Total","Still due","Status"');
+    expect(logged("data.exported").at(-1)).toMatchObject({ cat: "Data" });
+  });
+
+  it("the invoice and webhook columns: amounts from minor units, the endpoint's host only", () => {
+    const inv = EXPORT_DATASETS.invoices; const row = inv.rows({ invoices: [{ id: "INV-1", issued: "2026-11-01", from: "2026-11-01", to: "2026-11-30", due: "2026-12-01", currency: "EUR", total: 123450, outstanding: 0, status: "Paid" }] })[0];
+    expect(inv.columns.map((c) => c.value(row))).toEqual(["INV-1", "2026-11-01", "2026-11-01 to 2026-11-30", "2026-12-01", "EUR", "1234.50", "0.00", "Paid"]);
+    const hook = EXPORT_DATASETS.webhooks; expect(hook.columns[1].value({ url: "https://a.example.test:8443/x/y?z=1" })).toBe("a.example.test:8443"); expect(hook.columns[1].value({ url: "not a url" })).toBe("");
+  });
+});
