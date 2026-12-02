@@ -172,7 +172,8 @@ export const erUploadBlock = (p: { status: ErStatus; assignee: boolean; files: n
 export const erReassignBlock = (p: { status: ErStatus; requester: boolean; role: string }): string | null =>
   !p.requester ? "Only the person who requested this evidence can reassign it." : erRequestBlock(p.role)
     || (ER_WAITING.includes(p.status) ? null : p.status === "Submitted" ? "Submitted evidence is waiting for review: accept or return it first." : `This request is ${p.status.toLowerCase()}.`);
-/** `orphan`: an engagement-level request whose engagement is no longer live: a company admin may cancel it too (follow-up decision B). */
+/** `orphan`: an external auditor's engagement-level request whose engagement is no longer live: a company admin may cancel it too (follow-up
+ *  decision B). */
 export const erCancelBlock = (p: { status: ErStatus; requester: boolean; role: string; orphan?: boolean }): string | null =>
   !p.requester && !(p.orphan && base(p.role) === "admin") ? (p.orphan ? "Only the requester or a company admin can cancel this request." : "Only the person who requested this evidence can cancel it.") : erRequestBlock(p.role)
     || (ER_LIVE.includes(p.status) ? null : `This request is already ${p.status.toLowerCase()}.`);

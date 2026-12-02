@@ -1349,7 +1349,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Only the requester, with a reason of at least 10 characters; reassigning while it waits for the assignee (not while submitted), cancelling while it is not finished. The old and new assignee and the co-requesters are told; unsubmitted drafts are discarded. Phase 4c follow-up: any company admin may also cancel an engagement-level request whose engagement is no longer live (the requester is told).",
+        "admin": "Only the requester, with a reason of at least 10 characters; reassigning while it waits for the assignee (not while submitted), cancelling while it is not finished. The old and new assignee and the co-requesters are told; unsubmitted drafts are discarded. Phase 4c follow-up: any company admin may also cancel an External Auditor's engagement-level request whose engagement is no longer live (the requester is told).",
         "owner": "Only the requester, as admin (an owner does not cancel another person's engagement-level request).",
         "auditor": "Phase 4c: their own requests only, while in their live scope, with a reason; the new assignee named by reference. A co-requester never reassigns or cancels."
       },
@@ -1362,12 +1362,12 @@
         {
           "file": "front-end/src/lib/evidenceRequests.ts",
           "find": "!p.requester && !(p.orphan && base(p.role) === \"admin\") ? (p.orphan ? \"Only the requester or a company admin can cancel this request.\" : \"Only the person who requested this evidence can cancel it.\")",
-          "what": "requester only; a company admin too for an engagement-level request whose engagement is no longer live"
+          "what": "requester only; a company admin too for an auditor's engagement-level request whose engagement is no longer live"
         },
         {
           "file": "front-end/src/server/ws/evidenceRequests.ts",
-          "find": "const orphan = !!x.engagementId && x.requesterId !== me.id && !(await engagementLive(t, x.engagementId));",
-          "what": "the engagement is no longer live"
+          "find": "const orphan = !!x.engagementId && !!x.byAuditor && x.requesterId !== me.id && !(await engagementLive(t, x.engagementId));",
+          "what": "an auditor's engagement-level request whose engagement is no longer live"
         }
       ]
     },

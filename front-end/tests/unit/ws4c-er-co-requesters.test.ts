@@ -327,7 +327,10 @@ describe("engagement-level requests (decision B)", () => {
     const t = await team(); const eng = await engagement(t, []);
     const er = idOf(await asks(t, t.mo, "Priya Nair", ENG(eng)));
     expect((await call("POST", `ws/evidence-requests/${er}/cancel`, { reason: "Not needed any more for this" }, t.jordan.cookie)).status).toBe(403); // live: the requester's
+    const own = idOf(await jordanAsks(t, t.sam, ENG(eng, "Board pack"))); // a company admin's own: stays theirs to cancel
     expect((await call("POST", `ws/audits/${eng}/auditor-access/end`, {}, t.jordan.cookie)).status).toBe(200);
+    expect(body<ER>(await one(t.casey, own)).orphan).toBe(false);
+    expect((await call("POST", `ws/evidence-requests/${own}/cancel`, { reason: "The engagement has ended now" }, t.casey.cookie)).status).toBe(403);
     expect((await listOf(t.mo)).requests).toEqual([]); expect((await one(t.mo, er)).status).toBe(404);
     expect((await call("GET", `ws/activity/evidence-request/${er}`, {}, t.mo.cookie)).status).toBe(404);
     expect(body<ER>(await one(t.priya, er)).status).toBe("Open");

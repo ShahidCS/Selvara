@@ -93,8 +93,8 @@ export function visibleRequests(): EvRequest[] {
 }
 export const findRequest = (id: string): EvRequest | undefined => visibleRequests().find((x) => x.id === id);
 export const youOf = (x: EvRequest) => x.you ?? { requester: isSamePerson(x.requester, me().name), assignee: isSamePerson(x.assignee, me().name), library: inLibrary(), coRequester: coOf(x) };
-/** An engagement-level request whose engagement is no longer live (a company admin may cancel it). */
-export const orphanOf = (x: EvRequest): boolean => (PRODUCTION ? !!x.orphan : !!x.engagementId && !engagementLive(x.engagementId));
+/** An external auditor's engagement-level request whose engagement is no longer live (a company admin may cancel it). */
+export const orphanOf = (x: EvRequest): boolean => (PRODUCTION ? !!x.orphan : !!x.engagementId && !!x.byAuditor && !engagementLive(x.engagementId));
 /** What the person may do on a request (the server decides again). */
 export function whyCannot(x: EvRequest, what: "upload" | "submit" | "reassign" | "cancel" | "withdraw"): string | null {
   const y = youOf(x);

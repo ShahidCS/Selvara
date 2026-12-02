@@ -249,9 +249,10 @@ function view(x: EvidenceRequest & { _v?: number; _stamps?: unknown }, a: Actor,
     rejection: x.rejection ? { reason: x.rejection.reason, by: x.rejection.by, at: x.rejection.at, evidenceId: x.rejection.evidenceId } : null,
     cancelled: x.cancelled ? { reason: x.cancelled.reason, by: x.cancelled.by, at: x.cancelled.at } : null,
     // phase 4c follow-up: co-requesters with their notes (seen by everyone who sees the request; user ids only for the Evidence library) and,
-    // for an engagement-level request, the engagement; `orphan`: its engagement is no longer live (a company admin may cancel it)
+    // for an engagement-level request, the engagement; `orphan`: an external auditor asked for it and its engagement is no longer live (a
+    // company admin may cancel it)
     coRequesters: (x.coRequesters ?? []).map((c) => ({ name: c.name, at: c.at, note: c.note, due: c.due, withdrawn: c.withdrawn ?? null, ...(lib ? { userId: c.userId } : {}) })),
-    engagementId: x.engagementId ?? null, engagementName: x.engagementName ?? null, orphan: !!x.engagementId && !!liveIds && !liveIds.has(x.engagementId),
+    engagementId: x.engagementId ?? null, engagementName: x.engagementName ?? null, orphan: !!x.engagementId && !!x.byAuditor && !!liveIds && !liveIds.has(x.engagementId),
     events: x.events, you: { requester: x.requesterId === a.id, assignee: x.assigneeId === a.id, library: lib, coRequester: coOf(x, a.id) },
     _v: x._v, _stamps: x._stamps,
   };
@@ -580,8 +581,8 @@ export function evidenceRequestRoutes(h: WsHelpers) {
         if (to.email) mails = [{ to: to.email, stage: "assigned", title: x.title, due: x.due, path: erPath(id) }];
         return ok({ assignee: to.name, status: x.status });
       }
-      // cancel: the requester; decision B: a company admin too when the request's engagement is no longer live
-      const orphan = !!x.engagementId && x.requesterId !== me.id && !(await engagementLive(t, x.engagementId));
+      // cancel: the requester; decision B: a company admin too when an external auditor asked for it and its engagement is no longer live
+      const orphan = !!x.engagementId && !!x.byAuditor && x.requesterId !== me.id && !(await engagementLive(t, x.engagementId));
       refuse(erCancelBlock({ status: x.status, requester: x.requesterId === me.id, role: me.role, orphan }));
       if (rb) invalid(rb);
       const from = x.status; drop = x.drafts.map((f) => f.path); x.drafts = [];

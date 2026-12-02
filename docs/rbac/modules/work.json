@@ -716,7 +716,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Every request of the company (the Evidence library). Phase 4c follow-up: a company admin may cancel an engagement-level request whose engagement is no longer live.",
+        "admin": "Every request of the company (the Evidence library). Phase 4c follow-up: a company admin may cancel an external auditor's engagement-level request whose engagement is no longer live.",
         "owner": "Same as admin.",
         "analyst": "Only a request assigned to them, with their own uploads only; anything else is 404.",
         "employee": "Same as analyst.",
