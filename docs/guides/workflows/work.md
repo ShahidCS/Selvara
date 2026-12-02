@@ -185,4 +185,4 @@ From the [gap report](../../rbac-gap-report.md):
 
 | ID | Risk | Status | Finding |
 |---|---|---|---|
-| GAP-002 | Low | Fixed in Unreleased (phase 4b, WS9) | My Work's decisions list misses several pending approvals |
+| GAP-002 | Low | Fixed in v0.4.11 (#191, phase 4b, WS9) | My Work's decisions list misses several pending approvals |

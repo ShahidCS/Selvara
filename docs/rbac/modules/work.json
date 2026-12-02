@@ -785,7 +785,7 @@
       ],
       "risk": "L",
       "recommendation": "Build the list from every server four-eyes kind the person may decide (including named-approver kinds through actsAs), so the inbox and its count are complete.",
-      "fixed": "Unreleased (phase 4b, WS9)"
+      "fixed": "v0.4.11 (#191, phase 4b, WS9)"
     }
   ]
 }
