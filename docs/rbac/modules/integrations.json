@@ -555,12 +555,12 @@
         },
         {
           "file": "front-end/src/server/ws/exports.ts",
-          "find": "const g = guardBody(r.route ?? \"POST ws/exports/:dataset\", { cells: raw });",
-          "what": "credential-named columns and secret-looking values never leave in the file"
+          "find": "const found = findSecretCells(ds.columns, out, cells);",
+          "what": "credential-named columns stay empty; a secret-looking value refuses the export for a company admin's review (phase 3c-1c), never shown"
         },
         {
           "file": "front-end/src/server/ws/exports.ts",
-          "find": "await tx(d, c, (t) => t.audit(\"data.exported\",",
+          "find": "await t.audit(\"data.exported\",",
           "what": "audited (data.exported, category Security when stepped up) before the file is sent"
         },
         {

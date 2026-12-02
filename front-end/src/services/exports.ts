@@ -3,7 +3,9 @@
    the file; this file only asks it and saves the answer. The demonstration build mirrors the same rules with its in-browser data: the same
    datasets, filters and CSV rule (lib/exportDatasets.ts, lib/format.ts csvCell), the same permission (lib/exportPolicy.ts) kept for this browser
    tab, a second company admin persona to approve a widening, and a demonstration code in place of the authenticator app.
-   Phase 3c-1: which exports need the step-up is the company's setting (lib/exportDatasets.ts needsStepUp), in both builds. */
+   Phase 3c-1: which exports need the step-up is the company's setting (lib/exportDatasets.ts needsStepUp), in both builds.
+   Phase 3c-1c: an export holding a secret-looking value is refused and flagged for a company admin's review, in both builds (lib/exportFlags.ts;
+   the demonstration keeps its flags and blocks for this browser tab); a production export that stopped at the store's limit says so. */
 import { wsLog } from "@/lib/audit";
 import { csvCell, downloadText } from "@/lib/format";
 import {
@@ -11,11 +13,18 @@ import {
   type ExportFilter, type StepUpSettings,
 } from "@/lib/exportDatasets";
 import {
-  EXPORT_MODULES, EXPORT_MODULE_IDS, STEP_UP_FAILED_MSG, STEP_UP_NEEDED_MSG, STEP_UP_REQUIRED, STEP_UP_TTL_MS, baseRoleOf, canExportModule, exportChange, exportFileName, exportPurpose,
+  EXPORT_MODULES, EXPORT_MODULE_IDS, EXPORT_ROW_LIMIT, EXPORT_UNBLOCK_KIND, STEP_UP_FAILED_MSG, STEP_UP_NEEDED_MSG, STEP_UP_REQUIRED, STEP_UP_TTL_MS, baseRoleOf, canExportModule, exportChange, exportFileName, exportPurpose,
   exportRoleChoices, exportRolesInput, exportRolesOf, rolesText, DEFAULT_EXPORT_ROLES, type ExportSettings,
 } from "@/lib/exportPolicy";
 import { REASON_MIN } from "@/lib/rules";
-import { getActor, SodError } from "@/lib/sod";
+import { getActor, isSamePerson, SodError } from "@/lib/sod";
+import {
+  EXPORT_FLAGGED, FILTER_SECRET_MSG, FLAG_ADMIN_ONLY, FLAG_ALLOW_MS, FLAG_DECISIONS, OWN_FLAG, allowanceCovers, blockedFor, exportFilterKey, filterLooksSecret, findSecretCells, flagRefusal,
+  locationsText, type ExportFlag, type FlagBlocks, type FlagDecision, type FlagLocation, type FlagStatus,
+} from "@/lib/exportFlags";
+import { secretKindOf } from "@/lib/secretPatterns";
+import { notifyDemo } from "@/lib/demoNotices";
+import roles from "@/data/roles.json";
 import { appStore, bumpData, createStore } from "@/lib/store";
 import { API_BASE, API_MODE, ApiError, apiFetch, netFetch, viaApi } from "@/services/http";
 
@@ -27,13 +36,17 @@ export const exportAccess = createStore<{ access: ExportAccess | null; key: stri
 /* ---------- the demonstration build's state (this browser tab only) ---------- */
 let demoSettings: ExportSettings = {};
 let demoStepUp: StepUpSettings = {};
-/** A request for a second company admin: a widening (`added` roles of a module) or, phase 3c-1, taking exports off the step-up list (`removed`). */
-export interface WidenRequest { id: string; kind: "widen" | "relax"; module: string; added: string[]; removed?: string[]; requestedBy: string; at: number; reason: string; status: "Pending" | "Approved" | "Rejected" | "Withdrawn"; decidedBy?: string }
+/** A request for a second company admin: a widening (`added` roles of a module), phase 3c-1, taking exports off the step-up list (`removed`),
+ *  or, phase 3c-1c, lifting a block on exports with secret-looking values (`scope`, and the blocked `person`). */
+export interface WidenRequest { id: string; kind: "widen" | "relax" | "unblock"; module: string; added: string[]; removed?: string[]; scope?: "person" | "company"; person?: string; requestedBy: string; at: number; reason: string; status: "Pending" | "Approved" | "Rejected" | "Withdrawn"; decidedBy?: string }
 const demoRequests: WidenRequest[] = [];
+/** Phase 3c-1c, demonstration: the flagged exports and the blocks (a person is their persona name here). */
+const demoFlags: ExportFlag[] = [];
+let demoBlocks: FlagBlocks = { company: null, people: {} };
 const demoTokens = new Map<string, { purpose: string; exp: number }>();
 /** The demonstration's step-up: the code shown on screen, as at its sign-in (demo accounts have no authenticator app). */
 let demoCode: { code: string; purpose: string; exp: number } | null = null;
-export function resetExportDemo() { demoSettings = {}; demoStepUp = {}; demoRequests.length = 0; demoTokens.clear(); demoCode = null; }
+export function resetExportDemo() { demoSettings = {}; demoStepUp = {}; demoRequests.length = 0; demoTokens.clear(); demoCode = null; demoFlags.length = 0; demoBlocks = { company: null, people: {} }; }
 
 function demoAccess(): ExportAccess {
   const role = appStore.get().role;
@@ -72,7 +85,8 @@ export function confirmStepUp(purpose: string, proof: StepUpProof): Promise<stri
 export const takeDemoToken = (token: string | undefined, purpose: string) => { if (!token) return false; const t = demoTokens.get(token); demoTokens.delete(token); return !!t && t.purpose === purpose && t.exp > Date.now(); };
 
 /* ---------- the export ---------- */
-export interface ExportResult { fileName: string; rows: number | null }
+/** `truncated`: a list behind the export had more records than the store returns, so the file stops at `limit` rows (phase 3c-1c). */
+export interface ExportResult { fileName: string; rows: number | null; truncated?: boolean; limit?: number }
 /** Exports a table: the server builds the file (production), or the same rules run over `rows`, the rows the table holds (demonstration).
  *  `stepUp` is asked for a token when the export is sensitive; resolving null cancels. Throws ApiError or SodError with the reason. */
 export async function exportTable(dataset: string, filter: ExportFilter, rows: readonly any[], stepUp: (purpose: string) => Promise<string | null>, mine: (r: any) => boolean = () => false, format: "csv" | "json" = "csv"): Promise<ExportResult | null> {
@@ -81,13 +95,18 @@ export async function exportTable(dataset: string, filter: ExportFilter, rows: r
   if (!(API_MODE === "http" && API_BASE)) {
     if (!canExportModule(demoSettings, appStore.get().role, ds.module)) throw new SodError(`You don't have permission to export ${EXPORT_MODULES.find((m) => m.id === ds.module)?.label ?? ds.label}. A company admin decides who may export (Team & Rules › Export permissions).`);
     const bad = filterBlock(ds, filter); if (bad) throw new SodError(bad);
+    if (filterLooksSecret(filter)) throw new SodError(FILTER_SECRET_MSG);
     let token: string | undefined;
     const sensitive = needsStepUp(demoStepUp, ds.id); // the company's step-up setting (phase 3c-1)
     if (sensitive) { const t = await stepUp(purpose); if (!t) return null; token = t; if (!takeDemoToken(token, purpose)) throw new SodError(STEP_UP_FAILED_MSG); }
     const out = applyExportFilter(ds, [...rows], filter, { mine });
+    const cells = out.map((r) => Object.fromEntries(ds.columns.map((c) => [c.header, c.value(r) ?? ""])));
+    // phase 3c-1c: a secret-looking value refuses the export and flags it for a company admin (as the server does)
+    const found = findSecretCells(ds.columns, out, cells);
+    const used = found.count ? demoFlagCheck(ds.id, ds.label, filter, found) : null;
     const fileName = exportFileName(appStore.get().company?.ref ?? "demo", ds.id, Date.now(), format);
-    const csv = format === "json" ? JSON.stringify(out.map((r) => Object.fromEntries(ds.columns.map((c) => [c.header, c.value(r) ?? ""]))), null, 2) : [ds.columns.map((c) => csvCell(c.header)).join(","), ...out.map((r) => ds.columns.map((c) => csvCell(c.value(r))).join(","))].join("\r\n");
-    wsLog("data.exported", `${ds.label}: ${out.length} of ${rows.length} rows, ${format.toUpperCase()}; filters: ${filterText(filter)}; file ${fileName}${sensitive ? "; step-up confirmed" : ""}`, sensitive ? "Security" : "Data");
+    const csv = format === "json" ? JSON.stringify(cells, null, 2) : [ds.columns.map((c) => csvCell(c.header)).join(","), ...cells.map((r) => ds.columns.map((c) => csvCell(r[c.header])).join(","))].join("\r\n");
+    wsLog("data.exported", `${ds.label}: ${out.length} of ${rows.length} rows, ${format.toUpperCase()}; filters: ${filterText(filter)}; file ${fileName}${sensitive ? "; step-up confirmed" : ""}${used ? `; ${found.count} secret-looking value${found.count === 1 ? "" : "s"} included as allowed once (${used.id})` : ""}`, sensitive || used ? "Security" : "Data");
     if (!downloadText(fileName, csv, format === "json" ? "application/json;charset=utf-8" : "text/csv;charset=utf-8")) throw new SodError("Download is not available in this browser.");
     return { fileName, rows: out.length };
   }
@@ -99,7 +118,8 @@ export async function exportTable(dataset: string, filter: ExportFilter, rows: r
       const blob = await res.blob(); const url = URL.createObjectURL(blob);
       const a = document.createElement("a"); a.href = url; a.download = name; a.rel = "noopener"; a.style.display = "none"; document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 30_000);
-      return { fileName: name, rows: null };
+      const limit = Number(res.headers.get("x-export-row-limit")); // phase 3c-1c: the store's limit cut a list behind the export
+      return { fileName: name, rows: null, ...(res.headers.get("x-export-truncated") === "true" ? { truncated: true, limit: Number.isFinite(limit) && limit > 0 ? limit : EXPORT_ROW_LIMIT } : {}) };
     }
     let m = `${res.status} ${res.statusText}`; let code: string | undefined;
     try { const j = await res.json(); if (j && typeof j.error === "string") m = j.error; if (j && typeof j.code === "string") code = j.code; } catch { /* not JSON */ }
@@ -109,26 +129,124 @@ export async function exportTable(dataset: string, filter: ExportFilter, rows: r
   throw new ApiError(403, STEP_UP_NEEDED_MSG, STEP_UP_REQUIRED);
 }
 
+/* ---------- phase 3c-1c: flagged exports (demonstration; the server decides in production, server/ws/exportFlags.ts) ---------- */
+const ADMIN_PERSONAS = (roles as unknown as { ROLES: { id: string; person: string }[] }).ROLES.filter((r) => baseRoleOf(r.id) === "admin").map((r) => r.person);
+const FLAGS_PAGE = "/ws/team/exports";
+const values = (n: number) => `${n} secret-looking value${n === 1 ? "" : "s"}`;
+const utcMin = (ms: number) => `${new Date(ms).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+const exportPageOf = (dataset: string) => { const m = exportDataset(dataset)?.module ?? "work"; return `/ws/${m === "approvals" ? "team" : m}`; };
+function sweepDemoFlags() {
+  for (const f of demoFlags) if (f.status === "Allowed" && !(Number(f.allowedUntil) > Date.now())) { f.status = "Expired"; wsLog("export.secret.expired", `${f.id}: ${f.datasetLabel} for ${f.requesterName}, not used within 24 hours`, "Security"); }
+}
+/** As the server's flagCheck: refused at once by a block, run under a live "Allow once" (returned, now Used), or refused for review. Throws the
+ *  refusal (code EXPORT_FLAGGED). Never keeps a value. */
+function demoFlagCheck(dataset: string, label: string, filter: ExportFilter, found: { count: number; locations: FlagLocation[] }): ExportFlag {
+  sweepDemoFlags();
+  const who = me().name; const blocked = blockedFor(demoBlocks, who); const key = exportFilterKey(filter);
+  if (!blocked) {
+    const allow = demoFlags.find((f) => allowanceCovers(f, who, dataset, key, found, Date.now()));
+    if (allow) { allow.status = "Used"; allow.usedAt = Date.now(); wsLog("export.secret.used", `${allow.id}: ${label} by ${who}, with ${values(found.count)} as allowed once by ${allow.decidedBy ?? "a company admin"}`, "Security"); bumpData(); return allow; }
+  }
+  const id = `EXF-${String(demoFlags.length + 1).padStart(3, "0")}`; const status: FlagStatus = blocked === "company" ? "Blocked-company" : blocked === "person" ? "Blocked-person" : "Pending";
+  demoFlags.push({ id, requesterId: who, requesterName: who, dataset, datasetLabel: label, filter: { ...filter }, filterKey: key, count: found.count, locations: found.locations, createdAt: Date.now(), status });
+  const where = locationsText(found.locations, found.count);
+  wsLog("export.secret.flagged", `${id}: ${label} by ${who}; ${values(found.count)} in ${where}; filters: ${filterText(filter)}; ${blocked ? `refused at once (${blocked === "company" ? "blocked for the whole company" : "blocked for this person"})` : "refused, waiting for a company admin's review"}`, "Security");
+  const text = blocked
+    ? `${who}'s ${label} export was refused at once (${id}): ${values(found.count)} in ${where}. Exports with secret-looking values are blocked ${blocked === "company" ? "for the whole company" : "for this person"}; no decision is needed.`
+    : `Review ${id}: ${who}'s ${label} export was refused, ${values(found.count)} in ${where}. Allow it once, refuse it or block.`;
+  for (const a of ADMIN_PERSONAS) if (!isSamePerson(a, who)) notifyDemo(a, text, FLAGS_PAGE);
+  bumpData();
+  throw new ApiError(403, flagRefusal(found.count, found.locations, blocked), EXPORT_FLAGGED);
+}
+/** Demonstration: the flagged exports a company admin persona may decide now (My Work; never their own). */
+export function demoFlagTasks(role: string): { id: string; title: string; detail: string }[] {
+  if (API_MODE === "http" && API_BASE) return [];
+  if (baseRoleOf(role) !== "admin") return [];
+  const who = (roles as unknown as { ROLES: { id: string; person: string }[] }).ROLES.find((r) => r.id === role)?.person ?? "";
+  return demoFlags.filter((f) => f.status === "Pending" && !isSamePerson(f.requesterName, who)).map((f) => ({ id: f.id, title: `Review flagged export ${f.id}: ${f.datasetLabel}`, detail: `${values(f.count)}; requested by ${f.requesterName}` }));
+}
+
+/** A flagged export as Team & Rules › Export permissions lists it (no values). */
+export interface FlagRow { id: string; requestedBy: string; mine: boolean; dataset: string; datasetLabel: string; filters: string; count: number; locations: FlagLocation[]; createdAt: number; status: FlagStatus; decidedBy: string | null; decidedAt: number | null; note: string | null; allowedUntil: number | null; usedAt: number | null }
+export interface BlockedPerson { id: string; name: string; by: string; at: number; note: string | null; self: boolean; liftPending: boolean }
+export interface FlagBlocksView { company: { by: string; at: number; note: string | null; liftPending: boolean } | null; people: BlockedPerson[] }
+const pendingUnblock = (subject: string) => demoRequests.some((x) => x.kind === "unblock" && x.status === "Pending" && (x.scope === "company" ? "company" : `person:${x.person}`) === subject);
+const demoFlagView = (): { flags: FlagRow[]; blocks: FlagBlocksView } => {
+  sweepDemoFlags(); const who = me().name;
+  if (me().base !== "admin") return { flags: [], blocks: { company: null, people: [] } }; // as the server: company admins only
+  return {
+    flags: demoFlags.slice().reverse().map((f) => ({ id: f.id, requestedBy: f.requesterName, mine: isSamePerson(f.requesterName, who), dataset: f.dataset, datasetLabel: f.datasetLabel, filters: filterText(f.filter), count: f.count, locations: f.locations.slice(0, 50),
+      createdAt: f.createdAt, status: f.status, decidedBy: f.decidedBy ?? null, decidedAt: f.decidedAt ?? null, note: f.note ?? null, allowedUntil: f.allowedUntil ?? null, usedAt: f.usedAt ?? null })),
+    blocks: {
+      company: demoBlocks.company ? { by: demoBlocks.company.by, at: demoBlocks.company.at, note: demoBlocks.company.note ?? null, liftPending: pendingUnblock("company") } : null,
+      people: Object.entries(demoBlocks.people).map(([id, x]) => ({ id, name: x.name, by: x.by, at: x.at, note: x.note ?? null, self: isSamePerson(id, who), liftPending: pendingUnblock(`person:${id}`) })),
+    },
+  };
+};
+/** A company admin decides a flagged export (never their own): allow once, refuse, block this person, block for the whole company. */
+export function decideFlag(id: string, decision: FlagDecision, note = ""): Promise<{ id: string; status: FlagStatus }> {
+  return viaApi(() => {
+    const a = me(); if (a.base !== "admin") throw new SodError(FLAG_ADMIN_ONLY);
+    const n = note.trim().slice(0, 300); if (n && secretKindOf(n)) throw new SodError("The note looks like a secret. Remove it, then decide again.");
+    sweepDemoFlags();
+    const f = demoFlags.find((x) => x.id === id); if (!f) throw new SodError("Flagged export not found.");
+    if (isSamePerson(f.requesterName, a.name)) throw new SodError(OWN_FLAG);
+    if (f.status !== "Pending") throw new SodError(`This flagged export is ${f.status.toLowerCase()}: it was decided already.`);
+    const D = FLAG_DECISIONS[decision]; const now = Date.now();
+    Object.assign(f, { status: D.status, decidedBy: a.name, decidedById: a.name, decidedAt: now }, n ? { note: n } : {}, decision === "allow" ? { allowedUntil: now + FLAG_ALLOW_MS } : {});
+    const block = { by: a.name, byId: a.name, at: now, flagId: f.id, ...(n ? { note: n } : {}) };
+    if (decision === "block-company" && !demoBlocks.company) demoBlocks = { ...demoBlocks, company: block };
+    if (decision === "block-person" && !demoBlocks.people[f.requesterName]) demoBlocks = { ...demoBlocks, people: { ...demoBlocks.people, [f.requesterName]: { ...block, name: f.requesterName } } };
+    const what = decision === "allow" ? `allowed once until ${utcMin(now + FLAG_ALLOW_MS)}` : decision === "refuse" ? "refused"
+      : decision === "block-person" ? `refused; ${f.requesterName}'s exports with secret-looking values are blocked` : "refused; exports with secret-looking values are blocked for the whole company";
+    wsLog(D.action, `${f.id}: ${f.datasetLabel} by ${f.requesterName}, ${what}; decided by ${a.name}${n ? `; note: ${n}` : ""}`, "Security");
+    notifyDemo(f.requesterName, decision === "allow" ? `${a.name} allowed your ${f.datasetLabel} export once (${f.id}). Run the same export with the same filters before ${utcMin(now + FLAG_ALLOW_MS)}; it will include the values as they are.`
+      : decision === "refuse" ? `${a.name} refused your ${f.datasetLabel} export (${f.id}): it held secret-looking values. Remove them from the records, then export again.`
+      : decision === "block-person" ? `${a.name} refused your ${f.datasetLabel} export (${f.id}) and blocked your exports that hold secret-looking values: such exports are now refused at once. Your other exports still work.`
+      : `${a.name} refused your ${f.datasetLabel} export (${f.id}) and blocked exports with secret-looking values for the whole company: such exports are now refused at once.`, exportPageOf(f.dataset));
+    bumpData();
+    return { id: f.id, status: f.status };
+  }, () => apiFetch<{ id: string; status: FlagStatus }>(`/ws/export-flags/${encodeURIComponent(id)}/${decision}`, { method: "POST", body: JSON.stringify({ note }) }));
+}
+/** Asks a second company admin to lift a block (one person's, by member id, or the company's). */
+export function liftFlagBlock(scope: "person" | "company", userId: string | null, reason: string): Promise<{ pending: string }> {
+  return viaApi(() => {
+    const a = me(); if (a.base !== "admin") throw new SodError(FLAG_ADMIN_ONLY);
+    if (scope === "person" && isSamePerson(userId, a.name)) throw new SodError("You cannot ask to lift a block on your own exports: another company admin asks, and a third approves.");
+    if (reason.trim().length < REASON_MIN) throw new SodError(`Give a reason of at least ${REASON_MIN} characters.`);
+    if (scope === "company" ? !demoBlocks.company : !userId || !demoBlocks.people[userId]) throw new SodError("There is no such block.");
+    if (pendingUnblock(scope === "company" ? "company" : `person:${userId}`)) throw new SodError("A request to lift this block is already waiting.");
+    const pending = `EXU-${String(demoRequests.length + 1).padStart(3, "0")}`;
+    demoRequests.push({ id: pending, kind: "unblock", module: "team", added: [], scope, ...(scope === "person" ? { person: userId! } : {}), requestedBy: a.name, at: Date.now(), reason: reason.trim(), status: "Pending" });
+    wsLog(`approval.${EXPORT_UNBLOCK_KIND}.requested`, `${unblockTitle(scope, userId)} (${pending})`, "Approval");
+    bumpData();
+    return { pending };
+  }, () => apiFetch<{ pending: string }>("/ws/export-flags/unblock", { method: "POST", body: JSON.stringify({ scope, userId, reason }) }));
+}
+const unblockTitle = (scope: "person" | "company" | undefined, person: string | null | undefined) => (scope === "company" ? "Lift the company-wide block on exports with secret-looking values" : `Lift the block on ${person}'s exports with secret-looking values`);
+
 /* ---------- export permissions (Team & Rules) ---------- */
 export interface ExportModuleRow { id: string; label: string; roles: string[]; choices: string[]; defaults: string[] }
-/** `kind`: a widening of who may export, or (phase 3c-1) taking exports off the step-up list. */
-export interface ExportRequestRow { id: string; kind: "widen" | "relax"; title: string; requestedBy: string; status: string; createdAt: number; mine: boolean; block: string | null; module: string }
+/** `kind`: a widening of who may export, (phase 3c-1) taking exports off the step-up list, or (phase 3c-1c) lifting a block. */
+export interface ExportRequestRow { id: string; kind: "widen" | "relax" | "unblock"; title: string; requestedBy: string; status: string; createdAt: number; mine: boolean; block: string | null; module: string }
 /** Phase 3c-1: an export and whether it needs a step-up now. */
 export interface StepUpRow { id: string; label: string; module: string; moduleLabel: string; on: boolean; byDefault: boolean }
-export interface ExportSettingsView { modules: ExportModuleRow[]; stepUp: StepUpRow[]; requests: ExportRequestRow[] }
+export interface ExportSettingsView { modules: ExportModuleRow[]; stepUp: StepUpRow[]; requests: ExportRequestRow[]; /** phase 3c-1c */ flags: FlagRow[]; blocks: FlagBlocksView }
 const me = () => getActor();
 const demoView = (): ExportSettingsView => ({
   modules: EXPORT_MODULES.map((m) => ({ id: m.id, label: m.label, roles: exportRolesOf(demoSettings, m.id), choices: exportRoleChoices(m.id), defaults: exportRolesOf({ [m.id]: [...DEFAULT_EXPORT_ROLES] }, m.id) })),
   stepUp: STEP_UP_ITEMS.map((x) => ({ id: x.id, label: x.label, module: x.module, moduleLabel: EXPORT_MODULES.find((m) => m.id === x.module)?.label ?? x.module, on: needsStepUp(demoStepUp, x.id), byDefault: x.byDefault })),
-  requests: demoRequests.slice().reverse().map((x) => ({ id: x.id, kind: x.kind, title: x.kind === "relax" ? `No step-up for ${stepUpLabels(x.removed ?? [])}` : `Let ${rolesText(x.added)} export ${EXPORT_MODULES.find((m) => m.id === x.module)?.label}`, requestedBy: x.requestedBy, status: x.status, createdAt: x.at, module: x.module,
-    mine: x.requestedBy === me().name, block: x.requestedBy === me().name ? "You asked for this: another company admin decides." : me().base !== "admin" ? "Only a company admin decides." : null })),
+  requests: demoRequests.slice().reverse().map((x) => ({ id: x.id, kind: x.kind, title: x.kind === "unblock" ? unblockTitle(x.scope, x.person) : x.kind === "relax" ? `No step-up for ${stepUpLabels(x.removed ?? [])}` : `Let ${rolesText(x.added)} export ${EXPORT_MODULES.find((m) => m.id === x.module)?.label}`, requestedBy: x.requestedBy, status: x.status, createdAt: x.at, module: x.module,
+    mine: x.requestedBy === me().name, block: x.requestedBy === me().name ? "You asked for this: another company admin decides." : me().base !== "admin" ? "Only a company admin decides." : x.kind === "unblock" && isSamePerson(x.person, me().name) ? "This block is on your own exports: another company admin decides." : null })),
+  ...demoFlagView(),
 });
 export function getExportSettings(): Promise<ExportSettingsView> {
   return viaApi<ExportSettingsView>(demoView, async () => {
-    const x = await apiFetch<{ modules: ExportModuleRow[]; stepUp: StepUpRow[]; requests: { id: string; kind: string; title: string; requestedBy: string; requestedById: string; status: string; createdAt: number; subject?: string; forbid: string[]; approvals: { by: string }[] }[] }>("/ws/export-settings");
+    const x = await apiFetch<{ modules: ExportModuleRow[]; stepUp: StepUpRow[]; requests: { id: string; kind: string; title: string; requestedBy: string; requestedById: string; status: string; createdAt: number; subject?: string; forbid: string[]; approvals: { by: string }[] }[]; flags?: FlagRow[]; blocks?: FlagBlocksView }>("/ws/export-settings");
     const who = appStore.get().who;
-    return { modules: x.modules, stepUp: x.stepUp ?? [], requests: x.requests.map((r) => ({ id: r.id, kind: r.kind === "export.stepup.relax" ? "relax" as const : "widen" as const, title: r.title, requestedBy: r.requestedBy, status: r.status, createdAt: r.createdAt, module: String(r.subject ?? ""), mine: r.requestedBy === who,
-      block: r.requestedBy === who ? "You asked for this: another company admin decides." : null })) };
+    return { modules: x.modules, stepUp: x.stepUp ?? [], requests: x.requests.map((r) => ({ id: r.id, kind: r.kind === "export.stepup.relax" ? "relax" as const : r.kind === EXPORT_UNBLOCK_KIND ? "unblock" as const : "widen" as const, title: r.title, requestedBy: r.requestedBy, status: r.status, createdAt: r.createdAt, module: String(r.subject ?? ""), mine: r.requestedBy === who,
+      block: r.requestedBy === who ? "You asked for this: another company admin decides." : r.forbid?.includes(who ?? "") ? "This block is on your own exports: another company admin decides." : null })),
+      flags: x.flags ?? [], blocks: x.blocks ?? { company: null, people: [] } };
   });
 }
 /** Saves a module's list: a narrowing applies at once, a widening becomes a request for a second company admin (`pending`). */
@@ -159,13 +277,19 @@ export function setExportRoles(module: string, roles: string[], reason = ""): Pr
 export function decideExportRequest(id: string, decision: "approve" | "reject" | "withdraw", reason = ""): Promise<unknown> {
   return viaApi(() => {
     const a = me(); const x = demoRequests.find((r) => r.id === id); if (!x || x.status !== "Pending") throw new SodError("This request is no longer pending.");
-    const kind = x.kind === "relax" ? "export.stepup.relax" : "export.permission.widen";
+    const kind = x.kind === "unblock" ? EXPORT_UNBLOCK_KIND : x.kind === "relax" ? "export.stepup.relax" : "export.permission.widen";
     if (decision === "withdraw") { if (x.requestedBy !== a.name) throw new SodError("Only the requester can withdraw a request."); x.status = "Withdrawn"; wsLog(`approval.${kind}.withdrawn`, x.id, "Approval"); bumpData(); return true; }
     if (a.base !== "admin") throw new SodError("Only a company admin decides.");
     if (x.requestedBy === a.name) throw new SodError("Segregation of duties: you cannot approve your own request.");
+    if (x.kind === "unblock" && isSamePerson(x.person, a.name)) throw new SodError("Segregation of duties: you cannot decide a request about your own exports.");
     if (reason.trim().length < REASON_MIN) throw new SodError(`Give a reason of at least ${REASON_MIN} characters.`);
     x.status = decision === "approve" ? "Approved" : "Rejected"; x.decidedBy = a.name;
-    if (decision === "approve" && x.kind === "relax") {
+    if (decision === "approve" && x.kind === "unblock") {
+      const people = Object.fromEntries(Object.entries(demoBlocks.people).filter(([id]) => x.scope === "company" || id !== x.person));
+      demoBlocks = { company: x.scope === "company" ? null : demoBlocks.company, people };
+      wsLog("export.secret.unblocked", `Exports with secret-looking values no longer blocked for ${x.scope === "company" ? "the whole company" : x.person}; requested by ${x.requestedBy}, approved by ${a.name} (${x.id})`, "Security");
+      if (x.scope === "person" && x.person) notifyDemo(x.person, `Your exports are no longer blocked when they hold secret-looking values: such an export goes to a company admin's review again (lifted by ${a.name}).`, null);
+    } else if (decision === "approve" && x.kind === "relax") {
       const from = stepUpListOf(demoStepUp); const off = (x.removed ?? []).filter((id) => from.includes(id));
       demoStepUp = { ...demoStepUp, ...Object.fromEntries(off.map((id) => [id, false])) };
       wsLog("export.stepup.relaxed", `No step-up for ${stepUpLabels(off)}; requested by ${x.requestedBy}, approved by ${a.name} (${x.id})`, "Security");

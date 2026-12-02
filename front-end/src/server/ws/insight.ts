@@ -1,7 +1,7 @@
 /* Server-only. My Work and Overview on the server (production programme group 3; inventory group 3, sections 3 and 4).
    My Work: what is really assigned to the signed-in person (issues they own, risk treatment actions given to them, risks they own that need
    attention) and the decisions waiting for them (policies they are the named approver of, issue closures, risk approvals, Board evidence,
-   imports, external report distribution, access requests), each with where to open it. A vendor request from My Work is stored for the
+   imports, external report distribution, access requests; phase 3c-1c: flagged exports, for company admins), each with where to open it. A vendor request from My Work is stored for the
    Vendors module (group 4) with length limits. Overview: every role with the Overview sees the company's posture figures, but only the detail
    of modules it may open. The posture of a module the person cannot open comes as figures only (scores and statuses without titles, owners
    or text), so a person never sees a risk, issue or control they could not open. */
@@ -24,6 +24,8 @@ import { requestsOfEvidence, type EvidenceRequest } from "./evidenceRequests";
 import { actsAs } from "./delegation";
 import { fourEyesKinds, fourEyesMod } from "./foureyes";
 import { policyWorkOf } from "./policies";
+import { EXPORT_FLAG_KIND, type ExportFlag } from "@/lib/exportFlags";
+import { FLAGS_PAGE } from "./exportFlags";
 
 export interface VendorRequest { id: string; name: string; cat: string; reason: string; requester: string; requesterId: string; data: boolean; crit: string; at: string; status: "Pending" | "Approved" | "Rejected" }
 const CRITS = ["Critical", "Medium", "Low"];
@@ -36,6 +38,7 @@ const DECIDED_IN: Record<string, string> = {
 const approvalPath = (kind: string, mod: string, subject: string | null | undefined, payload: Record<string, unknown>) => {
   const id = String(payload.issueId ?? subject ?? "");
   if (kind === "issue.close" && id) return `/ws/issues/${id}`;
+  if (kind.startsWith("export.")) return FLAGS_PAGE; // the export requests are decided on Team & Rules › Export permissions (phase 3c-1c)
   if ((kind === "control.exception" || kind === "evidence.delete" || kind === "policy.emergency") && subject) return `/ws/${mod === "controls" ? "controls" : mod === "evidence" ? "evidence" : "policies"}/${subject}`;
   return `/ws/${mod}`;
 };
@@ -82,6 +85,12 @@ export async function actionableFor(d: Deps, t: WsTx, me: Actor): Promise<Action
     if (!a.kind.startsWith("team-") || a.status !== "Pending" || a.expiresAt <= t.now) continue;
     if (approvalBlock({ key: me.id, base: role }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) }, t.now)) continue;
     tasks.push({ id: `team:${a.id}`, kind: "approval", title: a.title, detail: `Requested by ${a.requestedByName}`, path: "/ws/team", due: dayOfMs(a.expiresAt - 1, me.tz), decision: true, sev: "Medium" });
+  }
+  // phase 3c-1c: flagged exports waiting for a company admin's decision (never the person who asked; a blocked one needs no decision)
+  if (role === "admin" && can("team")) for (const { data: f } of await t.list<ExportFlag>(EXPORT_FLAG_KIND)) {
+    if (f.status !== "Pending" || f.requesterId === me.id) continue;
+    tasks.push({ id: `export-flag:${f.id}`, kind: "approval", title: `Review flagged export ${f.id}: ${f.datasetLabel}`, detail: `${f.count} secret-looking value${f.count === 1 ? "" : "s"}; requested by ${f.requesterName}`,
+      path: FLAGS_PAGE, due: null, decision: true, sev: "High" });
   }
   // policy versions to approve or publish (by delegation too), and the policies to acknowledge (a separate count)
   const pol = await policyWorkOf(t, me);

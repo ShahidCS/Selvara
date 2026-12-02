@@ -3,7 +3,7 @@
    phone tab bar badge all read the same object, so they can never disagree.
    - Open tasks: issues assigned to the person; their open risk treatment actions; the reviews and approvals they can decide now (also by
      delegation): four-eyes requests, risk reviews, policy versions to approve or publish, each access request on its own; evidence requests
-     assigned to them (WS4); evidence reviews assigned to them (WS3). Risk follow-ups the person owns (changes requested, an acceptance that
+     assigned to them (WS4); evidence reviews assigned to them (WS3); for a company admin, each flagged export someone else asked for (phase 3c-1c). Risk follow-ups the person owns (changes requested, an acceptance that
      ran out) are tasks too; in the demonstration, a policy review the person was invited to is one ("policy-review").
    - Policies to acknowledge: a separate count.
    - Badge: open tasks + policies to acknowledge.

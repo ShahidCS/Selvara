@@ -36,7 +36,7 @@ export function wsRoute(h: WsHelpers, mod: string | null, fn: WsHandler): H {
   return h.signed(async (d, r, c) => {
     if (c.a.platform || !c.a.company) return err(403, "Not permitted.");
     if (mod && !modAllowed(c.a.role, mod)) return err(403, "Not permitted.");
-    const actor: Actor = { id: c.p.id, name: c.p.person, role: c.a.role, tenantId: c.a.company.id, ip: r.ip, tz: validTimeZone(r.headers["x-time-zone"]), expect: expectedVersion(r), committed: [] };
+    const actor: Actor = { id: c.p.id, name: c.p.person, role: c.a.role, tenantId: c.a.company.id, ip: r.ip, tz: validTimeZone(r.headers["x-time-zone"]), expect: expectedVersion(r), committed: [], ...(r.capped ? { capped: r.capped } : {}) };
     try {
       const out = await fn(d, r, { ...c, actor });
       if (actor.committed?.length) for (const fn of afterCommit) await fn(d, actor).catch(() => undefined); // never fails the change itself

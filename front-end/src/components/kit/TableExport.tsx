@@ -1,6 +1,7 @@
 /* WS3: the table's Export action (one per table, in its toolbar) and the step-up prompt for sensitive exports. The server decides who may export,
    the step-up and the rows (server/ws/exports.ts); this only shows the button to the people the server says may use it, asks for the step-up
-   when the server answers STEP_UP_REQUIRED, and saves the file. */
+   when the server answers STEP_UP_REQUIRED, and saves the file. Phase 3c-1c: an export refused for secret-looking values (EXPORT_FLAGGED) and
+   a file that stopped at the row limit are explained in a dialog the person closes. */
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import type { DTExport } from "@/components/ui";
@@ -9,7 +10,9 @@ import { apiMessage } from "@/components/kit/serverRequests";
 import { useLayer, LayerFoot, type LayerApi } from "@/hooks/useLayer";
 import { useApp } from "@/lib/store";
 import { getAssertion, passkeysSupported } from "@/lib/webauthn";
-import { STEP_UP_NO_FACTOR, STEP_UP_NO_FACTOR_MSG } from "@/lib/exportPolicy";
+import { EXPORT_ROW_LIMIT, STEP_UP_NO_FACTOR, STEP_UP_NO_FACTOR_MSG, exportCutText } from "@/lib/exportPolicy";
+import { EXPORT_FLAGGED } from "@/lib/exportFlags";
+import { Chip } from "@/components/ui";
 import { ApiError } from "@/services/http";
 import { confirmStepUp, exportAccess, exportTable, loadExportAccess, stepUpOptions, type StepUpOptions } from "@/services/exports";
 
@@ -28,10 +31,27 @@ export function useTableExport(dataset: string, opts: { extra?: () => Record<str
       try {
         const f = { ...filter, ...(opts.q ? { q: opts.q().trim() } : {}), filters: { ...(filter.filters ?? {}), ...(opts.extra?.() ?? {}) } };
         const r = await exportTable(dataset, f, opts.prep ? opts.prep(rows) : rows, (purpose) => askStepUp(L, purpose), opts.mine);
-        if (r) L.toast(r.rows === null ? `Exported (${r.fileName})` : `Exported ${r.rows} row${r.rows === 1 ? "" : "s"} (${r.fileName})`);
-      } catch (e) { L.toast(apiMessage(e, "The export could not be made. Try again."), false); }
+        if (r?.truncated) showExportOutcome(L, "cut", exportCutText(r.limit ?? EXPORT_ROW_LIMIT), r.fileName); // phase 3c-1c: stays until read
+        else if (r) L.toast(r.rows === null ? `Exported (${r.fileName})` : `Exported ${r.rows} row${r.rows === 1 ? "" : "s"} (${r.fileName})`);
+      } catch (e) {
+        if (e instanceof ApiError && e.code === EXPORT_FLAGGED) showExportOutcome(L, "flagged", e.message); // phase 3c-1c: the count and where, never a value
+        else L.toast(apiMessage(e, "The export could not be made. Try again."), false);
+      }
     },
   };
+}
+
+/** Phase 3c-1c: what the person must read after an export, in a dialog that stays until closed: an export refused because it held
+ *  secret-looking values (sent to a company admin's review), or a file that stopped at the store's row limit. Status: icon and word. */
+export function showExportOutcome(L: LayerApi, kind: "flagged" | "cut", text: string, fileName?: string) {
+  L.openModal(kind === "flagged" ? "Export refused" : "Export cut short", (close) => (
+    <div data-testid={kind === "flagged" ? "export-flagged" : "export-cut"}>
+      <p style={{ margin: "0 0 10px" }}>{kind === "flagged" ? <Chip cls="bad" icon="x">Refused: secret-looking values</Chip> : <Chip cls="warn" icon="alert">Warning: cut at the row limit</Chip>}</p>
+      <p role="alert" style={{ margin: 0, lineHeight: 1.5 }}>{text}</p>
+      {fileName ? <p className="field help" style={{ margin: "8px 0 0" }}>Saved as {fileName}, with the rows up to the limit.</p> : null}
+      <LayerFoot><button type="button" className="btn btn-primary" data-focus onClick={close}>OK</button></LayerFoot>
+    </div>
+  ));
 }
 
 /** Opens the step-up prompt; resolves with a token for `purpose`, or null when the person cancels. */

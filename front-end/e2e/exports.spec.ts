@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { gotoModule, heading, nextPush, openAs, switchTo } from "./helpers";
 
@@ -165,6 +165,83 @@ test("group B: API keys export only after a fresh step-up, and never carry a key
   expect(text.split("\r\n")[0]).toBe('"ID","Label","Scope","Created","Expires","Last used","Calls","Requested by","Status"');
   expect(text).toContain("Production read");
   expect(text).not.toMatch(/ak_(live|test)_/);
+  expect(s.errors).toEqual([]);
+  await s.close();
+});
+
+/* Phase 3c-1c (owner decision 1): an export holding a value that looks like a secret is refused and flagged for a company admin's review
+   (Team & Rules › Export permissions › Flagged exports). The value is built at run time: a synthetic shape, never a real key. */
+const FAKE_KEY = ["sk", "live", "Q1w2E3r4T5y6U7i8"].join("_");
+async function importSecretContract(p: Page) {
+  await p.getByRole("button", { name: "Import contract" }).click();
+  await p.getByRole("dialog").getByLabel(/Contract name/).fill("Payments processor");
+  await p.getByRole("dialog").getByLabel("Key commitment").fill(`Rotate key ${FAKE_KEY} yearly`);
+  await p.getByRole("dialog").getByRole("button", { name: /^Import/ }).click();
+  await expect(p.getByRole("table", { name: "Commitments", exact: true })).toContainText("Payments processor");
+}
+
+test("a flagged export is refused without showing the value; a second company admin allows it once; the requester's same export then works once", async ({ browser }, ti) => {
+  const s = await openAs(browser, ti, "admin"); const p = s.page;
+  const go = async (path: string) => { await nextPush(p, path); await expect(heading(p)).toBeVisible(); }; // keeps the demonstration's in-memory state
+  await gotoModule(p, "/ws/commitments");
+  await importSecretContract(p);
+  await p.getByRole("button", { name: "Export Commitments" }).click();
+  const refused = p.getByRole("dialog", { name: "Export refused" });
+  await expect(refused).toContainText(/Export refused: 1 value looks like a secret \(Detail in [^)]+\)\. Company admins have been asked to review it/);
+  await expect(refused).toContainText("Refused: secret-looking values");
+  await expect(refused).not.toContainText(FAKE_KEY);
+  await refused.getByRole("button", { name: "OK" }).click();
+  // the requester (a company admin) cannot decide their own flag
+  await go("/ws/team/exports");
+  const t = p.getByRole("table", { name: "Flagged exports" });
+  await expect(t.getByRole("row", { name: /EXF-001/ })).toContainText("Waiting for review");
+  await expect(t.getByRole("row", { name: /EXF-001/ })).toContainText("You asked for this export: another company admin decides.");
+  await expect(t.getByRole("button", { name: "More actions for EXF-001" })).toHaveCount(0);
+  // a second company admin allows it once
+  await switchTo(p, "Casey Morgan");
+  await go("/ws/team/exports");
+  await expect(t).not.toContainText(FAKE_KEY);
+  await t.getByRole("button", { name: "More actions for EXF-001" }).click();
+  await p.getByRole("menuitem", { name: "Allow once: EXF-001" }).click();
+  const dlg = p.getByRole("dialog", { name: "Allow once: EXF-001" });
+  await expect(dlg).toContainText("within 24 hours");
+  await dlg.getByLabel("Note (optional)").fill("Needed for the processor review");
+  await dlg.getByRole("button", { name: "Allow once" }).click();
+  await expect(t.getByRole("row", { name: /EXF-001/ })).toContainText("Allowed once");
+  // the requester runs the same export: once, with the value as it is
+  await switchTo(p, "Jordan Avery");
+  await go("/ws/commitments");
+  const [dl] = await Promise.all([p.waitForEvent("download"), p.getByRole("button", { name: "Export Commitments" }).click()]);
+  expect(dl.suggestedFilename()).toMatch(/^demo-commitments-\d{8}T\d{6}Z\.csv$/);
+  expect(readFileSync((await dl.path())!, "utf8")).toContain(FAKE_KEY);
+  await p.getByRole("button", { name: "Export Commitments" }).click(); // used up: refused again, for a new review
+  await expect(p.getByRole("dialog", { name: "Export refused" })).toContainText("Company admins have been asked to review it");
+  expect(s.errors).toEqual([]);
+  await s.close();
+});
+
+test("a company-wide block refuses every flagged export at once, with no review", async ({ browser }, ti) => {
+  const s = await openAs(browser, ti, "admin"); const p = s.page;
+  const go = async (path: string) => { await nextPush(p, path); await expect(heading(p)).toBeVisible(); };
+  await gotoModule(p, "/ws/commitments");
+  await importSecretContract(p);
+  await p.getByRole("button", { name: "Export Commitments" }).click();
+  await p.getByRole("dialog", { name: "Export refused" }).getByRole("button", { name: "OK" }).click();
+  await switchTo(p, "Casey Morgan");
+  await go("/ws/team/exports");
+  const t = p.getByRole("table", { name: "Flagged exports" });
+  await t.getByRole("button", { name: "More actions for EXF-001" }).click();
+  await p.getByRole("menuitem", { name: "Block for the whole company: EXF-001" }).click();
+  await p.getByRole("dialog", { name: "Block for the whole company: EXF-001" }).getByRole("button", { name: "Block for the whole company" }).click();
+  await expect(p.getByTestId("export-company-block")).toContainText("Blocked");
+  await expect(p.getByTestId("export-company-block").getByRole("button", { name: "Lift block" })).toBeVisible();
+  // anyone's flagged export is now refused at once: this admin's too
+  await go("/ws/commitments");
+  await p.getByRole("button", { name: "Export Commitments" }).click();
+  await expect(p.getByRole("dialog", { name: "Export refused" })).toContainText("blocked for the whole company, so it was refused without review");
+  await p.getByRole("dialog", { name: "Export refused" }).getByRole("button", { name: "OK" }).click();
+  await go("/ws/team/exports");
+  await expect(t.getByRole("row", { name: /EXF-002/ })).toContainText("Blocked (company)");
   expect(s.errors).toEqual([]);
   await s.close();
 });

@@ -5,6 +5,8 @@
    and the names of the company's own people. It never returns the values it found: only the kind and where. Pattern detection cannot find every
    kind of personal data (free-text descriptions of a person, unusual identifiers); the screens say so. Draft for security review. */
 
+import { CREDENTIAL_PATTERNS } from "./secretPatterns";
+
 export type PiiKind = "email address" | "phone number" | "payment card number" | "bank account (IBAN)" | "national identity number" | "passport number"
   | "date of birth" | "IP address" | "secret or credential" | "person's name";
 export interface PiiFinding { kind: PiiKind; where: string; count: number }
@@ -25,9 +27,7 @@ const ipOk = (s: string) => s.split(".").every((o) => Number(o) <= 255 && String
 
 /** Each rule: what it finds, its pattern (global), and an optional check on the match (checksums, ranges). Order matters for masking. */
 const RULES: { kind: PiiKind; tag: string; re: RegExp; ok?: (m: string) => boolean }[] = [
-  { kind: "secret or credential", tag: "SECRET", re: /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g },
-  { kind: "secret or credential", tag: "SECRET", re: /\b(?:sk-[A-Za-z0-9_-]{20,}|sk_(?:live|test)_[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|xox[abprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|sel_[a-z0-9-]+_[A-Za-z0-9]+_[A-Za-z0-9_-]{20,})\b/g },
-  { kind: "secret or credential", tag: "SECRET", re: /\b(?:password|passwd|pwd|secret|api[ _-]?key|token)\s*[:=]\s*\S{4,}/gi },
+  ...CREDENTIAL_PATTERNS.map(([, re]) => ({ kind: "secret or credential" as const, tag: "SECRET", re })), // lib/secretPatterns.ts
   { kind: "email address", tag: "EMAIL", re: /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g },
   { kind: "bank account (IBAN)", tag: "IBAN", re: /\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,7}(?:[ ]?[A-Z0-9]{1,4})?\b/g, ok: ibanOk },
   { kind: "payment card number", tag: "CARD", re: /\b(?:\d[ -]?){12,18}\d\b/g, ok: (m) => { const d = m.replace(/\D/g, ""); return d.length >= 13 && d.length <= 19 && luhn(d); } },

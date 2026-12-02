@@ -15,6 +15,8 @@
    under test (NODE_ENV=test) it throws, so CI fails on the first leak. Transport security (TLS, HSTS) is set in next.config.js
    and vercel.json; this guard limits what a compromised browser, a proxy log or a person looking over a shoulder could see. */
 
+import { SECRET_VALUE_PATTERNS } from "@/lib/secretPatterns";
+
 /** Field names that are never sent, whatever their value. Compared case-insensitively, ignoring "_" and "-".
     "hash" and "code" alone are not here: the app shows content fingerprints (audit-log chain, risk snapshots) and country or
     currency codes under those names. Credential hashes always carry a specific name (tokenHash, keyHash, ...), and every
@@ -50,13 +52,8 @@ export const ALLOWED: Record<string, readonly string[]> = {
 export const NOT_SECRET: Record<string, readonly string[]> = {};
 
 const norm = (k: string) => k.toLowerCase().replace(/[_-]/g, "");
-const PATTERNS: [string, RegExp][] = [
-  ["jwt", /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/],
-  ["private key", /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
-  ["provider secret key", /\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{8,}|\bwhsec_[A-Za-z0-9]{8,}|\bsb_secret_[A-Za-z0-9_-]{8,}/],
-  ["otpauth uri", /\botpauth:\/\//i],
-  ["Selvara API key", /\bsel_[a-z0-9-]+_k\d+_[A-Za-z0-9_-]{30,}/],
-];
+/** The value checks (lib/secretPatterns.ts, shared with the PII blocker and the table exports). */
+const PATTERNS = SECRET_VALUE_PATTERNS;
 
 export interface GuardHit { route: string; path: string; reason: string }
 

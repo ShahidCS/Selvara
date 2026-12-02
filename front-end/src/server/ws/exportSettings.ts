@@ -3,9 +3,11 @@
    for exactly this export (decision D10, server/stepup.ts). Used by the table exports (exports.ts) and the audit log's own exports (audits.ts).
    Phase 3c-1 (owner decision D1 of phase 3): the same record keeps which exports need a step-up (`stepUp`: export id → yes or no). The server
    decides from it on every export; an export without a decision, or a record that is missing or malformed, has the default
-   (lib/exportDatasets.ts needsStepUp: deny by default). */
+   (lib/exportDatasets.ts needsStepUp: deny by default).
+   Phase 3c-1c: it also keeps the blocks on exports with secret-looking values (`flagBlocks`: company-wide and per person; server/ws/exportFlags.ts). */
 import { STEP_UP_FAILED_MSG, STEP_UP_NEEDED_MSG, STEP_UP_REQUIRED, canExportModule, EXPORT_MODULES, exportPurpose, type ExportSettings } from "@/lib/exportPolicy";
 import { needsStepUp, type StepUpSettings } from "@/lib/exportDatasets";
+import { flagBlocksOf as flagBlocksOf_, type FlagBlocks } from "@/lib/exportFlags";
 import type { Ctx, Req, Res } from "../core";
 import type { Deps } from "../types";
 import { consumeStepUp } from "../stepup";
@@ -14,7 +16,7 @@ import { logSecurityEvent } from "../errors";
 import type { Actor, WsTx } from "./store";
 
 export const EXPORT_SETTINGS = { kind: "export-settings", id: "settings" } as const;
-interface SettingsRec { modules: ExportSettings; stepUp?: StepUpSettings }
+interface SettingsRec { modules: ExportSettings; stepUp?: StepUpSettings; /** phase 3c-1c: the blocks on exports with secret-looking values */ flagBlocks?: unknown }
 async function rec(t: WsTx) { return t.get<SettingsRec>(EXPORT_SETTINGS.kind, EXPORT_SETTINGS.id); }
 /** The company's export permissions (module → roles); absent modules have the default. */
 export async function exportSettingsOf(t: WsTx): Promise<ExportSettings> { return (await rec(t))?.data.modules ?? {}; }
@@ -29,6 +31,9 @@ async function write(t: WsTx, change: (cur: SettingsRec) => SettingsRec) {
 export async function writeExportSettings(t: WsTx, mod: string, roles: string[]) {
   await write(t, (cur) => ({ ...cur, modules: { ...(cur.modules ?? {}), [mod]: roles } }));
 }
+/** Phase 3c-1c: the company's blocks on exports with secret-looking values (lib/exportFlags.ts); missing or malformed: no block. */
+export async function flagBlocksOf(t: WsTx): Promise<FlagBlocks> { return flagBlocksOf_((await rec(t))?.data.flagBlocks); }
+export async function writeFlagBlocks(t: WsTx, b: FlagBlocks) { await write(t, (cur) => ({ ...cur, flagBlocks: b })); }
 /** Records the company's decision for these exports (true: a step-up is needed). Other exports keep theirs. */
 export async function writeStepUp(t: WsTx, ids: string[], on: boolean) {
   await write(t, (cur) => ({ ...cur, stepUp: { ...(cur.stepUp ?? {}), ...Object.fromEntries(ids.map((id) => [id, on])) } }));

@@ -1,7 +1,7 @@
 /* One source for "waiting for you" (UI review v0.4 B1; WS9, owner decision D12). The header pill, the phone tab bar, the sidebar badge, My Work's
    header, cards and My tasks list all read `actionableFor`, so they show the same figures (lib/actionable.ts defines the lists and counts).
    - Open tasks: assigned issues, open risk treatment actions, the reviews and approvals the person can decide (also by delegation), each access
-     request on its own, evidence requests assigned to them, evidence reviews assigned to them.
+     request on its own, evidence requests assigned to them, evidence reviews assigned to them, and (company admins, phase 3c-1c) flagged exports.
    - Policies to acknowledge: separate. Badge: open tasks + policies to acknowledge. Pill: the decisions among the open tasks.
    Production takes the object from the server (GET ws/data/actionable); the demonstration builds it from the demo lists for the signed-in
    person. The bell's Approvals tab lists `decisionsFor` (the four-eyes requests and the demo's reviews). A display aid only: every decision is
@@ -11,6 +11,7 @@ import { DATA } from "./data";
 import { hasRole, isSamePerson } from "./sod";
 import { inlineApprovalsFor, inlineHome } from "./inboxApprovals";
 import { wsMeta } from "@/services/ws";
+import { demoFlagTasks } from "@/services/exports";
 import { WORK_REVIEWS } from "@/data/workReviews";
 import { actionable, EMPTY_ACTIONABLE, type AckItem, type ActionItem, type Actionable } from "./actionable";
 import { erStatusNow, type ErStatus } from "./evidenceRequests";
@@ -73,6 +74,8 @@ export function actionableFor(role: string): Actionable {
     if (((DATA as any).evidenceRequests ?? []).some((q: any) => (e.requestIds ?? []).includes(q.id) && isSamePerson(q.assignee, me))) continue;
     tasks.push({ id: `review:${e.id}`, kind: "evidence-review", title: `Review evidence ${e.id} ${e.name}`, detail: `v${e.ver}, collected by ${e.by}`, path: `/ws/evidence/${encodeURIComponent(e.id)}`, due: null, decision: true, sev: "Medium" });
   }
+  // phase 3c-1c: flagged exports a company admin may decide (never their own; as the server's list)
+  if (modAllowed(role, "ws", "team")) for (const f of demoFlagTasks(role)) tasks.push({ id: `export-flag:${f.id}`, kind: "approval", title: f.title, detail: f.detail, path: "/ws/team/exports", due: null, decision: true, sev: "High" });
   // phase 4c: evidence for an external auditor's request with no reviewer yet: a company admin assigns one (as the server's list)
   if (modAllowed(role, "ws", "evidence") && hasRole(role, "admin")) {
     const byAuditor = new Set(((DATA as any).evidenceRequests ?? []).filter((q: any) => q.byAuditor).map((q: any) => q.id));
