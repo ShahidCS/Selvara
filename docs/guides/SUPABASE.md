@@ -338,6 +338,18 @@ Selvara checks every uploaded file's name and content itself (macros, scripts, e
 
 **Check it.** `GET /api/system/ready` answers `"scanner": "configured"` (`"misconfigured"` means the URL is not https or the key is missing: every upload is refused until you fix it). Upload a small PDF to an evidence item: the audit log entry `evidence.attachment.added` ends with `malware scan: Clean`. Upload a text file whose content is the EICAR test string: Selvara refuses it ("This file was flagged by the malware scanner"); Selvara also refuses that string itself, with or without a scanner. Team & Rules, **Uploads**, shows "Every upload is scanned".
 
+### 4l. Evidence request reminders every hour (owner, later; WS4, decision D9)
+
+Evidence requests remind their assignee before the due date and tell the requester and the control owner once the due date has passed. The job is `/api/cron/reminders` (GET or POST with `Authorization: Bearer <CRON_SECRET>`; safe to run every hour: each reminder and overdue notice is sent once). **Nothing to do now:** until it is scheduled, the daily purge job (`/api/cron/purge`) runs the same reminders once a day, and every time someone opens the requests the status is brought up to date, so nothing shows a stale status. Reminders may then arrive up to a day late.
+
+When you confirm the Vercel plan that allows hourly cron jobs, add this entry to `crons` in `front-end/vercel.json` (an owner-approved change; it is deliberately not there yet) and deploy:
+
+```json
+{ "path": "/api/cron/reminders", "schedule": "17 * * * *" }
+```
+
+No other setting: it uses the same `CRON_SECRET` as the purge job. On staging (Vercel Cron runs on production only), call the route yourself with the token to try it. Migration `0027_notice_feed.sql` must be applied (it adds the function the job uses to find the companies with waiting requests).
+
 ## 5. First accounts (you, per project)
 
 Requests to join need a company admin to approve them, so create the first admin by hand (5a), then their company (5b).

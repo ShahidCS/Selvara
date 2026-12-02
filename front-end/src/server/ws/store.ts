@@ -61,8 +61,9 @@ export interface WsTx {
   approval(id: string, kinds: string[]): Promise<ApprovalRow | null>;
   vote(id: string, reason: string): Promise<void>;
   setApproval(id: string, status: ApprovalStatus, reason?: string): Promise<void>;
-  /** An in-app notice for one person. */
-  notify(userId: string, text: string): Promise<void>;
+  /** An in-app notice for one person, about this company (phase 4a: it shows in their feed while they work in it), with the internal page
+   *  of its record when there is one ("/ws/work/ER-3"). Sent only once the change has committed; the same text to the same person once. */
+  notify(userId: string, text: string, link?: string): Promise<void>;
   /** The company's own audit log, newest first: entries before chain number `before` (all when null), at most `limit`. */
   auditPage(before: number | null, limit: number): Promise<CompanyAuditEntry[]>;
   /** The first chain number of the company's log that does not verify, or null when every entry does (0009). */
@@ -81,6 +82,9 @@ export interface RecordAuditEntry { chainN: number; at: number; actor: string; a
 export interface CompanyAuditEntry { chainN: number; at: number; actor: string; action: string; target: string; cat: string; hash: string; prevHash: string; v?: number; piiHash?: string; redacted?: boolean }
 export interface WsStore { tx<T>(actor: Actor, now: number, work: (t: WsTx) => Promise<T>): Promise<T> }
 
+/** A notice's link (0027): an internal page path only ("/ws/work/ER-3"); anything else is dropped. */
+export const NOTICE_LINK = /^\/(ws|auth|admin|help)(\/(?!\.\.?(\/|$))[A-Za-z0-9._-]+)*$/;
+export const noticeLink = (v: unknown): string | null => (typeof v === "string" && v.length <= 200 && NOTICE_LINK.test(v) ? v : null);
 const isUuid = (v: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 /** People without an account (API keys, vendor contacts, public Trust Center visitors) act with an empty id: stored as null, never as text. */
 const KIND_RE = /^[a-z][a-z0-9.-]{1,39}$/;
@@ -103,7 +107,7 @@ const checkKind = (k: string) => { if (!KIND_RE.test(k)) throw new Error("bad ki
 export class PgWsStore implements WsStore {
   constructor(private db: Db, private store: Store) {}
   async tx<T>(actor: Actor, now: number, work: (t: WsTx) => Promise<T>): Promise<T> {
-    const store = this.store; const notices: { userId: string; text: string }[] = []; const done: { action: string; target: string }[] = [];
+    const store = this.store; const notices: { userId: string; text: string; link: string | null }[] = []; const done: { action: string; target: string }[] = [];
     const by = isUuid(actor.id) ? actor.id : null; // the record's last writer (null for someone without an account); the database sets it again (0025)
     const track = new Tracker();
     try {
@@ -166,7 +170,7 @@ export class PgWsStore implements WsStore {
             catch (e) { if (e instanceof UpstreamError && e.code === "42501") throw new WsRefused("Segregation of duties: you cannot approve this request."); throw e; } // the database's own guard (0003)
           },
           async setApproval(id, status, reason) { await q.query("update approvals set status = $2, decided_reason = coalesce($3, decided_reason) where id = $1", [id, status, reason ?? null]); },
-          async notify(userId, text) { if (isUuid(userId)) notices.push({ userId, text }); }, // sent only once the change has committed
+          async notify(userId, text, link) { if (isUuid(userId) && !notices.some((n) => n.userId === userId && n.text === text)) notices.push({ userId, text, link: noticeLink(link) }); }, // sent only once the change has committed
           async auditPage(before, limit) {
             const r = await q.query(`select chain_n, at_ms, actor, action, target, cat, hash, prev_hash, hash_v, pii_hash, redacted_ms from audit_log where tenant_id = $1 and chain_n is not null
               and ($2::bigint is null or chain_n < $2) order by chain_n desc limit $3`, [actor.tenantId, before, Math.min(500, Math.max(1, limit))]);
@@ -192,7 +196,7 @@ export class PgWsStore implements WsStore {
         };
         return work(versioned(t));
       });
-      for (const n of notices) await store.insertNotice({ id: randomUUID().replace(/-/g, "").slice(0, 12), userId: n.userId, at: now, text: n.text.slice(0, 300) }).catch(() => undefined);
+      for (const n of notices) await store.insertNotice({ id: randomUUID().replace(/-/g, "").slice(0, 12), userId: n.userId, at: now, text: n.text.slice(0, 300), tenantId: actor.tenantId, link: n.link }).catch(() => undefined);
       actor.committed?.push(...done);
       return out;
     } catch (e) {
@@ -219,7 +223,7 @@ export class MemoryWsStore implements WsStore {
     const snap = { rows: structuredClone([...st.rows]), counters: new Map(st.counters), requests: structuredClone(st.requests), log: (this.store as unknown as { auditLog: AuditRow[] }).auditLog.length };
     const store = this.store;
     const person = async (id: string) => (await store.profileById(id))?.person ?? "";
-    const pending: AuditRow[] = []; const pending2: { userId: string; text: string }[] = [];
+    const pending: AuditRow[] = []; const pending2: { userId: string; text: string; link: string | null }[] = [];
     const track = new Tracker(); const by = isUuid(actor.id) ? actor.id : null; // as the database's stamp trigger (0025): the session's person
     const nameOf = async (id: string | null | undefined) => (id ? (await store.profileById(id))?.person ?? null : null);
     const recOfRow = async <R,>(r: MemRow): Promise<Rec<R>> => ({
@@ -262,7 +266,7 @@ export class MemoryWsStore implements WsStore {
         r.votes.push({ by: actor.id, byName: await person(actor.id), at: now, reason });
       },
       async setApproval(id, status, reason) { const r = st.requests.find((x) => x.id === id)!; r.status = status; if (reason) r.decidedReason = reason; },
-      async notify(userId, text) { pending2.push({ userId, text }); },
+      async notify(userId, text, link) { if (!pending2.some((n) => n.userId === userId && n.text === text)) pending2.push({ userId, text, link: noticeLink(link) }); },
       async auditPage(before, limit) { // the stand-in's chain (MemoryStore): numbered in order, with its own hashes
         const ms = store as unknown as MemoryStore;
         const log = ms.auditLog.filter((e) => e.tenantId === actor.tenantId)
@@ -286,7 +290,7 @@ export class MemoryWsStore implements WsStore {
     try {
       const out = await work(versioned(t));
       for (const e of pending) await store.audit(e);
-      for (const n of pending2) await store.insertNotice({ id: randomUUID().slice(0, 12), userId: n.userId, at: now, text: n.text.slice(0, 300) });
+      for (const n of pending2) await store.insertNotice({ id: randomUUID().replace(/-/g, "").slice(0, 12), userId: n.userId, at: now, text: n.text.slice(0, 300), tenantId: actor.tenantId, link: n.link });
       actor.committed?.push(...pending.map((e) => ({ action: e.action, target: e.target })));
       return out;
     } catch (e) {

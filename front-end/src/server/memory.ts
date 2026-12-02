@@ -92,6 +92,20 @@ export class MemoryStore implements Store {
   async sessionsOf(u: string) { return [...this.sessions.values()].filter((s) => s.userId === u).map((s) => ({ ...s })); }
   async insertNotice(n: NoticeRow) { this.notices.push(n); }
   async noticesOf(u: string, limit: number) { return this.notices.filter((n) => n.userId === u).sort((a, b) => b.at - a.at).slice(0, limit); }
+  /** As the database's feed (0027): the person's own, of the session's company or about their account, newest first (then by id). */
+  private feed(u: string, tenantId: string | null) {
+    return this.notices.filter((n) => n.userId === u && (n.tenantId == null || (tenantId !== null && n.tenantId === tenantId)))
+      .sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
+  }
+  async noticeFeed(u: string, tenantId: string | null, before: { at: number; id: string } | null, limit: number) {
+    return this.feed(u, tenantId).filter((n) => !before || n.at < before.at || (n.at === before.at && n.id < before.id)).slice(0, limit).map((n) => ({ ...n }));
+  }
+  async noticeUnread(u: string, tenantId: string | null) { return this.feed(u, tenantId).filter((n) => n.readAt == null).length; }
+  async markNoticesRead(u: string, tenantId: string | null, ids: string[] | "all", at: number) {
+    let n = 0;
+    for (const x of this.feed(u, tenantId)) if (x.readAt == null && (ids === "all" || ids.includes(x.id))) { x.readAt = at; n++; }
+    return n;
+  }
   async audit(a: AuditRow) { this.auditLog.push(a); this.seal(a); }
   /* A hash chain per scope as the database keeps it (GAP-069): each entry's number and hash, and the head (audit_chain). Removing entries
      from auditLog leaves the head where it was, as deleting rows leaves audit_chain; a rolled-back unit of work uses truncateAudit. */

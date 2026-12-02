@@ -71,6 +71,9 @@ export interface Platform {
   deleteClosedCompany(tenantId: string, at: number): Promise<import("./closure").CloseDeletion>;
   /** LOG-05 (0023 audit_checkpoint_heads): every chain's head, platform first, as the purge job (no person). */
   checkpointHeads(at: number): Promise<CheckpointHead[]>;
+  /** WS4 (0027 evidence_request_tenants): the active companies with evidence requests waiting for their assignee, for the reminder job (as the
+   *  scheduled jobs: no person). Company ids only. */
+  evidenceRequestTenants(): Promise<string[]>;
   /** LOG-05 (0023 platform_audit_checkpoint_check): a verified checkpoint's lines against the chains now. Platform staff. */
   checkCheckpoint(userId: string, heads: CheckpointHead[]): Promise<CheckpointLineResult[]>;
   /** Every company's admins and owners (for admin-level MFA resets, 0010): no other member. */
@@ -194,6 +197,12 @@ export class PgPlatform implements Platform {
   async checkAudit(userId: string, expect: ExpectedHead | null) {
     const r = await this.tx(userId, (q) => q.query<{ c: Record<string, unknown> }>("select platform_audit_check($1, $2) as c", [expect?.n ?? null, expect?.hash ?? null]));
     return chainCheckOf(r[0].c);
+  }
+  async evidenceRequestTenants() {
+    return this.db.tx({ tenantId: null, userId: null, platform: true, system: "retention-purge" }, async (q) => {
+      const r = await q.query<{ t: string[] | null }>("select public.evidence_request_tenants() as t");
+      return (r[0]?.t ?? []).map(String);
+    });
   }
   async checkpointHeads(at?: number) { void at; // the database reads the chains as they are
     return this.db.tx({ tenantId: null, userId: null, platform: true, system: "retention-purge" }, async (q) => {
@@ -352,6 +361,11 @@ export class MemoryPlatform implements Platform {
   }
   async superAdmins() { return [...this.dir.staff.entries()].filter(([, r]) => r === "super").map(([id]) => id); }
   /** As audit_checkpoint_heads (0023): every chain with entries, platform first, then by company code. */
+  async evidenceRequestTenants() { // as 0027: active companies with a request waiting for its assignee
+    const rows = this.ws instanceof MemoryWsStore ? [...this.ws.rows.values()] : [];
+    const ids = new Set(rows.filter((r) => r.kind === "evidence-request" && !r.deleted && ["Open", "Rejected"].includes(String((r.data as { status?: unknown }).status))).map((r) => r.tenantId));
+    return [...ids].filter((id) => this.dir.companies.get(id)?.status === "Active").sort();
+  }
   async checkpointHeads() {
     const st = this.store as MemoryStore; const ref = (scope: string) => (scope === "platform" ? "platform" : this.dir.companies.get(scope)?.ref ?? scope);
     return [...st.heads].filter(([, h]) => h.n > 0).map(([scope, h]) => ({ scope, companyRef: ref(scope), n: h.n, hash: h.hash }))

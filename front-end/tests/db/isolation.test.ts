@@ -1565,6 +1565,62 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
     });
   });
 
+  describe("notification feed columns and the reminder job's companies (0027, phase 4)", () => {
+    const G = randomUUID(), H = randomUUID(); const gus = randomUUID();
+    const job = { tenantId: null, userId: null, platform: true, system: "retention-purge" as const };
+    const tenants = () => app.tx(job, (q) => q.query<{ t: string[] }>("select public.evidence_request_tenants() as t")).then((r) => r[0].t);
+    const migration = () => readFileSync(path.join(MIGRATIONS, "0027_notice_feed.sql"), "utf8");
+    let ws: PgWsStore;
+    beforeAll(async () => {
+      await admin.query("insert into auth.users (id, email) values ($1, 'gus@g.example.test')", [gus]);
+      await admin.query("insert into public.profiles (id, email, person, status, requested_ms) values ($1, 'gus@g.example.test', 'Gus Varga', 'Active', $2)", [gus, now]);
+      await admin.query("insert into public.tenants (id, ref, name, created_ms) values ($1, 'cust-g', 'Company G', $3), ($2, 'cust-h', 'Company H', $3)", [G, H, now]);
+      await admin.query("insert into public.memberships (tenant_id, user_id, role, status, created_ms) values ($1, $3, 'admin', 'Active', $4), ($2, $3, 'admin', 'Active', $4)", [G, H, gus, now]);
+      ws = new PgWsStore(app, new MemoryStore(() => Date.now()));
+    });
+
+    it("notices gain an optional company, an internal link and a read time; old rows stay valid; the application role still cannot read them", async () => {
+      const cols = (await admin.query<{ column_name: string; is_nullable: string }>("select column_name, is_nullable from information_schema.columns where table_schema = 'public' and table_name = 'notices' order by column_name")).rows;
+      expect(cols.filter((c) => ["tenant_id", "link", "read_ms"].includes(c.column_name)).map((c) => [c.column_name, c.is_nullable])).toEqual([["link", "YES"], ["read_ms", "YES"], ["tenant_id", "YES"]]);
+      await admin.query("insert into public.notices (id, user_id, at_ms, text) values ('old1', $1, $2, 'An account notice')", [gus, now]);
+      await admin.query("insert into public.notices (id, user_id, at_ms, text, tenant_id, link) values ('new1', $1, $2, 'About G', $3, '/ws/work/ER-1')", [gus, now, G]);
+      for (const bad of ["https://evil.example/x", "//evil.example", "/ws/../admin", "/ws/./x", "/elsewhere/x", "/ws/work/ER-1?x=1", "/ws/" + "a".repeat(200)]) {
+        expect(await code(admin.query("insert into public.notices (id, user_id, at_ms, text, link) values ($1, $2, $3, 'x', $4)", [`bad${randomUUID().slice(0, 8)}`, gus, now, bad])), bad).toBe("error: new row for relation \"notices\" violates check constraint \"notices_link_internal\"");
+      }
+      expect(await code(admin.query("insert into public.notices (id, user_id, at_ms, text, tenant_id) values ('x9', $1, $2, 'x', $3)", [gus, now, randomUUID()]))).toMatch(/foreign key/);
+      await admin.query("update public.notices set read_ms = $2 where id = $1", ["new1", now]);
+      expect((await admin.query("select read_ms from public.notices where id = 'new1'")).rows[0].read_ms).toBe(String(now));
+      expect(await code(app.tx({ tenantId: G, userId: gus }, (q) => q.query("select * from notices")))).toBe("42501");
+      expect(await code(app.tx({ tenantId: G, userId: gus }, (q) => q.query("update notices set read_ms = 1")))).toBe("42501");
+    });
+
+    it("evidence_request_tenants: the active companies with requests waiting for their assignee, for the scheduled jobs only", async () => {
+      const put = (tenantId: string, id: string, status: string) => ws.tx({ id: gus, name: "Gus Varga", role: "admin", tenantId, ip: "198.51.100.51" }, Date.now(), (t) => t.insert("evidence-request", id, { id, status }));
+      await put(G, "ER-1", "Open"); await put(H, "ER-1", "Submitted");
+      expect(await tenants()).toContain(G); expect(await tenants()).not.toContain(H); // submitted: nothing to remind
+      await put(H, "ER-2", "Rejected"); expect(await tenants()).toEqual(expect.arrayContaining([G, H]));
+      expect(await new PgPlatform(app).evidenceRequestTenants()).toEqual(await tenants());
+      await admin.query("update public.tenants set status = 'Suspended' where id = $1", [H]);
+      expect(await tenants()).not.toContain(H); // a suspended company is left alone
+      await admin.query("update public.tenants set status = 'Active' where id = $1", [H]);
+      for (const ctx of [{ tenantId: G, userId: gus }, { tenantId: null, userId: drew, platform: true }, { tenantId: null, userId: null, platform: true, system: "billing-webhook" as const }, { tenantId: G, userId: gus, system: "retention-purge" as const }]) {
+        expect(await code(app.tx(ctx, (q) => q.query("select public.evidence_request_tenants()")))).toBe("42501");
+      }
+      for (const role of ["anon", "authenticated", "service_role"]) {
+        expect((await admin.query("select has_function_privilege($1, 'public.evidence_request_tenants()', 'execute') as ok", [role])).rows[0].ok).toBe(false);
+      }
+    });
+
+    it("is safe to run again, and records schema 27", async () => {
+      const before = (await admin.query("select count(*)::int as n from public.notices")).rows[0].n;
+      await admin.query(migration()); await admin.query(migration());
+      expect((await admin.query("select count(*)::int as n from public.notices")).rows[0].n).toBe(before);
+      expect((await admin.query("select count(*)::int as n from public.schema_version where version = 27")).rows[0].n).toBe(1);
+      expect((await admin.query("select count(*)::int as n from pg_constraint where conname in ('notices_link_internal', 'notices_read_after')")).rows[0].n).toBe(2);
+      expect(SCHEMA_VERSION).toBe(27);
+    });
+  });
+
   describe("schema check and request context", () => {
     it("works at the current schema and fails closed when the database is older than the code", async () => {
       expect(await app.schemaVersion()).toBe(SCHEMA_VERSION);

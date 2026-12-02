@@ -1,5 +1,5 @@
 /* Server-only. GET /api/files/<surface>/<record>/<file>/<as>: one authorised file endpoint for every member surface (WS2, phase 1b).
-   surface: evidence | kb | trust | vendor-q; as: view | download | preview (server/files/serve.ts). Deny by default, in this order:
+   surface: evidence | kb | trust | vendor-q | evidence-request (WS4); as: view | download | preview (server/files/serve.ts). Deny by default, in this order:
    1. a member session of a company (wsRoute; platform staff never), and an unknown surface or answer kind is "not found";
    2. the module of the parent record (lib/fileAccess.ts uses the same table as the browser, data/roles.json);
    3. the role's right to view or to download on that surface (lib/fileAccess.ts fileUseBlock: View and Download are separate rules);
@@ -17,6 +17,7 @@ import { evidenceFiles } from "../ws/evidence";
 import { kbFiles } from "../ws/questionnaires";
 import { trustFiles } from "../ws/trust";
 import { vendorQFiles } from "../ws/vendors";
+import { evidenceRequestFiles } from "../ws/evidenceRequests";
 
 /** A member surface: the module its records belong to, an optional check before the unit of work (a closing company's Trust Center), and
  *  how a file is found with the same checks as reading its record (throws WsRefused: 404 hides, 403 refuses, 400 explains). */
@@ -25,7 +26,7 @@ export interface FileSurfaceDef {
   before?: (d: Deps, a: Actor, closing: boolean) => Promise<void>;
   find: (t: WsTx, a: Actor, recordId: string, fileId: string, d: Deps) => Promise<ServedFile>;
 }
-const SURFACES: Partial<Record<FileSurface, FileSurfaceDef>> = { evidence: evidenceFiles, kb: kbFiles, trust: trustFiles, "vendor-q": vendorQFiles };
+const SURFACES: Partial<Record<FileSurface, FileSurfaceDef>> = { evidence: evidenceFiles, kb: kbFiles, trust: trustFiles, "vendor-q": vendorQFiles, "evidence-request": evidenceRequestFiles };
 
 export function fileRoutes(h: WsHelpers) {
   const get = wsRoute(h, null, async (d, r, c) => {

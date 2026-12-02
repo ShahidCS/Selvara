@@ -46,6 +46,7 @@ async function visible(t: WsTx, a: Actor, kind: string, id: string): Promise<boo
   if (kind === "grant") return MANAGER(a.role) || x.userId === a.id;
   if (kind === "access-request") return MANAGER(a.role) || x.userId === a.id || x.requesterId === a.id;
   if (kind === "delegation") return a.role === "admin" || x.fromId === a.id || x.toId === a.id;
+  if (kind === "evidence-request") return MANAGER(a.role) || x.assigneeId === a.id || x.requesterId === a.id; // WS4: the Evidence library, the assignee, the requester
   return true;
 }
 

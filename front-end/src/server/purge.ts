@@ -8,7 +8,9 @@
    - Platform super admins switch deletion on (a request a second elevated super admin approves, refused during the first 30 days) and off
      (at once, by one elevated super admin: stopping deletion is always safe).
    - The same daily run makes the signed audit checkpoint (LOG-05, checkpoint.ts), after the purge and even when the purge fails; without
-     AUDIT_CHECKPOINT_SIGNING_KEY it is skipped with one warning in the log, and nothing else changes. */
+     AUDIT_CHECKPOINT_SIGNING_KEY it is skipped with one warning in the log, and nothing else changes.
+   - WS4 (decision D9): it also runs the evidence request reminders and overdue notices (ws/evidenceRequests.ts runReminders), the same
+     function as GET /api/cron/reminders, until the owner schedules that route hourly. Each stage is sent once, so running both is safe. */
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { ApprovalRow } from "./directory";
 import { MemoryPlatform } from "./platform";
@@ -17,6 +19,8 @@ import type { Deps } from "./types";
 import { deleteDueClosures } from "./closure";
 import { WsRefused } from "./ws/store";
 import { runCheckpoint } from "./checkpoint";
+import { runReminders } from "./ws/evidenceRequests";
+import { logFailure } from "./errors";
 
 export const PURGE_KIND = "platform-purge-delete";
 export const REPORT_ONLY_DAYS = 30;
@@ -47,7 +51,9 @@ export async function cronPurge(d: Deps, r: { headers: Record<string, string | u
   try { x = await runPurge(d); }
   catch (e) { await runCheckpoint(d); throw e; } // the checkpoint does not depend on the purge
   const checkpoint = await runCheckpoint(d);
-  return { status: 200, body: { id: x.id, mode: x.mode, due: x.due, deleted: x.deleted, files: x.files, filesFailed: x.filesFailed, ...(x.refused ? { refused: x.refused } : {}),
+  // WS4 (decision D9): the evidence request reminders run with the daily job too, until the owner schedules GET /api/cron/reminders hourly
+  const reminders = await runReminders(d).catch((e) => { logFailure("cron/purge (reminders)", e); return null; });
+  return { status: 200, body: { id: x.id, ...(reminders ? { reminders } : {}), mode: x.mode, due: x.due, deleted: x.deleted, files: x.files, filesFailed: x.filesFailed, ...(x.refused ? { refused: x.refused } : {}),
     companiesDeleted: x.closures?.companies ?? 0, ...(x.closures?.refused.length ? { closuresRefused: x.closures.refused } : {}), checkpoint } };
 }
 

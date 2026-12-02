@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Icon, Switch } from "@/components/ui";
+import { Icon, RelTime, Switch } from "@/components/ui";
 import { useApp, useData, useModVersion } from "@/lib/store";
 import { notificationsFor, markRead, readIds, restoreRead, unreadCount, type Notif } from "@/lib/notifications";
 import { NOTIF_CHANNELS, catsFor, isLocked, isOn } from "@/lib/notifPrefs";
@@ -7,6 +7,8 @@ import { decide } from "@/services/sodApprovals";
 import { setNotifPref } from "@/services/notifPrefs";
 import { sodMessage } from "@/lib/approvalFlow";
 import type { LayerApi } from "./LayerProvider";
+import { API_ON } from "@/lib/rbac";
+import { markAllNoticesRead, markNoticeRead, moreNotices, refreshNotices, safeNoticePath, useNoticeFeed, type Notice } from "@/services/notices";
 
 type Tab = "all" | "approval" | "alert";
 const TABS: [Tab, string][] = [["all", "All"], ["approval", "Approvals"], ["alert", "Alerts"]];
@@ -74,7 +76,72 @@ function Matrix({ role, L }: { role: string; L: LayerApi }) {
 
 /** Body of the notifications slide-over. An item opens its record to review. Items that the person can decide through the shared four-eyes path also
  *  carry Approve and Reject (with the reason and second-person rules); every other kind of decision is made on its record. */
-export function NotificationsBody({ space, go, close, L }: { space: "ws" | "admin"; go: (p: string) => void; close: () => void; L: LayerApi }) {
+export function NotificationsBody(props: { space: "ws" | "admin"; go: (p: string) => void; close: () => void; L: LayerApi }) {
+  return API_ON ? <NoticeFeed {...props} /> : <DerivedNotifications {...props} />;
+}
+
+/** Production (phase 4a): the person's own notices from the server, newest first and paged, with their read state. Opening one marks it read
+ *  and opens its record's page (the page decides again who may see it); "Mark all read" marks every notice of the feed. */
+function NoticeFeed({ space, go, close, L }: { space: "ws" | "admin"; go: (p: string) => void; close: () => void; L: LayerApi }) {
+  const f = useNoticeFeed(); const role = useApp((s) => s.role);
+  const [prefs, setPrefs] = useState(false); const [busy, setBusy] = useState(false);
+  useEffect(() => { void refreshNotices(); }, []);
+  const open = async (n: Notice) => {
+    try { await markNoticeRead(n.id); } catch { /* the page still opens; the dot stays until the next refresh */ }
+    const p = safeNoticePath(n.path); if (p) { close(); go(p); }
+  };
+  const markAll = async () => {
+    if (busy) return; setBusy(true);
+    try { const n = await markAllNoticesRead(); L.toast(n ? "All notifications marked read" : "Nothing was unread"); } catch (e) { L.toast(sodMessage(e, "Could not mark the notifications read"), false); }
+    setBusy(false);
+  };
+  const more = async () => { setBusy(true); try { await moreNotices(); } catch (e) { L.toast(sodMessage(e, "Could not load older notifications"), false); } setBusy(false); };
+  if (prefs) {
+    return (
+      <div className="nt">
+        <div className="nt-bar"><h4 className="nt-g" style={{ margin: 0 }}>Notification settings</h4><button className="btn btn-ghost sm" onClick={() => setPrefs(false)}><Icon name="back" />Back to notifications</button></div>
+        {space === "ws" ? <Matrix role={role} L={L} /> : <p className="field help">Admin Console notices are not configurable.</p>}
+      </div>
+    );
+  }
+  return (
+    <div className="nt" data-testid="notice-feed">
+      <div className="nt-bar">
+        <h4 className="nt-g" style={{ margin: 0 }}>Your notifications</h4>
+        <div className="btngrp" style={{ display: "flex", gap: 8 }}>
+          <button className="btn btn-ghost sm" disabled={!f.unread || busy} onClick={() => void markAll()}>Mark all read</button>
+          <button className="btn btn-ghost sm" onClick={() => setPrefs(true)}><Icon name="bell" />Settings</button>
+        </div>
+      </div>
+      <p className="nt-sum" role="status" aria-live="polite">{f.unread ? `${f.unread} unread` : f.items.length ? "You are all caught up" : ""}</p>
+      {f.error ? <p className="field help" role="alert" style={{ color: "var(--bad-ink)" }}>{f.error}</p> : null}
+      {!f.loaded ? <p className="field help">Loading your notifications…</p>
+        : !f.items.length ? <div className="empty" style={{ padding: "32px 12px" }}><div className="ei"><Icon name="check" /></div><h4>Nothing here</h4><p>Nothing needs your attention right now.</p></div>
+        : (
+          <ul className="nt-list">
+            {f.items.map((n) => (
+              <li key={n.id}>
+                <button className={`nt-item${n.read ? " read" : ""}`} onClick={() => void open(n)}>
+                  <span className={`nt-ico ${n.read ? "info" : "warn"}`}><Icon name={n.read ? "check" : "bell"} /></span>
+                  <span className="nt-txt">
+                    <span className="nt-t">{n.text}</span>
+                    <span className="nt-d"><RelTime at={n.at} /></span>
+                    <span className={`chip ${n.read ? "neutral" : "info"}`}><Icon name={n.read ? "check" : "clock"} />{n.read ? "Read" : "Unread"}</span>
+                  </span>
+                  {n.read ? null : <><span className="nt-dot" aria-hidden="true" /><span className="vh">Unread</span></>}
+                  {safeNoticePath(n.path) ? <span className="nt-go"><span className="nt-go-t">Open</span><Icon name="chevron" /></span> : null}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      {f.next ? <div style={{ padding: "8px 0" }}><button className="btn btn-ghost sm" disabled={busy} onClick={() => void more()}>Show older notifications</button></div> : null}
+    </div>
+  );
+}
+
+/** The demonstration build: notifications derived from the in-browser data (lib/notifications.ts). */
+function DerivedNotifications({ space, go, close, L }: { space: "ws" | "admin"; go: (p: string) => void; close: () => void; L: LayerApi }) {
   useData(); useModVersion(); // follow data and read-state changes
   const role = useApp((s) => s.role);
   const [tab, setTab] = useState<Tab>("all");

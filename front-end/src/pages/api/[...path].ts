@@ -5,7 +5,7 @@ import { UPLOAD_MAX_BYTES } from "@/lib/uploadPolicy";
 
 /* The production API (/api/...), contract in docs/security/CONTROLS.md. Off (503) unless the Supabase environment is set.
    Bodies are read here, not by Next.js: JSON up to 16 KB everywhere, and the raw bytes of a file (at most 4 MB) only on
-   POST /api/ws/evidence/<id>/files, /api/ws/kb-docs and /api/ws/trust/resources/<id>/file with Content-Type application/octet-stream and the file name in ?name=, up to 96 KB of JSON to add a framework, and up to 1 MB of JSON to import a risk register (at most 5,000 rows), and up to 2 MB of JSON to verify a signed audit checkpoint (LOG-05). The handlers check the rest.
+   POST /api/ws/evidence/<id>/files, /api/ws/evidence-requests/<id>/files (WS4), /api/ws/kb-docs and /api/ws/trust/resources/<id>/file with Content-Type application/octet-stream and the file name in ?name=, up to 96 KB of JSON to add a framework, and up to 1 MB of JSON to import a risk register (at most 5,000 rows), and up to 2 MB of JSON to verify a signed audit checkpoint (LOG-05). The handlers check the rest.
    Answers are JSON, except a stored file's bytes from the file routes (core.ts BYTES_ROUTES, WS2): those are sent as they are, with the
    headers server/files/serve.ts sets (content type, disposition, nosniff, the sandbox CSP of inline bytes, private no-store, CORP). */
 /** maxDuration: an integration sync needs more than the default time; each sync also stops itself well before this. */
@@ -21,7 +21,7 @@ async function readBody(req: NextApiRequest, max: number): Promise<Buffer | null
 }
 /** The upload routes (core.ts RAW_ROUTES): evidence files, knowledge-base documents and Trust Center documents. */
 const isUpload = (method: string | undefined, p: string[]) => method === "POST" && p[0] === "ws" && (
-  (p.length === 4 && p[1] === "evidence" && p[3] === "files") || (p.length === 2 && p[1] === "kb-docs") || (p.length === 5 && p[1] === "trust" && p[2] === "resources" && p[4] === "file")) ||
+  (p.length === 4 && (p[1] === "evidence" || p[1] === "evidence-requests") && p[3] === "files") || (p.length === 2 && p[1] === "kb-docs") || (p.length === 5 && p[1] === "trust" && p[2] === "resources" && p[4] === "file")) ||
   (method === "POST" && p.length === 3 && p[0] === "vendor-portal" && p[1] === "files"); // a vendor's evidence in the standalone portal
 /** The payment provider's webhook keeps its raw body (its signature covers the exact bytes), up to 512 KB. */
 const isWebhook = (method: string | undefined, p: string[]) => method === "POST" && p.length === 3 && p[0] === "billing" && p[1] === "stripe" && p[2] === "webhook";
