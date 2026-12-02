@@ -1349,7 +1349,7 @@
         },
         {
           "file": "front-end/src/server/ws/assurance.ts",
-          "find": "if (action !== \"evidence-request\") await assertNotFrozen(d, me, \"control\", id, `control ${action}`);",
+          "find": "await assertNotFrozen(d, me, \"control\", id, `control ${action}`); // GAP-025",
           "what": "controls"
         },
         {

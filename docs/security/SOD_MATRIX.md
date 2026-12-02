@@ -256,6 +256,7 @@ Owner decisions D6, D8 and D10. The server is the control (`front-end/src/server
 | Bulk: start recertification (Access account inventory) | Company Admin, Owner | No | One access review of the selected grants (the existing review model); the review's own rules apply (nobody decides their own access; a review with privileged accounts is completed by someone other than its creator) |
 | Bulk: assign owner (Risk register) | Company Admin, Owner | No | Each risk through its owner route, with a reason: never yourself; an approved risk goes back to Draft for its new owner |
 | Bulk: assign owner (Issues) | Company Admin, Owner | No | Each issue through its owner route: not while a closure waits for verification; the owner's role must work on issues |
+| Bulk: request evidence (Controls, WS4) | Company Admin, Owner | No | One evidence request per selected control through the control's request route (section 20): never the requester as assignee; one open request per person and control |
 
 Every other table has no selection and no bulk action (the Admin Console Users tab lost its "Suspend", which had no server route, and its demonstration-only "Export"). A bulk action never weakens a single-record rule: each record is decided on its own, audited on its own, and reported on its own.
 

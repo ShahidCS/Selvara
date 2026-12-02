@@ -96,6 +96,7 @@ stateDiagram-v2
 6. WS4: **Company Admin or Owner** requests evidence for a control or a framework requirement from an eligible colleague (due date, instructions, optional expected file types) → the assignee is told in the app and by email (title, due date and link only) → audited `evidence.request.created`
 7. WS4: **the assignee** uploads files to the request (the platform's upload check, then the expected types), may discard a draft, and submits with an optional note → evidence created or versioned, Pending review, the requester as its reviewer unless they contributed → audited `evidence.request.submitted`, `evidence.created` or `evidence.version.created`
 8. WS4: **a reviewer who is neither a contributor nor the request's assignee** accepts (the request closes) or returns it with a reason (the assignee is told and may submit again) → audited `evidence.request.accepted` or `evidence.request.returned`
+9. WS4: **Company Admin or Owner** opens Evidence › Requests: every request with its status (Open, Submitted, Accepted, Returned, Cancelled, Overdue); a company admin sets the reminder (0 to 14 days before the due date)
 
 ## 5. Permissions
 

@@ -841,6 +841,38 @@
           "what": "who may open fw-req Activity"
         }
       ]
+    },
+    {
+      "action": "Request evidence for a mapped control (WS4)",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "On a requirement, each mapped control that needs evidence offers Request evidence: an evidence request naming the control and the requirement.",
+        "owner": "Same as admin.",
+        "auditor": "Never (no evidence requests for external auditors)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/features/frameworks/FwDetail.tsx",
+          "find": "{c.status === \"Needs evidence\" && !whyCannotRequest() ?",
+          "what": "the button on mapped controls that need evidence"
+        },
+        {
+          "file": "front-end/src/server/ws/evidenceRequests.ts",
+          "find": "if (fw && ref) fwName = await requirementOf(t, fw, ref);",
+          "what": "the requirement is checked on the server"
+        }
+      ]
     }
   ],
   "gaps": [

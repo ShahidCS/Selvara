@@ -987,9 +987,9 @@
           "what": "My Work roles accepted as owners"
         },
         {
-          "file": "front-end/src/features/work/WorkModule.tsx",
-          "find": "className={canIssues ? \"clickable\" : undefined}",
-          "what": "items are read-only for them"
+          "file": "front-end/src/server/ws/insight.ts",
+          "find": "path: can(\"issues\") ? `/ws/issues/${i.id}` : null",
+          "what": "items open nothing for them (WS9: no path)"
         }
       ],
       "risk": "L",

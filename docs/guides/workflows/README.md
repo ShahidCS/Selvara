@@ -10,7 +10,7 @@ Each page stands on its own and follows the same template: purpose, key objects,
 | Module | Route | What it is for |
 |---|---|---|
 | [Overview](overview.md) | `/ws/overview` | The company's security posture at a glance (compliance, risks, failing controls, issues, audits, vendor reviews, coverage heat map) and the Board & executive pack. |
-| [My Work](work.md) | `/ws/work`, `/ws/me (redirects to /ws/work?tab=policies)` | The signed-in person's own page: issues and risk treatment actions assigned to them, the decisions waiting for them (with a link to where each is decided), published policies to read and acknowledge, a link to account s… |
+| [My Work](work.md) | `/ws/work`, `/ws/me (redirects to /ws/work?tab=policies)` | The signed-in person's own page. |
 | [Reports](reports.md) | `/ws/reports` | Generates draft report packs from the company's records on demand (executive posture, ISO 27001 SoA, risk register, access recertification, vendor risk) and keeps distribution schedules. |
 
 ## Workspace › Assurance

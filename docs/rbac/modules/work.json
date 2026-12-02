@@ -6,7 +6,7 @@
     "/ws/work",
     "/ws/me (redirects to /ws/work?tab=policies)"
   ],
-  "purpose": "The signed-in person's own page: issues and risk treatment actions assigned to them, the decisions waiting for them (with a link to where each is decided), published policies to read and acknowledge, a link to account security, and (for admins and owners) delegation of their named-approver slot. It also offers \"Request access\" (Access module) and \"Request a new vendor\".",
+  "purpose": "The signed-in person's own page. WS9 (owner decision D12): one list of what is waiting for them, served by GET ws/data/actionable and read by the header, the summary cards, My tasks, the header's approvals pill and the sidebar badge: issues assigned to them, their open risk treatment actions, the reviews and approvals they can decide now (also by delegation; each access request on its own), evidence requests assigned to them (WS4) and evidence reviews assigned to them; published policies to acknowledge are a separate count; the badge is both. My tasks is sorted by due date with the overdue first. WS4: a request's own page (/ws/work/ER-n) lets its assignee upload and submit, and its requester reassign or cancel. Also a link to account security, delegation for admins and owners, \"Request access\" and \"Request a new vendor\".",
   "objects": [
     {
       "name": "Work item (computed)",
@@ -95,7 +95,8 @@
     "**Admin, Owner, Risk Analyst or Employee** opens My Work → the server computes their issues, actions and the decisions approvalBlock lets them take → each decision links to its module, where it is decided through that module's route.",
     "**Any of those members** reads a published policy and acknowledges it → the server records the live version with the server's time → `policy.acknowledged`.",
     "**Company Admin or Owner** delegates their named-approver slot to another Admin or Owner for 1–14 days with a reason → the delegate is notified → the delegate can decide requests that name the delegator (recorded as on behalf) → the delegator or any Company Admin can end it.",
-    "**Any of those members** requests a new vendor → stored as a pending vendor request (max 20 waiting per person, one per vendor name) → decided in Vendors."
+    "**Any of those members** requests a new vendor → stored as a pending vendor request (max 20 waiting per person, one per vendor name) → decided in Vendors.",
+    "WS9: **anyone with My Work** opens it: the header, the cards and My tasks read the same list (GET ws/data/actionable); open tasks first by due date, overdue first; policies to acknowledge apart; the sidebar badge and the header pill are the same figures"
   ],
   "sod": [
     "My Work lists only decisions the person may take (approvalBlock: not the requester, not a forbidden subject/owner, an approver role, not already voted, not expired). The decision itself runs in each module's route with the same checks and a reason of at least 10 characters; the database refuses a requester's or forbidden person's vote.",
@@ -203,7 +204,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Only items assigned to them and decisions they may take now.",
+        "admin": "Only what is assigned to them and the decisions they may take now (GET ws/data/actionable, WS9).",
         "owner": "As admin.",
         "analyst": "As admin; risk titles only where the role opens Risk.",
         "employee": "As admin; in practice acknowledgements and own items (no decisions).",
@@ -212,17 +213,17 @@
       "sources": [
         {
           "file": "front-end/src/server/ws/insight.ts",
-          "find": "const workData = wsRoute(h, \"work\"",
-          "what": "work route (module work)"
+          "find": "const actionableData = wsRoute(h, \"work\", async (d, _r, c) => ok(await tx(d, c, (t) => actionableFor(d, t, c.actor))));",
+          "what": "GET ws/data/actionable (module work)"
         },
         {
           "file": "front-end/src/server/ws/insight.ts",
-          "find": ".filter((i) => i.ownerId === me.id && i.status !== \"Closed\")",
+          "find": "for (const { data: i } of await t.list<Issue>(\"issue\")) if (i.ownerId === me.id && i.status !== \"Closed\")",
           "what": "own issues only"
         },
         {
           "file": "front-end/src/server/ws/insight.ts",
-          "find": "const may = (a: (typeof aps)[number]) => a.status === \"Pending\" && a.expiresAt > t.now",
+          "find": "if (approvalBlock({ key: me.id, base: role }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) }, t.now)) continue;",
           "what": "only decisions they may take"
         },
         {
@@ -377,11 +378,6 @@
           "what": "shared approval rule"
         },
         {
-          "file": "front-end/src/server/ws/insight.ts",
-          "find": "const aps = await t.approvals([\"risk.board-evidence\", \"risk.import\", \"issue.close\", \"report.distribution\", ...GROUP4]);",
-          "what": "kinds listed in My Work"
-        },
-        {
           "file": "front-end/src/server/ws/issues.ts",
           "find": "approverRoles: [\"admin\", \"owner\", \"analyst\"], forbid: [x.ownerId].filter(Boolean)",
           "what": "analysts may verify issue closures"
@@ -390,6 +386,16 @@
           "file": "front-end/src/server/ws/foureyes.ts",
           "find": "\"POST ws/four-eyes/:id/:decision\": decide",
           "what": "module decision route (example)"
+        },
+        {
+          "file": "front-end/src/server/ws/insight.ts",
+          "find": "const kinds = [...new Set([...Object.keys(DECIDED_IN), ...fourEyesKinds()])];",
+          "what": "every four-eyes kind of the workspace is listed (WS9)"
+        },
+        {
+          "file": "front-end/src/server/ws/insight.ts",
+          "find": "if (named && a.needs < 2 && !as.ok) continue; // only the named approver (or their delegate) decides it",
+          "what": "named-approver kinds: the named person or a live delegate"
         }
       ]
     },
@@ -694,6 +700,69 @@
           "what": "delegator or any company admin"
         }
       ]
+    },
+    {
+      "action": "Open an evidence request (WS4)",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "C",
+        "employee": "C",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Every request of the company (the Evidence library).",
+        "owner": "Same as admin.",
+        "analyst": "Only a request assigned to them, with their own uploads only; anything else is 404.",
+        "employee": "Same as analyst.",
+        "auditor": "Refused (403)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/evidenceRequests.ts",
+          "find": "const sees = (a: { id: string; role: string }, x: EvidenceRequest) => erLibrary(a.role) || x.assigneeId === a.id || x.requesterId === a.id;",
+          "what": "who sees a request"
+        }
+      ]
+    },
+    {
+      "action": "See what is waiting (open tasks, policies to acknowledge, badge)",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "C",
+        "employee": "C",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Their own only: one list for the header, the cards, My tasks, the pill and the badge (WS9).",
+        "owner": "Same as admin.",
+        "analyst": "Same as admin.",
+        "employee": "Same as admin.",
+        "auditor": "Refused (403): no My Work."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/lib/actionable.ts",
+          "find": "export function countsOf(tasks: ActionItem[], acks: AckItem[], today: string): ActionCounts {",
+          "what": "the counts, from the lists"
+        },
+        {
+          "file": "front-end/src/lib/approvalsWaiting.ts",
+          "find": "export function myWorkCount(role: string): number { return actionableFor(role).counts.badge; }",
+          "what": "the badge"
+        }
+      ]
     }
   ],
   "gaps": [
@@ -701,21 +770,22 @@
       "id": "GAP-002",
       "title": "My Work's decisions list misses several pending approvals",
       "category": "Not implemented",
-      "description": "The Reviews & approvals list and the \"Approvals waiting\" count include only some four-eyes kinds. Member MFA resets (a named-approver slot that delegation covers), offboarding, evidence deletion, control exceptions, emergency policy changes, AI, API, assistant and integration approvals and second access approvals are not listed, and policy reviews appear there only for the named approver, not for a live delegate (the delegate sees them only under My tasks).",
+      "description": "Before phase 4b: The Reviews & approvals list and the \"Approvals waiting\" count include only some four-eyes kinds. Member MFA resets (a named-approver slot that delegation covers), offboarding, evidence deletion, control exceptions, emergency policy changes, AI, API, assistant and integration approvals and second access approvals are not listed, and policy reviews appear there only for the named approver, not for a live delegate (the delegate sees them only under My tasks).",
       "evidence": [
         {
           "file": "front-end/src/server/ws/insight.ts",
-          "find": "const aps = await t.approvals([\"risk.board-evidence\", \"risk.import\", \"issue.close\", \"report.distribution\", ...GROUP4]);",
-          "what": "kinds included"
+          "find": "const kinds = [...new Set([...Object.keys(DECIDED_IN), ...fourEyesKinds()])];",
+          "what": "every four-eyes kind"
         },
         {
-          "file": "front-end/src/server/ws/insight.ts",
-          "find": "if (w && w.approverId === me.id) reviews.push(",
-          "what": "named approver only, not delegate"
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "const as = await viaDelegate(t, me, p, w);\n    const base = { role: me.role, workStatus: w.status, approver: w.approver ?? null, isEditor: editorIds(w).has(me.id), actsAsApprover: as.ok };",
+          "what": "policy reviews for the named approver and a live delegate, with the route's own checks"
         }
       ],
       "risk": "L",
-      "recommendation": "Build the list from every server four-eyes kind the person may decide (including named-approver kinds through actsAs), so the inbox and its count are complete."
+      "recommendation": "Build the list from every server four-eyes kind the person may decide (including named-approver kinds through actsAs), so the inbox and its count are complete.",
+      "fixed": "Unreleased (phase 4b, WS9)"
     }
   ]
 }

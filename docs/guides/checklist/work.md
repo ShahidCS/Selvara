@@ -10,3 +10,5 @@
 
 ## Open questions
 1. "Assigned to you" matches issues by the literal owner surname of the primary demo user (now "Avery"), as the source did, for every role. Should it follow the signed-in persona?
+
+**Phase 4 (WS9, owner decision D12)**: one list of what is waiting for the person, from the server (`GET /api/ws/data/actionable`) or, in the demonstration, from the demo lists, read by every display. The cards are Open tasks, Overdue, Due this week, Decisions waiting and Policies to acknowledge; the greeting says "You have N open tasks and M policies to acknowledge"; My tasks lists every open task (issues, treatment actions, reviews and approvals the person can decide, also by delegation, each access request on its own, evidence requests assigned to them, evidence reviews assigned to them) sorted by due date with the overdue first, then the policies to acknowledge; the header pill counts the decisions and the sidebar badge (now also in production) is open tasks plus policies to acknowledge. The two cards "Assigned to you" and "Reviews & approvals" are gone (their items are in My tasks). An evidence request opens its own page (`/ws/work/ER-n`, WS4).
