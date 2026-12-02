@@ -7,7 +7,8 @@ import type { Db, Tx } from "./db";
 import { ApplyConflict, auditArgs, auditSql, loadApprovals, names, refuse, type ApprovalRow, type Log, type MemoryDirectory, type Outcome } from "./directory";
 import { UpstreamError } from "./errors";
 import type { AuditRow, Store } from "./types";
-import { WsConflict, WsRefused } from "./ws/store";
+import { MemoryWsStore, WsConflict, WsRefused } from "./ws/store";
+import { resolveRetention } from "@/lib/retention";
 import type { PlatStore } from "./platstore";
 import { NOT_ON, PURGE_SYSTEM, purgeState, type PurgeReport } from "./purge";
 import type { MemoryStore } from "./memory";
@@ -436,9 +437,31 @@ export class MemoryPlatform implements Platform {
       const id = `PR-${now}-${++this.runs}`;
       const report: PurgeReport = { id, at: now, mode: block ? "report" : "delete", due: 0, deleted: 0, files: 0, companies: [],
         platform: { months: 12, sessions: 0, notices: 0, cspReports: 0, expired: 0, deleted: !block } };
+      // 0026 (WS10, decision D13), as the database does it: files of earlier evidence versions removed from use longer ago than the company's
+      // evidence period; skipped under a legal hold; reported, and deleted only when deletion is on. The rest of the purge is the database's.
+      const paths: string[] = [];
+      const rows = this.ws instanceof MemoryWsStore ? this.ws.rows : null;
+      for (const c of rows ? this.dir.companies.values() : []) {
+        const ev = resolveRetention(await this.dir.retentionOf(c.id)).find((x) => x.id === "evidence")!;
+        const cut = new Date(now); cut.setUTCMonth(cut.getUTCMonth() - ev.months); const day = cut.toISOString().slice(0, 10);
+        let due = 0, deleted = 0;
+        for (const r of rows!.values()) {
+          if (r.tenantId !== c.id || r.kind !== "evidence" || r.deleted) continue;
+          const data = r.data as { retained?: { path?: string; removedAt?: string }[] }; const old = (data.retained ?? []).filter((f) => String(f.removedAt ?? "").slice(0, 10) < day);
+          if (!old.length) continue; due += old.length;
+          if (block || ev.hold) continue;
+          data.retained = (data.retained ?? []).filter((f) => !old.includes(f)); r.version += 1; r.updated = now; deleted += old.length;
+          for (const f of old) if (f.path && f.path.startsWith(`${c.id}/`)) paths.push(f.path);
+        }
+        if (!due) continue;
+        report.due += ev.hold ? 0 : due; report.deleted += deleted;
+        report.companies.push({ tenantId: c.id, ref: c.ref, name: c.name, held: ev.hold ? ["evidence"] : [], kinds: { evidence: { months: ev.months, held: !!ev.hold, due, deleted } } });
+        if (deleted) await this.store.audit({ at: now, actor: "System", actorId: null, tenantId: c.id, action: "retention.purged", target: `evidence: ${deleted} file(s) of earlier evidence versions deleted, removed from use more than ${ev.months} months ago`, cat: "Data", space: "ws", ip: "system" });
+      }
+      report.files = paths.length;
       await t.insert("purge-run", id, null, report);
-      await t.audit("retention.purge.run", `${id}: ${block ? "report only" : "delete"}; 0 past their period, 0 deleted, 0 file(s) to remove`, "Data");
-      return { report, block, paths: [] as string[] };
+      await t.audit("retention.purge.run", `${id}: ${block ? "report only" : "delete"}; ${report.due} past their period, ${report.deleted} deleted, ${paths.length} file(s) to remove`, "Data");
+      return { report, block, paths };
     });
   }
   async companyAdmins() {
