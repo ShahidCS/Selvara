@@ -90,15 +90,16 @@ async function fwIdOf(t: WsTx, fw: string): Promise<string | null> {
   if (lib && LIB_FRAMEWORKS.some((f) => f.id === lib)) return lib;
   return (await t.list<{ name: string; short: string }>("fw-custom")).find((x) => x.data.short === fw || x.data.name === fw)?.id ?? null;
 }
-export interface AuditorScope { frameworks: Set<string>; controls: Set<string>; evidence: Set<string>; policies: Set<string> }
+export interface AuditorScope { frameworks: Set<string>; controls: Set<string>; evidence: Set<string>; policies: Set<string>; /** the live engagements themselves (follow-up decision B: engagement-level evidence requests) */ engagements: Set<string> }
 /** What the acting auditor may see in Frameworks, Controls, Evidence and Policies: the union, over their engagements whose access is live
  *  today, of the engagement's framework and what management shared with it. Null for every other role (their role decides). Computed on
  *  each request, so it disappears when access ends or runs out. */
 export async function auditorScope(t: WsTx): Promise<AuditorScope | null> {
   if (t.actor.role !== "auditor") return null;
-  const s: AuditorScope = { frameworks: new Set(), controls: new Set(), evidence: new Set(), policies: new Set() }; const today = isoDayOf(t.now);
+  const s: AuditorScope = { frameworks: new Set(), controls: new Set(), evidence: new Set(), policies: new Set(), engagements: new Set() }; const today = isoDayOf(t.now);
   for (const { data: a } of await t.list<Audit>("audit")) {
     if (a.access.auditorId !== t.actor.id || !live(a, today, t.now)) continue;
+    s.engagements.add(a.id);
     const fw = await fwIdOf(t, a.fw); if (fw) s.frameworks.add(fw);
     const sh = sharedOf(a); for (const k of Object.keys(SHARE_KINDS) as ShareKind[]) for (const id of sh[k]) s[k].add(id);
   }
@@ -112,6 +113,23 @@ export function withoutMemberIds<T>(x: T): T {
   if (Array.isArray(x)) return x.map(withoutMemberIds) as T;
   if (!x || typeof x !== "object") return x;
   return Object.fromEntries(Object.entries(x as Record<string, unknown>).map(([k, v]) => [k, MEMBER_ID_KEYS.has(k) ? (Array.isArray(v) ? [] : v == null ? v : "") : withoutMemberIds(v)])) as T;
+}
+/** Whether the engagement's auditor access is live now (follow-up decision B: an engagement-level request whose engagement is no longer live
+ *  is left to the company admins). A missing engagement is not live. */
+export async function engagementLive(t: WsTx, id: string): Promise<boolean> {
+  const rec = await t.get<Audit>("audit", id); return !!rec && live(rec.data, isoDayOf(t.now), t.now);
+}
+/** Puts one record in what an engagement shares with its auditor, as management's share does, and records it (`how` says who and why). The
+ *  share route and, for an engagement-level evidence request, the submission use it. Returns "added", "already" (nothing to do), "complete"
+ *  (a completed engagement is locked: nothing changes) or "full" (SHARE_MAX reached). The caller checks who may do it. */
+export async function addShared(t: WsTx, rec: Rec<Audit>, kind: ShareKind, id: string, how: string): Promise<"added" | "already" | "complete" | "full"> {
+  const a = rec.data; const sh = sharedOf(a);
+  if (sh[kind].includes(id)) return "already";
+  if (a.stage === "Complete") return "complete";
+  if (sh[kind].length >= SHARE_MAX) return "full";
+  sh[kind] = [...sh[kind], id]; a.shared = sh; await save(t, rec);
+  await t.audit("audit.shared.added", `${a.id} ${a.name}: ${kind} ${id} ${how}`, "Audit", false, { record: { kind: "audit", id: a.id } });
+  return "added";
 }
 /** For an auditor, a record outside their scope does not exist (404, before anything else); every other role passes. */
 export async function scopeGuard(t: WsTx, kind: keyof AuditorScope, id: string, what: string) {
@@ -228,15 +246,15 @@ export function auditRoutes(h: WsHelpers) {
       if (has) return {};
       if (!(await t.get(SHARE_KINDS[kind], id))) invalid("Unknown item: choose one of the company's records.");
       if (list.length >= SHARE_MAX) invalid(`At most ${SHARE_MAX} ${kind} can be shared with one engagement.`);
-      sh[kind] = [...list, id];
+      await addShared(t, rec, kind, id, `by ${t.actor.name}`); // the engagement is not complete here (manage)
     } else {
       if (!has) return {};
       sh[kind] = list.filter((x) => x !== id);
+      a.shared = sh; await save(t, rec);
+      await t.audit("audit.shared.removed", `${a.id} ${a.name}: ${kind} ${id} by ${t.actor.name}`, "Audit");
     }
-    a.shared = sh; await save(t, rec);
-    await t.audit(on ? "audit.shared.added" : "audit.shared.removed", `${a.id} ${a.name}: ${kind} ${id} by ${t.actor.name}`, "Audit");
     if (a.access.auditorId && live(a, isoDayOf(t.now), t.now)) await t.notify(a.access.auditorId, on ? `${t.actor.name} shared ${id} with you on ${a.name}.` : `${t.actor.name} stopped sharing ${id} with you on ${a.name}.`);
-    return { shared: sh };
+    return { shared: sharedOf(a) };
   });
   /** GAP-021: management shares (on) or stops sharing one risk register snapshot with the engagement's auditor. */
   const shareSnapshot = manage(async (_d, t, rec, b) => {

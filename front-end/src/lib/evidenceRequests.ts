@@ -14,7 +14,16 @@
      on it (company setting `overdueAt`, phase 4c), in the company's time zone (UTC when none is set); it is computed when the request is made
      or its due date changes, and kept on the request. Every change has a server time and an audit entry.
    - Least privilege: a person whose role lacks the Evidence library (analyst, employee) sees only requests assigned to them and only their
-     own uploads; the file endpoint applies the same rule. */
+     own uploads; the file endpoint applies the same rule.
+   - Co-requesters (phase 4c, follow-up decision A): an external auditor who asks the same person for the same evidence as an open request
+     someone else made joins that request instead of being refused, when every control and requirement it names is in their live scope
+     (otherwise refused without naming it). The earlier due date wins while the request waits for its assignee. A co-requester sees the
+     request as its requester does (in scope only), is told on submission, return, acceptance, reassignment and cancellation, may withdraw
+     themselves with a reason, and never reassigns, cancels or reviews.
+   - Engagement-level requests (follow-up decision B): a request tied to an audit engagement instead of a control or requirement ("Q3 board
+     minutes"), by the engagement's external auditor while it is live, or by a company admin or owner for any engagement not yet complete. One
+     open request per assignee, engagement and title. What is submitted is shared with the engagement. If the engagement ends, the request
+     stays for its assignee and the company admins, and a company admin may cancel it. */
 import { SURFACE_TYPES } from "./uploadPolicy";
 import { endOfLocalDay, localDayOf, localTimeOn } from "./rulesWs";
 
@@ -61,6 +70,42 @@ export function erInScope(s: { controls: ReadonlySet<string>; frameworks: Readon
   if (!x.controlId && !x.fw) return false;
   return (!x.controlId || s.controls.has(x.controlId)) && (!x.fw || s.frameworks.has(x.fw));
 }
+/** Follow-up decision B: the same check for any request. One tied to an engagement is in scope while that engagement is live for the auditor;
+ *  one about a control or requirement as erInScope. Deny by default (no engagement set given: out of scope). */
+export function erInScopeOf(s: { controls: ReadonlySet<string>; frameworks: ReadonlySet<string>; engagements?: ReadonlySet<string> }, x: { controlId?: string | null; fw?: string | null; engagementId?: string | null }): boolean {
+  if (x.engagementId) return !x.controlId && !x.fw && !!s.engagements?.has(x.engagementId);
+  return erInScope(s, x);
+}
+
+/* ---------- co-requesters (follow-up decision A) ---------- */
+export interface ErCoRequester { userId: string; name: string; at: string; /** their instructions, shown to the assignee and requesters */ note: string; /** the due date they asked for */ due: string; withdrawn?: { at: string; reason: string } | null }
+/** The co-requesters still on the request (one who withdrew is kept for the record, not counted). */
+export const erCoRequesters = <T extends { withdrawn?: unknown }>(x: { coRequesters?: T[] | null }): T[] => (x.coRequesters ?? []).filter((c) => !c.withdrawn);
+/** An auditor's duplicate when the open request names something outside their scope: refused without naming it (deny by default). */
+export const ER_JOIN_HIDDEN = "This person already has an open request for this evidence. Ask a company admin to add you to it.";
+/** An auditor's duplicate of a request they already made or joined: it is theirs to see, so it is named and linked. */
+export const erAlreadyYoursBlock = (id: string) => `You already requested this evidence: ${id} (${erPathFor(id, "auditor")}).`;
+/** Whether a co-requester's due date replaces the request's: earlier, and the request still waits for its assignee (never once submitted). */
+export const erEarlierDue = (x: { status: ErStatus; due: string }, due: string): boolean => ER_WAITING.includes(x.status) && due < x.due;
+export const erWithdrawBlock = (p: { status: ErStatus; coRequester: boolean }): string | null =>
+  !p.coRequester ? "Only a co-requester can withdraw from this request." : ER_LIVE.includes(p.status) ? null : `This request is already ${p.status.toLowerCase()}.`;
+
+/* ---------- engagement-level requests (follow-up decision B) ---------- */
+export const ER_TITLE = { min: 3, max: 160 } as const;
+export function erTitleBlock(v: string): string | null {
+  const n = v.trim().length;
+  return n < ER_TITLE.min ? `Give the request a title (at least ${ER_TITLE.min} characters), for example "Q3 board minutes".` : n > ER_TITLE.max ? `A title can be at most ${ER_TITLE.max} characters.` : null;
+}
+/** Titles compared for the one-open-request rule: trimmed, inner spaces collapsed, case-insensitive. */
+export const erSameTitle = (a: string, b: string) => a.trim().replace(/\s+/g, " ").toLowerCase() === b.trim().replace(/\s+/g, " ").toLowerCase();
+/** Whether two requests ask for the same evidence (the one-open-request rule): the same engagement and title, or the same control (or, with
+ *  no control, the same requirement). An engagement-level request never matches one about a control or requirement. */
+export function erSameTarget(x: { controlId: string | null; fw: string | null; ref: string | null; engagementId?: string | null; title: string },
+  n: { controlId: string | null; fw: string | null; ref: string | null; engagementId?: string | null; title: string }): boolean {
+  if (x.engagementId || n.engagementId) return x.engagementId === n.engagementId && erSameTitle(x.title, n.title);
+  return x.controlId === n.controlId && (n.controlId ? true : x.fw === n.fw && x.ref === n.ref);
+}
+export const ER_ENGAGEMENT_DONE = "This engagement is complete and locked.";
 export const erAssigneeBlock = (p: { role: string; self: boolean; name: string }): string | null =>
   p.self ? "Choose someone other than yourself: an evidence request asks another person for evidence."
     : has(ER_ASSIGNEE_ROLES, p.role) ? null : `${p.name} cannot be asked for evidence: only company admins, owners, risk analysts and employees can.`;
@@ -127,8 +172,9 @@ export const erUploadBlock = (p: { status: ErStatus; assignee: boolean; files: n
 export const erReassignBlock = (p: { status: ErStatus; requester: boolean; role: string }): string | null =>
   !p.requester ? "Only the person who requested this evidence can reassign it." : erRequestBlock(p.role)
     || (ER_WAITING.includes(p.status) ? null : p.status === "Submitted" ? "Submitted evidence is waiting for review: accept or return it first." : `This request is ${p.status.toLowerCase()}.`);
-export const erCancelBlock = (p: { status: ErStatus; requester: boolean; role: string }): string | null =>
-  !p.requester ? "Only the person who requested this evidence can cancel it." : erRequestBlock(p.role)
+/** `orphan`: an engagement-level request whose engagement is no longer live: a company admin may cancel it too (follow-up decision B). */
+export const erCancelBlock = (p: { status: ErStatus; requester: boolean; role: string; orphan?: boolean }): string | null =>
+  !p.requester && !(p.orphan && base(p.role) === "admin") ? (p.orphan ? "Only the requester or a company admin can cancel this request." : "Only the person who requested this evidence can cancel it.") : erRequestBlock(p.role)
     || (ER_LIVE.includes(p.status) ? null : `This request is already ${p.status.toLowerCase()}.`);
 /** The reviewer of evidence a request produced is never the request's assignee (on top of the evidence's own contributor rule). */
 export const erReviewerBlock = (requestId: string) => `Segregation of duties: you are the assignee of evidence request ${requestId}, so you cannot review its evidence.`;

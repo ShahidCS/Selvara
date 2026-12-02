@@ -15,7 +15,7 @@ import { LIB_FRAMEWORKS, LIB_REQS } from "./catalogue";
 import { auditorScope, live, type Audit } from "./audits";
 import { err, modAllowed, ok, str, wsRoute, type WsHelpers } from "./common";
 import { isoDayOf } from "@/lib/rulesWs";
-import { erInScope } from "@/lib/evidenceRequests";
+import { sees as erSees, type EvidenceRequest } from "./evidenceRequests";
 import type { Actor, RecordAuditEntry, WsTx } from "./store";
 
 const PAGE = 50;
@@ -42,13 +42,13 @@ async function visible(t: WsTx, a: Actor, kind: string, id: string): Promise<boo
     if (kind === "policy") return scope.policies.has(id);
     if (kind === "test") return Array.isArray(x.controls) && (x.controls as string[]).some((c) => scope.controls.has(c));
     if (kind === "audit") { const au = x as unknown as Audit; return au.access?.auditorId === a.id && live(au, isoDayOf(t.now), t.now); }
-    if (kind === "evidence-request") return x.requesterId === a.id && erInScope(scope, x as { controlId?: string | null; fw?: string | null }); // phase 4c: their own, in scope
+    if (kind === "evidence-request") return erSees(a, x as unknown as EvidenceRequest, scope); // phase 4c: their own or joined, in scope
     return false;
   }
   if (kind === "grant") return MANAGER(a.role) || x.userId === a.id;
   if (kind === "access-request") return MANAGER(a.role) || x.userId === a.id || x.requesterId === a.id;
   if (kind === "delegation") return a.role === "admin" || x.fromId === a.id || x.toId === a.id;
-  if (kind === "evidence-request") return MANAGER(a.role) || x.assigneeId === a.id || x.requesterId === a.id; // WS4: the Evidence library, the assignee, the requester
+  if (kind === "evidence-request") return erSees(a, x as unknown as EvidenceRequest, null); // WS4: the Evidence library, the assignee, the requester, a co-requester
   return true;
 }
 

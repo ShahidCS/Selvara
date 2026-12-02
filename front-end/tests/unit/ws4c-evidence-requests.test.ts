@@ -128,8 +128,8 @@ describe("an external auditor requests evidence (decision 1)", () => {
     expect((await moAsks(t, "Priya Nair", { controlId: "C-NOPE" })).status).toBe(404);
     expect((await moAsks(t, "Priya Nair", { controlId: inC, fw: "soc2", ref: soc })).status).toBe(404); // every target it names must be in scope
     expect((await call("POST", `ws/controls/${outC}/evidence-request`, { assigneeId: await refOf(t.mo, "Priya Nair"), due: due(10), instructions: INS }, t.mo.cookie)).status).toBe(404);
-    // the assignee rules stay: never an auditor, never themselves
-    expect(err(await moAsks(t, "Priya Nair", { controlId: inC }))).toMatch(/already has an open request/);
+    // their own duplicate is refused, naming their request (follow-up decision A: theirs to see)
+    expect(err(await moAsks(t, "Priya Nair", { controlId: inC }))).toBe(`You already requested this evidence: ${body<{ id: string }>(r1).id} (/ws/evidence/${body<{ id: string }>(r1).id}).`);
     // analysts and employees still cannot request
     for (const who of [t.ana, t.priya]) expect((await call("POST", "ws/evidence-requests", { controlId: inC, assigneeId: t.sam.id, due: due(10), instructions: INS }, who.cookie)).status).toBe(403);
     // the assignee is told as for any request: title, due date and link only

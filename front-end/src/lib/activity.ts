@@ -71,6 +71,7 @@ const LABELS: Record<string, string> = {
   verified: "Verified", euClass: "EU AI Act class", autonomy: "Autonomy", guardrail: "Guardrail", level: "Level", userId: "Person", crit: "Criticality",
   closedAt: "Closed", certifiedUntil: "Certified until", expiresAt: "Expires", until: "Until", revokedAt: "Ended", role: "Role", dept: "Department", freq: "Frequency",
   next: "Next run", cadence: "Cadence", evidenceIds: "Evidence", types: "Expected file types", notApplicable: "Not applicable", acknowledgedVersion: "Acknowledged version", file: "File", fileId: "File id", note: "Note",
+  coRequesterIds: "Co-requesters", engagementId: "Engagement",
 };
 /** "map[ISO27001]" -> "Mapping ISO27001"; "versions[1.0]" -> "Version 1.0"; known fields by their label; others as words. */
 export function fieldLabel(field: string): string {
