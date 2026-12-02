@@ -1,7 +1,8 @@
 /* Evidence requests (WS4) in the browser, shared by Controls, Frameworks, Evidence and My Work. Contract: docs/security/SOD_MATRIX.md section
  * 20. Phase 4c: an external auditor requests too (only within their live engagement scope; never the reviewer), and the company decides when
  * Overdue starts (the end of the due day or a time of day on it). Follow-up decisions A and B: an auditor's duplicate joins the open request as
- * a co-requester; requests tied to an audit engagement ("Q3 board minutes"), whose submitted evidence is shared with it. Production (API mode): every call goes to the server (server/ws/evidenceRequests.ts), which decides and audits; the workspace then
+ * a co-requester; requests tied to an audit engagement ("Q3 board minutes"), whose submitted evidence is shared with it. Follow-up 3: a company
+ * admin adds an external auditor to an open request as a co-requester (within that auditor's live scope), or removes one an admin added. Production (API mode): every call goes to the server (server/ws/evidenceRequests.ts), which decides and audits; the workspace then
  * reloads. The demonstration build runs the same rules (lib/evidenceRequests.ts) over its in-memory data, with the personas as people and
  * in-app notices kept in this tab (lib/demoNotices.ts). Nothing here is the control: a refusal is explained before the server is asked. */
 import { DATA } from "@/lib/data";
@@ -13,14 +14,14 @@ import { keepDemoFile, dropDemoFile } from "@/lib/demoFiles";
 import { sizeText } from "@/lib/uploadPolicy";
 import { notifyDemo } from "@/lib/demoNotices";
 import {
-  ER_ASSIGNEE_ROLES, ER_ENGAGEMENT_DONE, ER_ID, ER_JOIN_HIDDEN, ER_LIBRARY_ROLES, ER_NO_ENGAGEMENT, ER_OVERDUE_AT, ER_OVERDUE_AT_BAD, ER_REMINDER, ER_TYPES_BAD, ER_VIEW_ROLES,
-  erAlreadyYoursBlock, erAssigneeBlock, erAuditor, erCancelBlock, erCoRequesters, erDeadlineBlock, erDueAt, erDueBlock, erDuplicateBlock, erEarlierDue, erEvidenceType, erInScopeOf,
+  ER_ASSIGNEE_ROLES, ER_CO_PICK, ER_ENGAGEMENT_DONE, ER_ID, ER_JOIN_HIDDEN, ER_LIBRARY_ROLES, ER_LIVE, ER_NO_ENGAGEMENT, ER_NOTE_MAX, ER_OVERDUE_AT, ER_OVERDUE_AT_BAD, ER_REMINDER, ER_TYPES_BAD, ER_VIEW_ROLES,
+  erAlreadyYoursBlock, erAssigneeBlock, erAuditor, erCancelBlock, erCoAddBlock, erCoAdminBlock, erCoRemoveBlock, erCoRequesters, erOutsideScope, erDeadlineBlock, erDueAt, erDueBlock, erDuplicateBlock, erEarlierDue, erEvidenceType, erInScopeOf,
   erInstructionsBlock, erOverdueAtOf, erOverdueAtText, erPath, erPathFor, erReassignBlock, erReminderNow, erRequestBlock, erReviewerBlock, erSameTarget, erStatusNow, erSubmitBlock,
   erTitle, erTitleBlock, erTypeBlock, erTypesOf, erUploadBlock, erWithdrawBlock, type ErOverdueAt, type ErStatus,
 } from "@/lib/evidenceRequests";
 import { localDayOf } from "@/lib/rulesWs";
 import { effectiveZone, validZone, zoneStore } from "@/lib/timeZone";
-import { addSharedDemo, auditorScope, engagementLive, findAudit } from "./audits";
+import { addSharedDemo, auditorScope, auditorScopeFor, engagementLive, findAudit } from "./audits";
 import { viaApi } from "./http";
 import { wsPost, wsUpload } from "./ws";
 
@@ -32,7 +33,8 @@ export interface EvRequest {
   /** phase 4c: the deadline's time of day ("HH:MM") when the company set one; null or missing: the end of the due day */ dueTime?: string | null;
   /** phase 4c: asked by an external auditor */ byAuditor?: boolean; instructions: string; types: string[]; status: ErStatus;
   /** follow-up decision A: external auditors who joined it, with their notes (one who withdrew is kept, marked) */
-  coRequesters?: { name: string; at: string; note: string; due: string; withdrawn?: { at: string; reason: string } | null; userId?: string }[];
+  coRequesters?: { name: string; at: string; note: string; due: string; withdrawn?: { at: string; reason: string } | null; userId?: string;
+    /** follow-up 3: added by a company admin; removed by one (with the reason) */ added?: { by: string; at: string } | null; removed?: { by: string; at: string; reason: string } | null }[];
   /** decision B: the audit engagement it is for (instead of a control or requirement); `orphan`: that engagement is no longer live */
   engagementId?: string | null; engagementName?: string | null; orphan?: boolean;
   evidenceIds: string[]; drafts: ErFile[];
@@ -43,8 +45,9 @@ export interface EvRequest {
   _v?: number; _stamps?: unknown;
 }
 /** The company's settings (reminder days before the due date; when Overdue starts), as the server last sent them; for an external auditor in
- *  production, the people they may ask (names and opaque references: an auditor never receives member ids or the member list). */
-export const erMeta = createStore<{ reminderDays: number; overdueAt: ErOverdueAt; assignees: { id: string; name: string }[] }>({ reminderDays: ER_REMINDER.default, overdueAt: ER_OVERDUE_AT.default, assignees: [] });
+ *  production, the people they may ask (names and opaque references: an auditor never receives member ids or the member list); for a company
+ *  admin in production (follow-up 3), the external auditors with a live engagement, who may be added to a request (member ids). */
+export const erMeta = createStore<{ reminderDays: number; overdueAt: ErOverdueAt; assignees: { id: string; name: string }[]; auditors?: { id: string; name: string }[] }>({ reminderDays: ER_REMINDER.default, overdueAt: ER_OVERDUE_AT.default, assignees: [], auditors: [] });
 const enc = encodeURIComponent;
 const PRODUCTION = (process.env.NEXT_PUBLIC_API_MODE || "mock") === "http" && !!process.env.NEXT_PUBLIC_API_BASE_URL;
 const base = (role: string) => role.replace(/\d+$/, "");
@@ -363,6 +366,64 @@ export function setOverdueAt(v: string) {
     if (before !== to) { erMeta.set({ ...erMeta.get(), overdueAt: to }); wsLog("evidence.request.settings.changed", `Overdue from: ${erOverdueAtText(before)} → ${erOverdueAtText(to)} (${companyZone() ?? "UTC"}; for requests made or given a new due date from now on)`, "Security"); }
     bumpData(); return { overdueAt: to };
   }, () => wsPost<{ reminderDays: number; overdueAt: ErOverdueAt }>("/ws/evidence-request-settings", { overdueAt: v }).then((r) => { erMeta.set({ ...erMeta.get(), reminderDays: r.reminderDays, overdueAt: r.overdueAt }); return r; }));
+}
+
+/* ---------------- follow-up 3: a company admin adds an external auditor as a co-requester, or removes one an admin added ---------------- */
+/** The external auditors a company admin may choose from: those with a live engagement (production: the server's list, by member id; the
+ *  demonstration: the auditor personas, by name). Whether the request is inside their scope is checked when they are added. */
+export function eligibleAuditors(): { id: string; name: string }[] {
+  if (erCoAdminBlock(me().base)) return [];
+  if (PRODUCTION) return erMeta.get().auditors ?? [];
+  return ROLES.filter((r) => r.tenant && base(r.id) === "auditor" && auditorScopeFor(r.person).engagements.size > 0).map((r) => ({ id: r.person, name: r.person }));
+}
+/** Why the signed-in person may not add an auditor to this request (a company admin only; an open request only). The server decides again. */
+export function whyCannotAddAuditor(x: EvRequest): string | null {
+  return erCoAdminBlock(me().base) || (ER_LIVE.includes(x.status) ? null : `This request is already ${x.status.toLowerCase()}.`);
+}
+/** Whether a co-requester entry is this auditor (by member id when the server sent one, else by name). */
+const isEntry = (c: { userId?: string; name: string }, who: { id: string; name: string }) => (c.userId ? c.userId === who.id : isSamePerson(c.name, who.name));
+/** The eligible auditors not already on the request (its requester, or a co-requester still on it). */
+export const addableAuditors = (x: EvRequest) => eligibleAuditors().filter((p) => !isSamePerson(x.requester, p.name) && !erCoRequesters(x).some((c) => isEntry(c, p)));
+function addAuditorDemo(id: string, who: { id: string; name: string }, noteIn: string) {
+  const adm = erCoAdminBlock(me().base); if (adm) throw new SodError(adm);
+  const x = need(id); const note = noteIn.trim();
+  if (note.length > ER_NOTE_MAX) throw new SodError(`A note can be at most ${ER_NOTE_MAX} characters.`);
+  const role = personaRole(who.name); if (!role) throw new SodError(ER_CO_PICK);
+  const s = auditorScopeFor(who.name); const inScope = erInScopeOf(s, x); const outside = inScope ? [] : erOutsideScope(s, x);
+  const bad = erCoAddBlock({ status: x.status, name: who.name, auditor: role === "auditor", requester: isSamePerson(x.requester, who.name), onIt: coOf(x, who.name),
+    live: s.engagements.size > 0, outside: inScope ? [] : outside.length ? outside : ["this request"] });
+  if (bad) throw new SodError(bad);
+  const at = isoNow(); const list = x.coRequesters ?? [];
+  const prior = list.filter((c) => isSamePerson(c.name, who.name)).pop();
+  const again = prior ? `; added again (${prior.removed ? "removed" : "withdrew"} earlier)` : "";
+  const entry = { name: who.name, at, note, due: x.due, withdrawn: null, removed: null, added: { by: me().name, at } };
+  x.coRequesters = prior ? list.map((c) => (c === prior ? entry : c)) : [...list, entry];
+  x.events.push({ status: "Added", at, by: me().name, note: `${who.name} added as a co-requester${again}; due ${x.due} unchanged` });
+  wsLog("evidence.request.coRequester.added", `${x.id}: ${who.name} (external auditor) added as a co-requester by ${me().name} (company admin)${again}; due ${x.due} unchanged${note ? "; with a note" : ""}`, "Control");
+  notifyDemo(who.name, `${me().name} added you to the evidence request ${x.id} for ${x.title}, due ${x.due}.`, erPathFor(x.id, "auditor"));
+  if (!isSamePerson(x.assignee, me().name)) notifyDemo(x.assignee, `${me().name} added ${who.name} (external auditor) as a co-requester of ${x.title}.`, erPath(x.id));
+  if (!isSamePerson(x.requester, me().name)) notifyDemo(x.requester, `${me().name} added ${who.name} (external auditor) as a co-requester of your request ${x.id} for ${x.title}.`, reqPath(x));
+  bumpData(); return { added: who.name, due: x.due };
+}
+/** A company admin adds an external auditor (from eligibleAuditors) with an optional note. The due date does not change. */
+export function addAuditorToRequest(id: string, who: { id: string; name: string }, note: string) {
+  return viaApi(() => addAuditorDemo(id, who, note), () => wsPost<{ added: string; due: string }>(`/ws/evidence-requests/${enc(id)}/co-requesters`, { auditorId: who.id, note }));
+}
+/** A company admin removes an auditor an admin added, with a reason: they no longer see the request; the due date stays. */
+export function removeAuditorFromRequest(id: string, co: { userId?: string; name: string }, reason: string) {
+  return viaApi(() => {
+    const adm = erCoAdminBlock(me().base); if (adm) throw new SodError(adm);
+    const x = need(id); const c = erCoRequesters(x).find((y) => isSamePerson(y.name, co.name)); if (!c) throw new SodError("Co-requester not found.");
+    const why = erCoRemoveBlock(c); if (why) throw new SodError(why);
+    if (reason.trim().length < 10) throw new SodError("Give a reason of at least 10 characters.");
+    const at = isoNow(); c.removed = { by: me().name, at, reason: reason.trim() };
+    x.events.push({ status: "Removed", at, by: me().name, note: `${c.name} removed as a co-requester; due ${x.due} kept: ${reason.trim()}` });
+    wsLog("evidence.request.coRequester.removed", `${x.id}: ${c.name} (external auditor) removed as a co-requester by ${me().name} (company admin); due ${x.due} kept; reason: ${reason.trim()}`, "Control");
+    notifyDemo(c.name, `${me().name} removed you from the evidence request ${x.id} for ${x.title}. You no longer see it.`, null);
+    if (!isSamePerson(x.assignee, me().name)) notifyDemo(x.assignee, `${me().name} removed ${c.name} (external auditor) from ${x.title}.`, erPath(x.id));
+    if (!isSamePerson(x.requester, me().name)) notifyDemo(x.requester, `${me().name} removed ${c.name} (external auditor) from your request ${x.id} for ${x.title}.`, reqPath(x));
+    bumpData(); return { removed: c.name };
+  }, () => wsPost<{ removed: string }>(`/ws/evidence-requests/${enc(id)}/co-requesters/${enc(co.userId ?? "")}/remove`, { reason }));
 }
 
 /* ---------------- the evidence review (the demonstration; the server does the same in production) ---------------- */

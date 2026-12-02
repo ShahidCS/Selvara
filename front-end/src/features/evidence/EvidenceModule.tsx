@@ -17,7 +17,7 @@ import { useModState } from "@/lib/store";
 import { useSyncExternalStore } from "react";
 import { ErStatusChip, openRequestEvidence } from "@/components/kit/EvidenceRequestForm";
 import { erMeta, requestPath, setOverdueAt, setReminderDays, visibleRequests, whyCannotRequest, type EvRequest } from "@/services/evidenceRequests";
-import { ER_ID, ER_REMINDER, ER_STATUSES, erAuditor, erOverdueAtOf } from "@/lib/evidenceRequests";
+import { ER_ID, ER_REMINDER, ER_STATUSES, erAuditor, erCoRequesters, erOverdueAtOf } from "@/lib/evidenceRequests";
 import { EvidenceRequestPage } from "@/features/work";
 import { useZonePrefs } from "@/lib/timeZone";
 import { apiMessage } from "@/components/kit/serverRequests";
@@ -104,7 +104,7 @@ function RequestsView({ seg }: { seg: React.ReactNode }) {
     // phase 4c follow-up: an engagement-level request names its engagement; a joined one its co-requesters
     { key: "title", header: "Request", value: (x) => x.title, render: (x) => <>{x.title}{x.engagementId ? <div className="sub" data-testid="er-row-engagement"><Icon name="audits" /> Engagement {x.engagementId} {x.engagementName}</div> : null}</> },
     { key: "assignee", header: "Assigned to", value: (x) => x.assignee, render: (x) => <Person name={x.assignee} /> },
-    { key: "requester", header: "Requested by", value: (x) => x.requester, render: (x) => { const co = (x.coRequesters ?? []).filter((c) => !c.withdrawn); return <>{x.requester}{co.length ? <div className="sub">and {co.map((c) => c.name).join(", ")}</div> : null}</>; } },
+    { key: "requester", header: "Requested by", value: (x) => x.requester, render: (x) => { const co = erCoRequesters(x); return <>{x.requester}{co.length ? <div className="sub">and {co.map((c) => c.name).join(", ")}</div> : null}</>; } },
     { key: "due", header: "Due", value: (x) => x.due, sortBy: (x) => x.dueAt, render: (x) => x.dueTime ? <When at={x.dueAt} /> : x.due },
     { key: "status", header: "Status", value: (x) => x.status, render: (x) => <ErStatusChip s={x.status} /> },
   ];

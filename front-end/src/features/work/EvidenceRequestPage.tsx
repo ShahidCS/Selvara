@@ -3,7 +3,8 @@
    the request's Activity. A person outside the Evidence library sees only their own request and uploads (the server sends nothing else); an
    external auditor sees the requests they made or joined and the files submitted for them. Phase 4c follow-up: co-requesters and their
    notes (a co-requester may withdraw), the engagement of an engagement-level request (a company admin may cancel one whose engagement is no
-   longer live). Every action asks the service, which the server checks again (production). */
+   longer live). Follow-up 3: a company admin adds an external auditor (Add auditor: one with a live engagement, and an optional note) and
+   removes one an admin added (Remove, with a reason). Every action asks the service, which the server checks again (production). */
 import { useState, useSyncExternalStore } from "react";
 import { DocGrid, Empty, Icon, Page, When } from "@/components/ui";
 import { Attachment } from "@/components/kit/Attachment";
@@ -19,12 +20,15 @@ import { useGo } from "@/lib/route";
 import { wsLog } from "@/lib/audit";
 import { demoFile } from "@/lib/demoFiles";
 import { safeFileName } from "@/lib/security";
-import { ER_NOTE_MAX, erAuditor } from "@/lib/evidenceRequests";
+import { ER_NOTE_MAX, erAuditor, erCoAdminBlock, erCoRequesters } from "@/lib/evidenceRequests";
 import { acceptFor } from "@/lib/uploadPolicy";
 import { memberFile } from "@/services/files";
 import { stampsOf } from "@/services/activity";
 import { wsMeta } from "@/services/ws";
-import { cancelRequest, dayAhead, discardDraft, findRequest, orphanOf, reassignRequest, submitRequest, uploadToRequest, viewOf, whyCannot, withdrawFromRequest, youOf, type ErFile, type ErPerson, type EvRequest } from "@/services/evidenceRequests";
+import {
+  addAuditorToRequest, addableAuditors, cancelRequest, dayAhead, discardDraft, eligibleAuditors, findRequest, orphanOf, reassignRequest, removeAuditorFromRequest, submitRequest, uploadToRequest, viewOf,
+  whyCannot, whyCannotAddAuditor, withdrawFromRequest, youOf, type ErFile, type ErPerson, type EvRequest,
+} from "@/services/evidenceRequests";
 
 const daysLeft = (dueAt: number) => Math.ceil((dueAt - Date.now()) / 86_400_000);
 
@@ -37,7 +41,10 @@ export function EvidenceRequestPage({ id }: { id: string }) {
   if (!found) return <Page title="Evidence request not found" back={back}><Empty icon="evidence" title="No such request">There is no evidence request &ldquo;{id}&rdquo; for you. It may have been reassigned to someone else, or the link may be wrong.</Empty></Page>;
   const x = viewOf(found); const you = youOf(found);
   const upWhy = whyCannot(found, "upload"); const subWhy = whyCannot(found, "submit"); const reWhy = whyCannot(found, "reassign"); const caWhy = whyCannot(found, "cancel");
-  const coList = x.coRequesters ?? []; const coLive = coList.filter((c) => !c.withdrawn);
+  const coList = x.coRequesters ?? []; const coLive = erCoRequesters(x);
+  const coAdmin = !erCoAdminBlock(role); // follow-up 3: a company admin adds and removes external auditors
+  const addable = coAdmin ? addableAuditors(found) : [];
+  const addWhy = coAdmin ? whyCannotAddAuditor(found) || (addable.length ? null : eligibleAuditors().length ? "Every external auditor with a live engagement is already on this request." : "No external auditor has a live engagement.") : null;
   const orphan = orphanOf(found); const adminCancel = !you.requester && orphan && role.replace(/\d+$/, "") === "admin"; // decision B
   const canAudits = modAllowed(role, "ws", "audits");
   const left = daysLeft(x.dueAt); const canControls = modAllowed(role, "ws", "controls"); const canEvidence = modAllowed(role, "ws", "evidence") && !auditor; // an auditor sees evidence only when shared
@@ -53,11 +60,18 @@ export function EvidenceRequestPage({ id }: { id: string }) {
     intro: <>{x.requester} and {x.assignee} are told. The request stays open for {x.requester}, with its due date. You no longer see it afterwards.</>,
     run: async (reason) => { await withdrawFromRequest(id, reason); go(back.href); return "You withdrew from the request"; } });
   const reassign = () => L.openModal("Reassign request", (close) => <Reassign x={x} close={close} toast={L.toast} />);
+  const addAuditor = () => askReason(L, { title: "Add an external auditor", selectLabel: "External auditor", select: addable, label: "Note for the auditor (optional)", min: 0, max: ER_NOTE_MAX, confirm: "Add auditor",
+    intro: <>They become a co-requester and see this request, its submissions and its Activity while it is inside their live engagement scope. Every control, requirement or engagement it names must be in that scope. The due date stays {x.due}. They are told in Selvara and by email (the title, the due date and a link); {x.assignee} and {x.requester} are told in Selvara.</>,
+    run: async (note, pick) => { const who = addable.find((p) => p.id === pick)!; await addAuditorToRequest(id, who, note); return `${who.name} added to ${id}`; } });
+  const removeAuditor = (c: { name: string; userId?: string }) => askReason(L, { title: `Remove ${c.name}`, label: "Why are they removed?", confirm: "Remove", danger: true,
+    intro: <>{c.name} no longer sees this request and is told. {x.assignee} and {x.requester} are told. The due date stays {x.due}.</>,
+    run: async (reason) => { await removeAuditorFromRequest(id, c, reason); return `${c.name} removed from ${id}`; } });
 
   return (
     <Page title={x.title} sub={`${x.id}, requested by ${x.requester}, assigned to ${x.assignee}`} back={back} status={<ErStatusChip s={x.status} />} acts={<>
       {you.requester ? <button className="btn btn-secondary" disabled={!!reWhy} title={reWhy || undefined} onClick={reassign}><Icon name="user" />Reassign</button> : null}
       {you.requester || adminCancel ? <button className="btn btn-ghost" disabled={!!caWhy} title={caWhy || undefined} onClick={cancel}><Icon name="x" />Cancel request</button> : null}
+      {coAdmin ? <button className="btn btn-secondary" disabled={!!addWhy} title={addWhy || undefined} onClick={addAuditor}><Icon name="user" />Add auditor</button> : null}
       {you.coRequester ? <button className="btn btn-ghost" disabled={!!whyCannot(found, "withdraw")} title={whyCannot(found, "withdraw") || undefined} onClick={withdraw}><Icon name="x" />Withdraw</button> : null}
     </>}>
       <RecordTabs kind="evidence-request" id={id} stamps={stampsOf("evidence-request", x, API_ON)}>
@@ -83,15 +97,18 @@ export function EvidenceRequestPage({ id }: { id: string }) {
                   {coList.map((c, i) => (
                     <li key={i} style={{ borderBottom: "1px solid var(--line)", paddingBottom: 8 }}>
                       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "baseline" }}>
-                        <strong>{c.name}</strong><span className="sub">joined <When at={c.at} />; asked for <When at={c.due} /></span>
+                        <strong>{c.name}</strong>{c.added ? <span className="sub">added by {c.added.by} <When at={c.added.at} /></span> : <span className="sub">joined <When at={c.at} />; asked for <When at={c.due} /></span>}
                         {c.withdrawn ? <span className="tag"><Icon name="x" /> Withdrawn</span> : null}
+                        {c.removed ? <span className="tag"><Icon name="x" /> Removed</span> : null}
+                        {coAdmin && c.added && !c.withdrawn && !c.removed ? <button className="btn btn-ghost sm" style={{ marginLeft: "auto" }} aria-label={`Remove ${c.name}`} onClick={() => removeAuditor(c)}><Icon name="x" />Remove</button> : null}
                       </div>
-                      <p style={{ margin: "4px 0 0", whiteSpace: "pre-wrap" }}>{c.note}</p>
+                      {c.note ? <p style={{ margin: "4px 0 0", whiteSpace: "pre-wrap" }}>{c.note}</p> : null}
                       {c.withdrawn ? <p className="field help" style={{ margin: "4px 0 0" }}>Withdrew <When at={c.withdrawn.at} />: {c.withdrawn.reason}</p> : null}
+                      {c.removed ? <p className="field help" style={{ margin: "4px 0 0" }}>Removed by {c.removed.by} <When at={c.removed.at} />: {c.removed.reason}</p> : null}
                     </li>
                   ))}
                 </ul>
-                <p className="field help" style={{ margin: "8px 0 0" }}>An external auditor who asked {x.assignee} for the same evidence joins this request instead of making another one. The earlier due date applies until the evidence is submitted.</p>
+                <p className="field help" style={{ margin: "8px 0 0" }}>An external auditor who asked {x.assignee} for the same evidence joins this request instead of making another one. The earlier due date applies until the evidence is submitted. A company admin may also add an external auditor whose live engagement covers this request; that does not change the due date.</p>
               </div></div>
             ) : null}
 

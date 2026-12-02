@@ -194,9 +194,10 @@ export function loadWorkspace(): Promise<void> {
         catch (e) { failed.push(TITLE[mod]?.[0] ?? mod); if (!why && e instanceof ApiError && e.status > 0 && e.status < 500) why = e.message; }
       }
       // WS4: evidence requests (not a module of their own: the request pages are under My Work, an external auditor's under Evidence; the
-      // server sends only what the person may see, and an auditor the people they may ask by name and reference)
+      // server sends only what the person may see, an auditor the people they may ask by name and reference, and a company admin the
+      // external auditors who may be added to a request: follow-up 3)
       if (["admin", "owner", "analyst", "employee", "auditor"].includes(role.replace(/\d+$/, ""))) {
-        try { const b = await apiFetch<any>("/ws/data/evidence-requests"); DATA.evidenceRequests = b.requests; erMeta.set({ reminderDays: b.reminderDays, overdueAt: b.overdueAt ?? "end-of-day", assignees: b.assignees ?? [] }); loaded.requests = true; }
+        try { const b = await apiFetch<any>("/ws/data/evidence-requests"); DATA.evidenceRequests = b.requests; erMeta.set({ reminderDays: b.reminderDays, overdueAt: b.overdueAt ?? "end-of-day", assignees: b.assignees ?? [], auditors: b.auditors ?? [] }); loaded.requests = true; }
         catch (e) { failed.push("Evidence requests"); if (!why && e instanceof ApiError && e.status > 0 && e.status < 500) why = e.message; }
       }
       refreshFrameworkCounts();

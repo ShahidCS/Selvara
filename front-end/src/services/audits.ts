@@ -254,14 +254,21 @@ export interface AuditorScope { frameworks: Set<string>; controls: Set<string>; 
  *  shared with them. Null when nothing is limited: other roles, and production, where the server sends an auditor only this (server/ws/audits.ts). */
 export function auditorScope(): AuditorScope | null {
   if (API_ON || !isAuditor()) return null;
+  return scopeOf(myEngagements());
+}
+function scopeOf(engagements: any[]): AuditorScope {
   const s: AuditorScope = { frameworks: new Set(), controls: new Set(), evidence: new Set(), policies: new Set(), engagements: new Set() };
-  for (const a of myEngagements()) {
+  for (const a of engagements) {
     s.engagements.add(a.id);
     const fw = fwIdOf(a.fw); if (fw) s.frameworks.add(fw);
     const sh = sharedOf(a); for (const k of SHARE_KINDS) for (const x of sh[k]) s[k].add(x);
   }
   return s;
 }
+/** Phase 4c follow-up 3 (the demonstration): the same scope for a named external auditor (a company admin adds one to an evidence request only
+ *  within it): the engagements they lead whose access is granted. Production: the server decides (server/ws/audits.ts auditorScopeOf). */
+export const auditorScopeFor = (name: string): AuditorScope =>
+  scopeOf(DATA.audits.filter((a) => /External/.test(a.lead) && samePerson(name, leadName(a)) && auditInit(a).auditorAccess === "granted"));
 /** Whether an engagement's auditor access is live (the demonstration: granted and not complete). Engagement-level evidence requests of one that
  *  is not are left to the company admins. Production: the server decides. */
 export const engagementLive = (id: string): boolean => { const a = findAudit(id); return !!a && auditInit(a).auditorAccess === "granted" && a.stage !== "Complete"; };
