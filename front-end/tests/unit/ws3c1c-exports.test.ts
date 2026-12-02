@@ -275,7 +275,7 @@ describe("flagged exports (phase 3c-1c, owner decision 1)", () => {
     expect((await call("POST", `ws/four-eyes/${id}/approve`, { reason: "Approving my own request" }, casey.cookie)).status).toBe(403); // never the requester
     expect((await call("POST", `ws/four-eyes/${id}/approve`, { reason: "Lifting my own block" }, jordan.cookie)).status).toBe(403); // never the blocked person
     expect((await call("POST", `ws/four-eyes/${id}/approve`, { reason: "Records are clean now" }, owen.cookie)).status).toBe(403); // never an owner
-    expect((await tasksOf(taylor)).tasks.some((x) => x.id === `approval:${id}`)).toBe(true);
+    expect((await tasksOf(taylor)).tasks.find((x) => x.id === `approval:${id}`)).toMatchObject({ decision: true, path: "/ws/team/exports" });
     expect((await tasksOf(jordan)).tasks.some((x) => x.id === `approval:${id}`)).toBe(false);
     expect(body<{ flag: { status: string } }>(await exp(jordan)).flag.status).toBe("Blocked-person");
     expect((await call("POST", `ws/four-eyes/${id}/approve`, { reason: "Records are clean now, agreed" }, taylor.cookie)).status).toBe(200);
