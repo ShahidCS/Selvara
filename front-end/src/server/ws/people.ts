@@ -13,6 +13,7 @@ import { ROLE_LABEL, isPrivilegedRole as privRole } from "@/lib/rules";
 import type { Deps } from "../types";
 import { approvalsView, invalid, membersOf, missing, ok, pickOne, refuse, stepUp, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
 import { aiOwnerChanged, type AiSystem } from "./ai";
+import { pendingOf } from "./foureyes";
 import type { Delegation } from "./delegation";
 import type { Issue } from "./issues";
 import { policyOwnerChanged, type Policy } from "./policies";
@@ -92,9 +93,7 @@ export const PEOPLE_KINDS = ["mfa-reset-member", "offboard"];
 const VERB: Record<string, string> = { "mfa-reset-member": "person.mfa.reset", offboard: "person.offboard" };
 /** Requests that ran out are closed once, as the system, with their module's own entry. */
 export async function sweepPeople(t: WsTx) {
-  const before = (await t.approvals(PEOPLE_KINDS)).filter((a) => a.status === "Pending" && a.expiresAt <= t.now);
-  await sweepApprovals(t, PEOPLE_KINDS);
-  for (const a of before) await t.audit(`${VERB[a.kind]}.expired`, String(a.payload.person ?? a.subject ?? ""), "Access", true);
+  for (const a of await sweepApprovals(t, PEOPLE_KINDS)) await t.audit(`${VERB[a.kind]}.expired`, String(a.payload.person ?? a.subject ?? ""), "Access", true);
 }
 
 export function peopleRoutes(h: WsHelpers) {
@@ -126,7 +125,7 @@ export function peopleRoutes(h: WsHelpers) {
       if (!p.member) invalid("Contractors do not sign in to Selvara, so they have no MFA to reset.");
       if (p.id === me.id) refuse("Segregation of duties: self-service MFA reset is not allowed through this flow.");
       if (!p.mfa) invalid("This person has no MFA enrolled.");
-      if ((await t.approvals(["mfa-reset-member"])).some((a) => a.status === "Pending" && a.expiresAt > t.now && a.payload.personId === p.id)) invalid("A reset is already pending for this person.");
+      if ((await pendingOf(t, ["mfa-reset-member"])).some((a) => a.payload.personId === p.id)) invalid("A reset is already pending for this person.");
       const needs: 1 | 2 = privileged(p) ? 2 : 1;
       const eligible = members.filter((m) => ["admin", "owner"].includes(m.role) && m.id !== me.id && m.id !== p.id);
       if (eligible.length < needs) invalid(`This reset needs ${needs} eligible approver(s) (not you, not ${p.name}); only ${eligible.length} available.`);
@@ -150,7 +149,7 @@ export function peopleRoutes(h: WsHelpers) {
     if (p.member && p.memberRole === "admin" && members.filter((m) => m.role === "admin").length <= 1) invalid("The last remaining admin cannot be offboarded.");
     if (privileged(p)) {
       return tx(d, c, async (t) => {
-        if ((await t.approvals(["offboard"])).some((a) => a.status === "Pending" && a.expiresAt > t.now && a.payload.personId === p.id)) invalid("An offboarding request is already pending for this person.");
+        if ((await pendingOf(t, ["offboard"])).some((a) => a.payload.personId === p.id)) invalid("An offboarding request is already pending for this person.");
         if (!members.some((m) => ["admin", "owner"].includes(m.role) && m.id !== me.id && m.id !== p.id)) invalid("No eligible second approver (not you, not the person being offboarded).");
         const a = await t.request({ kind: "offboard", title: `Offboard ${p.name} (privileged access)`, subject: p.name, needs: 1, approverRoles: ["admin", "owner"], forbid: [p.id], ttlMs: OFFBOARD_TTL_H * 3600_000,
           payload: { personId: p.id, person: p.name, member: p.member, transferToId: to!.id, transferTo: to!.name } });

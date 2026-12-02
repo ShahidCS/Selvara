@@ -80,11 +80,13 @@ async function newControlId(t: WsTx, domain: string) {
 /* ---------- reads ---------- */
 async function controlsData(d: Deps, t: WsTx) {
   await sweepApprovals(t, EXC);
-  const today = isoDayOf(t.now); const aps = await t.approvals(EXC);
-  for (const c of await t.list<Control>("control")) { // an approved exception that ran out is recorded once
+  const today = isoDayOf(t.now); const controls = await t.list<Control>("control");
+  // paging phase 1c: each exception's request by its id, never searched for among the newest 200
+  const aps = new Map((await t.approvalsById(controls.flatMap((c) => (c.data.exceptions ?? []).filter((x) => !x.expiryLogged).map((x) => x.approvalId)), EXC)).map((a) => [a.id, a]));
+  for (const c of controls) { // an approved exception that ran out is recorded once
     let changed = false;
     for (const x of c.data.exceptions ?? []) {
-      const a = aps.find((y) => y.id === x.approvalId);
+      const a = aps.get(x.approvalId);
       if (!x.expiryLogged && a?.status === "Approved" && exceptionStateOf(a.status, x.expires, today, { now: t.now, expiresAt: x.expiresAt }) === "Expired") { x.expiryLogged = true; changed = true; await t.audit("control.exception.expired", `${c.id} ${x.id} expired ${x.expires}`); }
     }
     if (changed) await t.update("control", c.id, c.data, c.version);
@@ -262,8 +264,8 @@ export function assuranceRoutes(h: WsHelpers) {
         refuse(requestExceptionBlock(me.role));
         const input = { reason: txt(r.body.reason, 500), compensating: txt(r.body.compensating, 500), expires: str(r.body.expires, 10) };
         const bad = exceptionInputBlock(input, t.now, t.actor.tz); if (bad) invalid(bad);
-        const aps = await t.approvals(EXC);
-        if ((x.exceptions ?? []).some((e) => exceptionStateOf(aps.find((a) => a.id === e.approvalId)?.status, e.expires, isoDayOf(t.now), { now: t.now, expiresAt: e.expiresAt }) === "Pending")) invalid("An exception request for this control is already pending.");
+        const aps = new Map((await t.approvalsById((x.exceptions ?? []).map((e) => e.approvalId), EXC)).map((a) => [a.id, a])); // by id (paging phase 1c)
+        if ((x.exceptions ?? []).some((e) => exceptionStateOf(aps.get(e.approvalId)?.status, e.expires, isoDayOf(t.now), { now: t.now, expiresAt: e.expiresAt }) === "Pending")) invalid("An exception request for this control is already pending.");
         const a = await t.request({ kind: "control.exception", title: `Exception for ${id} ${x.title}`, subject: id, payload: { controlId: id, expires: input.expires }, needs: 1, approverRoles: ["admin", "owner"], forbid: [x.ownerId], ttlMs: EXCEPTION_TTL_H * 3600_000 });
         (x.exceptions ??= []).push({ id: `EX-${await t.next("exception", 0)}`, requestedBy: me.name, requestedById: me.id, at: isoUtc(t.now), ...input, expiresAt: endOfLocalDay(input.expires, t.actor.tz), approvalId: a.id });
         await t.update("control", id, x, rec.version); await t.audit("control.exception.requested", `${id} ${a.id} until ${input.expires} by ${me.name}`);

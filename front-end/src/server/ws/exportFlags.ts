@@ -22,7 +22,7 @@ import type { Res } from "../core";
 import type { Deps } from "../types";
 import type { ApprovalRow } from "../directory";
 import { invalid, membersOf, missing, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
-import { registerFourEyes } from "./foureyes";
+import { pendingOf, registerFourEyes } from "./foureyes";
 import { EXPORT_SETTINGS, flagBlocksOf, writeFlagBlocks } from "./exportSettings";
 import type { Actor, WsTx } from "./store";
 
@@ -94,7 +94,7 @@ export async function flagsView(t: WsTx, me: Actor) {
       createdAt: f.createdAt, status: f.status, decidedBy: f.decidedBy ?? null, decidedAt: f.decidedAt ?? null, note: f.note ?? null, allowedUntil: f.allowedUntil ?? null, usedAt: f.usedAt ?? null };
   }).reverse();
   const b = await flagBlocksOf(t);
-  const pending = (await t.approvals([EXPORT_UNBLOCK_KIND])).filter((a) => a.status === "Pending" && a.expiresAt > t.now).map((a) => a.subject);
+  const pending = (await pendingOf(t, [EXPORT_UNBLOCK_KIND])).map((a) => a.subject);
   return {
     flags,
     blocks: {
@@ -171,7 +171,7 @@ export function exportFlagRoutes(h: WsHelpers) {
       if (scope === "company" ? !b.company : !Object.hasOwn(b.people, uid)) invalid("There is no such block.");
       if (!others.length) invalid("No other company admin can approve this. Invite a second company admin first.");
       const subject = scope === "company" ? "company" : `person:${uid}`;
-      if ((await t.approvals([EXPORT_UNBLOCK_KIND])).some((a) => a.status === "Pending" && a.expiresAt > t.now && a.subject === subject)) invalid("A request to lift this block is already waiting.");
+      if ((await pendingOf(t, [EXPORT_UNBLOCK_KIND])).some((a) => a.subject === subject)) invalid("A request to lift this block is already waiting.");
       const a = await t.request({ kind: EXPORT_UNBLOCK_KIND, title: scope === "company" ? "Lift the company-wide block on exports with secret-looking values" : `Lift the block on ${name}'s exports with secret-looking values`,
         subject, payload: { scope, ...(scope === "person" ? { userId: uid, name } : {}), reason }, needs: 1, approverRoles: ["admin"], forbid: scope === "person" ? [uid] : [], ttlMs: EXPORT_WIDEN_TTL_H * 3600_000 });
       return { status: 202, body: { pending: a.id } };

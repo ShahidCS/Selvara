@@ -22,7 +22,7 @@ import type { Actor, WsTx } from "./store";
 import type { Evidence } from "./evidence";
 import { requestsOfEvidence, type EvidenceRequest } from "./evidenceRequests";
 import { actsAs } from "./delegation";
-import { fourEyesKinds, fourEyesMod } from "./foureyes";
+import { fourEyesKinds, fourEyesMod, pendingOf } from "./foureyes";
 import { policyWorkOf } from "./policies";
 import { EXPORT_FLAG_KIND, type ExportFlag } from "@/lib/exportFlags";
 import { FLAGS_PAGE } from "./exportFlags";
@@ -64,8 +64,7 @@ export async function actionableFor(d: Deps, t: WsTx, me: Actor): Promise<Action
   }
   // four-eyes requests the person may decide now (as the named approver's live delegate too), each on its own
   const kinds = [...new Set([...Object.keys(DECIDED_IN), ...fourEyesKinds()])];
-  for (const a of await t.approvals(kinds)) {
-    if (a.status !== "Pending" || a.expiresAt <= t.now) continue;
+  for (const a of await pendingOf(t, kinds)) { // every open request (paging phase 1c), not only those among the newest 200
     const mod = fourEyesMod(a.kind) ?? DECIDED_IN[a.kind]; if (!mod || !can(mod)) continue;
     if (approvalBlock({ key: me.id, base: role }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) }, t.now)) continue;
     if (a.kind === "access-request" && a.payload.firstApproverId === me.id) continue;

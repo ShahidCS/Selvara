@@ -42,7 +42,7 @@ import type { Deps } from "../types";
 import type { ApprovalRow } from "../directory";
 import { approvalsView, err, invalid, membersOf, modAllowed, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
 import { auditorScope } from "./audits";
-import { registerFourEyes } from "./foureyes";
+import { pendingOf, registerFourEyes } from "./foureyes";
 import { EXPORT_SETTINGS as SETTINGS, exportCheck, exportLabelOf as labelOf, exportSettingsOf, stepUpSettingsOf, writeExportSettings as writeSettings, writeStepUp } from "./exportSettings";
 import { WS_LIST_LIMIT, type Actor, type WsTx } from "./store";
 import { exportFlagRoutes, flagAdmins, flagCheck, flagsView } from "./exportFlags";
@@ -219,7 +219,7 @@ export function exportRoutes(h: WsHelpers) {
       // widening: a second company admin approves (never the requester)
       const reason = txt(r.body.reason, 300); const short = reasonBlock(reason); if (short) invalid(short);
       if (!others.length) invalid("No other company admin can approve this. Invite a second company admin first.");
-      if ((await t.approvals([EXPORT_WIDEN_KIND])).some((a) => a.status === "Pending" && a.expiresAt > t.now && a.subject === mod)) invalid(`A request to widen who may export ${labelOf(mod)} is already waiting.`);
+      if ((await pendingOf(t, [EXPORT_WIDEN_KIND])).some((a) => a.subject === mod)) invalid(`A request to widen who may export ${labelOf(mod)} is already waiting.`);
       const a = await t.request({ kind: EXPORT_WIDEN_KIND, title: `Let ${rolesText(added)} export ${labelOf(mod)}`, subject: mod, payload: { module: mod, added, from: now, reason },
         needs: 1, approverRoles: ["admin"], forbid: [], ttlMs: EXPORT_WIDEN_TTL_H * 3600_000 });
       return { status: 202, body: { roles: now, pending: a.id } };
@@ -239,7 +239,7 @@ export function exportRoutes(h: WsHelpers) {
       if (removed.length) { // checked before anything is written, so a refused relaxing never half-applies
         const reason = txt(r.body.reason, 300); const short = reasonBlock(reason); if (short) invalid(short);
         if (!others.length) invalid("No other company admin can approve this. Invite a second company admin first.");
-        if ((await t.approvals([EXPORT_STEPUP_RELAX_KIND])).some((a) => a.status === "Pending" && a.expiresAt > t.now)) invalid("A request to take exports off the step-up list is already waiting.");
+        if ((await pendingOf(t, [EXPORT_STEPUP_RELAX_KIND])).length) invalid("A request to take exports off the step-up list is already waiting.");
       }
       let now = from;
       if (added.length) { // stricter: at once

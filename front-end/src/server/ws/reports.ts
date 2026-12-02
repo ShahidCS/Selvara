@@ -14,6 +14,7 @@ import type { AccessReview } from "./access";
 import type { Grant } from "./people";
 import type { Risk } from "./risk";
 import { approvalsView, invalid, membersOf, missing, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
+import { pendingOf } from "./foureyes";
 import type { Actor, WsTx } from "./store";
 
 export interface Schedule { id: string; name: string; freq: string; detail: string; recip: string; next: string; external: boolean; approvedBy?: string; approvalId?: string; by: string; byId: string; at: number }
@@ -103,7 +104,7 @@ export function reportRoutes(h: WsHelpers) {
         await t.audit("report.scheduled", `${name} · ${freq}${detail ? ` (${detail})` : ""}${existing?.data.external ? `; replaces external distribution; reason: ${why}` : ""}`, "System");
         return ok({ rec, pending: false });
       }
-      if ((await t.approvals(REPORT_KINDS)).some((a) => a.status === "Pending" && a.expiresAt > t.now && a.payload.name === name)) invalid("A schedule for this pack is already awaiting approval.");
+      if ((await pendingOf(t, REPORT_KINDS)).some((a) => a.payload.name === name)) invalid("A schedule for this pack is already awaiting approval.");
       const rec = { name, freq, detail, recip };
       await t.request({ kind: "report.distribution", title: `Schedule external distribution of "${name.slice(0, 80)}" (${freq}) to ${ext.join(", ").slice(0, 120)}`, subject: name,
         payload: { name, rec, external: ext }, needs: 1, approverRoles: ["admin"], forbid: [], ttlMs: REPORT_DIST_TTL_H * 3600_000 });

@@ -9,7 +9,7 @@ import { approvalBlock, reasonBlock } from "@/lib/rules";
 import type { ApprovalRow } from "../directory";
 import type { Deps } from "../types";
 import { invalid, missing, modAllowed, ok, refuse, stepUp, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
-import type { WsTx } from "./store";
+import { PENDING_APPROVALS_MAX, WsTooLarge, type WsTx } from "./store";
 import { approvalRecord } from "./structured";
 
 export interface FourEyesKind { mod: string; apply: (d: Deps, t: WsTx, a: ApprovalRow, by: string) => Promise<void>;
@@ -20,8 +20,14 @@ export const registerFourEyes = (kind: string, k: FourEyesKind) => { KINDS.set(k
 export const fourEyesKinds = () => [...KINDS.keys()];
 /** The module a registered kind belongs to (WS9: where its decision opens). */
 export const fourEyesMod = (kind: string): string | undefined => KINDS.get(kind)?.mod;
-/** Pending (and not expired) requests of these kinds, for markers such as "Awaiting approval". */
-export async function pendingOf(t: WsTx, kinds: string[]) { return (await t.approvals(kinds)).filter((a) => a.status === "Pending" && a.expiresAt > t.now); }
+/** Pending (and not expired) requests of these kinds, for markers such as "Awaiting approval" and for the checks that refuse a second request
+ *  or withdraw the open ones. Every open request, however many newer ones there are (paging phase 1c); more than PENDING_APPROVALS_MAX is
+ *  refused (WsTooLarge), never cut short. */
+export async function pendingOf(t: WsTx, kinds: string[]) {
+  const all = await t.pendingApprovals(kinds, false, PENDING_APPROVALS_MAX + 1);
+  if (all.length > PENDING_APPROVALS_MAX) throw new WsTooLarge("pendingApprovals", "approval", PENDING_APPROVALS_MAX);
+  return all.reverse(); // newest first, as the screens' list
+}
 
 export function fourEyesRoutes(h: WsHelpers) {
   const decide = wsRoute(h, null, async (d, r, c) => {

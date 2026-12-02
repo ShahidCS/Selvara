@@ -219,11 +219,12 @@ export function accessRoutes(h: WsHelpers) {
     "POST ws/access/reviews": reviewCreate, "POST ws/access/recertifications": recertify, "POST ws/access/reviews/:id/accounts/:index/decision": reviewDecide, "POST ws/access/reviews/:id/complete": reviewComplete,
   };
 }
-/** Second approvals that ran out: the request expires too (recorded once, as the system). */
+/** Second approvals that ran out: the request expires too (recorded once, as the system). Each expired approval names its request
+ *  (`payload.reqId`), which is read by its id (paging phase 1c: never searched for in a capped list). */
 export async function sweepAccess(t: WsTx) {
-  const before = (await t.approvals(ACCESS_KINDS)).filter((a) => a.status === "Pending" && a.expiresAt <= t.now).map((a) => a.id);
-  await sweepApprovals(t, ACCESS_KINDS);
-  for (const r of await t.list<AccessRequest>("access-request")) if (r.data.approvalId && before.includes(r.data.approvalId) && r.data.status === "Pending") {
+  for (const a of await sweepApprovals(t, ACCESS_KINDS)) {
+    const r = typeof a.payload.reqId === "string" ? await t.get<AccessRequest>("access-request", a.payload.reqId) : null;
+    if (!r || r.data.approvalId !== a.id || r.data.status !== "Pending") continue;
     r.data.status = "Expired"; await t.update("access-request", r.id, r.data, r.version); await t.audit("access.request.expired", `${r.data.user} → ${r.data.system}`, "Access", true);
   }
 }
