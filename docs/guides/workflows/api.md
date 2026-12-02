@@ -129,7 +129,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Reject / return | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Same people rules; reason of 10+ characters. |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Download / export | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Client-side CSV of keys (prefix only), webhooks, custom tests and events; not audit-logged. |
+| Download / export | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Export in the table toolbar (phase 3c-1): built by the server from the module's list, a fresh code from an authenticator app or a passkey first (the company's step-up setting; on by default), audited data.exported. API keys (id, label, scope, created, expires, last used, calls, requested by, status; never the key or its prefix) and webhooks (id, endpoint host, events, last delivery, failures, status; never the path, query or signing secret). The custom tests and the event stream have no export. |
 | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Soft delete | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |

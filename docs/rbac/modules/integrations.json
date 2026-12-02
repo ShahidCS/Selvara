@@ -521,7 +521,7 @@
       "cells": {
         "super": "N",
         "support": "N",
-        "admin": "N",
+        "admin": "Y",
         "owner": "N",
         "analyst": "N",
         "employee": "N",
@@ -529,12 +529,54 @@
         "vendor": "N",
         "viewer": "N"
       },
-      "notes": {},
+      "notes": {
+        "admin": "Export in the table toolbar (phase 3c-1): built by the server from the module's list, a fresh code from an authenticator app or a passkey first (the company's step-up setting; on by default), audited data.exported. Connections: id, connector, type, connection, status, health, connected, last sync, requested by and approved by (names). Never the configuration, the public key, the external id or the matched accounts."
+      },
       "sources": [
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "\"POST ws/exports/:dataset\": exportRun",
+          "what": "WS3: the one table export, built by the server"
+        },
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "if (!canExportModule(settings, me.role, ds.module))",
+          "what": "the company's export permission for the module (deny by default; 403); only company admins open this module"
+        },
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "for (const path of [ds.list, ...(ds.also ?? [])]) {",
+          "what": "rows from the module's own list route, answered for this person"
+        },
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "const gate = await exportCheck(d, r, c, ds.module, ds.id);",
+          "what": "phase 3c-1: a fresh step-up, on by default for this dataset (the company's step-up setting)"
+        },
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "const g = guardBody(r.route ?? \"POST ws/exports/:dataset\", { cells: raw });",
+          "what": "credential-named columns and secret-looking values never leave in the file"
+        },
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "await tx(d, c, (t) => t.audit(\"data.exported\",",
+          "what": "audited (data.exported, category Security when stepped up) before the file is sent"
+        },
+        {
+          "file": "front-end/src/lib/exportDatasets.ts",
+          "find": "id: \"integrations\", label:",
+          "what": "phase 3c-1: the \"integrations\" dataset (ids, names, scopes, dates and statuses only; never a secret, key, prefix, token or configuration)"
+        },
+        {
+          "file": "front-end/src/features/integrations/ProdIntegrations.tsx",
+          "find": "const exportConn = useTableExport(\"integrations\");",
+          "what": "the connections table offers Export"
+        },
         {
           "file": "front-end/src/components/ui/DataTable.tsx",
           "find": "const selectable = !!p.bulk?.length; // WS3: selection only where a real bulk action exists",
-          "what": "WS3: no export of the connections table: the per-selection export was removed and a server-built export for it is not built yet"
+          "what": "no per-selection export: rows are selectable only for a bulk action"
         }
       ]
     },

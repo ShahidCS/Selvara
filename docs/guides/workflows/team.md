@@ -159,7 +159,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Reject / return | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Same people rules as approving (the requester cannot reject their own request; they withdraw it); a reason of 10+ characters; a rejection ends the request. |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Download / export | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Export on the member and invitation tables: built by the server from GET team/members and team/invitations (company admins only), a fresh code from an authenticator app or a passkey first, audited data.exported. |
+| Download / export | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Export on the member and invitation tables: built by the server from GET team/members and team/invitations (company admins only), a fresh code from an authenticator app or a passkey first, audited data.exported. Phase 3c-1: the four-eyes requests (Requests tab) export too, under their own export permission (Four-eyes requests; company admins only) with a step-up by default: request, kind, title, requested by, status, requested, expires, decided by (names; never the reasons). |
 | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Soft delete | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Revoke a pending, unexpired invitation (kept as Revoked, token hash cleared). Removing a member is People › Offboard (extra action below). |

@@ -523,7 +523,7 @@ Roles: **Super Admin** = Platform Super Admin (`super`) · **Support** = Platfor
 | Team & Rules (users and company administration) | Reject / return | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Same people rules as approving (the requester cannot reject their own request; they withdraw it); a reason of 10+ characters; a rejection ends the request. |
 | Team & Rules (users and company administration) | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Team & Rules (users and company administration) | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Team & Rules (users and company administration) | Download / export | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Export on the member and invitation tables: built by the server from GET team/members and team/invitations (company admins only), a fresh code from an authenticator app or a passkey first, audited data.exported. |
+| Team & Rules (users and company administration) | Download / export | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Export on the member and invitation tables: built by the server from GET team/members and team/invitations (company admins only), a fresh code from an authenticator app or a passkey first, audited data.exported. Phase 3c-1: the four-eyes requests (Requests tab) export too, under their own export permission (Four-eyes requests; company admins only) with a step-up by default: request, kind, title, requested by, status, requested, expires, decided by (names; never the reasons). |
 | Team & Rules (users and company administration) | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Team & Rules (users and company administration) | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Team & Rules (users and company administration) | Soft delete | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Revoke a pending, unexpired invitation (kept as Revoked, token hash cleared). Removing a member is People › Offboard (extra action below). |
@@ -557,7 +557,7 @@ Roles: **Super Admin** = Platform Super Admin (`super`) · **Support** = Platfor
 | Integrations | Reject / return | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Same people rules as approving; reason of 10+ characters; the connection then shows Not approved and can be tested and requested again. |
 | Integrations | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Integrations | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Integrations | Download / export | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
+| Integrations | Download / export | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Export in the table toolbar (phase 3c-1): built by the server from the module's list, a fresh code from an authenticator app or a passkey first (the company's step-up setting; on by default), audited data.exported. Connections: id, connector, type, connection, status, health, connected, last sync, requested by and approved by (names). Never the configuration, the public key, the external id or the matched accounts. |
 | Integrations | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Integrations | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Integrations | Soft delete | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Disconnect with a reason of 10+ characters: kept as Disconnected; key, binding, account list and automated tests removed; pending approval withdrawn. |
@@ -582,7 +582,7 @@ Roles: **Super Admin** = Platform Super Admin (`super`) · **Support** = Platfor
 | API, Webhooks & Custom Tests | Reject / return | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Same people rules; reason of 10+ characters. |
 | API, Webhooks & Custom Tests | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | API, Webhooks & Custom Tests | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| API, Webhooks & Custom Tests | Download / export | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Client-side CSV of keys (prefix only), webhooks, custom tests and events; not audit-logged. |
+| API, Webhooks & Custom Tests | Download / export | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Export in the table toolbar (phase 3c-1): built by the server from the module's list, a fresh code from an authenticator app or a passkey first (the company's step-up setting; on by default), audited data.exported. API keys (id, label, scope, created, expires, last used, calls, requested by, status; never the key or its prefix) and webhooks (id, endpoint host, events, last delivery, failures, status; never the path, query or signing secret). The custom tests and the event stream have no export. |
 | API, Webhooks & Custom Tests | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | API, Webhooks & Custom Tests | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | API, Webhooks & Custom Tests | Soft delete | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
@@ -611,7 +611,7 @@ Roles: **Super Admin** = Platform Super Admin (`super`) · **Support** = Platfor
 | AI Assistant | Reject / return | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Same people rules as approving, with a reason. · Control, Policy & Risk Owner: Named as an approver in these requests, but owners cannot open the AI Assistant module, so the decision route refuses them (see gaps). |
 | AI Assistant | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | AI Assistant | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| AI Assistant | Download / export | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
+| AI Assistant | Download / export | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Export in the table toolbar (phase 3c-1): built by the server from the module's list, a fresh code from an authenticator app or a passkey first (the company's step-up setting; on by default), audited data.exported. Agents: id, agent, trigger, runs as, autonomy, last run, status, certified until. The runs and MCP tables have no export. |
 | AI Assistant | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | AI Assistant | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | AI Assistant | Soft delete | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
@@ -638,7 +638,7 @@ Roles: **Super Admin** = Platform Super Admin (`super`) · **Support** = Platfor
 | Billing & Invoices | Reject / return | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: In the Admin Console, Billing (not in the workspace): a platform super admin with a live elevation accepts or declines the company's plan request alone, with a reason of 10+ characters; it applies from the next invoice. · Platform Support: Refused: only a super admin with a live elevation decides. |
 | Billing & Invoices | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Billing & Invoices | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Billing & Invoices | Download / export | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: An invoice as a text file and a CSV of selected invoices, built in the browser from data already shown; not audit-logged. |
+| Billing & Invoices | Download / export | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Export in the table toolbar (phase 3c-1): built by the server from the module's list, a fresh code from an authenticator app or a passkey first (the company's step-up setting; on by default), audited data.exported. Invoices: invoice, issued, period, due, currency, total, still due, status. An invoice as a text file is still built in the browser from data already shown (not audit-logged). |
 | Billing & Invoices | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Billing & Invoices | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Billing & Invoices | Soft delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
