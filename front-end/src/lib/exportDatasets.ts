@@ -110,6 +110,11 @@ const testLabel = (r: unknown) => (r === "Pass" ? "Pass" : r === "Fail" ? "Fail"
 const mappings = (c: Row) => Object.keys(c.map || {}).filter((k) => (c.map[k] || []).length).map((k) => `${k}: ${c.map[k].join(" ")}`).join("; ");
 const openFindings = (a: Row) => (a.findings ?? []).filter((f: Row) => !["Closed", "Draft", "Rejected"].includes(f.status)).length;
 const pct = (v: unknown) => Math.max(0, Math.min(100, Number(v) || 0));
+/** A webhook's host only: the path and query of an endpoint URL can carry a token (some services put the secret in the URL). */
+export const urlHost = (u: unknown): string => { try { return new URL(String(u ?? "")).host; } catch { return ""; } };
+/** An amount in minor units (cents) as a plain decimal ("1234.50"); not a number: empty. */
+const minorAmount = (minor: unknown) => (typeof minor === "number" && Number.isFinite(minor) ? (minor / 100).toFixed(2) : "");
+const isoDay = (ms: unknown) => (typeof ms === "number" && Number.isFinite(ms) ? new Date(ms).toISOString().slice(0, 10) : "");
 const qPct = (prog: unknown) => { const [a, b] = String(prog ?? "").split("/").map((x) => parseInt(x, 10)); return b ? Math.round((a / b) * 100) : 0; };
 
 export const EXPORT_DATASETS: Record<string, ExportDataset> = {
@@ -207,6 +212,61 @@ export const EXPORT_DATASETS: Record<string, ExportDataset> = {
     columns: (["id", "scope", "name", "purpose", "basis", "subjects", "data", "recipients", "transfers", "retention", "tom"] as const).map((k) => ({ header: k, value: (p: Row) => p[k] })),
   },
 
+  /* ---------- phase 3c-1, group B (step-up by default: the workspace's own configuration; company admins only open these modules) ----------
+     Never a secret, key material, key prefix, token, webhook signing secret, endpoint path or a connection's configuration: ids, names,
+     scopes, dates and statuses only. */
+  integrations: {
+    id: "integrations", label: "Integrations", module: "integrations", stepUpDefault: true, list: "ws/data/integrations", rows: (b) => b?.connections ?? [],
+    // production rows are connections; the demonstration's table lists connectors (name, category, scope, status)
+    columns: [{ header: "ID", value: (x) => x.id ?? "" }, { header: "Connector", value: (x) => x.name }, { header: "Type", value: (x) => x.type ?? x.cat ?? "" }, { header: "Connection", value: (x) => x.label ?? x.name },
+      { header: "Status", value: (x) => x.status }, { header: "Health", value: (x) => x.health ?? "" }, { header: "Connected", value: (x) => x.connected ?? "" }, { header: "Last sync", value: (x) => x.lastSync ?? "" },
+      { header: "Requested by", value: (x) => x.createdBy ?? "" }, { header: "Approved by", value: (x) => x.approvedBy ?? "" }],
+    search: (x) => (x.label !== undefined ? `${x.label} ${x.name}` : `${x.name} ${x.cat ?? ""} ${x.scope ?? ""}`),
+    tab: (x, k) => x.status === k,
+    filters: { cat: eq((x) => x.type ?? x.cat) },
+  },
+  "api-keys": {
+    id: "api-keys", label: "API keys", module: "api", stepUpDefault: true, list: "ws/data/api", rows: (b) => b?.keys ?? [],
+    // never the key or its prefix (not even in the search the server applies)
+    columns: [{ header: "ID", value: (k) => k.id }, { header: "Label", value: (k) => k.label }, { header: "Scope", value: (k) => k.scope }, { header: "Created", value: (k) => k.created },
+      { header: "Expires", value: (k) => k.expires ?? "" }, { header: "Last used", value: (k) => k.lastUsed }, { header: "Calls", value: (k) => k.uses ?? "" },
+      { header: "Requested by", value: (k) => k.requestedBy ?? "" }, { header: "Status", value: (k) => k.status }],
+    search: (k) => `${k.label} ${k.scope}`,
+    tab: (k, want) => k.status === want,
+  },
+  webhooks: {
+    id: "webhooks", label: "Webhooks", module: "api", stepUpDefault: true, list: "ws/data/api", rows: (b) => b?.hooks ?? [],
+    // the endpoint's host only, never its path or query, and never the signing secret
+    columns: [{ header: "ID", value: (w) => w.id }, { header: "Endpoint host", value: (w) => urlHost(w.url) }, { header: "Events", value: (w) => (w.events ?? []).join(" ") },
+      { header: "Last delivery", value: (w) => w.lastDelivery ?? "" }, { header: "Failures in a row", value: (w) => w.failures ?? 0 }, { header: "Status", value: (w) => w.status }],
+    search: (w) => `${urlHost(w.url)} ${(w.events ?? []).join(" ")}`,
+    tab: (w, want) => w.status === want,
+  },
+  agents: {
+    id: "agents", label: "Assistant agents", module: "assistant", stepUpDefault: true, list: "ws/data/assistant", rows: (b) => b?.agents ?? [],
+    columns: [{ header: "ID", value: (a) => a.id }, { header: "Agent", value: (a) => a.name }, { header: "Trigger", value: (a) => a.trigger }, { header: "Runs as", value: (a) => a.runsAs },
+      { header: "Autonomy", value: (a) => a.autonomy }, { header: "Last run", value: (a) => a.last ?? "" }, { header: "Status", value: (a) => a.status },
+      { header: "Certified until", value: (a) => isoDay(a.certifiedUntil) }],
+    search: (a) => `${a.name} ${a.trigger} ${a.runsAs}`,
+    tab: (a, want) => a.status === want,
+  },
+  invoices: {
+    id: "invoices", label: "Invoices", module: "billingws", stepUpDefault: true, list: "ws/data/billingws", rows: (b) => b?.invoices ?? [],
+    // production amounts are in minor units; the demonstration's invoices carry a period and an amount
+    columns: [{ header: "Invoice", value: (i) => i.id }, { header: "Issued", value: (i) => i.issued ?? i.date ?? "" }, { header: "Period", value: (i) => i.period ?? `${i.from} to ${i.to}` },
+      { header: "Due", value: (i) => i.due ?? "" }, { header: "Currency", value: (i) => i.currency ?? "" }, { header: "Total", value: (i) => (i.total !== undefined ? minorAmount(i.total) : i.amount ?? "") },
+      { header: "Still due", value: (i) => minorAmount(i.outstanding) }, { header: "Status", value: (i) => i.status }],
+    search: (i) => `${i.id} ${i.from ?? ""} ${i.to ?? ""} ${i.period ?? ""}`,
+    tab: (i, want) => i.status === want,
+  },
+  approvals: {
+    id: "approvals", label: "Four-eyes requests", module: "approvals", stepUpDefault: true, list: "team/approvals", rows: (b) => (Array.isArray(b) ? b : []),
+    // who asked and who decided, by name; never the reasons given (free text)
+    columns: [{ header: "Request", value: (a) => a.id }, { header: "Kind", value: (a) => a.kind }, { header: "Title", value: (a) => a.title }, { header: "Requested by", value: (a) => a.requestedBy },
+      { header: "Status", value: (a) => a.status }, { header: "Requested", value: (a) => utc(a.createdAt) }, { header: "Expires", value: (a) => utc(a.expiresAt) },
+      { header: "Decided by", value: (a) => (a.votes ?? []).map((v: Row) => v.by).join(", ") }],
+    search: (a) => `${a.title} ${a.requestedBy} ${a.status}`,
+  },
   /* ---------- phase 3c-1, group A (no step-up by default) ---------- */
   frameworks: {
     id: "frameworks", label: "Frameworks", module: "frameworks", stepUpDefault: false, list: "ws/data/frameworks", also: ["ws/data/controls"],
@@ -329,7 +389,7 @@ export const STEP_UP_ITEMS: readonly StepUpItem[] = [
   { id: STEP_UP_AUDITLOG, label: "Audit log export and evidence package", module: "auditlog", byDefault: true },
 ];
 export const STEP_UP_IDS = STEP_UP_ITEMS.map((x) => x.id);
-/** The exports that need a step-up when the company has not decided otherwise (the personal data and, from 3c-1b, the platform's configuration). */
+/** The exports that need a step-up when the company has not decided otherwise (the personal data and the workspace's own configuration). */
 export const STEP_UP_DEFAULT: readonly string[] = STEP_UP_ITEMS.filter((x) => x.byDefault).map((x) => x.id);
 /** The company's decisions as stored: export id → whether it needs a step-up. An export without a decision has its default. */
 export type StepUpSettings = Record<string, boolean>;

@@ -748,7 +748,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Export on the member and invitation tables: built by the server from GET team/members and team/invitations (company admins only), a fresh code from an authenticator app or a passkey first, audited data.exported."
+        "admin": "Export on the member and invitation tables: built by the server from GET team/members and team/invitations (company admins only), a fresh code from an authenticator app or a passkey first, audited data.exported. Phase 3c-1: the four-eyes requests (Requests tab) export too, under their own export permission (Four-eyes requests; company admins only) with a step-up by default: request, kind, title, requested by, status, requested, expires, decided by (names; never the reasons)."
       },
       "sources": [
         {
@@ -810,6 +810,16 @@
           "file": "front-end/src/features/team/ApiTeam.tsx",
           "find": "const exportInv = useTableExport(\"team-invitations\");",
           "what": "invitations offer Export"
+        },
+        {
+          "file": "front-end/src/lib/exportDatasets.ts",
+          "find": "id: \"approvals\", label:",
+          "what": "phase 3c-1: the \"approvals\" dataset (from GET team/approvals)"
+        },
+        {
+          "file": "front-end/src/features/team/ApiTeam.tsx",
+          "find": "const exportReq = useTableExport(\"approvals\");",
+          "what": "the requests table offers Export"
         }
       ]
     },

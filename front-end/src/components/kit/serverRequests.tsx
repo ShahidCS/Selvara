@@ -2,7 +2,7 @@
    dialog for a decision, and the box that shows an invitation link once. The server decides every rule and explains a refusal (`block`);
    these components only show it. */
 import { useEffect, useState } from "react";
-import { Chip, DataTable, Empty, Icon, RowActions, StatusChip, type DTColumn } from "@/components/ui";
+import { Chip, DataTable, Empty, Icon, RowActions, StatusChip, type DTColumn, type DTExport } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { REASON_MIN } from "@/lib/rules";
 import { SodError } from "@/lib/sod";
@@ -23,8 +23,9 @@ export function notSentText(email: string, mail?: string) {
     : `The invitation to ${email} was not sent: email is not set up for this platform yet. Ask the platform team to set it up, then send it again.`;
 }
 
-/** Four-eyes requests: approve or reject with a reason, withdraw your own; a request you may not decide shows why. */
-export function RequestsTable({ id, load, decide, note }: { id: string; load: () => Promise<ApprovalItem[]>; decide: Decide; note: string }) {
+/** Four-eyes requests: approve or reject with a reason, withdraw your own; a request you may not decide shows why. `exportAs`: the table's
+ *  Export (phase 3c-1, Team & Rules: useTableExport("approvals")), when the page offers one. */
+export function RequestsTable({ id, load, decide, note, exportAs }: { id: string; load: () => Promise<ApprovalItem[]>; decide: Decide; note: string; exportAs?: DTExport<ApprovalItem> | null }) {
   const v = useData(); const L = useLayer();
   const [rows, setRows] = useState<ApprovalItem[] | null>(null); const [err, setErr] = useState("");
   useEffect(() => { let on = true; load().then((x) => { if (on) { setRows(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load the requests")); }); return () => { on = false; }; }, [v, load]);
@@ -50,7 +51,7 @@ export function RequestsTable({ id, load, decide, note }: { id: string; load: ()
   return (
     <>
       <p className="field help" style={{ marginTop: 0 }}>{note}</p>
-      {rows.length ? <DataTable<ApprovalItem> id={id} label="Requests" rows={rows} rowKey={(a) => a.id} columns={cols} searchText={(a) => `${a.title} ${a.requestedBy} ${a.status}`} />
+      {rows.length ? <DataTable<ApprovalItem> id={id} label="Requests" rows={rows} rowKey={(a) => a.id} columns={cols} searchText={(a) => `${a.title} ${a.requestedBy} ${a.status}`} export={exportAs} />
         : <Empty compact icon="check" title="No requests yet">Requests that need a second person appear here.</Empty>}
     </>
   );

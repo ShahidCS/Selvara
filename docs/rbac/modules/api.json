@@ -568,13 +568,58 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Client-side CSV of keys (prefix only), webhooks, custom tests and events; not audit-logged."
+        "admin": "Export in the table toolbar (phase 3c-1): built by the server from the module's list, a fresh code from an authenticator app or a passkey first (the company's step-up setting; on by default), audited data.exported. API keys (id, label, scope, created, expires, last used, calls, requested by, status; never the key or its prefix) and webhooks (id, endpoint host, events, last delivery, failures, status; never the path, query or signing secret). The custom tests and the event stream have no export."
       },
       "sources": [
         {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "\"POST ws/exports/:dataset\": exportRun",
+          "what": "WS3: the one table export, built by the server"
+        },
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "if (!canExportModule(settings, me.role, ds.module))",
+          "what": "the company's export permission for the module (deny by default; 403); only company admins open this module"
+        },
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "for (const path of [ds.list, ...(ds.also ?? [])]) {",
+          "what": "rows from the module's own list route, answered for this person"
+        },
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "const gate = await exportCheck(d, r, c, ds.module, ds.id);",
+          "what": "phase 3c-1: a fresh step-up, on by default for this dataset (the company's step-up setting)"
+        },
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "const g = guardBody(r.route ?? \"POST ws/exports/:dataset\", { cells: raw });",
+          "what": "credential-named columns and secret-looking values never leave in the file"
+        },
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "await tx(d, c, (t) => t.audit(\"data.exported\",",
+          "what": "audited (data.exported, category Security when stepped up) before the file is sent"
+        },
+        {
+          "file": "front-end/src/lib/exportDatasets.ts",
+          "find": "id: \"api-keys\", label:",
+          "what": "phase 3c-1: the \"api-keys\" dataset (ids, names, scopes, dates and statuses only; never a secret, key, prefix, token or configuration)"
+        },
+        {
+          "file": "front-end/src/lib/exportDatasets.ts",
+          "find": "id: \"webhooks\", label:",
+          "what": "phase 3c-1: the \"webhooks\" dataset (ids, names, scopes, dates and statuses only; never a secret, key, prefix, token or configuration)"
+        },
+        {
           "file": "front-end/src/features/api/ApiModule.tsx",
-          "find": "const manage = svc.apiCanManage(useApp((s) => s.role));",
-          "what": "production module UI (admin)"
+          "find": "const exportKeys = useTableExport(\"api-keys\"); const exportHooks = useTableExport(\"webhooks\");",
+          "what": "the keys and webhooks tables offer Export"
+        },
+        {
+          "file": "front-end/src/components/ui/DataTable.tsx",
+          "find": "const selectable = !!p.bulk?.length; // WS3: selection only where a real bulk action exists",
+          "what": "no per-selection export: rows are selectable only for a bulk action"
         }
       ]
     },

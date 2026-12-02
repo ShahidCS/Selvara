@@ -9,6 +9,7 @@ import { useGo, useRoute } from "@/lib/route";
 import { PaymentPage, PlanPage } from "./BillingFormPages";
 import { API_ON } from "@/lib/rbac";
 import { ApiBillingWs } from "./ApiBillingWs";
+import { useTableExport } from "@/components/kit/TableExport";
 
 function Meter({ used, limit, label }: { used: number; limit: number; label: string }) {
   const pct = Math.min(100, Math.round(used / limit * 100)); const tone = pct >= 90 ? "var(--bad-ink)" : "var(--accent)";
@@ -32,7 +33,7 @@ type Invoice = (typeof SUBSCRIPTION.invoices)[number];
 
 function BillingOverview() {
   useData();
-  const L = useLayer(); const go = useGo();
+  const L = useLayer(); const go = useGo(); const exportInv = useTableExport("invoices"); // phase 3c-1
   const manage = billingCanManage(useApp((s) => s.role));
   const s = SUBSCRIPTION; const spct = Math.round(s.seatsUsed / s.seatLimit * 100);
   const openPlan = () => go("/ws/billingws/plan");
@@ -88,7 +89,7 @@ function BillingOverview() {
           <div className="card" data-tour="billingws-invoices">
             <div className="c-head"><h2>Invoices</h2><span className="tag" style={{ marginLeft: "auto" }}>{s.invoices.length}</span></div>
             <div className="c-body flush scroll" style={{ padding: 0 }}>
-              <DataTable<Invoice> id="invoices" label="Invoices" rows={s.invoices} rowKey={(iv) => iv.id} columns={invCols} searchText={(iv) => `${iv.id} ${iv.period}`}
+              <DataTable<Invoice> id="invoices" label="Invoices" export={exportInv} rows={s.invoices} rowKey={(iv) => iv.id} columns={invCols} searchText={(iv) => `${iv.id} ${iv.period}`}
                 tabs={Array.from(new Set(s.invoices.map((iv) => iv.status))).map((st) => ({ key: st, label: st, match: (iv: Invoice) => iv.status === st }))} />
             </div>
           </div>

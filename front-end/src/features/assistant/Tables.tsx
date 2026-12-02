@@ -10,6 +10,7 @@ import { getApproval } from "@/lib/approvals";
 import { WhyNot, attempt } from "@/components/kit/sodKit";
 import { askReason } from "@/components/kit/ReasonDialog";
 import { API_ON } from "@/lib/rbac";
+import { useTableExport } from "@/components/kit/TableExport";
 
 type Agent = (typeof svc.ASST.agents)[number];
 type Run = (typeof svc.ASST.runs)[number];
@@ -17,7 +18,7 @@ type Mcp = (typeof svc.ASST.mcp)[number];
 
 /** Prototype: "agents" view. */
 export function AgentsTab({ manage }: { manage: boolean }) {
-  const L = useLayer(); const fail = (m: string) => L.toast(m, false);
+  const L = useLayer(); const fail = (m: string) => L.toast(m, false); const exportAgents = useTableExport("agents"); // phase 3c-1
   const run = (id: string) => attempt(L, async () => {
     const r = await svc.runAgent(id); if (!r) return fail("Agent not found");
     if ((r as { nothing?: boolean }).nothing) { L.toast(r.agent.name + " ran: nothing to do (see the run log)"); setModState("assistant.view", "log"); bumpData(); return; }
@@ -95,7 +96,7 @@ export function AgentsTab({ manage }: { manage: boolean }) {
       <AgentLists />
       <div style={{ display: "flex", justifyContent: "flex-end" }}><Segmented<"cards" | "table"> label="Show agents as" value={view} onChange={(v) => setView(v)} options={[{ value: "cards", label: "Cards" }, { value: "table", label: "Table" }]} /></div>
       {view === "cards" ? <AgentCards rows={svc.ASST.agents} autonomy={autonomyCell} actions={cardActions} /> : (
-      <DataTable<Agent> id="agents" label="Agents" rows={svc.ASST.agents} rowKey={(a) => a.id} columns={cols} searchText={(a) => `${a.name} ${a.trigger} ${a.runsAs}`}
+      <DataTable<Agent> id="agents" label="Agents" export={exportAgents} rows={svc.ASST.agents} rowKey={(a) => a.id} columns={cols} searchText={(a) => `${a.name} ${a.trigger} ${a.runsAs}`}
         tabs={["Active", "Pending approval", "Paused"].map((st) => ({ key: st, label: st, match: (a: Agent) => a.status === st }))} />
       )}
     </div>

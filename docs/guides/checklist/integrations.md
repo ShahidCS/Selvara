@@ -30,3 +30,5 @@ UI gate only: `intCanManage` hides actions. The real API must authorize connect/
 **Open question added:** connect/disconnect has no second approver or confirmation (matrix asks for admin only). Disconnecting an identity source weakens monitoring; consider a confirmation step.
 
 **Security notes (additions):** the real API must hold OAuth tokens server-side and enforce the admin role per tenant; the audit entry must be written server-side.
+
+**Phase 3c-1b**: the connections table has the toolbar Export (id, connector, type, connection, status, health, connected, last sync, requested by, approved by). Never the configuration, the public key, the external id or the matched accounts. Company admins only (no other role opens the module); the server builds the file from the module's own list, asks for a fresh code from the authenticator app or a passkey first (on by default; Team & Rules › Export permissions › Step-up before export), keeps credential-named columns and secret-looking values out, and records `data.exported` (category Security).

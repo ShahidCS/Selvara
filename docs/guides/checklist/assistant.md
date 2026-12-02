@@ -45,3 +45,5 @@ Services throw `SodError`; `wsLog` calls kept; enabling uses `lib/approvals.ts` 
 **Resolved open questions (owner decision):** OQ 3 (separation of duties), OQ 4 (confirmation step), OQ 5. Still open: OQ 1, 2, 6, 7.
 
 **Security notes (additions):** agent-triggered seed runs (R1) have no `requestedBy`, so any admin/owner may decide them; the real API must record the triggering identity (human or schedule) and refuse a self-decision. Reasons are written to the audit log: do not put secrets in them.
+
+**Phase 3c-1b**: the agents table (Table view) has the toolbar Export (id, agent, trigger, runs as, autonomy, last run, status, certified until). Company admins only (no other role opens the module); the server builds the file from the module's own list, asks for a fresh code from the authenticator app or a passkey first (on by default; Team & Rules › Export permissions › Step-up before export), keeps credential-named columns and secret-looking values out, and records `data.exported` (category Security).

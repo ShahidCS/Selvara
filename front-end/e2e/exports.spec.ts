@@ -150,3 +150,21 @@ test("step-up setting: stricter applies at once; taking an export off waits unti
   expect(s.errors).toEqual([]);
   await s.close();
 });
+
+test("group B: API keys export only after a fresh step-up, and never carry a key or its prefix", async ({ browser }, ti) => {
+  const s = await openAs(browser, ti, "admin"); const p = s.page;
+  await gotoModule(p, "/ws/api");
+  await p.getByRole("button", { name: "Export API keys" }).click();
+  const dlg = p.getByRole("dialog", { name: "Confirm it's you" });
+  await expect(dlg).toBeVisible();
+  const code = (await p.locator(".demo-code-value").innerText()).trim();
+  await p.getByLabel("Authentication code").fill(code);
+  const [dl] = await Promise.all([p.waitForEvent("download"), p.getByRole("button", { name: "Confirm and export" }).click()]);
+  expect(dl.suggestedFilename()).toMatch(/^demo-api-keys-\d{8}T\d{6}Z\.csv$/);
+  const text = readFileSync((await dl.path())!, "utf8");
+  expect(text.split("\r\n")[0]).toBe('"ID","Label","Scope","Created","Expires","Last used","Calls","Requested by","Status"');
+  expect(text).toContain("Production read");
+  expect(text).not.toMatch(/ak_(live|test)_/);
+  expect(s.errors).toEqual([]);
+  await s.close();
+});

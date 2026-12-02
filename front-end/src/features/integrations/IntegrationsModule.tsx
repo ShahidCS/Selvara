@@ -6,6 +6,7 @@ import { HealthChip, useIntegrationActions } from "./IntegrationUI";
 import { ConnectorDetail } from "./ConnectorDetail";
 import { ProdIntegrations } from "./ProdIntegrations";
 import { API_ON } from "@/lib/rbac";
+import { useTableExport } from "@/components/kit/TableExport";
 
 /** `/ws/integrations` is the connector register; `/ws/integrations/:name` is a connector page. */
 export default function IntegrationsModule() {
@@ -17,7 +18,7 @@ export default function IntegrationsModule() {
 
 function IntegrationsList() {
   useData();
-  const go = useGo(); const act = useIntegrationActions();
+  const go = useGo(); const act = useIntegrationActions(); const exportInt = useTableExport("integrations"); // phase 3c-1
   const manage = intCanManage(useApp((s) => s.role));
   const conn = INTEGRATIONS.filter((x) => x.status === "Connected"), deg = conn.filter((x) => x.health === "Degraded").length;
   const rows = INTEGRATIONS.slice().sort((a, b) => a.order - b.order);
@@ -56,7 +57,7 @@ function IntegrationsList() {
           <DataTable<Integration> id="integrations" label="Connectors" rows={rows} rowKey={(r) => r.name} columns={cols} searchText={(r) => `${r.name} ${r.cat} ${r.scope}`}
             tabs={["Connected", "Not connected"].map((st) => ({ key: st, label: st, match: (r: Integration) => r.status === st }))}
             filters={[{ key: "cat", label: "Category", options: cats, get: (r: Integration) => r.cat }]}
-            onOpen={(r) => go(`/ws/integrations/${encodeURIComponent(r.name)}`)} />
+            onOpen={(r) => go(`/ws/integrations/${encodeURIComponent(r.name)}`)} export={exportInt} />
         </div>
       </div>
     </Page>

@@ -4,6 +4,15 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Phase 3c-1 (part b): exports for group B tables, step-up by default
+
+No migration, no new route, setting, secret or dependency (the same `POST /api/ws/exports/<dataset>`).
+
+#### Added
+- **Group B exports** (CONTROLS DATA-11, ACC-30, AUTH-19): the toolbar Export on Integrations (connections), API keys, Webhooks, Assistant agents (Table view), Invoices and Team & Rules › Requests (four-eyes requests). Each has its own export permission (Integrations, API keys and webhooks, AI Assistant, Billing, Four-eyes requests); only company admins open these modules. All six are on the default step-up list. Only ids, names, scopes, dates and statuses leave: never a key or its prefix, a token, a webhook's path, query or signing secret, a connection's configuration, public key or matched accounts, or the reason given on a request.
+
+**Deploy notes (phase 3c-1b; after part a):** nothing to migrate or set. Behaviour company admins will notice: an Export button on the tables above that asks for a fresh code from their authenticator app or a passkey (unless the company takes the export off the step-up list, with a second company admin's approval).
+
 ### Phase 3c-1 (part a): the company's step-up setting and exports for group A tables
 
 Owner decision D1 of phase 3. No migration (the schema stays at 27): the setting lives in the company's existing export settings record (`ws_records`, kind `export-settings`). No new environment variable, secret or dependency. New route: `POST /api/ws/export-settings/step-up`; `GET /api/ws/export-settings` also returns the step-up list; new four-eyes kind `export.stepup.relax` (decided through `POST /api/ws/four-eyes/<id>/<decision>`).
