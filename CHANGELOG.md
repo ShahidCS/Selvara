@@ -4,6 +4,34 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [0.4.11] - 2026-12-02
+
+Phase 3 and phase 4 of the platform programme:
+- one controlled, audited, server-built Export per table, with a step-up for sensitive datasets, and bulk actions only where the owner approved them (#188, WS3);
+- no destructive removal of evidence files, and the purge also covers earlier versions (#189, WS10);
+- the notification feed (the bell in production) and evidence requests on the server (#190, WS4);
+- the evidence request screens and one count of what is waiting for each person (#191, WS4, WS9);
+- External Auditors requesting evidence in their engagement, co-requesters, engagement-level requests, company admins adding or removing an auditor, and the company's "Overdue starts" setting (#192, WS4).
+
+The schema moves from 25 to 27. Staging has deployed this code since `979eca3` with migrations 0026 and 0027 applied, and `/api/system/ready` answers ready.
+
+Merge this version bump before pushing the signed tag `v0.4.11`: the release workflow refuses a tag whose commit is not versioned 0.4.11.
+
+**Before approving the production release:**
+1. Migrations `0026_evidence_versions_purge.sql` and `0027_notice_feed.sql` must be applied on the production database, in that order. The owner has already run them. The server needs schema 27 and refuses an older one, so the production deploy's readiness check fails if they are missing.
+2. Nothing to set. The evidence request reminders use the existing `CRON_SECRET` and run with the daily purge job. Do not add `/api/cron/reminders` to `vercel.json` until the owner confirms the hourly plan (decision D9, docs/guides/SUPABASE.md 4l).
+3. After the deploy:
+   - `/api/system/ready` answers ready.
+   - After the next daily purge run, Admin Console › Audit Logs › Checkpoints shows the production key id and the day's checkpoint; verify it once.
+   - A file response carries `Content-Security-Policy: sandbox; default-src 'none'`.
+4. Tell people what they will notice:
+   - **Exports:** each table has one Export button. Analysts and employees lose export by default, and company admins can widen it under Team & Rules › Export permissions, with a second admin's approval. Sensitive exports ask for a fresh authenticator code or a passkey.
+   - **The bell and My Work:** the bell, with unread notices, and the My Work badge show in production. My Work shows new cards and one task list.
+   - **Requesting evidence:** this needs a Company Admin, a Control, Policy and Risk Owner, or an External Auditor within their engagement. Risk Analysts no longer request evidence.
+   - **Removing an evidence file:** this now keeps the file with the earlier version.
+
+No other secret or setting. The detailed notes for each change follow.
+
 Phase 4c: owner decisions 1, 3 and 5 on evidence requests (WS4). No migration (the schema stays at 27; the new setting is kept with the existing evidence request settings in `ws_records`); no new secret, environment setting, route or dependency. Changed routes: `POST /api/ws/evidence-requests` (and the control route and bulk action) accept an External Auditor; `GET /api/ws/data/evidence-requests` and `GET`/`POST /api/ws/evidence-request-settings` carry `overdueAt`; `GET /api/ws/activity/evidence-request/<id>` and `GET /api/files/evidence-request/...` answer an auditor for their own requests.
 
 Phase 4c follow-up: owner decisions A (an auditor's duplicate request joins the open one) and B (evidence requests for an audit engagement). Still no migration: co-requesters and the engagement are kept on the request in `ws_records`, and the partial index `ws_records_open_requests` (0027) still fits (it is on the kind and the status, which are unchanged). New route: `POST /api/ws/evidence-requests/<id>/withdraw` (a co-requester leaves a request). Changed: `POST /api/ws/evidence-requests` also takes `engagementId` and `title`, and answers 200 with `joined` when an External Auditor joins an open request; the bulk action's outcome per control may carry `outcome: "joined ER-n"`; the request's data carries `coRequesters`, `engagementId`, `engagementName` and `orphan`.
