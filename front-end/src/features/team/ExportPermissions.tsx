@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { Chip, DataTable, Icon, Skeleton, StatusChip } from "@/components/ui";
+import { Chip, DataTable, Icon, RowActions, Skeleton, StatusChip } from "@/components/ui";
 import { LayerFoot, useLayer } from "@/hooks/useLayer";
 import { apiMessage, utcMin } from "@/components/kit/serverRequests";
 import { EXPORT_ROLE_LABEL, exportChange, rolesText } from "@/lib/exportPolicy";
+import { FLAG_DECISIONS, FLAG_STATUS_TEXT, OWN_FLAG, locationsText, type FlagDecision, type FlagStatus } from "@/lib/exportFlags";
 import { stepUpChange, stepUpLabels } from "@/lib/exportDatasets";
 import { REASON_MIN } from "@/lib/rules";
 import { useData } from "@/lib/store";
@@ -11,7 +12,8 @@ import * as svc from "@/services/exports";
 /* WS3 (owner decision D8): who may export each module's tables, in Team & Rules. A company admin always may. Removing a role applies at once
    (and is recorded); adding one waits for a second company admin's approval, never the requester's. Phase 3c-1 (owner decision D1 of phase 3):
    which exports also need a fresh code from an authenticator app or a passkey at export time is the company's choice here too: adding an
-   export to the list applies at once, taking one off waits for a second company admin. The server decides every export from the setting. */
+   export to the list applies at once, taking one off waits for a second company admin. The server decides every export from the setting.
+   Phase 3c-1c (owner decision 1): the flagged exports (refused for secret-looking values) with their decisions, and the blocks. */
 export function ExportPermissions({ manage }: { manage: boolean }) {
   const v = useData(); const L = useLayer();
   const [cur, setCur] = useState<svc.ExportSettingsView | null>(null); const [err, setErr] = useState("");
@@ -45,6 +47,7 @@ export function ExportPermissions({ manage }: { manage: boolean }) {
           {relaxWaiting ? <Chip cls="warn" icon="clock">Taking exports off waits for approval</Chip> : null}
         </div>
       ) : null}
+      <FlaggedExports cur={cur} manage={manage} />
       <div className="sectitle" style={{ marginTop: 20 }}>Requests for a second company admin</div>
       {cur.requests.length ? (
         <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 8 }}>
@@ -62,7 +65,110 @@ export function ExportPermissions({ manage }: { manage: boolean }) {
             </li>
           ))}
         </ul>
-      ) : <p className="field help" style={{ margin: 0 }}>No requests yet. A request to let another role export, or to take exports off the step-up list, appears here for a second company admin.</p>}
+      ) : <p className="field help" style={{ margin: 0 }}>No requests yet. A request to let another role export, to take exports off the step-up list or to lift a block on flagged exports appears here for a second company admin.</p>}
+    </div>
+  );
+}
+
+/* Phase 3c-1c (owner decision 1): the exports refused because a value looked like a secret, and the blocks. Only where a value was found is
+   shown (column and record), never the value. A company admin other than the person who asked decides; lifting a block needs a second
+   company admin (a request in the list below). The server decides every action again (server/ws/exportFlags.ts). */
+const FLAG_CHIP: Record<FlagStatus, [string, string]> = {
+  Pending: ["warn", "clock"], Allowed: ["info", "check"], Used: ["ok", "check"], Refused: ["bad", "x"], "Blocked-person": ["bad", "x"], "Blocked-company": ["bad", "x"], Expired: ["neutral", "clock"],
+};
+const FlagChip = ({ s }: { s: FlagStatus }) => <Chip cls={FLAG_CHIP[s][0]} icon={FLAG_CHIP[s][1]}>{FLAG_STATUS_TEXT[s]}</Chip>;
+const DECISIONS: FlagDecision[] = ["allow", "refuse", "block-person", "block-company"];
+const valuesText = (n: number) => `${n} value${n === 1 ? "" : "s"}`;
+
+function FlaggedExports({ cur, manage }: { cur: svc.ExportSettingsView; manage: boolean }) {
+  const L = useLayer();
+  const b = cur.blocks;
+  const lift = (scope: "person" | "company", p?: svc.BlockedPerson) => L.openModal(scope === "company" ? "Lift the company-wide block" : `Lift the block on ${p!.name}`, (close) => <LiftBlock scope={scope} p={p} close={close} />);
+  return (
+    <>
+      <div className="sectitle" style={{ marginTop: 20 }}>Flagged exports</div>
+      <p className="field help" style={{ margin: "0 0 12px" }}>An export is refused when a value in it looks like a secret (an access key, a token, a private key, a password written into a record). Only where it was found is kept, never the value. A company admin other than the person who asked decides: allow it once (the same export with the same filters, within 24 hours, values included), refuse it, or block such exports for that person or for the whole company. Lifting a block needs a second company admin.</p>
+      <DataTable<svc.FlagRow> id="export-flags" label="Flagged exports" rows={cur.flags} rowKey={(f) => f.id} sizes={[10, 25]} searchText={(f) => `${f.id} ${f.requestedBy} ${f.datasetLabel}`}
+        tabs={[{ key: "pending", label: "Waiting for review", match: (f: svc.FlagRow) => f.status === "Pending" }, { key: "history", label: "History", match: (f: svc.FlagRow) => f.status !== "Pending" }]}
+        emptyText="No flagged exports. An export refused for a secret-looking value appears here for review."
+        columns={[
+          { key: "id", header: "Flag", locked: true, nowrap: true, value: (f) => f.id, render: (f) => <span className="strong">{f.id}</span> },
+          { key: "who", header: "Requested by", value: (f) => f.requestedBy, render: (f) => f.requestedBy, sub: (f) => utcMin(f.createdAt) },
+          { key: "export", header: "Export", value: (f) => f.datasetLabel, render: (f) => f.datasetLabel, sub: (f) => `Filters: ${f.filters}` },
+          { key: "found", header: "Found", value: (f) => f.count, render: (f) => `${valuesText(f.count)} that look like secrets`, sub: (f) => locationsText(f.locations, f.count, 3) },
+          { key: "status", header: "Status", value: (f) => FLAG_STATUS_TEXT[f.status], render: (f) => <FlagChip s={f.status} />,
+            sub: (f) => (f.decidedBy ? `${f.decidedBy}, ${utcMin(f.decidedAt ?? 0)}${f.status === "Allowed" && f.allowedUntil ? `; until ${utcMin(f.allowedUntil)}` : ""}${f.note ? `; ${f.note}` : ""}` : f.status.startsWith("Blocked") ? "Refused at once: no decision needed" : "") },
+          ...(manage ? [{ key: "act", header: "Actions", render: (f: svc.FlagRow) => (f.status !== "Pending" ? null : f.mine ? <span className="field help" style={{ margin: 0 }}>{OWN_FLAG}</span>
+            : <RowActions of={f.id} actions={DECISIONS.map((k) => ({ label: FLAG_DECISIONS[k].label, name: `${FLAG_DECISIONS[k].label}: ${f.id}`, icon: k === "allow" ? "check" : "x", run: () => L.openModal(`${FLAG_DECISIONS[k].label}: ${f.id}`, (close) => <DecideFlag f={f} decision={k} close={close} />) }))} />) }] : []),
+        ]} />
+      <div className="sectitle" style={{ marginTop: 16 }}>Blocks on exports with secret-looking values</div>
+      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", margin: "0 0 10px" }} data-testid="export-company-block">
+        <span>Whole company:</span>
+        {b.company ? <Chip cls="bad" icon="x">Blocked</Chip> : <Chip cls="ok" icon="check">Not blocked</Chip>}
+        {b.company ? <span className="field help" style={{ margin: 0 }}>by {b.company.by}, {utcMin(b.company.at)}{b.company.note ? `; ${b.company.note}` : ""}</span> : null}
+        {b.company && manage ? (b.company.liftPending ? <Chip cls="warn" icon="clock">Lifting waits for approval</Chip>
+          : <button type="button" className="btn btn-secondary sm" onClick={() => lift("company")}><Icon name="unlock" />Lift block</button>) : null}
+      </div>
+      <DataTable<svc.BlockedPerson> id="export-flag-blocks" label="People blocked from exports with secret-looking values" rows={b.people} rowKey={(p) => p.id} sizes={[10, 25]}
+        emptyText="Nobody is blocked. A person's flagged exports go to review."
+        columns={[
+          { key: "name", header: "Person", locked: true, value: (p) => p.name, render: (p) => <span className="strong">{p.name}</span> },
+          { key: "state", header: "Status", value: () => "Blocked", render: (p) => (p.liftPending ? <Chip cls="warn" icon="clock">Lifting waits for approval</Chip> : <Chip cls="bad" icon="x">Blocked</Chip>) },
+          { key: "by", header: "Blocked by", value: (p) => p.by, render: (p) => p.by, sub: (p) => utcMin(p.at) },
+          { key: "note", header: "Note", value: (p) => p.note ?? "", render: (p) => p.note ?? "" },
+          ...(manage ? [{ key: "act", header: "Actions", render: (p: svc.BlockedPerson) => (p.liftPending ? null : p.self ? <span className="field help" style={{ margin: 0 }}>This block is on your own exports: another company admin asks.</span>
+            : <button type="button" className="btn btn-ghost sm" aria-label={`Lift block on ${p.name}`} onClick={() => lift("person", p)}><Icon name="unlock" />Lift block</button>) }] : []),
+        ]} />
+    </>
+  );
+}
+
+function DecideFlag({ f, decision, close }: { f: svc.FlagRow; decision: FlagDecision; close: () => void }) {
+  const L = useLayer();
+  const [note, setNote] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const what = decision === "allow" ? `${f.requestedBy} may run this ${f.datasetLabel} export once, with the same filters, within 24 hours. The file will include the ${valuesText(f.count)} as they are.`
+    : decision === "refuse" ? `This export stays refused. ${f.requestedBy} is told; the values stay in the records.`
+    : decision === "block-person" ? `This export stays refused, and ${f.requestedBy}'s later exports that hold secret-looking values are refused at once, with no review. Their other exports still work. Lifting the block needs a second company admin.`
+    : "This export stays refused, and every export with secret-looking values, by anyone in the company, is refused at once, with no review. Lifting the block needs a second company admin.";
+  const go = async () => {
+    if (busy) return; setBusy(true);
+    try { await svc.decideFlag(f.id, decision, note.trim()); close(); L.toast(decision === "allow" ? `Allowed once: ${f.requestedBy} is told` : decision === "refuse" ? `Refused: ${f.requestedBy} is told` : decision === "block-person" ? `Blocked: ${f.requestedBy}'s flagged exports are refused at once` : "Blocked for the whole company"); }
+    catch (e) { setErr(apiMessage(e, "Could not record the decision")); setBusy(false); }
+  };
+  return (
+    <div>
+      <p style={{ margin: "0 0 6px" }}><strong>{f.datasetLabel} export by {f.requestedBy}</strong> <FlagChip s={f.status} /></p>
+      <p className="field help" style={{ marginTop: 0 }}>{valuesText(f.count)} that look like secrets, in {locationsText(f.locations, f.count, 10)}. Filters: {f.filters}. The values are never shown here.</p>
+      <p style={{ margin: "0 0 10px", lineHeight: 1.5 }}>{what}</p>
+      <div className="field"><label htmlFor="xf-note">Note (optional)</label><textarea className="input" id="xf-note" data-focus rows={2} maxLength={300} value={note} onChange={(e) => { setNote(e.target.value); setErr(""); }} /></div>
+      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <LayerFoot>
+        <button type="button" className="btn btn-secondary" onClick={close}>Cancel</button>
+        <button type="button" className={`btn ${decision === "allow" ? "btn-primary" : "btn-danger"}`} disabled={busy} onClick={go}>{FLAG_DECISIONS[decision].label}</button>
+      </LayerFoot>
+    </div>
+  );
+}
+
+function LiftBlock({ scope, p, close }: { scope: "person" | "company"; p?: svc.BlockedPerson; close: () => void }) {
+  const L = useLayer();
+  const [reason, setReason] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const go = async () => {
+    if (busy) return;
+    if (reason.trim().length < REASON_MIN) { setErr(`Give a reason of at least ${REASON_MIN} characters (a second company admin reads it).`); return; }
+    setBusy(true);
+    try { await svc.liftFlagBlock(scope, p?.id ?? null, reason.trim()); close(); L.toast("Sent for approval: a second company admin decides"); }
+    catch (e) { setErr(apiMessage(e, "Could not ask to lift the block")); setBusy(false); }
+  };
+  return (
+    <div>
+      <p style={{ margin: "0 0 10px", lineHeight: 1.5 }}>{scope === "company" ? "When a second company admin approves, flagged exports go to review again instead of being refused at once." : `When a second company admin approves, ${p!.name}'s flagged exports go to review again instead of being refused at once.`} The block stays until then.</p>
+      <div className="field"><label htmlFor="xf-lift">Why lift it? (at least {REASON_MIN} characters)</label><textarea className="input" id="xf-lift" data-focus rows={2} maxLength={300} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} /></div>
+      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <LayerFoot>
+        <button type="button" className="btn btn-secondary" onClick={close}>Cancel</button>
+        <button type="button" className="btn btn-primary" disabled={busy} onClick={go}>Ask for approval</button>
+      </LayerFoot>
     </div>
   );
 }
@@ -154,7 +260,7 @@ function Decide({ r, decision, close }: { r: svc.ExportRequestRow; decision: "ap
     if (busy) return;
     if (reason.trim().length < REASON_MIN) { setErr(`Give a reason of at least ${REASON_MIN} characters.`); return; }
     setBusy(true);
-    try { await svc.decideExportRequest(r.id, decision, reason.trim()); close(); L.toast(decision === "approve" ? (r.kind === "relax" ? "Approved: those exports no longer need a step-up" : "Approved: the role may export now") : "Request rejected"); }
+    try { await svc.decideExportRequest(r.id, decision, reason.trim()); close(); L.toast(decision === "approve" ? (r.kind === "unblock" ? "Approved: the block is lifted" : r.kind === "relax" ? "Approved: those exports no longer need a step-up" : "Approved: the role may export now") : "Request rejected"); }
     catch (e) { setErr(apiMessage(e, "Could not record the decision")); setBusy(false); }
   };
   return (

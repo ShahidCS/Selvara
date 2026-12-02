@@ -5,7 +5,7 @@ import { CUSTOM_BOUNDS, LOCKOUT, type LockoutPreset } from "@/lib/accountSecurit
 import { parseJoinDomains } from "@/lib/emailDomains";
 import { apiMessage, notSentText, RequestsTable, utcMin } from "@/components/kit/serverRequests";
 import { ASSIGNABLE_ROLES, isAssignableRole, isPrivilegedRole, ROLE_LABEL } from "@/lib/rules";
-import { bumpData, useApp, useData, useModState } from "@/lib/store";
+import { bumpData, setModState, useApp, useData, useModState } from "@/lib/store";
 import * as svc from "@/services/team";
 import { ApiSupportAccess } from "./ApiSupportAccess";
 import { ApiRetention } from "./ApiRetention";
@@ -13,6 +13,7 @@ import { UploadLimit } from "./UploadLimit";
 import { ExportPermissions } from "./ExportPermissions";
 import { useTableExport } from "@/components/kit/TableExport";
 import { TimeZoneSetting } from "./TimeZoneSetting";
+import { useRoute } from "@/lib/route";
 import { JoinRequests } from "./JoinRequests";
 
 /* Team & Rules in production (NEXT_PUBLIC_API_MODE=http): only what the server holds for the session's company. Members and requests to join
@@ -30,6 +31,8 @@ export function ApiTeam() {
   const manage = useApp((s) => s.role) === "admin";
   const company = useApp((s) => s.company);
   const [v, setV] = useModState<string>("team.api.view", "members");
+  const { param } = useRoute();
+  useEffect(() => { if (param && VIEWS.some((x) => x[0] === param)) setModState("team.api.view", param); }, [param]); // a link to one tab (phase 3c-1c: /ws/team/exports)
   const exportReq = useTableExport("approvals"); // phase 3c-1: the four-eyes requests, step-up by default
   const view = VIEWS.some((x) => x[0] === v) ? v : "members";
   if (!manage) return <Page mod="team"><Empty icon="alert" title="Not available for your role">Team &amp; Rules is for company admins.</Empty></Page>;

@@ -12,7 +12,7 @@ import { sodMessage, settle } from "@/lib/approvalFlow";
 import { memberRole } from "@/lib/teamRoles";
 import { sodReason } from "@/lib/sod";
 import { PendingApprovals } from "@/features/mfa";
-import { useApp, useData, useModState } from "@/lib/store";
+import { setModState, useApp, useData, useModState } from "@/lib/store";
 import { useLayer } from "@/hooks/useLayer";
 import * as svc from "@/services/team";
 import { useOpenPerson } from "@/features/people";
@@ -25,7 +25,7 @@ import { ExportPermissions } from "./ExportPermissions";
 
 const VIEWS: [string, string][] = [["members", "Members"], ["settings", "Review cycles & SLAs"], ["gates", "Approvers & baseline"], ["perms", "Permissions"], ["exports", "Export permissions"], ["rules", "Automation rules"], ["retention", "Data retention"]];
 
-/** `/ws/team` shows the tab selected here; `/ws/team/invite` is a form page. */
+/** `/ws/team` shows the tab selected here (`/ws/team/<tab>` opens that tab); `/ws/team/invite` is a form page. */
 export default function TeamModule() {
   const { param } = useRoute();
   if (API_ON) return <ApiTeam />; // production: the company's data from the server (decision D4)
@@ -42,6 +42,8 @@ function TeamTabs() {
   const L = useLayer(); const openPerson = useOpenPerson();
   const manage = svc.teamCanManage(useApp((s) => s.role));
   const [v, setV] = useModState<string>("team.view", "members");
+  const { param } = useRoute();
+  useEffect(() => { if (param && VIEWS.some((x) => x[0] === param)) setModState("team.view", param); }, [param]); // a link to one tab (phase 3c-1c: /ws/team/exports)
   const view = VIEWS.some((x) => x[0] === v) ? v : "members";
   const T = svc.TEAM_SETTINGS;
   useEffect(() => { const t = () => { svc.sweepInvites(); settle(); }; t(); const iv = setInterval(t, 30_000); return () => clearInterval(iv); }, []);
