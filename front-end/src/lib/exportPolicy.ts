@@ -45,7 +45,7 @@ export const EXPORT_UNBLOCK_KIND = "export.secret.unblock";
  *  whose rows came from a longer list stops there and says so. */
 export const EXPORT_ROW_LIMIT = 5000;
 /** The warning shown when an export stopped at the limit. */
-export const exportCutText = (limit: number) => `This export stopped at ${limit.toLocaleString("en-US")} rows. Narrow the filters to get the rest.`;
+export const exportCutText = (limit: number) => `This export is incomplete. This table holds more than ${limit.toLocaleString("en-US")} records and only the oldest ${limit.toLocaleString("en-US")} can be read, so newer records are missing from the file.`;
 
 const MODS = (roles as unknown as { ROLE_MODS: Record<string, { ws?: string[] | "*" }> }).ROLE_MODS;
 /** The base role of a demonstration persona ("admin2" is a second Company Admin). */

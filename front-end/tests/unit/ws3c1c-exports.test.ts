@@ -113,7 +113,7 @@ describe("the detection (lib/secretPatterns.ts, lib/exportFlags.ts)", () => {
 
   it("the unblock kind is a server four-eyes kind in both registries; the row limit is the store's", () => {
     expect(SERVER_KINDS).toContain(EXPORT_UNBLOCK_KIND); expect(SERVER_ROUTES[EXPORT_UNBLOCK_KIND]).toBe("/ws/four-eyes");
-    expect(EXPORT_ROW_LIMIT).toBe(WS_LIST_LIMIT); expect(exportCutText(5000)).toBe("This export stopped at 5,000 rows. Narrow the filters to get the rest.");
+    expect(EXPORT_ROW_LIMIT).toBe(WS_LIST_LIMIT); expect(exportCutText(5000)).toBe("This export is incomplete. This table holds more than 5,000 records and only the oldest 5,000 can be read, so newer records are missing from the file.");
   });
 });
 
