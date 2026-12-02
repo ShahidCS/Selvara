@@ -12,6 +12,7 @@ import { useApp, useData } from "@/lib/store";
 import { INCIDENT, STANDARD_TERMS } from "@/lib/trustData";
 import * as svc from "@/features/commitments/services/commitments";
 import { ImportContractForm, StartIncidentForm, openAnalysis } from "./CommitmentLayers";
+import { useTableExport } from "@/components/kit/TableExport";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Commitment = any;
@@ -27,6 +28,7 @@ export default function CommitmentsModule() {
   const incidents = useSyncExternalStore(g4Meta.subscribe, () => g4Meta.get().incidents, () => g4Meta.get().incidents) as { id: string; summary: string; started: string; startedBy: string; closed: string; closedBy: string; outcome: string }[];
   const can = hasRole(useApp((s) => s.role), "admin", "owner");
   const why = can ? undefined : "Only admin or owner can start or close an incident.";
+  const exportCm = useTableExport("commitments"); // phase 3c-1
   const cols: DTColumn<Commitment>[] = [
     { key: "name", header: "Commitment", value: (c) => c.name, locked: true, render: (c) => <span className="strong">{c.name}</span> },
     { key: "detail", header: "Detail", value: (c) => c.detail, render: (c) => c.detail },
@@ -72,7 +74,7 @@ export default function CommitmentsModule() {
           <div className="card" data-tour="commitments-table">
             <div className="c-head"><h2>Commitments</h2><button className="btn btn-ghost sm" data-tour="commitments-analysis" style={{ marginLeft: "auto" }} onClick={() => openAnalysis(L)}><Icon name="search" />Run contract analysis</button></div>
             <div className="c-body flush" style={{ padding: 0 }}>
-              <DataTable<Commitment> id="commitments" label="Commitments" rows={DATA.commitments} rowKey={(c) => c.id ?? c.name} columns={cols} searchText={(c) => `${c.name} ${c.detail}`}
+              <DataTable<Commitment> id="commitments" label="Commitments" export={exportCm} rows={DATA.commitments} rowKey={(c) => c.id ?? c.name} columns={cols} searchText={(c) => `${c.name} ${c.detail}`}
                 filters={[{ key: "status", label: "Status", options: Array.from(new Set<string>(DATA.commitments.map((c: Commitment) => String(c.status)))), get: (c: Commitment) => c.status }]} />
             </div>
           </div>

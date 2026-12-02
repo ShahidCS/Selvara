@@ -7,6 +7,7 @@ import { fwScopeIn, fwSnoozed, REQ_PAGE } from "@/lib/frameworks";
 import { useGo } from "@/lib/route";
 import { useLayer } from "@/components/shell/LayerProvider";
 import { scoped } from "@/services/audits";
+import { useTableExport } from "@/components/kit/TableExport";
 
 /* Mapping views as the original sources showed them (GRC_Unified_Compliance_Dashboard.html, "Controls and tests"): a cross-framework
    matrix of controls against the catalogues in scope, and per control the requirements it satisfies, grouped by framework. Both read the
@@ -105,6 +106,8 @@ export function MappingMatrix({ controls, sel, setSel }: { controls: Control[]; 
   const cols = byMapped.filter((f) => chosen.includes(f.id));
   const rows = controls.filter((c) => cols.some((f) => (c.map?.[f.id] || []).length));
   const toggle = (id: string) => setSel(chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id]);
+  // phase 3c-1: the matrix's rows as the server sees them; the catalogues chosen as columns are part of the view ("none" when none is chosen)
+  const exportMx = useTableExport("controls-matrix", { extra: () => { const v = cols.map((f) => f.id).join(","); return v.length <= 200 ? { fws: v || "none" } : {}; } });
 
   const openCell = (c: Control, fwId: string) => {
     const codes: string[] = c.map[fwId];
@@ -161,7 +164,7 @@ export function MappingMatrix({ controls, sel, setSel }: { controls: Control[]; 
       <DataTable<Control> id="matrix" label="Cross-framework matrix" rows={rows} rowKey={(c) => c.id} columns={columns}
         searchText={(c) => `${c.id} ${c.title} ${c.domain}`} emptyText="Choose at least one catalogue to see the matrix."
         tabs={["Pass", "Needs evidence", "Fail"].map((s) => ({ key: s, label: s, match: (c: Control) => c.status === s }))}
-        onOpen={(c) => go(`/ws/controls/${encodeURIComponent(c.id)}`)} />
+        onOpen={(c) => go(`/ws/controls/${encodeURIComponent(c.id)}`)} export={exportMx} />
     </div>
   );
 }

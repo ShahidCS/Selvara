@@ -15,6 +15,7 @@ import { API_ON } from "@/lib/rbac";
 import { AiDetail } from "./AiDetail";
 import { AiEditPage, AiRegisterPage } from "./AiForms";
 import { AiEuChip, AiFriaChip, AiGuardChip } from "./AiChips";
+import { useTableExport } from "@/components/kit/TableExport";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type AiSys = any;
@@ -30,7 +31,7 @@ export default function AiModule() {
 
 function AiList() {
   useData();
-  const L = useLayer(); const go = useGo();
+  const L = useLayer(); const go = useGo(); const exportAi = useTableExport("ai-systems"); // phase 3c-1
   const canReg = hasRole(useApp((s) => s.role), "admin", "owner", ...(API_ON ? [] : ["analyst"]));
   DATA.ai.forEach(aiInit);
   const live = DATA.ai.filter((a) => a.status !== "Archived");
@@ -75,7 +76,7 @@ function AiList() {
             <div style={{ padding: "0 14px 10px 38px", fontSize: ".78125rem", color: "var(--ink-2)", lineHeight: 1.5 }}>Do not rely on a classification or assessment until that review is done. EU AI Act classifications must be confirmed by an admin or owner other than the drafter, impact assessments approved by someone other than the submitter, and guardrail changes and archiving approved by a second person. Registering a system does not approve it. Only the AI system owner, an admin or an owner can change a system or triage its signals.</div>
           </details>
           <div className="card" data-tour="ai-inventory"><div className="c-head"><h2>AI inventory</h2></div><div className="c-body flush" style={{ padding: 0 }}>
-            <DataTable<AiSys> id="ai-inventory" label="AI inventory" rows={DATA.ai} rowKey={(a) => a.id} columns={cols} searchText={(a) => `${a.id} ${a.name} ${a.model} ${a.provider} ${a.owner} ${a.surface}`}
+            <DataTable<AiSys> id="ai-inventory" label="AI inventory" export={exportAi} rows={DATA.ai} rowKey={(a) => a.id} columns={cols} searchText={(a) => `${a.id} ${a.name} ${a.model} ${a.provider} ${a.owner} ${a.surface}`}
               tabs={["Approved", "In review", "Archived"].map((st) => ({ key: st, label: st, match: (a: AiSys) => a.status === st }))}
               filters={[{ key: "eu", label: "EU AI Act", options: Array.from(new Set<string>(DATA.ai.map((a: AiSys) => String(a.euClass || "Not classified")))), get: (a: AiSys) => a.euClass || "Not classified" }, { key: "guard", label: "Guardrail", options: Array.from(new Set<string>(DATA.ai.map((a: AiSys) => String(a.guardrail || "Controlled")))), get: (a: AiSys) => a.guardrail || "Controlled" }]}
               onOpen={(a) => open(a.id)} />
