@@ -4,7 +4,7 @@
    stale copy. MemoryWsStore is the stand-in for the server tests. */
 import { randomUUID } from "node:crypto";
 import type { Db, Tx } from "../db";
-import { auditArgs, auditSql, loadApprovals, type ApprovalRow, type ApprovalStatus } from "../directory";
+import { auditArgs, auditSql, loadApprovals, loadWsApprovalsById, loadWsPendingApprovals, type ApprovalRow, type ApprovalStatus } from "../directory";
 import { PassThrough, UpstreamError } from "../errors";
 import type { AuditRow, Store } from "../types";
 import type { MemoryStore } from "../memory";
@@ -40,6 +40,17 @@ export interface NewWsApproval { kind: string; title: string; subject: string; p
 export class WsConflict extends PassThrough {}
 /** A rule refused the change. Becomes a 403 (or `status`) with the rule's own message, exactly as the browser explains it. */
 export class WsRefused extends PassThrough { constructor(msg: string, public status = 403) { super(msg); } }
+/** Paging: a targeted read matched more records than it may return. It is never cut short (a check that saw only part of the records could
+ *  pass when it must not): the unit of work is refused and rolled back (503) and one line is logged for the operator (`ws.read.too_large`,
+ *  the operation, the kind and the limit; never a value). */
+export class WsTooLarge extends WsRefused {
+  constructor(public op: string, public kind: string, public limit: number) {
+    super("There are more matching records than the server can read in one step, so nothing was changed. Contact your Selvara administrator.", 503);
+    console.error(JSON.stringify({ level: "error", event: "ws.read.too_large", op, kind: KIND_RE.test(kind) ? kind : "?", limit }));
+  }
+}
+/** The most open (pending, not expired) four-eyes requests of a module's kinds one read returns; more is refused (WsTooLarge), never cut. */
+export const PENDING_APPROVALS_MAX = 2000;
 
 export interface WsTx {
   readonly actor: Actor;
@@ -58,9 +69,16 @@ export interface WsTx {
   audit(action: string, target: string, cat?: string, system?: boolean, extra?: AuditExtra): Promise<void>;
   /* four-eyes requests of this module (approvals and approval_votes, migration 0003) */
   request(a: NewWsApproval): Promise<ApprovalRow>;
+  /** The newest 200 requests of these kinds, newest first (for the screens' lists). Never search it for one request: use `approval` or
+   *  `approvalsById`, which see every request (paging phase 1c). */
   approvals(kinds: string[]): Promise<ApprovalRow[]>;
   /** One request, locked for the decision. */
   approval(id: string, kinds: string[]): Promise<ApprovalRow | null>;
+  /** Paging phase 1c: the requests with these ids and of these kinds (no lock), however many newer requests there are. An id missing from the
+   *  answer names no request of this company and these kinds. */
+  approvalsById(ids: string[], kinds: string[]): Promise<ApprovalRow[]>;
+  /** Paging phase 1c: pending requests of these kinds, oldest first: those that ran out (`expired`) or those still open, at most `limit`. */
+  pendingApprovals(kinds: string[], expired: boolean, limit: number): Promise<ApprovalRow[]>;
   vote(id: string, reason: string): Promise<void>;
   setApproval(id: string, status: ApprovalStatus, reason?: string): Promise<void>;
   /** An in-app notice for one person, about this company (phase 4a: it shows in their feed while they work in it), with the internal page
@@ -169,6 +187,8 @@ export class PgWsStore implements WsStore {
           },
           approvals: (kinds) => loadApprovals(q, actor.tenantId, undefined, kinds),
           async approval(id, kinds) { return /^[0-9a-f-]{36}$/i.test(id) ? (await loadApprovals(q, actor.tenantId, id, kinds))[0] ?? null : null; },
+          approvalsById: (ids, kinds) => loadWsApprovalsById(q, actor.tenantId, ids, kinds),
+          pendingApprovals: (kinds, expired, limit) => loadWsPendingApprovals(q, actor.tenantId, kinds, expired, now, limit),
           async vote(id, reason) {
             try { await q.query("insert into approval_votes (approval_id, by_user, at_ms, reason) values ($1, $2, $3, $4)", [id, actor.id, now, reason]); }
             catch (e) { if (e instanceof UpstreamError && e.code === "42501") throw new WsRefused("Segregation of duties: you cannot approve this request."); throw e; } // the database's own guard (0003)
@@ -210,6 +230,15 @@ export class PgWsStore implements WsStore {
   }
 }
 
+/** Code-point order, as the database's "C" collation compares text (UTF-8 bytes): never the locale's order. */
+export const cmpC = (a: string, b: string): number => {
+  for (let i = 0, j = 0; i < a.length && j < b.length;) {
+    const x = a.codePointAt(i)!, y = b.codePointAt(j)!; if (x !== y) return x < y ? -1 : 1;
+    i += x > 0xffff ? 2 : 1; j += y > 0xffff ? 2 : 1;
+  }
+  return a.length === b.length ? 0 : a.length < b.length ? -1 : 1;
+};
+const byCreated = (a: { createdAt: number; id: string }, b: { createdAt: number; id: string }) => a.createdAt - b.createdAt || cmpC(a.id, b.id);
 /** A stand-in row, with the stamps the database keeps (0008, 0025). */
 interface MemRow { tenantId: string; kind: string; id: string; data: unknown; version: number; created: number; createdBy?: string | null; updated?: number; updatedBy?: string | null; deleted?: number; backfilled?: boolean }
 /** In-memory workspace storage for the server tests. A unit of work that throws leaves nothing behind (its company's state is restored). */
@@ -264,8 +293,16 @@ export class MemoryWsStore implements WsStore {
         st.requests.unshift(row); pending.push(entry(actor, now, `approval.${a.kind}.requested`, `${a.title} (${id})`, "Approval", false, track.claim(`approval.${a.kind}.requested`, `${a.title} (${id})`, { record: approvalRecord(a) })));
         return structuredClone(row);
       },
-      async approvals(kinds) { return structuredClone(st.requests.filter((r) => r.tenantId === actor.tenantId && kinds.includes(r.kind))); },
+      async approvals(kinds) { return structuredClone(st.requests.filter((r) => r.tenantId === actor.tenantId && kinds.includes(r.kind)).slice(0, 200)); }, // as the database: the newest 200
       async approval(id, kinds) { const r = st.requests.find((x) => x.id === id && x.tenantId === actor.tenantId && kinds.includes(x.kind)); return r ? structuredClone(r) : null; },
+      async approvalsById(ids, kinds) {
+        const want = new Set(ids.filter((x) => typeof x === "string").map((x) => x.toLowerCase()));
+        return structuredClone(st.requests.filter((r) => r.tenantId === actor.tenantId && kinds.includes(r.kind) && want.has(r.id.toLowerCase())).sort(byCreated));
+      },
+      async pendingApprovals(kinds, expired, limit) {
+        return structuredClone(st.requests.filter((r) => r.tenantId === actor.tenantId && kinds.includes(r.kind) && r.status === "Pending" && (expired ? r.expiresAt <= now : r.expiresAt > now))
+          .sort(byCreated).slice(0, Math.max(1, Math.min(10_000, Math.floor(limit)))));
+      },
       async vote(id, reason) {
         const r = st.requests.find((x) => x.id === id)!;
         if (r.requestedBy === actor.id || r.forbidIds.includes(actor.id)) throw new WsRefused("Segregation of duties: you cannot approve this request."); // the database trigger's rule

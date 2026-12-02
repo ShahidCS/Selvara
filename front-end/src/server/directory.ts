@@ -333,6 +333,35 @@ export async function loadApprovals(q: Tx, tenantId: string | null, id?: string,
     where ${tenantId ? "a.tenant_id = $1 and a.domain = 'ws'" : "a.tenant_id is null and $1::uuid is null and a.domain = 'admin'"} and ($2::uuid is null or a.id = $2)
       and ($3::text[] is null or a.kind = any($3::text[]))
     order by a.created_ms desc limit 200 ${id ? "for update of a" : ""}`, [tenantId, id ?? null, kinds ?? null]);
+  return approvalRows(q, rows);
+}
+/** At most this many ids in one statement (callers may pass more: they are looked up in chunks). */
+const BY_ID_CHUNK = 500;
+const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Paging phase 1c: a company's workspace requests (domain ws) with these ids and of these kinds, without a lock and without the newest-200
+ *  window of `loadApprovals`: a request a record names is found however many newer requests there are. An id that is not a uuid, or names no
+ *  request of this company and these kinds, is left out (row level security also binds the company). */
+export async function loadWsApprovalsById(q: Tx, tenantId: string, ids: string[], kinds: string[]): Promise<ApprovalRow[]> {
+  const want = [...new Set(ids.filter((x) => typeof x === "string" && UUID_SHAPE.test(x)).map((x) => x.toLowerCase()))];
+  const out: ApprovalRow[] = [];
+  for (let i = 0; i < want.length; i += BY_ID_CHUNK) {
+    const rows = await q.query(`select a.*, coalesce(p.person, '') as requester from approvals a left join profiles p on p.id = a.requested_by
+      where a.tenant_id = $1 and a.domain = 'ws' and a.id = any($2::uuid[]) and a.kind = any($3::text[]) order by a.created_ms, a.id`, [tenantId, want.slice(i, i + BY_ID_CHUNK), kinds]);
+    out.push(...(await approvalRows(q, rows)));
+  }
+  return out;
+}
+/** Paging phase 1c: a company's pending workspace requests of these kinds, oldest first: those that ran out (`expired`: expires_ms <= now) or
+ *  those still open (expires_ms > now), at most `limit`. Uses the (tenant_id, status, created_ms) index; never the newest-200 window. */
+export async function loadWsPendingApprovals(q: Tx, tenantId: string, kinds: string[], expired: boolean, now: number, limit: number): Promise<ApprovalRow[]> {
+  const rows = await q.query(`select a.*, coalesce(p.person, '') as requester from approvals a left join profiles p on p.id = a.requested_by
+    where a.tenant_id = $1 and a.domain = 'ws' and a.status = 'Pending' and a.kind = any($2::text[])
+      and (($3::boolean and a.expires_ms <= $4) or (not $3::boolean and a.expires_ms > $4))
+    order by a.created_ms, a.id limit $5`, [tenantId, kinds, expired, now, Math.max(1, Math.min(10_000, Math.floor(limit)))]);
+  return approvalRows(q, rows);
+}
+/** The requests' rows with their votes, as the server uses them. */
+async function approvalRows(q: Tx, rows: Record<string, unknown>[]): Promise<ApprovalRow[]> {
   if (!rows.length) return [];
   const votes = await q.query(`select v.approval_id, v.by_user, coalesce(p.person, '') as person, v.at_ms, v.reason from approval_votes v left join profiles p on p.id = v.by_user
     where v.approval_id = any($1::uuid[]) order by v.at_ms`, [rows.map((r) => r.id)]);
