@@ -711,7 +711,7 @@
         "owner": "Y",
         "analyst": "C",
         "employee": "C",
-        "auditor": "N",
+        "auditor": "C",
         "vendor": "N",
         "viewer": "N"
       },
@@ -720,12 +720,12 @@
         "owner": "Same as admin.",
         "analyst": "Only a request assigned to them, with their own uploads only; anything else is 404.",
         "employee": "Same as analyst.",
-        "auditor": "Refused (403)."
+        "auditor": "Phase 4c: only the requests they made, in their live scope; their pages are under Evidence (/ws/evidence/ER-n), as they have no My Work."
       },
       "sources": [
         {
           "file": "front-end/src/server/ws/evidenceRequests.ts",
-          "find": "const sees = (a: { id: string; role: string }, x: EvidenceRequest) => erLibrary(a.role) || x.assigneeId === a.id || x.requesterId === a.id;",
+          "find": "const sees = (a: { id: string; role: string }, x: EvidenceRequest, scope: AuditorScope | null) =>",
           "what": "who sees a request"
         }
       ]

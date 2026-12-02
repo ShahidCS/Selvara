@@ -1137,14 +1137,15 @@
         "owner": "Y",
         "analyst": "N",
         "employee": "N",
-        "auditor": "N",
+        "auditor": "C",
         "vendor": "N",
         "viewer": "N"
       },
       "notes": {
         "admin": "WS4: an evidence request for this control to an eligible colleague (never themselves), with a due date and instructions; also the bulk action, one request per selected control.",
         "owner": "Same as admin.",
-        "analyst": "Before phase 4b analysts could send the owner a notice; requesting evidence now needs a company admin or owner."
+        "analyst": "Before phase 4b analysts could send the owner a notice; requesting evidence now needs a company admin or owner.",
+        "auditor": "Phase 4c: only for a control shared with their live engagement (404 otherwise, also per control through the bulk action, which their screens do not offer)."
       },
       "sources": [
         {
@@ -1155,7 +1156,7 @@
         {
           "file": "front-end/src/server/ws/evidenceRequests.ts",
           "find": "refuse(erRequestBlock(me.role));",
-          "what": "company admins and owners"
+          "what": "company admins, owners and external auditors (in scope)"
         },
         {
           "file": "front-end/src/server/ws/exports.ts",
@@ -1192,7 +1193,7 @@
         },
         {
           "file": "front-end/src/server/ws/activity.ts",
-          "find": "if (!activityRoleAllowed(c.actor.role, kind) || !modAllowed(c.actor.role, k.mod)) return err(403, \"Not permitted.\");",
+          "find": "if (!activityRoleAllowed(c.actor.role, kind) || !activityModAllowed(kind, (m) => modAllowed(c.actor.role, m))) return err(403, \"Not permitted.\");",
           "what": "403 for a role without the whole record's view or the module"
         },
         {

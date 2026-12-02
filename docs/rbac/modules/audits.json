@@ -1223,7 +1223,7 @@
         },
         {
           "file": "front-end/src/server/ws/activity.ts",
-          "find": "if (!activityRoleAllowed(c.actor.role, kind) || !modAllowed(c.actor.role, k.mod)) return err(403, \"Not permitted.\");",
+          "find": "if (!activityRoleAllowed(c.actor.role, kind) || !activityModAllowed(kind, (m) => modAllowed(c.actor.role, m))) return err(403, \"Not permitted.\");",
           "what": "403 for a role without the whole record's view or the module"
         },
         {

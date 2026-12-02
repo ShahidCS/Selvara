@@ -77,3 +77,5 @@ Everything above is UI + service (mock) only; the API must authorise per audit a
 ### Open questions
 1. Auditors can only act on engagements whose lead is them; seed has M. Blake on AUD-01/AUD-04. Intended, or any external auditor of the firm?
 2. Analyst previously managed audits; now read-only because management is admin/owner. Analyst has no audits module access today anyway.
+
+**Phase 4c (WS4, owner decision 1)**: while their access to an engagement is live, its **External Auditor** may request evidence for the controls shared with it and the requirements of its framework (from the control, the requirement or Evidence › Requests). Ending the access, or the engagement's last day, removes their requests from their view at once. The auditor never reviews the evidence; the company's people do (SOD_MATRIX section 20).

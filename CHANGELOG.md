@@ -4,6 +4,21 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+Phase 4c: owner decisions 1, 3 and 5 on evidence requests (WS4). No migration (the schema stays at 27; the new setting is kept with the existing evidence request settings in `ws_records`); no new secret, environment setting, route or dependency. Changed routes: `POST /api/ws/evidence-requests` (and the control route and bulk action) accept an External Auditor; `GET /api/ws/data/evidence-requests` and `GET`/`POST /api/ws/evidence-request-settings` carry `overdueAt`; `GET /api/ws/activity/evidence-request/<id>` and `GET /api/files/evidence-request/...` answer an auditor for their own requests.
+
+### Security
+- **External Auditors request evidence within their engagement** (decision 1, CONTROLS ACC-32, SOD_MATRIX section 20): an auditor may request evidence for a control shared with, or a requirement of the framework of, an engagement whose access is live for them; anything else is "not found" (404) and without a live engagement the request is refused (403), also per control in the Controls bulk action. The scope is the existing `auditorScope`. They choose the assignee from names with opaque references (they still never receive member ids or the member list). They see only the requests they made, while in scope: the list, the page, its Activity and the files submitted for it (never drafts), not the Evidence library. Risk Analysts still cannot request.
+- **The auditor is never the reviewer** (independence): when their request is submitted the reviewer is the control's owner if that person may review evidence (an active Company Admin or Owner) and is neither a contributor nor the assignee; otherwise none is named, every company admin is told, and My Work lists "Assign a reviewer" for company admins (`evidence.reviewer.assigned` / `evidence.reviewer.unassigned`). An auditor never accepts or returns evidence. They may reassign or cancel their own requests with a reason.
+
+### Added
+- **When Overdue starts** (decision 3, CONTROLS GOV-07): Evidence › Requests has "Overdue starts" beside the reminder, for company admins: the end of the due day (default, as before) or a time of day (24-hour, 00:00 to 23:59) in the company's time zone (UTC when none is set). Audited with before and after (`evidence.request.settings.changed`, changes `overdueAt`). It applies to requests made, or given a new due date, after the change; existing requests keep their deadline. The request page shows the exact deadline ("4 Dec 2026, 17:00 PKT") when a time is set. A due date of today whose set time has already passed is refused. The reminder lead time is unchanged.
+- An auditor's Evidence page has a Requests view with the requests they made; their request pages are at `/ws/evidence/ER-n`. A requirement on a framework page offers Request evidence for the requirement itself. Evidence without a reviewer offers Assign reviewer on its page.
+
+### Changed
+- **One open request per person and control or requirement** (decision 5, unchanged rule): the refusal now names and links the open request ("... already has an open request for this evidence: ER-3 (/ws/work/ER-3)."), and the Controls bulk action lists such controls as skipped with that reason and link.
+
+**Deploy notes (phase 4c; staging first, then production; after phase 4b):** no migration and nothing to run or set. Behaviour people will notice: External Auditors with live access see Request evidence on shared controls and their engagement's requirements, and a Requests view under Evidence; company admins see "Overdue starts" in Evidence › Requests and may get "Assign a reviewer" tasks for evidence answering an auditor's request. Existing requests keep their deadlines.
+
 Phase 4b: the evidence request screens (WS4) and one count of what is waiting for each person (WS9, owner decision D12). No migration (the schema stays at 27, after phase 4a); no new setting, secret or dependency. New route: `GET /api/ws/data/actionable` and the bulk action `POST /api/ws/bulk/controls.request-evidence`. Removed: `GET /api/ws/data/work`, and the `tasks` of `GET /api/ws/data/me`. Changed: `POST /api/ws/controls/<id>/evidence-request` now creates an evidence request (it needs the assignee, the due date and the instructions).
 
 ### Added
