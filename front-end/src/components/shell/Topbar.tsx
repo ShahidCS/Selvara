@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { articleById } from "@/data/helpArticles";
 import { hasTour, startTour } from "@/components/kit/Tour";
 import { ElevationChip, ServerElevationChip } from "@/components/kit/admin/ElevationChip";
@@ -15,6 +16,8 @@ import { useGo, useRoute } from "@/lib/route";
 import { useLayer } from "./LayerProvider";
 import Link from "next/link";
 import { NotificationsBody } from "./NotificationsPanel";
+
+import { refreshNotices, useNoticeFeed } from "@/services/notices";
 import { openShortcuts } from "./Shortcuts";
 
 /** Labels for the last breadcrumb segment of a form page (`/ws/policies/P-1/edit`, `/ws/controls/C-1/exception`, `/ws/controls/test/new`). */
@@ -34,7 +37,15 @@ export function Topbar() {
   const me = roleOf(roleId);
   // the Help centre and Your account belong to no space: platform staff see them in the Admin Console's terms
   const space = route.space === "admin" || (route.space === "auth" && !me.spaces.includes("ws")) ? "admin" : "ws";
-  const unread = unreadCount(notificationsFor(roleId, space));
+  const feed = useNoticeFeed();
+  // production (phase 4a): the server's feed and its unread count, refreshed every minute while the shell is open; the demo derives its own
+  const unread = API_ON ? feed.unread : unreadCount(notificationsFor(roleId, space));
+  useEffect(() => {
+    if (!API_ON) return;
+    void refreshNotices();
+    const t = window.setInterval(() => { if (document.visibilityState === "visible") void refreshNotices(); }, 60_000);
+    return () => window.clearInterval(t);
+  }, [roleId, company?.ref]);
   const canAsk = modAllowed(roleId, "ws", "assistant");
   const [title] = TITLE[route.mod] || [route.mod];
   const homeHref = space === "admin" ? "/admin/customers" : "/ws/overview";
@@ -127,9 +138,9 @@ export function Topbar() {
       </div>
       {space === "admin" ? (API_ON ? <ServerElevationChip /> : <ElevationChip />) : null}
       {canAsk ? <button className="icon-btn ask-ai" aria-label="Ask AI (Command or Ctrl J)" title="Ask AI (⌘J)" onClick={() => { setModState("assistant.from", window.location.pathname); go("/ws/assistant"); }}><AiMark size={20} /></button> : null}
-      {API_ON ? null : <button className="icon-btn nbell" aria-label={unread ? `Notifications, ${unread > 9 ? "9+" : unread} unread` : "Notifications"} title="Notifications" aria-haspopup="dialog" onClick={openNotifications}>
+      <button className="icon-btn nbell" aria-label={unread ? `Notifications, ${unread > 9 ? "9+" : unread} unread` : "Notifications"} title="Notifications" aria-haspopup="dialog" onClick={openNotifications}>
         <Icon name="bell" />{unread ? <span className="nbadge" aria-hidden="true">{unread > 9 ? "9+" : unread}</span> : null}
-      </button>}
+      </button>
       {waiting && route.space === "ws" ? <button className="appr-pill" onClick={() => go("/ws/work?tab=tasks")} aria-label={`${waiting} approval${waiting === 1 ? "" : "s"} waiting for you`}><span aria-hidden="true" style={APPR_ICON}><Icon name="check" width={18} height={18} /></span><span className="appr-t">{waiting} approval{waiting === 1 ? "" : "s"} waiting</span></button> : null}
       <button className="icon-btn" aria-label="Help" title="Help" aria-haspopup="menu" onClick={helpMenu}><Icon name="help" /></button>
       <div className="top-div" aria-hidden="true" />

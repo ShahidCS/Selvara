@@ -20,6 +20,7 @@ import { appStore, bumpData, createStore } from "@/lib/store";
 import { clearG6, G6, g6Settings } from "@/lib/g6";
 import { clearG7, g7 } from "@/lib/g7";
 import { ApiError, apiFetch, API_BASE, netFetch, UPLOAD_TIMEOUT_MS } from "./http";
+import { clearNotices, refreshNotices } from "./notices";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export interface WsMember { id: string; name: string; role: string }
@@ -174,6 +175,7 @@ function clearAll() {
   fill(RISK_PARTIES, []); fill(RISK_SNAPSHOTS, []); fill(RISK_ENT, []); fill(RISK_LIVE_AUDITS, []); fill(SCHED_PACKS, []); fill(VENDOR_REQS, []);
   approvals.set((s) => ({ list: s.list.filter((a) => !SERVER_KINDS.includes(a.kind)) }));
   wsMeta.set({ members: [], library: [], loaded: {}, tasks: [], work: null });
+  clearNotices();
 }
 /** Loads every server module the person's role may open. Safe to call often: concurrent calls share one load. */
 export function loadWorkspace(): Promise<void> {
@@ -198,7 +200,7 @@ export function loadWorkspace(): Promise<void> {
       wsMeta.set({ members, loaded, error: failed.length ? `Could not load ${failed.join(", ")}${why ? ` (${why})` : ""}. Reload the page to try again.` : "" });
     } catch (e) {
       wsMeta.set({ error: e instanceof ApiError && e.status > 0 && e.status < 500 ? e.message : "Could not load your workspace. Reload the page to try again." });
-    } finally { inflight = null; wsMeta.set({ loading: false }); bumpData(); }
+    } finally { inflight = null; wsMeta.set({ loading: false }); bumpData(); void refreshNotices(); /* phase 4a: a change may have told someone; the bell follows */ }
     // the company or role changed while loading: load again for the current one (the first result is replaced)
     if (`${appStore.get().company?.ref ?? ""}|${appStore.get().role}` !== key) await loadWorkspace();
   })();
