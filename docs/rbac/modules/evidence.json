@@ -131,6 +131,7 @@
     "WS4: **Company Admin or Owner** opens Evidence › Requests: every request with its status (Open, Submitted, Accepted, Returned, Cancelled, Overdue); a company admin sets the reminder (0 to 14 days before the due date) and, phase 4c, when Overdue starts (the end of the due day or a time of day, in the company's time zone; for requests made or given a new due date from then on) → audited `evidence.request.settings.changed` with before and after",
     "Phase 4c: **External Auditor** requests evidence for a control shared with, or a requirement of the framework of, their live engagement (from the control, the requirement or Evidence › Requests) → the assignee is told as for any request → the auditor finds the requests they made in Evidence › Requests (pages under `/ws/evidence/ER-n`) → on submission the control's owner reviews when allowed, otherwise a company admin assigns a reviewer → audited `evidence.request.created` (\"external auditor\"), `evidence.reviewer.assigned` or `evidence.reviewer.unassigned`",
     "Phase 4c follow-up: **External Auditor** asks a person for evidence they already have an open request for (made by someone else) → the auditor joins that request as a co-requester (their instructions shown as a note; the earlier due date wins until it is submitted) → the assignee and the requester are told → audited `evidence.request.joined`; a co-requester may withdraw with a reason (`evidence.request.withdrawn`)",
+    "Phase 4c follow-up 3: **Company Admin** opens an open evidence request → Add auditor: chooses an External Auditor with a live engagement (every control and requirement the request names, or its engagement, must be in that auditor's live scope) and an optional note → the auditor becomes a co-requester (the due date does not change), is told in the app and by email (title, due date and link only), the assignee and the requester in the app → audited `evidence.request.coRequester.added`; a Company Admin removes an auditor an admin added, with a reason (the auditor no longer sees the request) → audited `evidence.request.coRequester.removed`",
     "Phase 4c follow-up: **External Auditor** (their live engagement) or **Company Admin or Owner** (any engagement not complete) requests evidence for the engagement itself, with a title (from the engagement page) → the assignee submits → the evidence is shared with the engagement (`audit.shared.added`) → for an auditor's request a Company Admin assigns a reviewer"
   ],
   "sod": [
@@ -140,7 +141,8 @@
     "A single file can be removed by one admin or owner only before the evidence is accepted (it is deleted from storage at once); accepted evidence keeps its files, since v0.4.6 (GAP-010, fixed).",
     "WS4 evidence requests: the requester is never the assignee; the evidence a request produces is reviewed by someone who neither contributed to it (the existing rule) nor is the request's assignee (also refused when assigning a reviewer); only the requester reassigns or cancels it, with a reason.",
     "Phase 4c: an External Auditor who requests evidence is never its reviewer and never accepts or returns it (independence); the reviewer is the control's owner when that person may review evidence and is neither a contributor nor the assignee, otherwise a company admin assigns one. The auditor requests only within their live engagement scope and sees only their own requests.",
-    "Phase 4c follow-up: a co-requester (an External Auditor) is never the reviewer and never reassigns or cancels the request; for an auditor's engagement-level request no control owner exists, so no reviewer is named until a Company Admin assigns one."
+    "Phase 4c follow-up: a co-requester (an External Auditor) is never the reviewer and never reassigns or cancels the request; for an auditor's engagement-level request no control owner exists, so no reviewer is named until a Company Admin assigns one.",
+    "Phase 4c follow-up 3: only a Company Admin (never an Owner, Risk Analyst, Employee or the auditor) adds an External Auditor to an open request as a co-requester, and only within that auditor's live engagement scope; never the requester or one already on it; the due date never changes. Only a Company Admin removes one an admin added (an auditor who joined themselves withdraws). Only a Company Admin (not an Owner) cancels an External Auditor's engagement-level request once its engagement has ended. A co-requester added by an admin is still never the reviewer."
   ],
   "deletion": [
     "Evidence item: soft delete only, through four-eyes; the row keeps deleted_ms and the database refuses any later change (no restore); a tombstone records requester, approver, reason and each file's name, size and SHA-256.",
@@ -178,6 +180,11 @@
       "trigger": "Phase 4c follow-up: an external auditor joined a request; a co-requester withdrew; submission, return, acceptance, Overdue, reassignment or cancellation of a request someone joined",
       "recipients": "the assignee and the requester (join, withdraw); the co-requesters (the rest)",
       "channel": "in-app notice; the assignee's email (title, due date and link only) only when the due date moved earlier"
+    },
+    {
+      "trigger": "Phase 4c follow-up 3: a company admin added an external auditor to a request as a co-requester, or removed one",
+      "recipients": "the auditor, the assignee and the requester",
+      "channel": "in-app notice (the removed auditor's has no link); the added auditor's email (title, due date and link only)"
     }
   ],
   "auditEvents": [
@@ -225,6 +232,11 @@
       "event": "evidence.request.joined / evidence.request.withdrawn",
       "when": "Phase 4c follow-up: an external auditor joins an open request, or withdraws from it",
       "fields": "actor, user id, server time, record evidence-request <id>, changes (due date before and after when it moved; co-requesters by user id before and after)"
+    },
+    {
+      "event": "evidence.request.coRequester.added / evidence.request.coRequester.removed",
+      "when": "Phase 4c follow-up 3: a company admin adds an external auditor to an open request as a co-requester (or adds one who withdrew or was removed again), or removes one an admin added",
+      "fields": "actor (the company admin), user id, server time, record evidence-request <id>, changes (co-requesters by user id before and after); the removal's reason in the target"
     },
     {
       "event": "audit.shared.added (engagement-level request)",
@@ -282,6 +294,10 @@
     {
       "q": "Can auditors download it and how?",
       "a": "Yes. An External Auditor can download the files of evidence items shared with an engagement assigned to them while their access is live (anything else answers 404). Since WS2 (phase 1b) the server itself serves the file (no storage link ever reaches the browser), for viewing in Selvara's viewer or as a download with the file name; each view and each download is audited when the file is served."
+    },
+    {
+      "q": "Can a company admin add an auditor to someone else's evidence request?",
+      "a": "Yes, a Company Admin only (not an Owner), phase 4c follow-up 3: Add auditor on an open request (Open, Returned, Submitted, Overdue) lists the External Auditors with a live engagement who are not already on it. The server adds one only when every control and requirement the request names (or its engagement) is inside that auditor's live scope, and otherwise says what is outside. The due date stays. The auditor is told in the app and by email (title, due date and link) and then sees the request like any co-requester; a Company Admin can remove them again with a reason, after which they no longer see it. An auditor who joined by themselves is not removed by an admin: they withdraw."
     }
   ],
   "demoDifferences": [
@@ -289,7 +305,7 @@
     "The demonstration compares the collector and contributors by display name; production by user id.",
     "The demonstration runs deletion through the browser's approvals engine and keeps tombstones in memory.",
     "The demonstration checks only the extension of the typed file name; there are no size, content or active-content checks and no storage.",
-    "Evidence requests: the demonstration compares co-requesters by display name and treats an engagement as live while its auditor access is granted and it is not complete; production by user id and by the access end date."
+    "Evidence requests: the demonstration compares co-requesters by display name and treats an engagement as live while its auditor access is granted and it is not complete; production by user id and by the access end date; a company admin's eligible auditors are the auditor personas whose engagement access is granted, named by display name (production: member ids from the request list)."
   ],
   "actions": [
     {
@@ -1350,7 +1366,7 @@
       },
       "notes": {
         "admin": "Only the requester, with a reason of at least 10 characters; reassigning while it waits for the assignee (not while submitted), cancelling while it is not finished. The old and new assignee and the co-requesters are told; unsubmitted drafts are discarded. Phase 4c follow-up: any company admin may also cancel an External Auditor's engagement-level request whose engagement is no longer live (the requester is told).",
-        "owner": "Only the requester, as admin (an owner does not cancel another person's engagement-level request).",
+        "owner": "Only the requester, as admin. An owner does not cancel an External Auditor's engagement-level request once its engagement has ended (a Company Admin only), nor another person's.",
         "auditor": "Phase 4c: their own requests only, while in their live scope, with a reason; the new assignee named by reference. A co-requester never reassigns or cancels."
       },
       "sources": [
@@ -1444,6 +1460,55 @@
       ]
     },
     {
+      "action": "Add or remove an External Auditor on an evidence request (co-requester)",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Phase 4c follow-up 3: a Company Admin only. Adds an active External Auditor of the company with a live engagement to an open request (Open, Returned, Submitted, Overdue), when every control and requirement it names (or its engagement) is in that auditor's live scope; refused, naming what is outside; never the requester or one already on it; an auditor who withdrew or was removed is reactivated. The due date does not change. Removes one an admin added, with a reason; the auditor then no longer sees it. Audited evidence.request.coRequester.added / .removed with before and after.",
+        "owner": "Refused (403): a Company Admin only.",
+        "analyst": "Refused (403).",
+        "employee": "Refused (403), also as the assignee.",
+        "auditor": "Refused (403): an auditor joins by requesting the same evidence, and withdraws; they never add or remove anyone."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/evidenceRequests.ts",
+          "find": "const me = c.actor; gate(me); refuse(erCoAdminBlock(me.role));",
+          "what": "a company admin only, before anything is read (add and remove)"
+        },
+        {
+          "file": "front-end/src/lib/evidenceRequests.ts",
+          "find": "export const erCoAdminBlock = ",
+          "what": "the shared role rule"
+        },
+        {
+          "file": "front-end/src/lib/evidenceRequests.ts",
+          "find": "export function erCoAddBlock(",
+          "what": "open request, External Auditor, not already on it, live engagement, everything it names in scope"
+        },
+        {
+          "file": "front-end/src/server/ws/evidenceRequests.ts",
+          "find": "const scope = await auditorScopeOf(t, who.id); const inScope = erInScopeOf(scope, x);",
+          "what": "the added auditor's own live scope"
+        },
+        {
+          "file": "front-end/src/lib/evidenceRequests.ts",
+          "find": "export const erCoRemoveBlock = ",
+          "what": "only an entry an admin added is removed"
+        }
+      ]
+    },
+    {
       "action": "View evidence requests",
       "extra": true,
       "cells": {
@@ -1462,7 +1527,7 @@
         "owner": "Same as admin.",
         "analyst": "Only the requests assigned to them, and in them only their own uploads and submissions; another company's or another person's request is 404.",
         "employee": "Same as analyst.",
-        "auditor": "Phase 4c: only the requests they made or joined as a co-requester, while the request's control and requirement (or its engagement) are in their live engagement scope; the files submitted for them, never drafts; no member ids; no Evidence library. When the engagement is no longer live the requests no longer exist for them."
+        "auditor": "Phase 4c: only the requests they made or joined as a co-requester (or a company admin added them to, until removed), while the request's control and requirement (or its engagement) are in their live engagement scope; the files submitted for them, never drafts; no member ids; no Evidence library. When the engagement is no longer live the requests no longer exist for them."
       },
       "sources": [
         {
