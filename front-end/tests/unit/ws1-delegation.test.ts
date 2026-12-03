@@ -4,7 +4,8 @@ import { MemoryAuth, MemoryStore } from "@/server/memory";
 import { MemoryDirectory } from "@/server/directory";
 import { MemoryPlatform } from "@/server/platform";
 import { MemorySupport } from "@/server/support";
-import { MemoryWsStore } from "@/server/ws/store";
+import { MemoryWsStore, type Actor } from "@/server/ws/store";
+import { SWEEP_MAX } from "@/server/ws/common";
 import { MemoryFileStore } from "@/server/ws/files";
 import { compose, type MailMessage } from "@/server/mail";
 import type { Deps } from "@/server/types";
@@ -216,6 +217,30 @@ describe("WS1: the delegate and every other admin or owner are told, in the app 
     expect(mail.map((m) => m.to).sort()).toEqual(["casey@northwind.example", "jordan@northwind.example", "owen@northwind.example"]);
     await call("GET", "ws/data/me", {}, jordan.cookie); await call("GET", "ws/data/policies", {}, owen2.cookie);
     expect(logged("delegation.expired")).toHaveLength(1); expect(ran(casey)).toHaveLength(1); expect(mail).toHaveLength(3); // told once
+  });
+  it("past SWEEP_MAX: each request records at most SWEEP_MAX expiries (paging phase 1b) and tells exactly those; one recorded earlier is never told", async () => {
+    const t0 = await team(); const { owen } = t0; const n = SWEEP_MAX + 10;
+    const sys: Actor = { id: "", name: "Test", role: "admin", tenantId: ACME, ip: "198.51.100.7" };
+    await d.ws.tx(sys, clock - 10 * DAY, async (t) => {
+      await t.insert("delegation", "DG-OLD", { id: "DG-OLD", from: "Old From", fromId: "old-from", to: "Old To", toId: "old-to", reason: "Earlier leave", createdAt: clock - 10 * DAY, until: clock - 9 * DAY, endedLogged: true });
+      for (let i = 1; i <= n; i++) await t.insert("delegation", `DG-${i}`, { id: `DG-${i}`, from: `From ${i}`, fromId: `from-${i}`, to: `To ${i}`, toId: `to-${i}`, reason: "Annual leave week", createdAt: clock - 10 * DAY, until: clock - DAY + i });
+    });
+    const priya = await again(t0.priya);
+    const ran = () => noticesOf(owen).filter((x) => /ran out at/.test(x.text)).map((x) => /^The delegation of (.+?)'s approvals/.exec(x.text)![1]);
+    const recorded = () => logged("delegation.expired").map((e) => e.recordId);
+    await call("GET", "ws/data/me", {}, priya.cookie);
+    expect(recorded()).toHaveLength(SWEEP_MAX);
+    expect(ran().sort()).toEqual(recorded().map((id) => `From ${id!.slice(3)}`).sort()); // exactly those this request recorded
+    // emailed to the same three admins and owners (each address's hourly email limit applies, as for every email), and only about those
+    const emailed = () => store.auditLog.filter((e) => ["email.sent", "email.rate_limited"].includes(e.action) && e.target.startsWith("delegation to ")).length;
+    expect(emailed()).toBe(3 * SWEEP_MAX);
+    expect(mail.filter((m) => m.subject.startsWith("Delegation ran out")).every((m) => recorded().some((id) => m.subject === `Delegation ran out: From ${id!.slice(3)} to To ${id!.slice(3)}`))).toBe(true);
+    await call("GET", "ws/data/me", {}, priya.cookie); // the next request continues
+    expect(recorded()).toHaveLength(n); expect(ran()).toHaveLength(n); expect(emailed()).toBe(3 * n);
+    await call("GET", "ws/data/me", {}, priya.cookie);
+    expect(recorded()).toHaveLength(n); expect(ran()).toHaveLength(n); expect(emailed()).toBe(3 * n); // told once
+    expect(ran()).not.toContain("Old From"); // recorded before this change: never told now
+    expect(mail.filter((m) => m.subject.startsWith("Delegation ran out")).map((m) => m.text).join("\n")).not.toMatch(/Old From/);
   });
   it("the email holds only the two names, the end time and the link: never the reason", async () => {
     const { jordan, casey } = await team();
