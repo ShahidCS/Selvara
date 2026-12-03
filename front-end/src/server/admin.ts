@@ -154,7 +154,7 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     const actor = { id: c.p.id, role: c.a.role };
     if (decision === "withdraw") return outcome(await d.plat.withdrawApproval(actor, id, d.now(), log(d, r, c)));
     const why = s(r.body.reason).trim(); const short = reasonBlock(why); if (short) return err(400, short);
-    const row = (await d.plat.approvals(c.p.id)).find((x) => x.id === id);
+    const row = await d.plat.approval(c.p.id, id); // paging phase 1c: by its id, never searched in the newest 200
     if (row?.payload.named && row.payload.named !== c.p.id) return err(403, `Only the named approver (${String(row.payload.namedName)}) can decide this request.`);
     return outcome(await d.plat.decideApproval(actor, id, decision === "approve", why, d.now(), log(d, r, c), (q, a, by) => applyGroup8(d, q, a, by, { id: c.p.id, name: c.p.person, ip: r.ip })));
   });

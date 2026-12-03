@@ -4,6 +4,21 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Paging phase 1c: four-eyes requests are looked up by their id, and every expired request is swept
+
+No migration (the schema stays at 27), no new route, setting, secret or dependency. The server read a company's four-eyes requests as one list of the newest 200 (`approvals`, unchanged, still what the screens' lists show) and some checks searched that list for a request a record names. A request pushed out of the window by 200 newer ones was taken as missing.
+
+#### Security
+- **A pending Board acceptance is no longer cancelled because 200 newer requests exist** (CONTROLS ACC-12; SOD_MATRIX section 3, Risk): the risk sweep took a request it could not find among the newest 200 as Withdrawn and dropped the acceptance waiting for verification; a staged risk import was removed the same way. Each request is now read by the id its record names (`WsTx.approvalsById`, no lock, in chunks of 500); one is taken as withdrawn only when the company has no such request. The same lookup now serves the control exception checks (one pending at a time; an approved exception that ran out is recorded once).
+- **The named super admin of a platform request is enforced however old the request is** (CONTROLS ACC-24; SOD_MATRIX section 3, MFA): the Admin Console checked the named approver on the request found among the platform's newest 200; a request outside that window was decided without the check. It is now read by its id (`Platform.approval`).
+- **Every pending request that ran out is marked Expired** (ACC-12): the sweep reads pending requests past their expiry by status (oldest first, 100 at a time, at most 500 per request; the rest on the next request), not among the newest 200, and returns what it marked, so an expired second approval of privileged access also expires its access request (read by the id the approval names) and an expired MFA reset or offboarding request writes its own entry.
+- **Open requests are read in full for markers and one-at-a-time checks** (`pendingOf`): a second MFA reset, offboarding, export block lift, export widening, step-up relaxing, report distribution, vendor, trust, AI, assistant or integration request is refused while an older one is open, "pause all agents" and the other withdrawals reach every open request, and My Work lists every request the person may decide. More than 2,000 open requests of one module's kinds is refused (`WsTooLarge`, 503, logged as `ws.read.too_large`), never cut short.
+
+#### Changed
+- The in-memory stand-ins (`MemoryWsStore`, `MemoryPlatform`) keep the database's newest-200 window for `approvals`, so the unit tests exercise what production does.
+
+**Deploy notes (paging phase 1c):** nothing to run. The first requests after the deploy may mark as Expired, as System, older requests that ran out but sat outside the newest 200 (at most 500 per request); each gets its usual `approval.<kind>.expired` entry.
+
 ### Phase 3c-1 (part c): exports with secret-looking values are refused and reviewed; exports cut at the store's limit say so
 
 Owner decisions 1 and 4 of phase 3c-1c. No migration (the schema stays at 27): review records are workspace records (`ws_records`, kind `export-flag`) and the blocks live in the company's existing export settings record (kind `export-settings`, field `flagBlocks`). No new environment variable, secret or dependency. New routes: `POST /api/ws/export-flags/<id>/<decision>` (`allow`, `refuse`, `block-person`, `block-company`) and `POST /api/ws/export-flags/unblock`; `GET /api/ws/export-settings` also returns the flags and the blocks. New four-eyes kind `export.secret.unblock` (decided through `POST /api/ws/four-eyes/<id>/<decision>`).

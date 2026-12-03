@@ -110,15 +110,20 @@ function finalize(t: WsTx, r: Risk, by: { id: string; name: string }) {
   log(t, r, `Board evidence ${p.board!.ref} verified by ${by.name}; risk accepted`);
 }
 
-/** Requests that ran out, pending acceptances whose request ended elsewhere, staged imports that ended, and acceptances past their date. */
+/** Requests that ran out, pending acceptances whose request ended elsewhere, staged imports that ended, and acceptances past their date. Each
+ *  request is read by the id its record names (paging phase 1c): one is taken as withdrawn only when the company truly has no such request,
+ *  never because newer requests pushed it out of the newest 200. */
 export async function sweepRisk(t: WsTx) {
   await sweepApprovals(t, RISK_KINDS);
-  const aps = await t.approvals(RISK_KINDS); const today = isoDayOf(t.now);
-  for (const rec of await t.list<Risk>("risk")) {
+  const today = isoDayOf(t.now);
+  const risks = await t.list<Risk>("risk"); const staged = await t.list<StagedImport>("risk-import");
+  const named = [...risks.map((x) => x.data.pendingAcceptance?.approvalId), ...staged.filter((x) => !x.data.applied).map((x) => x.data.approvalId)].filter((x): x is string => !!x);
+  const aps = new Map((await t.approvalsById(named, RISK_KINDS)).map((a) => [a.id, a]));
+  for (const rec of risks) {
     const r = rec.data; let changed = false;
     const p = r.pendingAcceptance;
     if (p) {
-      const a = aps.find((x) => x.id === p.approvalId);
+      const a = p.approvalId ? aps.get(p.approvalId) : undefined;
       const st = !a ? "Withdrawn" : a.status === "Pending" && a.expiresAt <= t.now ? "Expired" : a.status;
       if (st !== "Pending" && st !== "Approved") {
         delete r.pendingAcceptance; changed = true;
@@ -134,9 +139,9 @@ export async function sweepRisk(t: WsTx) {
     }
     if (changed) await save(t, rec);
   }
-  for (const rec of await t.list<StagedImport>("risk-import")) {
+  for (const rec of staged) {
     const x = rec.data; if (x.applied) continue;
-    const a = aps.find((y) => y.id === x.approvalId);
+    const a = aps.get(x.approvalId);
     if (!a || (a.status !== "Pending" && a.status !== "Approved") || a.expiresAt <= t.now && a.status === "Pending") { await t.remove("risk-import", rec.id, rec.version); }
   }
 }

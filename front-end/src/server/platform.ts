@@ -39,6 +39,9 @@ export interface Platform {
   /** Platform requests are decided by another platform super admin (one vote). */
   requestApproval(userId: string, a: NewPlatformApproval, at: number, entry: AuditRow): Promise<string>;
   approvals(userId: string): Promise<ApprovalRow[]>;
+  /** Paging phase 1c: one platform request by its id (null when there is none), however many newer requests there are: `approvals` holds only
+   *  the newest 200, so a check that needs a specific request (the named approver) reads it here. */
+  approval(userId: string, id: string): Promise<ApprovalRow | null>;
   decideApproval(actor: { id: string; role: string }, id: string, approve: boolean, reason: string, at: number, log: Log, extra?: ApplyExtra): Promise<Outcome>;
   withdrawApproval(actor: { id: string; role: string }, id: string, at: number, log: Log): Promise<Outcome>;
   /** Sets the link of a new company's pending admin invitation. Null when there is none (accepted, revoked, expired or not from the platform). */
@@ -130,6 +133,7 @@ export class PgPlatform implements Platform {
     });
   }
   async approvals(userId: string) { return this.tx(userId, (q) => loadApprovals(q, null)); }
+  async approval(userId: string, id: string) { return /^[0-9a-f-]{36}$/i.test(id) ? this.tx(userId, async (q) => (await loadApprovals(q, null, id))[0] ?? null) : null; }
   async decideApproval(actor: { id: string; role: string }, id: string, approve: boolean, reason: string, at: number, log: Log, extra?: ApplyExtra): Promise<Outcome> {
     return this.tx(actor.id, async (q) => {
       const a = (await loadApprovals(q, null, id))[0];
@@ -300,7 +304,8 @@ export class MemoryPlatform implements Platform {
     this.requests.unshift({ id, kind: a.kind, title: a.title, subject: a.subject, payload: a.payload, needs: 1, approverRoles: ["super"], forbid: a.forbid ?? [], requestedBy: userId, requestedByName: await this.person(userId), status: "Pending", createdAt: at, expiresAt: at + a.ttlMs, votes: [] });
     await this.store.audit({ ...entry, target: `${entry.target} (${id})` }); return id;
   }
-  async approvals() { return structuredClone(this.requests); }
+  async approvals() { return structuredClone(this.requests.slice(0, 200)); } // as the database: the newest 200
+  async approval(_userId: string, id: string) { const a = this.requests.find((x) => x.id === id); return a ? structuredClone(a) : null; }
   async decideApproval(actor: { id: string; role: string }, id: string, approve: boolean, reason: string, at: number, log: Log, extra?: ApplyExtra): Promise<Outcome> {
     const a = this.requests.find((x) => x.id === id);
     if (a && a.status === "Pending" && a.expiresAt <= at) { a.status = "Expired"; await this.store.audit(log(`approval.${a.kind}.expired`, `${a.title} (${a.id})`)); }
