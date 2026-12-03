@@ -352,12 +352,14 @@ export async function loadWsApprovalsById(q: Tx, tenantId: string, ids: string[]
   return out;
 }
 /** Paging phase 1c: a company's pending workspace requests of these kinds, oldest first: those that ran out (`expired`: expires_ms <= now) or
- *  those still open (expires_ms > now), at most `limit`. Uses the (tenant_id, status, created_ms) index; never the newest-200 window. */
+ *  those still open (expires_ms > now), at most `limit`. Uses the (tenant_id, status, created_ms) index; never the newest-200 window.
+ *  Hotfix (v0.4.12): the expired ones are read for the sweep, which marks them at once: they are locked, and rows another request is
+ *  sweeping or deciding are skipped (SKIP LOCKED), so concurrent requests never wait on each other's sweep or mark a request twice. */
 export async function loadWsPendingApprovals(q: Tx, tenantId: string, kinds: string[], expired: boolean, now: number, limit: number): Promise<ApprovalRow[]> {
   const rows = await q.query(`select a.*, coalesce(p.person, '') as requester from approvals a left join profiles p on p.id = a.requested_by
     where a.tenant_id = $1 and a.domain = 'ws' and a.status = 'Pending' and a.kind = any($2::text[])
       and (($3::boolean and a.expires_ms <= $4) or (not $3::boolean and a.expires_ms > $4))
-    order by a.created_ms, a.id limit $5`, [tenantId, kinds, expired, now, Math.max(1, Math.min(10_000, Math.floor(limit)))]);
+    order by a.created_ms, a.id limit $5${expired ? " for update of a skip locked" : ""}`, [tenantId, kinds, expired, now, Math.max(1, Math.min(10_000, Math.floor(limit)))]);
   return approvalRows(q, rows);
 }
 /** The requests' rows with their votes, as the server uses them. */
