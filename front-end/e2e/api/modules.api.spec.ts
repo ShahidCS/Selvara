@@ -1,6 +1,6 @@
 import { expect, test, type ConsoleMessage, type Page } from "@playwright/test";
 import { SERVER_READY, modAllowed } from "@/lib/rbac";
-import { ApiServer, type Failure } from "./apiServer";
+import { ApiServer, settle, type Failure } from "./apiServer";
 
 /* API-mode smoke test (hotfix after the v0.4.12 deploy). The demonstration build's suite never runs the production screens
    (NEXT_PUBLIC_API_MODE=http): this project serves them (playwright.config.ts, project "api", `next dev` in API mode) and answers /api from the
@@ -36,6 +36,7 @@ async function open(page: Page, to: string) {
 }
 async function start(page: Page) {
   await page.goto("/ws/work");
+  await settle(page);
   await expect(page.locator("main#content h1").first()).toBeVisible({ timeout: 60_000 });
 }
 

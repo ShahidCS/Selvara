@@ -2,7 +2,7 @@
    MemoryWsStore, the memory directory and platform), run inside the Playwright worker. The browser's /api requests are answered by it through
    page.route, so the production build's screens (NEXT_PUBLIC_API_MODE=http) are exercised against the real routes, their checks and their
    answers' shapes, with no database, no Supabase and no secret. Test-only: never imported by the app. Synthetic people and company only. */
-import type { Page, Route } from "@playwright/test";
+import { expect, type Page, type Route } from "@playwright/test";
 import { COOKIE, handle, type Req } from "@/server/core";
 import { MemoryAuth, MemoryStore } from "@/server/memory";
 import { MemoryDirectory } from "@/server/directory";
@@ -15,6 +15,16 @@ import { totpAt } from "@/lib/totp";
 
 export const PW = "Lantern-orbit-Quince-71";
 export interface Failure { method: string; path: string; status: number; error: string }
+/** A full load in a fresh browser goes through the sign-in page (the server confirms the session) on to the role's start page, sometimes
+ *  twice. Waits until the address has left the sign-in page and stayed the same for a second, so a navigation the test makes next is not
+ *  overtaken by a redirect that was already on its way (it made the export-permission test fail about half the time). */
+export async function settle(page: Page) {
+  let last = ""; let since = Date.now();
+  await expect.poll(() => {
+    const u = page.url(); if (u !== last) { last = u; since = Date.now(); }
+    return !new URL(u).pathname.startsWith("/login") && Date.now() - since >= 1_000;
+  }, { timeout: 60_000, intervals: [200] }).toBe(true);
+}
 
 export class ApiServer {
   readonly d: Deps; readonly auth: MemoryAuth; readonly store: MemoryStore; readonly dir: MemoryDirectory; readonly company: string;

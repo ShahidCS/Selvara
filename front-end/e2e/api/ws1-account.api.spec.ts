@@ -1,5 +1,5 @@
 import { expect, test, type ConsoleMessage, type Page } from "@playwright/test";
-import { ApiServer, PW } from "./apiServer";
+import { ApiServer, PW, settle } from "./apiServer";
 
 /* WS1 in the production screens (NEXT_PUBLIC_API_MODE=http) against the real server code over the in-memory stand-ins (apiServer.ts): My
    Work has Tasks and Policies only; the avatar menu opens Your account and its sections render from the server; old addresses open the right
@@ -11,6 +11,7 @@ const DEV_ONLY = /_clientMiddlewareManifest/;
  *  own navigation opens `to`, as a click does. */
 async function start(page: Page, to: string) {
   await page.goto("/ws/work");
+  await settle(page);
   await expect(page.locator("main#content h1").first()).toBeVisible({ timeout: 60_000 });
   await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => undefined);
   await push(page, to);
