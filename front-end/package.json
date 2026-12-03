@@ -1,6 +1,6 @@
 {
   "name": "selvara-front-end",
-  "version": "0.4.11",
+  "version": "0.4.12",
   "private": true,
   "description": "Selvara: governance, risk and compliance (GRC) platform. Next.js (Pages Router) app and server API",
   "scripts": {

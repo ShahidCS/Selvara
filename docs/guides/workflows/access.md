@@ -199,4 +199,4 @@ From the [gap report](../../rbac-gap-report.md):
 | GAP-041 | Medium | Fixed in v0.4.9 (#170) | Access inventory export is not audit-logged |
 | GAP-042 | Low | Open | UI offers recording and revoking one's own access |
 | GAP-089 | Medium | Fixed in v0.4.7 (#162) | Access reviews of privileged systems can be completed by their creator |
-| GAP-096 | High | Fixed in Unreleased (paging phases 1c and 1a) | An admin-level grant past the first 5,000 did not make its system privileged |
+| GAP-096 | High | Fixed in v0.4.12 (#197, #198) | An admin-level grant past the first 5,000 did not make its system privileged |

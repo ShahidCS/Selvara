@@ -1034,7 +1034,7 @@
       ],
       "risk": "M",
       "recommendation": "Read the agent's own newest decided runs for the window the rule needs.",
-      "fixed": "Unreleased (paging phases 1c and 1a)"
+      "fixed": "v0.4.12 (#197, #198)"
     }
   ]
 }
