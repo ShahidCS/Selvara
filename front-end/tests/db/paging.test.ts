@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Client } from "pg";
 import { type Db, dbFromEnv } from "@/server/db";
 import { PgPlatform } from "@/server/platform";
-import { PgWsStore, type Actor } from "@/server/ws/store";
+import { PgWsStore, cursorOf, type Actor, type Rec } from "@/server/ws/store";
 import { sweepApprovals } from "@/server/ws/common";
 import { sweepRisk } from "@/server/ws/risk";
 import { MemoryStore } from "@/server/memory";
@@ -19,6 +19,8 @@ import { WS_LIST_LIMIT } from "@/server/ws/store";
 import { offboardRecords, personOf, privileged } from "@/server/ws/people";
 import { adminSystems } from "@/server/ws/access";
 import { trackRecord } from "@/server/ws/assistant";
+import { actsAs, sweepDelegations } from "@/server/ws/delegation";
+import { followTests, testsOf } from "@/server/ws/assurance";
 import type { Deps } from "@/server/types";
 import { wsReadsContract } from "../unit/wsReadsContract";
 
@@ -180,6 +182,71 @@ describe.runIf(!!URL_)("paging phases 1c and 1a (Postgres)", () => {
       expect((await admin.query("select count(*)::int as n from public.ws_records where tenant_id = $1 and kind = 'grant' and deleted_ms is not null", [E])).rows[0].n).toBe(1);
       const e = await admin.query<{ record_kind: string; record_id: string }>("select record_kind, record_id from public.audit_log where tenant_id = $1 and action = 'access.revoked'", [E]);
       expect(e.rows).toEqual([{ record_kind: "grant", record_id: "G-LEAVER" }]);
+    });
+  });
+
+  describe("phase 1b: the remaining checks and sweeps past the list's limit (company E)", () => {
+    const alexE = () => me(alex, E, "Alex Kim");
+    const fill = (kind: string, n: number, data: string) => admin.query(`insert into public.ws_records (tenant_id, kind, id, data, created_ms, updated_ms)
+      select $1, $2, 'OLD-' || g, jsonb_build_object('id', 'OLD-' || g) || $3::jsonb, $4::bigint + g, $4::bigint + g from generate_series(1, $5::int) g`, [E, kind, data, T0 - 10_000_000, n]);
+    const now = T0 + 20_000_000; const HOUR = 3_600_000;
+    beforeAll(async () => {
+      await fill("delegation", WS_LIST_LIMIT, JSON.stringify({ from: "Other", fromId: "other", to: "Another", toId: "another", until: T0 - 1, endedLogged: true }));
+      await fill("trust-request", WS_LIST_LIMIT, JSON.stringify({ who: "old@other.example", whoId: "", status: "Denied", resourceId: "", atMs: T0 - 5_000_000 }));
+      await fill("trust-sub", WS_LIST_LIMIT, JSON.stringify({ email: "old@customer.example", token: "old-token-000000000000000" }));
+      await fill("evidence-request", WS_LIST_LIMIT, JSON.stringify({ status: "Accepted", assigneeId: "u-a", controlId: "CTL-OLD", dueAt: T0 - 9_000_000, notified: { reminder: null, overdue: null } }));
+      await fill("test", WS_LIST_LIMIT, JSON.stringify({ name: "Old", controls: ["CTL-OLD"], result: "Pass", items: [] }));
+      await fill("risk", WS_LIST_LIMIT, JSON.stringify({ title: "Old", status: "Open", history: [], actions: [] }));
+      await ws.tx(alexE(), now - 10, async (t) => {
+        await t.insert("delegation", "DG-ENDED", { id: "DG-ENDED", from: "Alex Kim", fromId: alex, to: "Blair Ng", toId: blair, reason: "Leave", createdAt: now - 10, until: now - 5 });
+        await t.insert("delegation", "DG-LIVE", { id: "DG-LIVE", from: "Blair Ng", fromId: blair, to: "Alex Kim", toId: alex, reason: "Leave", createdAt: now - 10, until: now + 86_400_000 });
+        for (let i = 1; i <= 3; i++) await t.insert("trust-request", `TR-N${i}`, { id: `TR-N${i}`, who: "reader@customer.example", whoId: "", status: "Pending", resourceId: "", atMs: now - 100 });
+        await t.insert("trust-sub", "v-newest", { email: "newest@customer.example", token: "newest-token-00000000000000" });
+        await t.insert("evidence-request", "ER-LATE", { id: "ER-LATE", status: "Open", assigneeId: "u-a", controlId: "CTL-A", dueAt: now - 1, notified: { reminder: null, overdue: null } });
+        await t.insert("evidence-request", "ER-SOON", { id: "ER-SOON", status: "Rejected", assigneeId: "u-a", controlId: "CTL-B", dueAt: now + HOUR, notified: { reminder: null, overdue: null } });
+        await t.insert("control", "CTL-A", { id: "CTL-A", title: "Backups", status: "Pass", ownerId: alex, map: {} });
+        await t.insert("test", "T-LAST", { id: "T-LAST", name: "Restore drill", controls: ["CTL-A"], result: "Fail", items: [] });
+        await t.insert("risk", "RK-ACC", { id: "RK-ACC", title: "Legacy", status: "Accepted", ownerId: alex, history: [], actions: [], acceptance: { by: "Alex Kim", until: "2020-01-01", score: 4 } });
+      });
+    });
+
+    it("the trust limits count the newest requests; unsubscribe finds subscriber #5,001 by its token; a fan-out cursor resumes past the first 5,000", async () => {
+      const r = await ws.tx(alexE(), now, async (t) => ({
+        lastHour: await t.count("trust-request", { who: "reader@customer.example", atMs: { gt: now - HOUR } }), pending: await t.count("trust-request", { status: "Pending" }),
+        sub: (await t.find("trust-sub", { token: "newest-token-00000000000000" })).map((x) => x.id), mailable: await t.count("trust-sub", { token: { gt: "" } }),
+      }));
+      expect(r).toEqual({ lastHour: 3, pending: 3, sub: ["v-newest"], mailable: WS_LIST_LIMIT + 1 });
+      const seen: string[] = []; let cursor: ReturnType<typeof cursorOf> | null = null;
+      for (let pass = 0; pass < 400 && seen.length <= WS_LIST_LIMIT; pass++) { // one batch per unit of work, as the update emails go
+        const b = await ws.tx(alexE(), now, async (t) => { let out: Rec[] = []; await t.scan("trust-sub", { token: { gt: "" } }, (x) => { out = x; return false; }, { batch: 1000, after: cursor }); return out; });
+        if (!b.length) break; seen.push(...b.map((x) => x.id)); cursor = cursorOf(b[b.length - 1]);
+      }
+      expect(seen).toHaveLength(WS_LIST_LIMIT + 1); expect(new Set(seen).size).toBe(WS_LIST_LIMIT + 1); expect(seen.at(-1)).toBe("v-newest");
+    });
+
+    it("the delegation sweep and acting as a delegate reach delegation #5,001", async () => {
+      expect(await ws.tx(alexE(), now, (t) => actsAs(t, t.actor, blair))).toMatchObject({ ok: true, onBehalfOf: "Blair Ng" });
+      await ws.tx(alexE(), now, (t) => sweepDelegations(t));
+      expect((await admin.query("select data->>'endedLogged' as e from public.ws_records where tenant_id = $1 and kind = 'delegation' and id = 'DG-ENDED'", [E])).rows[0].e).toBe("true");
+      expect((await admin.query("select count(*)::int as n from public.audit_log where tenant_id = $1 and action = 'delegation.expired'", [E])).rows[0].n).toBe(1);
+    });
+
+    it("the evidence request sweep's filters find requests #5,001 and #5,002, and only them", async () => {
+      const r = await ws.tx(alexE(), now, async (t) => ({
+        late: (await t.find("evidence-request", { status: { in: ["Open", "Rejected"] }, dueAt: { lte: now } })).map((x) => x.id),
+        soon: (await t.find("evidence-request", { status: { in: ["Open", "Rejected"] }, reminderSent: false, dueAt: { gt: now, lte: now + 2 * 86_400_000 } })).map((x) => x.id),
+        open: (await t.find("evidence-request", { assigneeId: "u-a", status: { in: ["Open", "Submitted", "Rejected", "Overdue"] }, controlId: "CTL-A" })).map((x) => x.id),
+      }));
+      expect(r).toEqual({ late: ["ER-LATE"], soon: ["ER-SOON"], open: ["ER-LATE"] });
+    });
+
+    it("a control follows test #5,001; the risk sweep records the expired acceptance on risk #5,001", async () => {
+      expect((await ws.tx(alexE(), now, (t) => testsOf(t, "CTL-A"))).map((x) => x.id)).toEqual(["T-LAST"]);
+      await ws.tx(alexE(), now, (t) => followTests(t, ["CTL-A"]));
+      expect((await admin.query("select data->>'status' as s from public.ws_records where tenant_id = $1 and kind = 'control' and id = 'CTL-A'", [E])).rows[0].s).toBe("Fail");
+      await ws.tx(alexE(), now, (t) => sweepRisk(t));
+      expect((await admin.query("select data->'acceptance'->>'expiredLogged' as e from public.ws_records where tenant_id = $1 and kind = 'risk' and id = 'RK-ACC'", [E])).rows[0].e).toBe("true");
+      expect((await admin.query("select target from public.audit_log where tenant_id = $1 and action = 'risk.acceptance.expired'", [E])).rows.map((x) => x.target)).toEqual(["RK-ACC: accepted by Alex Kim until 2020-01-01"]);
     });
   });
 });
