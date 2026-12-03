@@ -61,7 +61,9 @@ function Frame({ children }: { children: ReactNode }) {
   // the session and sent the real role and company: no redirect, no data request, no page
   const [confirmed, setConfirmed] = useState(API_MODE !== "http");
   useEffect(() => installTabKeys(), []); // arrow keys on every tab bar
-  useEffect(() => { loadPersisted(ROLES.map((r) => r.id)); if (API_MODE === "http") void confirmSession().then(setConfirmed); else { checkDemoSession(); loadDemoZones(); } }, []);
+  // both first checks keep why the session ended, as the later ones do: in production a 401 to this tab while it was signed in (the page and
+  // the person are read before it signs out, so the sign-in page says why)
+  useEffect(() => { loadPersisted(ROLES.map((r) => r.id)); if (API_MODE === "http") void confirmSession(() => keepForResume(snapshot(), "ended")).then(setConfirmed); else { checkDemoSession(); loadDemoZones(); } }, []);
   useEffect(() => {
     if (API_MODE === "http") return;
     const iv = setInterval(() => { if (appStore.get().signedIn) checkDemoSession(); }, 30_000);

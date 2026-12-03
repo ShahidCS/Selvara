@@ -63,6 +63,20 @@ describe("production sign-in", () => {
     expect(await auth.confirmSession()).toBe(false);
     expect(store.appStore.get().signedIn).toBe(false);
   });
+  it("why it signed out is kept only for a 401 to a tab that was signed in, before it signs out; a network error or another answer keeps nothing", async () => {
+    const run = async (r: () => Reply, signedIn: boolean) => {
+      store.appStore.set({ signedIn, role: "admin", who: signedIn ? "Alex Kim" : null }); reply = r;
+      const seen: boolean[] = []; // whether the tab was still signed in when the reason was kept
+      expect(await auth.confirmSession(() => seen.push(store.appStore.get().signedIn))).toBe(false);
+      expect(store.appStore.get().signedIn).toBe(false);
+      return seen;
+    };
+    expect(await run(() => ({ status: 401 }), true)).toEqual([true]); // the server ended it: kept once, while the page and person are known
+    expect(await run(() => { throw new TypeError("Failed to fetch"); }, true)).toEqual([]); // offline: not known to have ended
+    expect(await run(() => ({ status: 500 }), true)).toEqual([]);
+    expect(await run(() => ({ status: 403 }), true)).toEqual([]);
+    expect(await run(() => ({ status: 401 }), false)).toEqual([]); // never signed in on this tab: no session ended
+  });
 });
 
 describe("production sign-out", () => {

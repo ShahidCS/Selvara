@@ -75,8 +75,11 @@ export async function signOut(): Promise<void> {
   });
   local.signOut();
 }
-/** Production: confirms the server session on load (the cookie is HttpOnly, so only the server knows). False means signed out. */
-export async function confirmSession(): Promise<boolean> {
+/** Production: confirms the server session on load (the cookie is HttpOnly, so only the server knows). False means signed out.
+ *  `ended` runs, before this tab signs out, only when the server answers 401 to a tab that was signed in: the server ended the session (idle,
+ *  its limit, or ended elsewhere), so the sign-in page can say why. A network error, a time-out or any other answer is no such evidence and
+ *  records nothing (it would say "Your session ended" when it may not have); a tab that was not signed in has no session to end. */
+export async function confirmSession(ended?: () => void): Promise<boolean> {
   return mode(() => true, async () => {
     try {
       const r = await apiFetch<{ roleId: string; who: string | null; company?: Company | null; companies?: (Company & { role: string })[]; closing?: { exportUntil: number }; timeZone?: { user: string | null; company: string | null } }>("/auth/session");
@@ -84,7 +87,12 @@ export async function confirmSession(): Promise<boolean> {
       setZones({ user: r.timeZone?.user ?? null, company: r.timeZone?.company ?? null }); // WS7: the zone times are shown in
       return true;
     }
-    catch { local.signOut(false); return false; }
+    catch (e) {
+      // /auth/* answers are left out of the session-ended handler (services/http.ts MEMBER_401: a wrong password is a 401 too), so this check
+      // says why itself; NetworkError is status 0
+      if (e instanceof ApiError && e.status === 401 && store.get().signedIn) ended?.();
+      local.signOut(false); return false;
+    }
   });
 }
 
