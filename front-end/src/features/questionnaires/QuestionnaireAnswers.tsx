@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Chip, Empty, Icon } from "@/components/ui";
+import { Chip, Empty, Icon, Select } from "@/components/ui";
 import { ANSWER_LIB } from "@/lib/trustData";
 import { answersOf, sourceText, type QAnswer } from "@/features/questionnaires/services/questionnaires";
 
@@ -51,10 +51,10 @@ export function EditAnswer({ x, onSave, close }: { x: QAnswer; onSave: (v: { tex
     <>
       <p className="field help" style={{ marginTop: 0 }}>Question {x.n}: {x.q}. Now: {sourceText(x)}.</p>
       <div className="field"><label htmlFor="qa-lib">Use a library answer</label>
-        <select className="input" id="qa-lib" value={lib} onChange={(e) => { setLib(e.target.value); setErr(""); }}>
+        <Select id="qa-lib" value={lib} onChange={(e) => { setLib(e.target.value); setErr(""); }}>
           <option value="">No, I write the answer</option>
           {ANSWER_LIB.map((l, i) => <option key={l.id ?? i} value={String(i)}>{`${l.q.slice(0, 80)}${l.verified ? " (verified)" : ""}`}</option>)}
-        </select></div>
+        </Select></div>
       {!lib ? <div className="field"><label htmlFor="qa-text">Answer</label><textarea className="input" id="qa-text" data-focus rows={5} maxLength={4000} style={{ resize: "vertical" }} value={text} onChange={(e) => { setText(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "qa-err" : "qa-help"} />
         <p className="field help" id="qa-help">Recorded as written by you. You can then no longer review the send of this questionnaire.</p></div> : null}
       <p className="field help" id="qa-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>

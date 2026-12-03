@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Empty, FormActions, FormSection, Icon, Page } from "@/components/ui";
+import { Empty, FormActions, FormSection, Icon, Page, Select } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { useUnsavedGuard } from "@/hooks/useUnsavedGuard";
 import { wsLog } from "@/lib/audit";
@@ -38,7 +38,7 @@ export function AuditFormPage() {
         <FormSection n={1} title="Audit" note="What is being audited, and against which framework.">
           <div className="field"><label htmlFor="na-name">Audit name <Req /></label><input ref={ref} className="input" id="na-name" placeholder="e.g. PCI DSS readiness" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} aria-invalid={!!err} aria-describedby={err ? "na-err" : undefined} />
             {err ? <p className="errmsg" id="na-err" role="alert" style={{ margin: "4px 0 0" }}><Icon name="alert" /><span>{err}</span></p> : null}</div>
-          <div className="field"><label htmlFor="na-fw">Framework</label><select className="select" id="na-fw" value={fw} onChange={(e) => setFw(e.target.value)}>{svc.AUDIT_FWS.map((f) => <option key={f}>{f}</option>)}</select></div>
+          <div className="field"><label htmlFor="na-fw">Framework</label><Select id="na-fw" value={fw} onChange={(e) => setFw(e.target.value)}>{svc.AUDIT_FWS.map((f) => <option key={f}>{f}</option>)}</Select></div>
         </FormSection>
         <FormSection n={2} title="Auditor and scope" note="Who performs it and what it covers.">
           <div className="field"><label htmlFor="na-auditor">Auditor</label><input className="input" id="na-auditor" placeholder="e.g. Internal Audit" maxLength={120} value={auditor} onChange={(e) => setAuditor(e.target.value)} /></div>

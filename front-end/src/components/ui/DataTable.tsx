@@ -8,6 +8,7 @@ import {
   ALL, nextSort, pageInfo, pageWindow, queryRows, selectionState, toggleAll, toggleOne, type TableState,
 } from "@/lib/dataTable";
 import { Icon } from "./Icon";
+import { Select } from "./Select";
 
 export interface DTColumn<T> {
   key: string;
@@ -368,7 +369,7 @@ export function DataTable<T>(p: DataTableProps<T>) {
           <button className="pg-b" aria-label="Next page" disabled={info.page >= info.pages} onClick={() => patch({ page: info.page + 1 })}><Icon name="chevron" /></button>
         </nav>
         <label className="dt-rows">Rows
-          <select className="select" value={st.size} onChange={(e) => patch({ size: Number(e.target.value), page: 1 })}>{sizes.map((n) => <option key={n} value={n}>{n}</option>)}</select>
+          <Select compact inline value={st.size} onChange={(e) => patch({ size: Number(e.target.value), page: 1 })}>{sizes.map((n) => <option key={n} value={n}>{n}</option>)}</Select>
         </label>
       </div> : null}
     </div>

@@ -1,5 +1,5 @@
 import { Fragment, useState } from "react";
-import { Chip, DonutChart, Empty, Icon, KpiStrip, KpiTile, Page, ReqStatusPill, StatusChip, Table, type Segment, Facts } from "@/components/ui";
+import { Chip, DonutChart, Empty, Icon, KpiStrip, KpiTile, Page, ReqStatusPill, StatusChip, Table, type Segment, Facts, Select } from "@/components/ui";
 import { ANNEXA, DATA, FRAMEWORK_REQS, annexCovered, controlsForFw } from "@/lib/data";
 import { useModState, setModState } from "@/lib/store";
 import {
@@ -252,10 +252,10 @@ function ReqRow({ fwId, r }: { fwId: string; r: string[] }) {
             <div style={{ display: "flex", flexDirection: "column", gap: 8, borderTop: "1px dashed var(--line-2)", paddingTop: 10, marginTop: 2 }}>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "flex-end" }}>
                 <label className="field" style={{ flex: "1 1 240px", margin: 0 }}><span className="flab">Add or remove a control mapping</span>
-                  <select className="select" value={picked} onChange={(e) => setPick((p) => ({ ...p, [id]: e.target.value }))}>
+                  <Select value={picked} onChange={(e) => setPick((p) => ({ ...p, [id]: e.target.value }))}>
                     <option value="">Choose a control…</option>
                     {DATA.controls.map((c) => <option key={c.id} value={c.id}>{c.id} — {c.title}</option>)}
-                  </select></label>
+                  </Select></label>
                 <button className="btn btn-primary sm" onClick={doMap}>{pickedMapped ? "Unmap " + picked : "Map control"}</button>
               </div>
               {na ? <button className="btn btn-secondary sm" style={{ alignSelf: "flex-start" }} onClick={toggleNA}>Make applicable again</button> : (

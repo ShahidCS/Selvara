@@ -3,7 +3,7 @@
    either blocks (and explains what kind of data, where) or sends to the model. Answers are drafts: copy, mark reviewed. Questions and answers
    are not stored on the server; the thread lives in this browser tab only. */
 import { useEffect, useMemo, useState } from "react";
-import { AIPanel, Chip, Icon } from "@/components/ui";
+import { AIPanel, Chip, Icon, Select } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { DATA } from "@/lib/data";
 import { findPii } from "@/lib/pii";
@@ -119,9 +119,9 @@ export function AskServer({ scrollRef }: { scrollRef: React.RefObject<HTMLDivEle
         ))}</div> : <p className="field help" style={{ margin: 0 }}>None: only your question is sent.</p>}
         {viewing && !has(viewing) ? <div><button className="fchip" onClick={() => add([viewing])}><Icon name="plus" />Add {viewing.label} (the record you were viewing)</button></div> : null}
         {src ? <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
-          <div className="field" style={{ margin: 0 }}><label htmlFor="ask-mod">Module</label><select className="select" id="ask-mod" value={src.mod} onChange={(e) => { setMod(e.target.value); setPick(""); }}>{sources.map((x) => <option key={x.mod} value={x.mod}>{x.label}</option>)}</select></div>
-          <div className="field" style={{ margin: 0, flex: "1 1 220px" }}><label htmlFor="ask-rec">Record</label><select className="select" id="ask-rec" value={pick} onChange={(e) => setPick(e.target.value)}>
-            <option value="">{src.rows().length ? "Choose a record" : "No records yet"}</option>{src.rows().map((x: any) => <option key={x.id} value={String(x.id)} disabled={has(recOf(src.mod, x))}>{x.id} {nameOf(x)}</option>)}</select></div>
+          <div className="field" style={{ margin: 0 }}><label htmlFor="ask-mod">Module</label><Select id="ask-mod" value={src.mod} onChange={(e) => { setMod(e.target.value); setPick(""); }}>{sources.map((x) => <option key={x.mod} value={x.mod}>{x.label}</option>)}</Select></div>
+          <div className="field" style={{ margin: 0, flex: "1 1 220px" }}><label htmlFor="ask-rec">Record</label><Select id="ask-rec" value={pick} onChange={(e) => setPick(e.target.value)}>
+            <option value="">{src.rows().length ? "Choose a record" : "No records yet"}</option>{src.rows().map((x: any) => <option key={x.id} value={String(x.id)} disabled={has(recOf(src.mod, x))}>{x.id} {nameOf(x)}</option>)}</Select></div>
           <button className="btn btn-secondary sm" disabled={!pick || records.length >= max} onClick={() => { const x = src.rows().find((r: any) => String(r.id) === pick); if (x) add([recOf(src.mod, x)]); setPick(""); }}><Icon name="plus" />Add</button>
         </div> : null}
       </div></div>

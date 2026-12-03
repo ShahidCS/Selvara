@@ -1,13 +1,13 @@
 import { ANSWERS, MAX_COMMENT, type VendorFile, type VendorQuestion } from "@/features/vendorportal/lib/vendorSubmission";
-import { Icon } from "@/components/ui";
+import { Icon, Select } from "@/components/ui";
 import EvidenceUpload from "./EvidenceUpload";
 
 export function AnswerSelect({ qid, value, onChange }: { qid: string; value: string; onChange: (v: string) => void }) {
   return (
-    <select className="select" aria-label={`Answer for ${qid}`} value={value} onChange={(e) => onChange(e.target.value)} style={{ width: 170, height: "2.75rem", borderRadius: 999 }}>
+    <Select aria-label={`Answer for ${qid}`} value={value} onChange={(e) => onChange(e.target.value)} boxStyle={{ width: 170 }} style={{ height: "2.75rem", borderRadius: 999 }}>
       <option value="">Select an answer</option>
       {ANSWERS.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}
-    </select>
+    </Select>
   );
 }
 

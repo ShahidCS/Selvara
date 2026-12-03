@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Chip, Empty, FormActions, FormMessage, FormSection, Icon, Page } from "@/components/ui";
+import { Chip, Empty, FormActions, FormMessage, FormSection, Icon, Page, Select } from "@/components/ui";
 import { LayerFoot } from "@/components/shell/LayerProvider";
 import { useLayer } from "@/hooks/useLayer";
 import { useUnsavedGuard } from "@/hooks/useUnsavedGuard";
@@ -116,7 +116,7 @@ export function PaymentPage() {
         <FormMessage kind="note">Only the card type, the last four digits, the expiry and the name are kept. Never enter a full card number or a security code.</FormMessage>
         <FormSection n={1} title="Card" note="How it appears on your invoices.">
           <div className="grid2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-            <div className="field"><label htmlFor="pm-brand">Card type</label><select className="select" id="pm-brand" value={brand} onChange={(e) => setBrand(e.target.value)}>{svc.CARD_BRANDS.map((b) => <option key={b}>{b}</option>)}</select></div>
+            <div className="field"><label htmlFor="pm-brand">Card type</label><Select id="pm-brand" value={brand} onChange={(e) => setBrand(e.target.value)}>{svc.CARD_BRANDS.map((b) => <option key={b}>{b}</option>)}</Select></div>
             <div className="field"><label htmlFor="pm-last4">Last 4 digits</label><input ref={ref} className="input num" id="pm-last4" maxLength={4} inputMode="numeric" pattern="[0-9]{4}" placeholder="4242" autoComplete="off" value={last4} onChange={(e) => setLast4(e.target.value)} aria-invalid={!!errs.last4} aria-describedby={errs.last4 ? "pm-last4-err" : undefined} />
               {errs.last4 ? <FormMessage id="pm-last4-err">{errs.last4}</FormMessage> : null}</div>
             <div className="field"><label htmlFor="pm-exp">Expiry</label><input ref={expRef} className="input num" id="pm-exp" maxLength={7} placeholder="MM / YY" autoComplete="off" value={exp} onChange={(e) => setExp(e.target.value)} aria-invalid={!!errs.exp} aria-describedby={errs.exp ? "pm-exp-err" : undefined} />

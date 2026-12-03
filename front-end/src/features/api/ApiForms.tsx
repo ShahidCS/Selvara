@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Router from "next/router";
-import { Empty, FormActions, FormMessage, FormSection, Page } from "@/components/ui";
+import { Empty, FormActions, FormMessage, FormSection, Page, Select } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { useUnsavedGuard } from "@/hooks/useUnsavedGuard";
 import { wsLog } from "@/lib/audit";
@@ -47,8 +47,8 @@ export function NewKeyPage() {
       <div className="scroll rec-scroll"><form className="rec-form" onSubmit={submit} noValidate>
         <FormSection n={1} title="Key" note="A label to recognise it by, and what it may do.">
           <div className="field"><label htmlFor="ak-label">Label <Req /></label><input ref={ref} className="input" id="ak-label" maxLength={80} placeholder="e.g. Reporting service" value={label} onChange={(e) => setLabel(e.target.value)} aria-invalid={!!err} aria-describedby={err ? "ak-err" : undefined} /></div>
-          <div className="field"><label htmlFor="ak-scope">Scope</label><select className="select" id="ak-scope" value={scope} onChange={(e) => setScope(e.target.value)}>{svc.KEY_SCOPES.map((s) => <option key={s}>{s}</option>)}</select></div>
-          {API_ON ? <div className="field"><label htmlFor="ak-days">Expires after</label><select className="select" id="ak-days" value={days} onChange={(e) => setDays(Number(e.target.value))}>{svc.KEY_DAYS.map((d) => <option key={d} value={d}>{d} days</option>)}</select></div> : null}
+          <div className="field"><label htmlFor="ak-scope">Scope</label><Select id="ak-scope" value={scope} onChange={(e) => setScope(e.target.value)}>{svc.KEY_SCOPES.map((s) => <option key={s}>{s}</option>)}</Select></div>
+          {API_ON ? <div className="field"><label htmlFor="ak-days">Expires after</label><Select id="ak-days" value={days} onChange={(e) => setDays(Number(e.target.value))}>{svc.KEY_DAYS.map((d) => <option key={d} value={d}>{d} days</option>)}</Select></div> : null}
           <p className="field help">Store the key securely once it is shown.{API_ON ? " Selvara keeps only a fingerprint of it. Send it as Authorization: Bearer <key> to /api/v1 (read the registers; a read/write key may also push events to /api/v1/events)." : ""}</p>
           {scope === "Read/Write" ? <p className="field help" role="note">Write-scope keys have no secret until a second admin approves the request. The key is then shown once, to you only.</p> : null}
         </FormSection>
@@ -136,7 +136,7 @@ export function NewTestPage() {
           <div className="field"><label htmlFor="ct-name">Test name <Req /></label><input ref={ref} className="input" id="ct-name" maxLength={120} placeholder="e.g. Database encryption at rest" value={name} onChange={(e) => setName(e.target.value)} aria-invalid={!!err} aria-describedby={err ? "ct-err" : undefined} /></div>
           <div className="grid2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
             <div className="field"><label htmlFor="ct-target">Target{API_ON ? <> <Req /></> : null}</label><input className="input" id="ct-target" maxLength={80} placeholder="e.g. Meridian" value={target} onChange={(e) => setTarget(e.target.value)} /></div>
-            <div className="field"><label htmlFor="ct-sched">Schedule</label><select className="select" id="ct-sched" value={sched} onChange={(e) => setSched(e.target.value)}>{svc.TEST_SCHEDULES.map((x) => <option key={x}>{x}</option>)}</select></div>
+            <div className="field"><label htmlFor="ct-sched">Schedule</label><Select id="ct-sched" value={sched} onChange={(e) => setSched(e.target.value)}>{svc.TEST_SCHEDULES.map((x) => <option key={x}>{x}</option>)}</Select></div>
           {API_ON ? <p className="field help" style={{ gridColumn: "1 / -1" }}>The target is the resource name your systems push events for (POST /api/v1/events with a read/write key). The newest event&apos;s status gives Pass or Fail. &quot;On push&quot; tests are evaluated as events arrive; the others when they are due, the next time this page is opened.</p> : null}
           </div>
         </FormSection>

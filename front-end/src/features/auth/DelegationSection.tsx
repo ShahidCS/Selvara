@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CardGrid, Chip, Empty, Icon, When } from "@/components/ui";
+import { CardGrid, Chip, Empty, Icon, When, Select } from "@/components/ui";
 import { DELEGATION_STEP_UP_COPY, endDelegation } from "@/components/kit/DelegationBanners";
 import { withStepUp } from "@/components/kit/StepUpPrompt";
 import { apiMessage } from "@/components/kit/serverRequests";
@@ -79,7 +79,7 @@ function Current({ d }: { d: Delegation }) {
       {room ? (
         <form onSubmit={(e) => { e.preventDefault(); void extend(); }} noValidate style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(240px, 100%), 1fr))", gap: 12, maxWidth: 960 }} aria-label="Extend the delegation">
           <div className="field" style={{ margin: 0 }}><label htmlFor="dg-ext-days">Extend by</label>
-            <select className="select" id="dg-ext-days" value={Math.min(days, room)} onChange={(e) => setDays(Number(e.target.value))}>{Array.from({ length: room }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n} day{n === 1 ? "" : "s"}</option>)}</select>
+            <Select id="dg-ext-days" value={Math.min(days, room)} onChange={(e) => setDays(Number(e.target.value))}>{Array.from({ length: room }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n} day{n === 1 ? "" : "s"}</option>)}</Select>
             <p className="field help" style={{ margin: "4px 0 0" }}>At most {room} more day{room === 1 ? "" : "s"}: a delegation lasts at most {DELEGATION.MAX_DAYS} days from its start.</p></div>
           <div className="field" style={{ margin: 0 }}><label htmlFor="dg-ext-why">Reason for the extension (at least {DELEGATION.REASON_MIN} characters)</label>
             <textarea className="input" id="dg-ext-why" rows={2} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} aria-describedby={err ? "dg-ext-err" : undefined} aria-invalid={err ? true : undefined} /></div>
@@ -110,9 +110,9 @@ function StartForm() {
     <form onSubmit={(e) => { e.preventDefault(); void start(); }} noValidate style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(240px, 100%), 1fr))", gap: 12, maxWidth: 960 }}>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignContent: "flex-start" }}>
         <div className="field" style={{ flex: "1 1 200px", margin: 0 }}><label htmlFor="dg-to">Delegate to</label>
-          <select className="select" id="dg-to" value={to || people[0] || ""} onChange={(e) => setTo(e.target.value)}>{people.map((p) => <option key={p}>{p}</option>)}</select></div>
+          <Select id="dg-to" value={to || people[0] || ""} onChange={(e) => setTo(e.target.value)}>{people.map((p) => <option key={p}>{p}</option>)}</Select></div>
         <div className="field" style={{ flex: "0 1 160px", margin: 0 }}><label htmlFor="dg-days">For</label>
-          <select className="select" id="dg-days" value={days} onChange={(e) => setDays(Number(e.target.value))}>{DAYS.map((d) => <option key={d} value={d}>{d} day{d === 1 ? "" : "s"}</option>)}</select></div>
+          <Select id="dg-days" value={days} onChange={(e) => setDays(Number(e.target.value))}>{DAYS.map((d) => <option key={d} value={d}>{d} day{d === 1 ? "" : "s"}</option>)}</Select></div>
       </div>
       <div className="field" style={{ margin: 0 }}><label htmlFor="dg-why">Reason (at least {DELEGATION.REASON_MIN} characters)</label>
         <textarea className="input" id="dg-why" rows={2} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} aria-describedby={err ? "dg-err" : undefined} aria-invalid={err ? true : undefined} /></div>

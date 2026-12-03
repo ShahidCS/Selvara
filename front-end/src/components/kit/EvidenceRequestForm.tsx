@@ -5,7 +5,7 @@
    Phase 4c follow-up: for an audit engagement (decision B) the form asks for a title instead of a control; an external auditor whose request
    repeats an open one joins it (decision A), and the form says so. */
 import { useMemo, useState } from "react";
-import { Chip, Icon } from "@/components/ui";
+import { Chip, Icon, Select } from "@/components/ui";
 import { LayerFoot, type LayerApi } from "@/hooks/useLayer";
 import { useMembers } from "@/components/kit/MemberSelect";
 import { apiMessage } from "@/components/kit/serverRequests";
@@ -54,10 +54,10 @@ export function AssigneePicker({ value, onChange, idBase = "er", label = "Who sh
     <div className="field">
       <label htmlFor={`${idBase}-who`}>{label} <span style={{ color: "var(--bad-ink)" }}>*</span></label>
       <input className="input" type="search" id={`${idBase}-find`} aria-label="Find a person" placeholder="Type a name to find a person" value={q} onChange={(e) => setQ(e.target.value)} style={{ marginBottom: 6 }} />
-      <select className="select" id={`${idBase}-who`} value={value} onChange={(e) => onChange(people.find((p) => p.id === e.target.value) ?? null)} aria-describedby={`${idBase}-who-help`}>
+      <Select id={`${idBase}-who`} value={value} onChange={(e) => onChange(people.find((p) => p.id === e.target.value) ?? null)} aria-describedby={`${idBase}-who-help`}>
         <option value="">{shown.length ? "Choose a person" : "No one matches"}</option>
         {shown.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-      </select>
+      </Select>
       <p className="field help" id={`${idBase}-who-help`}>{help ?? "Any active member with My Work, except you. External auditors, vendors and Trust Center visitors cannot be asked."}</p>
     </div>
   );
@@ -108,10 +108,10 @@ function RequestForm({ target, bulk, close, toast, done }: { target?: ErTarget; 
       ) : null}
       {pickControl ? (
         <div className="field"><label htmlFor="er-ctl">Control <span style={{ color: "var(--bad-ink)" }}>*</span></label>
-          <select className="select" id="er-ctl" value={ctl} onChange={(e) => { setCtl(e.target.value); setErr(""); }}>
+          <Select id="er-ctl" value={ctl} onChange={(e) => { setCtl(e.target.value); setErr(""); }}>
             <option value="">Choose a control</option>
             {controls.map((c) => <option key={c.id} value={c.id}>{c.id} {c.title}</option>)}
-          </select></div>
+          </Select></div>
       ) : null}
       <AssigneePicker value={who?.id ?? ""} onChange={(p) => { setWho(p); setErr(""); }} />
       <div className="field"><label htmlFor="er-due">Due date <span style={{ color: "var(--bad-ink)" }}>*</span></label><input className="input" type="date" id="er-due" value={due} min={dayAhead(0)} onChange={(e) => { setDue(e.target.value); setErr(""); }} /></div>

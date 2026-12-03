@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Empty, FormActions, FormMessage, FormSection, Page } from "@/components/ui";
+import { Empty, FormActions, FormMessage, FormSection, Page, Select } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { useUnsavedGuard } from "@/hooks/useUnsavedGuard";
 import { wsLog } from "@/lib/audit";
@@ -36,12 +36,12 @@ export function AgentFormPage() {
       <div className="scroll rec-scroll"><form className="rec-form" onSubmit={submit} noValidate>
         <FormSection n={1} title="Agent" note="What it is called and what starts it.">
           <div className="field"><label htmlFor="ag-name">Agent name <span style={{ color: "var(--bad-ink)" }}>*</span></label><input ref={ref} className="input" id="ag-name" maxLength={80} placeholder="e.g. Control test monitor" value={name} onChange={(e) => setName(e.target.value)} aria-invalid={!!err} aria-describedby={err ? "ag-err" : undefined} /></div>
-          <div className="field"><label htmlFor="ag-trig">Trigger</label><select className="select" id="ag-trig" value={trig} onChange={(e) => setTrig(e.target.value)}>{svc.AGENT_TRIGGERS.map((x) => <option key={x}>{x}</option>)}</select></div>
+          <div className="field"><label htmlFor="ag-trig">Trigger</label><Select id="ag-trig" value={trig} onChange={(e) => setTrig(e.target.value)}>{svc.AGENT_TRIGGERS.map((x) => <option key={x}>{x}</option>)}</Select></div>
         </FormSection>
         <FormSection n={2} title="Access and autonomy" note="Least privilege: what it runs as. Every new agent starts at the lowest autonomy level.">
           <div className="grid2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
             <div className="field"><label htmlFor="ag-auto">Autonomy</label><input className="input" id="ag-auto" readOnly value={svc.AGENT_AUTONOMY[0]} /></div>
-            <div className="field"><label htmlFor="ag-runs">Runs as</label><select className="select" id="ag-runs" value={runs} onChange={(e) => setRuns(e.target.value)}>{svc.AGENT_RUNS_AS.map((x) => <option key={x}>{x}</option>)}</select></div>
+            <div className="field"><label htmlFor="ag-runs">Runs as</label><Select id="ag-runs" value={runs} onChange={(e) => setRuns(e.target.value)}>{svc.AGENT_RUNS_AS.map((x) => <option key={x}>{x}</option>)}</Select></div>
           </div>
           <p className="field help">A person approves each change it suggests. After a track record of approved suggestions (set by a company admin in Team &amp; Rules), it can be raised to &quot;Acts (logged)&quot;, where it acts within its scope and records every action to the audit log; a different admin or owner must approve that.</p>
         </FormSection>

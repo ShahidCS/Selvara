@@ -1,7 +1,7 @@
 /* Choosing a time zone (phase 2, WS7): the company's default in Team & Rules and the person's own on Your account. Every IANA zone the
    browser knows, or none (the next choice down applies), with an example of how times will read. The server checks and records the choice. */
 import { useState, type ReactNode } from "react";
-import { BusyButton } from "@/components/ui";
+import { BusyButton, Select } from "@/components/ui";
 import { formatInstant } from "@/lib/format";
 import { zoneList } from "@/lib/timeZone";
 
@@ -16,10 +16,10 @@ export function ZonePicker({ id, label, value, none, fallback, onSave, disabled,
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       <div className="field" style={{ margin: 0 }}>
         <label htmlFor={id}>{label}</label>
-        <select className="select" id={id} value={sel} disabled={disabled} aria-describedby={`${id}-ex`} onChange={(e) => setSel(e.target.value)}>
+        <Select id={id} value={sel} disabled={disabled} aria-describedby={`${id}-ex`} onChange={(e) => setSel(e.target.value)}>
           <option value="">{none}</option>
           {zones.map((z) => <option key={z} value={z}>{z.replace(/_/g, " ")}</option>)}
-        </select>
+        </Select>
       </div>
       <p className="field help" id={`${id}-ex`} style={{ margin: 0 }}>Times will read like this: <span className="num">{formatInstant(now, sel || fallback)}</span>{sel ? null : <> ({fallback.replace(/_/g, " ")})</>}.</p>
       {help ? <p className="field help" style={{ margin: 0 }}>{help}</p> : null}
