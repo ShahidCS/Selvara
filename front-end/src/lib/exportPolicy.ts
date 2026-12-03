@@ -86,6 +86,9 @@ export const STEP_UP_REQUIRED = "STEP_UP_REQUIRED";
 export const STEP_UP_NO_FACTOR = "STEP_UP_NO_FACTOR";
 export const STEP_UP_NEEDED_MSG = "Your company asks for a fresh confirmation before this export. Confirm it's you with your authenticator app or a passkey.";
 export const STEP_UP_NO_FACTOR_MSG = "This export needs a code from your authenticator app or a passkey, and your account has neither. Add one under Your account › Security, then try again.";
+/** WS1: the same answer for another action (a delegation change): it names what needs the confirmation. */
+export const stepUpNoFactorMsg = (purpose: string) => purpose.startsWith("export:") ? STEP_UP_NO_FACTOR_MSG
+  : "This change needs a code from your authenticator app or a passkey, and your account has neither. Add one under Your account › Security, then try again.";
 export const STEP_UP_FAILED_MSG = "That confirmation is not valid any more. Confirm again.";
 /** How long a step-up stays usable, and that it is used once. */
 export const STEP_UP_TTL_MS = 5 * 60_000;

@@ -59,7 +59,10 @@ export type Template =
   /* WS4: an evidence request assigned, a reminder before its due date, its due date passed, and (phase 4c follow-up) an earlier due date.
      Only the title, the due date and the link:
      never the instructions, the files or anyone's note (owner's rule). */
-  | { t: "evidence-request"; stage: "assigned" | "reminder" | "overdue" | "due-changed" | "co-requester-added"; title: string; due: string; link: string };
+  | { t: "evidence-request"; stage: "assigned" | "reminder" | "overdue" | "due-changed" | "co-requester-added"; title: string; due: string; link: string }
+  /* WS1: a delegation of approvals started, extended, ended or ran out. Only the two names, the end time and the link: never the reason. */
+  | { t: "delegation"; event: DelegationEvent; from: string; to: string; until: string; link: string };
+export type DelegationEvent = "created" | "extended" | "ended" | "expired";
 function render(m: Template): { subject: string; lines: string[]; link: string; button: string; foot?: string; pre?: string } {
   switch (m.t) {
     case "invite": return { subject: `${clip(m.company, 80)} invited you to Selvara`, lines: [`${clip(m.company, 80)} invited you to join its Selvara workspace as ${clip(m.role, 30)}.`, `The link works once, with this email address, until ${m.expires}.`], link: m.link, button: "Accept the invitation" };
@@ -85,6 +88,13 @@ function render(m: Template): { subject: string; lines: string[]; link: string; 
       // phase 4c follow-up 3: a company admin added an external auditor to a request as a co-requester (never the admin's note)
       if (m.stage === "co-requester-added") return { subject: `Added to an evidence request: ${title}`, lines: [`You were added as a co-requester of: ${title}.`, `Due ${m.due}.`], link: m.link, button: "Open the request" };
       return { subject: `Overdue: evidence was due ${m.due}`, lines: [`Overdue: ${title}.`, `It was due ${m.due}.`], link: m.link, button: "Open the request" };
+    }
+    case "delegation": {
+      const from = clip(m.from, 80); const to = clip(m.to, 80); const until = clip(m.until, 40);
+      if (m.event === "created") return { subject: `Approvals delegated: ${from} to ${to}`, lines: [`${from} delegated their approvals to ${to} until ${until}.`], link: m.link, button: "Open delegation" };
+      if (m.event === "extended") return { subject: `Delegation extended: ${from} to ${to}`, lines: [`${from} extended the delegation of their approvals to ${to} until ${until}.`], link: m.link, button: "Open delegation" };
+      if (m.event === "ended") return { subject: `Delegation ended: ${from} to ${to}`, lines: [`The delegation of ${from}'s approvals to ${to} was ended at ${until}.`], link: m.link, button: "Open delegation" };
+      return { subject: `Delegation ran out: ${from} to ${to}`, lines: [`The delegation of ${from}'s approvals to ${to} ran out at ${until}.`], link: m.link, button: "Open delegation" };
     }
     case "invoice": return { subject: `Selvara invoice ${m.id}${m.resent ? " (copy)" : ""}`, lines: [`Invoice ${m.id} for ${m.amount} is due on ${m.due}.`, "Your company admins can see it and pay it in Selvara, under Billing & Invoices."], link: m.link, button: "Open Billing & Invoices" };
   }

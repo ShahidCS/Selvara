@@ -134,7 +134,7 @@ export interface WsTx {
 export interface RecordAuditQuery { kind: string; id: string; /** action prefixes for the older entries' text match */ legacy: string[]; /** a control: also the requirement mappings that name it */ mappedControl?: boolean; before: number | null; limit: number }
 export interface RecordAuditEntry { chainN: number; at: number; actor: string; actorId: string | null; action: string; target: string; cat: string; onBehalfOf: string | null; changes: AuditRow["changes"] | null; recordKind: string | null; recordId: string | null; v: number; redacted?: boolean }
 /** `v` 2 (migration 0014): the hash covers `piiHash` in place of actor, target and ip; `redacted`: the person was erased (EDGE-19). */
-export interface CompanyAuditEntry { chainN: number; at: number; actor: string; action: string; target: string; cat: string; hash: string; prevHash: string; v?: number; piiHash?: string; redacted?: boolean }
+export interface CompanyAuditEntry { chainN: number; at: number; actor: string; action: string; target: string; cat: string; hash: string; prevHash: string; v?: number; piiHash?: string; redacted?: boolean; /** WS1: the user id the actor acted for by delegation (on_behalf_of) */ onBehalfOf?: string | null }
 export interface WsStore { tx<T>(actor: Actor, now: number, work: (t: WsTx) => Promise<T>): Promise<T> }
 
 /** A notice's link (0027): an internal page path only ("/ws/work/ER-3"); anything else is dropped. */
@@ -280,10 +280,10 @@ export class PgWsStore implements WsStore {
           async setApproval(id, status, reason) { await q.query("update approvals set status = $2, decided_reason = coalesce($3, decided_reason) where id = $1", [id, status, reason ?? null]); },
           async notify(userId, text, link) { if (isUuid(userId) && !notices.some((n) => n.userId === userId && n.text === text)) notices.push({ userId, text, link: noticeLink(link) }); }, // sent only once the change has committed
           async auditPage(before, limit) {
-            const r = await q.query(`select chain_n, at_ms, actor, action, target, cat, hash, prev_hash, hash_v, pii_hash, redacted_ms from audit_log where tenant_id = $1 and chain_n is not null
+            const r = await q.query(`select chain_n, at_ms, actor, action, target, cat, hash, prev_hash, hash_v, pii_hash, redacted_ms, on_behalf_of from audit_log where tenant_id = $1 and chain_n is not null
               and ($2::bigint is null or chain_n < $2) order by chain_n desc limit $3`, [actor.tenantId, before, Math.min(500, Math.max(1, limit))]);
             return r.map((x) => ({ chainN: Number(x.chain_n), at: Number(x.at_ms), actor: String(x.actor), action: String(x.action), target: String(x.target), cat: String(x.cat), hash: String(x.hash ?? ""), prevHash: String(x.prev_hash ?? ""),
-              v: Number(x.hash_v ?? 1), ...(x.pii_hash ? { piiHash: String(x.pii_hash) } : {}), ...(x.redacted_ms != null ? { redacted: true } : {}) }));
+              v: Number(x.hash_v ?? 1), ...(x.pii_hash ? { piiHash: String(x.pii_hash) } : {}), ...(x.redacted_ms != null ? { redacted: true } : {}), ...(x.on_behalf_of ? { onBehalfOf: String(x.on_behalf_of) } : {}) }));
           },
           async auditVerify() { const r = await q.query<{ v: string | null }>("select public.company_audit_verify() as v"); return r[0]?.v == null ? null : Number(r[0].v); },
           async auditHead() { const r = await q.query<{ h: { scope: string; n: number; hash: string } }>("select public.company_audit_head() as h"); return { scope: String(r[0].h.scope), n: Number(r[0].h.n), hash: String(r[0].h.hash), at: isoUtc(now) }; },
@@ -433,7 +433,7 @@ export class MemoryWsStore implements WsStore {
       async auditPage(before, limit) { // the stand-in's chain (MemoryStore): numbered in order, with its own hashes
         const ms = store as unknown as MemoryStore;
         const log = ms.auditLog.filter((e) => e.tenantId === actor.tenantId)
-          .map((e, i) => { const s = ms.sealOfEntry?.(e); return { chainN: s?.n ?? i + 1, at: e.at, actor: e.actor, action: e.action, target: e.target, cat: e.cat, hash: s?.hash ?? "", prevHash: s?.prev ?? "" }; });
+          .map((e, i) => { const s = ms.sealOfEntry?.(e); return { chainN: s?.n ?? i + 1, at: e.at, actor: e.actor, action: e.action, target: e.target, cat: e.cat, hash: s?.hash ?? "", prevHash: s?.prev ?? "", ...(e.onBehalfOf ? { onBehalfOf: e.onBehalfOf } : {}) }; });
         return log.filter((x) => before == null || x.chainN < before).reverse().slice(0, limit);
       },
       async auditVerify() { return (store as unknown as MemoryStore).auditStatus?.(actor.tenantId).firstBad ?? null; },
