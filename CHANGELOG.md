@@ -4,6 +4,18 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Fixed: the sign-in page says why when a workspace page is reloaded on a session the server ended (production)
+
+- **Before:** when a page loads, the frame's first check is `GET /api/auth/session`. Its 401 doesn't go through the session-ended handler, because answers under `/auth/` are left out of it on purpose (a wrong password is a 401 too). So that check signed the tab out without keeping why. The sign-in page said why only when another early request (the top bar's notices or the tour preferences, `GET /api/me/...`) got its 401 handled first. On a real network that depends on which answer comes first.
+- **Now:** the first check keeps "Your session ended" itself, before the tab signs out (`services/authApi.ts` `confirmSession`, `components/shell/AppShell.tsx`). It does so only for a 401 to a tab that was signed in. A network error, a time-out, any other answer, or a browser that was never signed in keeps nothing, so the page never says a session ended when that isn't known.
+- **Tests:**
+  - unit `authProduction.test.ts`: only a 401 to a signed-in tab keeps the reason, before signing out; a network error, a 500, a 403 or a tab that wasn't signed in keeps nothing;
+  - API-mode e2e `modules.api.spec.ts`: a workspace page reloaded after the server ended the session says why, with the two early requests held back so that the session check answers first; a browser that was never signed in is told nothing.
+  
+  The e2e test fails without the fix.
+
+Production screens only, client side: no server change, migration, route, setting or dependency.
+
 ## [0.4.15] - 2026-12-03
 
 Paging phase 2, read before acknowledging or deciding on a policy, one select everywhere, and one database connection per unit of work:
@@ -207,18 +219,6 @@ No migration, route, setting, secret or dependency.
 - **The WS1 test "after a session ends, the sign-in page says why"** failed intermittently on main (3 of 12 runs) because of this bug. It jumped the clock as soon as the address changed, sometimes before the workspace had opened. With the fix it passed 40 of 40 runs.
 
 Demo only, client side: no server change, migration, route, setting or dependency.
-
-### Fixed: the sign-in page says why when a workspace page is reloaded on a session the server ended (production)
-
-- **Before:** when a page loads, the frame's first check is `GET /api/auth/session`. Its 401 doesn't go through the session-ended handler, because answers under `/auth/` are left out of it on purpose (a wrong password is a 401 too). So that check signed the tab out without keeping why. The sign-in page said why only when another early request (the top bar's notices or the tour preferences, `GET /api/me/...`) got its 401 handled first. On a real network that depends on which answer comes first.
-- **Now:** the first check keeps "Your session ended" itself, before the tab signs out (`services/authApi.ts` `confirmSession`, `components/shell/AppShell.tsx`). It does so only for a 401 to a tab that was signed in. A network error, a time-out, any other answer, or a browser that was never signed in keeps nothing, so the page never says a session ended when that isn't known.
-- **Tests:**
-  - unit `authProduction.test.ts`: only a 401 to a signed-in tab keeps the reason, before signing out; a network error, a 500, a 403 or a tab that wasn't signed in keeps nothing;
-  - API-mode e2e `modules.api.spec.ts`: a workspace page reloaded after the server ended the session says why, with the two early requests held back so that the session check answers first; a browser that was never signed in is told nothing.
-  
-  The e2e test fails without the fix.
-
-Production screens only, client side: no server change, migration, route, setting or dependency.
 
 ## [0.4.14] - 2026-12-03
 
