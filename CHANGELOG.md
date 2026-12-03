@@ -33,6 +33,72 @@ No migration, new route, permission, secret, setting or dependency. The export r
 
 **Deploy notes (paging phase 2b):** nothing to run or set (no migration; schema 28 from phase 2a). A client that read `x-export-truncated` should handle `400` with code `EXPORT_TOO_LARGE` instead; the shipped screens do. Large exports now read the database in batches of 1,000 within one read-only transaction: an export of 25,000 rows holds one connection for a few seconds. `ws.list.capped` warnings continue until phase 3 (owner decision 8), but no export is built from a capped list any more.
 
+### WS6: read a policy before acknowledging or deciding on it
+
+No migration (the schema stays at 27; the new records are kinds of `ws_records`, read by their id), no new secret, setting or dependency. New routes: `POST /api/ws/me/policies/:id/view`, `POST /api/ws/me/policies/:id/remarks`, `POST /api/ws/me/policies/:id/concerns` and `POST /api/ws/me/feedback/:id`; new policy actions on the existing `POST /api/ws/policies/:id/:what`: `review`, `defer` and `reject`. The rules are drafts for compliance review (`docs/security/SOD_MATRIX.md` section 5, `docs/security/CONTROLS.md` ACC-35).
+
+#### Added
+- **The policy viewer.** "Read & acknowledge" (My Work › Policies, My tasks, and a policy's own page) opens the approved version in the app with its version number, owner and approval date. **Acknowledge opens only once the text has been scrolled to its end** (the text box is focusable, so the End key and Page Down count); a text shorter than its box counts as read once shown. The disabled buttons say why ("Scroll to the end of the policy..."), announced politely to screen readers. After acknowledging, "Read" opens the same viewer and can send a remark.
+- **Remarks and concerns.** A member can add an optional remark when acknowledging, or **raise a concern** instead (a text of at least 10 characters). Both go to the policy's owner in the app (with a link) and are visible only to their writer and the current owner; the person's status for that version becomes **Concern raised** until they acknowledge. The owner answers from the policy's page (**Remarks and concerns**, "Respond"); the writer is told and may reply. The thread is kept with the version it was written on. The text never goes into the audit log (the entry says that a remark or concern was sent, on which version).
+- **My remarks** on My Work's Tasks tab lists the person's remarks and concerns: the policy and version, the status (Sent to owner, Concern raised, Owner responded), the thread, a link to the policy and Reply.
+- **The approver decides in the same viewer.** Approve, Publish, Request changes and the new **Reject** open the version in review with a switch to **mark the changes against the previous version** (added and removed lines, each also labelled for screen readers). After reading to the end the named approver (or their live delegate) chooses **Approve** (a reason; the effective date), **Request changes** (a comment of at least 10 characters, sent to the owner), **Reject** (a reason of at least 15 characters; the version goes back to draft for its owner, who is told) or **Save and decide later** (private draft remarks only they can read, kept for that content).
+- Tests: unit `ws6-read-before-ack.test.ts` (every refusal through `handle`: not served, a stale hash, auditors, staff rejecting, a short reason, a decision on another version; a new version resets the acknowledgements and keeps the old ones; concerns notify and are answered; delegation keeps `on_behalf_of`), `ws6-demo.test.ts` (the demonstration's same rules, and the same content hash as the server) and `policyReading.test.ts` (the shared rules and the line diff); end-to-end `policy-reading.spec.ts` (the scroll gate at phone width and by keyboard, a short text, the concern flow and the owner's answer, the approver's viewer) and, in the API-mode project, `api/ws6-policy-reading.api.spec.ts` (the server refuses an acknowledgement it did not serve; the screen reads first and the server records the version and its hash).
+
+#### Changed
+- **The server refuses an acknowledgement or a decision on a version it did not serve to that person** (403, "Open and read this version of the policy first..."). Opening the viewer records what was served: the policy, the version, the SHA-256 hash of the name and text, the person and the server's time (`policy.viewed`, once per person and content). Acknowledge, approve, request changes, reject, save and decide later and publish each send the hash they read; a hash that is no longer the version's is refused (409, "This policy changed since you opened it..."). Every action is audited with the hash.
+- **An acknowledgement is recorded for the exact version and content hash**, with the person and the server's time, once, never overwritten. **A new published version starts a new set of acknowledgements**; the earlier ones are kept.
+- **An approval is bound to the content it approved.** If the text of an approved version changed before it was published, publishing is refused (409), the version goes back to In review and the approver is told (`policy.approval.invalidated`). An approval made before this release names no hash and still counts; publishing still needs the version to be opened first.
+- **Staff cannot reject a published policy**: they raise a concern with its owner instead ("Staff cannot reject a published policy. Raise a concern with its owner instead.").
+- The self-approval, named-approver, delegation and emergency-change rules are unchanged (owner decision D14). The retrospective approval of an emergency change is decided as before, without the viewer (to decide).
+
+**Deploy notes (WS6):** nothing to run or set. Acknowledgements recorded before this release keep counting for their version. A version in review, or approved and not yet published, must be opened in the viewer by its approver before it can be decided or published.
+
+### Server: one database connection per request's unit of work
+
+No migration (the schema stays at 27), no new route, secret, setting or dependency. The pool stays at three connections a server instance.
+
+#### Fixed
+- **Offboarding failed in production every time.** Ending the membership (`Directory.removeMember`) ran on a second database connection while the offboarding's own transaction held the company's audit chain lock (migration 0024), so its audit entry waited for a commit that never came, until the 8-second statement time-out. The membership now ends inside the offboarding's transaction (`Db.within`: same company and person, one connection, a savepoint), so the membership, the person's records and their audit entries commit together or not at all. Both the direct offboarding and the one a second approver approves.
+- **An approved member MFA reset, and a vendor contact's authenticator reset, failed in production when email was set up**: the email's audit entry is written for the same company on another connection and waited for the same lock. The email now goes once the decision has committed (a four-eyes kind may return what runs after the commit); a failed email still never undoes the reset.
+- **Requests read the directory from inside their transaction**, holding two of the instance's three connections: two or three such requests at once (any module's data read with names of members, assigning an owner, a policy reminder, an integration sync, a Trust Center read, a vendor questionnaire) waited for each other until the pool's 5-second time-out. The members, the company's name and the team approvals are now read before the transaction and passed in; a Trust Center account from before F1-02 checks a viewer's membership on the reader's own connection (`Directory.membership` for the person acting). Every rule and check is unchanged.
+
+#### Added
+- `server/connGuard.ts`: marks the connection a unit of work holds (per async call chain). The in-memory stand-ins the server tests and the end-to-end API project use (directory, platform, support, help desk, CSP reports, platform store) refuse a second connection inside a workspace unit of work, and an audit entry for the same company written on another connection, with an error that says what to do; the database logs `db.connection.nested` when it happens anyway.
+- Tests: unit `connections.test.ts` (the guard, every module's data read for three roles, offboarding directly and by approval, an MFA reset with email set up, a Trust Center account from before F1-02, owners assigned on issues and risks); db `connections.test.ts` (with a pool of one: a directory read inside a unit of work times out; ending a membership and reading one for the person acting join it, roll back with it, and keep the audit chain intact; with a pool of two: an audit entry for the same company on a second connection waits for the chain lock until the statement time-out).
+
+**Deploy notes (one connection):** nothing to run or set. Not changed yet, logged by `db.connection.nested`: the Admin Console's billing list, finance and rate requests, and erasure checks still read the platform from inside the platform store's transaction (staff only; no lock wait found).
+
+### Paging: the remaining checks read every record, not the first 5,000
+
+No migration (the schema stays at 27), no new route, setting, secret or dependency. The store's `list` and its limit are unchanged; the static guard's allowlist lost every call site it reported as a check in these modules (AI governance, the AI Assistant, Commitments, export flags, Integrations, the Trust Center). Two checks it reports are left for their owners' work: My Work's policy decisions and drafting a questionnaire from the answer library.
+
+#### Security
+- **The PII blocker knows every contractor's name** (privacy; CONTROLS ACC-22; GAP-109): the names it looks for in an AI request took contractors from a list, the oldest 5,000, so a request or an agent's records naming a newer contractor was sent to the AI provider unmasked. Every contractor is now read; more than 20,000 refuses the request rather than send a name unchecked. Not changed: the blocker's name pattern holds the 2,000 longest names of members and contractors (`src/lib/pii.ts`).
+- **The AI register governs the AI Assistant however many AI systems there are** (GAP-110): its record was looked for among the oldest 5,000, so past them every request was refused as archived, turning AI on again registered it a second time and the blocker's signals were lost. The record that is not archived is now looked up by a reviewed field, and it is the one that governs: after the Assistant was archived, turning AI off and on again registers it anew, as the refusal says, where before the archived record kept refusing every request.
+- **What an agent reads** (GAP-110): each trigger (failing controls, high risks, overdue evidence, open questionnaires) reads every record until 25 are taken, and the weekly posture figures count every record.
+- **An integration's sync** (GAP-111): shadow AI and AI systems it already knows are looked up by name without case (an application found or registered past the first 5,000 was found again), every vendor is matched to the applications, and runs are pruned to the newest 200 of all of them (at most 5,000 removed a sync).
+- **An export's "Allow once"** (CONTROLS DATA-13; GAP-112): a person's allowance is found among every flag, and the sweep that marks an unused one Expired reads only the allowances (at most 50 a request; the next continues). An allowance past its time never covered an export, swept or not.
+- **Trust Center accounts and the active incident** (GAP-113, GAP-114): every account is read (a viewer's account past the first 5,000 had no access and could not accept the NDA); the active incident is the one with no closing time, among every incident.
+
+#### Added
+- **Store reads** (CONTROLS DATA-15): registry fields `ai-system.builtin`, `ai-system.nameLower`, `ai-shadow.nameLower`, `export-flag.status`, `export-flag.requesterId` and `incident.closedAt`, reviewed in the registry test and run against both stores (unit `wsReads.test.ts`, db `paging.test.ts`).
+- Tests: unit `paging-checks.test.ts` (each check with more than 5,000 records of its kind and the record that matters created last, through `handle`).
+
+**Deploy notes (the remaining checks):** nothing to run. In companies with many records: an AI request, an agent's run, an integration's sync or a Trust Center read refuses with a message rather than read more than 20,000 contractors, records of a trigger's kind, vendors or Trust Center accounts.
+
+### Fixed: the sign-in page says why when the workspace opens on a session that has already ended (demo)
+
+- **Before:** the demo checks its session when the workspace opens and every 30 seconds after. Only the 30-second check recorded why the session ended. If the session had already ended when the workspace opened, the sign-in page gave no reason. Two ways this happened:
+  - a workspace page was reloaded after the demo's 1-hour limit;
+  - the workspace was opened again from a page outside it, such as the public Trust Center.
+- **Now:**
+  - both checks record the reason (`components/shell/AppShell.tsx`, `checkDemoSession`);
+  - the step that returns a person to their page after signing in no longer deletes a reason recorded in the same moment.
+- **Tests:** two new end-to-end tests run the first check on an ended session every time. Both failed before the fix.
+- **The WS1 test "after a session ends, the sign-in page says why"** failed intermittently on main (3 of 12 runs) because of this bug. It jumped the clock as soon as the address changed, sometimes before the workspace had opened. With the fix it passed 40 of 40 runs.
+
+Demo only, client side: no server change, migration, route, setting or dependency.
+
 ## [0.4.14] - 2026-12-03
 
 WS1: Your account in Settings, and delegation of approvals with a fresh step-up (owner decision D10), banners and notices (#204):

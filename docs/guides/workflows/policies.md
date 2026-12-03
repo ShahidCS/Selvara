@@ -8,7 +8,7 @@
 
 ## 1. Purpose
 
-The company's policy register with a versioned lifecycle: the policy owner drafts and submits to a named approver, who approves with an effective date and then publishes; a company admin can make an emergency change that needs retrospective approval. Members read and acknowledge the published version, from Policies or from My Work.
+The company's policy register with a versioned lifecycle: the policy owner drafts and submits to a named approver, who approves with an effective date and then publishes; a company admin can make an emergency change that needs retrospective approval. Members read the published version in the policy viewer and acknowledge it, add a remark or raise a concern with its owner, from Policies or from My Work; acknowledgements and decisions count only on the version the server served to that person (WS6).
 
 ## 2. Key objects and fields
 
@@ -55,13 +55,43 @@ The company's policy register with a versioned lifecycle: the policy owner draft
 - status (Pending, Approved, Rejected)
 - decided by and date
 
-**Acknowledgement (policy-ack)** (owned by the member who acknowledged (one record per policy and person, replaced for a newer version))
+**Acknowledgement (policy-ack)** (owned by the member who acknowledged (WS6: one record per policy, version, content hash and person, never overwritten; earlier versions' records are kept))
 
 - policy id
 - user id
 - name
 - version
-- date
+- content hash (WS6; none on a record from before WS6)
+- time (server)
+- time the version was served (WS6)
+
+**Served version (policy-view, WS6)** (owned by written by the server when it serves a version for reading or for a decision; never by the browser)
+
+- policy id
+- version
+- content hash
+- user id and name
+- time (server)
+- carried from (0.x label renumbered 1.0 on approval)
+
+**Remark or concern (policy-feedback, WS6)** (owned by the writer; visible to the writer and the policy's current owner only)
+
+- id PF-n
+- type (remark, concern)
+- policy id, name, version and content hash
+- writer (user id, name)
+- time (server)
+- text (max 2,000)
+- status (Open, Answered)
+- thread (writer and policy owner, time)
+
+**Decision draft (policy-draft, WS6)** (owned by the approver or delegate who saved it (Save and decide later); removed when the version is decided)
+
+- policy id and version
+- content hash read
+- user id
+- private remarks (max 2,000)
+- time (server)
 
 ## 3. Lifecycle states
 
@@ -95,8 +125,10 @@ stateDiagram-v2
     s6 --> s7 : Edit (change reason of at least 10 characters) (the policy owner (admin or owner role))
     s0 --> s1 : Submit for review, naming an approver (the policy owner)
     s1 --> s0 : Request changes (approver or delegate) or withdraw (policy… (the named approver, a live delegate, or the policy owner)
-    s1 --> s2 : Approve with a reason and an effective date (the named approver or a live delegate, not an author or edi…)
-    s2 --> s6 : Publish (on or after the effective date), the previous vers… (the named approver or a live delegate)
+    s1 --> s0 : Reject (WS6), reason of at least 15 characters, on the vers… (the named approver or a live delegate, not an author or edi…)
+    s1 --> s2 : Approve with a reason and an effective date, on the version… (the named approver or a live delegate, not an author or edi…)
+    s2 --> s6 : Publish (on or after the effective date), on the version se… (the named approver or a live delegate)
+    s2 --> s1 : Approval invalidated (WS6), the text no longer matches the… (System (when publication is attempted))
     s8 --> s6 : Emergency publish (justification of at least 20 characters)… (Company Admin)
     s9 --> s10 : Retrospective decision with a reason (a different Company Admin or Owner, not the publisher or an…)
     s9 --> s11 : No decision by the end of the 5th business day (System (checked whenever policies are read or changed))
@@ -109,8 +141,10 @@ stateDiagram-v2
 | Published | Draft (new version) | Edit (change reason of at least 10 characters) | the policy owner (admin or owner role) |
 | Draft | In review | Submit for review, naming an approver | the policy owner |
 | In review | Draft | Request changes (approver or delegate) or withdraw (policy owner), reason of at least 10 characters | the named approver, a live delegate, or the policy owner |
-| In review | Approved | Approve with a reason and an effective date | the named approver or a live delegate, not an author or editor |
-| Approved | Published | Publish (on or after the effective date); the previous version becomes Superseded | the named approver or a live delegate |
+| In review | Draft | Reject (WS6), reason of at least 15 characters, on the version served to them | the named approver or a live delegate, not an author or editor, never the owner |
+| In review | Approved | Approve with a reason and an effective date, on the version served to them (WS6: bound to its content hash) | the named approver or a live delegate, not an author or editor |
+| Approved | Published | Publish (on or after the effective date), on the version served to them; the previous version becomes Superseded | the named approver or a live delegate |
+| Approved | In review | Approval invalidated (WS6): the text no longer matches the hash approved; publishing is refused and the approver is told | System (when publication is attempted) |
 | Draft / In review | Published | Emergency publish (justification of at least 20 characters); creates a pending exception | Company Admin |
 | Exception Pending | Exception Approved / Rejected | Retrospective decision with a reason | a different Company Admin or Owner, not the publisher or an author/editor |
 | Exception Pending | Exception Expired | No decision by the end of the 5th business day | System (checked whenever policies are read or changed) |
@@ -120,8 +154,8 @@ stateDiagram-v2
 
 1. **Company Admin or Owner** creates a policy (they become its owner; v0.1 draft) and edits it
 2. **The policy owner** submits it, naming an approver (an admin or owner who is not an editor, not the owner and not themselves) → in-app notice to the approver
-3. **The named approver** (or their live delegate) approves with a reason and an effective date → content locked → on or after the effective date publishes it → the previous version is superseded; next review = effective date + review cycle → `policy.published` webhook
-4. **Admins, owners and employees (Policies) and risk analysts (My Work)** read and acknowledge the live version once per version; **admins and owners** see the counts and send a reminder (at most once a day per policy) to members who have not acknowledged
+3. **The named approver** (or their live delegate) opens the version in the policy viewer (with the changes against the previous version; the server records that it served it) and, once read to the end, approves with a reason and an effective date, rejects (reason of at least 15 characters), requests changes, or saves private remarks to decide later → content locked, the approval bound to the content hash → on or after the effective date publishes it → the previous version is superseded; next review = effective date + review cycle → `policy.published` webhook
+4. **Admins, owners and employees (Policies) and risk analysts (My Work)** open the live version in the policy viewer and, once read to the end, acknowledge it (once per version and content hash), add a remark, or raise a concern instead (the owner is told and responds); **admins and owners** see the counts and send a reminder (at most once a day per policy) to members who have not acknowledged
 5. **Company Admin** may emergency-publish a draft; **a different admin or owner** approves or rejects it retrospectively within 5 business days → a rejected or lapsed change stops being the live version
 
 ## 5. Permissions
@@ -137,8 +171,8 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Edit after approval | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the policy owner, only as a new draft version of the published one (change reason of at least 10 characters); an Approved version is locked. · Control, Policy & Risk Owner: Same as admin. |
 | Assign / reassign | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Naming or renaming the approver: only the policy owner, version in review; the approver must be an admin or owner who is not an editor, the owner or themselves. · Control, Policy & Risk Owner: Same as admin. |
 | Submit for review | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the policy owner, with a draft; names an eligible approver. · Control, Policy & Risk Owner: Same as admin. |
-| Approve | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the named approver or their live delegate, version in review, not an author or editor and never the policy owner; reason of at least 10 characters and an effective date. · Control, Policy & Risk Owner: Same as admin. |
-| Reject / return | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: The named approver or delegate (changes requested, not an author or editor) or the policy owner (withdraw); version in review; reason of at least 10 characters. · Control, Policy & Risk Owner: Same as admin. |
+| Approve | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the named approver or their live delegate, version in review, not an author or editor and never the policy owner; reason of at least 10 characters and an effective date. WS6: only on the version the server served to them (label and content hash); the approval is bound to that hash. · Control, Policy & Risk Owner: Same as admin. |
+| Reject / return | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Request changes: the named approver or delegate (not an author or editor), on the version the server served to them, comment of at least 10 characters. Reject (WS6): the same people, reason of at least 15 characters, the version returns to draft. Withdraw: the policy owner, reason of at least 10 characters. Version in review. · Control, Policy & Risk Owner: Same as admin. · Employee: Staff never reject a published policy: they raise a concern with its owner instead. |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Download / export | ❌ | ❌ | ✅ | ✅ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | Company Admin: Export in the table toolbar: the server builds the file from the list (filters applied), audited data.exported. · Control, Policy & Risk Owner: As Company Admin (default; a company admin may remove it at once). · Employee: Not by default: a company admin may add the role (a second company admin approves; Team & Rules › Export permissions). · External Auditor: Only within a live engagement, and only what the list shows them (shared with that engagement). |
@@ -149,11 +183,15 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Change owner | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Change owner: to another admin or owner, not themselves, not the named approver of a version in review; reason of at least 10 characters. An approved version that names the successor as its approver returns to draft. Offboarding the current owner moves the policy to the admin or owner the offboarder picks, with the same return to draft. · Control, Policy & Risk Owner: Not through Change owner (Company Admin only). An Owner who offboards a policy's owner moves the leaver's policies to an admin or owner they pick, themselves included (the leaver is normally privileged, so a second approver confirms it); a version naming the successor as approver returns to draft. |
 | Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Publish * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the named approver or their live delegate, approved version, effective date reached, not an author or editor and never the policy owner. · Control, Policy & Risk Owner: Same as admin. |
+| Publish * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the named approver or their live delegate, approved version, effective date reached, not an author or editor and never the policy owner. WS6: only on the version the server served to them; if the text changed after the approval, the approval no longer counts and the version returns to review (409). · Control, Policy & Risk Owner: Same as admin. |
 | Emergency publish * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Any company admin (not only the owner), draft or in-review version, justification of at least 20 characters; creates a retrospective approval request. |
 | Retrospective approval of an emergency change * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not the admin who published it and not an author or editor of the version; reason of at least 10 characters; by the end of the 5th business day (the request expires then). A rejection takes the emergency version out of force. · Control, Policy & Risk Owner: Same as admin. |
-| Acknowledge * | ❌ | ❌ | ✅ | ✅ | ⚠️ | ✅ | ❌ | ❌ | ❌ | Company Admin: Published version only. · Control, Policy & Risk Owner: Published version only. · Risk Analyst: Through My Work only (no Policies module); published version only. · Employee: Published version only. |
+| Acknowledge * | ❌ | ❌ | ✅ | ✅ | ⚠️ | ✅ | ❌ | ❌ | ❌ | Company Admin: Published version only, and only the version the server served to them in the policy viewer (its label and content hash, WS6); once per version, never overwritten. · Control, Policy & Risk Owner: Same as admin. · Risk Analyst: Through My Work only (no Policies module); same conditions as admin. · Employee: Same as admin. |
 | View acknowledgement status * | ❌ | ❌ | ✅ | ✅ | ⚠️ | ✅ | ⚠️ | ❌ | ❌ | Company Admin: Counts only (acknowledged / active members); no list of who has or has not. · Control, Policy & Risk Owner: Counts only. · Risk Analyst: Their own acknowledgements in My Work only. · Employee: Counts and their own acknowledgements. · External Auditor: Counts for shared policies. |
+| Read a policy in the viewer * | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | Company Admin: WS6: the live (published) version only, with its version, owner and approval date; the server records once that it served that version and content hash to the person (policy.viewed). · Control, Policy & Risk Owner: Same as admin. · Risk Analyst: Same as admin, through My Work. · Employee: Same as admin. |
+| Add a remark or raise a concern * | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | Company Admin: WS6: on the live version the server served to them; a concern (at least 10 characters) instead of acknowledging sets their status to 'Concern raised'; the policy owner is notified. Visible only to the writer and the policy's current owner; the text stays out of the audit log. · Control, Policy & Risk Owner: Same as admin. · Risk Analyst: Same as admin, through My Work. · Employee: Same as admin. |
+| Respond to a remark or concern * | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: WS6: the policy's current owner responds (the item is then Answered, its writer notified); the writer replies (Open again, the owner notified). Anyone else gets not found. · Control, Policy & Risk Owner: Same as admin. · Risk Analyst: Their own remarks and concerns only (reply). · Employee: Their own remarks and concerns only (reply). |
+| Open a version for a decision / save and decide later * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: WS6: opening a version in review or approved records that the server served it (with the previous version for the changes); it grants nothing. Save and decide later: the named approver or their live delegate only (not an editor or the owner), remarks private to them, bound to the hash read; the version stays in their queue. · Control, Policy & Risk Owner: Same as admin. |
 | Send acknowledgement reminder * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Published policy only, at most once per 24 hours per policy. · Control, Policy & Risk Owner: Same as admin. |
 | Map control to policy * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: No unmap route. · Control, Policy & Risk Owner: No unmap route. |
 | View activity * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). · Employee: Employees see published policies only (not drafts, approvers or exceptions), so they get no Activity: 403. · External Auditor: Only for records shared with a live engagement of theirs (and that engagement's framework); anything else is 404. |
@@ -165,12 +203,13 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 - Ownership reassignment: company admin only, reason of at least 10 characters, never to themselves, never to the named approver of the version in review; an approved version that names the successor as its approver returns to draft. Offboarding moves the leaver's policies to the admin or owner chosen as successor, with the same return to draft.
 - Emergency change: one admin publishes immediately; retrospective approval by one different admin or owner (not the publisher, not an author or editor), also enforced by the database vote guard, within 5 business days. A rejection, or no decision by the deadline (the request expires then), takes the emergency version out of force.
 - Return to draft needs a reason and notifies the owner when the approver asked for changes.
+- WS6 read before deciding: an acknowledgement, a remark, a concern, and every decision (approve, reject, request changes, publish, save and decide later) name the content hash shown; the server refuses it unless it served that exact version (label and hash) to that person (deny by default). Staff never reject a published policy; they raise a concern. Who may decide is unchanged (owner decision D14): one named approver, a second person only on the emergency path.
 
 ## 7. Delete and retention
 
 - No delete, archive or restore of policies or versions (no route). Superseded versions stay in the version history.
 - Retention purge (when switched on) removes superseded versions older than the policy period (default 120 months, minimum 60) and removed policies; a legal hold stops it.
-- An acknowledgement record is replaced when the same person acknowledges a newer version; every acknowledgement stays in the audit log.
+- WS6: an acknowledgement record is kept per version and content hash, never replaced or overwritten; a new published version starts a new set and the old records stay. Every acknowledgement stays in the audit log. Remarks, concerns and served-version records have no delete route.
 
 ## 8. Notifications
 
@@ -179,6 +218,10 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Submitted for review or approver renamed | the named approver | in-app |
 | Changes requested by the approver | the policy owner | in-app |
 | Ownership reassigned | the new owner | in-app |
+| Version rejected (WS6) | the policy owner | in-app |
+| Approval invalidated because the text changed after it (WS6) | the named approver | in-app |
+| Remark added or concern raised, or the writer replied (WS6) | the policy owner | in-app |
+| The policy owner responded to a remark or concern (WS6) | its writer | in-app |
 | Remind outstanding (at most once per 24 hours per policy) | every active member who has not acknowledged the live version (all roles) | in-app |
 | Emergency change rejected, or not approved by the deadline | the policy owner | in-app |
 | Published or emergency published | the company's webhook subscribers (policy.published); members are not notified | webhook (company-configured) |
@@ -194,7 +237,9 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | policy.approved / policy.published | Approval and publication | actor, time, target with version, on-behalf-of delegator, effective date, superseded version, IP &lt;IP&gt; |
 | policy.emergency.published / policy.exception.approved / policy.exception.rejected / policy.exception.expired (+ approval.policy.emergency.*) | Emergency change, its retrospective decision, and its lapse at the deadline | actor (System for a lapse), time, target with version, exception and request ids, due date, and what was taken out of force, IP &lt;IP&gt; |
 | policy.owner.reassigned | Ownership reassigned | actor, time, target '&lt;id&gt;: &lt;from&gt; → &lt;to&gt;: &lt;reason&gt;', IP &lt;IP&gt; |
-| policy.control.mapped / policy.acceptance.reminded / policy.acknowledged | Control mapped, reminder sent, acknowledgement | actor, time, target with policy, version and count or person, IP &lt;IP&gt; |
+| policy.control.mapped / policy.acceptance.reminded / policy.acknowledged | Control mapped, reminder sent, acknowledgement | actor, time, target with policy, version and count or person, IP &lt;IP&gt;; policy.acknowledged also the version and content hash as changes |
+| policy.viewed / policy.rejected / policy.decision.deferred / policy.approval.invalidated (WS6) | A version served for reading or for a decision (first time), a rejection, Save and decide later, an approval that no longer matches the text | actor, on-behalf-of delegator, time (server), record (the policy), version and content hash as changes; never the private draft remarks |
+| policy.remark.added / policy.concern.raised / policy.feedback.responded / policy.feedback.replied (WS6) | A remark or concern on a version, the owner's response, the writer's reply | actor, time (server), record (the policy), id and status as changes; the text is kept out of the audit log (shown only to the writer and the owner) |
 
 ## 10. Edge cases
 

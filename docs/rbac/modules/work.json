@@ -8,7 +8,7 @@
     "/ws/work?tab=security, /ws/work/security (redirect to /auth/security, WS1)",
     "/ws/work?tab=delegation, /ws/work/delegation (redirect to /auth/delegation, WS1)"
   ],
-  "purpose": "The signed-in person's own page. WS9 (owner decision D12): one list of what is waiting for them, served by GET ws/data/actionable and read by the header, the summary cards, My tasks, the header's approvals pill and the sidebar badge: issues assigned to them, their open risk treatment actions, the reviews and approvals they can decide now (also by delegation; each access request on its own), evidence requests assigned to them (WS4) and evidence reviews assigned to them; published policies to acknowledge are a separate count; the badge is both. My tasks is sorted by due date with the overdue first. WS4: a request's own page (/ws/work/ER-n) lets its assignee upload and submit, and its requester reassign or cancel. Two tabs, Tasks and Policies (WS1: account security and delegation moved to Settings › Your account; their old links redirect there). My tasks has a link \"Away? Delegate your approvals\" for admins and owners. Also \"Request access\" and \"Request a new vendor\".",
+  "purpose": "The signed-in person's own page. WS9 (owner decision D12): one list of what is waiting for them, served by GET ws/data/actionable and read by the header, the summary cards, My tasks, the header's approvals pill and the sidebar badge: issues assigned to them, their open risk treatment actions, the reviews and approvals they can decide now (also by delegation; each access request on its own), evidence requests assigned to them (WS4) and evidence reviews assigned to them; published policies to acknowledge are a separate count; the badge is both. My tasks is sorted by due date with the overdue first. WS4: a request's own page (/ws/work/ER-n) lets its assignee upload and submit, and its requester reassign or cancel. Two tabs, Tasks and Policies (WS1: account security and delegation moved to Settings › Your account; their old links redirect there). My tasks has a link \"Away? Delegate your approvals\" for admins and owners. WS6: \"Read & acknowledge\" opens the policy viewer (the approved version, its owner and approval date); Acknowledge and \"Raise a concern\" open once the text has been read to its end, and the server records an acknowledgement only for the version and content hash it served to the person. My remarks (Tasks tab) lists the person's remarks and concerns with their status and the owner's answers. Also \"Request access\" and \"Request a new vendor\".",
   "objects": [
     {
       "name": "Work item (computed)",
@@ -136,6 +136,7 @@
   ],
   "demoDifferences": [
     "The demonstration shows seeded reviews and remarks; production shows server-computed items.",
+    "WS6: in the demonstration the record of what was shown to whom, the remarks and concerns and the private decision drafts live in browser memory and compare people by name; production stores them on the server (ws_records) and compares user ids.",
     "Demo vendor requests live in browser memory and compare people by name; production stores them and compares user ids."
   ],
   "actions": [
@@ -162,7 +163,7 @@
       "sources": [
         {
           "file": "front-end/src/server/ws/insight.ts",
-          "find": "const actionableData = wsRoute(h, \"work\", async (d, _r, c) => ok(await tx(d, c, (t) => actionableFor(d, t, c.actor))));",
+          "find": "const actionableData = wsRoute(h, \"work\", async (d, _r, c) => {",
           "what": "GET ws/data/actionable (module work)"
         },
         {
@@ -550,7 +551,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Only the live published version; once per version; user and time from the session and server.",
+        "admin": "Only the live published version, read first (WS6: the server must have served that exact version and content hash to the person); once per version; user and time from the session and server. A new published version starts a new acknowledgement; earlier ones are kept.",
         "owner": "As admin.",
         "analyst": "As admin (through POST ws/me/acknowledgements).",
         "employee": "As admin.",
@@ -561,6 +562,11 @@
           "file": "front-end/src/server/ws/policies.ts",
           "find": "invalid(\"Only a published policy can be acknowledged.\")",
           "what": "live version only"
+        },
+        {
+          "file": "front-end/src/server/ws/policyReading.ts",
+          "find": "export async function assertRead(t: WsTx, policyId: string, v: VersionContent, sent: unknown): Promise<string> {",
+          "what": "WS6: refused unless the version was served to the person"
         },
         {
           "file": "front-end/src/server/ws/policies.ts",

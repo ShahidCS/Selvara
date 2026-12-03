@@ -225,7 +225,7 @@
       "sources": [
         {
           "file": "front-end/src/server/ws/people.ts",
-          "find": "const data = wsRoute(h, \"people\", async (d, _r, c) => ok(await tx(d, c, async (t) => {",
+          "find": "const data = wsRoute(h, \"people\", async (d, _r, c) => {",
           "what": "list route, module people"
         },
         {

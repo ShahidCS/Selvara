@@ -1656,6 +1656,32 @@
       "risk": "M",
       "recommendation": "Record member and invitation exports through POST ws/exports (an allowed export kind) before the file is built.",
       "fixed": "v0.4.9 (#170)"
+    },
+    {
+      "id": "GAP-112",
+      "title": "An export's \"Allow once\" past the first 5,000 flags was not found and did not expire",
+      "category": "Missing server check",
+      "description": "Before this fix: the lookup of a person's \"Allow once\" and the sweep that marks an unused one Expired read the flagged exports a list returns, the oldest 5,000. A newer allowance was never used (the export was refused and flagged again) and never marked Expired with its audit entry. An allowance past its time never covered an export either way.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/exportFlags.ts",
+          "find": "const allow = (await t.find<ExportFlag>(EXPORT_FLAG_KIND, { status: \"Allowed\", requesterId: me.id })).find((r) => allowanceCovers(r.data, me.id, ds.id, filterKey, found, t.now));",
+          "what": "this person's allowances, among every flag"
+        },
+        {
+          "file": "front-end/src/server/ws/exportFlags.ts",
+          "find": "await sweepDue<ExportFlag>(t, EXPORT_FLAG_KIND, { status: \"Allowed\" }, async (r) => {",
+          "what": "only the allowances are swept"
+        },
+        {
+          "file": "front-end/tests/unit/paging-checks.test.ts",
+          "find": "the allowance is found and used, and one not used within 24 hours expires",
+          "what": "test"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Read the person's allowances by status and requester; sweep the allowances with sweepDue.",
+      "fixed": "Unreleased (paging: the remaining checks)"
     }
   ]
 }

@@ -5,7 +5,7 @@
   "routes": [
     "/ws/policies"
   ],
-  "purpose": "The company's policy register with a versioned lifecycle: the policy owner drafts and submits to a named approver, who approves with an effective date and then publishes; a company admin can make an emergency change that needs retrospective approval. Members read and acknowledge the published version, from Policies or from My Work.",
+  "purpose": "The company's policy register with a versioned lifecycle: the policy owner drafts and submits to a named approver, who approves with an effective date and then publishes; a company admin can make an emergency change that needs retrospective approval. Members read the published version in the policy viewer and acknowledge it, add a remark or raise a concern with its owner, from Policies or from My Work; acknowledgements and decisions count only on the version the server served to that person (WS6).",
   "objects": [
     {
       "name": "Policy",
@@ -66,9 +66,48 @@
         "user id",
         "name",
         "version",
-        "date"
+        "content hash (WS6; none on a record from before WS6)",
+        "time (server)",
+        "time the version was served (WS6)"
       ],
-      "ownedBy": "the member who acknowledged (one record per policy and person, replaced for a newer version)"
+      "ownedBy": "the member who acknowledged (WS6: one record per policy, version, content hash and person, never overwritten; earlier versions' records are kept)"
+    },
+    {
+      "name": "Served version (policy-view, WS6)",
+      "fields": [
+        "policy id",
+        "version",
+        "content hash",
+        "user id and name",
+        "time (server)",
+        "carried from (0.x label renumbered 1.0 on approval)"
+      ],
+      "ownedBy": "written by the server when it serves a version for reading or for a decision; never by the browser"
+    },
+    {
+      "name": "Remark or concern (policy-feedback, WS6)",
+      "fields": [
+        "id PF-n",
+        "type (remark, concern)",
+        "policy id, name, version and content hash",
+        "writer (user id, name)",
+        "time (server)",
+        "text (max 2,000)",
+        "status (Open, Answered)",
+        "thread (writer and policy owner, time)"
+      ],
+      "ownedBy": "the writer; visible to the writer and the policy's current owner only"
+    },
+    {
+      "name": "Decision draft (policy-draft, WS6)",
+      "fields": [
+        "policy id and version",
+        "content hash read",
+        "user id",
+        "private remarks (max 2,000)",
+        "time (server)"
+      ],
+      "ownedBy": "the approver or delegate who saved it (Save and decide later); removed when the version is decided"
     }
   ],
   "states": [
@@ -124,15 +163,27 @@
     },
     {
       "from": "In review",
+      "to": "Draft",
+      "action": "Reject (WS6), reason of at least 15 characters, on the version served to them",
+      "by": "the named approver or a live delegate, not an author or editor, never the owner"
+    },
+    {
+      "from": "In review",
       "to": "Approved",
-      "action": "Approve with a reason and an effective date",
+      "action": "Approve with a reason and an effective date, on the version served to them (WS6: bound to its content hash)",
       "by": "the named approver or a live delegate, not an author or editor"
     },
     {
       "from": "Approved",
       "to": "Published",
-      "action": "Publish (on or after the effective date); the previous version becomes Superseded",
+      "action": "Publish (on or after the effective date), on the version served to them; the previous version becomes Superseded",
       "by": "the named approver or a live delegate"
+    },
+    {
+      "from": "Approved",
+      "to": "In review",
+      "action": "Approval invalidated (WS6): the text no longer matches the hash approved; publishing is refused and the approver is told",
+      "by": "System (when publication is attempted)"
     },
     {
       "from": "Draft / In review",
@@ -162,8 +213,8 @@
   "steps": [
     "**Company Admin or Owner** creates a policy (they become its owner; v0.1 draft) and edits it",
     "**The policy owner** submits it, naming an approver (an admin or owner who is not an editor, not the owner and not themselves) → in-app notice to the approver",
-    "**The named approver** (or their live delegate) approves with a reason and an effective date → content locked → on or after the effective date publishes it → the previous version is superseded; next review = effective date + review cycle → `policy.published` webhook",
-    "**Admins, owners and employees (Policies) and risk analysts (My Work)** read and acknowledge the live version once per version; **admins and owners** see the counts and send a reminder (at most once a day per policy) to members who have not acknowledged",
+    "**The named approver** (or their live delegate) opens the version in the policy viewer (with the changes against the previous version; the server records that it served it) and, once read to the end, approves with a reason and an effective date, rejects (reason of at least 15 characters), requests changes, or saves private remarks to decide later → content locked, the approval bound to the content hash → on or after the effective date publishes it → the previous version is superseded; next review = effective date + review cycle → `policy.published` webhook",
+    "**Admins, owners and employees (Policies) and risk analysts (My Work)** open the live version in the policy viewer and, once read to the end, acknowledge it (once per version and content hash), add a remark, or raise a concern instead (the owner is told and responds); **admins and owners** see the counts and send a reminder (at most once a day per policy) to members who have not acknowledged",
     "**Company Admin** may emergency-publish a draft; **a different admin or owner** approves or rejects it retrospectively within 5 business days → a rejected or lapsed change stops being the live version"
   ],
   "sod": [
@@ -171,12 +222,13 @@
     "Approved versions are locked; a published policy changes only through a new draft version that is reviewed again.",
     "Ownership reassignment: company admin only, reason of at least 10 characters, never to themselves, never to the named approver of the version in review; an approved version that names the successor as its approver returns to draft. Offboarding moves the leaver's policies to the admin or owner chosen as successor, with the same return to draft.",
     "Emergency change: one admin publishes immediately; retrospective approval by one different admin or owner (not the publisher, not an author or editor), also enforced by the database vote guard, within 5 business days. A rejection, or no decision by the deadline (the request expires then), takes the emergency version out of force.",
-    "Return to draft needs a reason and notifies the owner when the approver asked for changes."
+    "Return to draft needs a reason and notifies the owner when the approver asked for changes.",
+    "WS6 read before deciding: an acknowledgement, a remark, a concern, and every decision (approve, reject, request changes, publish, save and decide later) name the content hash shown; the server refuses it unless it served that exact version (label and hash) to that person (deny by default). Staff never reject a published policy; they raise a concern. Who may decide is unchanged (owner decision D14): one named approver, a second person only on the emergency path."
   ],
   "deletion": [
     "No delete, archive or restore of policies or versions (no route). Superseded versions stay in the version history.",
     "Retention purge (when switched on) removes superseded versions older than the policy period (default 120 months, minimum 60) and removed policies; a legal hold stops it.",
-    "An acknowledgement record is replaced when the same person acknowledges a newer version; every acknowledgement stays in the audit log."
+    "WS6: an acknowledgement record is kept per version and content hash, never replaced or overwritten; a new published version starts a new set and the old records stay. Every acknowledgement stays in the audit log. Remarks, concerns and served-version records have no delete route."
   ],
   "notifications": [
     {
@@ -192,6 +244,26 @@
     {
       "trigger": "Ownership reassigned",
       "recipients": "the new owner",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "Version rejected (WS6)",
+      "recipients": "the policy owner",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "Approval invalidated because the text changed after it (WS6)",
+      "recipients": "the named approver",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "Remark added or concern raised, or the writer replied (WS6)",
+      "recipients": "the policy owner",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "The policy owner responded to a remark or concern (WS6)",
+      "recipients": "its writer",
       "channel": "in-app"
     },
     {
@@ -239,7 +311,17 @@
     {
       "event": "policy.control.mapped / policy.acceptance.reminded / policy.acknowledged",
       "when": "Control mapped, reminder sent, acknowledgement",
-      "fields": "actor, time, target with policy, version and count or person, IP <IP>"
+      "fields": "actor, time, target with policy, version and count or person, IP <IP>; policy.acknowledged also the version and content hash as changes"
+    },
+    {
+      "event": "policy.viewed / policy.rejected / policy.decision.deferred / policy.approval.invalidated (WS6)",
+      "when": "A version served for reading or for a decision (first time), a rejection, Save and decide later, an approval that no longer matches the text",
+      "fields": "actor, on-behalf-of delegator, time (server), record (the policy), version and content hash as changes; never the private draft remarks"
+    },
+    {
+      "event": "policy.remark.added / policy.concern.raised / policy.feedback.responded / policy.feedback.replied (WS6)",
+      "when": "A remark or concern on a version, the owner's response, the writer's reply",
+      "fields": "actor, time (server), record (the policy), id and status as changes; the text is kept out of the audit log (shown only to the writer and the owner)"
     }
   ],
   "edgeCases": [
@@ -320,7 +402,7 @@
         },
         {
           "file": "front-end/src/server/ws/policies.ts",
-          "find": "const policies = (await t.list<Policy>(\"policy\")).filter((x) => !scope || scope.policies.has(x.id))",
+          "find": "const recs = (await t.list<Policy>(\"policy\")).filter((x) => !scope || scope.policies.has(x.id));",
           "what": "auditor scope"
         },
         {
@@ -535,7 +617,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Only the named approver or their live delegate, version in review, not an author or editor and never the policy owner; reason of at least 10 characters and an effective date.",
+        "admin": "Only the named approver or their live delegate, version in review, not an author or editor and never the policy owner; reason of at least 10 characters and an effective date. WS6: only on the version the server served to them (label and content hash); the approval is bound to that hash.",
         "owner": "Same as admin."
       },
       "sources": [
@@ -543,6 +625,11 @@
           "file": "front-end/src/server/ws/policies.ts",
           "find": "ownerBlock(p, w, me, \"approve\")",
           "what": "approve: the named approver, not an editor, not the owner"
+        },
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "const hash = await assertRead(t, p.id, w!, r.body.hash); // WS6: only the version served to the approver, bound to its content",
+          "what": "WS6: only the version served to the approver; the hash is stored with the approval"
         },
         {
           "file": "front-end/src/server/ws/policies.ts",
@@ -570,8 +657,9 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "The named approver or delegate (changes requested, not an author or editor) or the policy owner (withdraw); version in review; reason of at least 10 characters.",
-        "owner": "Same as admin."
+        "admin": "Request changes: the named approver or delegate (not an author or editor), on the version the server served to them, comment of at least 10 characters. Reject (WS6): the same people, reason of at least 15 characters, the version returns to draft. Withdraw: the policy owner, reason of at least 10 characters. Version in review.",
+        "owner": "Same as admin.",
+        "employee": "Staff never reject a published policy: they raise a concern with its owner instead."
       },
       "sources": [
         {
@@ -583,6 +671,16 @@
           "file": "front-end/src/server/ws/policies.ts",
           "find": "\"Only the named approver or the policy owner can return it to draft.\"",
           "what": "who may return"
+        },
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "if (what === \"reject\") {",
+          "what": "WS6: reject with a reason of at least 15 characters"
+        },
+        {
+          "file": "front-end/src/lib/policyReading.ts",
+          "find": "export function policyRejectBlock(",
+          "what": "who may reject; staff are told to raise a concern"
         }
       ]
     },
@@ -604,7 +702,7 @@
         {
           "file": "front-end/src/server/ws/policies.ts",
           "find": "\"GET ws/data/policies\": data, \"POST ws/policies\": create, \"PATCH ws/policies/:id\": edit, \"POST ws/policies/:id/:what\": action,",
-          "what": "full route list: no delete, archive, comment or import route. No comments."
+          "what": "full route list: no delete, archive, comment or import route. No general comments; WS6 remarks and concerns on a version are listed as their own actions below."
         }
       ]
     },
@@ -888,7 +986,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Only the named approver or their live delegate, approved version, effective date reached, not an author or editor and never the policy owner.",
+        "admin": "Only the named approver or their live delegate, approved version, effective date reached, not an author or editor and never the policy owner. WS6: only on the version the server served to them; if the text changed after the approval, the approval no longer counts and the version returns to review (409).",
         "owner": "Same as admin."
       },
       "sources": [
@@ -901,6 +999,11 @@
           "file": "front-end/src/server/ws/policies.ts",
           "find": "ownerBlock(p, w, me, \"publish\")",
           "what": "never the policy owner"
+        },
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "if (w!.approvedHash && w!.approvedHash !== hash) {",
+          "what": "WS6: an approval of other content no longer counts; back to review"
         },
         {
           "file": "front-end/src/server/ws/policies.ts",
@@ -985,16 +1088,26 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Published version only.",
-        "owner": "Published version only.",
-        "employee": "Published version only.",
-        "analyst": "Through My Work only (no Policies module); published version only."
+        "admin": "Published version only, and only the version the server served to them in the policy viewer (its label and content hash, WS6); once per version, never overwritten.",
+        "owner": "Same as admin.",
+        "employee": "Same as admin.",
+        "analyst": "Through My Work only (no Policies module); same conditions as admin."
       },
       "sources": [
         {
           "file": "front-end/src/server/ws/policies.ts",
-          "find": "async function acknowledge(t: WsTx, p: Policy) {",
+          "find": "async function acknowledge(t: WsTx, p: Policy, ver: unknown, hash: unknown) {",
           "what": "published version only, once per version"
+        },
+        {
+          "file": "front-end/src/server/ws/policyReading.ts",
+          "find": "export async function assertRead(t: WsTx, policyId: string, v: VersionContent, sent: unknown): Promise<string> {",
+          "what": "WS6: refused unless the server served this exact version (label and content hash) to the person"
+        },
+        {
+          "file": "front-end/src/server/ws/policyReading.ts",
+          "find": "export async function recordAck(",
+          "what": "one record per person, version and hash, with the server's time; audited policy.acknowledged"
         },
         {
           "file": "front-end/src/server/ws/policies.ts",
@@ -1008,8 +1121,8 @@
         },
         {
           "file": "front-end/src/services/me.ts",
-          "find": "wsPost<Ack>(\"/ws/me/acknowledgements\", { policyId })",
-          "what": "used by roles without Policies"
+          "find": "wsPost<Ack>(\"/ws/me/acknowledgements\", { policyId: r.id, ...body })",
+          "what": "used by roles without Policies; sends the version and the content hash the viewer was served"
         }
       ],
       "extra": true
@@ -1042,8 +1155,133 @@
         },
         {
           "file": "front-end/src/server/ws/policies.ts",
-          "find": "for (const a of acks) if (a.userId === c.actor.id) mine[a.policyId] = { at: a.at, ver: a.ver };",
-          "what": "own acknowledgements only"
+          "find": "const myAcks = await acksOfUser(t, c.actor.id); const mine: Record<string, { at: string; ver: string }> = {};",
+          "what": "own acknowledgements only (read by person)"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Read a policy in the viewer",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "Y",
+        "employee": "Y",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "WS6: the live (published) version only, with its version, owner and approval date; the server records once that it served that version and content hash to the person (policy.viewed).",
+        "owner": "Same as admin.",
+        "employee": "Same as admin.",
+        "analyst": "Same as admin, through My Work."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/policyReadingRoutes.ts",
+          "find": "\"POST ws/me/policies/:id/view\": view",
+          "what": "any role with My Work ('me')"
+        },
+        {
+          "file": "front-end/src/server/ws/policyReading.ts",
+          "find": "export async function recordView(t: WsTx, policyId: string, v: VersionContent, hash: string): Promise<string> {",
+          "what": "the served-version record, written by the server only"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Add a remark or raise a concern",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "Y",
+        "employee": "Y",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "WS6: on the live version the server served to them; a concern (at least 10 characters) instead of acknowledging sets their status to 'Concern raised'; the policy owner is notified. Visible only to the writer and the policy's current owner; the text stays out of the audit log.",
+        "owner": "Same as admin.",
+        "employee": "Same as admin.",
+        "analyst": "Same as admin, through My Work."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/policyReadingRoutes.ts",
+          "find": "\"POST ws/me/policies/:id/remarks\": add(\"remark\"), \"POST ws/me/policies/:id/concerns\": add(\"concern\"),",
+          "what": "remark and concern routes"
+        },
+        {
+          "file": "front-end/src/server/ws/policyReadingRoutes.ts",
+          "find": "const hash = await assertRead(t, p.id, l!, r.body.hash);",
+          "what": "only on the version served to them"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Respond to a remark or concern",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "C",
+        "employee": "C",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "WS6: the policy's current owner responds (the item is then Answered, its writer notified); the writer replies (Open again, the owner notified). Anyone else gets not found.",
+        "owner": "Same as admin.",
+        "employee": "Their own remarks and concerns only (reply).",
+        "analyst": "Their own remarks and concerns only (reply)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/policyReadingRoutes.ts",
+          "find": "const owner = !!p && p.ownerId === me.id; if (!owner && f.userId !== me.id) missing(\"Remark\");",
+          "what": "the owner or the writer only"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Open a version for a decision / save and decide later",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "WS6: opening a version in review or approved records that the server served it (with the previous version for the changes); it grants nothing. Save and decide later: the named approver or their live delegate only (not an editor or the owner), remarks private to them, bound to the hash read; the version stays in their queue.",
+        "owner": "Same as admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "refuse(roleBlock(me.role, \"opening a policy version for a decision\", \"admin\", \"owner\"));",
+          "what": "admins and owners open a version for a decision"
+        },
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "if (what === \"defer\") {",
+          "what": "save and decide later"
         }
       ],
       "extra": true
@@ -1173,7 +1411,7 @@
         },
         {
           "file": "front-end/src/server/ws/policies.ts",
-          "find": "function ownerBlock(p: Policy, w: Version | undefined, me: Actor, what: \"approve\" | \"publish\"): string | null {",
+          "find": "function ownerBlock(p: Policy, w: Version | undefined, me: Actor, what: \"approve\" | \"publish\" | \"reject\"): string | null {",
           "what": "approve and publish re-check that the owner is not deciding"
         }
       ],
@@ -1230,7 +1468,7 @@
         },
         {
           "file": "front-end/src/server/ws/policies.ts",
-          "find": "const out = (await membersOf(d, me)).filter((m) => !acked.has(m.id));",
+          "find": "const out = everyone.filter((m) => !acked.has(m.id));",
           "what": "reminder recipients"
         },
         {
@@ -1299,9 +1537,14 @@
           "what": "only the policies with a pending emergency change are read"
         },
         {
+          "file": "front-end/src/server/ws/policyReading.ts",
+          "find": "await t.scan<Ack>(ACK_KIND, { policyId, ver }",
+          "what": "this version's acknowledgements (WS6: of its content hash, or recorded before WS6 for its label)"
+        },
+        {
           "file": "front-end/src/server/ws/policies.ts",
-          "find": "await t.scan<Ack>(\"policy-ack\", { policyId: p.id, ver: l!.ver }",
-          "what": "this version's acknowledgements"
+          "find": "const acked = await ackersOf(t, p.id, l!.ver, await contentHash(l!));",
+          "what": "the reminder skips everyone who acknowledged the live version"
         },
         {
           "file": "front-end/tests/unit/paging1b-defects.test.ts",

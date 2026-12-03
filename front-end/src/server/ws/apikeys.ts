@@ -14,7 +14,7 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { isSafeWebhookUrl, logSafeUrl } from "@/lib/security";
 import type { Req, Res } from "../core";
 import type { Deps } from "../types";
-import { approvalsView, err, invalid, membersOf, missing, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
+import { approvalsView, err, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
 import { pendingOf, registerFourEyes } from "./foureyes";
 import { lapseEmergencies } from "./policies";
 import { WsConflict, type Actor, type WsTx } from "./store";
@@ -121,12 +121,11 @@ export function apiRoutes(h: WsHelpers) {
   const route = (fn: Parameters<typeof wsRoute>[2]) => wsRoute(h, "api", async (d, r, c) => { adminOnly(c.actor); return fn(d, r, c); });
   const hookOf = async (t: WsTx, id: unknown) => (await t.get<Webhook>("webhook", str(id, 20))) ?? missing("Webhook");
 
-  const data = route(async (d, _r, c) => ok(await tx(d, c, async (t) => {
+  const data = route(async (d, _r, c) => { const names = namesOf(await membersOf(d, c.actor)); return ok(await tx(d, c, async (t) => { // members read before the unit of work (connGuard.ts)
     await sweepApprovals(t, API_KINDS); await sweepKeys(t); await flushReadHours(t, null);
     for (const rec of await t.list<CustomTest>("custom-test")) { const x = rec.data; const every = EVERY[x.schedule]; if (every && (!x.lastAt || t.now - x.lastAt >= every)) await evaluate(t, rec.id, x, rec.version, true); }
     const pend = await pendingOf(t, API_KINDS); const p = (subject: string) => pend.find((x) => x.subject === subject)?.id;
-    const names = new Map((await membersOf(d, c.actor)).map((m) => [m.id, m.name]));
-    const deliveries = (await t.list<{ id: string; hookId: string; event: string; at: number; status: number; ms: number; error: string }>("webhook-delivery")).map((x) => x.data).sort((a, b) => b.at - a.at).slice(0, 100);
+    const deliveries =(await t.list<{ id: string; hookId: string; event: string; at: number; status: number; ms: number; error: string }>("webhook-delivery")).map((x) => x.data).sort((a, b) => b.at - a.at).slice(0, 100);
     const hooks = (await t.list<Webhook>("webhook")).map((x) => x.data);
     return {
       keys: (await t.list<ApiKey>("api-key")).map((x) => keyView(x.data, p(x.id), t.now, c.actor.id)).reverse(),
@@ -139,7 +138,7 @@ export function apiRoutes(h: WsHelpers) {
       ].sort((a, b) => b.at - a.at || seq(b.id) - seq(a.id)).slice(0, 200),
       webhookEvents: WEBHOOK_EVENTS, approvals: await approvalsView(t, API_KINDS, names), revealMinutes: REVEAL_MIN,
     };
-  })));
+  })); });
 
   /* keys */
   const createKey = route(async (d, r, c) => {

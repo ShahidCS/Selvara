@@ -245,7 +245,7 @@
       "sources": [
         {
           "file": "front-end/src/server/ws/ai.ts",
-          "find": "const data = wsRoute(h, \"ai\", async (d, _r, c) => ok(await tx(d, c, async (t) => {",
+          "find": "const data = wsRoute(h, \"ai\", async (d, _r, c) => {",
           "what": "list route, module ai"
         },
         {
@@ -396,7 +396,7 @@
         },
         {
           "file": "front-end/src/server/ws/ai.ts",
-          "find": "const o = await memberRef(d, me, { id: b.ownerId, name: b.owner }, false);",
+          "find": "const o = memberIn(members, me, { id: b.ownerId, name: b.owner }, false);",
           "what": "any active member"
         }
       ]

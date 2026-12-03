@@ -21,7 +21,7 @@ import { reasonBlock } from "@/lib/rules";
 import type { Res } from "../core";
 import type { Deps } from "../types";
 import type { ApprovalRow } from "../directory";
-import { invalid, membersOf, missing, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
+import { invalid, membersOf, missing, ok, refuse, str, sweepApprovals, sweepDue, txt, wsRoute, type WsHelpers } from "./common";
 import { pendingOf, registerFourEyes } from "./foureyes";
 import { EXPORT_SETTINGS, flagBlocksOf, writeFlagBlocks } from "./exportSettings";
 import type { Actor, WsTx } from "./store";
@@ -39,13 +39,16 @@ const utcMin = (ms: number) => `${new Date(ms).toISOString().slice(0, 16).replac
 const blocksChange = (a: FlagBlocks, b: FlagBlocks) => ({ companyBlock: { from: !!a.company, to: !!b.company }, blockedPeople: { from: Object.keys(a.people).sort(), to: Object.keys(b.people).sort() } });
 const adminOnly = (role: string) => (role === "admin" ? null : FLAG_ADMIN_ONLY);
 
-/** An "Allow once" not used within its 24 hours becomes Expired, once, with its audit entry (System). */
+/** An "Allow once" not used within its 24 hours becomes Expired, once, with its audit entry (System). Paging: only the allowances are read
+ *  (every one, never the oldest 5,000 of a list), at most SWEEP_MAX expired a request; the next continues (sweepDue). An allowance past its
+ *  time never covers an export, swept or not (allowanceCovers). */
 export async function sweepFlags(t: WsTx) {
-  for (const r of await t.list<ExportFlag>(EXPORT_FLAG_KIND)) {
-    if (r.data.status !== "Allowed" || Number(r.data.allowedUntil) > t.now) continue;
+  await sweepDue<ExportFlag>(t, EXPORT_FLAG_KIND, { status: "Allowed" }, async (r) => {
+    if (r.data.status !== "Allowed" || Number(r.data.allowedUntil) > t.now) return false;
     await t.update(EXPORT_FLAG_KIND, r.id, { ...r.data, status: "Expired" }, r.version);
     await t.audit("export.secret.expired", `${r.id}: ${r.data.datasetLabel} for ${r.data.requesterName}, not used within 24 hours`, "Security", true, { record: flagRecord(r.id) });
-  }
+    return true;
+  });
 }
 
 /** The company admins to tell (everyone but the person who asked). */
@@ -59,7 +62,8 @@ export async function flagCheck(t: WsTx, me: Actor, ds: ExportDataset, filter: E
   await sweepFlags(t);
   const blocked = blockedFor(await flagBlocksOf(t), me.id);
   if (!blocked) { // a block always wins over an allowance (deny by default)
-    const allow = (await t.list<ExportFlag>(EXPORT_FLAG_KIND)).find((r) => allowanceCovers(r.data, me.id, ds.id, filterKey, found, t.now));
+    // this person's allowances, oldest first, however many flags there are (paging: never the oldest 5,000 of a list); the rule decides each
+    const allow = (await t.find<ExportFlag>(EXPORT_FLAG_KIND, { status: "Allowed", requesterId: me.id })).find((r) => allowanceCovers(r.data, me.id, ds.id, filterKey, found, t.now));
     if (allow) {
       const used: ExportFlag = { ...allow.data, status: "Used", usedAt: t.now };
       await t.update(EXPORT_FLAG_KIND, allow.id, used, allow.version);

@@ -216,9 +216,10 @@ export function exportRoutes(h: WsHelpers) {
 
   const settingsGet = wsRoute(h, null, async (d, _r, c) => {
     refuse(adminOnly(c.actor.role));
+    const names = new Map((await membersOf(d, c.actor)).map((m) => [m.id, m.name])); // read before the unit of work (connGuard.ts)
     return ok(await tx(d, c, async (t) => {
       await sweepApprovals(t, KINDS);
-      const s = await exportSettingsOf(t); const su = await stepUpSettingsOf(t); const names = new Map((await membersOf(d, c.actor)).map((m) => [m.id, m.name]));
+      const s = await exportSettingsOf(t); const su = await stepUpSettingsOf(t);
       return {
         modules: EXPORT_MODULES.map((m) => ({ id: m.id, label: m.label, roles: exportRolesOf(s, m.id), choices: exportRoleChoices(m.id), defaults: exportRolesOf({ [m.id]: [...DEFAULT_EXPORT_ROLES] }, m.id) })),
         stepUp: STEP_UP_ITEMS.map((x) => ({ id: x.id, label: x.label, module: x.module, moduleLabel: labelOf(x.module), on: needsStepUp(su, x.id), byDefault: x.byDefault })),

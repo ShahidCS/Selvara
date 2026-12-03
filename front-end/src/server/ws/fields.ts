@@ -151,13 +151,16 @@ export const WS_FIELDS: Readonly<Record<string, Readonly<Record<string, FieldDef
     dueAt: num("dueAt", "(case when jsonb_typeof(w.data -> 'dueAt') = 'number' then (w.data ->> 'dueAt')::numeric end)"),
     reminderSent: bool("((w.data -> 'notified' ->> 'reminder') is not null)", (d) => textOf(at(d, "notified", "reminder")) !== null),
   },
+  "export-flag": { status: text("status", "(w.data ->> 'status')"), requesterId: text("requesterId", "(w.data ->> 'requesterId')") },
   policy: {
     ownerId: text("ownerId", "(w.data ->> 'ownerId')"),
     /** an emergency exception still waiting for its decision (the lapse sweep reads these policies and decides by the due day) */
     pendingException: bool("(case when jsonb_typeof(w.data -> 'exceptions') = 'array' then exists (select 1 from jsonb_array_elements(w.data -> 'exceptions') e where (e ->> 'status') = 'Pending') else false end)",
       (d) => elements(d.exceptions).some((e) => isObj(e) && textOf(e.status) === "Pending")),
   },
-  "policy-ack": { policyId: text("policyId", "(w.data ->> 'policyId')"), ver: text("ver", "(w.data ->> 'ver')") },
+  "policy-ack": { policyId: text("policyId", "(w.data ->> 'policyId')"), ver: text("ver", "(w.data ->> 'ver')"), /** WS6: a person's acknowledgements */ userId: text("userId", "(w.data ->> 'userId')") },
+  /** WS6: remarks and concerns, by policy (for its owner) and by writer (My remarks) */
+  "policy-feedback": { policyId: text("policyId", "(w.data ->> 'policyId')"), userId: text("userId", "(w.data ->> 'userId')") },
   risk: {
     ownerId: text("ownerId", "(w.data ->> 'ownerId')"),
     status: text("status", "(w.data ->> 'status')"),
@@ -186,7 +189,15 @@ export const WS_FIELDS: Readonly<Record<string, Readonly<Record<string, FieldDef
     /** the due date is a day (issueDueText counts days only then; anything else is shown as written and is never overdue) */
     dueIsDay: bool("coalesce((w.data ->> 'dueDate') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$', false)", (d) => { const v = textOf(d.dueDate); return typeof v === "string" && ISO_DAY.test(v); }),
   },
-  "ai-system": { ownerId: text("ownerId", "(w.data ->> 'ownerId')"), status: text("status", "(w.data ->> 'status')") },
+  /** an incident that is not closed has no closing time (commitments.ts) */
+  incident: { closedAt: num("closedAt", "(case when jsonb_typeof(w.data -> 'closedAt') = 'number' then (w.data ->> 'closedAt')::numeric end)") },
+  "ai-system": {
+    ownerId: text("ownerId", "(w.data ->> 'ownerId')"), status: text("status", "(w.data ->> 'status')"),
+    /** "assistant" on the company's built-in AI Assistant (ai.ts) */
+    builtin: text("builtin", "(w.data ->> 'builtin')"),
+    nameLower: lower("name", "(lower(w.data ->> 'name'))"),
+  },
+  "ai-shadow": { nameLower: lower("name", "(lower(w.data ->> 'name'))") },
   agent: { autonomy: text("autonomy", "(w.data ->> 'autonomy')") },
   "agent-run": { agentId: text("agentId", "(w.data ->> 'agentId')"), decision: text("decision", "(w.data ->> 'decision')") },
   "offboard-run": { status: text("status", "(w.data ->> 'status')") },

@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import type { Db, Tx } from "./db";
 import { auditArgs, auditSql } from "./directory";
 import { UpstreamError } from "./errors";
+import { guardStandIn } from "./connGuard";
 import type { AuditRow, Store } from "./types";
 import { WsConflict, rewindAudit } from "./ws/store";
 
@@ -102,7 +103,7 @@ export class PgPlatStore implements PlatStore {
 export class MemoryPlatStore implements PlatStore {
   rows = new Map<string, { kind: string; id: string; tenantId: string | null; data: unknown; version: number; created: number; createdBy?: string | null; updated?: number; updatedBy?: string | null }>();
   counters = new Map<string, number>();
-  constructor(private store: Store) {}
+  constructor(private store: Store) { guardStandIn(this, "pstore", {}, ["over"]); } // a unit of work started inside another is refused (connGuard.ts); `over` borrows one
   private key = (k: string, i: string) => `${k}\u0000${i}`;
   async tx<T>(actor: PActor, now: number, work: (t: PTx) => Promise<T>): Promise<T> { // reads need no special path in memory
     const snap = { rows: structuredClone([...this.rows]), counters: new Map(this.counters), log: (this.store as unknown as { auditLog: AuditRow[] }).auditLog.length };

@@ -241,7 +241,7 @@
       "sources": [
         {
           "file": "front-end/src/server/ws/issues.ts",
-          "find": "const data = wsRoute(h, \"issues\", async (d, _r, c) => ok(await tx(d, c, async (t) => {",
+          "find": "const data = wsRoute(h, \"issues\", async (d, _r, c) => {",
           "what": "list route, module issues"
         },
         {

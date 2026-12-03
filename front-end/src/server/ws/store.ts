@@ -11,6 +11,7 @@ import type { MemoryStore } from "../memory";
 import type { ChainCheck, ChainHead, ExpectedHead } from "@/lib/auditHead";
 import { Tracker, approvalRecord, type AuditExtra } from "./structured";
 import { cmpC, compileWhere, groupField, groupValue, type Where } from "./fields";
+import { connectionFree, holding } from "../connGuard";
 
 /** The database's chain check (0020) as the server returns it. */
 export const chainCheckOf = (c: Record<string, unknown>): ChainCheck => {
@@ -565,7 +566,8 @@ export class MemoryWsStore implements WsStore {
       },
     };
     try {
-      const out = await work(versioned(opts.readOnly === true ? readOnlyTx(t) : t));
+      connectionFree("a unit of work (d.ws.tx)"); // the stand-in holds the pool's connection for the work: nothing it awaits may take another (connGuard.ts)
+      const out = await holding({ owner: null, what: "a workspace unit of work (d.ws.tx)", tenantId: actor.tenantId, userId: actor.id }, () => work(versioned(opts.readOnly === true ? readOnlyTx(t) : t)));
       for (const e of pending) await store.audit(e);
       for (const n of pending2) await store.insertNotice({ id: randomUUID().replace(/-/g, "").slice(0, 12), userId: n.userId, at: now, text: n.text.slice(0, 300), tenantId: actor.tenantId, link: n.link });
       actor.committed?.push(...pending.map(committedOf));

@@ -511,7 +511,7 @@
       "sources": [
         {
           "file": "front-end/src/server/ws/audits.ts",
-          "find": "if (rec.data.stage === \"Complete\" && !whenComplete) invalid(\"This engagement is complete and locked.\");",
+          "find": "if (rec.data.stage === \"Complete\" && !opts.whenComplete) invalid(\"This engagement is complete and locked.\");",
           "what": "every management change refused on a completed engagement"
         },
         {
@@ -541,7 +541,7 @@
       "sources": [
         {
           "file": "front-end/src/server/ws/audits.ts",
-          "find": "if (rec.data.stage === \"Complete\" && !whenComplete) invalid(\"This engagement is complete and locked.\");",
+          "find": "if (rec.data.stage === \"Complete\" && !opts.whenComplete) invalid(\"This engagement is complete and locked.\");",
           "what": "lock on Complete"
         },
         {
@@ -1452,7 +1452,7 @@
         },
         {
           "file": "front-end/src/server/ws/policies.ts",
-          "find": "if (what !== \"acknowledge\" && what !== \"remind\") await assertNotFrozen(d, me, \"policy\", id, `policy ${what}`);",
+          "find": "if (![\"acknowledge\", \"remind\", \"review\", \"defer\"].includes(what)) await assertNotFrozen(d, me, \"policy\", id, `policy ${what}`);",
           "what": "policies"
         },
         {
@@ -1483,7 +1483,7 @@
         },
         {
           "file": "front-end/src/server/ws/audits.ts",
-          "find": "if (rec.data.stage === \"Complete\" && !whenComplete) invalid(\"This engagement is complete and locked.\");",
+          "find": "if (rec.data.stage === \"Complete\" && !opts.whenComplete) invalid(\"This engagement is complete and locked.\");",
           "what": "server refuses"
         }
       ],
