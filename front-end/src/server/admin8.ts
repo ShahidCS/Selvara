@@ -58,7 +58,10 @@ export async function group8Check(d: Deps, a: ApprovalRow, deciderId: string): P
   }
   return { id: a.id, block: null };
 }
-export async function applyGroup8(d: Deps, q: Tx | null, a: ApprovalRow, approvers: string, decider: PActor, checked: Group8Check) {
+/** Applies an approved request in the decision's transaction. Returns what goes once the decision has committed, if anything (the caller
+ *  runs it then, admin.ts): the admin MFA reset's email, whose entry in the company's log is written on another connection and would wait
+ *  for the chain lock the decision holds after its own entry there (connGuard.ts). */
+export async function applyGroup8(d: Deps, q: Tx | null, a: ApprovalRow, approvers: string, decider: PActor, checked: Group8Check): Promise<(() => Promise<void>) | undefined> {
   const p = a.payload as Record<string, unknown>; const by = `requested by ${a.requestedByName}; approved by ${approvers}`;
   if (checked.id !== a.id) throw new WsRefused("This request cannot be applied here.", 409); // deny by default: checked before the decision, for this request
   if (checked.block) throw new WsRefused(checked.block, 409);
@@ -66,11 +69,11 @@ export async function applyGroup8(d: Deps, q: Tx | null, a: ApprovalRow, approve
     // the record and its entry first (they fail before anything changes), then the account is blocked and its sessions end: safe to repeat
     // if the decision is retried, and a failure rolls the decision back
     const userId = await within(d, q, decider, (t) => applyErasure(t, a, approvers, pseudonymOf(d, String(p.userId))));
-    await blockForErasure(d, userId, d.now()); return;
+    await blockForErasure(d, userId, d.now()); return undefined;
   }
-  if (a.kind === PURGE_KIND) { await within(d, q, decider, (t) => applyPurgeDeletion(t, a, approvers)); return; }
-  if (a.kind === CLOSE_KIND) { await within(d, q, decider, (t) => applyClose(d, q, t, a, approvers, decider.id!)); return; }
-  if (a.kind === CANCEL_CLOSE_KIND) { await within(d, q, decider, (t) => applyCancelClose(d, q, t, a, approvers, decider.id!)); return; }
+  if (a.kind === PURGE_KIND) { await within(d, q, decider, (t) => applyPurgeDeletion(t, a, approvers)); return undefined; }
+  if (a.kind === CLOSE_KIND) { await within(d, q, decider, (t) => applyClose(d, q, t, a, approvers, decider.id!)); return undefined; }
+  if (a.kind === CANCEL_CLOSE_KIND) { await within(d, q, decider, (t) => applyCancelClose(d, q, t, a, approvers, decider.id!)); return undefined; }
   if (a.kind.startsWith("billing.") && a.kind !== "billing.pricing") {
     await within(d, q, decider, async (t) => {
       const rec = await t.get<Invoice>("billing-invoice", String(p.invoiceId)); if (!rec) throw new WsRefused("The invoice no longer exists.", 409);
@@ -105,13 +108,15 @@ export async function applyGroup8(d: Deps, q: Tx | null, a: ApprovalRow, approve
   } else if (a.kind === "mfa-reset-admin") {
     const uid = String(p.userId); // still an admin or owner of that company: checked before the decision (group8Check)
     // the record first (it fails before anything changes), then the effects, each safe to repeat if the decision is retried:
-    // the person's authenticators go (Supabase), then their recovery codes and every session, in every company
+    // the person's authenticators go (Supabase), then their recovery codes and every session, in every company, and the notice
     await within(d, q, decider, (t) => t.audit("mfa.reset.approved", `${p.person} (${p.company}); ticket ${p.ticket}; identity checks: call-back, sponsor, ID; ${by}; effects: authenticators and recovery codes removed, sessions ended, person told`, "Authentication", String(p.tenantId)));
     await d.auth.resetMfa(uid); await d.store.replaceRecovery(uid, []);
     for (const ss of await d.store.sessionsOf(uid)) if (!ss.revokedAt) await d.store.updateSession(ss.idHash, { revokedAt: d.now(), revokedWhy: "MFA reset by the platform" });
     await d.store.insertNotice({ id: `n${d.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, userId: uid, at: d.now(), text: "Selvara's support team reset your multi-factor authentication. Sign in again and enrol a new authenticator. If you did not ask for this, contact your company admin at once." });
-    const person = await d.store.profileById(uid); if (person) await sendMail(d, person.email, { t: "mfa-reset", link: `${d.site.origin}/login` }, { tenantId: String(p.tenantId), actor: "Platform", ip: "platform" });
+    // the email goes once the decision has committed (its entry in the company's log: another connection), as a company's own reset (ws/flow.ts)
+    return async () => { const person = await d.store.profileById(uid); if (person) await sendMail(d, person.email, { t: "mfa-reset", link: `${d.site.origin}/login` }, { tenantId: String(p.tenantId), actor: "Platform", ip: "platform" }); };
   } else throw new WsRefused("This request cannot be applied here.", 409);
+  return undefined;
 }
 /** A refund of what was paid through the provider goes back through it, up to what the provider received and has not refunded yet. Called
  *  only after the ledger rules passed, as the last step before the entry is written; the idempotency key is stable across retries, so a

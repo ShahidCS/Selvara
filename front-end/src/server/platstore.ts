@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import type { Db, Tx } from "./db";
 import { auditArgs, auditSql } from "./directory";
 import { UpstreamError } from "./errors";
-import { connectionFree, guardStandIn, heldNow, holding } from "./connGuard";
+import { connectionFree, guardStandIn, heldNow, holding, ownChain } from "./connGuard";
 import type { AuditRow, Store } from "./types";
 import { WsConflict, rewindAudit } from "./ws/store";
 
@@ -117,7 +117,7 @@ export class MemoryPlatStore implements PlatStore {
     if (!inDecision) connectionFree("pstore.tx");
     const snap = { rows: structuredClone([...this.rows]), counters: new Map(this.counters), log: (this.store as unknown as { auditLog: AuditRow[] }).auditLog.length };
     const run = () => work(this.over(null, actor, now));
-    try { return await (inDecision ? run() : holding({ owner: null, what: "a platform store unit of work (pstore.tx)", tenantId: null, userId: actor.id }, run)); }
+    try { return await (inDecision ? run() : holding({ owner: null, what: "a platform store unit of work (pstore.tx)", tenantId: null, userId: actor.id, chains: new Set() }, run)); }
     catch (e) { this.rows = new Map(snap.rows); this.counters = snap.counters; rewindAudit(this.store, snap.log); throw e; }
   }
   over(_q: Tx | null, actor: PActor, now: number): PTx {
@@ -135,7 +135,7 @@ export class MemoryPlatStore implements PlatStore {
       async next(kind, start) { const n = Math.max(self.counters.get(kind) ?? 0, start) + 1; self.counters.set(kind, n); return n; },
       async audit(action, target, cat = "Billing", tenantId = null) {
         await self.store.audit(entry(actor, now, action, target, cat, null));
-        if (tenantId) await self.store.audit(entry(actor, now, action, target, cat, tenantId));
+        if (tenantId) await ownChain(tenantId, () => self.store.audit(entry(actor, now, action, target, cat, tenantId))); // as platform_company_audit: holds its chain lock
       },
     };
   }

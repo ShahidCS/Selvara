@@ -158,7 +158,10 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     if (row?.payload.named && row.payload.named !== c.p.id) return err(403, `Only the named approver (${String(row.payload.namedName)}) can decide this request.`);
     // what the change checks in the directory and the platform is read before the decision's transaction (connGuard.ts)
     const checked = decision === "approve" && row ? await group8Check(d, row, c.p.id) : { id: "", block: null };
-    return outcome(await d.plat.decideApproval(actor, id, decision === "approve", why, d.now(), log(d, r, c), (q, a, by) => applyGroup8(d, q, a, by, { id: c.p.id, name: c.p.person, ip: r.ip }, checked)));
+    let after: (() => Promise<void>) | undefined; // set again if the decision is retried; run only once it has committed
+    const out = await d.plat.decideApproval(actor, id, decision === "approve", why, d.now(), log(d, r, c), async (q, a, by) => { after = await applyGroup8(d, q, a, by, { id: c.p.id, name: c.p.person, ip: r.ip }, checked); });
+    if (out.ok && after) await after().catch(() => undefined); // never fails the committed decision (sendMail logs its own failures)
+    return outcome(out);
   });
 
   /* ---------- platform audit log ---------- */

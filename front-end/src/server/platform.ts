@@ -327,7 +327,7 @@ export class MemoryPlatform implements Platform {
       const approvers = names(a, who); // before this vote is added, as the database path reads it
       a.votes.push({ by: actor.id, byName: who, at, reason }); a.status = "Approved"; a.decidedReason = reason;
       // the change runs as the database's decision runs it: in the decision's transaction, which holds its connection (connGuard.ts)
-      try { await holding({ owner: null, what: "a platform decision (d.plat.decideApproval)", tenantId: null, userId: actor.id, handle: PLATFORM_DECISION }, () => extra(null, a, approvers)); }
+      try { await holding({ owner: null, what: "a platform decision (d.plat.decideApproval)", tenantId: null, userId: actor.id, handle: PLATFORM_DECISION, chains: new Set() }, () => extra(null, a, approvers)); }
       catch (e) { const m = refusal(e); if (!m) throw e; a.votes.pop(); a.status = "Pending"; delete a.decidedReason; return { ok: false, code: 409, error: m }; }
       await this.store.audit(log(`approval.${a.kind}.approved`, `${a.title} (${a.id}); reason: ${reason}`));
       return { ok: true, status: "Approved" };

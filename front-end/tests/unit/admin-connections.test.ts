@@ -10,6 +10,7 @@ import { MemorySupport } from "@/server/support";
 import { MemoryWsStore } from "@/server/ws/store";
 import { MemoryFileStore } from "@/server/ws/files";
 import { SecondConnection } from "@/server/connGuard";
+import type { Mailer, MailMessage } from "@/server/mail";
 import type { AuditRow, Deps } from "@/server/types";
 import { totpAt } from "@/lib/totp";
 import { testAuthenticator, type TestKey } from "./passkeyHelper";
@@ -22,10 +23,11 @@ import { testAuthenticator, type TestKey } from "./passkeyHelper";
    again after a failure between the steps finishes it. Synthetic people, companies and amounts only. */
 const ORIGIN = "https://app.example.test";
 let clock = 1_800_000_000_000; let d: Deps; let auth: MemoryAuth; let store: MemoryStore; let dir: MemoryDirectory; let plat: MemoryPlatform; let pstore: MemoryPlatStore; let ACME = ""; let OTHER = "";
-const feeds: { re: RegExp; res: NetResponse }[] = [];
+const feeds: { re: RegExp; res: NetResponse }[] = []; const sent: MailMessage[] = [];
+const MAIL: Mailer = { provider: "resend", from: "Selvara <no-reply@mail.example.test>", send: async (m) => { sent.push(m); } };
 const PAY: Payments = { mode: "test", webhookSecret: "whsec_test", checkout: async () => ({ id: "cs_test_1", url: "https://checkout.stripe.example/c/cs_test_1" }), expire: async () => undefined, refund: async () => "re_test_1" };
 beforeEach(() => {
-  clock = 1_800_000_000_000; used.clear(); feeds.length = 0; KEYS.clear();
+  clock = 1_800_000_000_000; used.clear(); feeds.length = 0; sent.length = 0; KEYS.clear();
   auth = new MemoryAuth(() => clock); store = new MemoryStore(() => clock); dir = new MemoryDirectory(store); plat = new MemoryPlatform(store, dir); pstore = new MemoryPlatStore(store);
   ACME = dir.addCompany("acme-eu", "Acme Test Co"); OTHER = dir.addCompany("other-co", "Other Test Co");
   d = { auth, store, dir, plat, sup: new MemorySupport(store, dir, plat), ws: new MemoryWsStore(store), files: new MemoryFileStore(), site: { origin: ORIGIN, rpId: "app.example.test" }, secret: "x".repeat(40),
@@ -262,5 +264,26 @@ describe("an approved admin-level MFA reset is checked before the decision's tra
     expect(await decide(t.ravi.cookie, a.id)).toEqual({ status: 200, body: { status: "Approved" } });
     expect(await auth.mfaEnrolled(t.jordan.id)).toBe(false); expect((await call("GET", "auth/session", {}, t.jordan.cookie)).status).toBe(401);
     expect(log("mfa.reset.approved").map((x) => x.tenantId)).toEqual([null, ACME]);
+  });
+  it("with email set up, the person is emailed once the decision has committed: its entry in the company's log waits for no chain lock", async () => {
+    const t = await team(); d.mail = MAIL;
+    expect((await ask(t.sam.cookie, t.jordan.id, t.ravi.id)).status).toBe(202);
+    const a = (await approvals(t.ravi.cookie)).find((x) => x.kind === "mfa-reset-admin")!;
+    expect(await decide(t.ravi.cookie, a.id)).toEqual({ status: 200, body: { status: "Approved" } });
+    expect(sent.map((m) => m.to)).toEqual(["jordan@acme.example"]);
+    const at = (action: string, tenantId: string | null) => store.auditLog.findIndex((x) => x.action === action && x.tenantId === tenantId);
+    expect(at("email.sent", ACME)).toBeGreaterThan(at("mfa.reset.approved", ACME)); // in the company's log, after the platform's entry there
+    expect(at("email.sent", ACME)).toBeGreaterThan(at("approval.mfa-reset-admin.approved", null)); // and after the decision's own entry
+  });
+  it("the stand-in models the lock: a platform unit of work that wrote into a company's log refuses that company's entry from another connection", async () => {
+    const t = await team(); const ravi = actorOf({ id: t.ravi.id, name: "Ravi Shah" });
+    const email = (tenantId: string): AuditRow => ({ at: clock, actor: "Platform", actorId: null, tenantId, action: "email.sent", target: "mfa-reset to j•••@acme.example", cat: "Email", space: "ws", ip: "platform" });
+    await expect(pstore.tx(ravi, clock, async (tx) => {
+      await tx.audit("test.platform.entry", "into Acme's log", "Authentication", ACME); await tx.audit("test.platform.again", "again: the same unit of work", "Authentication", ACME);
+      await store.audit(email(ACME)); // as the store's REST client would: another connection
+    })).rejects.toThrow(/store\.audit \(an audit entry for the same company, written on another connection\) asked for a second database connection inside a platform store unit of work/);
+    expect(log("test.platform.entry")).toEqual([]); // rolled back
+    await pstore.tx(ravi, clock, async (tx) => { await tx.audit("test.platform.entry", "into Acme's log", "Authentication", ACME); await store.audit(email(OTHER)); }); // another company's chain is free
+    await store.audit(email(ACME)); expect(log("email.sent").map((x) => x.tenantId)).toEqual([OTHER, ACME]); // once it committed
   });
 });
