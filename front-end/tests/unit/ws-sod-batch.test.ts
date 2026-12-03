@@ -48,6 +48,8 @@ const log = (action: string) => store.auditLog.filter((x) => x.action === action
 const day = (n: number) => new Date(clock + n * 86400_000).toISOString().slice(0, 10);
 /** WS6: the approver opens the version (served and recorded) before deciding, and names the hash it was shown. */
 const review = async (cookie: string, id: string) => body<{ hash: string }>(await call("POST", `ws/policies/${id}/review`, {}, cookie)).hash;
+/** WS6: an emergency change is opened (its emergency version served and recorded) before its retrospective decision. */
+const exReview = async (cookie: string, id: string, ex: string) => body<{ hash: string }>(await call("POST", `ws/policies/${id}/exceptions/${ex}/review`, {}, cookie)).hash;
 async function team() {
   const jordan = await member("jordan@acme.example", "admin", "Jordan Avery");
   const casey = await member("casey@acme.example", "admin", "Casey Morgan");
@@ -197,8 +199,9 @@ describe("Policies (GAP-016, GAP-017)", () => {
       await call("PATCH", `ws/policies/${id}`, { name: "Password policy", body: text, note: "Emergency wording" }, jordan.cookie);
       expect((await call("POST", `ws/policies/${id}/emergency`, { reason: why }, jordan.cookie)).status).toBe(200);
     }
-    expect((await call("POST", `ws/policies/${id}/exceptions/PX-1`, { decision: "reject", reason: "No incident record supports this" }, casey.cookie)).status).toBe(200);
-    expect((await call("POST", `ws/policies/${id}/exceptions/PX-2`, { decision: "reject", reason: "No incident record supports this" }, casey.cookie)).status).toBe(200);
+    // WS6: PX-1's version was replaced by PX-2's and is no longer live; it is still served for its decision
+    expect((await call("POST", `ws/policies/${id}/exceptions/PX-1`, { decision: "reject", reason: "No incident record supports this", hash: await exReview(casey.cookie, id, "PX-1") }, casey.cookie)).status).toBe(200);
+    expect((await call("POST", `ws/policies/${id}/exceptions/PX-2`, { decision: "reject", reason: "No incident record supports this", hash: await exReview(casey.cookie, id, "PX-2") }, casey.cookie)).status).toBe(200);
     const p = await pol(jordan.cookie, id);
     expect(p.versions.map((v) => `${v.ver}:${v.status}${v.withdrawn ? `:${v.withdrawn}` : ""}`)).toEqual(["1.0:Published", "1.1:Superseded:rejected", "1.2:Superseded:rejected"]);
     expect(p.body).toBe("Approved text.");
@@ -213,7 +216,7 @@ describe("Policies (GAP-016, GAP-017)", () => {
     await call("PATCH", `ws/policies/${id}`, { name: "Incident policy", body: "Emergency text.", note: "Contain the incident" }, jordan.cookie);
     expect((await call("POST", `ws/policies/${id}/emergency`, { reason: "Active ransomware incident, contain now" }, jordan.cookie)).status).toBe(200);
     expect((await pol(jordan.cookie, id)).body).toBe("Emergency text.");
-    expect((await call("POST", `ws/policies/${id}/exceptions/PX-1`, { decision: "reject", reason: "No incident record supports this" }, casey.cookie)).status).toBe(200);
+    expect((await call("POST", `ws/policies/${id}/exceptions/PX-1`, { decision: "reject", reason: "No incident record supports this", hash: await exReview(casey.cookie, id, "PX-1") }, casey.cookie)).status).toBe(200);
     const p = await pol(jordan.cookie, id);
     expect(p.versions.map((v) => `${v.ver}:${v.status}${v.withdrawn ? `:${v.withdrawn}` : ""}`)).toEqual(["1.0:Published", "1.1:Superseded:rejected"]);
     expect(p.body).toBe("Version one text.");

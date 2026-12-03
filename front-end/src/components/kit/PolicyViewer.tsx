@@ -7,6 +7,8 @@
      required). Staff never reject a published policy.
    - Deciding: the changes against the previous version (marked with a sign and a hidden word, never colour alone); Approve (reason and effective
      date), Request changes (comment), Reject (reason of at least 15 characters), Save and decide later (private draft remarks), or Publish.
+   - An emergency change's retrospective decision (the version carries its exception): the emergency version with the changes against the
+     version it replaced, who published it, when and why; Approve retrospectively or Reject, each with a reason (the four-eyes engine's rule).
    Kit code: the decision itself is the caller's (`decide`), so no feature is imported here. */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { LayerApi } from "@/components/shell/LayerProvider";
@@ -14,9 +16,10 @@ import { LayerFoot, useLayer } from "@/components/shell/LayerProvider";
 import { Chip, Facts, Icon, Segmented, Switch, When } from "@/components/ui";
 import { getMe } from "@/lib/audit";
 import { isoDay, uiMessage } from "@/lib/grcSod";
+import { REASON_MIN } from "@/lib/rules";
 import { bumpData } from "@/lib/store";
 import {
-  CHANGES_MIN, CONCERN_MIN, NOTE_MAX, REJECT_MIN, feedbackLabel, noteBlock, scrolledToEnd,
+  CHANGES_MIN, CONCERN_MIN, EXCEPTION_REASON_MAX, NOTE_MAX, REJECT_MIN, feedbackLabel, noteBlock, scrolledToEnd,
   type AckStatus, type PolicyFeedback, type PolicyReading,
 } from "@/lib/policyReading";
 import { diffCounts, lineDiff } from "@/lib/textDiff";
@@ -25,7 +28,8 @@ import { acknowledge } from "@/services/me";
 
 export type Decision =
   | { kind: "approve"; reason: string; effective: string } | { kind: "changes"; comment: string } | { kind: "reject"; reason: string }
-  | { kind: "defer"; remarks: string } | { kind: "publish" };
+  | { kind: "defer"; remarks: string } | { kind: "publish" }
+  | /** an emergency change's retrospective decision, on the exception `id` */ { kind: "exception"; id: string; decision: "approve" | "reject"; reason: string };
 export type Choice = "approve" | "changes" | "reject";
 interface ViewerOpts {
   /** Serves the version (and records that it was served). */ load: () => Promise<PolicyReading>;
@@ -87,7 +91,9 @@ function ViewerBody({ load, decide, initial }: ViewerOpts) {
   if (!r) return <p className="field help" role="status" aria-busy="true" style={{ margin: 0 }}>Opening the policy…</p>;
 
   const review = r.mode === "review"; const decides = review && !!r.actsAsApprover && !!decide;
+  /** an emergency change's retrospective decision: approve or reject only, with the four-eyes engine's reason */ const retro = review ? r.exception ?? null : null;
   const counts = diff ? diffCounts(diff) : null; const showDiff = !!diff && marks;
+  const changes = r.previous && counts ? `against v${r.previous.ver}: ${counts.added} added, ${counts.removed} removed lines` : "First version";
   const gate = end ? undefined : "pv-gate";
   const run = async (fn: () => Promise<string>) => {
     if (busy || !end) return;
@@ -106,17 +112,23 @@ function ViewerBody({ load, decide, initial }: ViewerOpts) {
   const raise = () => run(async () => { await sendFeedback(r, "concern", text); return `Concern sent to ${r.owner}, the policy owner`; });
   // deciding
   const decideNow = (d: Decision) => run(() => decide!(r, d));
-  const confirm = () => decideNow(choice === "approve" ? { kind: "approve", reason: text, effective } : choice === "changes" ? { kind: "changes", comment: text } : { kind: "reject", reason: text });
+  const confirm = () => decideNow(retro ? { kind: "exception", id: retro.id, decision: choice === "reject" ? "reject" : "approve", reason: text }
+    : choice === "approve" ? { kind: "approve", reason: text, effective } : choice === "changes" ? { kind: "changes", comment: text } : { kind: "reject", reason: text });
   const textLabel = !review ? (concern ? "Your concern" : "Remark for the policy owner (optional)")
+    : retro ? (choice === "reject" ? "Rejection reason" : "Approval reason")
     : r.status === "Approved" ? "Private notes (only you see them)" : choice === "approve" ? "Approval reason" : choice === "changes" ? "Changes requested (sent to the owner)" : "Rejection reason";
   const textHelp = !review ? (concern ? `Instead of acknowledging: ${r.owner}, the policy owner, is told and your status shows Concern raised. At least ${CONCERN_MIN} characters.` : `Only ${r.owner}, the policy owner, sees it.`)
+    : retro ? `At least ${REASON_MIN} characters.${choice === "reject" ? " Rejecting takes the emergency change out of force." : ""}`
     : r.status === "Approved" ? "Saved with Save and decide later." : choice === "approve" ? "At least 10 characters. Save and decide later keeps this text private." : choice === "changes" ? `At least ${CHANGES_MIN} characters.` : `At least ${REJECT_MIN} characters. The version returns to draft for its owner.`;
 
   return (
     <div className="pv-stack">
-      <Facts items={review ? [
+      <Facts items={retro ? [
+        ["Version", `v${r.ver}, emergency change`], ["Status", r.status], ["Owner", r.owner], ["Published", <span key="p"><When at={retro.at} /> by {retro.by}</span>],
+        ["Decide by", <When key="d" at={retro.dueBy} />], ["Justification", retro.reason], ["Changes", changes],
+      ] : review ? [
         ["Version", `v${r.ver}`], ["Status", r.status], ["Owner", r.owner], ["Approver", r.approver ? `${r.approver}${r.onBehalfOf ? ` (you act for ${r.onBehalfOf})` : ""}` : null],
-        ["Submitted", r.submittedAt ? <When key="s" at={r.submittedAt} /> : null], ["Changes", r.previous && counts ? `against v${r.previous.ver}: ${counts.added} added, ${counts.removed} removed lines` : "First version"],
+        ["Submitted", r.submittedAt ? <When key="s" at={r.submittedAt} /> : null], ["Changes", changes],
       ] : [
         ["Version", `v${r.ver}`], ["Owner", r.owner], ["Approved", r.approvedAt ? <span key="a"><When at={r.approvedAt} />{r.approvedBy ? ` by ${r.approvedBy}` : ""}</span> : "Not recorded"],
         ["Effective", r.effective ? <When key="e" at={r.effective} /> : null],
@@ -139,14 +151,16 @@ function ViewerBody({ load, decide, initial }: ViewerOpts) {
       </div>
 
       {review && r.draft ? <p className="field help" role="note" style={{ margin: 0 }}><Icon name="edit" /> Your private notes from <When at={r.draft.at} /> are below.{r.draft.stale ? " The text changed since you saved them." : ""}</p> : null}
-      {review && !decides ? <p className="field help" role="note" style={{ margin: 0 }}>{r.approver ? `Only the named approver (${r.approver}) or their delegate decides on this version.` : "No approver has been named yet."}</p> : null}
-      {review && decides && r.status === "In review" ? <Segmented label="Decision" value={choice} onChange={(v) => { setChoice(v); setErr(""); }} options={[{ value: "approve", label: "Approve" }, { value: "changes", label: "Request changes" }, { value: "reject", label: "Reject" }]} /> : null}
-      {review && decides && r.status === "In review" && choice === "approve" ? (
+      {review && !decides ? <p className="field help" role="note" style={{ margin: 0 }}>{retro ? "A different admin or owner decides: never the person who published the emergency change or its authors."
+        : r.approver ? `Only the named approver (${r.approver}) or their delegate decides on this version.` : "No approver has been named yet."}</p> : null}
+      {retro && decides ? <Segmented label="Decision" value={choice === "reject" ? "reject" : "approve"} onChange={(v) => { setChoice(v); setErr(""); }} options={[{ value: "approve", label: "Approve" }, { value: "reject", label: "Reject" }]} /> : null}
+      {!retro && review && decides && r.status === "In review" ? <Segmented label="Decision" value={choice} onChange={(v) => { setChoice(v); setErr(""); }} options={[{ value: "approve", label: "Approve" }, { value: "changes", label: "Request changes" }, { value: "reject", label: "Reject" }]} /> : null}
+      {!retro && review && decides && r.status === "In review" && choice === "approve" ? (
         <div className="field"><label htmlFor="pv-eff">Effective date</label><input className="input" id="pv-eff" type="date" min={isoDay()} value={effective} onChange={(e) => setEffective(e.target.value)} /></div>
       ) : null}
       {!review || decides ? (
         <div className="field"><label htmlFor="pv-text">{textLabel}{!review && concern ? <span style={{ color: "var(--bad-ink)" }}> *</span> : null}</label>
-          <textarea className="input" id="pv-text" rows={3} maxLength={NOTE_MAX} style={{ resize: "vertical" }} value={text} onChange={(e) => { setText(e.target.value); if (err) setErr(""); }} aria-describedby="pv-text-help" aria-invalid={!!err} />
+          <textarea className="input" id="pv-text" rows={3} maxLength={retro ? EXCEPTION_REASON_MAX : NOTE_MAX} style={{ resize: "vertical" }} value={text} onChange={(e) => { setText(e.target.value); if (err) setErr(""); }} aria-describedby="pv-text-help" aria-invalid={!!err} />
           <p className="help" id="pv-text-help" style={{ margin: "4px 0 0" }}>{textHelp}</p></div>
       ) : null}
       {!review && r.feedback.length ? (
@@ -163,7 +177,10 @@ function ViewerBody({ load, decide, initial }: ViewerOpts) {
           {r.ack ? null : <button className="btn btn-secondary" disabled={!end || busy} aria-describedby={gate} onClick={() => { setConcern(true); setErr(""); }}>Raise a concern</button>}
           {r.ack ? <button className="btn btn-primary" disabled={!end || busy || !text.trim()} aria-describedby={gate} onClick={ack}>Send remark</button>
             : <button className="btn btn-primary" disabled={!end || busy} aria-describedby={gate} onClick={ack}><Icon name="check" />Acknowledge</button>}
-        </>) : decides ? <>
+        </>) : retro && decides ? <>
+          <button className="btn btn-secondary" onClick={() => L.closeLayer()}>Cancel</button>
+          <button className={`btn ${choice === "reject" ? "btn-danger" : "btn-primary"}`} disabled={!end || busy} aria-describedby={gate} onClick={confirm}>{choice === "reject" ? "Reject" : "Approve retrospectively"}</button>
+        </> : decides ? <>
           <button className="btn btn-secondary" onClick={() => L.closeLayer()}>Cancel</button>
           <button className="btn btn-secondary" disabled={!end || busy} aria-describedby={gate} onClick={() => decideNow({ kind: "defer", remarks: text })}>Save and decide later</button>
           {r.status === "Approved" ? <button className="btn btn-primary" disabled={!end || busy} aria-describedby={gate} onClick={() => decideNow({ kind: "publish" })}><Icon name="ext" />Publish</button>
