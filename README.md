@@ -8,10 +8,10 @@
 [![Deploy staging](https://github.com/ShahidCS/Selvara/actions/workflows/deploy-staging.yml/badge.svg?branch=staging)](https://github.com/ShahidCS/Selvara/actions/workflows/deploy-staging.yml)
 ![Licence: proprietary](https://img.shields.io/badge/licence-proprietary%20(all%20rights%20reserved)-lightgrey)
 ![Node 20.9+](https://img.shields.io/badge/node-%E2%89%A520.9-339933)
-<!-- generated:release-badge -->![Release: v0.4.14](https://img.shields.io/badge/release-v0.4.14-5b36e0)<!-- /generated:release-badge -->
+<!-- generated:release-badge -->![Release: v0.4.15](https://img.shields.io/badge/release-v0.4.15-5b36e0)<!-- /generated:release-badge -->
 ![Status: server built, in review](https://img.shields.io/badge/status-server%20built%2C%20in%20review-blue)
 
-> **Status:** latest release <!-- generated:release -->v0.4.14 (3 Dec 2026)<!-- /generated:release -->, in production once its signed tag is approved; **owner setup and review pending.** Every module runs on the server (Next.js API routes on Supabase Postgres with row level security per company, Supabase Auth with MFA). The same app also builds as a demonstration on synthetic in-browser data. See [Project status](#project-status).
+> **Status:** latest release <!-- generated:release -->v0.4.15 (3 Dec 2026)<!-- /generated:release -->, in production once its signed tag is approved; **owner setup and review pending.** Every module runs on the server (Next.js API routes on Supabase Postgres with row level security per company, Supabase Auth with MFA). The same app also builds as a demonstration on synthetic in-browser data. See [Project status](#project-status).
 
 ![Overview dashboard](docs/screenshots/01-overview.png)
 
@@ -112,7 +112,7 @@ All screenshots use synthetic data. Workspace screens are from the demonstration
 | Server (API, database, authentication, sessions, tenant isolation) | **Built**: every module ([production programme](docs/architecture/PRODUCTION_PROGRAMME.md)) |
 | Segregation of duties | Enforced on the server and in the database; mirrored in the UI. Findings and fixes: [gap report](docs/rbac-gap-report.md) |
 | Automated tests and CI/CD | Unit, database-isolation and end-to-end suites; security gates; staging previews; signed-tag releases |
-| Production | Latest release <!-- generated:release -->v0.4.14 (3 Dec 2026)<!-- /generated:release -->, deployed by the signed-tag release once approved; what each release changes and needs is in the [CHANGELOG](CHANGELOG.md). Owner setup and review pending |
+| Production | Latest release <!-- generated:release -->v0.4.15 (3 Dec 2026)<!-- /generated:release -->, deployed by the signed-tag release once approved; what each release changes and needs is in the [CHANGELOG](CHANGELOG.md). Owner setup and review pending |
 | Back-end v2 (redesign) | Design approved through an independent audit; readiness gate **No-Go** until budget, vendor facts, open decisions and legal assumptions are settled ([backend-v2](docs/architecture/backend-v2/README.md)) |
 
 What production still needs: the owner setup in section 3 (production reviewer, platform super admins, the first company, an email provider, a separate staging database), the technical, security and management review, and the items listed as **Not implemented** in this guide and in the [gap report](docs/rbac-gap-report.md).
@@ -460,6 +460,7 @@ This section states what the product supports. It does not claim compliance with
 
 | Date | Version | Change |
 |---|---|---|
+| 2026-12-03 | v0.4.15 | One database connection per unit of work: offboarding completes in production, and an approved MFA reset with email set up no longer waits on its company's audit chain, in the workspace and the Admin Console (#206, #215); the remaining checks read every record (#207; GAP-109 to GAP-114); paging phase 2: a query route that reads a list a page at a time, and exports that are whole or refused, never cut (#210, #211); the PII blocker checks every name, up to 50,000 (#213); a policy is read in the viewer before it is acknowledged or decided on, with remarks and concerns (WS6, #208, #214); one select everywhere (WS8, #209); the demo's sign-in page says why on a session that has already ended (#212). Schema 28. |
 | 2026-12-03 | v0.4.14 | Your account in Settings with Profile, Security and Out of office & delegation sections, and My Work down to Tasks and Policies; a short "Your session ended" message with the session rules under Security; delegation needs a fresh step-up to start, extend or end, can be extended within 14 days, shows banners to both sides, tells the delegate and the other admins and owners in the app and by email, and every action taken under it reads "X on behalf of Y" in the audit log (WS1, #204). Schema 27. |
 | 2026-12-03 | v0.4.13 | A tab opened before a release reloads once instead of showing "This page didn't load", a bounded post-deploy sweep, no export-check retry loop, and a production-mode test of every module (#200); capped-list logging, module response sizes and a guard on full-list reads (paging phase 0, #201); the remaining rules and sweeps read every record they need (paging phase 1b, #202; GAP-100 to GAP-108). Schema 27. |
 | 2026-12-03 | v0.4.12 | Per-company step-up setting for exports and exports for every remaining workspace table (WS3, #194, #195); exports with secret-looking values refused for a company admin's review, and a warning when an export is cut (#196); four-eyes requests looked up by id, and risk import, privileged-access checks, offboarding and agent track records reading every record they need past the list limit (#197, #198; GAP-094 to GAP-099). Schema 27. |

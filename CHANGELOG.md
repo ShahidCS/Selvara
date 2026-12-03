@@ -4,6 +4,54 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [0.4.15] - 2026-12-03
+
+Paging phase 2, read before acknowledging or deciding on a policy, one select everywhere, and one database connection per unit of work:
+- **One database connection per unit of work** (#206, #215):
+  - offboarding, which failed in production every time, now completes;
+  - an approved MFA reset with email set up no longer waits on its own company's audit chain, for members, vendor contacts and company admins;
+  - requests, and the Admin Console's billing, finance, rate and account erasure actions, no longer take a second connection from inside their transaction.
+- **Paging** (#207, #210, #211):
+  - the remaining checks read every record, not the first 5,000 (GAP-109 to GAP-114);
+  - a new query route reads a list a page at a time (no screen uses it yet);
+  - an export reads every row of its view, or is refused as too large, never cut short.
+- **The AI Assistant's PII blocker** checks every person's name, up to 50,000 (#213, owner decision 1).
+- **WS6** (#208, #214): a policy version is read in the viewer before it is acknowledged or decided on, including the retrospective decision on an emergency change. Remarks and concerns go to the policy's owner.
+- **WS8** (#209): every select field is the kit's one `Select`, drawn the same everywhere.
+- **Demo:** the sign-in page says why when the workspace opens on a session that has already ended (#212).
+
+**Migration 0028 (the schema moves from 27 to 28).** No new secret, setting, permission or dependency. New routes:
+- `GET /api/ws/query/<dataset>`;
+- `POST /api/ws/me/policies/:id/view`, `.../remarks` and `.../concerns`;
+- `POST /api/ws/me/feedback/:id`;
+- `POST /api/ws/policies/:id/exceptions/:exId/review`;
+- the actions `review`, `defer` and `reject` on the existing `POST /api/ws/policies/:id/:what`.
+
+Run 0028 on the staging project, deploy staging and check `/api/system/ready` before pushing the tag.
+
+Merge this version bump before pushing the signed tag `v0.4.15`: the release workflow refuses a tag whose commit is not versioned 0.4.15.
+
+**Before approving the production release:**
+1. **Run `supabase/migrations/0028_ws_paging_indexes.sql` on the production database before approving the deploy.**
+   - The server needs schema 28 and answers 503 (`SCHEMA_OUTDATED`) on an older one, so the deploy's readiness check fails until it is applied.
+   - It only adds indexes, is safe to run twice, and v0.4.14 keeps working on it.
+   - Building the indexes inside the migration briefly blocks writes to `ws_records`; its header gives the `CREATE INDEX CONCURRENTLY` alternative.
+2. Nothing to set.
+3. **After the deploy:**
+   - `/api/system/ready` answers ready.
+   - Offboarding a member completes.
+   - My Work › Policies › Read & acknowledge opens the policy viewer, and Acknowledge opens once the text has been scrolled to its end.
+4. **Tell company admins and owners:**
+   - **Read before deciding:** a policy is acknowledged, approved, published, sent back, rejected or retrospectively decided (an emergency change) only after it has been opened in the viewer. A version waiting for a decision must be opened by the person deciding first.
+   - **New versions:** each published version starts a new set of acknowledgements. The earlier ones are kept, and acknowledgements recorded before this release still count for their version.
+   - **Remarks and concerns:** members can add a remark when acknowledging, or raise a concern with the policy's owner. Staff can't reject a published policy.
+   - **Large exports:** an export of more than 25,000 rows or 4 MB is refused, with how to narrow it, instead of being cut short.
+   - **Very large companies:** above 50,000 people and contractors, an AI request is refused with a message.
+5. **Before any rollback to v0.4.14:** finish every account erasure shown as Completing (Platform Security). v0.4.14 shows it as Scheduled and would let it be cancelled.
+6. **Review:** the SOD_MATRIX section 5.1 and CONTROLS text are drafts for qualified compliance review. That covers ACC-18, ACC-22, ACC-24, ACC-25, ACC-29, ACC-35, DATA-11, DATA-14, DATA-15 and DATA-16.
+
+The detailed notes for this release follow.
+
 ### Admin Console: one database connection per unit of work
 
 No migration (the schema stays at 28), no new route, permission, secret, setting or dependency. The responses of every route below are unchanged; the account erasure list shows one new state, Completing. Completes "Server: one database connection per request's unit of work" below for the Admin Console.
