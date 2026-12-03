@@ -97,20 +97,20 @@ const aiSystem = (i: number) => ({
 const builtins = () => rowsOf<{ builtin?: string; status: string; guardrail: string; signals: { source: string }[] }>("ai-system").filter((x) => x.data.builtin === "assistant");
 
 describe("paging: the PII blocker's names (privacy)", () => {
-  it("a contractor past the first 5,000 is a name the blocker finds: blocked by default, masked when the company masks", async () => {
+  it("a contractor past the first 5,000, with the shortest name of all, is a name the blocker finds: blocked by default, masked when the company masks", async () => {
     const t = await team();
-    // older contractors, with shorter names: the blocker's name pattern holds the 2,000 longest names (lib/pii.ts), so the newest one's is in it
+    // the newest contractor has the shortest name: the blocker held only the 2,000 longest names before; now every name up to NAMES_MAX (lib/pii.ts)
     fill("contractor", WS_LIST_LIMIT, (i) => ({ name: `Temp Worker${i}`, role: "Contractor", dept: "Operations", contractor: true, addedBy: "Jordan Avery", addedAt: clock - 300 * DAY }));
-    newest("contractor", "CT-NEW", { name: "Marisol Featherstonehaugh", role: "Contractor", dept: "Security", contractor: true, addedBy: "Jordan Avery", addedAt: clock });
+    newest("contractor", "CT-NEW", { name: "Ana Li", role: "Contractor", dept: "Security", contractor: true, addedBy: "Jordan Avery", addedAt: clock });
     expect(await listed("contractor")).not.toContain("CT-NEW"); // the list stops at the oldest 5,000
     await turnAiOn(t);
-    const r = body<{ blocked: boolean; findings: { kind: string; where: string }[] }>(await ask(t.jordan, "Draft a reminder for Marisol Featherstonehaugh about the access review"));
+    const r = body<{ blocked: boolean; findings: { kind: string; where: string }[] }>(await ask(t.jordan, "Draft a reminder for Ana Li about the access review"));
     expect(r.blocked).toBe(true); expect(r.findings).toEqual([{ kind: "person's name", where: "your question", count: 1 }]);
     expect(asked).toHaveLength(0); // nothing left
     await call("POST", "ws/assistant/pii-mode", { mode: "mask" }, t.jordan.cookie);
     expect((await four(t.casey, (await pending(t.casey, "ai.mask")).id)).status).toBe(200);
-    expect(body<{ blocked: boolean }>(await ask(t.jordan, "Draft a reminder for Marisol Featherstonehaugh about the access review")).blocked).toBe(false);
-    const out = JSON.stringify(asked.at(-1)!.messages); expect(out).toContain("[PERSON]"); expect(out).not.toContain("Featherstonehaugh");
+    expect(body<{ blocked: boolean }>(await ask(t.jordan, "Draft a reminder for Ana Li about the access review")).blocked).toBe(false);
+    const out = JSON.stringify(asked.at(-1)!.messages); expect(out).toContain("[PERSON]"); expect(out).not.toContain("Ana Li");
   }, 60_000);
 });
 
