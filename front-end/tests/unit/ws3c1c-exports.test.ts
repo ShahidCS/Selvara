@@ -8,7 +8,7 @@ import { MemoryWsStore, WS_LIST_LIMIT } from "@/server/ws/store";
 import { MemoryFileStore } from "@/server/ws/files";
 import type { Deps } from "@/server/types";
 import { totpAt } from "@/lib/totp";
-import { EXPORT_ROW_LIMIT, EXPORT_UNBLOCK_KIND, exportCutText } from "@/lib/exportPolicy";
+import { EXPORT_TOO_LARGE, EXPORT_UNBLOCK_KIND, exportListTooLongMsg } from "@/lib/exportPolicy";
 import { EXPORT_DATASETS } from "@/lib/exportDatasets";
 import { EXPORT_FLAGGED, OWN_FLAG, allowanceCovers, exportFilterKey, findSecretCells, flagBlocksOf, rowRef, type ExportFlag } from "@/lib/exportFlags";
 import { secretKindOf } from "@/lib/secretPatterns";
@@ -16,8 +16,9 @@ import { SERVER_KINDS } from "@/lib/rulesWs";
 import { SERVER_ROUTES } from "@/services/sodApprovals";
 
 /* Phase 3c-1c (owner decisions 1 and 4): a table export holding a value that looks like a secret is refused and flagged for a company admin's
-   review (allow once, refuse, block this person, block for the whole company; lifting a block needs a second company admin), and an export
-   whose rows came from a list cut at the store's limit says so. Through `handle`, as /api runs it, against the in-memory stand-ins.
+   review (allow once, refuse, block this person, block for the whole company; lifting a block needs a second company admin), and (paging
+   phase 2b, which replaced phase 3c-1c's "cut" file) an export whose rows come from a list longer than the store returns is refused and the
+   refusal audited, never a file with part of the rows. Through `handle`, as /api runs it, against the in-memory stand-ins.
    Synthetic people and companies only; the secret-shaped values are built at run time and are not real. */
 const ORIGIN = "https://app.example.test"; const PW = "Lantern-orbit-Quince-71";
 let clock = 1_800_000_000_000; let d: Deps; let auth: MemoryAuth; let store: MemoryStore; let dir: MemoryDirectory; let ws: MemoryWsStore; let ACME = "";
@@ -111,9 +112,9 @@ describe("the detection (lib/secretPatterns.ts, lib/exportFlags.ts)", () => {
     expect(allowanceCovers(allowed, "u2", "commitments", exportFilterKey({}), { count: 1, locations: [{ column: "Detail", record: "CM-1" }] }, 50)).toBe(false); // someone else
   });
 
-  it("the unblock kind is a server four-eyes kind in both registries; the row limit is the store's", () => {
+  it("the unblock kind is a server four-eyes kind in both registries; a list longer than the store returns is explained", () => {
     expect(SERVER_KINDS).toContain(EXPORT_UNBLOCK_KIND); expect(SERVER_ROUTES[EXPORT_UNBLOCK_KIND]).toBe("/ws/four-eyes");
-    expect(EXPORT_ROW_LIMIT).toBe(WS_LIST_LIMIT); expect(exportCutText(5000)).toBe("This export is incomplete. This table holds more than 5,000 records and only the oldest 5,000 can be read, so newer records are missing from the file.");
+    expect(exportListTooLongMsg(WS_LIST_LIMIT)).toBe("This table holds more than 5,000 records, more than its export can read at once yet, so no file was made rather than an incomplete one. Contact your Selvara administrator.");
   });
 });
 
@@ -300,25 +301,33 @@ describe("flagged exports (phase 3c-1c, owner decision 1)", () => {
   });
 });
 
-describe("an export cut at the store's limit (phase 3c-1c, owner decision 4)", () => {
-  /** Fills the company's commitments straight into the stand-in store (as many as a long list would hold). */
+describe("an export whose list is longer than the store returns (paging phase 2b: refused, never cut)", () => {
+  /** Fills the company's commitments straight into the stand-in store (as many as a long list would hold). Commitments are a list the
+   *  export still reads whole (not yet read a page at a time: phase 3). */
   function fill(n: number) {
     for (let i = 1; i <= n; i++) ws.rows.set(`${ACME}\u0000commitment\u0000CM-${i}`, { tenantId: ACME, kind: "commitment", id: `CM-${i}`, data: { id: `CM-${i}`, name: `Contract ${i}`, detail: "Notify within 48 hours", status: "OK", by: "Jordan Avery", byId: "", at: "2027-01-01" }, version: 1, created: clock + i });
   }
-  it("at the limit the file still has the rows, the answer says it was cut and the audit entry records it; below it, nothing is said", async () => {
+  it("at the store's limit the file holds every row; one more and the export is refused with the reason, audited, and no file is made", async () => {
     const { owen } = await team();
     fill(WS_LIST_LIMIT);
     const full = await exp(owen); expect(full.status).toBe(200);
-    expect(full.headers!["x-export-truncated"]).toBeUndefined(); expect(logged("data.exported").at(-1)!.target).not.toMatch(/cut at/); // exactly the limit: nothing was left out
+    expect(csv(full).split("\r\n")).toHaveLength(WS_LIST_LIMIT + 1); // the header and every one of the 5,000 rows
+    expect(full.headers!["x-export-truncated"]).toBeUndefined(); expect(full.headers!["x-export-row-limit"]).toBeUndefined(); // phase 3c-1c's headers are gone
+    expect(logged("data.exported").at(-1)).toMatchObject({ actorId: owen.id, target: expect.stringMatching(/^Commitments: 5000 of 5000 rows, CSV; filters: none; file [A-Za-z0-9-]+\.csv$/) });
     fill(WS_LIST_LIMIT + 1);
-    const r = await exp(owen); expect(r.status).toBe(200);
-    expect(r.headers).toMatchObject({ "x-export-truncated": "true", "x-export-row-limit": "5000" });
-    expect(csv(r).split("\r\n")).toHaveLength(WS_LIST_LIMIT + 1); // the header and the 5,000 rows
-    expect(logged("data.exported").at(-1)).toMatchObject({ actorId: owen.id, target: expect.stringMatching(/: 5000 of 5000 rows, CSV; filters: none; file .*; cut at the store's limit of 5000 records$/) });
-    const f = await exp(owen, { filter: { q: "Contract 4999" } }); expect(f.headers!["x-export-truncated"]).toBe("true"); // a list behind the filter was cut
+    const exported = logged("data.exported").length;
+    const r = await exp(owen); expect(r.status).toBe(400); expect(r.bytes).toBeUndefined();
+    expect(body(r)).toEqual({ error: exportListTooLongMsg(WS_LIST_LIMIT), code: EXPORT_TOO_LARGE });
+    expect(logged("data.export.refused")).toEqual([expect.objectContaining({ actorId: owen.id, cat: "Data", tenantId: ACME,
+      target: "Commitments: a list behind it holds more than 5000 records (commitment), CSV; filters: none; no file made" })]);
+    // a filter does not help (the list was cut before it), and the entry names the filters, never their values
+    const f = await exp(owen, { filter: { q: "Contract 4999", filters: { status: "OK" } } }); expect(f.status).toBe(400);
+    expect(logged("data.export.refused").at(-1)!.target).toBe("Commitments: a list behind it holds more than 5000 records (commitment), CSV; filters: search, status; no file made");
+    expect(logged("data.exported")).toHaveLength(exported); // nothing was exported
   });
-  it("a short list: no flag", async () => {
+  it("a short list: the file, with no warning", async () => {
     const { owen } = await team(); fill(10);
-    const r = await exp(owen); expect(r.status).toBe(200); expect(r.headers!["x-export-truncated"]).toBeUndefined(); expect(r.headers!["x-export-row-limit"]).toBeUndefined();
+    const r = await exp(owen); expect(r.status).toBe(200); expect(csv(r).split("\r\n")).toHaveLength(11);
+    expect(logged("data.export.refused")).toEqual([]);
   });
 });

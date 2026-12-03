@@ -46,9 +46,9 @@ export interface Req { method: string; path: string[]; body: Record<string, unkn
  *  FILE_RESPONSE_HEADERS). bytes: a file's bytes instead of a JSON body, only from the file routes (BYTES_ROUTES, server/files/serve.ts). */
 export interface Res { status: number; body?: unknown; cookies?: string[]; headers?: Record<string, string>; bytes?: Uint8Array }
 export const RESPONSE_HEADERS = new Set(["clear-site-data", "retry-after"]);
-/** The headers a file answer sets (WS2, phase 1b): its type and name, nosniff, the sandbox CSP of inline bytes, caching and CORP; an export's cut. */
-export const FILE_RESPONSE_HEADERS = new Set(["content-type", "content-length", "content-disposition", "content-security-policy", "x-content-type-options", "cache-control", "cross-origin-resource-policy",
-  /* phase 3c-1c: a table export that stopped at the store's limit says so (server/ws/exports.ts) */ "x-export-truncated", "x-export-row-limit"]);
+/** The headers a file answer sets (WS2, phase 1b): its type and name, nosniff, the sandbox CSP of inline bytes, caching and CORP. (Paging
+ *  phase 2b: an export is never cut short any more, so phase 3c-1c's x-export-truncated and x-export-row-limit are gone.) */
+export const FILE_RESPONSE_HEADERS = new Set(["content-type", "content-length", "content-disposition", "content-security-policy", "x-content-type-options", "cache-control", "cross-origin-resource-policy"]);
 /** The only routes that answer with a file's bytes (server/files/serve.ts); any other route returning bytes is an error. */
 export const BYTES_ROUTES = new Set(["GET files/:surface/:record/:file/:as", "GET trust-public/:ref/files/:id/:as", "GET vendor-portal/files/:q/:as", /* WS3: a server-built export (ws/exports.ts) */ "POST ws/exports/:dataset"]);
 /** Paging phase 2: the query string's parameters (each name with its values, in order), from the URL itself: never the catch-all path. All

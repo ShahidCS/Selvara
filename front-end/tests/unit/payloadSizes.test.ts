@@ -11,6 +11,8 @@ import { MemoryFileStore } from "@/server/ws/files";
 import { MemoryPlatStore } from "@/server/platstore";
 import type { Deps } from "@/server/types";
 import { totpAt } from "@/lib/totp";
+import { needsStepUp } from "@/lib/exportDatasets";
+import { EXPORT_MAX_BYTES, EXPORT_TOO_LARGE } from "@/lib/exportPolicy";
 
 /* Paging phase 0: the payload-size harness. Every `GET ws/data/<module>` route is answered for a company admin (who sees the most) after its
    main record kinds are filled with realistic synthetic records, 1,000 of each (always) and 5,000 of each (PAYLOAD_5000=1, a manual run), and
@@ -146,7 +148,12 @@ async function setup() {
   if (!v.cookies) throw new Error(JSON.stringify([st.body, v.status, v.body]));
   const cookie = v.cookies![0].match(new RegExp(`${COOKIE}=([^;]*)`))![1];
   const put = (kind: string, rid: string, data: Record<string, unknown>, created: number) => ws.rows.set(`${ACME}\u0000${kind}\u0000${rid}`, { tenantId: ACME, kind, id: rid, data, version: 1, created });
-  return { d, store, pstore, ACME, cookie, call, put };
+  /** A step-up token for one export (a fresh authenticator code: the clock moves to the next 30-second step). */
+  const stepUp = async (purpose: string) => {
+    clock += 31_000; const r = await call("me/step-up", cookie, "POST", { purpose, method: "totp", password: PW, code: await totpAt(auth.secretOf(email)!, clock) });
+    if (r.status !== 200) throw new Error(JSON.stringify(r.body)); return (r.body as { token: string }).token;
+  };
+  return { d, store, pstore, ACME, cookie, call, put, stepUp };
 }
 
 /** Fills a fresh company for `route` and measures its answer (bytes of the JSON body). */
@@ -212,5 +219,33 @@ describe("paging phase 2: the size of one page of GET ws/query/<dataset>", () =>
       expect(sizes[0], `${dataset}: the default page`).toBeLessThanOrEqual(PAGE_BUDGET); expect(sizes[1], `${dataset}: the largest page`).toBeLessThanOrEqual(2 * PAGE_BUDGET);
       if (process.env.PAYLOAD_REPORT) console.info(`| \`GET ws/query/${dataset}\` | ${ds.kind} | ${(sizes[0] / 1024).toFixed(1)} KB | ${(sizes[1] / 1024).toFixed(1)} KB |`);
     }, 60_000);
+  }
+});
+
+/* Paging phase 2b (owner decision 1 of phase 2): an export file holds at most 25,000 rows and 4 MB (under the 4.5 MB above); more is refused,
+   never cut. The same harness measures the file each wired list's export makes of 5,000 records, as CSV and as JSON, so the guide can say
+   how many rows of these shapes fit before the byte limit applies. A file over the limit is refused (and its size read from the refusal's
+   audit entry). */
+describe("paging phase 2b: the size of an export file", () => {
+  for (const [dataset, ds] of Object.entries(QUERY_DATASETS)) {
+    it(`${dataset}: 5,000 records export whole as CSV under the 4 MB file limit; JSON whole or refused, never cut`, async () => {
+      const s = await setup(); for (let i = 1; i <= 5000; i++) { const data = GEN[ds.kind](i, 5000); s.put(ds.kind, String(data.id), data, at(i)); }
+      const sizes: number[] = [];
+      for (const format of ["csv", "json"] as const) {
+        const res = await s.call(`ws/exports/${dataset}`, s.cookie, "POST", { format, ...(needsStepUp(undefined, dataset) ? { stepUp: await s.stepUp(`export:${dataset}`) } : {}) });
+        if (res.status === 200) {
+          const file = new TextDecoder().decode(res.bytes!);
+          expect(format === "csv" ? file.split("\r\n").length - 1 : (JSON.parse(file) as unknown[]).length, `${dataset} ${format}: every row`).toBe(5000);
+          expect(res.bytes!.length).toBeLessThanOrEqual(EXPORT_MAX_BYTES); sizes.push(res.bytes!.length);
+        } else {
+          expect(format, `${dataset}: a CSV of 5,000 records fits one file`).toBe("json");
+          expect(res.status).toBe(400); expect((res.body as { code: string }).code).toBe(EXPORT_TOO_LARGE);
+          const e = s.store.auditLog.filter((x) => x.action === "data.export.refused").at(-1)!;
+          const bytes = Number(/, (\d+) bytes, more than /.exec(e.target)?.[1]); expect(bytes).toBeGreaterThan(EXPORT_MAX_BYTES); sizes.push(bytes);
+        }
+      }
+      const fit = (b: number) => Math.floor(EXPORT_MAX_BYTES / (b / 5000));
+      if (process.env.PAYLOAD_REPORT) console.info(`| \`${dataset}\` | ${ds.kind} | ${mb(sizes[0])} MB | ${mb(sizes[1])} MB${sizes[1] > EXPORT_MAX_BYTES ? " (refused)" : ""} | ${fit(sizes[0]).toLocaleString("en-US")} | ${fit(sizes[1]).toLocaleString("en-US")} |`);
+    }, 120_000);
   }
 });

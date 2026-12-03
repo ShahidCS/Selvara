@@ -22,17 +22,24 @@
 
    One read-only snapshot (repeatable read, read only) answers the page, the totals, the tab counts and the KPIs, so they agree. Reads are not
    audited, as the data routes' are not. The route does not run the modules' sweeps (expired acceptances, approvals): the data routes and the
-   scheduled jobs still do; phase 3 decides how a paged screen runs them. */
+   scheduled jobs still do; phase 3 decides how a paged screen runs them.
+
+   Paging phase 2b: a table's export of one of these datasets reads every record of the table's view the same way (`queryAll`, used by
+   ws/exports.ts): the same scope, tab, filters and search, the module's sweeps first (as its data route), then one read-only snapshot that
+   counts the view and reads it a batch at a time. A view over the export's limit is counted, not read, and the export is refused. */
 import { createHmac, hkdfSync, timingSafeEqual } from "node:crypto";
 import { ISSUE_SEVERITIES, ISSUE_STATES, localDayOf } from "@/lib/rulesWs";
 import { fileCan } from "@/lib/fileAccess";
+import type { ExportFilter } from "@/lib/exportDatasets";
 import type { Deps } from "../types";
 import type { Req } from "../core";
-import { invalid, missing, modAllowed, ok, refuse, wsRoute, type WsHelpers } from "./common";
+import { invalid, missing, modAllowed, ok, refuse, sweepApprovals, wsRoute, type WsHelpers } from "./common";
 import { auditorScope, withoutMemberIds } from "./audits";
-import { issueView, type Issue } from "./issues";
-import { evidenceView, type Evidence } from "./evidence";
-import { PAGE_DEFAULT, PAGE_MAX, type Actor, type Rec, type ScanCursor, type WsTx } from "./store";
+import { ISSUE_KINDS, issueView, type Issue } from "./issues";
+import { DEL, evidenceView, type Evidence } from "./evidence";
+import { sweepRisk } from "./risk";
+import { sweepAccess } from "./access";
+import { PAGE_DEFAULT, PAGE_MAX, WsConflict, type Actor, type Rec, type ScanCursor, type WsTx } from "./store";
 import { WHERE_IN_MAX, WHERE_LIST_MAX, type Where } from "./fields";
 
 /** What a dataset's functions know about the request: who asks, when, and the day it is for them (their time zone, as the data routes). */
@@ -44,6 +51,9 @@ export interface QueryScope { where: Where; view: (rows: Rec<Record<string, unkn
 export interface QueryDataset {
   /** The module the role must open (modAllowed), as its data route. */ mod: string;
   /** The record kind. */ kind: string;
+  /** The name the module's data route answers the list under (an export's dataset reads its rows from it: lib/exportDatasets.ts `rows`). */ key: string;
+  /** Paging phase 2b: what the module's data route runs before it reads (its sweeps), run by an export before its snapshot so the file holds
+   *  what the list would show. */ sweep: (t: WsTx) => Promise<unknown>;
   /** The order the module's list shows by default. */ order: "newest" | "oldest";
   /** The viewer's scope, or null when they see none of it (the answer is then empty). */
   scope: (t: WsTx, c: QueryCtx) => Promise<QueryScope | null>;
@@ -85,7 +95,7 @@ const plain = (rows: Rec<Record<string, unknown>>[]) => rows.map((x) => x.data);
  *  definitions the browser's tables and exports use; tests/unit/paging2-query.test.ts checks they select the same rows). */
 export const QUERY_DATASETS: Readonly<Record<string, QueryDataset>> = {
   issues: {
-    mod: "issues", kind: "issue", order: "newest",
+    mod: "issues", kind: "issue", key: "issues", order: "newest", sweep: (t) => sweepApprovals(t, ISSUE_KINDS),
     scope: async () => ({ where: {}, auditor: false, view: (rows, c) => rows.map((x) => issueView(x.data as unknown as Issue, c.now, c.actor.tz)) }),
     tabs: { keys: ISSUE_STATES, where: (k) => ({ status: k }) },
     filters: {
@@ -97,7 +107,7 @@ export const QUERY_DATASETS: Readonly<Record<string, QueryDataset>> = {
     kpis: (c) => ({ open: OPEN_ISSUE, overdue: { $and: [OPEN_ISSUE, dueWhere("Overdue", c.today)] }, highOrCritical: { $and: [OPEN_ISSUE, { sev: { in: ["High", "Critical"] } }] }, inProgress: { status: "In progress" } }),
   },
   evidence: {
-    mod: "evidence", kind: "evidence", order: "newest",
+    mod: "evidence", kind: "evidence", key: "evidence", order: "newest", sweep: (t) => sweepApprovals(t, DEL),
     scope: async (t, c) => {
       const s = await auditorScope(t); const can = fileCan("evidence", c.actor.role);
       const view = (rows: Rec<Record<string, unknown>>[]) => rows.map((x) => evidenceView(x as unknown as Rec<Evidence>, can));
@@ -112,7 +122,7 @@ export const QUERY_DATASETS: Readonly<Record<string, QueryDataset>> = {
     kpis: () => ({ pendingReview: reviewWhere("Pending review"), accepted: reviewWhere("Accepted"), rejected: reviewWhere("Rejected") }),
   },
   risks: {
-    mod: "risk", kind: "risk", order: "oldest",
+    mod: "risk", kind: "risk", key: "risks", order: "oldest", sweep: sweepRisk, // the register's sweep ends board evidence that expired (risk.ts)
     scope: async () => ({ where: {}, auditor: false, view: plain }),
     filters: {
       rating: { options: BANDS, where: (v) => ({ curBand: v }) },
@@ -129,7 +139,7 @@ export const QUERY_DATASETS: Readonly<Record<string, QueryDataset>> = {
     kpis: () => ({ open: OPEN_RISK, ...Object.fromEntries(BANDS.map((b) => [b.toLowerCase(), { $and: [OPEN_RISK, { curBand: b }] }])) }),
   },
   access: {
-    mod: "access", kind: "grant", order: "oldest",
+    mod: "access", kind: "grant", key: "grants", order: "oldest", sweep: sweepAccess,
     // a person who does not decide access sees their own grants only (as GET ws/data/access)
     scope: async (_t, c) => ({ where: ["admin", "owner"].includes(c.actor.role) ? {} : { userId: c.actor.id }, auditor: false, view: plain }),
     filters: { system: eq("system"), status: eq("status") },
@@ -138,7 +148,7 @@ export const QUERY_DATASETS: Readonly<Record<string, QueryDataset>> = {
   },
 };
 /** The request's view, checked. */
-interface View { limit: number; cursor: string | null; tab: string | null; words: string[]; sort: "newest" | "oldest"; filters: [string, string][] }
+export interface View { limit: number; cursor: string | null; tab: string | null; words: string[]; sort: "newest" | "oldest"; filters: [string, string][] }
 const RESERVED = new Set(["limit", "cursor", "tab", "q", "sort"]);
 export const QUERY_WORDS_MAX = 8; export const QUERY_PARAMS_MAX = 24; const VALUE_MAX = 200; const WORD_MAX = 100; const CURSOR_MAX = 400;
 const BAD_CURSOR = "This page link is no longer valid. Start again from the first page.";
@@ -192,15 +202,26 @@ export function readCursor(d: Deps, a: Actor, dataset: string, v: View, cursor: 
   return { createdMs: x[0] as number, id: x[1] as string };
 }
 
+/** The view's conditions (its tab, filters and search words), each added to the scope (`$and`), so none can widen it. */
+function partsOf(ds: QueryDataset, v: View, c: QueryCtx): Where[] {
+  const parts: Where[] = [];
+  if (v.tab && ds.tabs) parts.push(ds.tabs.where(v.tab));
+  for (const [k, x] of v.filters) parts.push(ds.filters[k].where(x, c));
+  for (const w of v.words) parts.push({ $or: ds.search.map((f) => ({ [f]: { has: w } })) });
+  return parts;
+}
+const datasetOf = (dataset: string): QueryDataset | null => (Object.hasOwn(QUERY_DATASETS, dataset) ? QUERY_DATASETS[dataset] : null);
+const ctxOf = (d: Deps, actor: Actor): QueryCtx => { const now = d.now(); return { actor, now, today: localDayOf(now, actor.tz) }; };
+
 /** The answer: one page, where the next starts, the scope's total, how many match the view, the tab counts and the KPIs. */
 export interface QueryAnswer { rows: unknown[]; next: string | null; limit: number; total: number; matched: number; tabs: Record<string, number> | null; kpis: Record<string, number> }
 
 export async function runQuery(d: Deps, r: Req, actor: Actor, dataset: string): Promise<QueryAnswer> {
-  const ds = Object.hasOwn(QUERY_DATASETS, dataset) ? QUERY_DATASETS[dataset] : null; if (!ds) return missing("List");
+  const ds = datasetOf(dataset); if (!ds) return missing("List");
   if (!modAllowed(actor.role, ds.mod)) refuse("Not permitted.");
   const v = viewOf(ds, r.query);
   const after = v.cursor ? readCursor(d, actor, dataset, v, v.cursor) : null;
-  const c: QueryCtx = { actor, now: d.now(), today: localDayOf(d.now(), actor.tz) };
+  const c = ctxOf(d, actor);
   const kpiWheres = ds.kpis(c); const tabKeys = ds.tabs?.keys ?? [];
   return d.ws.tx(actor, c.now, async (t) => {
     const scope = await ds.scope(t, c);
@@ -208,10 +229,7 @@ export async function runQuery(d: Deps, r: Req, actor: Actor, dataset: string): 
       const zero = (keys: readonly string[]) => Object.fromEntries(keys.map((k) => [k, 0]));
       return { rows: [], next: null, limit: v.limit, total: 0, matched: 0, tabs: ds.tabs ? zero(tabKeys) : null, kpis: zero(["total", ...Object.keys(kpiWheres)]) };
     }
-    const parts: Where[] = [];
-    if (v.tab && ds.tabs) parts.push(ds.tabs.where(v.tab));
-    for (const [k, x] of v.filters) parts.push(ds.filters[k].where(x, c));
-    for (const w of v.words) parts.push({ $or: ds.search.map((f) => ({ [f]: { has: w } })) });
+    const parts = partsOf(ds, v, c);
     const page = await t.page<Record<string, unknown>>(ds.kind, { $and: [scope.where, ...parts] }, { limit: v.limit, after, sort: v.sort === "newest" ? "desc" : "asc" });
     // one read of the scope counts it all: the total, the view's matches, each tab and each KPI (names stay here, never in the statement)
     const named: Record<string, Where> = {};
@@ -226,6 +244,51 @@ export async function runQuery(d: Deps, r: Req, actor: Actor, dataset: string): 
       kpis: { total: n.total, ...Object.fromEntries(Object.keys(kpiWheres).map((k) => [k, n.counts[`kpi.${k}`]])) },
     };
     return out;
+  }, { readOnly: true });
+}
+
+/* ---------- paging phase 2b: a table's export reads every record of its view ---------- */
+/** The datasets whose export reads the database with the table's view (server/ws/exports.ts); the other exports still read their list. */
+export const isQueryDataset = (dataset: string) => datasetOf(dataset) !== null;
+/** A table export's filter (lib/exportDatasets.ts ExportFilter: its tab, search and filters) as this dataset's view, checked as a query
+ *  string is (an unknown filter, value or tab, or too many search words: 400). The export route checks it before a step-up is used. */
+export function exportViewOf(dataset: string, f: ExportFilter): View {
+  const ds = datasetOf(dataset); if (!ds) return missing("List");
+  const named: [string, string[]][] = [];
+  if (f.tab) named.push(["tab", [f.tab]]);
+  if (f.q) named.push(["q", [f.q]]);
+  for (const [k, v] of Object.entries(f.filters ?? {})) {
+    if (RESERVED.has(k)) invalid(`Unknown filter for this export: ${k.slice(0, 40)}.`);
+    named.push([k, [v]]);
+  }
+  return viewOf(ds, Object.fromEntries(named)); // own properties only, whatever the names (viewOf refuses those the dataset does not declare)
+}
+/** What an export reads: every record of the view (`rows`), or null when there are more than the export may hold (only the counts then). */
+export interface QueryAll { rows: unknown[] | null; total: number; matched: number }
+/** Records a statement while an export reads (the most the store's scan takes). */
+export const EXPORT_SCAN_BATCH = 1000;
+/** Paging phase 2b: every record of a view, for an export, with the same scope, tab, filters and search as the list (`runQuery`): the
+ *  module's sweeps first (as its data route runs them), then one read-only snapshot (repeatable read, read only) that counts the view and,
+ *  when it holds at most `max` records, reads them all a batch at a time in the list's order. More than `max` is never cut: the answer says
+ *  how many there are, and the caller refuses the export. The records are answered as the list answers them (an External Auditor's without
+ *  member ids). */
+export async function queryAll(d: Deps, actor: Actor, dataset: string, v: View, max: number): Promise<QueryAll> {
+  const ds = datasetOf(dataset); if (!ds) return missing("List");
+  if (!modAllowed(actor.role, ds.mod)) refuse("Not permitted.");
+  const c = ctxOf(d, actor);
+  const sweep = () => d.ws.tx(actor, c.now, (t) => ds.sweep(t));
+  try { await sweep(); } catch (e) { if (!(e instanceof WsConflict)) throw e; await sweep(); } // another request swept the same record: once more, as the risk data route
+  return d.ws.tx(actor, c.now, async (t): Promise<QueryAll> => {
+    const scope = await ds.scope(t, c);
+    if (!scope) return { rows: [], total: 0, matched: 0 }; // nothing of it is theirs
+    const parts = partsOf(ds, v, c);
+    const n = await t.countMany(ds.kind, scope.where, parts.length ? { matched: { $and: parts } } : {});
+    const matched = parts.length ? n.counts.matched : n.total;
+    if (matched > max) return { rows: null, total: n.total, matched };
+    const recs: Rec<Record<string, unknown>>[] = [];
+    if (matched) await t.scan<Record<string, unknown>>(ds.kind, { $and: [scope.where, ...parts] }, (b) => { recs.push(...b); }, { batch: EXPORT_SCAN_BATCH, max, order: v.sort === "newest" ? "desc" : "asc" });
+    const rows = scope.view(recs, c);
+    return { rows: scope.auditor ? withoutMemberIds(rows) : rows, total: n.total, matched };
   }, { readOnly: true });
 }
 

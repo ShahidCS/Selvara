@@ -89,3 +89,27 @@ Against Postgres (`front-end/tests/db/paging2.test.ts`, 50,000 issues of about 1
 other records in the table): the default page of the dataset query is 78 KB and the largest 156 KB, and the query (a page and every count,
 in one read-only snapshot) answers under the 300 ms p95 budget, as the test checks on each run (run of 2026-12-03 on a shared four-core
 machine running other test suites: p95 250 ms, slowest 292 ms; most of it is one pass over the company's records of the kind for the counts).
+
+## Paging phase 2b: export files
+
+A table export of the four lists read a page at a time reads every row of the table's view from the database
+(`front-end/src/server/ws/query.ts` `queryAll`), so its file grows with the view, not with a list limit. Owner decision 1 of phase 2 bounds
+it: at most **25,000 rows** and **4 MB** a file (`EXPORT_MAX_ROWS`, `EXPORT_MAX_BYTES` in `front-end/src/lib/exportPolicy.ts`), under
+Vercel's 4.5 MB response limit above. More is refused with the reason and audited (`data.export.refused`), never cut short; the person
+narrows the view with the table's tabs, filters or search. The same harness measures the file each export makes of 5,000 records (the
+synthetic shapes above) as CSV and as JSON (`PAYLOAD_REPORT=1`), and fails if a CSV of 5,000 records is over the file limit or any file
+misses a row.
+
+Run of 2026-12-03:
+
+| Export | Kind | CSV, 5,000 rows | JSON, 5,000 rows | CSV rows in 4 MB | JSON rows in 4 MB |
+|---|---|---:|---:|---:|---:|
+| `issues` | issue | 0.69 MB | 1.41 MB | 29,087 | 14,161 |
+| `evidence` | evidence | 0.56 MB | 1.32 MB | 35,520 | 15,138 |
+| `risks` | risk | 1.09 MB | 3.32 MB | 18,267 | 6,030 |
+| `access` | grant | 0.42 MB | 0.87 MB | 47,618 | 22,910 |
+
+So with these shapes the row limit applies first to a CSV of issues, evidence and the account inventory, and the byte limit first to a CSV of
+risks (about 18,000 rows: the register has 25 columns) and to every JSON file. Against Postgres (`front-end/tests/db/paging2.test.ts`), the
+export's read of the 16,500 open issues among the 50,000 of about 1.5 KB each runs in one read-only snapshot, 1,000 rows a statement, in
+1.4 s (run of 2026-12-03 on the shared four-core machine with a load average of about 10).

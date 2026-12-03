@@ -700,8 +700,8 @@
         },
         {
           "file": "front-end/src/server/ws/exports.ts",
-          "find": "const res = await runRoute(h, r, \"GET\", path, {}, d, capped);",
-          "what": "rows from the module's own list route, answered for this person (never a row the list would not show)"
+          "find": "const all = await queryAll(d, me, ds.id, view, EXPORT_MAX_ROWS);",
+          "what": "paging phase 2b: every row of the list's view read in the database with the list's own scope, tab, filters and search, in one read-only snapshot (never a row the list would not show)"
         },
         {
           "file": "front-end/src/server/ws/exports.ts",
@@ -711,7 +711,12 @@
         {
           "file": "front-end/src/server/ws/exports.ts",
           "find": "await t.audit(\"data.exported\",",
-          "what": "audited (data.exported: dataset, filters, row count, file name, a cut at the store's limit) before the file is sent"
+          "what": "audited (data.exported: dataset, filters, row count, file name) before the file is sent"
+        },
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "t.audit(\"data.export.refused\",",
+          "what": "paging phase 2b: an export over 25,000 rows or 4 MB is refused (400, EXPORT_TOO_LARGE) and audited (data.export.refused: counts and the filters' names, never a value); never cut short"
         },
         {
           "file": "front-end/src/lib/exportDatasets.ts",
@@ -1755,7 +1760,12 @@
         {
           "file": "front-end/src/server/ws/exports.ts",
           "find": "await t.audit(\"data.exported\",",
-          "what": "audited (data.exported: dataset, filters, row count, file name, a cut at the store's limit) before the file is sent"
+          "what": "audited (data.exported: dataset, filters, row count, file name) before the file is sent"
+        },
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "t.audit(\"data.export.refused\",",
+          "what": "paging phase 2b: an export over 25,000 rows or 4 MB is refused (400, EXPORT_TOO_LARGE) and audited (data.export.refused: counts and the filters' names, never a value); never cut short"
         },
         {
           "file": "front-end/src/lib/exportDatasets.ts",

@@ -41,11 +41,21 @@ export const EXPORT_STEPUP_RELAX_KIND = "export.stepup.relax";
 /** Phase 3c-1c: lifting a block on exports with secret-looking values (one person's or the whole company's) waits for a second company admin
  *  (lib/exportFlags.ts). */
 export const EXPORT_UNBLOCK_KIND = "export.secret.unblock";
-/** Phase 3c-1c (owner decision 4): the most records of one kind the server's store lists (server/ws/store.ts WS_LIST_LIMIT); an export
- *  whose rows came from a longer list stops there and says so. */
-export const EXPORT_ROW_LIMIT = 5000;
-/** The warning shown when an export stopped at the limit. */
-export const exportCutText = (limit: number) => `This export is incomplete. This table holds more than ${limit.toLocaleString("en-US")} records and only the oldest ${limit.toLocaleString("en-US")} can be read, so newer records are missing from the file.`;
+/** Paging phase 2b (owner decision 1 of phase 2): the most rows, and the most bytes, one export file holds. An export over either is refused
+ *  with the reason and the refusal audited (`data.export.refused`); a file is never cut short (phase 3c-1c's "cut at the row limit" is gone). */
+export const EXPORT_MAX_ROWS = 25_000;
+export const EXPORT_MAX_BYTES = 4 * 1024 * 1024;
+/** The answer's code when an export is refused for its size (400): the screen explains it in a dialog the person closes. */
+export const EXPORT_TOO_LARGE = "EXPORT_TOO_LARGE";
+const count = (n: number) => n.toLocaleString("en-US");
+/** Megabytes (of 1,048,576 bytes) to one decimal, rounded up, so a file just over the limit never reads as the limit itself. */
+const megabytes = (bytes: number) => (Math.ceil(bytes / 104_857.6) / 10).toFixed(1);
+const NARROW = "Narrow it with the table's tabs, filters or search, then export again.";
+export const exportTooManyRowsMsg = (rows: number) => `This export would hold ${count(rows)} rows, more than the ${count(EXPORT_MAX_ROWS)} one file can hold, so no file was made. ${NARROW}`;
+export const exportTooManyBytesMsg = (bytes: number) => `This export would be ${megabytes(bytes)} MB, more than the ${EXPORT_MAX_BYTES / 1_048_576} MB one file can hold, so no file was made. ${NARROW}`;
+/** A table whose export still reads a whole list (the lists not yet read a page at a time, phase 3) when that list is longer than the store
+ *  returns (server/ws/store.ts WS_LIST_LIMIT): refused rather than a file that misses records. */
+export const exportListTooLongMsg = (limit: number) => `This table holds more than ${count(limit)} records, more than its export can read at once yet, so no file was made rather than an incomplete one. Contact your Selvara administrator.`;
 
 const MODS = (roles as unknown as { ROLE_MODS: Record<string, { ws?: string[] | "*" }> }).ROLE_MODS;
 /** The base role of a demonstration persona ("admin2" is a second Company Admin). */

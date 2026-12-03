@@ -52,7 +52,8 @@ async function controlLinks(t: WsTx, v: unknown): Promise<string[] | undefined> 
   for (const id of ids) if (!(await t.get("control", id))) invalid(`Control ${id} not found.`);
   return ids;
 }
-const DEL = ["evidence.delete"];
+/** The four-eyes kinds the evidence register sweeps before it reads (its data route, and an export's read: ws/query.ts). */
+export const DEL = ["evidence.delete"];
 const kb = (n: number) => `${Math.max(1, Math.round(n / 1024))} KB`;
 const contributors = (e: Evidence) => new Set([e.byId, ...e.history.map((h) => h.byId), ...e.attachments.map((a) => a.byId)].filter(Boolean));
 async function item(t: WsTx, id: string) { return (await t.get<Evidence>("evidence", id)) ?? missing("Evidence"); }

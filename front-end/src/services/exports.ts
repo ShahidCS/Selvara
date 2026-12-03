@@ -5,15 +5,16 @@
    tab, a second company admin persona to approve a widening, and a demonstration code in place of the authenticator app.
    Phase 3c-1: which exports need the step-up is the company's setting (lib/exportDatasets.ts needsStepUp), in both builds.
    Phase 3c-1c: an export holding a secret-looking value is refused and flagged for a company admin's review, in both builds (lib/exportFlags.ts;
-   the demonstration keeps its flags and blocks for this browser tab); a production export that stopped at the store's limit says so. */
+   the demonstration keeps its flags and blocks for this browser tab). Paging phase 2b: an export too large for one file (more than 25,000
+   rows or 4 MB) is refused with the reason (EXPORT_TOO_LARGE) and the refusal audited, in both builds; a file is never cut short. */
 import { wsLog } from "@/lib/audit";
 import { csvCell, downloadText } from "@/lib/format";
 import {
-  applyExportFilter, exportDataset, filterBlock, filterText, needsStepUp, stepUpChange, stepUpInput, stepUpLabels, stepUpListOf, EXPORT_DATASETS, STEP_UP_ITEMS,
+  applyExportFilter, exportDataset, filterBlock, filterNames, filterText, needsStepUp, stepUpChange, stepUpInput, stepUpLabels, stepUpListOf, EXPORT_DATASETS, STEP_UP_ITEMS,
   type ExportFilter, type StepUpSettings,
 } from "@/lib/exportDatasets";
 import {
-  EXPORT_MODULES, EXPORT_MODULE_IDS, EXPORT_ROW_LIMIT, EXPORT_UNBLOCK_KIND, STEP_UP_FAILED_MSG, STEP_UP_NEEDED_MSG, STEP_UP_REQUIRED, STEP_UP_TTL_MS, baseRoleOf, canExportModule, exportChange, exportFileName, exportPurpose,
+  EXPORT_MAX_BYTES, EXPORT_MAX_ROWS, EXPORT_MODULES, EXPORT_MODULE_IDS, EXPORT_TOO_LARGE, EXPORT_UNBLOCK_KIND, exportTooManyBytesMsg, exportTooManyRowsMsg, STEP_UP_FAILED_MSG, STEP_UP_NEEDED_MSG, STEP_UP_REQUIRED, STEP_UP_TTL_MS, baseRoleOf, canExportModule, exportChange, exportFileName, exportPurpose,
   exportRoleChoices, exportRolesInput, exportRolesOf, rolesText, DEFAULT_EXPORT_ROLES, type ExportSettings,
 } from "@/lib/exportPolicy";
 import { REASON_MIN } from "@/lib/rules";
@@ -96,8 +97,8 @@ export function confirmStepUp(purpose: string, proof: StepUpProof): Promise<stri
 export const takeDemoToken = (token: string | undefined, purpose: string) => { if (!token) return false; const t = demoTokens.get(token); demoTokens.delete(token); return !!t && t.purpose === purpose && t.exp > Date.now(); };
 
 /* ---------- the export ---------- */
-/** `truncated`: a list behind the export had more records than the store returns, so the file stops at `limit` rows (phase 3c-1c). */
-export interface ExportResult { fileName: string; rows: number | null; truncated?: boolean; limit?: number }
+/** `rows`: how many rows the file holds (null in production, where the server counted them). */
+export interface ExportResult { fileName: string; rows: number | null }
 /** Exports a table: the server builds the file (production), or the same rules run over `rows`, the rows the table holds (demonstration).
  *  `stepUp` is asked for a token when the export is sensitive; resolving null cancels. Throws ApiError or SodError with the reason. */
 export async function exportTable(dataset: string, filter: ExportFilter, rows: readonly any[], stepUp: (purpose: string) => Promise<string | null>, mine: (r: any) => boolean = () => false, format: "csv" | "json" = "csv"): Promise<ExportResult | null> {
@@ -111,12 +112,20 @@ export async function exportTable(dataset: string, filter: ExportFilter, rows: r
     const sensitive = needsStepUp(demoStepUp, ds.id); // the company's step-up setting (phase 3c-1)
     if (sensitive) { const t = await stepUp(purpose); if (!t) return null; token = t; if (!takeDemoToken(token, purpose)) throw new SodError(STEP_UP_FAILED_MSG); }
     const out = applyExportFilter(ds, [...rows], filter, { mine });
+    // paging phase 2b (owner decision 1 of phase 2): too large for one file is refused and audited, never cut (as the server does)
+    const tooLarge = (why: string, msg: string): never => {
+      wsLog("data.export.refused", `${ds.label}: ${why}, ${format.toUpperCase()}; filters: ${filterNames(filter)}${sensitive ? "; step-up confirmed" : ""}; no file made`, sensitive ? "Security" : "Data");
+      throw new ApiError(400, msg, EXPORT_TOO_LARGE);
+    };
+    if (out.length > EXPORT_MAX_ROWS) tooLarge(`${out.length} of ${rows.length} rows match, more than ${EXPORT_MAX_ROWS} rows`, exportTooManyRowsMsg(out.length));
     const cells = out.map((r) => Object.fromEntries(ds.columns.map((c) => [c.header, c.value(r) ?? ""])));
+    const fileName = exportFileName(appStore.get().company?.ref ?? "demo", ds.id, Date.now(), format);
+    const csv = format === "json" ? JSON.stringify(cells, null, 2) : [ds.columns.map((c) => csvCell(c.header)).join(","), ...cells.map((r) => ds.columns.map((c) => csvCell(r[c.header])).join(","))].join("\r\n");
+    const size = new TextEncoder().encode(csv).length;
+    if (size > EXPORT_MAX_BYTES) tooLarge(`${out.length} rows, ${size} bytes, more than ${EXPORT_MAX_BYTES} bytes`, exportTooManyBytesMsg(size));
     // phase 3c-1c: a secret-looking value refuses the export and flags it for a company admin (as the server does)
     const found = findSecretCells(ds.columns, out, cells);
     const used = found.count ? demoFlagCheck(ds.id, ds.label, filter, found) : null;
-    const fileName = exportFileName(appStore.get().company?.ref ?? "demo", ds.id, Date.now(), format);
-    const csv = format === "json" ? JSON.stringify(cells, null, 2) : [ds.columns.map((c) => csvCell(c.header)).join(","), ...cells.map((r) => ds.columns.map((c) => csvCell(r[c.header])).join(","))].join("\r\n");
     wsLog("data.exported", `${ds.label}: ${out.length} of ${rows.length} rows, ${format.toUpperCase()}; filters: ${filterText(filter)}; file ${fileName}${sensitive ? "; step-up confirmed" : ""}${used ? `; ${found.count} secret-looking value${found.count === 1 ? "" : "s"} included as allowed once (${used.id})` : ""}`, sensitive || used ? "Security" : "Data");
     if (!downloadText(fileName, csv, format === "json" ? "application/json;charset=utf-8" : "text/csv;charset=utf-8")) throw new SodError("Download is not available in this browser.");
     return { fileName, rows: out.length };
@@ -129,8 +138,7 @@ export async function exportTable(dataset: string, filter: ExportFilter, rows: r
       const blob = await res.blob(); const url = URL.createObjectURL(blob);
       const a = document.createElement("a"); a.href = url; a.download = name; a.rel = "noopener"; a.style.display = "none"; document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 30_000);
-      const limit = Number(res.headers.get("x-export-row-limit")); // phase 3c-1c: the store's limit cut a list behind the export
-      return { fileName: name, rows: null, ...(res.headers.get("x-export-truncated") === "true" ? { truncated: true, limit: Number.isFinite(limit) && limit > 0 ? limit : EXPORT_ROW_LIMIT } : {}) };
+      return { fileName: name, rows: null };
     }
     let m = `${res.status} ${res.statusText}`; let code: string | undefined;
     try { const j = await res.json(); if (j && typeof j.error === "string") m = j.error; if (j && typeof j.code === "string") code = j.code; } catch { /* not JSON */ }

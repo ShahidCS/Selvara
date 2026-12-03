@@ -5,15 +5,21 @@
    the company's export permission for that module includes the role (403); an external auditor has a live engagement (403; the list itself is
    already limited to the engagement's scope); the filter only uses keys the dataset knows (400); an export on the company's step-up list
    (phase 3c-1; by default the personal data and the workspace's own configuration) needs a step-up token issued to this session for exactly this
-   export, used once (403, code STEP_UP_REQUIRED; server/stepup.ts). The rows come from the module's own list route (and any further list the
-   dataset needs, `also`), answered for this person (so an export never holds a row the list would not show them); the server applies the
-   table's filter, leaves a credential-named column empty (the response guard's field rule, responseGuard.ts), and (phase 3c-1c, owner
-   decision 1) refuses the export when a cell looks like a secret (lib/secretPatterns.ts): a review record for company admins, the count and
-   where in the answer, never a value (exportFlags.ts; an "Allow once" lets the same export run once with the values). It builds the file
-   (every cell through the shared csvCell formula guard), writes the audit entry (who, which dataset, the filters, the row count, the file
-   name, and when the store's limit cut a list behind it; the entry's time is the server's) and only then answers with the file. A list the
-   rows come from that had more than the store returns (store.ts WS_LIST_LIMIT, 5,000 records of a kind) is reported: the file has the rows
-   the list returned and the answer says it was cut (x-export-truncated, x-export-row-limit; owner decision 4 of phase 3c-1c).
+   export, used once (403, code STEP_UP_REQUIRED; server/stepup.ts). The rows are only those the person's list would show them:
+   - Paging phase 2b: the lists read a page at a time (issues, evidence, risks, the account inventory: ws/query.ts) are read whole in the
+     database with the table's own view (the same scope, tab, filters and search as the list; a view the list would refuse is refused here,
+     400, before a step-up is used): the module's sweeps, then one read-only snapshot (repeatable read, read only) that counts the view and
+     reads every record of it a batch at a time.
+   - The other exports still run the module's own list route (and any further list the dataset needs, `also`), answered for this person,
+     and the server applies the table's filter. Until phase 3 moves those lists to pages, an export whose list was longer than the store
+     returns (store.ts WS_LIST_LIMIT, 5,000 records of a kind) is refused, never a file with part of the rows.
+   Owner decision 1 of phase 2: an export of more than EXPORT_MAX_ROWS (25,000) rows or a file of more than EXPORT_MAX_BYTES (4 MB) is refused
+   (400, code EXPORT_TOO_LARGE, the reason) and the refusal audited (`data.export.refused`: the dataset, the counts, the filters' names, never a
+   value); never cut short. The server leaves a credential-named column empty (the response guard's field rule, responseGuard.ts), and
+   (phase 3c-1c, owner decision 1) refuses the export when a cell looks like a secret (lib/secretPatterns.ts): a review record for company
+   admins, the count and where in the answer, never a value (exportFlags.ts; an "Allow once" lets the same export run once with the values).
+   It builds the file (every cell through the shared csvCell formula guard), writes the audit entry (who, which dataset, the filters, the row
+   count, the file name; the entry's time is the server's) and only then answers with the file.
 
    Export permission (GET/POST ws/export-settings, company admins): kept in the company's workspace records (kind export-settings), no
    migration. Narrowing applies at once (export.permission.narrowed); widening is a four-eyes request (export.permission.widen) a different
@@ -27,10 +33,10 @@
    answer lists every record's outcome. A new bulk action is one line in BULK (WS4's "Request evidence": "POST ws/controls/:id/
    evidence-request", one request per control). */
 import { csvCell } from "@/lib/format";
-import { EXPORT_DATASETS, applyExportFilter, exportDataset, filterBlock, filterText, type ExportFilter } from "@/lib/exportDatasets";
+import { EXPORT_DATASETS, applyExportFilter, exportDataset, filterBlock, filterNames, filterText, type ExportFilter } from "@/lib/exportDatasets";
 import {
-  EXPORT_MODULES, EXPORT_MODULE_IDS, EXPORT_STEPUP_RELAX_KIND, EXPORT_UNBLOCK_KIND, EXPORT_WIDEN_KIND, EXPORT_WIDEN_TTL_H, canExportModule, exportChange, exportFileName,
-  exportRoleChoices, exportRolesInput, exportRolesOf, rolesText, DEFAULT_EXPORT_ROLES,
+  EXPORT_MAX_BYTES, EXPORT_MAX_ROWS, EXPORT_MODULES, EXPORT_MODULE_IDS, EXPORT_STEPUP_RELAX_KIND, EXPORT_TOO_LARGE, EXPORT_UNBLOCK_KIND, EXPORT_WIDEN_KIND, EXPORT_WIDEN_TTL_H, canExportModule,
+  exportChange, exportFileName, exportListTooLongMsg, exportRoleChoices, exportRolesInput, exportRolesOf, exportTooManyBytesMsg, exportTooManyRowsMsg, rolesText, DEFAULT_EXPORT_ROLES,
 } from "@/lib/exportPolicy";
 import { STEP_UP_ITEMS, STEP_UP_IDS, needsStepUp, stepUpChange, stepUpInput, stepUpLabels, stepUpListOf } from "@/lib/exportDatasets";
 import { FILTER_SECRET_MSG, exportFilterKey, filterLooksSecret, findSecretCells, type ExportFlag } from "@/lib/exportFlags";
@@ -46,6 +52,7 @@ import { pendingOf, registerFourEyes } from "./foureyes";
 import { EXPORT_SETTINGS as SETTINGS, exportCheck, exportLabelOf as labelOf, exportSettingsOf, stepUpSettingsOf, writeExportSettings as writeSettings, writeStepUp } from "./exportSettings";
 import { WS_LIST_LIMIT, type Actor, type WsTx } from "./store";
 import { exportFlagRoutes, flagAdmins, flagCheck, flagsView } from "./exportFlags";
+import { QUERY_DATASETS, exportViewOf, isQueryDataset, queryAll } from "./query";
 
 /** An external auditor exports only while an engagement of theirs is live (the lists are limited to its scope). */
 async function auditorLive(t: WsTx): Promise<boolean> {
@@ -141,38 +148,59 @@ export function exportRoutes(h: WsHelpers) {
     const bad = filterBlock(ds, r.body.filter); if (bad) invalid(bad);
     const filter = (r.body.filter ?? {}) as ExportFilter;
     if (filterLooksSecret(filter)) invalid(FILTER_SECRET_MSG); // a flag keeps the filters: never a secret among them
+    // paging phase 2b: a list read a page at a time is exported with the table's own view; one the list would refuse is refused here (400),
+    // before a step-up token is used
+    const view = isQueryDataset(ds.id) ? exportViewOf(ds.id, filter) : null;
     const format = r.body.format === "json" ? "json" : "csv";
     const gate = await exportCheck(d, r, c, ds.module, ds.id); if ("refused" in gate) return gate.refused; // the company's step-up setting decides; the token is used once
     const sensitive = gate.stepUp;
-    const capped = new Set<string>(); // phase 3c-1c: the kinds whose list reached the store's limit while the rows were read
-    let rows: Record<string, unknown>[];
-    if (ds.list) {
-      const bodies: unknown[] = [];
-      for (const path of [ds.list, ...(ds.also ?? [])]) {
-        const res = await runRoute(h, r, "GET", path, {}, d, capped);
-        if (res.status !== 200) return res; // the list's own refusal (role, scope) stands
-        bodies.push(res.body);
-      }
-      rows = ds.rows(bodies[0], bodies.slice(1));
-    } else rows = ds.rows(null);
-    const out = applyExportFilter(ds, rows, filter, { mine: (x) => x.ownerId === me.id });
+    /** Paging phase 2b (owner decision 1 of phase 2): an export too large for one file is refused, never cut short, and the refusal audited
+     *  in its own unit of work (the dataset, the counts and the filters' names; never a value) before the answer. */
+    const tooLarge = async (why: string, error: string): Promise<Res> => {
+      await tx(d, c, (t) => t.audit("data.export.refused", `${ds.label}: ${why}, ${format.toUpperCase()}; filters: ${filterNames(filter)}${sensitive ? "; step-up confirmed" : ""}; no file made`,
+        sensitive ? "Security" : "Data", false, { record: null }));
+      return { status: 400, body: { error, code: EXPORT_TOO_LARGE } };
+    };
+    let out: Record<string, unknown>[]; let total: number;
+    if (view) {
+      const all = await queryAll(d, me, ds.id, view, EXPORT_MAX_ROWS);
+      if (!all.rows) return tooLarge(`${all.matched} of ${all.total} rows match, more than ${EXPORT_MAX_ROWS} rows`, exportTooManyRowsMsg(all.matched));
+      out = ds.rows({ [QUERY_DATASETS[ds.id].key]: all.rows }); total = all.total; // the database applied the view: shaped as the list's rows, nothing filtered again
+    } else {
+      const capped = new Set<string>(); // phase 3c-1c: the kinds whose list reached the store's limit while the rows were read
+      let rows: Record<string, unknown>[];
+      if (ds.list) {
+        const bodies: unknown[] = [];
+        for (const path of [ds.list, ...(ds.also ?? [])]) {
+          const res = await runRoute(h, r, "GET", path, {}, d, capped);
+          if (res.status !== 200) return res; // the list's own refusal (role, scope) stands
+          bodies.push(res.body);
+        }
+        rows = ds.rows(bodies[0], bodies.slice(1));
+      } else rows = ds.rows(null);
+      // a list behind the export held more than the store returns: refused (never a file without the rest; phase 3 reads these lists by page)
+      if (capped.size) return tooLarge(`a list behind it holds more than ${WS_LIST_LIMIT} records (${[...capped].sort().join(", ")})`, exportListTooLongMsg(WS_LIST_LIMIT));
+      out = applyExportFilter(ds, rows, filter, { mine: (x) => x.ownerId === me.id }); total = rows.length;
+      if (out.length > EXPORT_MAX_ROWS) return tooLarge(`${out.length} of ${total} rows match, more than ${EXPORT_MAX_ROWS} rows`, exportTooManyRowsMsg(out.length));
+    }
     // a credential-named column is always left empty (the response guard's field rule; not a flag)
     const cred = credentialColumns(r.route ?? "POST ws/exports/:dataset", ds);
     const cells = out.map((x) => Object.fromEntries(ds.columns.map((col) => [col.header, cred.has(col.header) ? "" : col.value(x) ?? ""])));
-    // phase 3c-1c (owner decision 1): a secret-looking value refuses the export (exportFlags.ts): the count and where, never the value
-    const found = findSecretCells(ds.columns, out, cells);
-    const admins = found.count ? await flagAdmins(d, me) : [];
-    const truncated = capped.size > 0; // phase 3c-1c (owner decision 4): a list behind the export had more records than the store returns
     const company = c.a.company?.ref ?? "company"; const at = d.now();
     const name = exportFileName(company, ds.id, at, format);
     const text = format === "json"
       ? JSON.stringify(cells, null, 2)
       : [ds.columns.map((col) => csvCell(col.header)).join(","), ...cells.map((x) => ds.columns.map((col) => csvCell(x[col.header])).join(","))].join("\r\n");
+    const bytes = new TextEncoder().encode(text);
+    if (bytes.length > EXPORT_MAX_BYTES) return tooLarge(`${out.length} rows, ${bytes.length} bytes, more than ${EXPORT_MAX_BYTES} bytes`, exportTooManyBytesMsg(bytes.length));
+    // phase 3c-1c (owner decision 1): a secret-looking value refuses the export (exportFlags.ts): the count and where, never the value
+    const found = findSecretCells(ds.columns, out, cells);
+    const admins = found.count ? await flagAdmins(d, me) : [];
     const done = await tx(d, c, async (t) => {
       let used: ExportFlag | null = null;
       if (found.count) { const f = await flagCheck(t, me, ds, filter, exportFilterKey(filter), found, admins); if ("refused" in f) return f; used = f.used; }
-      await t.audit("data.exported", `${ds.label}: ${out.length} of ${rows.length} rows, ${format.toUpperCase()}; filters: ${filterText(filter)}; file ${name}${sensitive ? "; step-up confirmed" : ""}`
-        + `${used ? `; ${found.count} secret-looking value${found.count === 1 ? "" : "s"} included as allowed once (${used.id})` : ""}${truncated ? `; cut at the store's limit of ${WS_LIST_LIMIT} records` : ""}`,
+      await t.audit("data.exported", `${ds.label}: ${out.length} of ${total} rows, ${format.toUpperCase()}; filters: ${filterText(filter)}; file ${name}${sensitive ? "; step-up confirmed" : ""}`
+        + `${used ? `; ${found.count} secret-looking value${found.count === 1 ? "" : "s"} included as allowed once (${used.id})` : ""}`,
         sensitive || used ? "Security" : "Data", false, { record: null });
       return { used };
     });
@@ -180,11 +208,9 @@ export function exportRoutes(h: WsHelpers) {
       logSecurityEvent({ event: "export.secret.flagged", route: `${r.route ?? ""} ${ds.id}: ${found.locations.slice(0, 5).map((x) => `${x.column} in ${x.record}`).join(", ")}`.slice(0, 200), status: 403, ip: r.ip, userId: me.id }, d.now());
       return done.refused;
     }
-    const bytes = new TextEncoder().encode(text);
     return { status: 200, bytes, headers: {
       "content-type": format === "json" ? "application/json; charset=utf-8" : "text/csv; charset=utf-8", "content-length": String(bytes.length),
       "content-disposition": `attachment; filename="${name}"`, "x-content-type-options": "nosniff", "cache-control": "private, no-store", "cross-origin-resource-policy": "same-origin",
-      ...(truncated ? { "x-export-truncated": "true", "x-export-row-limit": String(WS_LIST_LIMIT) } : {}),
     } };
   });
 
