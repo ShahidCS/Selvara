@@ -1,5 +1,5 @@
 {
-  "_note": "Synthetic demo data for My Work (/ws/work: Tasks and Policies tabs; account security is on Your account). No real people, devices, places or IP addresses.",
+  "_note": "Synthetic demo data for My Work (/ws/work: Tasks and Policies tabs, My remarks; account security is on Your account). WS6: feedback holds remarks and concerns on a policy version (an empty hash: seeded, matched by version). No real people, devices, places or IP addresses.",
   "ackWindowDays": 14,
   "approved": {
     "P-001": "15 Mar 2026",
@@ -21,15 +21,15 @@
     "owner": [],
     "analyst": []
   },
-  "remarks": {
-    "employee": [
-      { "id": "r1", "policy": "Access Control", "section": "§4.2", "text": "Quarterly recertification should name the system owner as accountable.", "due": "24 Oct 2026", "status": "Overdue" },
-      { "id": "r2", "policy": "AML/CFT & Sanctions", "section": "§7", "text": "State the 24-hour SLA for sanctions list updates.", "due": "28 Oct 2026", "status": "Open" },
-      { "id": "r3", "policy": "Logging & Monitoring", "section": "§4", "text": "Retain logs for at least 12 months (PCI DSS 10.5.1).", "due": "31 Oct 2026", "status": "Open" }
-    ],
-    "owner": [],
-    "analyst": []
-  },
+  "feedback": [
+    { "id": "PF-1", "type": "remark", "policyId": "P-004", "policyName": "Access Control & Identity Policy", "ver": "3.1", "hash": "", "by": "Priya Nair", "at": "2026-10-14T09:20:00.000Z",
+      "text": "Quarterly recertification should name the system owner as accountable.", "status": "Answered",
+      "thread": [{ "at": "2026-10-16T13:05:00.000Z", "by": "Owen Hart", "byOwner": true, "text": "Agreed. The next version names the system owner in section 4.2." }] },
+    { "id": "PF-2", "type": "concern", "policyId": "P-009", "policyName": "AML/CFT & Sanctions Policy", "ver": "5.0", "hash": "", "by": "Priya Nair", "at": "2026-10-20T10:00:00.000Z",
+      "text": "Section 7 gives no time for applying sanctions list updates. Please state the 24-hour target.", "status": "Open", "thread": [] },
+    { "id": "PF-3", "type": "remark", "policyId": "P-001", "policyName": "Information Security Policy", "ver": "4.2", "hash": "", "by": "Priya Nair", "at": "2026-10-22T08:45:00.000Z",
+      "text": "Say how long security logs are kept (at least 12 months).", "status": "Open", "thread": [] }
+  ],
   "security": {
     "passwordChanged": "14 Aug 2026",
     "mfaMethod": "Authenticator app",

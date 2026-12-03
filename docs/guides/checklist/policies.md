@@ -94,3 +94,25 @@ Enforced in the service layer (mock) and mirrored in the UI; the real API must e
 **Security batch 2 (docs/rbac-gap-report.md)**: while an audit engagement's populations are frozen and the engagement is not complete, the policies it shares with its auditor cannot be changed or deleted (GAP-025). The refusal names the engagement and is recorded as `audit.populations.change_refused`; completing the engagement releases the lock. See the audits checklist for what stays allowed.
 
 **Phase 3a (WS3, owner decisions D6, D8, D10)**: No floating selection bar and no 'Export selected' (it replaces the batch 1 'Export selected' recording above). The table's one Export is in its toolbar for the roles in the company's export permission for this module (Team & Rules › Export permissions; default Company Admin, Owner and External Auditor where the role opens the module): the server builds the file from the list it would show the person, with the table's filters, formula-safe cells and the name `company-dataset-UTC time.csv`, and records `data.exported`. The demonstration build runs the same rules over the rows in the tab.
+
+**WS6: read before acknowledging or deciding (SOD_MATRIX section 5.1, CONTROLS ACC-35; drafts for compliance review)**
+
+| Requirement | Where | Status | Notes |
+|---|---|---|---|
+| "Read & acknowledge" opens an in-app viewer: the approved version, its number, owner and approval date | `components/kit/PolicyViewer.tsx` (`openPolicyReader`), `services/policyReading.ts` (`readPolicy`); server `POST ws/me/policies/:id/view` | Done | Also from My tasks and the policy's own page; "Read" after acknowledging |
+| Acknowledge disabled until the text is scrolled to its end; enabled once shown when the text is short | `PolicyViewer.tsx` (`lib/policyReading.ts` `scrolledToEnd`; a latched check on scroll and resize) | Done | The text box is focusable (End, Page Down); the disabled buttons are described by the gate text (`aria-live="polite"`). A usability aid: the server's served record is the control |
+| Remarks visible to the owner | server `POST ws/me/policies/:id/remarks`; owner card "Remarks and concerns" on `PolicyDetail.tsx` | Done | Writer and current owner only (anyone else: 404) |
+| "Raise a concern" (text required) notifies the owner and sets "Concern raised"; the owner responds; the thread is kept with the version | server `POST ws/me/policies/:id/concerns`, `POST ws/me/feedback/:id`; `PolicyViewer.tsx` (`openFeedbackReply`) | Done | At least 10 characters; the text never goes to the audit log |
+| Staff can't reject a published policy | `lib/policyReading.ts` `policyRejectBlock` (`STAFF_REJECT`), server `reject` | Done | |
+| Recorded: user, policy id, exact version bound to a content hash, server time | server `policyReading.ts` `recordAck` (kind `policy-ack`) | Done | Once per person, version and hash |
+| A new published version resets acknowledgements; old ones kept | server `ackOf` keyed by version and hash | Done | |
+| Approver: the same viewer with a diff against the previous version | `PolicyViewer.tsx` (`openPolicyViewer`), `lib/textDiff.ts`; server `review` | Done | Switch "Mark the changes against v..."; added and removed lines labelled for screen readers |
+| After scroll to end: Approve; Reject (reason ≥ 15); Request changes (comment); Save and decide later (private draft) | `PolicyViewer.tsx`; server `approve`, `reject`, `return`, `defer` | Done | Request changes needs at least 10 characters |
+| Self-approval, second-approver and emergency rules preserved (D14) | unchanged `policyApproveBlock`, `policyPublishBlock`, `viaDelegate`, emergency exception path | Done | No second approver added |
+| A decision is bound to the version hash; a content change invalidates it | server `publish` (`approvedHash`), `assertRead` on each decision | Done | 409 and back to In review |
+| The API refuses an acknowledgement or decision unless the version was served to that user | server `assertRead` (403 not served, 409 stale) | Done | Unit `ws6-read-before-ack.test.ts`; e2e `api/ws6-policy-reading.api.spec.ts` |
+
+Open questions (WS6):
+1. The retrospective approval of an emergency change (`POST ws/policies/:id/exceptions/:exId`) is not gated by the served record: decide whether it should be.
+2. Reject returns the version to Draft (no new status "Rejected"); the change log and the audit say "Rejected".
+3. In the demonstration, served records, remarks and concerns and decision drafts live in browser memory and compare people by name.

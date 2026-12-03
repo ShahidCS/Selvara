@@ -2,15 +2,12 @@ import { useSyncExternalStore } from "react";
 import Link from "next/link";
 import { Chip, Empty, Icon } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
-import { getMe, wsLog } from "@/lib/audit";
 import { useApp, useData } from "@/lib/store";
 import { useGo } from "@/lib/route";
-import { SodError } from "@/lib/sod";
-import { publishedPolicies, publishedText } from "@/lib/me";
+import { publishedPolicies } from "@/lib/me";
 import { actionableFor } from "@/lib/approvalsWaiting";
 import { dueText, isOverdue, KIND_LABEL, type ActionItem, type AckItem, type Actionable } from "@/lib/actionable";
-import { openPolicyAck } from "@/components/kit/PolicyAck";
-import { acknowledge } from "@/services/me";
+import { openPolicyReader } from "@/components/kit/PolicyViewer";
 import { wsMeta } from "@/services/ws";
 import { DELEGATION_PAGE, canDelegate } from "@/lib/accountSections";
 
@@ -32,12 +29,7 @@ export default function MyTasks({ role }: { role: string }) {
   const ack = async (t: AckItem) => {
     const p = publishedPolicies().find((x: { id: string }) => x.id === t.policyId) as { id: string; name: string; ver: string; owner: string } | undefined;
     if (!p) { L.toast("This policy is not published, so it cannot be acknowledged", false); return; }
-    openPolicyAck(L, { name: p.name, ver: p.ver, owner: p.owner, text: publishedText(p.id), run: async () => {
-      const r = await acknowledge(getMe().name, p.id);
-      if (!r) throw new SodError("This policy is not published, so it cannot be acknowledged.");
-      wsLog("policy.acknowledged", `${p.name} v${r.ver}`, "Policy");
-      return `Acknowledged ${p.name} — recorded with timestamp in the audit log`;
-    } });
+    openPolicyReader(L, p); // WS6: the policy viewer; Acknowledge opens once the text has been read to its end
   };
   const row = { display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center", padding: "10px 0", borderBottom: "1px solid var(--line)", flexWrap: "wrap" } as const;
   return (

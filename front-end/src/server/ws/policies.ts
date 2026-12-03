@@ -6,7 +6,12 @@
    an emergency change on a 0.x draft records the published 1.0 (the demonstration does too); "Next review" and dates are the server's (UTC).
    An emergency change whose retrospective approval is rejected, or not given within 5 business days (the request expires then), stops being
    the live policy (src/lib/policyEmergency.ts). The owner never approves or publishes their own policy, however they became the owner, and
-   offboarding that makes the named approver the owner returns the version to draft. */
+   offboarding that makes the named approver the owner returns the version to draft.
+   WS6 (policyReading.ts): an acknowledgement or a decision (approve, reject, request changes, publish, save and decide later) is refused unless
+   the server served that exact version (its label and content hash) to that person; the approval is bound to the hash it approved, and a
+   change of content after it sends the version back to review. Rejecting needs a reason of at least 15 characters; staff never reject. The
+   self-approval, named-approver, delegation and emergency rules are unchanged (owner decision D14: one named approver; a second approver only
+   on the emergency path). */
 import {
   POLICY_CYCLES, POLICY_EMERGENCY_DAYS, addBusinessDaysIso, addMonthsIso, bumpMinor, endOfLocalDay, isoDayOf, policyApproveBlock, policyApproverBlock, policyDecideExceptionBlock,
   policyEditBlock, policyEffectiveBlock, policyEmergencyBlock, policyPublishBlock, policySubmitBlock, roleBlock, textBlock,
@@ -17,7 +22,11 @@ import type { Deps } from "../types";
 import { approvalsView, invalid, membersOf, modAllowed, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
 import { assertNotFrozen, auditorScope, scopeGuard, withoutMemberIds } from "./audits";
 import { actsAs, delegationsOf, sweepDelegations } from "./delegation";
-import { isoUtc, type Actor, type Rec, type WsTx } from "./store";
+import { WsRefused, isoUtc, type Actor, type Rec, type WsTx } from "./store";
+import { BINDING_BROKEN, CHANGES_MIN, NOTE_MAX, REJECT_MIN, STALE_READ, ackStatusOf, policyRejectBlock, type PolicyReading } from "@/lib/policyReading";
+import {
+  DRAFT_KIND, ackCounts, ackersOf, acksOfUser, assertRead, carryView, contentHash, draftId, feedbackOfPolicies, feedbackOfUser, feedbackView, recordAck, recordView, type Ack, type DecisionDraft,
+} from "./policyReading";
 
 type VStatus = "Draft" | "In review" | "Approved" | "Published" | "Superseded";
 export interface Version {
@@ -25,6 +34,8 @@ export interface Version {
   author: string; authorId: string; editors: string[]; editorIds: string[]; lastEditor: string; lastEditorId: string; createdAt: string;
   approver?: string; approverId?: string; approverRole?: string; submittedAt?: string; submittedById?: string;
   approvedBy?: string; approvedById?: string; approvedOnBehalfOf?: string; approvedAt?: string; approvalReason?: string; effective?: string;
+  /** WS6: the content hash the approver read and approved; publishing checks the content still has it (otherwise the approval no longer counts) */ approvedHash?: string;
+  /** WS6: the content hash that was published */ publishedHash?: string;
   publishedBy?: string; publishedById?: string; publishedAt?: string; supersededAt?: string; emergency?: boolean; exceptionId?: string;
   /** An emergency version taken out of force: its retrospective approval was rejected, or not given in time. */
   withdrawn?: "rejected" | "lapsed";
@@ -36,10 +47,9 @@ export interface Policy {
   id: string; name: string; status: string; ver: string; owner: string; ownerId: string; creator: string; creatorId: string; review: string; body: string;
   versions: Version[]; changeLog: { at: string; ver: string; by: string; action: string; reason: string }[]; exceptions: PolicyException[]; mappedControls: string[]; lastRemindedAt?: number;
 }
-interface Ack { policyId: string; userId: string; name: string; ver: string; at: string }
 const EMG = ["policy.emergency"];
 const WORKING: VStatus[] = ["Draft", "In review", "Approved"];
-const live = (p: Policy) => p.versions.find((v) => v.status === "Published");
+export const live = (p: Policy) => p.versions.find((v) => v.status === "Published");
 const work = (p: Policy) => p.versions.find((v) => WORKING.includes(v.status));
 const editorIds = (v: Version) => new Set([v.authorId, v.lastEditorId, ...v.editorIds]);
 const DAY_FMT = (iso: string) => new Date(iso + "T00:00:00Z").toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
@@ -61,15 +71,23 @@ async function adminOrOwner(d: Deps, a: Actor, v: { id?: unknown; name?: unknown
   return hits[0];
 }
 
-/** The signed-in person acknowledges the live version (once per version, with the server's date). */
-async function acknowledge(t: WsTx, p: Policy) {
-  const me = t.actor; const l = live(p); if (!l) invalid("Only a published policy can be acknowledged.");
-  const key = `${p.id}:${me.id}`; const prev = await t.get<Ack>("policy-ack", key);
-  if (prev?.data.ver === l!.ver) return { at: prev.data.at, ver: l!.ver };
-  const a: Ack = { policyId: p.id, userId: me.id, name: me.name, ver: l!.ver, at: isoUtc(t.now) };
-  if (prev) await t.update("policy-ack", key, a, prev.version); else await t.insert("policy-ack", key, a);
-  await t.audit("policy.acknowledged", `${p.id} v${l!.ver} by ${me.name}`, "Policy", false, { record: { kind: "policy", id: p.id }, changes: { acknowledgedVersion: { from: prev?.data.ver ?? null, to: l!.ver } } });
-  return { at: a.at, ver: a.ver }; // WS7: the stored value (an instant, or an older day); the screen formats it
+/** WS6: the signed-in person acknowledges the live version they were shown (served to them by the viewer, named by its content hash): once
+ *  per person and version, never overwritten, with the server's time. Without that version served to them it is refused (policyReading.ts). */
+async function acknowledge(t: WsTx, p: Policy, ver: unknown, hash: unknown) {
+  const l = live(p); if (!l) invalid("Only a published policy can be acknowledged.");
+  if (ver !== undefined && ver !== null && ver !== "" && str(ver, 20) !== l!.ver) throw new WsRefused(STALE_READ, 409); // they read another version
+  const h = await assertRead(t, p.id, l!, hash);
+  const a = await recordAck(t, p.id, l!, h);
+  return { at: a.at, ver: a.ver, hash: h }; // WS7: the stored value (an instant, or an older day); the screen formats it
+}
+/** WS6: the version a working version is compared with: the latest one before it that was in force (published or superseded), if any. */
+function previousOf(p: Policy, w: Version): Version | null {
+  const i = p.versions.indexOf(w);
+  return p.versions.slice(0, i < 0 ? p.versions.length : i).reverse().find((v) => v.status === "Published" || v.status === "Superseded") ?? null;
+}
+/** WS6: once a person decided on a version, their private draft remarks for it (Save and decide later) are gone. */
+async function dropDraft(t: WsTx, policyId: string, ver: string) {
+  const r = await t.get<DecisionDraft>(DRAFT_KIND, draftId(policyId, ver, t.actor.id)); if (r) await t.remove(DRAFT_KIND, r.id, r.version);
 }
 
 /** Acting as the named approver: the approver, or their live delegate, but never the owner or the submitter of the version by delegation. */
@@ -79,7 +97,7 @@ async function viaDelegate(t: WsTx, me: Actor, p: Policy, w: Version | undefined
 }
 /** The owner never approves or publishes their own policy: not as the named approver (ownership can change after the approver was named,
  *  for example in offboarding), and not as an approver's delegate. */
-function ownerBlock(p: Policy, w: Version | undefined, me: Actor, what: "approve" | "publish"): string | null {
+function ownerBlock(p: Policy, w: Version | undefined, me: Actor, what: "approve" | "publish" | "reject"): string | null {
   if (w?.approverId !== p.ownerId && me.id !== p.ownerId) return null;
   return `Segregation of duties: the policy owner cannot ${what} their own policy. Return it to draft and name a different approver.`;
 }
@@ -87,9 +105,10 @@ function ownerBlock(p: Policy, w: Version | undefined, me: Actor, what: "approve
  *  routes; and the published policies whose live version they have not acknowledged. */
 export async function policyWorkOf(t: WsTx, me: Actor) {
   const decide: { id: string; name: string; ver: string; kind: "approve" | "publish"; onBehalfOf: string | null }[] = []; const acks: { id: string; name: string; ver: string }[] = [];
-  const today = isoDayOf(t.now); const mine = new Map((await t.list<Ack>("policy-ack")).map((x) => x.data).filter((a) => a.userId === me.id).map((a) => [a.policyId, a.ver]));
+  // WS6: the person's acknowledgements, read by person (every one); one counts for the live version when it names that version's content
+  const today = isoDayOf(t.now); const mine = await acksOfUser(t, me.id);
   for (const { data: p } of await t.list<Policy>("policy")) {
-    const l = live(p); if (l && mine.get(p.id) !== l.ver) acks.push({ id: p.id, name: p.name, ver: l.ver });
+    const l = live(p); if (l) { const h = await contentHash(l); if (!mine.some((a) => a.policyId === p.id && ackCounts(a, l.ver, h))) acks.push({ id: p.id, name: p.name, ver: l.ver }); }
     const w = work(p); if (!w || !modAllowed(me.role, "policies") || (w.status !== "In review" && w.status !== "Approved")) continue;
     const as = await viaDelegate(t, me, p, w);
     const base = { role: me.role, workStatus: w.status, approver: w.approver ?? null, isEditor: editorIds(w).has(me.id), actsAsApprover: as.ok };
@@ -152,16 +171,23 @@ export function policyRoutes(h: WsHelpers) {
   const data = wsRoute(h, "policies", async (d, _r, c) => { const members = await membersOf(d, c.actor); return ok(await tx(d, c, async (t) => { // members: before the unit of work (connGuard.ts)
     await lapseEmergencies(t); await sweepApprovals(t, EMG); await sweepDelegations(t);
     const names = namesOf(members);
-    const acks = (await t.list<Ack>("policy-ack")).map((x) => x.data); const manager = ["admin", "owner"].includes(c.actor.role);
+    const manager = ["admin", "owner"].includes(c.actor.role); const memberIds = new Set(members.map((m) => m.id));
     const scope = await auditorScope(t); // an auditor: only what is shared with them
-    const policies = (await t.list<Policy>("policy")).filter((x) => !scope || scope.policies.has(x.id)).map((x) => {
-      const l = live(x.data); const done = l ? acks.filter((a) => a.policyId === x.id && a.ver === l.ver).length : 0;
-      const p = { ...(manager ? x.data : forReader(x.data)), acceptance: { required: l ? members.length : 0, done } };
+    const recs = (await t.list<Policy>("policy")).filter((x) => !scope || scope.policies.has(x.id));
+    // WS6: acknowledgements by targeted reads (the person's own; each live version's), never a list of every acknowledgement
+    const myAcks = await acksOfUser(t, c.actor.id); const mine: Record<string, { at: string; ver: string }> = {};
+    // WS6: the remarks and concerns on the policies the person owns (visible to the owner only)
+    const owned = recs.filter((x) => x.data.ownerId === c.actor.id).map((x) => x.id); const fb = owned.length ? await feedbackOfPolicies(t, owned) : [];
+    const policies: unknown[] = [];
+    for (const x of recs) {
+      const l = live(x.data); const h = l ? await contentHash(l) : "";
+      const done = l ? [...(await ackersOf(t, x.id, l.ver, h))].filter((u) => memberIds.has(u)).length : 0;
+      const a = l ? myAcks.find((y) => y.policyId === x.id && ackCounts(y, l.ver, h)) : undefined; if (a) mine[x.id] = { at: a.at, ver: a.ver };
+      const p = { ...(manager ? x.data : forReader(x.data)), acceptance: { required: l ? members.length : 0, done },
+        ...(x.data.ownerId === c.actor.id ? { feedback: fb.filter((f) => f.policyId === x.id).map((f) => feedbackView(f, x.data.ownerId, c.actor.id)) } : {}) };
       // an external auditor: mapped controls name only those shared with them, and no member ids
-      return scope ? withoutMemberIds({ ...p, mappedControls: p.mappedControls.filter((id) => scope.controls.has(id)) }) : p;
-    });
-    const mine: Record<string, { at: string; ver: string }> = {};
-    for (const a of acks) if (a.userId === c.actor.id) mine[a.policyId] = { at: a.at, ver: a.ver };
+      policies.push(scope ? withoutMemberIds({ ...p, mappedControls: p.mappedControls.filter((id) => scope.controls.has(id)) }) : p);
+    }
     return { policies, acks: mine, approvals: manager ? await approvalsView(t, EMG, names) : [], delegations: await delegationsOf(t, c.actor.id) };
   })); });
 
@@ -202,8 +228,9 @@ export function policyRoutes(h: WsHelpers) {
     await hide(d, c, id);
     // an external auditor reviews policies; acknowledging them is for the company's own people
     if (what === "acknowledge" && me.role === "auditor") refuse("Auditors do not acknowledge policies: acknowledgement is for the company's own members.");
-    // GAP-025: a frozen policy does not change; people still acknowledge the published version and are reminded to
-    if (what !== "acknowledge" && what !== "remind") await assertNotFrozen(d, me, "policy", id, `policy ${what}`);
+    // GAP-025: a frozen policy does not change; people still acknowledge the published version and are reminded to. WS6: opening a version for
+    // a decision and saving private draft remarks change nothing on the policy either
+    if (!["acknowledge", "remind", "review", "defer"].includes(what)) await assertNotFrozen(d, me, "policy", id, `policy ${what}`);
     // people chosen in a dialog are resolved before the unit of work
     const named = what === "submit" || what === "approver" ? await adminOrOwner(d, me, { id: r.body.approverId, name: r.body.approver }, "Choose an approver with the admin or owner role.")
       : what === "owner" ? await adminOrOwner(d, me, { id: r.body.successorId, name: r.body.successor }, "Choose a successor with the admin or owner role.") : null;
@@ -223,16 +250,64 @@ export function policyRoutes(h: WsHelpers) {
         await t.notify(named!.id, `${me.name} asked you to approve policy ${p.id} ${w!.name} v${w!.ver}.`);
         return ok({ ver: w!.ver });
       }
+      /* WS6: an admin or owner opens the working version (in review, or approved and waiting to be published) for a decision: the server
+         records that it served this exact version (label and content hash) to them, and sends the version before it for the changes, their
+         private draft remarks and whether they decide as the named approver. Opening it decides nothing. */
+      if (what === "review") {
+        refuse(roleBlock(me.role, "opening a policy version for a decision", "admin", "owner"));
+        if (!w || (w.status !== "In review" && w.status !== "Approved")) invalid("Only a version in review, or approved and waiting to be published, is opened for a decision.");
+        const hash = await contentHash(w!); const at = await recordView(t, p.id, w!, hash);
+        const as = await viaDelegate(t, me, p, w); const prev = previousOf(p, w!); const dr = await t.get<DecisionDraft>(DRAFT_KIND, draftId(p.id, w!.ver, me.id));
+        const out: PolicyReading = { mode: "review", id: p.id, name: w!.name, ver: w!.ver, hash, body: w!.body, owner: p.owner, status: w!.status, approver: w!.approver, submittedAt: w!.submittedAt,
+          approvedBy: w!.approvedBy, approvedOnBehalfOf: w!.approvedOnBehalfOf, approvedAt: w!.approvedAt, effective: w!.effective,
+          previous: prev ? { ver: prev.ver, name: prev.name, body: prev.body } : null, feedback: [],
+          draft: dr ? { remarks: dr.data.remarks, at: dr.data.at, stale: dr.data.hash !== hash } : null, actsAsApprover: as.ok, onBehalfOf: as.onBehalfOf,
+          bindingBroken: !!w!.approvedHash && w!.approvedHash !== hash, viewedAt: at };
+        return ok(out);
+      }
+      /* WS6: Save and decide later. The named approver (or their live delegate) keeps the version in their queue and saves draft remarks only
+         they can read, bound to the content hash they read. */
+      if (what === "defer") {
+        if (!w || (w.status !== "In review" && w.status !== "Approved")) invalid("Only a version waiting for a decision can be saved to decide later.");
+        const as = await viaDelegate(t, me, p, w);
+        refuse(roleBlock(me.role, "deciding on a policy", "admin", "owner"), as.ok ? null : `Only the named approver (${w!.approver}) can do this.`,
+          editorIds(w!).has(me.id) ? "Segregation of duties: the author or a last editor cannot decide on their own policy." : null, ownerBlock(p, w, me, "approve"));
+        const remarks = txt(r.body.remarks, NOTE_MAX);
+        const hash = await assertRead(t, p.id, w!, r.body.hash);
+        const key = draftId(p.id, w!.ver, me.id); const prev = await t.get<DecisionDraft>(DRAFT_KIND, key);
+        const x: DecisionDraft = { policyId: p.id, ver: w!.ver, hash, userId: me.id, remarks, at: isoUtc(t.now) };
+        if (prev) await t.update(DRAFT_KIND, key, x, prev.version); else await t.insert(DRAFT_KIND, key, x);
+        // the remarks are private: the entry says that a draft was saved, never what it says
+        await t.audit("policy.decision.deferred", `${p.id} v${w!.ver} by ${me.name}${as.onBehalfOf ? ` on behalf of ${as.onBehalfOf} (delegation)` : ""}: saved to decide later`, "Policy", false,
+          { record: { kind: "policy", id: p.id }, onBehalfOf: as.onBehalfOfId ?? null, changes: { deferredHash: { from: prev?.data.hash ?? null, to: hash } } });
+        return ok({ at: x.at });
+      }
       if (what === "return") {
         if (!w || w.status !== "In review") invalid("Only a version in review can be returned to draft.");
         const as = await viaDelegate(t, me, p, w);
         if (!as.ok) refuse(roleBlock(me.role, "returning a policy to draft", "admin", "owner"), p.ownerId === me.id ? null : "Only the named approver or the policy owner can return it to draft.");
         else if (editorIds(w!).has(me.id)) refuse("Segregation of duties: the author or a last editor cannot act as approver.");
-        const reason = txt(r.body.reason, 500); const bad = textBlock(reason, 10); if (bad) invalid(bad);
+        const reason = txt(r.body.reason, 500); const bad = textBlock(reason, CHANGES_MIN); if (bad) invalid(bad);
+        // WS6: requesting changes is the approver's decision on what they read; the owner withdrawing their own version reads nothing
+        const hash = as.ok ? await assertRead(t, p.id, w!, r.body.hash) : null;
         w!.status = "Draft"; delete w!.approver; delete w!.approverId; delete w!.approverRole;
-        log(t, p, w!.ver, as.ok ? "Changes requested" : "Withdrawn from review", reason);
-        await save(t, rec); await t.audit("policy.returned", `${p.id} v${w!.ver}: ${reason}`, "Policy", false, { onBehalfOf: as.onBehalfOfId ?? null });
-        if (as.ok) await t.notify(p.ownerId, `${me.name} asked for changes to policy ${p.id} v${w!.ver}: ${reason}`);
+        log(t, p, w!.ver, as.ok ? "Changes requested" : "Withdrawn from review", as.ok && as.onBehalfOf ? `${reason} (on behalf of ${as.onBehalfOf}, by delegation)` : reason);
+        await save(t, rec); await t.audit("policy.returned", `${p.id} v${w!.ver}: ${reason}`, "Policy", false, { onBehalfOf: as.onBehalfOfId ?? null, ...(hash ? { changes: { decidedHash: { from: null, to: hash } } } : {}) });
+        if (as.ok) { await dropDraft(t, p.id, w!.ver); await t.notify(p.ownerId, `${me.name} asked for changes to policy ${p.id} v${w!.ver}: ${reason}`, `/ws/policies/${p.id}`); }
+        return ok(true);
+      }
+      /* WS6: Reject. The same people as approve (the named approver or their live delegate; never an editor or the owner), a reason of at
+         least REJECT_MIN characters, on the version they read. The version goes back to draft for its owner; staff never reject. */
+      if (what === "reject") {
+        const as = await viaDelegate(t, me, p, w);
+        refuse(policyRejectBlock({ role: me.role, workStatus: w?.status ?? null, approver: w?.approver ?? null, isEditor: !!w && editorIds(w).has(me.id), actsAsApprover: as.ok, published: !!live(p) }), ownerBlock(p, w, me, "reject"));
+        const reason = txt(r.body.reason, 500); const bad = textBlock(reason, REJECT_MIN, "A rejection reason"); if (bad) invalid(bad);
+        const hash = await assertRead(t, p.id, w!, r.body.hash);
+        w!.status = "Draft"; delete w!.approver; delete w!.approverId; delete w!.approverRole;
+        log(t, p, w!.ver, "Rejected", as.onBehalfOf ? `${reason} (on behalf of ${as.onBehalfOf}, by delegation)` : reason);
+        await save(t, rec); await dropDraft(t, p.id, w!.ver);
+        await t.audit("policy.rejected", `${p.id} v${w!.ver} by ${me.name}${as.onBehalfOf ? ` on behalf of ${as.onBehalfOf} (delegation)` : ""}: ${reason}`, "Policy", false, { onBehalfOf: as.onBehalfOfId ?? null, changes: { decidedHash: { from: null, to: hash } } });
+        await t.notify(p.ownerId, `${me.name} rejected policy ${p.id} v${w!.ver}: ${reason}`, `/ws/policies/${p.id}`);
         return ok(true);
       }
       if (what === "approve") {
@@ -240,20 +315,37 @@ export function policyRoutes(h: WsHelpers) {
         refuse(policyApproveBlock({ role: me.role, workStatus: w?.status ?? null, approver: w?.approver ?? null, isEditor: !!w && editorIds(w).has(me.id), actsAsApprover: as.ok }), ownerBlock(p, w, me, "approve"));
         const reason = txt(r.body.reason, 500); const bad = textBlock(reason, 10, "An approval reason"); if (bad) invalid(bad);
         const eff = str(r.body.effective, 10) || isoDayOf(t.now); const effBad = policyEffectiveBlock(eff, t.now, t.actor.tz); if (effBad) invalid(effBad);
-        if (w!.ver.startsWith("0.")) w!.ver = "1.0";
-        Object.assign(w!, { status: "Approved", approvedBy: me.name, approvedById: me.id, approvedOnBehalfOf: as.onBehalfOf ?? undefined, approvedAt: isoUtc(t.now), approvalReason: reason, effective: eff });
+        const hash = await assertRead(t, p.id, w!, r.body.hash); // WS6: only the version served to the approver, bound to its content
+        const read = w!.ver; if (w!.ver.startsWith("0.")) w!.ver = "1.0";
+        if (w!.ver !== read) await carryView(t, p.id, read, w!.ver, hash); // the same content they read, under its new number
+        Object.assign(w!, { status: "Approved", approvedBy: me.name, approvedById: me.id, approvedOnBehalfOf: as.onBehalfOf ?? undefined, approvedAt: isoUtc(t.now), approvalReason: reason, effective: eff, approvedHash: hash });
         log(t, p, w!.ver, "Approved (immutable)", as.onBehalfOf ? `${reason} (on behalf of ${as.onBehalfOf}, by delegation)` : reason);
-        await save(t, rec); await t.audit("policy.approved", `${p.id} v${w!.ver} by ${me.name}${as.onBehalfOf ? ` on behalf of ${as.onBehalfOf} (delegation)` : ""}, effective ${eff}`, "Policy", false, { onBehalfOf: as.onBehalfOfId ?? null });
+        await save(t, rec); await dropDraft(t, p.id, read);
+        await t.audit("policy.approved", `${p.id} v${w!.ver} by ${me.name}${as.onBehalfOf ? ` on behalf of ${as.onBehalfOf} (delegation)` : ""}, effective ${eff}`, "Policy", false, { onBehalfOf: as.onBehalfOfId ?? null, changes: { approvedHash: { from: null, to: hash } } });
         return ok({ ver: w!.ver });
       }
       if (what === "publish") {
         const as = await viaDelegate(t, me, p, w); const today = isoDayOf(t.now);
         refuse(policyPublishBlock({ role: me.role, workStatus: w?.status ?? null, approver: w?.approver ?? null, isEditor: !!w && editorIds(w).has(me.id), actsAsApprover: as.ok, effective: w?.effective, today }), ownerBlock(p, w, me, "publish"));
+        // WS6: the approval is bound to the content it approved. If the content changed since, the approval no longer counts: the version goes
+        // back to review (committed), the approver is told, and the publication is refused (409). An approval from before WS6 names no hash.
+        const hash = await contentHash(w!);
+        if (w!.approvedHash && w!.approvedHash !== hash) {
+          const was = w!.approvedHash; w!.status = "In review";
+          for (const k of ["approvedBy", "approvedById", "approvedOnBehalfOf", "approvedAt", "approvalReason", "effective", "approvedHash"] as const) delete w![k];
+          log(t, p, w!.ver, "Approval invalidated", "The text changed after it was approved; it needs a new approval");
+          await save(t, rec);
+          await t.audit("policy.approval.invalidated", `${p.id} v${w!.ver}: the content changed after approval; back in review`, "Policy", false, { onBehalfOf: as.onBehalfOfId ?? null, changes: { approvedHash: { from: was, to: null }, contentHash: { from: was, to: hash } } });
+          if (w!.approverId) await t.notify(w!.approverId, `Policy ${p.id} v${w!.ver} changed after it was approved. Read it again and decide.`, `/ws/policies/${p.id}`);
+          return { status: 409, body: { error: BINDING_BROKEN } };
+        }
+        await assertRead(t, p.id, w!, r.body.hash); // WS6: only the version served to the person publishing it
         const prev = live(p); if (prev) { prev.status = "Superseded"; prev.supersededAt = today; }
-        Object.assign(w!, { status: "Published", publishedBy: me.name, publishedById: me.id, publishedAt: isoUtc(t.now) });
+        Object.assign(w!, { status: "Published", publishedBy: me.name, publishedById: me.id, publishedAt: isoUtc(t.now), publishedHash: hash });
         p.body = w!.body; p.review = DAY_FMT(addMonthsIso(w!.effective || today, w!.cycle));
         log(t, p, w!.ver, "Published", "Effective " + (w!.effective || today) + (prev ? "; v" + prev.ver + " superseded (kept in history)" : ""));
-        await save(t, rec); await t.audit("policy.published", `${p.id} v${w!.ver} by ${me.name}${as.onBehalfOf ? ` on behalf of ${as.onBehalfOf} (delegation)` : ""}` + (prev ? `, supersedes v${prev.ver}` : ""), "Policy", false, { onBehalfOf: as.onBehalfOfId ?? null });
+        await save(t, rec); await dropDraft(t, p.id, w!.ver);
+        await t.audit("policy.published", `${p.id} v${w!.ver} by ${me.name}${as.onBehalfOf ? ` on behalf of ${as.onBehalfOf} (delegation)` : ""}` + (prev ? `, supersedes v${prev.ver}` : ""), "Policy", false, { onBehalfOf: as.onBehalfOfId ?? null, changes: { publishedHash: { from: null, to: hash } } });
         return ok({ ver: w!.ver });
       }
       if (what === "emergency") {
@@ -267,7 +359,7 @@ export function policyRoutes(h: WsHelpers) {
         const prev = live(p); if (prev) { prev.status = "Superseded"; prev.supersededAt = today; }
         const exId = "PX-" + (p.exceptions.length + 1);
         p.exceptions.push({ id: exId, ver: w!.ver, by: me.name, byId: me.id, at: isoUtc(t.now), reason, dueBy: due, approvalId: ap.id, status: "Pending" });
-        Object.assign(w!, { status: "Published", emergency: true, exceptionId: exId, effective: today, publishedBy: me.name, publishedById: me.id, publishedAt: isoUtc(t.now) });
+        Object.assign(w!, { status: "Published", emergency: true, exceptionId: exId, effective: today, publishedBy: me.name, publishedById: me.id, publishedAt: isoUtc(t.now), publishedHash: await contentHash(w!) });
         delete w!.approver; delete w!.approverId;
         p.body = w!.body; p.review = DAY_FMT(addMonthsIso(today, w!.cycle));
         log(t, p, w!.ver, "EMERGENCY publish (exception " + exId + ")", reason);
@@ -296,16 +388,16 @@ export function policyRoutes(h: WsHelpers) {
         refuse(roleBlock(me.role, "sending reminders", "admin", "owner"));
         const l = live(p); if (!l) invalid("Only a published policy has acknowledgements to remind about.");
         if (p.lastRemindedAt && t.now - p.lastRemindedAt < 86400_000) invalid("A reminder was sent in the last 24 hours.");
-        // paging phase 1b: this version's acknowledgements, every one (read by policy and version), never the oldest 5,000 of a list
-        const acked = new Set<string>();
-        await t.scan<Ack>("policy-ack", { policyId: p.id, ver: l!.ver }, (b) => { for (const a of b) if (a.data.policyId === p.id && a.data.ver === l!.ver) acked.add(a.data.userId); });
+        // paging phase 1b: this version's acknowledgements, every one (read by policy and version), never the oldest 5,000 of a list; WS6: of
+        // this content (an acknowledgement names the content hash it was given for)
+        const acked = await ackersOf(t, p.id, l!.ver, await contentHash(l!));
         const out = everyone.filter((m) => !acked.has(m.id));
         for (const m of out) await t.notify(m.id, `Please read and acknowledge policy ${p.id} ${p.name} v${l!.ver}.`);
         p.lastRemindedAt = t.now; await save(t, rec);
         await t.audit("policy.acceptance.reminded", `${p.id} v${l!.ver}, ${out.length} outstanding`, "Policy");
         return ok(out.length);
       }
-      if (what === "acknowledge") return ok(await acknowledge(t, p));
+      if (what === "acknowledge") return ok(await acknowledge(t, p, r.body.ver, r.body.hash));
       return missing("Action");
     });
   });
@@ -340,14 +432,21 @@ export function policyRoutes(h: WsHelpers) {
   /* ---------- My Work's Policies tab and Your account › Out of office & delegation (WS1): published policies, my acknowledgements, my delegations (any role with "me") ---------- */
   const meData = wsRoute(h, "me", async (d, _r, c) => ok(await tx(d, c, async (t) => {
     await lapseEmergencies(t); await sweepDelegations(t);
-    const me = c.actor; const acks = (await t.list<Ack>("policy-ack")).map((x) => x.data).filter((a) => a.userId === me.id);
+    // WS6: the person's acknowledgements and their own remarks and concerns, read by person (targeted reads, every one)
+    const me = c.actor; const acks = await acksOfUser(t, me.id); const fb = await feedbackOfUser(t, me.id);
     const all = (await t.list<Policy>("policy")).map((x) => x.data);
-    const published = all.filter((p) => live(p)).map((p) => { const l = live(p)!; return { id: p.id, name: p.name, status: "Active", ver: l.ver, owner: p.owner, body: l.body, approvedAt: l.approvedAt ?? l.publishedAt ?? "" }; });
-    const mine: Record<string, { at: string; ver: string }> = {}; for (const a of acks) mine[a.policyId] = { at: DAY_FMT(a.at), ver: a.ver };
+    const published: unknown[] = []; const mine: Record<string, { at: string; ver: string }> = {};
+    for (const p of all) {
+      const l = live(p); if (!l) continue; const h = await contentHash(l);
+      // WS7: the stored instant (an older record keeps its day); the screen formats it
+      const a = acks.find((x) => x.policyId === p.id && ackCounts(x, l.ver, h)); if (a) mine[p.id] = { at: a.at, ver: a.ver };
+      const concern = fb.some((f) => f.type === "concern" && f.policyId === p.id && f.ver === l.ver && f.hash === h);
+      published.push({ id: p.id, name: p.name, status: "Active", ver: l.ver, owner: p.owner, body: l.body, approvedAt: l.approvedAt ?? l.publishedAt ?? "", ackStatus: ackStatusOf(!!a, concern) });
+    }
     // WS9: the person's tasks (policies to approve, publish or acknowledge) come from GET ws/data/actionable, the one list every count reads
-    return { published, acks: mine, delegations: await delegationsOf(t, me.id) };
+    return { published, acks: mine, feedback: fb.map((f) => feedbackView(f, null, me.id)), delegations: await delegationsOf(t, me.id) };
   })));
-  const meAck = wsRoute(h, "me", async (d, r, c) => tx(d, c, async (t) => { await lapseEmergencies(t); return ok(await acknowledge(t, (await policy(t, str(r.body.policyId, 20))).data)); }));
+  const meAck = wsRoute(h, "me", async (d, r, c) => tx(d, c, async (t) => { await lapseEmergencies(t); return ok(await acknowledge(t, (await policy(t, str(r.body.policyId, 20))).data, r.body.ver, r.body.hash)); }));
 
   return {
     "GET ws/data/me": meData, "POST ws/me/acknowledgements": meAck,

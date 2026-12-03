@@ -1,22 +1,30 @@
-/* My Work (/ws/work: greeting, Tasks and Policies tabs) state. Demo only: per-user acknowledgements live in memory (never localStorage: no record data in client storage).
- * A real API owns acknowledgements (see docs/guides/checklist/me.md "Security notes"). */
+/* My Work (/ws/work: greeting, Tasks and Policies tabs) state. Demo only: per-user acknowledgements, remarks and concerns live in memory (never
+ * localStorage: no record data in client storage). A real API owns them (see docs/guides/checklist/me.md "Security notes"); production copies
+ * the signed-in person's own records in here (services/ws.ts). */
 import seed from "@/data/meSeed.json";
 import { DATA } from "@/lib/data";
 import { roleOf } from "@/lib/rbac";
 import { randInt } from "@/lib/security";
+import type { PolicyFeedback } from "@/lib/policyReading";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-export interface Ack { at: string; ver: string }
+export interface Ack { at: string; ver: string; /** WS6: the content hash acknowledged (none: seeded, or recorded before WS6) */ hash?: string }
 /** A task in My tasks. Every task opens a real page (A6): a Review opens the policy, an Acknowledge opens the policy text. A Review is open while
  *  the policy waits for review and drops off when it moves on; an Acknowledge is done when the acknowledgement is recorded. Nothing completes on a click. */
 export type MeTask = { id: string; kind: "Review" | "Acknowledge"; title: string; policyId?: string; detail: string; due: string; late: boolean; ack?: string; btn: string };
-export interface MeRemark { id: string; policy: string; section: string; text: string; due: string; status: string }
 
 /** user (persona name) -> policyId -> acknowledgement. Per-user, so one person's acknowledgement never counts for another. */
 const PRODUCTION = (process.env.NEXT_PUBLIC_API_MODE || "mock") === "http";
 const ACKS: Record<string, Record<string, Ack>> = PRODUCTION ? {} : JSON.parse(JSON.stringify(seed.acks));
+/** WS6 (demonstration): every acknowledgement recorded in this tab, one per version, never overwritten (the server keeps them as records). */
+const ACK_LOG: ({ user: string; policyId: string } & Ack)[] = [];
 /** Production: the signed-in person's acknowledgements, from the server (services/ws.ts). */
 export function setAcks(user: string, acks: Record<string, Ack>) { for (const k of Object.keys(ACKS)) delete ACKS[k]; ACKS[user] = { ...acks }; }
+/** WS6: remarks and concerns. Production: the signed-in person's own, from the server. Demonstration: every persona's, in this tab only. */
+const FEEDBACK: PolicyFeedback[] = PRODUCTION ? [] : JSON.parse(JSON.stringify(seed.feedback));
+export function setFeedback(list: PolicyFeedback[]) { FEEDBACK.splice(0, FEEDBACK.length, ...(Array.isArray(list) ? list : [])); }
+/** The remarks and concerns held here (services/policyReading.ts filters and changes them). */
+export const feedbackStore = (): PolicyFeedback[] => FEEDBACK;
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 export const fmtDay = (d = new Date()) => `${String(d.getDate()).padStart(2, "0")} ${MON[d.getMonth()]} ${d.getFullYear()}`;
 
@@ -38,13 +46,18 @@ export function ackOf(user: string, policyId: string): Ack | null {
   const p = DATA.policies.find((x: any) => x.id === policyId);
   return a && p && a.ver === p.ver ? a : null;
 }
-export function recordAck(user: string, policyId: string): Ack | null {
+/** Records an acknowledgement of the live version (the service checks first that it was read: services/me.ts). A new version's record is
+ *  added beside the earlier ones (ACK_LOG); the earlier ones are never changed. */
+export function recordAck(user: string, policyId: string, hash?: string): Ack | null {
   const p = publishedPolicies().find((x: any) => x.id === policyId); // only published policies can be acknowledged
   if (!p) return null;
-  const a = { at: fmtDay(), ver: String(p.ver) };
-  (ACKS[user] ||= {})[policyId] = a;
+  const prev = ackOf(user, policyId); if (prev) return prev; // once per version
+  const a: Ack = { at: new Date().toISOString(), ver: String(p.ver), ...(hash ? { hash } : {}) };
+  (ACKS[user] ||= {})[policyId] = a; ACK_LOG.push({ user, policyId, ...a });
   return a;
 }
+/** WS6: every acknowledgement of a policy by a person in this tab, oldest first (each version's record is kept). */
+export const ackHistory = (user: string, policyId: string) => ACK_LOG.filter((x) => x.user === user && x.policyId === policyId);
 export const toAcknowledge = (user: string) => publishedPolicies().filter((p: any) => !ackOf(user, p.id)).length;
 
 export function tasksFor(roleId: string, user: string = roleOf(roleId).person): MeTask[] {
@@ -70,7 +83,6 @@ export function taskSummary(open: number, acks: number): string {
   const t = `${open} open ${open === 1 ? "task" : "tasks"}`;
   return acks ? `You have ${t}, including ${pol(acks)}` : `You have ${t}`;
 }
-export const remarksFor = (roleId: string): MeRemark[] => (PRODUCTION ? [] : (seed.remarks as Record<string, MeRemark[]>)[roleId] || []);
 
 export const SECURITY = seed.security;
 export const SESSIONS = seed.sessions;

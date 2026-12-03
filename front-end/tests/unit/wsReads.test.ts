@@ -43,7 +43,8 @@ const REVIEWED_FIELDS = [
   "export-flag.status (w.data ->> 'status')", "export-flag.requesterId (w.data ->> 'requesterId')", // paging: the remaining checks
   "policy.ownerId (w.data ->> 'ownerId')",
   "policy.pendingException (case when jsonb_typeof(w.data -> 'exceptions') = 'array' then exists (select 1 from jsonb_array_elements(w.data -> 'exceptions') e where (e ->> 'status') = 'Pending') else false end)",
-  "policy-ack.policyId (w.data ->> 'policyId')", "policy-ack.ver (w.data ->> 'ver')",
+  "policy-ack.policyId (w.data ->> 'policyId')", "policy-ack.ver (w.data ->> 'ver')", "policy-ack.userId (w.data ->> 'userId')", // WS6: a person's acknowledgements
+  "policy-feedback.policyId (w.data ->> 'policyId')", "policy-feedback.userId (w.data ->> 'userId')", // WS6: remarks and concerns by policy and by writer
   "risk.ownerId (w.data ->> 'ownerId')", "risk.status (w.data ->> 'status')", "risk.actions (w.data -> 'actions')", "risk.pendingAcceptance (jsonb_typeof(w.data -> 'pendingAcceptance') = 'object')",
   "risk.acceptanceUntil (w.data -> 'acceptance' ->> 'until')", "risk.acceptanceLogged coalesce((w.data -> 'acceptance' ->> 'expiredLogged') = 'true', false)",
   // paging phase 2: the risk register's query: filters, search, heat-map cells and the current rating band (riskNorm, then sCur and rband)
