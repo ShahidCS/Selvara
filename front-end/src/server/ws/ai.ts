@@ -101,9 +101,14 @@ export function aiOwnerChanged(a: AiSystem, to: { id: string; name: string }) {
   a.owner = to.name; a.ownerId = to.id;
 }
 
+/** The company's built-in AI Assistant in the AI register: its record that is not archived (an archived one is replaced when AI is turned on
+ *  again), or null. Paging: a targeted read, however many AI systems there are (never the oldest 5,000 of a list). */
+export async function assistantSystem(t: WsTx): Promise<Rec<AiSystem> | null> {
+  return (await t.find<AiSystem>("ai-system", { builtin: "assistant", status: { not: "Archived" } }))[0] ?? null;
+}
 /** Adds a signal to the company's built-in AI Assistant system (the PII blocker); several on one day are counted on one signal. */
 export async function addAssistantSignal(t: WsTx, s: { sev: AiSignal["sev"]; source: string; text: string; rec: string }) {
-  const rec = (await t.list<AiSystem>("ai-system")).find((x) => x.data.builtin === "assistant" && x.data.status !== "Archived"); if (!rec) return;
+  const rec = await assistantSystem(t); if (!rec) return;
   const a = rec.data; const day = isoDayOf(t.now);
   const same = a.signals.find((x) => x.status === "Open" && x.day === day && x.source === s.source && x.text === s.text);
   if (same) { same.count = (same.count ?? 1) + 1; same.at = t.now; }
@@ -113,7 +118,7 @@ export async function addAssistantSignal(t: WsTx, s: { sev: AiSignal["sev"]; sou
 }
 /** Registers the AI Assistant itself in the AI register when a company turns AI on (once): it is an AI system the company now uses. */
 export async function ensureAssistantSystem(t: WsTx, owner: { id: string; name: string }, model: string) {
-  if ((await t.list<AiSystem>("ai-system")).some((x) => x.data.builtin === "assistant" && x.data.status !== "Archived")) return; // an archived one is replaced
+  if (await assistantSystem(t)) return; // an archived one is replaced
   const id = `AI-${String(await t.next("ai-system", 0)).padStart(2, "0")}`; const today = isoDayOf(t.now);
   const a: AiSystem = {
     id, name: "Selvara AI Assistant", purpose: "Drafts answers and summaries from records a person chooses; agents suggest changes for approval.", tier: "Medium", status: "In review", owner: owner.name, ownerId: owner.id,

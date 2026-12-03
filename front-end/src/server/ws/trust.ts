@@ -95,9 +95,10 @@ async function legacyKey(d: Deps, a: Actor, email: string) {
 }
 /** The company's accounts, with records from before F1-02 brought up to date and saved: document names in `access` become ids (by the
  *  current name; a name that matches no document is dropped and the drop written to the log), and viewers become people with stable keys
- *  and no NDA accepted yet (an NDA accepted for the whole account counts for nobody). */
+ *  and no NDA accepted yet (an NDA accepted for the whole account counts for nobody). Paging: every account, a batch at a time (never the
+ *  oldest 5,000 of a list, which left a viewer's account past them unfound); more than the scan's maximum is refused (WsTooLarge). */
 export async function accountsOf(d: Deps, t: WsTx): Promise<Rec<Account>[]> {
-  const recs = await t.list<Account>("trust-account"); if (!recs.length) return recs;
+  const recs: Rec<Account>[] = []; await t.scan<Account>("trust-account", {}, (b) => { recs.push(...b); }, { batch: 1000 }); if (!recs.length) return recs;
   const docs = (await t.list<Resource>("trust-resource")).map((x) => x.data); const ids = new Set(docs.map((x) => x.id));
   for (const rec of recs) {
     const a = rec.data; let changed = false; const access: string[] = [];

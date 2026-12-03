@@ -23,7 +23,7 @@ import { budget, httpsNet, newKeyPair, ProviderError } from "../integrations/net
 import { integrationEnv, PROVIDERS, providerOf, type Account, type Check, type Config, type IntegrationEnv, type SyncOut } from "../integrations/providers";
 import type { Deps } from "../types";
 import { followTests, type Test } from "./assurance";
-import { approvalsView, invalid, missing, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
+import { approvalsView, invalid, missing, nameTakenIn, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
 import { pendingOf, registerFourEyes } from "./foureyes";
 import { WsConflict, type Actor, type WsTx } from "./store";
 import { seal, unseal } from "./webhooks";
@@ -99,7 +99,7 @@ async function record(t: WsTx, c: Connection, out: SyncOut | null, error: Provid
   const pass = checks.filter((x) => x.result === "Pass").length, fail = checks.filter((x) => x.result === "Fail").length, needs = checks.filter((x) => x.result === "Needs data").length;
   const runId = `SYNC-${await t.next("integration-run", 0)}`;
   await t.insert("integration-run", runId, { id: runId, conn: c.id, at: t.now, by: system ? "System" : t.actor.name, ok: !error, error: error?.message, pass, fail, needs, counts: out?.counts ?? {} } satisfies Run);
-  const runs = (await t.list<Run>("integration-run")).sort((a, b) => a.data.at - b.data.at); for (const x of runs.slice(0, Math.max(0, runs.length - 200))) await t.remove("integration-run", x.id, x.version); // the newest 200
+  await pruneRuns(t);
   const was = c.health;
   c.lastSyncAt = t.now; delete c.syncingUntil; c.health = error ? (error.status === 401 || error.status === 403 ? "Credential refused" : "Failing") : needs ? "Degraded" : "Healthy";
   if (out) { c.lastOkAt = t.now; c.counts = out.counts; c.label = out.label; delete c.lastError; } else c.lastError = error?.message;
@@ -107,14 +107,29 @@ async function record(t: WsTx, c: Connection, out: SyncOut | null, error: Provid
   if (error && was !== c.health) for (const m of people.admins) await t.notify(m.userId, `Integration ${c.label.slice(0, 60)} could not sync: ${error.message.slice(0, 160)}`);
   await followTests(t, touched);
 }
+/** The company's newest RUNS_KEEP runs stay; older ones are removed, oldest first (a run's time is when it was written, so the store's order
+ *  is the runs' order). Paging: counted, and read a batch at a time, never the oldest 5,000 of a list; at most RUNS_PRUNE_MAX go in one sync
+ *  (more, left from before, go at the next ones). */
+const RUNS_KEEP = 200; const RUNS_PRUNE_MAX = 5000;
+async function pruneRuns(t: WsTx) {
+  const extra = Math.min((await t.count("integration-run")) - RUNS_KEEP, RUNS_PRUNE_MAX); if (extra <= 0) return;
+  let gone = 0;
+  await t.scan<Run>("integration-run", {}, async (b) => {
+    for (const x of b) { if (gone >= extra) return false; await t.remove("integration-run", x.id, x.version); gone++; }
+    return gone < extra;
+  }, { batch: 1000 });
+}
 /** Applications people use: AI ones become discovered (shadow) AI, unless dismissed or registered; the others are matched to vendors'
  *  "Discovered applications" (whole words; assigned in an identity provider = sanctioned, authorised by people themselves = not). */
 const slug = (n: string) => n.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "app";
 async function discover(t: WsTx, c: Connection, source: string, apps: { name: string; users: number | null }[]) {
-  const known = new Set([...(await t.list<{ name: string }>("ai-shadow")).map((x) => x.data.name.toLowerCase()), ...(await t.list<{ name: string }>("ai-system")).map((x) => x.data.name.toLowerCase())]);
+  // what discovery already knows: a shadow AI or an AI system of the same name (without case), among every record (paging: looked up by
+  // name, never the oldest 5,000 of a list), and what this sync added
+  const known = new Set<string>();
+  const isKnown = async (name: string) => known.has(name.toLowerCase()) || (await nameTakenIn(t, "ai-shadow", {}, name)) || (await nameTakenIn(t, "ai-system", {}, name));
   let found = 0;
   for (const a of apps.filter((x) => AI_APP.test(x.name)).slice(0, 50)) {
-    if (known.has(a.name.toLowerCase()) || (await t.get("ai-shadow-dismissed", slug(a.name)))) continue; known.add(a.name.toLowerCase());
+    if ((await isKnown(a.name)) || (await t.get("ai-shadow-dismissed", slug(a.name)))) continue; known.add(a.name.toLowerCase());
     const id = `SH-${String(await t.next("ai-shadow", 0)).padStart(2, "0")}`;
     await t.insert("ai-shadow", id, { id, name: a.name.slice(0, 120), found: `${source} (${c.label})`.slice(0, 120), where: c.provider === "github" ? "GitHub App on the organisation" : "Single sign-on or authorised app", data: a.users ? `${a.users} people` : "People's accounts", risk: "Unregistered AI" });
     found++;
@@ -124,7 +139,8 @@ async function discover(t: WsTx, c: Connection, source: string, apps: { name: st
 }
 async function vendorApps(t: WsTx, c: Connection, apps: { name: string; users: number | null }[]) {
   const sanctioned = c.provider === "okta" || c.provider === "entra"; let changed = 0;
-  for (const v of await t.list<{ name: string; apps: { name: string; users: number | string; sanctioned: boolean; source?: string }[] }>("vendor")) {
+  // every vendor, a batch at a time (paging: never the oldest 5,000 of a list; more than the scan's maximum is refused)
+  await t.scan<{ name: string; apps: { name: string; users: number | string; sanctioned: boolean; source?: string }[] }>("vendor", {}, async (b) => { for (const v of b) {
     const n = v.data.name.trim(); if (n.length < 3) continue;
     const re = new RegExp(`(^|[^\\p{L}\\p{N}])${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^\\p{L}\\p{N}])`, "iu");
     const hits = apps.filter((a) => re.test(a.name)).slice(0, 20).map((a) => ({ name: a.name, users: a.users ?? "—", sanctioned, source: c.id }));
@@ -132,7 +148,7 @@ async function vendorApps(t: WsTx, c: Connection, apps: { name: string; users: n
     if (JSON.stringify(next) === JSON.stringify(v.data.apps ?? [])) continue;
     v.data.apps = next;
     try { await t.update("vendor", v.id, v.data, v.version); changed++; } catch (e) { if (!(e instanceof WsConflict)) throw e; } // edited meanwhile: matched at the next sync
-  }
+  } }, { batch: 1000 });
   if (changed) await t.audit("vendor.apps.discovered", `${changed} vendors' discovered applications updated by ${c.label}`, "Vendor", true);
 }
 

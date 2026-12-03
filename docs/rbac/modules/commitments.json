@@ -888,6 +888,27 @@
       "risk": "L",
       "recommendation": "Done for the per-selection export (removed). A server-built export can follow the same pattern.",
       "fixed": "phase 3a (WS3)"
+    },
+    {
+      "id": "GAP-114",
+      "title": "The active incident past the first 5,000 incidents was not seen",
+      "category": "Missing server check",
+      "description": "Before this fix: the active incident (one that is not closed) was looked for among the oldest 5,000 incidents. Past them, the page said no incident was active and its customer-notice clock was not shown, a second incident could be started, and the active one could not be closed.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/commitments.ts",
+          "find": "const active = async (t: WsTx) => (await t.find<Incident>(\"incident\", { closedAt: null }))[0] ?? null;",
+          "what": "an incident without a closing time, among every incident"
+        },
+        {
+          "file": "front-end/tests/unit/paging-checks.test.ts",
+          "find": "is shown, refuses a second one and is the one closed",
+          "what": "test"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Look the active incident up by its closing time.",
+      "fixed": "Unreleased (paging: the remaining checks)"
     }
   ]
 }
