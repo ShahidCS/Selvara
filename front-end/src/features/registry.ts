@@ -1,7 +1,8 @@
 /* Module registry: route key -> component. One file per module under features/<name>/. */
 import dynamic from "next/dynamic";
-import { createElement, type ComponentType } from "react";
+import { createElement, useEffect, type ComponentType } from "react";
 import { PageLoadError, PageSkeleton } from "@/components/ui";
+import { isStaleChunkError, reloadOnceForUpdate } from "@/lib/staleChunk";
 
 type ModuleProps = { param?: string | null };
 
@@ -9,10 +10,15 @@ type ModuleProps = { param?: string | null };
    Importing the feature's index (its public API) keeps the lint boundary intact. */
 /* A1: while a module's chunk loads, the page skeleton (after 200ms, so a cached chunk does not flash it); after 10 seconds a "taking longer"
    message with Retry; a failed load (offline, a deploy replaced the chunk) says so with Retry instead of leaving an empty panel. */
+/* Hotfix (v0.4.12 deploy): a tab opened before a release asks for module files the new deployment no longer has (lib/staleChunk.ts). Asking
+   again for the same file never works, so such a failure reloads the page once by itself (the new version's files), and its button reloads;
+   offline, nothing reloads and Retry asks again once the connection is back. */
 type LoadState = { error?: Error | null; retry?: () => void; pastDelay?: boolean; timedOut?: boolean };
 function ModuleLoading({ error, retry, pastDelay, timedOut }: LoadState) {
-  const again = () => (retry ? retry() : window.location.reload());
-  if (error) return createElement(PageLoadError, { onRetry: again });
+  const stale = !!error && isStaleChunkError(error) && (typeof navigator === "undefined" || navigator.onLine !== false);
+  useEffect(() => { if (stale) reloadOnceForUpdate(); }, [stale]);
+  const again = () => (retry && !stale ? retry() : window.location.reload());
+  if (error) return createElement(PageLoadError, { onRetry: again, updated: stale });
   if (timedOut) return createElement(PageLoadError, { onRetry: again, slow: true });
   // C2: a record page (/ws/<module>/<id>) loads with the record's shape, a register with the register's
   const record = typeof window !== "undefined" && window.location.pathname.split("/").filter(Boolean).length > 2;
