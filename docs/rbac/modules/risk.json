@@ -495,7 +495,7 @@
         },
         {
           "file": "front-end/src/server/ws/risk.ts",
-          "find": "if (!closedOk) refuse(riskClosedBlock(rec.data.status));",
+          "find": "if (!opts.closedOk) refuse(riskClosedBlock(rec.data.status));",
           "what": "a closed risk is refused before any change"
         },
         {
@@ -531,7 +531,7 @@
         },
         {
           "file": "front-end/src/server/ws/risk.ts",
-          "find": "const addAct = edit(async (d, t, rec, b) => {",
+          "find": "const addAct = edit(async (_d, t, rec, b, _p, members) => {",
           "what": "treatment action with an owner"
         }
       ]
@@ -1334,7 +1334,7 @@
         },
         {
           "file": "front-end/src/server/ws/risk.ts",
-          "find": "if (!closedOk) refuse(riskClosedBlock(rec.data.status));",
+          "find": "if (!opts.closedOk) refuse(riskClosedBlock(rec.data.status));",
           "what": "every change to a closed risk is refused"
         },
         {

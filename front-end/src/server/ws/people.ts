@@ -14,7 +14,7 @@ import { sendMail } from "../mail";
 import { MFA_RESET_TTL_H, OFFBOARD_TTL_H, isPrivilegedLevel, mfaResetFieldsBlock, roleBlock } from "@/lib/rulesWs";
 import { ROLE_LABEL, isPrivilegedRole as privRole } from "@/lib/rules";
 import type { Deps } from "../types";
-import { approvalsView, invalid, membersOf, missing, ok, pickOne, refuse, stepUp, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
+import { approvalsView, asMember, invalid, membersOf, missing, namesOf, ok, pickOne, refuse, stepUp, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
 import { aiOwnerChanged, type AiSystem } from "./ai";
 import { pendingOf } from "./foureyes";
 import type { Delegation } from "./delegation";
@@ -41,24 +41,30 @@ function contractorPerson(c: Contractor, accounts: Account[]) {
 type Person = Awaited<ReturnType<typeof memberPerson>>;
 const accountsOf = (grants: Grant[], id: string): Account[] => grants.filter((g) => g.userId === id).map((g) => ({ system: g.system, level: g.level }));
 
-/** Everyone the company tracks: active members and contractors, each with their grants (the People list; its paging is phase 2). */
-export async function workforce(d: Deps, t: WsTx): Promise<Person[]> {
+/** The company's active members as the directory gives them. Read before a unit of work and passed in: the directory takes its own database
+ *  connection (connGuard.ts). */
+export const activeMembers = (d: Deps, a: Actor): Promise<MemberRow[]> => d.dir.members(a.tenantId, a.id, "Active");
+/** The active members as People shows them, before their grants: their MFA status comes from the authentication service, asked before the
+ *  unit of work too, so it never holds a database connection through one call per member. */
+export async function memberPeople(d: Deps, rows: readonly MemberRow[]): Promise<Person[]> { const out: Person[] = []; for (const m of rows) out.push(await memberPerson(d, m, [])); return out; }
+/** Everyone the company tracks: active members (memberPeople, read before the unit of work) and contractors, each with their grants (the
+ *  People list; its paging is phase 2). */
+export async function workforce(t: WsTx, members: readonly Person[]): Promise<Person[]> {
   const grants = (await t.list<Grant>("grant")).map((x) => x.data);
-  const out: Person[] = [];
-  for (const m of await d.dir.members(t.actor.tenantId, t.actor.id, "Active")) out.push(await memberPerson(d, m, accountsOf(grants, m.userId)));
+  const out: Person[] = members.map((p) => ({ ...p, accounts: accountsOf(grants, p.id) }));
   for (const c of (await t.list<Contractor>("contractor")).map((x) => x.data)) out.push(contractorPerson(c, accountsOf(grants, c.id)));
   return out;
 }
 /** A privileged person: an admin or owner of the company, or holding an admin-level grant. */
 export const privileged = (p: Person) => privRole(p.memberRole || "") || p.accounts.some((a) => isPrivilegedLevel(a.level));
-/** One person (an active member or a contractor) with every grant they hold. Paging phase 1a: the grants are read by the person's id, not
- *  taken from the first 5,000 of a list, so an admin-level grant anywhere makes them privileged (two approvers for an MFA reset, a second
- *  admin or owner for offboarding: SOD_MATRIX section 3). */
-export async function personOf(d: Deps, t: WsTx, id: string): Promise<Person> {
+/** One person (an active member, among `members` read before the unit of work, or a contractor) with every grant they hold. Paging phase 1a:
+ *  the grants are read by the person's id, not taken from the first 5,000 of a list, so an admin-level grant anywhere makes them privileged
+ *  (two approvers for an MFA reset, a second admin or owner for offboarding: SOD_MATRIX section 3). */
+export async function personOf(d: Deps, t: WsTx, id: string, members: readonly MemberRow[]): Promise<Person> {
   const accounts = async (uid: string) => {
     const out: Account[] = []; await t.scan<Grant>("grant", { userId: uid }, (b) => { for (const g of b) out.push({ system: g.data.system, level: g.data.level }); }); return out;
   };
-  const m = id ? (await d.dir.members(t.actor.tenantId, t.actor.id, "Active")).find((x) => x.userId === id) : undefined;
+  const m = id ? members.find((x) => x.userId === id) : undefined;
   if (m) return memberPerson(d, m, await accounts(m.userId));
   const c = id ? await t.get<Contractor>("contractor", id) : null;
   if (c && c.data.id === c.id) return contractorPerson(c.data, await accounts(c.data.id));
@@ -143,13 +149,18 @@ export async function offboardRecords(t: WsTx, p: { id: string; name: string }, 
 export async function endSessions(d: Deps, userId: string, tenantId: string | null, why: string) {
   for (const s of await d.store.sessionsOf(userId)) if (!s.revokedAt && (tenantId === null || (s.tenantId ?? null) === tenantId)) await d.store.updateSession(s.idHash, { revokedAt: d.now(), revokedWhy: why });
 }
-/** The member's MFA reset, once approved: authenticators and recovery codes removed, sessions here ended, the member told. */
+/** The member's MFA reset, once approved: authenticators and recovery codes removed, sessions here ended, the member told (in the app here;
+ *  by email with mailMfaReset once the decision has committed). */
 /** The authenticator belongs to the account, not to one company: the reset is account-wide, so every session ends (in every company), as a
  *  password reset does, and the account shows no authenticator until the person enrols again. */
-export async function applyMfaReset(d: Deps, tenantId: string, userId: string) {
+export async function applyMfaReset(d: Deps, userId: string) {
   await d.auth.resetMfa(userId); await d.store.replaceRecovery(userId, []); await d.store.kvDel("mfa", userId); await endSessions(d, userId, null, "MFA reset");
   await d.store.insertNotice({ id: crypto.randomUUID().slice(0, 12), userId, at: d.now(), text: "Your two-step verification was reset by your company admins. Set up your authenticator again at your next sign-in." });
-  // the person cannot read the notice before enrolling again, so they are also told by email when email is set up
+}
+/** The person cannot read the notice before enrolling again, so they are also told by email when email is set up. Sent after the decision's
+ *  unit of work has committed: the email's entry in the company's log is written on another connection, which would wait for that unit of
+ *  work's audit chain lock (connGuard.ts). */
+export async function mailMfaReset(d: Deps, tenantId: string, userId: string) {
   const p = await d.store.profileById(userId); if (p) await sendMail(d, p.email, { t: "mfa-reset", link: `${d.site.origin}/login` }, { tenantId, actor: "System", ip: "system" });
 }
 
@@ -162,10 +173,13 @@ export async function sweepPeople(t: WsTx) {
 
 export function peopleRoutes(h: WsHelpers) {
   const tx = <T,>(d: Deps, c: { actor: Actor }, w: (t: WsTx) => Promise<T>) => d.ws.tx(c.actor, d.now(), w);
-  const data = wsRoute(h, "people", async (d, _r, c) => ok(await tx(d, c, async (t) => {
-    await sweepPeople(t);
-    return { people: await workforce(d, t), approvals: await approvalsView(t, PEOPLE_KINDS, new Map((await membersOf(d, c.actor)).map((m) => [m.id, m.name]))), offboarding: await openOffboardings(t) };
-  })));
+  const data = wsRoute(h, "people", async (d, _r, c) => {
+    const rows = await activeMembers(d, c.actor); const members = await memberPeople(d, rows); // before the unit of work (connGuard.ts)
+    return ok(await tx(d, c, async (t) => {
+      await sweepPeople(t);
+      return { people: await workforce(t, members), approvals: await approvalsView(t, PEOPLE_KINDS, namesOf(rows.map(asMember))), offboarding: await openOffboardings(t) };
+    }));
+  });
   const addContractor = wsRoute(h, "people", async (d, r, c) => {
     refuse(roleBlock(c.actor.role, "adding contractors", "admin", "owner"));
     const name = txt(r.body.name, 100); if (name.length < 2) invalid("Name is required.");
@@ -183,9 +197,9 @@ export function peopleRoutes(h: WsHelpers) {
     const pid = str(r.path[2], 100);
     const f = { checks: (Array.isArray(r.body.checks) ? r.body.checks : []).map(Boolean).slice(0, 3), reason: str(r.body.reason, 60), details: txt(r.body.reasonText, 300), ticket: txt(r.body.ticket, 20).toUpperCase() };
     const bad = mfaResetFieldsBlock(f); if (bad) invalid(bad);
-    const members = await membersOf(d, me);
+    const rows = await activeMembers(d, me); const members = rows.map(asMember); // read before the unit of work (connGuard.ts)
     return tx(d, c, async (t) => {
-      const p = await personOf(d, t, pid);
+      const p = await personOf(d, t, pid, rows);
       if (!p.member) invalid("Contractors do not sign in to Selvara, so they have no MFA to reset.");
       if (p.id === me.id) refuse("Segregation of duties: self-service MFA reset is not allowed through this flow.");
       if (!p.mfa) invalid("This person has no MFA enrolled.");
@@ -206,10 +220,10 @@ export function peopleRoutes(h: WsHelpers) {
     const me = c.actor; refuse(roleBlock(me.role, "offboarding", "admin", "owner"));
     const pid = str(r.path[2], 100); if (pid === me.id) refuse("Segregation of duties: you cannot offboard yourself.");
     await stepUp(d, c);
-    const members = await membersOf(d, me);
+    const rows = await activeMembers(d, me); const members = rows.map(asMember); // read before the unit of work (connGuard.ts)
     // owned controls and policies go to someone who can manage them: an admin or owner other than the person leaving
     const to = pickOne(members.filter((m) => ["admin", "owner"].includes(m.role) && m.id !== pid), r.body.transferToId, r.body.transferTo, "Transfer owned items to an admin or owner (not the person being offboarded).");
-    const p = await tx(d, c, (t) => personOf(d, t, pid));
+    const p = await tx(d, c, (t) => personOf(d, t, pid, rows));
     if (p.member && p.memberRole === "admin" && members.filter((m) => m.role === "admin").length <= 1) invalid("The last remaining admin cannot be offboarded.");
     if (privileged(p)) {
       return tx(d, c, async (t) => {
@@ -248,8 +262,9 @@ export function peopleRoutes(h: WsHelpers) {
   return { "GET ws/data/people": data, "POST ws/people/contractors": addContractor, "POST ws/people/:id/mfa-reset": mfaReset, "POST ws/people/:id/offboard": offboard,
     "POST ws/people/offboarding/:id/continue": offboardContinue };
 }
-/** Offboards inside the caller's unit of work: the records first, then the membership (the directory refuses the last admin, which rolls the
- *  whole change back; a retry after a partial failure finds the membership already ended and carries on). Sessions end after the commit
+/** Offboards inside the caller's unit of work: the records first, then the membership, which the directory ends in that same transaction
+ *  (Db.within: one connection, committed together; the directory refuses the last admin, which rolls the whole change back; a membership
+ *  already ended is passed over, so a retry carries on). Sessions end after the commit
  *  (and fail their membership check at the next request anyway). Returns the grants revoked and, when one run could not reach everything,
  *  the run record that keeps what is left (paging phase 1a): the membership ends in this first run whatever is left. */
 export async function offboardIn(t: WsTx, d: Deps, p: { id: string; name: string; member: boolean }, to: { id: string; name: string }, note: string): Promise<{ revoked: number; run: OffboardRun | null }> {

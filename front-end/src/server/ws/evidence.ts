@@ -15,7 +15,7 @@ import {
 import { resolveRetention } from "@/lib/retention";
 import { approvalBlock, reasonBlock } from "@/lib/rules";
 import type { Deps } from "../types";
-import { approvalsView, invalid, membersOf, missing, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
+import { approvalsView, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
 import { assertNotFrozen, auditorScope, scopeGuard, withoutMemberIds } from "./audits";
 import { acceptUpload, uploadLimitMb, type ScanRecord } from "../upload";
 import { uploadLimitBytes } from "@/lib/uploadPolicy";
@@ -88,9 +88,8 @@ export function evidenceRoutes(h: WsHelpers) {
   /** For an auditor, evidence outside their scope (not shared with a live engagement of theirs) does not exist: answered before any other check. */
   const hide = async (d: Deps, c: { actor: import("./store").Actor }, id: string) => { if (c.actor.role === "auditor") await tx(d, c, (t) => scopeGuard(t, "evidence", id, "Evidence")); };
 
-  const data = wsRoute(h, "evidence", async (d, _r, c) => ok(await tx(d, c, async (t) => {
+  const data = wsRoute(h, "evidence", async (d, _r, c) => { const names = namesOf(await membersOf(d, c.actor)); return ok(await tx(d, c, async (t) => { // members read before the unit of work (connGuard.ts)
     await sweepApprovals(t, DEL);
-    const names = new Map((await membersOf(d, t.actor)).map((m) => [m.id, m.name]));
     const scope = await auditorScope(t); const sees = (id: string) => !scope || scope.evidence.has(id); // an auditor: only what is shared with them
     const can = fileCan("evidence", c.actor.role); // WS2: what the viewer offers on each file (a hint; GET files/evidence/... decides)
     // newest first, as the register shows them; file paths stay on the server
@@ -98,7 +97,7 @@ export function evidenceRoutes(h: WsHelpers) {
       retained: (x.data.retained ?? []).map(({ path: _p, ...a }) => (void _p, { ...a, can })) })).reverse(); // WS10: earlier versions' files, viewable as before
     const out = { evidence: items, approvals: (await approvalsView(t, DEL, names)).filter((a) => sees(String(a.subject ?? ""))), filesConfigured: d.files.configured, uploadMax: uploadLimitBytes(await uploadLimitMb(t)) };
     return scope ? withoutMemberIds(out) : out; // an external auditor: collector and reviewer names stay, member ids do not
-  })));
+  })); });
   const create = wsRoute(h, "evidence", async (d, r, c) => {
     refuse(evidenceWriteBlock(c.actor.role)); const x = input(r.body); const me = c.actor;
     return tx(d, c, async (t) => {
@@ -128,6 +127,7 @@ export function evidenceRoutes(h: WsHelpers) {
     await hide(d, c, id);
     if (["review", "versions", "delete-requests"].includes(what)) await assertNotFrozen(d, me, "evidence", id, what === "delete-requests" ? "deletion request" : what === "versions" ? "new version" : "review"); // GAP-025
     const ret = what === "delete-requests" ? await evidenceRetention(d, me.tenantId, me.id) : null; const held = !!ret?.held;
+    const ms = what === "reviewer" ? await membersOf(d, me) : []; // read before the unit of work (connGuard.ts)
     return tx(d, c, async (t) => {
       const rec = await item(t, id); const e = rec.data;
       if (what === "review") {
@@ -166,7 +166,7 @@ export function evidenceRoutes(h: WsHelpers) {
         // WS3 (decision D6): a named reviewer, told by a notice. Never a contributor (the collector, a versioner, an uploader): the same SoD
         // the review itself applies, which is checked again when they decide (evidenceReviewBlock). Also the Evidence list's bulk action.
         refuse(evidenceWriteBlock(me.role), e.review.status === "Accepted" ? "Already accepted." : null);
-        const ms = await membersOf(d, me); const to = ms.find((m) => m.id === str(r.body.reviewerId, 100)) ?? invalid("Choose an active member of your company.");
+        const to = ms.find((m) => m.id === str(r.body.reviewerId, 100)) ?? invalid("Choose an active member of your company.");
         if (!["admin", "owner"].includes(to.role)) refuse(`${to.name} cannot review evidence: only company admins and owners do.`);
         if (contributors(e).has(to.id)) refuse(`Segregation of duties: ${to.name} collected, versioned or attached to this evidence, so they cannot review it. Choose someone else.`);
         const asked = (await requestsOfEvidence(t, e)).find((x) => x.assigneeId === to.id); // WS4: the request's assignee never reviews its evidence

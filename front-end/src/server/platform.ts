@@ -6,6 +6,7 @@ import { withdrawBlock } from "@/lib/rules";
 import type { Db, Tx } from "./db";
 import { ApplyConflict, auditArgs, auditSql, loadApprovals, names, refuse, type ApprovalRow, type Log, type MemoryDirectory, type Outcome } from "./directory";
 import { UpstreamError } from "./errors";
+import { guardStandIn } from "./connGuard";
 import type { AuditRow, Store } from "./types";
 import { MemoryWsStore, WsConflict, WsRefused } from "./ws/store";
 import { resolveRetention } from "@/lib/retention";
@@ -276,7 +277,7 @@ export class MemoryPlatform implements Platform {
   /** Platform elevations, and support sessions (slice 3b: `tenantId` and `grantId` set, kept here because one person holds one live elevation of either kind). */
   elevations: (ElevationRow & { userId: string; endedAt?: number; tenantId?: string; grantId?: string })[] = [];
   requests: ApprovalRow[] = [];
-  constructor(private store: Store, private dir: MemoryDirectory) {}
+  constructor(private store: Store, private dir: MemoryDirectory) { guardStandIn(this, "plat"); } // a second connection inside a unit of work is refused (connGuard.ts)
   private async person(id: string) { return (await this.store.profileById(id))?.person ?? ""; }
   /** The stand-in's chain number and hash of an entry (MemoryStore), or none. */
   private sealOf(x: AuditRow) { const s = (this.store as MemoryStore).sealOfEntry?.(x); return { chainN: s?.n ?? null, hash: s?.hash ?? null }; }

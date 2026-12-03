@@ -511,7 +511,7 @@
       "sources": [
         {
           "file": "front-end/src/server/ws/audits.ts",
-          "find": "if (rec.data.stage === \"Complete\" && !whenComplete) invalid(\"This engagement is complete and locked.\");",
+          "find": "if (rec.data.stage === \"Complete\" && !opts.whenComplete) invalid(\"This engagement is complete and locked.\");",
           "what": "every management change refused on a completed engagement"
         },
         {
@@ -541,7 +541,7 @@
       "sources": [
         {
           "file": "front-end/src/server/ws/audits.ts",
-          "find": "if (rec.data.stage === \"Complete\" && !whenComplete) invalid(\"This engagement is complete and locked.\");",
+          "find": "if (rec.data.stage === \"Complete\" && !opts.whenComplete) invalid(\"This engagement is complete and locked.\");",
           "what": "lock on Complete"
         },
         {
@@ -1478,7 +1478,7 @@
         },
         {
           "file": "front-end/src/server/ws/audits.ts",
-          "find": "if (rec.data.stage === \"Complete\" && !whenComplete) invalid(\"This engagement is complete and locked.\");",
+          "find": "if (rec.data.stage === \"Complete\" && !opts.whenComplete) invalid(\"This engagement is complete and locked.\");",
           "what": "server refuses"
         }
       ],

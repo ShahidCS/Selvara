@@ -32,7 +32,8 @@ import { createHmac } from "node:crypto";
 import { DOMAIN_RE, isoDayOf, trustManageBlock } from "@/lib/rulesWs";
 import { isNdaDoc, isTrustSection, NDA_DOCS, sectionLabel, sectionsOf, visibleDocs, type TrustSection, type TrustSections } from "@/lib/trustSections";
 import type { Deps } from "../types";
-import { approvalsView, err, invalid, membersOf, missing, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
+import { approvalsView, err, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
+import type { Company } from "../directory";
 import type { Control } from "./assurance";
 import { acceptUpload, uploadLimitMb, type ScanRecord } from "../upload";
 import { uploadLimitBytes } from "@/lib/uploadPolicy";
@@ -86,10 +87,11 @@ async function emailOf(d: Deps, id: string) { return (await d.store.profileById(
 export const memberKey = (userId: string) => `u:${userId}`;
 /** A visitor's stable key: a keyed hash of the normalised address, so the address itself is never the reference. */
 export const visitorKey = (d: Deps, email: string) => `e:${createHmac("sha256", d.secret).update(`trust-viewer|${String(email).trim().toLowerCase()}`).digest("hex").slice(0, 40)}`;
-/** An address from a record made before F1-02: the member it belongs to, when one of this company's members has it, else a visitor. */
-async function legacyKey(d: Deps, tenantId: string, email: string) {
+/** An address from a record made before F1-02: the member it belongs to, when one of this company's members has it, else a visitor. Read
+ *  for the acting person (`a`), inside whose unit of work it runs: the membership read joins it (connGuard.ts). */
+async function legacyKey(d: Deps, a: Actor, email: string) {
   const p = await d.store.profileByEmail(String(email).trim().toLowerCase()).catch(() => null);
-  return p && (await d.dir.membership(tenantId, p.id)) ? memberKey(p.id) : visitorKey(d, email);
+  return p && (await d.dir.membership(a.tenantId, p.id, a.id)) ? memberKey(p.id) : visitorKey(d, email);
 }
 /** The company's accounts, with records from before F1-02 brought up to date and saved: document names in `access` become ids (by the
  *  current name; a name that matches no document is dropped and the drop written to the log), and viewers become people with stable keys
@@ -107,7 +109,7 @@ export async function accountsOf(d: Deps, t: WsTx): Promise<Rec<Account>[]> {
     }
     if (!Array.isArray(a.access)) changed = true;
     if (!Array.isArray(a.people)) {
-      a.people = []; for (const em of a.viewers ?? []) { const key = await legacyKey(d, t.actor.tenantId, em); if (!a.people.some((p) => p.key === key)) a.people.push({ key, email: em }); }
+      a.people = []; for (const em of a.viewers ?? []) { const key = await legacyKey(d, t.actor, em); if (!a.people.some((p) => p.key === key)) a.people.push({ key, email: em }); }
       changed = true;
     }
     // GAP-061: grants are held per person. A viewer from before keeps what the account held then; nobody added later gets it.
@@ -190,9 +192,11 @@ registerFourEyes("trust.section-controls", { mod: "trust", apply: async (_d, t, 
 
 export function trustRoutes(h: WsHelpers) {
   const tx = <T,>(d: Deps, c: { actor: Actor }, w: (t: WsTx) => Promise<T>) => d.ws.tx(c.actor, d.now(), w);
-  const admin = (fn: (d: Deps, t: WsTx, b: Record<string, unknown>, p: string[], a: Actor) => Promise<unknown>) => wsRoute(h, "trust", async (d, r, c) => {
+  /** `company`: the company (name and code) is read before the unit of work (connGuard.ts) and passed in as `co`. */
+  const admin = (fn: (d: Deps, t: WsTx, b: Record<string, unknown>, p: string[], a: Actor, co: Company | null) => Promise<unknown>, opts: { company?: boolean } = {}) => wsRoute(h, "trust", async (d, r, c) => {
     refuse(trustManageBlock(c.actor.role));
-    return tx(d, c, async (t) => { await sweepApprovals(t, TRUST_KINDS); return ok((await fn(d, t, r.body, r.path, c.actor)) ?? { ok: true }); });
+    const co = opts.company ? (await d.dir.companiesOf(c.actor.id)).find((m) => m.company.id === c.actor.tenantId)?.company ?? null : null;
+    return tx(d, c, async (t) => { await sweepApprovals(t, TRUST_KINDS); return ok((await fn(d, t, r.body, r.path, c.actor, co)) ?? { ok: true }); });
   });
   /** What members outside administration do (documents, NDA, requests, questions). While the company is closing (its closure's export
    *  window, server/closing.ts) none of it is available; its admins and owners keep reading and exporting. */
@@ -202,9 +206,8 @@ export function trustRoutes(h: WsHelpers) {
   });
 
   /** What a member who sees the page reads (Viewer and Vendor roles), built from the company's own records and the sections it publishes.
-   *  An admin's or owner's preview is what someone without access sees. */
-  async function publicView(d: Deps, t: WsTx, a: Actor) {
-    const company = (await d.dir.companiesOf(a.id)).find((m) => m.company.id === a.tenantId)?.company.name ?? "";
+   *  An admin's or owner's preview is what someone without access sees. `company`: its name, read before the unit of work (connGuard.ts). */
+  async function publicView(d: Deps, t: WsTx, a: Actor, company: string) {
     const preview = !trustManageBlock(a.role);
     const pv = await pageView(d, t, preview ? null : memberKey(a.id)); const { view } = pv;
     return {
@@ -218,14 +221,18 @@ export function trustRoutes(h: WsHelpers) {
     if (!trustManageBlock(c.actor.role)) await (await import("../trustpublic")).drainOutbox(d, c.actor.tenantId, 5_000).catch(() => undefined); // update emails still waiting
     return dataOf(d, c);
   });
-  const dataOf = async (d: Deps, c: { actor: Actor }) => ok(await tx(d, c, async (t) => {
+  const dataOf = async (d: Deps, c: { actor: Actor }) => {
+    // read before the unit of work (connGuard.ts): the company's name, and for its administrators the members' names
+    const company = (await d.dir.companiesOf(c.actor.id)).find((m) => m.company.id === c.actor.tenantId)?.company.name ?? "";
+    const names = namesOf(trustManageBlock(c.actor.role) ? [] : await membersOf(d, c.actor));
+    return ok(await tx(d, c, async (t) => {
     await sweepApprovals(t, TRUST_KINDS);
     const pending = await pendingOf(t, TRUST_KINDS);
     const resources = (await t.list<Resource>("trust-resource")).map((x) => ({ ...x.data, file: x.data.file ? { name: x.data.file.name, size: x.data.file.size, can: fileCan("trust", c.actor.role) } : undefined, publishPending: pending.find((a) => a.payload.resourceId === x.id)?.id }));
-    const pub = await publicView(d, t, c.actor);
+    const pub = await publicView(d, t, c.actor, company);
     // a member outside administration gets only the documents the page shows them (none when the company does not publish documents)
     if (trustManageBlock(c.actor.role)) { const seen = new Set((pub.documents ?? []).map((x) => x.id)); return { resources: resources.filter((x) => seen.has(x.id)).map((x) => ({ id: x.id, name: x.name, access: x.access, status: x.status, file: x.file ? { name: x.file.name } : undefined })), public: pub, filesConfigured: false }; }
-    const s = (await settings(t)).data; const names = new Map((await membersOf(d, c.actor)).map((m) => [m.id, m.name]));
+    const s = (await settings(t)).data;
     const reqs = (await t.list<TrustRequest>("trust-request")).map((x) => x.data);
     const nameOf = (id: string) => resources.find((x) => x.id === id)?.name ?? "";
     const grantText = (q: TrustRequest) => (q.granted?.length ? `${q.resource}: ${q.granted.map(nameOf).filter(Boolean).join(", ")}` : q.resource);
@@ -247,11 +254,13 @@ export function trustRoutes(h: WsHelpers) {
       modeHist: (await t.list<{ at: string; who: string; change: string }>("trust-history")).map((x) => x.data).reverse().slice(0, 50),
       approvals: await approvalsView(t, TRUST_KINDS, names),
     };
-  }));
+    }));
+  };
 
   /* ----- administration ----- */
   const approve = wsRoute(h, "trust", async (d, r, c) => {
     refuse(trustManageBlock(c.actor.role)); const me = c.actor;
+    const ms = await membersOf(d, me); // read before the unit of work (connGuard.ts)
     // a refusal for a blocked domain is recorded: that unit of work commits, then the refusal is answered
     const out = await tx(d, c, async (t) => {
       const rec = (await t.get<TrustRequest>("trust-request", str(r.path[3], 20))) ?? missing("Request"); const q = rec.data;
@@ -262,7 +271,7 @@ export function trustRoutes(h: WsHelpers) {
       // a request from the public page carries only an address: the approver's own, or any member's, is refused (members use the workspace)
       if (!q.whoId) {
         const mine = await emailOf(d, me.id); if (q.who === mine) refuse("Segregation of duties: you raised this request, so another admin or owner must approve it.");
-        const ms = await membersOf(d, me); for (const m of ms) if ((await emailOf(d, m.id)) === q.who) refuse("This address belongs to a member of your company. Members open documents in the workspace, not through the public page.");
+        for (const m of ms) if ((await emailOf(d, m.id)) === q.who) refuse("This address belongs to a member of your company. Members open documents in the workspace, not through the public page.");
       }
       if (blockedBy(q.who, Object.keys(s.unblocked)).some((dom) => s.unblocked[dom] === me.id)) refuse("Segregation of duties: you unblocked this domain, so another admin or owner must approve its requests.");
       // the approver chooses which documents under NDA to grant; none chosen is refused
@@ -333,7 +342,7 @@ export function trustRoutes(h: WsHelpers) {
     return dom;
   });
   /** The anonymous public page: turning it on is a request a second admin or owner approves; turning it off is immediate. */
-  const publicPage = admin(async (d, t, b, _p, me) => {
+  const publicPage = admin(async (_d, t, b, _p, me, co) => {
     const rec = await settings(t); const s = rec.data;
     if (b.enabled !== true) {
       if (!s.publicPage?.on) invalid("The public page is already off.");
@@ -343,11 +352,11 @@ export function trustRoutes(h: WsHelpers) {
     }
     if (s.publicPage?.on) invalid("The public page is already on.");
     if ((await pendingOf(t, ["trust.public-page"])).length) invalid("Turning the public page on is already awaiting approval.");
-    const co = (await d.dir.companiesOf(me.id)).find((m) => m.company.id === me.tenantId)?.company; if (!co) invalid("Company not found.");
+    if (!co) invalid("Company not found.");
     await t.request({ kind: "trust.public-page", title: `Turn on the public Trust Center page (/trust/${co!.ref})`, subject: "public-page", payload: { name: co!.name, ref: co!.ref }, needs: 1, approverRoles: ["admin", "owner"], forbid: [me.id], ttlMs: 24 * 3600_000 });
     await t.audit("trust.public_page.requested", `/trust/${co!.ref}`, "Policy");
     return { on: false, pending: true };
-  });
+  }, { company: true });
   /** What visitors can see: hiding any section, or showing one, is immediate, except showing the live control status, which a second admin
    *  or owner approves (four-eyes `trust.section-controls`, the requester can never approve it). Every change is audited and in the history. */
   const sections = admin(async (_d, t, b, _p, me) => {

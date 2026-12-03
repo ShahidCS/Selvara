@@ -12,7 +12,7 @@ import { approvalBlock, reasonBlock } from "@/lib/rules";
 import type { Deps } from "../types";
 import { LIB_CONTROLS, LIB_FRAMEWORKS, LIB_REQS } from "./catalogue";
 import { assertNotFrozen, auditorScope, frozenIn, scopeGuard, withoutMemberIds, type AuditorScope } from "./audits";
-import { approvalsView, invalid, memberRef, membersOf, missing, ok, refuse, str, sweepApprovals, sweepDue, txt, wsRoute, type WsHelpers } from "./common";
+import { approvalsView, invalid, memberIn, memberRef, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, sweepDue, txt, wsRoute, type Member, type WsHelpers } from "./common";
 import { WsConflict, isoUtc, type Actor, type Rec, type WsTx } from "./store";
 import type { Evidence } from "./evidence";
 import { createRequest } from "./evidenceRequests";
@@ -92,7 +92,7 @@ async function newControlId(t: WsTx, domain: string) {
 }
 
 /* ---------- reads ---------- */
-async function controlsData(d: Deps, t: WsTx) {
+async function controlsData(t: WsTx, members: Member[]) { // members read before the unit of work (connGuard.ts)
   await sweepApprovals(t, EXC);
   const today = isoDayOf(t.now);
   // an approved exception that ran out is recorded once. Paging phase 1b: only the controls with an exception whose expiry is not recorded are
@@ -118,7 +118,7 @@ async function controlsData(d: Deps, t: WsTx) {
     return true;
   });
   if (stale.length) await followTests(t, stale);
-  const members = await membersOf(d, t.actor); const names = new Map(members.map((m) => [m.id, m.name]));
+  const names = namesOf(members);
   const scope = await auditorScope(t); const sees = (id: string) => !scope || scope.controls.has(id); // an auditor: only what is shared with them
   // automated tests name employees' accounts as evidence: only admins (who see them in Integrations anyway) get those names
   const tests = (await t.list<Test>("test")).map((x) => x.data).map((x) => (isAutomated(x.id) && t.actor.role !== "admin" && x.items.length ? { ...x, items: [{ item: `${x.items.length} item${x.items.length === 1 ? "" : "s"} (an admin sees them in Integrations)`, result: x.result }] } : x));
@@ -216,7 +216,7 @@ export function assuranceRoutes(h: WsHelpers) {
   });
 
   /* ----- controls ----- */
-  const ctrlData = wsRoute(h, "controls", async (d, _r, c) => ok(await tx(d, c, (t) => controlsData(d, t))));
+  const ctrlData = wsRoute(h, "controls", async (d, _r, c) => { const members = await membersOf(d, c.actor); return ok(await tx(d, c, (t) => controlsData(t, members))); });
   const ctrlCreate = wsRoute(h, "controls", async (d, r, c) => {
     refuse(manageControlsBlock(c.actor.role));
     const title = txt(r.body.title, 200); if (!title) invalid("Control title is required.");
@@ -256,6 +256,7 @@ export function assuranceRoutes(h: WsHelpers) {
     // WS4: "Request evidence" creates an evidence request for this control (also the Controls bulk action); asking changes nothing on the control
     if (action === "evidence-request") return createRequest(d, me, { ...r.body, controlId: id, fw: undefined, ref: undefined, engagementId: undefined, title: undefined });
     await assertNotFrozen(d, me, "control", id, `control ${action}`); // GAP-025
+    const members = action === "owner" ? await membersOf(d, me) : []; // read before the unit of work (connGuard.ts)
     return tx(d, c, async (t) => {
       const rec = await control(t, id); const x = rec.data; const isOwner = x.ownerId === me.id;
       if (action === "attestation") {
@@ -306,7 +307,7 @@ export function assuranceRoutes(h: WsHelpers) {
       }
       if (action === "owner") {
         refuse(manageControlsBlock(me.role));
-        const o = await memberRef(d, me, { id: r.body.ownerId }, false);
+        const o = memberIn(members, me, { id: r.body.ownerId }, false);
         if (o.id === x.ownerId) return ok();
         // As for policies: an admin cannot take a control over and then attest it or set its status alone (SOD_MATRIX section 3, Control).
         if (o.id === me.id) refuse("Segregation of duties: you cannot make yourself the owner of a control. Ask another admin or owner to assign it to you.");

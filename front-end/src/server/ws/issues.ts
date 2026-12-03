@@ -11,7 +11,7 @@ import {
   ISSUE_CLOSE_TTL_H, ISSUE_SEVERITIES, ISSUE_STATES, isHighSeverity, isoDayOf, issueCoreBlock, issueDeleteBlock, issueDueText, issueWriteBlock, localDayOf, roleBlock,
 } from "@/lib/rulesWs";
 import type { Deps } from "../types";
-import { approvalsView, invalid, membersOf, missing, modAllowed, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
+import { approvalsView, invalid, membersOf, missing, modAllowed, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type Member, type WsHelpers } from "./common";
 import { workOwner } from "./risk";
 import type { Actor, Rec, WsTx } from "./store";
 
@@ -52,16 +52,20 @@ export async function createIssueIn(t: WsTx, f: { title: string; sev: string; ow
 
 export function issueRoutes(h: WsHelpers) {
   const tx = <T,>(d: Deps, c: { actor: Actor }, w: (t: WsTx) => Promise<T>) => d.ws.tx(c.actor, d.now(), w);
-  const write = (fn: (d: Deps, t: WsTx, rec: Rec<Issue>, b: Record<string, unknown>, p: string[]) => Promise<unknown>) => wsRoute(h, "issues", async (d, r, c) => {
+  /** `members`: the company's members, read before the unit of work (connGuard.ts) for the actions that need them. */
+  const write = (fn: (d: Deps, t: WsTx, rec: Rec<Issue>, b: Record<string, unknown>, p: string[], members: Member[]) => Promise<unknown>, opts: { members?: boolean } = {}) => wsRoute(h, "issues", async (d, r, c) => {
     refuse(issueWriteBlock(c.actor.role));
-    return tx(d, c, async (t) => { await sweepApprovals(t, ISSUE_KINDS); const rec = await load(t, r.path[2]); const out = await fn(d, t, rec, r.body, r.path); return ok(out ?? true); });
+    const members = opts.members ? await membersOf(d, c.actor) : [];
+    return tx(d, c, async (t) => { await sweepApprovals(t, ISSUE_KINDS); const rec = await load(t, r.path[2]); const out = await fn(d, t, rec, r.body, r.path, members); return ok(out ?? true); });
   });
 
-  const data = wsRoute(h, "issues", async (d, _r, c) => ok(await tx(d, c, async (t) => {
-    await sweepApprovals(t, ISSUE_KINDS);
-    const names = new Map((await membersOf(d, c.actor)).map((m) => [m.id, m.name]));
-    return { issues: (await t.list<Issue>("issue")).map((x) => issueView(x.data, t.now, t.actor.tz)).reverse(), approvals: await approvalsView(t, ISSUE_KINDS, names) };
-  })));
+  const data = wsRoute(h, "issues", async (d, _r, c) => {
+    const names = namesOf(await membersOf(d, c.actor)); // read before the unit of work (connGuard.ts)
+    return ok(await tx(d, c, async (t) => {
+      await sweepApprovals(t, ISSUE_KINDS);
+      return { issues: (await t.list<Issue>("issue")).map((x) => issueView(x.data, t.now, t.actor.tz)).reverse(), approvals: await approvalsView(t, ISSUE_KINDS, names) };
+    }));
+  });
   const create = wsRoute(h, "issues", async (d, r, c) => {
     refuse(issueWriteBlock(c.actor.role));
     const title = txt(r.body.title, 200); if (!title) invalid("Title is required.");
@@ -100,11 +104,11 @@ export function issueRoutes(h: WsHelpers) {
   });
   /** WS3 (decision D6): the owner alone, as the edit route changes it (an admin or owner; never while a closure waits; a member whose role
    *  can work on issues). Also what the Issues list's bulk "Assign owner" runs for each selected issue (exports.ts BULK). */
-  const owner = write(async (d, t, rec, b) => {
+  const owner = write(async (_d, t, rec, b, _p, members) => {
     const x = rec.data; const me = t.actor;
     refuse(issueCoreBlock(me.role));
     if (await pendingOf(t, x)) invalid("Withdraw the pending closure before changing the owner.");
-    const ownerId = str(b.ownerId, 100); const to = (await membersOf(d, me)).find((m) => m.id === ownerId && (modAllowed(m.role, "issues") || modAllowed(m.role, "work")));
+    const ownerId = str(b.ownerId, 100); const to = members.find((m) => m.id === ownerId && (modAllowed(m.role, "issues") || modAllowed(m.role, "work")));
     if (!to) invalid("Choose a member whose role can work on this.");
     if (to!.id === x.ownerId) return { owner: x.owner, unchanged: true };
     const from = x.owner; x.owner = to!.name; x.ownerId = to!.id;
@@ -112,7 +116,7 @@ export function issueRoutes(h: WsHelpers) {
     await t.audit("issue.owner.changed", `${x.id}: ${from} → ${x.owner} by ${me.name}`, "Control");
     if (to!.id !== me.id) await t.notify(to!.id, `${me.name} assigned you issue ${x.id} ${x.title.slice(0, 80)}.`);
     return { owner: x.owner };
-  });
+  }, { members: true });
   const status = write(async (_d, t, rec, b) => {
     const x = rec.data; const to = str(b.status, 20); const me = t.actor;
     if (!(ISSUE_STATES as readonly string[]).includes(to)) invalid("Unknown status.");
