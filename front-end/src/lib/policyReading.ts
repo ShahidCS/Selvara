@@ -6,7 +6,7 @@
    - Acknowledgement: one record per person and version (label and hash), never overwritten; a new published version starts a new set.
    - Remarks and concerns: visible to the person who wrote them and the policy's owner, kept with the version they were written on.
    - Decisions (approve, reject, request changes, publish, save and decide later) name the hash too; an approval names the hash it approved and
-     stops counting if the content changes. */
+     stops counting if the content changes. So does the retrospective approval or rejection of an emergency change, on the emergency version. */
 
 /** The text whose SHA-256 is a version's content hash: its name and its body, exactly as stored. */
 export const policyContentText = (name: unknown, body: unknown): string =>
@@ -21,6 +21,8 @@ export const CHANGES_MIN = 10;
 export const CONCERN_MIN = 10;
 export const REMARK_MIN = 1;
 export const NOTE_MAX = 2000;
+/** The retrospective decision on an emergency change: its reason is the four-eyes engine's (lib/rules.ts reasonBlock), at most this long. */
+export const EXCEPTION_REASON_MAX = 300;
 
 export const NOT_READ = "Open and read this version of the policy first: it was not shown to you, so nothing was recorded.";
 export const STALE_READ = "This policy changed since you opened it. Read the current version, then try again.";
@@ -61,6 +63,8 @@ export interface PolicyReading {
   /** review: the person's private draft remarks (Save and decide later); `stale` when the text changed since */ draft?: { remarks: string; at: string; stale: boolean } | null;
   /** review: whether the person decides as the named approver, and for whom by delegation */ actsAsApprover?: boolean; onBehalfOf?: string | null;
   /** review: an approved version whose text no longer matches what was approved (publishing returns it to review) */ bindingBroken?: boolean;
+  /** review of an emergency change for its retrospective decision: the exception it was published under (`actsAsApprover`: the person may
+   *  decide it, as a different admin or owner) */ exception?: { id: string; by: string; at: string; reason: string; dueBy: string } | null;
   /** when the server recorded that it served this version to the person */ viewedAt: string;
 }
 

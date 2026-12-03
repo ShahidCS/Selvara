@@ -1070,7 +1070,7 @@
         },
         {
           "file": "front-end/tests/unit/paging-checks.test.ts",
-          "find": "a contractor past the first 5,000 is a name the blocker finds: blocked by default, masked when the company masks",
+          "find": "a contractor past the first 5,000, with the shortest name of all, is a name the blocker finds: blocked by default, masked when the company masks",
           "what": "test"
         }
       ],

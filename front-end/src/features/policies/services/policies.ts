@@ -14,6 +14,7 @@ import {
 import { apiFetch, apiLive, viaApi } from "@/services/http";
 import { assertReadDemo, carryDemoView, contentHashOf, serveDemo } from "@/services/policyReading";
 import { BINDING_BROKEN, CHANGES_MIN, NOTE_MAX, REJECT_MIN, policyRejectBlock, type PolicyReading } from "@/lib/policyReading";
+import { reasonBlock } from "@/lib/rules";
 import { loadWorkspace, wsPatch, wsPost } from "@/services/ws";
 import { assertNotFrozen, inAuditorScope } from "@/services/audits";
 import { unwindEmergency, unwoundText } from "@/lib/policyEmergency";
@@ -149,9 +150,11 @@ export function whyCannotEmergency(p: any): string | null {
   return roleReason("an emergency change", "admin");
 }
 export const whyCannotReassign = (p: any): string | null => roleReason("reassigning ownership", "admin") || (p ? null : "Policy not found.");
+/** The version an emergency change published (its label and the emergency flag); none once a rejection or lapse returned it to draft. */
+const emergencyOf = (p: any, x: PolicyException): PolicyVersion | undefined => ((p?.versions || []) as PolicyVersion[]).find((y) => y.ver === x.ver && y.emergency);
 export function whyCannotDecideException(p: any, x: PolicyException): string | null {
   if (x.status !== "Pending") return `The exception is already ${x.status.toLowerCase()}.`;
-  const v = (p.versions as PolicyVersion[]).find((y) => y.ver === x.ver && y.emergency);
+  const v = emergencyOf(p, x);
   const a = getApproval(x.approvalId);
   return roleReason("retrospective approval", "admin", "owner")
     || selfReason("the person who published the emergency change or its authors cannot approve it", x.by, ...(v ? editorsOf(v) : []))
@@ -385,20 +388,48 @@ export function emergencyPublish(id: string, reason: string) {
   }, () => send<any>("POST", `/policies/${enc(id)}/emergency`, { reason }));
 }
 
-export function decideException(id: string, exId: string, decision: "approve" | "reject", reason: string) {
+/** WS6: opens the emergency version of a pending emergency change for its retrospective decision (any admin or owner); records that it was
+ *  served, with the version it replaced for the changes. Decides nothing. */
+export async function openException(id: string, exId: string): Promise<PolicyReading> {
+  if (apiLive()) return apiFetch<PolicyReading>(`/ws/policies/${enc(id)}/exceptions/${enc(exId)}/review`, { method: "POST", body: JSON.stringify({}) });
+  lapseEmergencies(); // past the deadline there is nothing left to decide
+  const p = need(id); guard(roleReason("opening an emergency change for a decision", "admin", "owner"));
+  const x = (p.exceptions as PolicyException[]).find((e) => e.id === exId); if (!x) throw new SodError("Exception not found.");
+  if (x.status !== "Pending") throw new SodError(`The exception is already ${x.status.toLowerCase()}.`);
+  const v = emergencyOf(p, x); if (!v) throw new SodError("Emergency version not found.");
+  const { hash, at } = await serveDemo(p.id, v); const prev = previousOf(p, v);
+  return {
+    mode: "review", id: p.id, name: v.name, ver: v.ver, hash, body: v.body, owner: p.owner, status: v.status, publishedAt: v.publishedAt, effective: v.effective, emergency: true,
+    previous: prev ? { ver: prev.ver, name: prev.name, body: prev.body } : null, feedback: [], draft: null, actsAsApprover: !whyCannotDecideException(p, x), onBehalfOf: null, bindingBroken: false,
+    exception: { id: x.id, by: x.by, at: x.at, reason: x.reason, dueBy: x.dueBy }, viewedAt: at,
+  };
+}
+/** The current content hash of an exception's emergency version (the demonstration only: the server computes its own). */
+const exceptionHash = async (id: string, exId: string): Promise<string> => {
+  if (apiLive()) return ""; const p = findPolicy(id); const x = ((p?.exceptions || []) as PolicyException[]).find((e) => e.id === exId);
+  const v = x ? emergencyOf(p, x) : undefined; return v ? contentHashOf(v) : "";
+};
+
+/** The retrospective approval or rejection of an emergency change: a different admin or owner, a reason, and (WS6) on the emergency version
+ *  served to them, named by its content hash. Nothing is decided or written before that is checked. */
+export async function decideException(id: string, exId: string, decision: "approve" | "reject", reason: string, hash?: string) {
+  const now = await exceptionHash(id, exId);
   return viaApi(() => {
     lapseEmergencies(); // past the deadline there is nothing left to decide
     const p = need(id); const x = (p.exceptions as PolicyException[]).find((e) => e.id === exId); if (!x) throw new SodError("Exception not found.");
     guard(whyCannotDecideException(p, x)); if (decision === "approve") assertNotFrozen("policy", id, "exception approval");
+    const v = emergencyOf(p, x); if (!v) throw new SodError("Emergency version not found."); // deny by default: nothing to have read
+    if (decision === "reject") reasonText(reason, 10, "A reason"); else guard(reasonBlock(String(reason ?? "")));
+    assertReadDemo(p.id, v.ver, now, hash);
     const me = getActor().name;
-    if (decision === "approve") engineApprove(x.approvalId, reason); else { reasonText(reason, 10, "A reason"); engineReject(x.approvalId, reason); }
+    if (decision === "approve") engineApprove(x.approvalId, reason); else engineReject(x.approvalId, reason);
     x.status = decision === "approve" ? "Approved" : "Rejected"; x.decidedBy = me; x.decidedAt = today();
     log(p, x.ver, `Emergency exception ${x.id} ${x.status.toLowerCase()}`, String(reason).trim().slice(0, 300));
     const what = decision === "reject" ? unwind(p, x, "rejected") : "";
     if (what) log(p, x.ver, "Emergency change taken out of force", what);
     wsLog("policy.exception." + (decision === "approve" ? "approved" : "rejected"), `${p.id} v${x.ver} ${x.id} by ${me}${what ? `; ${what}` : ""}`, "Policy");
     return x;
-  }, () => send<any>("POST", `/policies/${enc(id)}/exceptions/${enc(exId)}`, { decision, reason }));
+  }, () => send<any>("POST", `/policies/${enc(id)}/exceptions/${enc(exId)}`, { decision, reason, ...(hash ? { hash } : {}) }));
 }
 
 /** Admin reassigns ownership to a role successor with a reason. The previous owner loses edit rights immediately. */

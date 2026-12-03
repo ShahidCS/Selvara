@@ -9,7 +9,7 @@ import { placeHold } from "@/features/team/services/governance";
 import { assignOwner, confirmEu, saveEuDraft, toggleReview } from "@/features/ai/services/ai";
 import { aiFind } from "@/features/ai/lib/ai";
 import { setIssueStatus, updateIssue } from "@/features/issues/services/issues";
-import { createPolicy, decideException, emergencyPublish, lapseEmergencies, liveVersion, polInit, savePolicy } from "@/features/policies/services/policies";
+import { createPolicy, decideException, emergencyPublish, lapseEmergencies, liveVersion, openException, polInit, savePolicy } from "@/features/policies/services/policies";
 import { externalRecipients } from "@/features/reports/services/reports";
 import { reviewHasPrivileged } from "@/services/access";
 
@@ -70,7 +70,7 @@ describe("demonstration: segregation-of-duties batch", () => {
     await savePolicy("P-001", { name: p.name, body: "Emergency text.", cycle: 12, note: "Contain the incident" });
     await emergencyPublish("P-001", "Active ransomware incident, contain now");
     expect(liveVersion(p)!.ver).not.toBe(base.ver);
-    appStore.set({ role: "admin2" }); await decideException("P-001", "PX-1", "reject", "No incident record supports this");
+    appStore.set({ role: "admin2" }); await decideException("P-001", "PX-1", "reject", "No incident record supports this", (await openException("P-001", "PX-1")).hash); // WS6: read first
     expect(liveVersion(p)!.ver).toBe(base.ver);
     expect(p.versions.at(-1)).toMatchObject({ status: "Superseded", withdrawn: "rejected" });
     appStore.set({ role: "admin" });

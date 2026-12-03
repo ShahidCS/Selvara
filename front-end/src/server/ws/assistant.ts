@@ -14,8 +14,8 @@
    - What an agent changes is real but bounded: it drafts a note (with the model) that is sent as an in-app notice to the owners of its trigger's
      records (the admins for the weekly summary), once approved. The `notices` MCP grant must be in place for that.
    - Questions and answers are not stored; the audit log records who asked, which records were sent, the model and the token counts. */
-import { WsRefused } from "./store";
-import { findPii, maskPii, piiExplain, type PiiFinding, type PiiPart } from "@/lib/pii";
+import { WsRefused, WsTooLarge } from "./store";
+import { NAMES_MAX, NamesMatcher, TooManyNames, findPii, maskPii, piiExplain, type PiiFinding, type PiiPart } from "@/lib/pii";
 import { isoDayOf } from "@/lib/rulesWs";
 import { PREFILL_FORMS, checkValues } from "@/lib/prefill";
 import { AiUnavailable, type AiClient } from "../claude";
@@ -100,12 +100,12 @@ function partsOf(ref: string, data: Record<string, unknown>, prefix = ""): PiiPa
   return out;
 }
 /** Names of the company's people (members, read before the unit of work, and contractors): a name in a request is personal data. Paging:
- *  every contractor, a batch at a time (never the oldest 5,000 of a list); more than the scan's maximum refuses the request (WsTooLarge)
- *  rather than send a name unchecked. */
-async function peopleNames(t: WsTx, members: readonly Member[]) {
+ *  every contractor, a batch at a time (never the oldest 5,000 of a list); more than the scan's maximum, or more names than the matcher holds
+ *  (NAMES_MAX, lib/pii.ts), refuses the request (WsTooLarge) rather than send a name unchecked. Built once for the whole request. */
+async function peopleNames(t: WsTx, members: readonly Member[]): Promise<NamesMatcher> {
   const names = members.map((m) => m.name);
   await t.scan<{ name: string }>("contractor", {}, (b) => { for (const x of b) names.push(x.data.name); }, { batch: 1000 });
-  return names;
+  try { return new NamesMatcher(names); } catch (e) { if (e instanceof TooManyNames) throw new WsTooLarge("aiNames", "contractor", NAMES_MAX); throw e; }
 }
 /** A record as the model reads it: each value masked first (masking JSON text would miss a name split over lines), and "<" escaped so a
  *  record cannot close the <records> block and pose as instructions. */
@@ -115,7 +115,7 @@ function recordText(data: Record<string, unknown>, m: (s: string) => string): st
 }
 interface Sent { system: string; messages: { role: "user" | "assistant"; content: string }[]; findings: PiiFinding[]; masked: boolean; refs: string[]; residual?: boolean }
 /** Checks everything that would leave and either blocks (returns the findings) or returns what to send (masked when the company chose so). */
-function prepare(mode: AiSettings["mode"], names: string[], parts: PiiPart[], build: (mask: (s: string) => string) => Omit<Sent, "findings" | "masked">): Sent {
+function prepare(mode: AiSettings["mode"], names: NamesMatcher, parts: PiiPart[], build: (mask: (s: string) => string) => Omit<Sent, "findings" | "masked">): Sent {
   const findings = findPii(parts, names);
   if (findings.length && mode === "block") return { system: "", messages: [], refs: [], findings, masked: false };
   const masked = findings.length > 0; const m = (s: string) => (masked ? maskPii(s, names) : s);
