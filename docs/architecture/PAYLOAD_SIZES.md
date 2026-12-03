@@ -1,0 +1,70 @@
+# Payload sizes of the module data routes
+
+Paging phase 0. Every `GET /api/ws/data/<module>` route sends a module's whole list to the screen. A serverless function on Vercel may answer
+at most **4.5 MB**; past that the screen gets an error instead of its data. This page records how big each answer gets as a company grows, so
+paging phase 2 starts with the routes that need it first.
+
+## How it is measured
+
+`front-end/tests/unit/payloadSizes.test.ts`, run with the unit tests:
+
+- Each route is answered by the server's own `handle` (the response guard included), for a company admin (who sees the most), in a fresh
+  in-memory company whose record kinds are filled with synthetic records in the shapes the server writes: realistic text lengths (titles of
+  about 50 characters, descriptions of about 240, a policy of about 1,500), two attachments per evidence item, four history entries per risk,
+  one vendor in five with a 128-pixel logo (about 6 KB), a questionnaire of 40 questions, an access review holding a tenth of the grants.
+- The main kinds are filled with N records each (1,000, and 5,000 in a manual run); kinds that grow more slowly with a share of N, and kinds
+  that do not grow with the company's activity with a fixed count (the table says which). Small kinds (`src/server/ws/smallKinds.ts`) are at
+  their own size.
+- The size is the UTF-8 length of the JSON body, before compression.
+- The test fails when a route answers more than 4.5 MB at 1,000 records, unless the route is in its `KNOWN_OVER` list (reported here); a
+  listed route that falls under the limit fails too, until it is removed from the list.
+- `PAYLOAD_5000=1` adds the 5,000 case, `PAYLOAD_REPORT=<file>` writes the table below.
+
+Run of 2026-12-03 (`PAYLOAD_5000=1`):
+
+| Route | Kinds (N each; ×f: that share of N; (n): a fixed count) | 1,000 each | 5,000 each |
+|---|---|---:|---:|
+| `GET ws/data/access` | grant, access-request, contractor (×0.2), access-review (8) | 1.03 MB | 5.17 MB **over 4.5 MB** |
+| `GET ws/data/actionable` | issue, risk, access-request, evidence-request, evidence, policy (60), policy-ack, vendor-request (×0.2) | 0.05 MB | 0.21 MB |
+| `GET ws/data/ai` | ai-system, ai-shadow | 2.42 MB | 12.11 MB **over 4.5 MB** |
+| `GET ws/data/api` | webhook-delivery | 0.04 MB | 0.04 MB |
+| `GET ws/data/assistant` | agent-run | 0.15 MB | 0.15 MB |
+| `GET ws/data/auditlog` | — (2,000 audit entries at most; the route sends a page of 500) | 0.18 MB | 0.18 MB |
+| `GET ws/data/audits` | risk-snapshot (×0.02) | 0.18 MB | 0.18 MB |
+| `GET ws/data/billingws` | — (120 monthly invoices and payments) | 0.05 MB | 0.05 MB |
+| `GET ws/data/commitments` | commitment, incident (×0.1) | 0.49 MB | 2.39 MB |
+| `GET ws/data/controls` | control, test | 1.21 MB | 5.87 MB **over 4.5 MB** |
+| `GET ws/data/evidence` | evidence | 1.72 MB | 8.62 MB **over 4.5 MB** |
+| `GET ws/data/evidence-requests` | evidence-request | 1.43 MB | 7.17 MB **over 4.5 MB** |
+| `GET ws/data/frameworks` | — | 0.01 MB | 0.01 MB |
+| `GET ws/data/integrations` | test | 0.02 MB | 0.02 MB |
+| `GET ws/data/issues` | issue | 1.05 MB | 5.25 MB **over 4.5 MB** |
+| `GET ws/data/me` | policy (60), policy-ack | 0.09 MB | 0.09 MB |
+| `GET ws/data/overview` | risk, control, issue, evidence, vendor, evidence-request | 0.00 MB | 0.00 MB |
+| `GET ws/data/people` | grant, contractor (×0.2) | 0.07 MB | 0.36 MB |
+| `GET ws/data/people-approvals` | — | 0.00 MB | 0.00 MB |
+| `GET ws/data/policies` | policy (60), policy-ack | 0.28 MB | 0.28 MB |
+| `GET ws/data/questionnaires` | questionnaire, answer, vendor-questionnaire (×0.2) | 15.10 MB **over 4.5 MB** | 74.80 MB **over 4.5 MB** |
+| `GET ws/data/reports` | — | 0.00 MB | 0.00 MB |
+| `GET ws/data/risk` | risk, risk-snapshot (×0.02) | 1.64 MB | 8.21 MB **over 4.5 MB** |
+| `GET ws/data/trust` | trust-request, trust-chat, trust-account (×0.2), trust-sub, trust-activity, trust-history (×0.1), answer (×0.2), vendor (×0.2), control (×0.2) | 0.53 MB | 2.23 MB |
+| `GET ws/data/vendors` | vendor, vendor-request (×0.2), vendor-questionnaire (×0.5) | 3.81 MB (near) | 19.10 MB **over 4.5 MB** |
+
+"(near)": at least three quarters of the limit.
+
+## Findings
+
+1. **Questionnaires is over the limit at 1,000 questionnaires** (15.1 MB; in the test's `KNOWN_OVER`). Every questionnaire is sent with all its
+   questions and answers, about 15 KB for a short one of 40 questions, so the screen fails from about 300 questionnaires (fewer with longer
+   ones). Phase 2 first: the list should send a summary and the answers only with the questionnaire that is opened.
+2. **Vendors is near the limit at 1,000 vendors** (3.8 MB) and over it from about 1,200: the vendors' logos (sent inline as data URLs) and
+   the questionnaires' answers make most of it.
+3. Over the limit at 5,000 records of their main kind, in order of size: AI register (12.1 MB; over from about 1,900 systems, each sent with
+   its impact assessment and EU classification), evidence (8.6 MB; about 2,600 items), risk (8.2 MB; about 2,700 risks), evidence requests
+   (7.2 MB; about 3,100), controls with their tests (5.9 MB; about 3,800 of each), issues (5.3 MB; about 4,300), access (5.2 MB; about 4,400
+   grants and requests). The estimates assume the size grows in proportion to the records, as it did between the two runs.
+4. Routes that stay small because they already send a bounded page or figures: actionable, overview, auditlog, assistant (the newest 300 runs),
+   api (the newest 200 events), people (grants grouped per person), policies and me (tens of policies).
+
+These numbers are what the screens would receive if the store's list returned everything. Today a list stops at the oldest 5,000 records of a
+kind (`WS_LIST_LIMIT`; a cut list is now logged as `ws.list.capped`), so the 5,000 column is also the most a route can send today.
