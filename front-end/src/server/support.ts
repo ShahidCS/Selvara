@@ -12,6 +12,7 @@ import type { Ctx, Req, Res } from "./core";
 import type { Db, Tx } from "./db";
 import { auditArgs, auditSql, type Company, type Lockout, type MemoryDirectory } from "./directory";
 import { UpstreamError } from "./errors";
+import { guardStandIn } from "./connGuard";
 import type { MemoryPlatform } from "./platform";
 import type { AuditRow, Deps, Profile, Store } from "./types";
 
@@ -139,7 +140,7 @@ export class PgSupport implements Support {
 /** In-memory support access for the server tests, over the in-memory directory and platform (support sessions are elevations there too). */
 export class MemorySupport implements Support {
   grantsList: (GrantRow & { tenantId: string })[] = [];
-  constructor(private store: Store, private dir: MemoryDirectory, private plat: MemoryPlatform) {}
+  constructor(private store: Store, private dir: MemoryDirectory, private plat: MemoryPlatform) { guardStandIn(this, "sup"); } // a second connection inside a unit of work is refused (connGuard.ts)
   private async person(id: string) { return (await this.store.profileById(id))?.person ?? ""; }
   private liveGrant(tenantId: string, at: number) {
     const c = this.dir.companies.get(tenantId);

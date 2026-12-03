@@ -16,13 +16,17 @@ import {
 } from "@/lib/rulesWs";
 import type { Deps } from "../types";
 import { liveEngagements, sharedSnapshotsOf, type Audit } from "./audits";
-import { approvalsView, invalid, memberRef, membersOf, missing, modAllowed, ok, refuse, str, sweepApprovals, sweepDue, txt, wsRoute, type WsHelpers } from "./common";
+import { approvalsView, invalid, memberIn, membersOf, missing, modAllowed, namesOf, ok, refuse, str, sweepApprovals, sweepDue, txt, wsRoute, type Member, type WsHelpers } from "./common";
 import { WsConflict, type Actor, type Rec, type WsTx } from "./store";
 
 /** A member who may own risk work: someone whose role opens the risk register or My Work (never a vendor or viewer account). */
 export async function workOwner(d: Deps, a: Actor, v: { id?: unknown; name?: unknown }, mod: string, fallbackSelf = true) {
-  const m = await memberRef(d, a, v, fallbackSelf);
-  const role = (await membersOf(d, a)).find((x) => x.id === m.id)?.role ?? "";
+  return workOwnerIn(await membersOf(d, a), a, v, mod, fallbackSelf);
+}
+/** workOwner among members read before the unit of work (membersOf; connGuard.ts). */
+export function workOwnerIn(ms: readonly Member[], a: Actor, v: { id?: unknown; name?: unknown }, mod: string, fallbackSelf = true) {
+  const m = memberIn(ms, a, v, fallbackSelf);
+  const role = ms.find((x) => x.id === m.id)?.role ?? "";
   if (!modAllowed(role, mod) && !modAllowed(role, "work")) invalid("Choose a member whose role can work on this.");
   return m;
 }
@@ -155,10 +159,9 @@ export async function sweepRisk(t: WsTx) {
   });
 }
 
-/** The register as the screens read it. */
-export async function riskData(d: Deps, t: WsTx) {
+/** The register as the screens read it. `names`: the members' names, read before the unit of work (namesOf; connGuard.ts). */
+export async function riskData(t: WsTx, names: Map<string, string>) {
   await sweepRisk(t);
-  const names = new Map((await membersOf(d, t.actor)).map((m) => [m.id, m.name]));
   const audits = (await t.list<Audit>("audit")).map((x) => x.data);
   /* GAP-021: a snapshot is shared only with the engagements management shared it with */
   const sharedWith = (id: string) => audits.filter((a) => sharedSnapshotsOf(a).includes(id)).map((a) => `${a.id} ${a.name}`);
@@ -241,20 +244,23 @@ function cleanRow(x: Record<string, unknown>): ImportRow | null {
 export function riskRoutes(h: WsHelpers) {
   const tx = <T,>(d: Deps, c: { actor: Actor }, w: (t: WsTx) => Promise<T>) => d.ws.tx(c.actor, d.now(), w);
   /** A change by someone who may edit risks, on one risk, in one unit of work. A closed risk is final (GAP-030): refused before anything else,
-   *  except by the routes that answer a closed risk in their own words (`closedOk`). */
-  const edit = (fn: (d: Deps, t: WsTx, rec: Rec<Risk>, body: Record<string, unknown>, path: string[]) => Promise<unknown>, closedOk = false) => wsRoute(h, "risk", async (d, r, c) => {
+   *  except by the routes that answer a closed risk in their own words (`closedOk`). `members`: the company's members, read before the unit
+   *  of work (connGuard.ts) for the changes that name a person. */
+  const edit = (fn: (d: Deps, t: WsTx, rec: Rec<Risk>, body: Record<string, unknown>, path: string[], members: Member[]) => Promise<unknown>, opts: { closedOk?: boolean; members?: boolean } = {}) => wsRoute(h, "risk", async (d, r, c) => {
     refuse(riskEditBlock(c.actor.role));
+    const members = opts.members ? await membersOf(d, c.actor) : [];
     return tx(d, c, async (t) => {
       await sweepRisk(t); const rec = await load(t, r.path[2]);
-      if (!closedOk) refuse(riskClosedBlock(rec.data.status));
-      const out = await fn(d, t, rec, r.body, r.path); return ok({ ok: true, ...(out as object) });
+      if (!opts.closedOk) refuse(riskClosedBlock(rec.data.status));
+      const out = await fn(d, t, rec, r.body, r.path, members); return ok({ ok: true, ...(out as object) });
     });
   });
 
   /* reading also records expiries; when two people load at the same moment one of them retries once instead of seeing a conflict */
   const data = wsRoute(h, "risk", async (d, _r, c) => {
-    try { return ok(await tx(d, c, (t) => riskData(d, t))); }
-    catch (e) { if (!(e instanceof WsConflict)) throw e; return ok(await tx(d, c, (t) => riskData(d, t))); }
+    const names = namesOf(await membersOf(d, c.actor)); // read before the unit of work (connGuard.ts)
+    try { return ok(await tx(d, c, (t) => riskData(t, names))); }
+    catch (e) { if (!(e instanceof WsConflict)) throw e; return ok(await tx(d, c, (t) => riskData(t, names))); }
   });
   const create = wsRoute(h, "risk", async (d, r, c) => {
     refuse(riskEditBlock(c.actor.role));
@@ -324,16 +330,16 @@ export function riskRoutes(h: WsHelpers) {
     await t.audit("risk.control.unmapped", `${r.id} ✕ ${cid}`, "Risk");
     return { reviewReset: reset };
   });
-  const addAct = edit(async (d, t, rec, b) => {
+  const addAct = edit(async (_d, t, rec, b, _p, members) => {
     const r = rec.data; const text = txt(b.text, 300); if (!text) invalid("Action is required.");
-    const who = b.ownerId || b.owner ? await workOwner(d, t.actor, { id: b.ownerId, name: b.owner }, "risk", false) : null;
+    const who = b.ownerId || b.owner ? workOwnerIn(members, t.actor, { id: b.ownerId, name: b.owner }, "risk", false) : null;
     const due = txt(b.due, 10);
     (r.actions ??= []).push({ text, owner: who?.name ?? "", ownerId: who?.id, due: isIso(due) ? due : "", done: false });
     touch(t, r); log(t, r, "Action added: " + text); const reset = await reviewReset(t, r, "treatment actions"); await save(t, rec);
     await t.audit("risk.action.added", `${r.id}: ${text}`, "Risk");
     if (who && who.id !== t.actor.id) await t.notify(who.id, `${t.actor.name} gave you a treatment action on risk ${r.id}: ${text.slice(0, 120)}`);
     return { text, reviewReset: reset };
-  });
+  }, { members: true });
   const actionAt = (r: Risk, p: string[]) => { const n = Number(p[4]); const a = Number.isInteger(n) ? r.actions?.[n] : undefined; return a ?? missing("Action"); };
   const toggleAct = edit(async (_d, t, rec, _b, p) => {
     const r = rec.data; const a = actionAt(r, p);
@@ -443,10 +449,10 @@ export function riskRoutes(h: WsHelpers) {
   }));
   /** GAP-037: a direct, audited change of the risk's owner (admins and owners, with a reason). The new owner is an active member whose role can
    *  work on risks (a removed person is not one), never the person making the change. Saving makes them the last editor. */
-  const owner = edit(async (d, t, rec, b) => {
+  const owner = edit(async (_d, t, rec, b, _p, members) => {
     const r = rec.data; const me = t.actor;
     refuse(riskOwnerRoleBlock(me.role));
-    const to = await workOwner(d, me, { id: b.ownerId, name: b.owner }, "risk", false);
+    const to = workOwnerIn(members, me, { id: b.ownerId, name: b.owner }, "risk", false);
     if (to.id === r.ownerId) invalid("That person already owns this risk.");
     if (to.id === me.id) refuse(RISK_OWNER_SELF);
     const why = txt(b.reason, 300); if (why.length < 10) invalid("Give a reason of at least 10 characters.");
@@ -455,7 +461,7 @@ export function riskRoutes(h: WsHelpers) {
     await t.audit("risk.owner.changed", `${r.id}: ${from} → ${to.name} by ${me.name}: ${why}`, "Risk");
     await t.notify(to.id, `${me.name} made you the owner of risk ${r.id} ${r.title.slice(0, 80)}.`);
     return { owner: to.name, reviewReset: reset };
-  });
+  }, { members: true });
   const reopen = edit(async (_d, t, rec, b) => {
     const r = rec.data; if (r.status !== "Accepted" || !r.acceptance) invalid("Only an accepted risk can be reopened.");
     const why = txt(b.reason, 300);
@@ -473,7 +479,7 @@ export function riskRoutes(h: WsHelpers) {
     if (r.pendingAcceptance) await cancelPending(t, r, "risk closed");
     r.status = "Closed"; log(t, r, "Risk closed" + (why ? ": " + why : "")); await save(t, rec);
     await t.audit("risk.closed", r.id + (why ? ` — ${why.slice(0, 80)}` : ""), "Risk");
-  }, true);
+  }, { closedOk: true });
 
   /* ----- interested parties ----- */
   const party = wsRoute(h, "risk", async (d, r, c) => {

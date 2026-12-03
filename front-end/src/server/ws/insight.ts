@@ -10,6 +10,7 @@ import { accessDecideBlock, evidenceReviewBlock, isoDayOf, issueDueText, localDa
 import { actionable, type AckItem, type ActionItem, type Actionable } from "@/lib/actionable";
 import { erStatusNow } from "@/lib/evidenceRequests";
 import type { Deps } from "../types";
+import type { ApprovalRow } from "../directory";
 import type { Control, FwCustom, FwState } from "./assurance";
 import { LIB_FRAMEWORKS } from "./catalogue";
 import { invalid, modAllowed, nameTakenIn, ok, refuse, txt, wsRoute, type WsHelpers } from "./common";
@@ -44,8 +45,9 @@ const approvalPath = (kind: string, mod: string, subject: string | null | undefi
 };
 const dayOfMs = (ms: number, tz?: string) => localDayOf(ms, tz);
 
-/** WS9 (decision D12): everything waiting for this person, decided here once for every display (lib/actionable.ts). */
-export async function actionableFor(d: Deps, t: WsTx, me: Actor): Promise<Actionable> {
+/** WS9 (decision D12): everything waiting for this person, decided here once for every display (lib/actionable.ts). `team` is the company's
+ *  Team & Rules approvals, read before the unit of work (connGuard.ts): [] for anyone but a company admin. */
+export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[]): Promise<Actionable> {
   const today = localDayOf(t.now, me.tz); const role = me.role; const tasks: ActionItem[] = [];
   const can = (mod: string) => modAllowed(role, mod);
   // issues assigned to the person
@@ -80,7 +82,7 @@ export async function actionableFor(d: Deps, t: WsTx, me: Actor): Promise<Action
     tasks.push({ id: `access:${q.id}`, kind: "access-request", title: `Decide access: ${q.user} → ${q.system}`, detail: `Access request ${q.id}, requested by ${q.requester}`, path: "/ws/access", due: null, decision: true, sev: "Low" });
   }
   // company approvals in Team & Rules (invitations and privileged role changes): company admins
-  if (role === "admin" && can("team")) for (const a of await d.dir.approvals(me.tenantId, me.id)) {
+  if (role === "admin" && can("team")) for (const a of team) {
     if (!a.kind.startsWith("team-") || a.status !== "Pending" || a.expiresAt <= t.now) continue;
     if (approvalBlock({ key: me.id, base: role }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) }, t.now)) continue;
     tasks.push({ id: `team:${a.id}`, kind: "approval", title: a.title, detail: `Requested by ${a.requestedByName}`, path: "/ws/team", due: dayOfMs(a.expiresAt - 1, me.tz), decision: true, sev: "Medium" });
@@ -144,7 +146,10 @@ export function insightRoutes(h: WsHelpers) {
   const tx = <T,>(d: Deps, c: { actor: Actor }, w: (t: WsTx) => Promise<T>) => d.ws.tx(c.actor, d.now(), w);
   /** WS9: GET ws/data/actionable, the one list behind My Work's header, cards and My tasks, the approvals pill and the sidebar badge (it
    *  replaces GET ws/data/work and the tasks of GET ws/data/me, which disagreed). */
-  const actionableData = wsRoute(h, "work", async (d, _r, c) => ok(await tx(d, c, (t) => actionableFor(d, t, c.actor))));
+  const actionableData = wsRoute(h, "work", async (d, _r, c) => {
+    const team = c.actor.role === "admin" && modAllowed(c.actor.role, "team") ? await d.dir.approvals(c.actor.tenantId, c.actor.id) : []; // before the unit of work
+    return ok(await tx(d, c, (t) => actionableFor(t, c.actor, team)));
+  });
   // an external auditor sees their engagements (Audits), never company-wide figures
   const overviewData = wsRoute(h, "overview", async (d, _r, c) => ok(c.actor.role === "auditor" ? {} : await tx(d, c, (t) => overview(t, c.actor.role))));
   const vendorRequest = wsRoute(h, "work", async (d, r, c) => {
