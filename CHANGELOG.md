@@ -10,6 +10,17 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 - A failing export-permission check (`GET /api/ws/exports/access`) is no longer asked again at once by every table: the retries doubled until the session reached the rate limit. The tables of a page share one request; after a failure the Export button stays hidden until the person, role or company changes (the server decides every export anyway).
 - Tests: an end-to-end project (`api`) that runs the production screens (`NEXT_PUBLIC_API_MODE=http`, `next dev`) against the real server routes over in-memory stand-ins, with no database or secret: a company admin opens every workspace module and Team & Rules tab with no load failure, failing read or console error; an ended session leads to the sign-in page; a failing export-permission check is asked once. Also an end-to-end test for a module file replaced by a release, and unit and database tests for the bounded sweep.
 
+### Paging phase 0: a cut list is logged, a guard on new lists, and the size of each module's answer
+
+No migration (the schema stays at 27), no new route, setting, secret or dependency. The store's `list` and its limit (the oldest 5,000 records of a kind) are unchanged.
+
+#### Added
+- **A list cut at the store's limit is logged** (CONTROLS DATA-14): one structured line `ws.list.capped` per request and kind, with the kind, the company id and the limit, never a value or a record (`logWarning`, a new helper for operational warnings next to `logSecurityEvent` and `logFailure`). Both stores log it.
+- **The small kinds and a static guard** (DATA-14): `src/server/ws/smallKinds.ts` lists the record kinds that stay small, each with its bound (a cap, pruning or a fixed set of ids in the code; or, marked "design", records admins create one at a time and no company holds thousands of). A unit test reads every `list` call in `src/server` with the TypeScript parser and fails when one reads another kind and is not in its allowlist of call sites still to be migrated (by file, kind and number of calls, each commented as a screen's list or a check). Lists of the platform's own records are listed separately.
+- **The payload-size harness** (`docs/architecture/PAYLOAD_SIZES.md`): every `GET /api/ws/data/<module>` answer is measured with 1,000 records of each main kind (and 5,000 in a manual run); a route over Vercel's 4.5 MB response limit at 1,000 fails the test. Found: Questionnaires answers about 15 MB at 1,000 questionnaires (over the limit from about 300, listed as known in the test and left to paging phase 2); Vendors is near the limit at 1,000 vendors; nine routes are over it at 5,000.
+
+**Deploy notes (paging phase 0):** nothing to run. Operators may see `ws.list.capped` warnings in the function logs for companies with more than 5,000 records of a kind; they name the kind and the company and are expected until the screens page their lists (phase 2).
+
 ## [0.4.12] - 2026-12-03
 
 Phase 3c-1 of the platform programme and paging phases 1c and 1a:
