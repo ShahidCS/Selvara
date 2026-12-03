@@ -137,17 +137,28 @@ const safeId = (id: string) => id.replace(/[^a-z0-9]/gi, "").slice(0, 8).toLower
 
 /* ---- agents ---- */
 const rungOf = (v: string) => LADDER.indexOf(v);
-export function trackRecord(agentId: string, runs: Run[], window: number) {
-  const decided = runs.filter((r) => r.agentId === agentId && (APPROVED.has(r.decision) || REJECTED.has(r.decision))).sort((a, b) => b.at - a.at);
-  return { approved: decided.filter((r) => APPROVED.has(r.decision)).length, recentRejection: window > 0 && decided.slice(0, window).some((r) => REJECTED.has(r.decision)) };
+/** An agent's track record: how many of its changes people approved, and whether a person rejected one of its `window` most recent decided
+ *  changes. Paging phase 1a: that agent's runs are read by its id, newest first (`agent-run` by `agentId`), never taken from the first
+ *  5,000 runs of the company, so a recent rejection always counts (SOD_MATRIX section 11). */
+export async function trackRecord(t: WsTx, agentId: string, window: number) {
+  const approved = await t.count("agent-run", { agentId, decision: { in: [...APPROVED] } });
+  let recentRejection = false;
+  if (window > 0) {
+    let seen = 0;
+    await t.scan<Run>("agent-run", { agentId, decision: { in: [...APPROVED, ...REJECTED] } }, (batch) => {
+      for (const r of batch) { if (seen >= window) return false; seen++; if (REJECTED.has(r.data.decision)) { recentRejection = true; return false; } }
+      return seen < window;
+    }, { order: "desc", batch: Math.min(window, 1000) });
+  }
+  return { approved, recentRejection };
 }
-function recordBlock(a: Agent, runs: Run[], n: number): string | null {
-  if (n === 0) return null; const t = trackRecord(a.id, runs, n);
-  if (t.recentRejection) return `A person rejected one of its last ${n} changes. It needs a clean record before it can act on its own.`;
-  if (t.approved < n) return `It needs ${n} approved suggestions before it can act on its own (it has ${t.approved}).`;
+async function recordBlock(t: WsTx, a: Agent, n: number): Promise<string | null> {
+  if (n === 0) return null; const r = await trackRecord(t, a.id, n);
+  if (r.recentRejection) return `A person rejected one of its last ${n} changes. It needs a clean record before it can act on its own.`;
+  if (r.approved < n) return `It needs ${n} approved suggestions before it can act on its own (it has ${r.approved}).`;
   return null;
 }
-const cleanBlock = (a: Agent, runs: Run[], n: number) => (trackRecord(a.id, runs, n || 3).recentRejection ? `A person rejected one of its last ${n || 3} changes. Lower it and let it earn its way back.` : null);
+const cleanBlock = async (t: WsTx, a: Agent, n: number) => ((await trackRecord(t, a.id, n || 3)).recentRejection ? `A person rejected one of its last ${n || 3} changes. Lower it and let it earn its way back.` : null);
 const approversFor = (a: Agent): 1 | 2 => (a.runsAs === "Service account" ? 2 : 1);
 /** Drops every acting agent whose certification lapsed to "Suggests only", once each, as System. */
 async function sweepCerts(t: WsTx) {
@@ -205,7 +216,7 @@ registerFourEyes("assistant.agent.enable", { mod: "assistant", apply: async (_d,
 registerFourEyes("assistant.agent.autonomy", { mod: "assistant", apply: async (_d, t, ap, by) => {
   const rec = await agentOf(t, ap); const a = rec!.data; const from = String(ap.payload.from); const to = String(ap.payload.to);
   if (a.autonomy !== from || LADDER[rungOf(from) + 1] !== to) invalid("The agent's autonomy changed since this was requested.");
-  const s = await aiSettings(t); refuse(recordBlock(a, (await t.list<Run>("agent-run")).map((x) => x.data), s.trackRecord));
+  const s = await aiSettings(t); refuse(await recordBlock(t, a, s.trackRecord));
   a.autonomy = to; a.certifiedUntil = t.now + CERT_DAYS * DAY; a.certifiedBy = by;
   await t.update("agent", rec!.id, a, rec!.version);
   await t.audit("assistant.agent.autonomy_raised", `${a.name}: ${from} → ${to}, certified until ${isoDayOf(a.certifiedUntil)} (approved by ${by}; requested by ${ap.requestedByName})`, "System");
@@ -214,7 +225,7 @@ registerFourEyes("assistant.agent.recertify", { mod: "assistant", apply: async (
   await sweepCerts(t);
   const rec = await agentOf(t, ap); const a = rec!.data;
   if (rungOf(a.autonomy) <= 0) invalid("The agent no longer acts on its own; raise it again instead.");
-  const s = await aiSettings(t); refuse(cleanBlock(a, (await t.list<Run>("agent-run")).map((x) => x.data), s.trackRecord));
+  const s = await aiSettings(t); refuse(await cleanBlock(t, a, s.trackRecord));
   a.certifiedUntil = t.now + CERT_DAYS * DAY; a.certifiedBy = by; await t.update("agent", rec!.id, a, rec!.version);
   await t.audit("assistant.agent.recertified", `${a.name}: ${a.autonomy} until ${isoDayOf(a.certifiedUntil)} (approved by ${by}; requested by ${ap.requestedByName})`, "System");
 } });
@@ -235,13 +246,15 @@ export function assistantRoutes(h: WsHelpers) {
     const names = new Map((await membersOf(d, c.actor)).map((m) => [m.id, m.name])); const s = await aiSettings(t); const pend = await pendingOf(t, ALL_KINDS);
     const p = (kind: string, subject: string) => pend.find((x) => x.kind === kind && x.subject === subject)?.id;
     const allRuns = await runs(t);
+    const agents = [];
+    for (const a of (await t.list<Agent>("agent")).map((x) => x.data).reverse()) { // one at a time, in the unit of work's connection
+      const enable = p("assistant.agent.enable", a.id);
+      agents.push({ ...a, status: enable ? "Pending approval" : a.status, last: a.lastRunAt ? isoDayOf(a.lastRunAt) : "never", pendingApproval: enable, pendingAutonomy: p("assistant.agent.autonomy", a.id), pendingRecert: p("assistant.agent.recertify", a.id), track: await trackRecord(t, a.id, s.trackRecord || 3) });
+    }
     return {
       settings: { enabled: s.enabled, mode: s.mode, trackRecord: s.trackRecord, configured: !!d.ai, model: d.ai?.model ?? null, history: s.changes.slice(0, 20).map((x) => ({ ...x, at: new Date(x.at).toISOString().slice(0, 16).replace("T", " ") })),
         enablePending: p("ai.enable", "company"), maskPending: p("ai.mask", "company"), limits: { askMax: ASK_MAX, recordsMax: RECORDS_MAX, perHour: ASKS_PER_HOUR } },
-      agents: (await t.list<Agent>("agent")).map((x) => x.data).reverse().map((a) => {
-        const enable = p("assistant.agent.enable", a.id);
-        return { ...a, status: enable ? "Pending approval" : a.status, last: a.lastRunAt ? isoDayOf(a.lastRunAt) : "never", pendingApproval: enable, pendingAutonomy: p("assistant.agent.autonomy", a.id), pendingRecert: p("assistant.agent.recertify", a.id), track: trackRecord(a.id, allRuns, s.trackRecord || 3) };
-      }),
+      agents,
       runs: allRuns.sort((a, b) => b.at - a.at).slice(0, 300).map(runView),
       mcp: await Promise.all(MCP_SERVERS.map(async (m) => ({ ...m, status: (await grantOf(t, m.id)) ? "Granted" : "Revoked", pendingApproval: p("assistant.mcp.grant", m.id) }))),
       approvals: await approvalsView(t, ALL_KINDS, names),
@@ -517,7 +530,7 @@ export function assistantRoutes(h: WsHelpers) {
       const pend = await pendingOf(t, AGENT_KINDS);
       if (pend.some((x) => x.kind === "assistant.agent.enable" && x.subject === a.id)) invalid("Enable the agent first.");
       if (pend.some((x) => x.kind === "assistant.agent.autonomy" && x.subject === a.id)) invalid("Raising is already awaiting approval.");
-      const s = await aiSettings(t); refuse(recordBlock(a, await runs(t), s.trackRecord));
+      const s = await aiSettings(t); refuse(await recordBlock(t, a, s.trackRecord));
       const ap = await t.request({ kind: "assistant.agent.autonomy", title: `Raise agent ${a.name} to ${to} (runs as ${a.runsAs})`, subject: a.id, payload: { id: a.id, from: a.autonomy, to, reason }, needs: approversFor(a), approverRoles: ["admin", "owner"], forbid: a.createdById && a.createdById !== c.actor.id ? [a.createdById] : [], ttlMs: TTL });
       await t.audit("assistant.agent.autonomy_requested", `${a.name}: ${a.autonomy} → ${to} (${ap.id}; reason: ${reason})`, "System", false, { record: { kind: "agent", id: a.id } });
       return ok({ agent: a, approvalId: ap.id });
@@ -539,7 +552,7 @@ export function assistantRoutes(h: WsHelpers) {
       const rec = await loadAgent(t, r.path[3]); const a = rec!.data;
       if (rungOf(a.autonomy) <= 0) invalid("Only an agent that acts on its own is certified.");
       if ((await pendingOf(t, ["assistant.agent.recertify"])).some((x) => x.subject === a.id)) invalid("Recertification is already awaiting approval.");
-      const s = await aiSettings(t); refuse(cleanBlock(a, await runs(t), s.trackRecord));
+      const s = await aiSettings(t); refuse(await cleanBlock(t, a, s.trackRecord));
       const ap = await t.request({ kind: "assistant.agent.recertify", title: `Recertify agent ${a.name} to keep acting (runs as ${a.runsAs})`, subject: a.id, payload: { id: a.id, reason }, needs: approversFor(a), approverRoles: ["admin", "owner"], forbid: a.createdById && a.createdById !== c.actor.id ? [a.createdById] : [], ttlMs: TTL });
       await t.audit("assistant.agent.recertify_requested", `${a.name} (${ap.id}; reason: ${reason})`, "System");
       return ok({ agent: a, approvalId: ap.id });

@@ -889,7 +889,7 @@
         },
         {
           "file": "front-end/src/server/ws/risk.ts",
-          "find": "if (!nUpd) return ok(await applyRows(t, rows, fileName, c.actor, ms));",
+          "find": "if (!nUpd) return ok(await applyRows(t, rows, fileName, c.actor, ms, false));",
           "what": "new-only files apply immediately"
         },
         {
@@ -1489,6 +1489,58 @@
       ],
       "risk": "L",
       "recommendation": "Update the matrix (or restrict the route) so they agree."
+    },
+    {
+      "id": "GAP-094",
+      "title": "A risk import updated risks past the first 5,000 without the second admin",
+      "category": "Missing segregation of duties",
+      "description": "Before this fix: the import counted a row as an update only when its risk was among the oldest 5,000 risks a list returns, but applied every row by its id. In a register of more than 5,000 risks, a file that only updated newer risks counted no updates, so it was applied at once without the risk.import approval of a second admin.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/risk.ts",
+          "find": "const existing = new Set((await t.getMany<Risk>(\"risk\", rows.map((x) => x.id).filter(Boolean))).map((x) => x.id));",
+          "what": "the rows' own ids are looked up"
+        },
+        {
+          "file": "front-end/src/server/ws/risk.ts",
+          "find": "if (rec && !updates && !added.has(rec.id)) throw new WsConflict(",
+          "what": "an import applied at once never updates an existing risk"
+        },
+        {
+          "file": "front-end/tests/unit/paging1a-defects.test.ts",
+          "find": "an import that updates a risk past the list's limit waits for the risk.import approval of a second admin",
+          "what": "test"
+        }
+      ],
+      "risk": "H",
+      "recommendation": "Classify the rows by looking up their ids, never against a capped list; refuse an update found only when applying.",
+      "fixed": "Unreleased (paging phases 1c and 1a)"
+    },
+    {
+      "id": "GAP-095",
+      "title": "A pending Board acceptance was cancelled when 200 newer requests existed",
+      "category": "Missing server check",
+      "description": "Before this fix: the risk sweep looked for the verification request of a pending Board acceptance (and of a staged import) among the company's newest 200 risk requests and treated one it did not find as withdrawn, so the acceptance (or the staged import) was dropped while its request was still pending.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/risk.ts",
+          "find": "const aps = new Map((await t.approvalsById(named, RISK_KINDS)).map((a) => [a.id, a]));",
+          "what": "requests read by the ids the records name"
+        },
+        {
+          "file": "front-end/src/server/directory.ts",
+          "find": "export async function loadWsApprovalsById(",
+          "what": "the lookup, without the newest-200 window"
+        },
+        {
+          "file": "front-end/tests/unit/paging1c-approvals.test.ts",
+          "find": "a pending Board acceptance whose request is older than the newest 200 stays pending and can be verified",
+          "what": "test"
+        }
+      ],
+      "risk": "M",
+      "recommendation": "Read a request a record names by its id; take it as withdrawn only when the company has no such request.",
+      "fixed": "Unreleased (paging phases 1c and 1a)"
     }
   ]
 }

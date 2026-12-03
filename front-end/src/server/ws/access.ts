@@ -17,8 +17,18 @@ export interface ReviewAccount { id: string; grantId: string; userId: string | n
 export interface AccessReview { id: string; name: string; scope: string; status: "Open" | "Complete"; createdBy: string; createdById: string; completedBy?: string; at: number; accounts: ReviewAccount[] }
 export const ACCESS_KINDS = ["access-request"];
 const SCOPES = ["All accounts", "Privileged accounts only"];
-const privilegedRequest = (r: { system: string; level: string }, grants: Grant[]) =>
-  isPrivilegedLevel(r.level) || isPrivilegedSystem(r.system) || grants.some((g) => g.system.toLowerCase() === r.system.toLowerCase() && isPrivilegedLevel(g.level));
+/** The systems (lower case) on which someone in the company holds admin-level access. Paging phase 1a: from every grant, not the first 5,000
+ *  of a list: the grants whose level may be admin-level are read (fields.ts `adminLike`, a superset) and decided by `isPrivilegedLevel`
+ *  itself, so a grant past the list's limit still makes its system privileged (two approvers, SOD_MATRIX section 3, Access). */
+export async function adminSystems(t: WsTx): Promise<Set<string>> {
+  const out = new Set<string>();
+  await t.scan<Grant>("grant", { adminLike: true }, (batch) => { for (const g of batch) if (isPrivilegedLevel(String(g.data.level ?? ""))) out.add(String(g.data.system ?? "").toLowerCase()); });
+  return out;
+}
+const privilegedRequest = (r: { system: string; level: string }, admin: Set<string>) =>
+  isPrivilegedLevel(r.level) || isPrivilegedSystem(r.system) || admin.has(r.system.toLowerCase());
+/** Whether access needs a second approver: a privileged level or system, or a system someone holds admin-level access to (every grant read). */
+const privilegedAccess = async (t: WsTx, r: { system: string; level: string }) => isPrivilegedLevel(r.level) || isPrivilegedSystem(r.system) || (await adminSystems(t)).has(r.system.toLowerCase());
 
 /** A member or contractor of the company, by id (or exact name). */
 async function personRef(d: Deps, t: WsTx, v: { id?: unknown; name?: unknown }) {
@@ -29,9 +39,11 @@ async function personRef(d: Deps, t: WsTx, v: { id?: unknown; name?: unknown }) 
   if (hits.length !== 1) invalid(hits.length > 1 ? "Two people share this name. Choose them from the list." : "Choose a member or contractor of your company.");
   return hits[0];
 }
-/** Adds the grant unless the same person already holds the same access. */
+/** Adds the grant unless the same person already holds the same access (paging phase 1a: every grant of that person is read). */
 export async function grantFor(t: WsTx, r: { userId: string; user: string; system: string; level: string; id?: string }, source: string) {
-  if ((await t.list<Grant>("grant")).some((g) => g.data.userId === r.userId && g.data.system.toLowerCase() === r.system.toLowerCase() && g.data.level === r.level)) return;
+  let held = false;
+  await t.scan<Grant>("grant", { userId: r.userId }, (batch) => { held = batch.some((g) => String(g.data.system ?? "").toLowerCase() === r.system.toLowerCase() && g.data.level === r.level); return !held; });
+  if (held) return;
   const id = `G-${await t.next("grant", 0)}`;
   await t.insert("grant", id, { id, userId: r.userId, user: r.user, system: r.system, level: r.level, status: "Active", granted: new Date(t.now).toISOString(), source } satisfies Grant); // WS7: the instant
   await t.audit("access.granted", `${r.user} → ${r.system} (${r.level}); ${source}`, "Access");
@@ -45,11 +57,11 @@ export function accessRoutes(h: WsHelpers) {
   const data = wsRoute(h, "access", async (d, _r, c) => ok(await tx(d, c, async (t) => {
     await sweepAccess(t);
     const names = new Map((await membersOf(d, c.actor)).map((m) => [m.id, m.name]));
-    const all = (await t.list<Grant>("grant")).map((x) => x.data);
+    const all = (await t.list<Grant>("grant")).map((x) => x.data); const admin = await adminSystems(t);
     const manager = ["admin", "owner"].includes(c.actor.role); const me = c.actor.id;
     // a person who does not decide access sees their own grants and requests only
     const grants = manager ? all : all.filter((g) => g.userId === me);
-    const requests = (await t.list<AccessRequest>("access-request")).map((x) => ({ ...x.data, privileged: privilegedRequest(x.data, all) }))
+    const requests = (await t.list<AccessRequest>("access-request")).map((x) => ({ ...x.data, privileged: privilegedRequest(x.data, admin) }))
       .filter((q) => manager || q.userId === me || q.requesterId === me).reverse();
     return { grants, requests, reviews: manager ? (await t.list<AccessReview>("access-review")).map((x) => x.data).reverse() : [], approvals: manager ? await approvalsView(t, ACCESS_KINDS, names) : [] };
   })));
@@ -83,7 +95,7 @@ export function accessRoutes(h: WsHelpers) {
         await t.notify(q.requesterId, `Your access request ${q.id} (${q.system}, ${q.level}) was denied: ${reason}`);
         return ok(q);
       }
-      if (privilegedRequest(q, (await t.list<Grant>("grant")).map((x) => x.data))) {
+      if (await privilegedAccess(t, q)) {
         const others = (await membersOf(d, me)).filter((m) => ["admin", "owner"].includes(m.role) && ![me.id, q.requesterId, q.userId].includes(m.id));
         if (!others.length) invalid("No eligible second approver (not you, not the requester, not the beneficiary).");
         const a = await t.request({ kind: "access-request", title: `Second approval: ${q.user} → ${q.system} (${q.level})`, subject: q.user, needs: 1, approverRoles: ["admin", "owner"],
@@ -111,7 +123,7 @@ export function accessRoutes(h: WsHelpers) {
     return tx(d, c, async (t) => {
       const who = await personRef(d, t, { id: r.body.userId, name: r.body.user });
       if (who.id === me.id) refuse("Segregation of duties: you cannot record access for yourself.");
-      if (!privilegedRequest({ system, level }, (await t.list<Grant>("grant")).map((x) => x.data))) {
+      if (!(await privilegedAccess(t, { system, level }))) {
         await grantFor(t, { userId: who.id, user: who.name, system, level }, `recorded by ${me.name}: ${reason}`); return ok();
       }
       if ((await t.list<AccessRequest>("access-request")).some((x) => x.data.status === "Pending" && x.data.userId === who.id && x.data.system.toLowerCase() === system.toLowerCase() && x.data.level === level))
@@ -162,7 +174,7 @@ export function accessRoutes(h: WsHelpers) {
     if (!ids.length) invalid("Select at least one account."); if (ids.length > 100) invalid("Select at most 100 accounts at a time.");
     const me = c.actor;
     return tx(d, c, async (t) => {
-      const grants = new Map((await t.list<Grant>("grant")).map((x) => [x.data.id, x.data]));
+      const grants = new Map((await t.getMany<Grant>("grant", ids)).map((x) => [x.id, x.data])); // by id (paging phase 1a)
       const open = (await t.list<AccessReview>("access-review")).map((x) => x.data).filter((v) => v.status === "Open");
       const inReview = (gid: string) => open.find((v) => v.accounts.some((a) => a.grantId === gid));
       const results: { id: string; ok: boolean; status: number; error?: string }[] = []; const picked: Grant[] = [];

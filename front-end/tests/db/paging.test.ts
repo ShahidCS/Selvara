@@ -1,5 +1,6 @@
-/* Database tests for the paging programme (phase 1c: four-eyes requests looked up by their id; every expired request swept), against a real
-   Postgres with row level security, as the server runs them (PgWsStore, PgPlatform as the selvara_app role).
+/* Database tests for the paging programme, against a real Postgres with row level security, as the server runs them (PgWsStore, PgPlatform
+   as the selvara_app role). Phase 1c: four-eyes requests looked up by their id; every expired request swept. Phase 1a: the store's targeted
+   reads (the contract shared with the stand-in, tests/unit/wsReadsContract.ts) and the checks that used to stop at the list's limit.
 
    Run: TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/selvara_test npm run test:db
    The URL must name a THROWAWAY database and a superuser: the tests drop and recreate its schemas. Never point it at Supabase. */
@@ -14,13 +15,19 @@ import { PgWsStore, type Actor } from "@/server/ws/store";
 import { sweepApprovals } from "@/server/ws/common";
 import { sweepRisk } from "@/server/ws/risk";
 import { MemoryStore } from "@/server/memory";
+import { WS_LIST_LIMIT } from "@/server/ws/store";
+import { offboardRecords, personOf, privileged } from "@/server/ws/people";
+import { adminSystems } from "@/server/ws/access";
+import { trackRecord } from "@/server/ws/assistant";
+import type { Deps } from "@/server/types";
+import { wsReadsContract } from "../unit/wsReadsContract";
 
 const URL_ = process.env.TEST_DATABASE_URL;
 const MIGRATIONS = path.resolve(__dirname, "../../../supabase/migrations");
 const T0 = 1_800_000_000_000;
 
 let admin: Client; let app: Db; let ws: PgWsStore; let plat: PgPlatform;
-const A = randomUUID(), B = randomUUID();
+const A = randomUUID(), B = randomUUID(), C = randomUUID(), D = randomUUID(), E = randomUUID(); // C, D: the read contract; E: past the list's limit
 const alex = randomUUID(), blair = randomUUID(), casey = randomUUID(), drew = randomUUID();
 const me = (id: string, tenantId: string, name: string, role = "admin"): Actor => ({ id, name, role, tenantId, ip: "198.51.100.7" });
 const alexA = () => me(alex, A, "Alex Kim"); const caseyB = () => me(casey, B, "Casey Ito");
@@ -33,7 +40,7 @@ async function requests(tenantId: string, kind: string, n: number, from: number,
 }
 const statusOf = async (id: string) => (await admin.query<{ status: string }>("select status from public.approvals where id = $1", [id])).rows[0]?.status;
 
-describe.runIf(!!URL_)("paging phase 1c: four-eyes requests by their id (Postgres)", () => {
+describe.runIf(!!URL_)("paging phases 1c and 1a (Postgres)", () => {
   beforeAll(async () => {
     admin = new Client({ connectionString: URL_ }); await admin.connect();
     await admin.query("drop schema if exists public cascade; drop schema if exists auth cascade; create schema public; grant usage on schema public to public;");
@@ -46,6 +53,7 @@ describe.runIf(!!URL_)("paging phase 1c: four-eyes requests by their id (Postgre
       await admin.query("insert into public.profiles (id, email, person, status, requested_ms) values ($1, $2, $3, 'Active', $4)", [id, email, person, T0]);
     }
     await admin.query("insert into public.tenants (id, ref, name, created_ms) values ($1, 'cust-a', 'Company A', $3), ($2, 'cust-b', 'Company B', $3)", [A, B, T0]);
+    await admin.query("insert into public.tenants (id, ref, name, created_ms) values ($1, 'cust-c', 'Company C', $4), ($2, 'cust-d', 'Company D', $4), ($3, 'cust-e', 'Company E', $4)", [C, D, E, T0]);
     await admin.query("insert into public.memberships (tenant_id, user_id, role, status, created_ms) values ($1, $2, 'admin', 'Active', $5), ($1, $3, 'owner', 'Active', $5), ($4, $6, 'admin', 'Active', $5)", [A, alex, blair, B, T0, casey]);
     await admin.query("insert into public.platform_staff (user_id, role, created_ms) values ($1, 'super', $2)", [drew, T0]);
     const u = new URL(URL_!); u.username = "selvara_app"; u.password = pw;
@@ -120,5 +128,58 @@ describe.runIf(!!URL_)("paging phase 1c: four-eyes requests by their id (Postgre
     expect((await plat.approvals(drew)).some((a) => a.id === old)).toBe(false);
     expect((await plat.approval(drew, old))?.payload.named).toBe(drew);
     expect(await plat.approval(drew, randomUUID())).toBeNull();
+  });
+  /* ---------- phase 1a ---------- */
+  wsReadsContract("Postgres", () => ({
+    ws, X: me(alex, C, "Alex Kim"), Y: me(casey, D, "Casey Ito"), t0: T0 + 5_000_000,
+    audits: async (tenantId, action) => (await admin.query<{ record_kind: string | null; record_id: string | null }>("select record_kind, record_id from public.audit_log where tenant_id = $1 and action = $2 order by seq", [tenantId, action])).rows
+      .map((r) => ({ recordKind: r.record_kind, recordId: r.record_id })),
+  }));
+
+  describe("phase 1a: past the list's limit (company E)", () => {
+    const alexE = () => me(alex, E, "Alex Kim");
+    /** `n` records of `kind`, older than anything else in company E, straight into the table (as months of use would leave them). */
+    const fill = (kind: string, n: number, data: string) => admin.query(`insert into public.ws_records (tenant_id, kind, id, data, created_ms, updated_ms)
+      select $1, $2, 'OLD-' || g, jsonb_build_object('id', 'OLD-' || g) || $3::jsonb, $4::bigint + g, $4::bigint + g from generate_series(1, $5::int) g`, [E, kind, data, T0 - 10_000_000, n]);
+    const later = T0 + 9_000_000;
+    beforeAll(async () => {
+      await fill("grant", WS_LIST_LIMIT, JSON.stringify({ userId: "someone-else", user: "Someone Else", system: "Wiki", level: "Read" }));
+      await fill("agent-run", WS_LIST_LIMIT, JSON.stringify({ agentId: "AG-1", agent: "Evidence chaser", decision: "Approved & applied", recipients: [] }));
+      await ws.tx(alexE(), later, async (t) => {
+        await t.insert("grant", "G-LEAVER", { id: "G-LEAVER", userId: "u-leaver", user: "Lee Ver", system: "Wiki", level: "Read" });
+        await t.insert("contractor", "PP-1", { id: "PP-1", name: "Grace Lin", role: "GRC Lead", dept: "External", contractor: true, addedBy: "Alex Kim", addedAt: later });
+        await t.insert("grant", "G-ADMIN", { id: "G-ADMIN", userId: "PP-1", user: "Grace Lin", system: "Billing System", level: "Admin" });
+        await t.insert("agent-run", "RUN-LAST", { id: "RUN-LAST", agentId: "AG-1", agent: "Evidence chaser", at: later, decision: "Rejected", recipients: [] });
+      });
+    });
+
+    it("the list still stops at the oldest 5,000; the targeted reads reach the newest", async () => {
+      const r = await ws.tx(alexE(), later + 1, async (t) => { let n = 0; return { // read in the unit of work, checked after it
+        listed: (await t.list("grant")).map((x) => x.id), many: (await t.getMany("grant", ["G-LEAVER", "G-ADMIN"])).map((x) => x.id),
+        found: (await t.find("grant", { userId: "u-leaver" })).map((x) => x.id), count: await t.count("grant"), exists: await t.exists("grant", { adminLike: true }),
+        scanned: await t.scan("grant", {}, (b) => { n += b.length; }), n } as const; });
+      expect(r.listed).toHaveLength(WS_LIST_LIMIT); expect(r.listed).not.toContain("G-LEAVER");
+      expect(r.many).toEqual(["G-ADMIN", "G-LEAVER"]); expect(r.found).toEqual(["G-LEAVER"]);
+      expect(r.count).toBe(WS_LIST_LIMIT + 2); expect(r.exists).toBe(true); expect(r.scanned).toBe(WS_LIST_LIMIT + 2); expect(r.n).toBe(WS_LIST_LIMIT + 2);
+    });
+
+    it("an admin-level grant past the limit makes its system and its holder privileged", async () => {
+      expect([...await ws.tx(alexE(), later + 1, (t) => adminSystems(t))]).toEqual(["billing system"]);
+      const d = { dir: { members: async () => [] }, auth: { mfaEnrolled: async () => false } } as unknown as Deps;
+      const p = await ws.tx(alexE(), later + 1, (t) => personOf(d, t, "PP-1"));
+      expect(p.accounts).toEqual([{ system: "Billing System", level: "Admin" }]); expect(privileged(p)).toBe(true);
+    });
+
+    it("an agent's rejected change past the limit counts", async () => {
+      expect(await ws.tx(alexE(), later + 1, (t) => trackRecord(t, "AG-1", 3))).toEqual({ approved: WS_LIST_LIMIT, recentRejection: true });
+    });
+
+    it("offboarding revokes a grant past the limit", async () => {
+      await ws.tx(alexE(), later + 2, (t) => offboardRecords(t, { id: "u-leaver", name: "Lee Ver" }, { id: alex, name: "Alex Kim" }, ""));
+      expect((await admin.query("select deleted_ms from public.ws_records where tenant_id = $1 and kind = 'grant' and id = 'G-LEAVER'", [E])).rows[0].deleted_ms).not.toBeNull();
+      expect((await admin.query("select count(*)::int as n from public.ws_records where tenant_id = $1 and kind = 'grant' and deleted_ms is not null", [E])).rows[0].n).toBe(1);
+      const e = await admin.query<{ record_kind: string; record_id: string }>("select record_kind, record_id from public.audit_log where tenant_id = $1 and action = 'access.revoked'", [E]);
+      expect(e.rows).toEqual([{ record_kind: "grant", record_id: "G-LEAVER" }]);
+    });
   });
 });

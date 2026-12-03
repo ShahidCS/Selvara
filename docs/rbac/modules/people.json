@@ -802,7 +802,7 @@
         },
         {
           "file": "front-end/src/server/ws/people.ts",
-          "find": "// GAP-037: the leaver's risks (a closed risk is final and keeps its history), open treatment actions, open issues and AI systems",
+          "find": "// GAP-037: the person's risks (a closed risk is final and keeps its history), open treatment actions, open issues and AI systems",
           "what": "risk work is handed over in the same unit of work"
         }
       ],
@@ -885,7 +885,7 @@
       "evidence": [
         {
           "file": "front-end/src/server/ws/people.ts",
-          "find": "// GAP-037: the leaver's risks (a closed risk is final and keeps its history), open treatment actions, open issues and AI systems",
+          "find": "// GAP-037: the person's risks (a closed risk is final and keeps its history), open treatment actions, open issues and AI systems",
           "what": "risks, actions, issues and AI systems move with controls and policies"
         },
         {
@@ -968,6 +968,37 @@
       ],
       "risk": "L",
       "recommendation": "Show Reset MFA only to Company Admins (or explain why it is disabled)."
+    },
+    {
+      "id": "GAP-097",
+      "title": "People with an admin-level grant past the first 5,000 were not privileged, and offboarding missed their items",
+      "category": "Missing segregation of duties",
+      "description": "Before this fix: a person's grants came from the oldest 5,000 grants a list returns, so a person holding an admin-level grant past them was not privileged: an MFA reset needed one approver instead of two and offboarding needed no second admin or owner. Offboarding also revoked, denied, ended and transferred only what the lists returned (grants, pending access requests, delegations to or from the person, owned items), leaving the rest with the person who left.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/people.ts",
+          "find": "const out: Account[] = []; await t.scan<Grant>(\"grant\", { userId: uid }",
+          "what": "the person's grants are read by their id"
+        },
+        {
+          "file": "front-end/src/server/ws/people.ts",
+          "find": "await t.scan<Grant>(\"grant\", { userId: p.id }, async (batch) => {",
+          "what": "offboarding finds every item by the person's id"
+        },
+        {
+          "file": "front-end/src/server/ws/people.ts",
+          "find": "export const OFFBOARD_RUN = \"offboard-run\";",
+          "what": "what one run (500 items) leaves is recorded and continued"
+        },
+        {
+          "file": "front-end/tests/unit/paging1a-defects.test.ts",
+          "find": "revokes a grant, denies a request and ends delegations past the list's limit",
+          "what": "test"
+        }
+      ],
+      "risk": "H",
+      "recommendation": "Read a person's grants and items by their id; process at most a bounded number per run and record, show and audit what is left.",
+      "fixed": "Unreleased (paging phases 1c and 1a)"
     }
   ]
 }

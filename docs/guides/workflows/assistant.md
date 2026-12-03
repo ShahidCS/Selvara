@@ -228,3 +228,4 @@ From the [gap report](../../rbac-gap-report.md):
 | ID | Risk | Status | Finding |
 |---|---|---|---|
 | GAP-068 | Low | Open | Owners are named as approvers of assistant requests but cannot decide them |
+| GAP-099 | Medium | Fixed in Unreleased (paging phases 1c and 1a) | An agent's autonomy was judged on the company's oldest 5,000 runs |

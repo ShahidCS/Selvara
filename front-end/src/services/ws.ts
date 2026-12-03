@@ -2,6 +2,7 @@
  * (DATA, the framework edits and the four-eyes requests), so every module keeps its full behaviour (production programme, decision D7). The
  * server decides what a person may see; this only copies it in. Writes go through wsPost/wsPatch/wsUpload, which reload the data afterwards.
  * Nothing here runs in the demonstration build. */
+import type { OffboardingRun } from "@/lib/offboard";
 import { guardedWrite } from "@/lib/submitGuard";
 import { DATA, FRAMEWORK_REQS, FW_ID, refreshFrameworkCounts } from "@/lib/data";
 import { WS_AUDIT } from "@/lib/audit";
@@ -48,7 +49,7 @@ export const g4Meta = createStore<{ contacts: { id: string; name: string }[]; ve
   /** The pending request to show the live control status (F1-02), for admins and owners. */ trustSectionsPending?: string | null; assigned: WsVendorQ[]; trustPublic: WsTrustPublic | null; incidents: any[]; subscribers: number;
   auditors: { id: string; name: string }[]; auditlog: WsAuditLog;
   /** GAP-021: the register's snapshots management may share with an engagement (not sent to an auditor). */ riskSnapshots?: { id: string; at: string; count: number; scope: string; hash: string }[] }>({ contacts: [], vendorQs: [], assigned: [], trustPublic: null, incidents: [], subscribers: 0, auditors: [], auditlog: { firstBad: null, verifiedAt: null, packages: [] }, riskSnapshots: [] });
-export const wsMeta = createStore<{ members: WsMember[]; library: any[]; filesConfigured: boolean; loaded: Record<string, boolean>; error: string; /** WS9: what is waiting for the person (GET ws/data/actionable), the one list behind every count */ actionable: Actionable | null; /** C2: true while the records are being fetched (screens show their skeleton). */ loading?: boolean; /** WS5: the company's upload limit in bytes, as the server last sent it (0: not yet known, 4 MB is shown) */ uploadMax?: number }>({ members: [], library: [], filesConfigured: false, loaded: {}, error: "", actionable: null });
+export const wsMeta = createStore<{ members: WsMember[]; library: any[]; filesConfigured: boolean; loaded: Record<string, boolean>; error: string; /** WS9: what is waiting for the person (GET ws/data/actionable), the one list behind every count */ actionable: Actionable | null; /** C2: true while the records are being fetched (screens show their skeleton). */ loading?: boolean; /** WS5: the company's upload limit in bytes, as the server last sent it (0: not yet known, 4 MB is shown) */ uploadMax?: number; /** paging phase 1a: offboardings one run did not finish (People, admins and owners) */ offboarding?: OffboardingRun[] }>({ members: [], library: [], filesConfigured: false, loaded: {}, error: "", actionable: null });
 const fill = (arr: any[], items: any[]) => { arr.length = 0; arr.push(...items); };
 const setDelegations = (list: any[]) => delegations.set({ list: list.map((x) => ({ ...x, fromRoleId: "", toRoleId: "" })) });
 
@@ -84,7 +85,7 @@ const LOADERS: Record<string, (b: any) => void> = {
     if (!modAllowed(appStore.get().role, "ws", "policies")) DATA.policies = b.published;
     setAcks(appStore.get().who || "", b.acks || {}); setDelegations(b.delegations || []);
   },
-  people(b) { DATA.people = b.people; setApprovals(["mfa-reset-member", "offboard"], b.approvals); },
+  people(b) { DATA.people = b.people; setApprovals(["mfa-reset-member", "offboard"], b.approvals); wsMeta.set({ offboarding: Array.isArray(b.offboarding) ? b.offboarding : [] }); },
   access(b) { DATA.access = b.grants; fill(ACCESS_REQUESTS, b.requests); fill(ACCESS_REVIEWS, b.reviews); setApprovals(["access-request"], b.approvals); },
   evidence(b) {
     DATA.evidence = b.evidence;

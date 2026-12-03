@@ -16,6 +16,7 @@ import { viaApi } from "./http";
 import { wsPost } from "./ws";
 import { API_ON } from "@/lib/rbac";
 import { eligibleApprovers, KIND_MEMBER, validateResetFields } from "./mfa";
+import type { OffboardLeft } from "@/lib/offboard";
 import type { ResetFields } from "./mfa";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -126,9 +127,10 @@ registerKind("offboard", {
 
 /** Offboarding. Accounts holding privileged access (Admin / Super admin grants or a privileged role) need a second approver; otherwise it completes now.
  *  Either way all of the person's access grants are revoked and logged when it completes. Transfer target must be a known person. */
-export function offboardPerson(id: string, transferTo: string) {
-  if (API_ON) return post<{ pending: boolean; revoked?: number; id?: string }>(`/people/${encodeURIComponent(id)}/offboard`, { transferTo })
-    .then((r) => ({ name: findPerson(id)?.name ?? "", pending: r.pending, revoked: r.revoked ?? 0 }) as never);
+export function offboardPerson(id: string, transferTo: string): Promise<{ name: string; pending: boolean; revoked: number; remaining?: OffboardLeft }> {
+  const name = findPerson(id)?.name ?? "";
+  if (API_ON) return post<{ pending: boolean; revoked?: number; id?: string; remaining?: OffboardLeft }>(`/people/${encodeURIComponent(id)}/offboard`, { transferTo })
+    .then((r) => ({ name, pending: r.pending, revoked: r.revoked ?? 0, ...(r.remaining ? { remaining: r.remaining } : {}) }));
   return Promise.resolve().then(() => {
     settle();
     assertRole("offboard people", "admin", "owner");
@@ -148,6 +150,12 @@ export function offboardPerson(id: string, transferTo: string) {
     const r = executeOffboard(p, t.name, "");
     return { name: r.name, pending: false, revoked: r.revoked };
   });
+}
+
+/** Paging phase 1a (owner decision 7, production only): the next run of an offboarding one run did not finish. The server checks the role
+ *  and the recently confirmed password, and records the run. */
+export function continueOffboarding(runId: string) {
+  return post<{ id: string; status: "Open" | "Done"; revoked: number; remaining: OffboardLeft }>(`/people/offboarding/${encodeURIComponent(runId)}/continue`, {});
 }
 
 /** Prototype: pplDoAddContractor. The source id was "PP-"+(length+1), which can collide after an offboarding; pick the next unused number instead. */

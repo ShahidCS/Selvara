@@ -11,6 +11,7 @@ import { PendingApprovals } from "@/features/mfa";
 import { KINDS } from "@/services/people";
 import { sodReason } from "@/lib/sod";
 import { useTableExport } from "@/components/kit/TableExport";
+import { OffboardingLeft } from "./OffboardingLeft";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Person = any;
@@ -51,6 +52,7 @@ function PeopleList() {
         <KpiTile label="Not compliant" value={noDevices ? "—" : n - comp} delta={noDevices ? undefined : n - comp ? { tone: "bad", text: "Needs action" } : { tone: "good", text: "None" }} caption={noDevices ? "Shown once devices are connected" : "At risk or non-compliant devices"} />
       </KpiStrip>
       <PendingApprovals kinds={KINDS} title="Pending approvals (MFA reset, offboarding)" subjectLabel="Person" />
+      <OffboardingLeft canAct={canAct} />
       <div className="card" data-tour="people-table">
         <div className="c-head" style={{ padding: "0 8px", gap: 8, flexWrap: "wrap" }}>
           <div className="tabs" role="tablist" data-tour="people-tabs">

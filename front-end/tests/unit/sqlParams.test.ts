@@ -15,6 +15,7 @@ const REVIEWED = new Set([
   'id ? "for update of a" : ""',                // directory.ts: a row lock or not
   "SEL",                                        // ws/store.ts: a constant select list (a record with its stamps, 0025)
   "PCOLS",                                      // platstore.ts: a constant column list (a platform record with its stamps, 0025)
+  "c.sql",                                      // ws/store.ts (paging phase 1a): a where compiled by ws/fields.ts compileWhere: " and <reviewed field expression> <fixed operator> $n" only (tests/unit/wsReads.test.ts)
 ]);
 const SRC = path.resolve(__dirname, "../../src/server");
 const files = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(path.join(d, e.name)) : e.name.endsWith(".ts") ? [path.join(d, e.name)] : []));
@@ -24,7 +25,7 @@ describe("SEC-10: parameterised SQL only", () => {
     const found: string[] = [];
     for (const f of files(SRC)) {
       const src = fs.readFileSync(f, "utf8");
-      for (const m of src.matchAll(/\.query\(\s*`([^`]*)`/g)) for (const x of m[1].matchAll(/\$\{([^}\n]*)\}/g)) {
+      for (const m of src.matchAll(/\.query(?:<[^>()]*>)?\(\s*`([^`]*)`/g)) for (const x of m[1].matchAll(/\$\{([^}\n]*)\}/g)) { // with or without a row type
         if (!REVIEWED.has(x[1].trim())) found.push(`${path.relative(SRC, f)}: \${${x[1]}}`);
       }
     }

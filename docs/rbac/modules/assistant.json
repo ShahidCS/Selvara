@@ -1014,6 +1014,27 @@
       ],
       "risk": "L",
       "recommendation": "Either open the assistant module to owners for these decisions, or remove 'owner' from the approver roles and correct SOD_MATRIX section 11."
+    },
+    {
+      "id": "GAP-099",
+      "title": "An agent's autonomy was judged on the company's oldest 5,000 runs",
+      "category": "Missing segregation of duties",
+      "description": "Before this fix: raising an agent's autonomy, recertifying it and approving either read its track record from the oldest 5,000 agent runs of the company. A person's recent rejection of its change past them was not seen, so an agent that had just been rejected could be raised or recertified.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/assistant.ts",
+          "find": "await t.scan<Run>(\"agent-run\", { agentId, decision: { in: [...APPROVED, ...REJECTED] } }, (batch) => {",
+          "what": "that agent's runs, newest first"
+        },
+        {
+          "file": "front-end/tests/unit/paging1a-defects.test.ts",
+          "find": "a person's rejection of its newest change, past the list's limit, blocks raising its autonomy",
+          "what": "test"
+        }
+      ],
+      "risk": "M",
+      "recommendation": "Read the agent's own newest decided runs for the window the rule needs.",
+      "fixed": "Unreleased (paging phases 1c and 1a)"
     }
   ]
 }
