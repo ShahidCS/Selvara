@@ -4,6 +4,34 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [0.4.14] - 2026-12-03
+
+WS1: Your account in Settings, and delegation of approvals with a fresh step-up (owner decision D10), banners and notices (#204):
+- **Settings › Your account** has three sections with their own addresses: Profile, Security and, for company admins and owners, Out of office & delegation. My Work has only Tasks and Policies, and old links open the right section.
+- **After a session ends**, the sign-in page says why in one short sentence. The session rules are under Your account › Security.
+- **Delegation:** starting, extending and ending a delegation each need a fresh step-up for that exact action. A delegation can be extended within 14 days of its start.
+- **Who is told:** the delegate and every other admin or owner, in the app and by email (names, the end time and the link only), when a delegation starts, is extended, ends or runs out.
+- **Banners and the audit log:** banners show who delegated and who is covering, and the audit log shows "X on behalf of Y" for every action taken under a delegation.
+
+No migration (the schema stays at 27); no new secret, setting or dependency. One new route: `POST /api/ws/delegations/:id/extend`. Staging (demo and live) runs the WS1 merge (`41d27a8`), and every check and smoke check passed there.
+
+Merge this version bump before pushing the signed tag `v0.4.14`: the release workflow refuses a tag whose commit is not versioned 0.4.14.
+
+**Before approving the production release:**
+1. Nothing to run or set.
+2. **After the deploy:**
+   - `/api/system/ready` answers ready.
+   - Settings › Your account opens Profile, Security and Out of office & delegation, and `/auth` opens Security.
+   - Starting a delegation asks "Confirm it's you" first.
+3. **Tell company admins and owners:**
+   - **Your account moved:** Account security and Delegation are now under Settings › Your account, not My Work. Bookmarks to the old addresses still work.
+   - **Delegating needs an authenticator app or a passkey:** starting, extending or ending a delegation asks for a fresh confirmation. Anyone with neither is asked to add one under Your account › Security first.
+   - **Delegation emails:** the delegate and the other admins and owners are now emailed when a delegation starts, is extended, ends or runs out (only where email is configured). The email never includes the reason.
+   - **Expiry:** a delegation that runs out is recorded and told on the next visit to policies or My Work, not at the exact minute. It stops working at its end time either way.
+4. **Review:** the SOD_MATRIX section 9 and CONTROLS AUTH-19 / ACC-07 text is a draft for qualified compliance review.
+
+The detailed notes for this release follow.
+
 ### WS1: Your account in Settings, and delegation with a step-up, banners and notices
 
 No migration (the schema stays at 27), no new secret, setting or dependency. One new route: `POST /api/ws/delegations/:id/extend`.
@@ -22,7 +50,7 @@ No migration (the schema stays at 27), no new secret, setting or dependency. One
 - **Banners across the app**: while you have handed your approvals to someone, a banner says to whom and until when, with Manage and **End delegation** (with the step-up); while you cover someone's approvals, a banner says whose and until when. Each can be dismissed for this browser session (it shows again after an extension). Status is an icon and a word ("Delegated", "Covering").
 - **"X on behalf of Y"**: the company audit log shows the delegator next to the actor for every action taken under a delegation (production: the structured `on_behalf_of`, as a name; the demonstration: the entry's own words). A member MFA reset decided by delegation now carries `on_behalf_of` on its closing entries too (`person.mfa.reset`, `person.mfa.reset.rejected`).
 - A help article "Away? Delegate your approvals"; the My Work tour (version 2) no longer mentions the moved tabs.
-- Tests: unit `ws1-delegation.test.ts` (the step-up for each change, eligibility, no chaining, extend within 14 days, notices and emails on each change and on expiry, `on_behalf_of` on every entry of a decision by delegation, the audit log's names) and the demonstration's step-up and extend in `delegation.test.ts`; end-to-end `ws1-account.spec.ts`, `delegation.spec.ts` and, in the API-mode project, `api/ws1-account.api.spec.ts`.
+- Tests: unit `ws1-delegation.test.ts` (the step-up for each change, eligibility, no chaining, extend within 14 days, notices and emails on each change and on expiry, `on_behalf_of` on every entry of a decision by delegation, the audit log's names) and the demonstration's step-up and extend in `delegation.test.ts`; end-to-end `ws1-account.spec.ts`, `delegation.spec.ts` and, in the API-mode project, `api/ws1-account.api.spec.ts`. The API-mode specs now wait for the sign-in redirect of a fresh browser to settle before they navigate (`e2e/api/apiServer.ts` `settle`): the export-permission test from #200 failed about half the time, on main as well.
 
 #### Fixed
 - The "Confirm it's you" step-up prompt closed itself at once under the development server (React's development mode mounts, unmounts and mounts again, which cancelled the prompt); the production build was not affected (`components/kit/StepUpPrompt.tsx`).
