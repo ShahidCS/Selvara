@@ -14,7 +14,7 @@ import { EXPORT_ROW_LIMIT, STEP_UP_NO_FACTOR, STEP_UP_NO_FACTOR_MSG, exportCutTe
 import { EXPORT_FLAGGED } from "@/lib/exportFlags";
 import { Chip } from "@/components/ui";
 import { ApiError } from "@/services/http";
-import { confirmStepUp, exportAccess, exportTable, loadExportAccess, stepUpOptions, type StepUpOptions } from "@/services/exports";
+import { confirmStepUp, exportAccess, exportAccessDue, exportTable, loadExportAccess, stepUpOptions, type StepUpOptions } from "@/services/exports";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /** The Export action for a table showing `dataset`, or null when this person may not export it. `extra` adds the filters a page keeps
@@ -24,7 +24,7 @@ export function useTableExport(dataset: string, opts: { extra?: () => Record<str
   const L = useLayer();
   const key = useApp((s) => `${s.role}|${s.company?.ref ?? ""}|${s.who ?? ""}`);
   const st = useSyncExternalStore(exportAccess.subscribe, exportAccess.get, exportAccess.get);
-  useEffect(() => { if (st.key !== key && !st.loading) void loadExportAccess().catch(() => undefined); }, [key, st.key, st.loading]);
+  useEffect(() => { if (exportAccessDue(st, key)) void loadExportAccess().catch(() => undefined); }, [key, st]); // a failure is not retried in a loop
   if (st.key !== key || !st.access?.datasets[dataset]?.allowed) return null;
   return {
     run: async (filter, rows) => {
