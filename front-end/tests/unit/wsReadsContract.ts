@@ -199,6 +199,27 @@ export function wsReadsContract(store: string, harness: () => ReadsHarness) {
       expect(await tx((t) => t.exists("vendor", { nameLower: "Acme Cloud" }))).toBe(false); // the value is compared as given
     });
 
+    it("the remaining checks' fields: the built-in assistant, names without case, export allowances and an incident's closing time", async () => {
+      await h.ws.tx(h.X, h.t0 + 8, async (t) => {
+        for (const [id, data] of [["AI-1", { name: "Selvara AI Assistant", builtin: "assistant", status: "Archived" }], ["AI-2", { name: "Selvara AI Assistant", builtin: "assistant", status: "In review" }],
+          ["AI-3", { name: "Copilot Reviewer", status: "Approved" }], ["AI-4", { name: "copilot reviewer", builtin: null }], ["AI-5", { builtin: "Assistant" }]] as const) await t.insert("ai-system", id, data);
+        for (const [id, data] of [["SH-1", { name: "ChatGPT" }], ["SH-2", { name: "chatgpt" }], ["SH-3", { name: ["ChatGPT"] }]] as const) await t.insert("ai-shadow", id, data);
+        for (const [id, data] of [["F1", { status: "Allowed", requesterId: "u1" }], ["F2", { status: "Allowed", requesterId: "u2" }], ["F3", { status: "Used", requesterId: "u1" }],
+          ["F4", { status: "allowed", requesterId: "u1" }], ["F5", { requesterId: "u1" }]] as const) await t.insert("export-flag", id, data);
+        for (const [id, data] of [["I1", { closedAt: 1_800_000_000_000 }], ["I2", {}], ["I3", { closedAt: null }], ["I4", { closedAt: "2027-01-01" }], ["I5", { closedAt: 0 }]] as const) await t.insert("incident", id, data);
+      });
+      expect(ids(await tx((t) => t.find("ai-system", { builtin: "assistant", status: { not: "Archived" } })))).toEqual(["AI-2"]);
+      expect(ids(await tx((t) => t.find("ai-system", { builtin: "assistant" })))).toEqual(["AI-1", "AI-2"]); // exact text, case included
+      expect(ids(await tx((t) => t.find("ai-system", { builtin: null })))).toEqual(["AI-3", "AI-4"]); // missing and JSON null
+      expect(ids(await tx((t) => t.find("ai-system", { nameLower: "copilot reviewer" })))).toEqual(["AI-3", "AI-4"]);
+      expect(ids(await tx((t) => t.find("ai-shadow", { nameLower: "chatgpt" })))).toEqual(["SH-1", "SH-2"]); // a list is never a name
+      expect(await tx((t) => t.count("ai-shadow", { nameLower: null }))).toBe(0);
+      expect(ids(await tx((t) => t.find("export-flag", { status: "Allowed", requesterId: "u1" })))).toEqual(["F1"]);
+      expect(await tx((t) => t.count("export-flag", { status: "Allowed" }))).toBe(2);
+      expect(ids(await tx((t) => t.find("incident", { closedAt: null })))).toEqual(["I2", "I3", "I4"]); // missing, JSON null, or not a number
+      expect(ids(await tx((t) => t.find("incident", { closedAt: { gte: 0 } })))).toEqual(["I1", "I5"]);
+    });
+
     it("phase 1b: a scan resumes after a record's cursor, either way, and refuses a cursor that is not one", async () => {
       const from = await tx(async (t) => cursorOf((await t.getMany("grant", ["G-9"]))[0]));
       expect(from).toEqual({ createdMs: h.t0 + 1, id: "G-9" });

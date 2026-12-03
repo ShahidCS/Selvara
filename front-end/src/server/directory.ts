@@ -4,6 +4,7 @@
    MemoryDirectory is the stand-in for the server tests. */
 import { resolveRetention, retentionDef, type RetentionSettings } from "@/lib/retention";
 import { approvalBlock, INVITE_TTL_H, withdrawBlock } from "@/lib/rules";
+import { guardStandIn } from "./connGuard";
 import type { Db, Tx } from "./db";
 import type { AuditRow, Store } from "./types";
 
@@ -30,8 +31,9 @@ export interface Directory {
   platformRole(userId: string): Promise<PlatformRole | null>;
   /** The active companies the person is an active member of, by name. */
   companiesOf(userId: string): Promise<{ company: Company; role: string }[]>;
-  /** The person's membership in one company (any status), or null. */
-  membership(tenantId: string, userId: string): Promise<Membership | null>;
+  /** The person's membership in one company (any status), or null. `actorId`: read for a member of that company who is acting (the
+   *  company's memberships are theirs to read), so that from inside their workspace unit of work it joins it (Db.within; connGuard.ts). */
+  membership(tenantId: string, userId: string, actorId?: string): Promise<Membership | null>;
   /** The id of the active company with this code, or null. */
   companyByCode(code: string): Promise<string | null>;
   /** Adds a pending membership (or reopens a removed one). False when the person already has one. */
@@ -120,8 +122,8 @@ export class PgDirectory implements Directory {
       "select t.id, t.ref, t.name, m.role from memberships m join tenants t on t.id = m.tenant_id where m.user_id = $1 and m.status = 'Active' and t.status = 'Active' order by t.name, t.ref", [userId]));
     return r.map((x) => ({ company: { id: x.id, ref: x.ref, name: x.name }, role: x.role }));
   }
-  async membership(tenantId: string, userId: string) {
-    const r = await this.db.tx({ tenantId, userId }, (q) => q.query<{ role: string; status: MemberStatus; ref: string; name: string }>(
+  async membership(tenantId: string, userId: string, actorId?: string) {
+    const r = await this.db.within({ tenantId, userId: actorId ?? userId }, (q) => q.query<{ role: string; status: MemberStatus; ref: string; name: string }>(
       "select m.role, m.status, t.ref, t.name from memberships m join tenants t on t.id = m.tenant_id where m.tenant_id = $1 and m.user_id = $2 and t.status = 'Active'", [tenantId, userId]));
     return r[0] ? { company: { id: tenantId, ref: r[0].ref, name: r[0].name }, role: r[0].role, status: r[0].status } : null;
   }
@@ -281,8 +283,11 @@ export class PgDirectory implements Directory {
     const r = await this.db.tx({ tenantId: null, userId: null }, (q) => q.query<{ id: string; tenant_id: string; email: string; role: string; expires_ms: string }>("select * from invitation_by_token($1)", [tokenHash]));
     return r[0] ? { id: r[0].id, tenantId: r[0].tenant_id, email: r[0].email, role: r[0].role, expiresAt: Number(r[0].expires_ms) } : null;
   }
+  /** Offboarding calls it inside its workspace unit of work (people.ts offboardIn): it joins that transaction (Db.within, the same company and
+   *  person), so the membership ends with the person's records or not at all, on one connection, and its entry never waits for the audit
+   *  chain lock that transaction already holds (connGuard.ts). Called on its own, it is a transaction of its own. */
   async removeMember(tenantId: string, actorId: string, userId: string, reason: string, at: number, entry: AuditRow) {
-    return this.db.tx({ tenantId, userId: actorId }, async (q) => { const r = await removeActive(q, tenantId, actorId, userId, reason, at); if (r === "ok") await q.query(auditSql, auditArgs(entry)); return r; });
+    return this.db.within({ tenantId, userId: actorId }, async (q) => { const r = await removeActive(q, tenantId, actorId, userId, reason, at); if (r === "ok") await q.query(auditSql, auditArgs(entry)); return r; });
   }
   async acceptInvitation(tenantId: string, userId: string, id: string, at: number, entry: AuditRow) {
     return this.db.tx({ tenantId, userId }, async (q) => {
@@ -418,7 +423,14 @@ export class MemoryDirectory implements Directory {
   memberships: { tenantId: string; userId: string; role: string; status: MemberStatus; since: number; decidedAt?: number; decidedBy?: string; reason?: string }[] = [];
   staff = new Map<string, PlatformRole>();
   lockouts = new Map<string, Lockout>();
-  constructor(private store: Store) {}
+  /** Inside a workspace unit of work every call is refused as a second connection (connGuard.ts), except ending a membership and reading
+   *  one for the acting member, which join it in the database (Db.within) when they act for the same company and person. */
+  constructor(private store: Store) {
+    guardStandIn(this, "dir", {
+      removeMember: (tenantId: string, actorId: string) => [tenantId, actorId],
+      membership: (tenantId: string, userId: string, actorId?: string) => [tenantId, actorId ?? userId],
+    }, ["addCompany", "addMember"]);
+  }
   /** Test helper: a company with an id, code and name. */
   addCompany(ref: string, name: string) { const id = `00000000-0000-4000-8000-${String(this.companies.size + 1).padStart(12, "0")}`; this.companies.set(id, { id, ref, name, status: "Active" }); return id; }
   addMember(tenantId: string, userId: string, role: string, status: MemberStatus = "Active") { this.memberships.push({ tenantId, userId, role, status, since: 0 }); }

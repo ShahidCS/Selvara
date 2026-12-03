@@ -162,7 +162,7 @@
       "sources": [
         {
           "file": "front-end/src/server/ws/insight.ts",
-          "find": "const actionableData = wsRoute(h, \"work\", async (d, _r, c) => ok(await tx(d, c, (t) => actionableFor(d, t, c.actor))));",
+          "find": "const actionableData = wsRoute(h, \"work\", async (d, _r, c) => {",
           "what": "GET ws/data/actionable (module work)"
         },
         {

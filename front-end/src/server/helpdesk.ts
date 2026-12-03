@@ -8,6 +8,7 @@ import type { Ctx, Req, Res } from "./core";
 import type { Db, Tx } from "./db";
 import { auditArgs, auditSql } from "./directory";
 import { sendMail } from "./mail";
+import { guardStandIn } from "./connGuard";
 import type { AuditRow, Deps, Profile, Store } from "./types";
 
 export type QStatus = "Open" | "Answered" | "Closed";
@@ -100,7 +101,7 @@ export class PgHelpDesk implements HelpDesk {
 /** In-memory help desk for the server tests (the same rules as the database policies). */
 export class MemoryHelpDesk implements HelpDesk {
   list: HelpQ[] = [];
-  constructor(private store: Store) {}
+  constructor(private store: Store) { guardStandIn(this, "help"); } // a second connection inside a unit of work is refused (connGuard.ts)
   private copy = (x: HelpQ): HelpQ => ({ ...x, messages: x.messages.map((m) => ({ ...m })) });
   async ask(tenantId: string, userId: string, a: { company: string; asker: string; topic: string; subject: string; body: string }, at: number, entry: (ref: string) => AuditRow) {
     const id = randomUUID();

@@ -47,7 +47,9 @@ export function analyse(commitments: Commitment[]) {
 
 export function commitmentRoutes(h: WsHelpers) {
   const tx = <T,>(d: Deps, c: { actor: Actor }, w: (t: WsTx) => Promise<T>) => d.ws.tx(c.actor, d.now(), w);
-  const active = async (t: WsTx) => (await t.list<Incident>("incident")).find((x) => !x.data.closedAt) ?? null;
+  /** The active incident: the oldest one not closed (it has no closing time), however many incidents there are (paging: a targeted read,
+   *  never the oldest 5,000 of a list). */
+  const active = async (t: WsTx) => (await t.find<Incident>("incident", { closedAt: null }))[0] ?? null;
 
   const data = wsRoute(h, "commitments", async (d, _r, c) => ok(await tx(d, c, async (t) => {
     const inc = await active(t);

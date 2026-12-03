@@ -5,6 +5,7 @@ import { newSecret, otpauthUri, verifyTotp } from "@/lib/totp";
 import { createHash } from "node:crypto";
 import { anchorCheck, headCheck, type ChainCheck, type ExpectedHead } from "@/lib/auditHead";
 import { randomId, sha256Hex } from "./crypto";
+import { chainFree } from "./connGuard";
 import type { AuthProvider, NoticeRow, PasskeyRow, Profile, RecoveryRow, SessionRow, Store, AuditRow } from "./types";
 
 const ZERO = "0".repeat(64);
@@ -106,7 +107,9 @@ export class MemoryStore implements Store {
     for (const x of this.feed(u, tenantId)) if (x.readAt == null && (ids === "all" || ids.includes(x.id))) { x.readAt = at; n++; }
     return n;
   }
-  async audit(a: AuditRow) { this.auditLog.push(a); this.seal(a); }
+  /** An entry written for a company whose workspace unit of work is open in this call chain, from outside it (the REST client is another
+   *  connection), would wait for that unit of work's chain lock in the database (migration 0024): refused here (connGuard.ts). */
+  async audit(a: AuditRow) { chainFree("store.audit", a.tenantId); this.auditLog.push(a); this.seal(a); }
   /* A hash chain per scope as the database keeps it (GAP-069): each entry's number and hash, and the head (audit_chain). Removing entries
      from auditLog leaves the head where it was, as deleting rows leaves audit_chain; a rolled-back unit of work uses truncateAudit. */
   private sealed = new WeakMap<AuditRow, { n: number; hash: string; prev: string }>();

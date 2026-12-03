@@ -14,7 +14,7 @@ import {
 import { approvalBlock, reasonBlock } from "@/lib/rules";
 import { unwindEmergency, unwoundText } from "@/lib/policyEmergency";
 import type { Deps } from "../types";
-import { approvalsView, invalid, membersOf, modAllowed, missing, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
+import { approvalsView, invalid, membersOf, modAllowed, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
 import { assertNotFrozen, auditorScope, scopeGuard, withoutMemberIds } from "./audits";
 import { actsAs, delegationsOf, sweepDelegations } from "./delegation";
 import { isoUtc, type Actor, type Rec, type WsTx } from "./store";
@@ -149,9 +149,9 @@ export function policyRoutes(h: WsHelpers) {
   /** For an auditor, a policy outside their scope (not shared with a live engagement of theirs) does not exist: answered before any other check. */
   const hide = async (d: Deps, c: { actor: Actor }, id: string) => { if (c.actor.role === "auditor") await tx(d, c, (t) => scopeGuard(t, "policies", id, "Policy")); };
 
-  const data = wsRoute(h, "policies", async (d, _r, c) => ok(await tx(d, c, async (t) => {
+  const data = wsRoute(h, "policies", async (d, _r, c) => { const members = await membersOf(d, c.actor); return ok(await tx(d, c, async (t) => { // members: before the unit of work (connGuard.ts)
     await lapseEmergencies(t); await sweepApprovals(t, EMG); await sweepDelegations(t);
-    const members = await membersOf(d, c.actor); const names = new Map(members.map((m) => [m.id, m.name]));
+    const names = namesOf(members);
     const acks = (await t.list<Ack>("policy-ack")).map((x) => x.data); const manager = ["admin", "owner"].includes(c.actor.role);
     const scope = await auditorScope(t); // an auditor: only what is shared with them
     const policies = (await t.list<Policy>("policy")).filter((x) => !scope || scope.policies.has(x.id)).map((x) => {
@@ -163,7 +163,7 @@ export function policyRoutes(h: WsHelpers) {
     const mine: Record<string, { at: string; ver: string }> = {};
     for (const a of acks) if (a.userId === c.actor.id) mine[a.policyId] = { at: a.at, ver: a.ver };
     return { policies, acks: mine, approvals: manager ? await approvalsView(t, EMG, names) : [], delegations: await delegationsOf(t, c.actor.id) };
-  })));
+  })); });
 
   const create = wsRoute(h, "policies", async (d, r, c) => {
     refuse(roleBlock(c.actor.role, "creating a policy", "admin", "owner"));
@@ -207,6 +207,7 @@ export function policyRoutes(h: WsHelpers) {
     // people chosen in a dialog are resolved before the unit of work
     const named = what === "submit" || what === "approver" ? await adminOrOwner(d, me, { id: r.body.approverId, name: r.body.approver }, "Choose an approver with the admin or owner role.")
       : what === "owner" ? await adminOrOwner(d, me, { id: r.body.successorId, name: r.body.successor }, "Choose a successor with the admin or owner role.") : null;
+    const everyone = what === "remind" ? await membersOf(d, me) : []; // and the people a reminder goes to (connGuard.ts)
     return tx(d, c, async (t) => {
       await lapseEmergencies(t);
       const rec = await policy(t, id); const p = rec.data; const w = work(p);
@@ -298,7 +299,7 @@ export function policyRoutes(h: WsHelpers) {
         // paging phase 1b: this version's acknowledgements, every one (read by policy and version), never the oldest 5,000 of a list
         const acked = new Set<string>();
         await t.scan<Ack>("policy-ack", { policyId: p.id, ver: l!.ver }, (b) => { for (const a of b) if (a.data.policyId === p.id && a.data.ver === l!.ver) acked.add(a.data.userId); });
-        const out = (await membersOf(d, me)).filter((m) => !acked.has(m.id));
+        const out = everyone.filter((m) => !acked.has(m.id));
         for (const m of out) await t.notify(m.id, `Please read and acknowledge policy ${p.id} ${p.name} v${l!.ver}.`);
         p.lastRemindedAt = t.now; await save(t, rec);
         await t.audit("policy.acceptance.reminded", `${p.id} v${l!.ver}, ${out.length} outstanding`, "Policy");

@@ -18,12 +18,12 @@
      overwritten by hand in Controls, and a Pass not refreshed for 3 days needs data again.
    - Everything is in the company's own audit log, never a secret or token. */
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import type { ApprovalRow } from "../directory";
+import type { ApprovalRow, MemberRow } from "../directory";
 import { budget, httpsNet, newKeyPair, ProviderError } from "../integrations/net";
 import { integrationEnv, PROVIDERS, providerOf, type Account, type Check, type Config, type IntegrationEnv, type SyncOut } from "../integrations/providers";
 import type { Deps } from "../types";
 import { followTests, type Test } from "./assurance";
-import { approvalsView, invalid, missing, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
+import { approvalsView, invalid, missing, nameTakenIn, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
 import { pendingOf, registerFourEyes } from "./foureyes";
 import { WsConflict, type Actor, type WsTx } from "./store";
 import { seal, unseal } from "./webhooks";
@@ -57,11 +57,16 @@ registerFourEyes(KIND, { mod: "integrations", apply: async (d, t, ap: ApprovalRo
   await t.audit("integration.connected", `${c.label} (${c.id}; approved by ${by}; requested by ${ap.requestedByName})`, "System");
 } });
 
+/** Providers whose sync is checked for the accounts of people who left the company. */
+const LEAVERS = ["okta", "entra", "google"];
+/** Who left the company (the leavers check) and the admins a failed sync notifies, read before the sync's unit of work (connGuard.ts). */
+interface SyncPeople { left: MemberRow[]; admins: MemberRow[] }
+
 /** Writes a sync's results: automated tests (System), the account list, discovery, the run and the connection's health. */
-async function record(d: Deps, t: WsTx, c: Connection, out: SyncOut | null, error: ProviderError | null, system: boolean) {
+async function record(t: WsTx, c: Connection, out: SyncOut | null, error: ProviderError | null, system: boolean, people: SyncPeople) {
   const prov = providerOf(c.provider)!; let checks: Check[] = out?.checks ?? [];
-  if (out && ["okta", "entra", "google"].includes(c.provider)) { // people who left the company in Selvara and are still active in the provider
-    const gone = new Map((await d.dir.members(t.actor.tenantId, t.actor.id, "Removed")).map((m) => [m.email.toLowerCase(), m.person]));
+  if (out && LEAVERS.includes(c.provider)) { // people who left the company in Selvara and are still active in the provider
+    const gone = new Map(people.left.map((m) => [m.email.toLowerCase(), m.person]));
     const still = out.accounts.filter((a) => a.status === "Active" && a.email && gone.has(a.email));
     checks = [...checks, { key: `${c.provider}-leavers`, name: `No ${prov.name} account of a person who left is still active`, logic: "Accounts of people removed from the company in Selvara are suspended or deleted in the provider.", result: still.length ? "Fail" : "Pass",
       items: still.length ? still.slice(0, 20).map((a) => ({ item: `${a.email}: left the company, account still active`, result: "Fail" })) : [{ item: gone.size ? `${gone.size} people who left checked` : "Nobody has left the company in Selvara yet", result: "Pass" }], note: `${still.length} still active.` }];
@@ -94,22 +99,37 @@ async function record(d: Deps, t: WsTx, c: Connection, out: SyncOut | null, erro
   const pass = checks.filter((x) => x.result === "Pass").length, fail = checks.filter((x) => x.result === "Fail").length, needs = checks.filter((x) => x.result === "Needs data").length;
   const runId = `SYNC-${await t.next("integration-run", 0)}`;
   await t.insert("integration-run", runId, { id: runId, conn: c.id, at: t.now, by: system ? "System" : t.actor.name, ok: !error, error: error?.message, pass, fail, needs, counts: out?.counts ?? {} } satisfies Run);
-  const runs = (await t.list<Run>("integration-run")).sort((a, b) => a.data.at - b.data.at); for (const x of runs.slice(0, Math.max(0, runs.length - 200))) await t.remove("integration-run", x.id, x.version); // the newest 200
+  await pruneRuns(t);
   const was = c.health;
   c.lastSyncAt = t.now; delete c.syncingUntil; c.health = error ? (error.status === 401 || error.status === 403 ? "Credential refused" : "Failing") : needs ? "Degraded" : "Healthy";
   if (out) { c.lastOkAt = t.now; c.counts = out.counts; c.label = out.label; delete c.lastError; } else c.lastError = error?.message;
   await t.audit(error ? "integration.sync_failed" : "integration.synced", error ? `${c.label} (${c.id}): ${error.message}` : `${c.label} (${c.id}): ${pass} pass, ${fail} fail, ${needs} need data`, "System", system);
-  if (error && was !== c.health) for (const m of await d.dir.members(t.actor.tenantId, t.actor.id, "Active")) if (m.role === "admin") await t.notify(m.userId, `Integration ${c.label.slice(0, 60)} could not sync: ${error.message.slice(0, 160)}`);
+  if (error && was !== c.health) for (const m of people.admins) await t.notify(m.userId, `Integration ${c.label.slice(0, 60)} could not sync: ${error.message.slice(0, 160)}`);
   await followTests(t, touched);
+}
+/** The company's newest RUNS_KEEP runs stay; older ones are removed, oldest first (a run's time is when it was written, so the store's order
+ *  is the runs' order). Paging: counted, and read a batch at a time, never the oldest 5,000 of a list; at most RUNS_PRUNE_MAX go in one sync
+ *  (more, left from before, go at the next ones). */
+const RUNS_KEEP = 200; const RUNS_PRUNE_MAX = 5000;
+async function pruneRuns(t: WsTx) {
+  const extra = Math.min((await t.count("integration-run")) - RUNS_KEEP, RUNS_PRUNE_MAX); if (extra <= 0) return;
+  let gone = 0;
+  await t.scan<Run>("integration-run", {}, async (b) => {
+    for (const x of b) { if (gone >= extra) return false; await t.remove("integration-run", x.id, x.version); gone++; }
+    return gone < extra;
+  }, { batch: 1000 });
 }
 /** Applications people use: AI ones become discovered (shadow) AI, unless dismissed or registered; the others are matched to vendors'
  *  "Discovered applications" (whole words; assigned in an identity provider = sanctioned, authorised by people themselves = not). */
 const slug = (n: string) => n.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "app";
 async function discover(t: WsTx, c: Connection, source: string, apps: { name: string; users: number | null }[]) {
-  const known = new Set([...(await t.list<{ name: string }>("ai-shadow")).map((x) => x.data.name.toLowerCase()), ...(await t.list<{ name: string }>("ai-system")).map((x) => x.data.name.toLowerCase())]);
+  // what discovery already knows: a shadow AI or an AI system of the same name (without case), among every record (paging: looked up by
+  // name, never the oldest 5,000 of a list), and what this sync added
+  const known = new Set<string>();
+  const isKnown = async (name: string) => known.has(name.toLowerCase()) || (await nameTakenIn(t, "ai-shadow", {}, name)) || (await nameTakenIn(t, "ai-system", {}, name));
   let found = 0;
   for (const a of apps.filter((x) => AI_APP.test(x.name)).slice(0, 50)) {
-    if (known.has(a.name.toLowerCase()) || (await t.get("ai-shadow-dismissed", slug(a.name)))) continue; known.add(a.name.toLowerCase());
+    if ((await isKnown(a.name)) || (await t.get("ai-shadow-dismissed", slug(a.name)))) continue; known.add(a.name.toLowerCase());
     const id = `SH-${String(await t.next("ai-shadow", 0)).padStart(2, "0")}`;
     await t.insert("ai-shadow", id, { id, name: a.name.slice(0, 120), found: `${source} (${c.label})`.slice(0, 120), where: c.provider === "github" ? "GitHub App on the organisation" : "Single sign-on or authorised app", data: a.users ? `${a.users} people` : "People's accounts", risk: "Unregistered AI" });
     found++;
@@ -119,7 +139,8 @@ async function discover(t: WsTx, c: Connection, source: string, apps: { name: st
 }
 async function vendorApps(t: WsTx, c: Connection, apps: { name: string; users: number | null }[]) {
   const sanctioned = c.provider === "okta" || c.provider === "entra"; let changed = 0;
-  for (const v of await t.list<{ name: string; apps: { name: string; users: number | string; sanctioned: boolean; source?: string }[] }>("vendor")) {
+  // every vendor, a batch at a time (paging: never the oldest 5,000 of a list; more than the scan's maximum is refused)
+  await t.scan<{ name: string; apps: { name: string; users: number | string; sanctioned: boolean; source?: string }[] }>("vendor", {}, async (b) => { for (const v of b) {
     const n = v.data.name.trim(); if (n.length < 3) continue;
     const re = new RegExp(`(^|[^\\p{L}\\p{N}])${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^\\p{L}\\p{N}])`, "iu");
     const hits = apps.filter((a) => re.test(a.name)).slice(0, 20).map((a) => ({ name: a.name, users: a.users ?? "—", sanctioned, source: c.id }));
@@ -127,7 +148,7 @@ async function vendorApps(t: WsTx, c: Connection, apps: { name: string; users: n
     if (JSON.stringify(next) === JSON.stringify(v.data.apps ?? [])) continue;
     v.data.apps = next;
     try { await t.update("vendor", v.id, v.data, v.version); changed++; } catch (e) { if (!(e instanceof WsConflict)) throw e; } // edited meanwhile: matched at the next sync
-  }
+  } }, { batch: 1000 });
   if (changed) await t.audit("vendor.apps.discovered", `${changed} vendors' discovered applications updated by ${c.label}`, "Vendor", true);
 }
 
@@ -151,18 +172,24 @@ export function integrationRoutes(h: WsHelpers) {
     let out: SyncOut | null = null; let error: ProviderError | null = null;
     try { out = await providerOf(c0.provider)!.sync(ctxOf(d), { ...c0.config, externalId: c0.externalId ?? "", privateKey: c0.sealedKey ?? "", kid: c0.config.kid ?? "" }); }
     catch (e) { error = e instanceof ProviderError ? e : new ProviderError("The provider's answer could not be read."); }
+    const people: SyncPeople = {
+      left: out && LEAVERS.includes(c0.provider) ? await d.dir.members(actor.tenantId, actor.id, "Removed") : [],
+      admins: error ? (await d.dir.members(actor.tenantId, actor.id, "Active")).filter((m) => m.role === "admin") : [],
+    };
     return d.ws.tx(actor, d.now(), async (t) => {
       const rec = await load(t, id); if (rec.data.status !== "Connected") invalid("The integration was disconnected during the sync.");
-      await record(d, t, rec.data, out, error, system);
+      await record(t, rec.data, out, error, system, people);
       await t.update("integration", rec.id, rec.data, rec.version);
       return { ok: !error, error: error?.message, health: rec.data.health };
     });
   }
 
-  const data = route(async (d, _r, c) => ok(await tx(d, c, async (t) => {
+  const data = route(async (d, _r, c) => {
+    const members = await d.dir.members(c.actor.tenantId, c.actor.id); // read before the unit of work (connGuard.ts)
+    return ok(await tx(d, c, async (t) => {
     await sweepApprovals(t, [KIND]);
     const env = envOf(d); const pend = await pendingOf(t, [KIND]); const site = d.site.origin;
-    const members = await d.dir.members(c.actor.tenantId, c.actor.id); const byEmail = new Map(members.map((m) => [m.email.toLowerCase(), m]));
+    const byEmail = new Map(members.map((m) => [m.email.toLowerCase(), m]));
     const names = new Map(members.map((m) => [m.userId, m.person]));
     const conns = (await t.list<Connection>("integration")).map((x) => x.data).filter((x) => x.status !== "Disconnected" || x.lastSyncAt || x.connectedAt);
     const tests = (await t.list<Test>("test")).map((x) => x.data);
@@ -187,7 +214,8 @@ export function integrationRoutes(h: WsHelpers) {
       runs: (await t.list<Run>("integration-run")).map((x) => x.data).sort((a, b) => b.at - a.at).slice(0, 50).map((x) => ({ ...x, when: stamp(x.at) })),
       approvals: await approvalsView(t, [KIND], names),
     };
-  })));
+    }));
+  });
   /** Starts a connection: Selvara's own per-company values first (AWS external id, Okta key pair), so the admin can set up the provider side. */
   const start = route(async (d, r, c) => {
     const p = providerOf(str(r.path[2], 10)) ?? missing("Integration"); refuse(p!.ready(envOf(d)));

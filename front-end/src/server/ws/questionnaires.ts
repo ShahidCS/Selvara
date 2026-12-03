@@ -16,7 +16,7 @@
 import { createHash } from "node:crypto";
 import { answerVerifyBlock, isoDayOf, questionnaireWorkBlock } from "@/lib/rulesWs";
 import type { Deps } from "../types";
-import { approvalsView, invalid, membersOf, missing, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
+import { approvalsView, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
 import { acceptUpload, uploadLimitMb, type ScanRecord } from "../upload";
 import { uploadLimitBytes } from "@/lib/uploadPolicy";
 import { pendingOf, registerFourEyes } from "./foureyes";
@@ -71,11 +71,13 @@ export function questionnaireRoutes(h: WsHelpers) {
     return tx(d, c, async (t) => { await sweepApprovals(t, Q_KINDS); const rec = await load(t, r.path[2]); return ok(await fn(d, t, rec, r.body, r.path)); });
   });
 
-  const data = wsRoute(h, "questionnaires", async (d, _r, c) => ok(await tx(d, c, async (t) => {
+  const data = wsRoute(h, "questionnaires", async (d, _r, c) => {
+    const names = namesOf(questionnaireWorkBlock(c.actor.role) ? [] : await membersOf(d, c.actor)); // before the unit of work (connGuard.ts)
+    return ok(await tx(d, c, async (t) => {
     const assigned = (await t.list<VendorQuestionnaire>("vendor-questionnaire")).map((x) => x.data).filter((x) => x.contactId === c.actor.id).reverse();
     if (questionnaireWorkBlock(c.actor.role)) return { questionnaires: [], answers: [], docs: [], approvals: [], assigned, filesConfigured: false }; // the Vendor role: only what was sent to them
     await sweepApprovals(t, Q_KINDS);
-    const names = new Map((await membersOf(d, c.actor)).map((m) => [m.id, m.name])); const pending = await pendingOf(t, Q_KINDS);
+    const pending = await pendingOf(t, Q_KINDS);
     return {
       questionnaires: (await t.list<Questionnaire>("questionnaire")).map((x) => qView(x.data, pending)).reverse(),
       answers: (await t.list<Answer>("answer")).map((x) => x.data).reverse(),
@@ -83,7 +85,8 @@ export function questionnaireRoutes(h: WsHelpers) {
       docs: (await t.list<KbDoc>("kb-doc")).map(({ data: { path: _p, ...x } }) => (void _p, { ...x, can: fileCan("kb", c.actor.role) })).reverse(),
       approvals: await approvalsView(t, Q_KINDS, names), assigned, filesConfigured: d.files.configured, uploadMax: uploadLimitBytes(await uploadLimitMb(t)),
     };
-  })));
+    }));
+  });
   const create = wsRoute(h, "questionnaires", async (d, r, c) => {
     refuse(questionnaireWorkBlock(c.actor.role));
     const name = txt(r.body.name, 160); if (!name) invalid("Name is required.");
