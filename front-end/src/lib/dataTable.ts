@@ -91,3 +91,46 @@ export const toggleOne = (id: string, selected: readonly string[]): string[] => 
 
 /** CSV for "Export selected": every cell goes through the shared `csvCell` (quoting and the spreadsheet formula-injection guard). */
 export const toCsv = (head: string[], rows: (string | number)[][]): string => [head, ...rows].map((r) => r.map(csvCell).join(",")).join("\r\n");
+
+/* ---------- paging phase 2: a table whose rows come a page at a time from the server (GET /api/ws/query/<dataset>) ---------- */
+/** The largest page the server answers (server/ws/store.ts PAGE_MAX): a larger page size is asked for as this. */
+export const SERVER_PAGE_MAX = 100;
+/** What the server filters by: the table's tab, search and filters (only those set), and its page size. */
+export interface ServerView { tab: string | null; q: string; filters: Record<string, string>; limit: number }
+/** One page as the server answers it (server/ws/query.ts QueryAnswer). */
+export interface ServerPage<T> { rows: T[]; next: string | null; limit: number; total: number; matched: number; tabs: Record<string, number> | null; kpis: Record<string, number> }
+export function serverViewOf(st: Pick<TableState, "tab" | "q" | "filters" | "size">): ServerView {
+  const filters = Object.fromEntries(Object.entries(st.filters || {}).filter(([, v]) => v && v !== ALL).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+  return { tab: st.tab && st.tab !== ALL ? st.tab : null, q: (st.q || "").trim().replace(/\s+/g, " "), filters, limit: Math.max(1, Math.min(SERVER_PAGE_MAX, Math.floor(st.size) || 1)) };
+}
+/** The query string for one page: the view and where the page starts (the `next` of the page before; none for the first page). */
+export function serverQuery(v: ServerView, cursor: string | null): string {
+  const q = new URLSearchParams(); q.set("limit", String(v.limit));
+  if (v.tab) q.set("tab", v.tab);
+  if (v.q) q.set("q", v.q);
+  for (const [k, x] of Object.entries(v.filters)) q.set(k, x);
+  if (cursor) q.set("cursor", cursor);
+  return q.toString();
+}
+/** Loads one page of a server list (the dataset and the query string). */
+export type ServerFetch<T> = (dataset: string, query: string, signal?: AbortSignal) => Promise<ServerPage<T>>;
+/** Walks a server list by its cursors: page 1 starts at the beginning and each page's `next` is where the page after it starts, so only the
+ *  pages reached so far and the one after them can be shown; a page further on loads the furthest one reachable. A new view (another tab,
+ *  search, filter or page size) starts again from page 1, and so does a cursor the server no longer accepts (400), once. */
+export class ServerPager<T> {
+  private key = ""; private cursors: (string | null)[] = [null];
+  constructor(private readonly fetchPage: ServerFetch<T>) {}
+  async load(dataset: string, v: ServerView, page: number, signal?: AbortSignal): Promise<{ page: number; reach: number; ans: ServerPage<T> }> {
+    const key = JSON.stringify([dataset, v]); if (key !== this.key) { this.key = key; this.cursors = [null]; }
+    const at = Math.max(1, Math.min(Math.floor(page) || 1, this.cursors.length)); const cursor = this.cursors[at - 1];
+    let ans: ServerPage<T>;
+    try { ans = await this.fetchPage(dataset, serverQuery(v, cursor), signal); }
+    catch (e) {
+      if (!cursor || (e as { status?: number } | null)?.status !== 400 || key !== this.key) throw e;
+      this.cursors = [null]; return this.load(dataset, v, 1, signal);
+    }
+    if (key !== this.key) return { page: at, reach: at, ans }; // the view changed meanwhile: its own cursors stay as they are
+    if (ans.next) this.cursors[at] = ans.next; else this.cursors.length = at;
+    return { page: at, reach: this.cursors.length, ans };
+  }
+}
