@@ -17,6 +17,8 @@ const REVIEWED = new Set([
   "SEL",                                        // ws/store.ts: a constant select list (a record with its stamps, 0025)
   "PCOLS",                                      // platstore.ts: a constant column list (a platform record with its stamps, 0025)
   "c.sql",                                      // ws/store.ts (paging phase 1a): a where compiled by ws/fields.ts compileWhere: " and <reviewed field expression> <fixed operator> $n" only (tests/unit/wsReads.test.ts)
+  "group.sql",                                  // ws/store.ts countBy (paging phase 2): the expression of a reviewed text or bool field (ws/fields.ts groupField), named in code
+  "counts",                                     // ws/store.ts countMany (paging phase 2): ", count(*) filter (where true<x.sql>) as n<i>" per distinct named count with conditions, each a compileWhere output with its own numbered parameters
 ]);
 const SRC = path.resolve(__dirname, "../../src/server");
 const files = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(path.join(d, e.name)) : e.name.endsWith(".ts") ? [path.join(d, e.name)] : []));

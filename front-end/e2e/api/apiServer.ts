@@ -3,7 +3,7 @@
    page.route, so the production build's screens (NEXT_PUBLIC_API_MODE=http) are exercised against the real routes, their checks and their
    answers' shapes, with no database, no Supabase and no secret. Test-only: never imported by the app. Synthetic people and company only. */
 import { expect, type Page, type Route } from "@playwright/test";
-import { COOKIE, handle, type Req } from "@/server/core";
+import { COOKIE, handle, queryOf, type Req } from "@/server/core";
 import { MemoryAuth, MemoryStore } from "@/server/memory";
 import { MemoryDirectory } from "@/server/directory";
 import { MemoryPlatform } from "@/server/platform";
@@ -40,7 +40,7 @@ export class ApiServer {
       site: { origin, rpId: host }, secret: "e2e-harness-secret-not-a-real-one-0123456789", now: () => Date.now(), mail: null, payments: null, cronSecret: null };
   }
   async call(method: string, path: string, body: Record<string, unknown> = {}, cookie?: string, headers: Record<string, string> = {}) {
-    const r: Req = { method, path: path.split("?")[0].split("/").filter(Boolean).map(decodeURIComponent), body, ip: "198.51.100.7", cookies: cookie ? { [COOKIE]: cookie } : {},
+    const r: Req = { method, path: path.split("?")[0].split("/").filter(Boolean).map(decodeURIComponent), query: queryOf(path), body, ip: "198.51.100.7", cookies: cookie ? { [COOKIE]: cookie } : {},
       headers: { origin: this.origin, "content-type": "application/json", "user-agent": "Mozilla/5.0 Chrome/140", ...headers } };
     return handle(this.d, r);
   }
@@ -66,7 +66,7 @@ export class ApiServer {
     let jar = cookie;
     await page.route("**/api/**", async (route: Route) => {
       const req = route.request(); const url = new URL(req.url());
-      const path = url.pathname.replace(/^\/api\//, "");
+      const path = url.pathname.replace(/^\/api\//, "") + url.search; // paging phase 2: the query string goes along (call() splits it off the path)
       let body: Record<string, unknown> = {};
       const raw = req.postData();
       if (raw) { try { const v = JSON.parse(raw); body = v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch { body = {}; } }

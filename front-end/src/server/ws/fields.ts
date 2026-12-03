@@ -6,11 +6,16 @@
    Field types: `text` compares `w.data ->> '<key>'` (missing and JSON null are null), `bool` is a fixed predicate (true, false, or null when
    the value it reads is missing), `json` is `w.data -> '<key>'` for jsonb containment (`@>`) only. Paging phase 1b: `num` is a JSON number
    (anything else is null) compared by range, a text field may be one level down (`w.data -> '<a>' ->> '<b>'`) or lower-cased, and a text
-   field is also compared by range in code-point order (`collate "C"`, ISO days and instants). */
+   field is also compared by range in code-point order (`collate "C"`, ISO days and instants).
+   Paging phase 2: the record's own id (`w.id`, the row's key), two reviewed computed fields (an issue's due date is a day; a risk's current
+   rating band), and three ways to combine conditions for the dataset query layer (ws/query.ts): `$and` and `$or` (lists of wheres), a
+   case-insensitive substring (`{ has }`, search) and `{ notIn }`. Field names in a where still come only from code (ws/query.ts declares
+   them per dataset); a request's text is only ever a value. */
 
 type Obj = Record<string, unknown>;
 export type FieldType = "text" | "bool" | "json" | "num";
-export interface FieldDef { readonly type: FieldType; readonly sql: string; readonly get: (data: Obj) => unknown }
+/** `get` reads the same value in memory: from the record's data, or (`rowId`) the record's id. */
+export interface FieldDef { readonly type: FieldType; readonly sql: string; readonly get: (data: Obj, id?: string) => unknown }
 
 /** Marks a value that `w.data ->> key` would give as JSON text (an object or array): it never equals a compared text in the stand-in (the
  *  database would compare its JSON text; no caller compares one). */
@@ -50,6 +55,39 @@ function json(key: string, sql: string): FieldDef {
 }
 /** A fixed predicate (reviewed SQL) and the same test in memory; null when the value it reads is missing (SQL null). */
 function bool(sql: string, get: (d: Obj) => boolean | null): FieldDef { return { type: "bool", sql, get }; }
+/** Paging phase 2: the record's own id (the row's key, `w.id`, compared in code-point order as `collate "C"`), never a value from its data. */
+function rowId(sql: string): FieldDef {
+  if (sql !== "w.id") throw new Error("fields.ts: the row id is w.id");
+  return { type: "text", sql, get: (_d, id) => id ?? null };
+}
+/** Paging phase 2: a reviewed text value computed in SQL from the record's own fields (a CASE over typed reads), and the same in memory. */
+function computed(sql: string, get: (d: Obj) => string | null): FieldDef { return { type: "text", sql, get }; }
+/** Paging phase 2: a reviewed number computed in SQL from the record's own number fields, and the same in memory (null when it cannot be). */
+function computedNum(sql: string, get: (d: Obj) => number | null): FieldDef { return { type: "num", sql, get }; }
+
+/** A JSON number as the database reads it under `jsonb_typeof(...) = 'number'`: anything else is missing. */
+const numOf = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+/** The SQL of one numeric field of the record, or null when it is not a JSON number (the same guard as `num`). */
+const NUM_SQL = (k: string) => `(case when jsonb_typeof(w.data -> '${k}') = 'number' then (w.data ->> '${k}')::numeric end)`;
+/** An ISO day (YYYY-MM-DD, ASCII digits), as rulesWs issueDueText tests it before counting days. */
+const ISO_DAY = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
+/** A risk's current likelihood (`cl`, `l`, `rl`) or impact (`ci`, `i`, `ri`) as the register reads it: lib/riskData.ts riskNorm fills a
+ *  missing current value with the inherent one less one but at least the residual one, then sCur takes `cl || l`. So: the stored current
+ *  number unless it is 0; when it is not a number, max(residual, inherent − 1) unless that is 0 or cannot be computed; otherwise the inherent
+ *  number (null when that is missing too). Every risk the server writes stores all six as numbers 1 to 5; a stored text there (which the
+ *  browser would multiply as a number) is outside this mirror. */
+const curOf = (d: Obj, c: string, inh: string, res: string): number | null => {
+  const x = numOf(d[c]); const l = numOf(d[inh]); if (x !== null) return x !== 0 ? x : l;
+  const r = numOf(d[res]); const n = l !== null && r !== null ? Math.max(r, l - 1) : null; return n !== null && n !== 0 ? n : l;
+};
+const CUR_SQL = (c: string, inh: string, res: string) => `(case when ${NUM_SQL(c)} is not null then coalesce(nullif(${NUM_SQL(c)}, 0), ${NUM_SQL(inh)}) else coalesce(nullif(case when ${NUM_SQL(res)} is not null and ${NUM_SQL(inh)} is not null then greatest(${NUM_SQL(res)}, ${NUM_SQL(inh)} - 1) end, 0), ${NUM_SQL(inh)}) end)`;
+const CUR_L_SQL = CUR_SQL("cl", "l", "rl"); const CUR_I_SQL = CUR_SQL("ci", "i", "ri");
+/** The register's rating band of a score (lib/riskData.ts rband, ISO 27005 on a 5×5 scale): Extreme 20 to 25, High 11 to 19, Medium 6 to 10,
+ *  anything else Low (rband's own fallback, also for a score that cannot be computed). */
+export const bandOf = (s: number | null): string => (s === null ? "Low" : s >= 20 && s <= 25 ? "Extreme" : s >= 11 && s <= 19 ? "High" : s >= 6 && s <= 10 ? "Medium" : "Low");
+const curScore = (d: Obj): number | null => { const l = curOf(d, "cl", "l", "rl"); const i = curOf(d, "ci", "i", "ri"); return l === null || i === null ? null : l * i; };
+const CUR_SCORE_SQL = `(${CUR_L_SQL} * ${CUR_I_SQL})`;
+const CUR_BAND_SQL = `(case when ${CUR_SCORE_SQL} between 20 and 25 then 'Extreme' when ${CUR_SCORE_SQL} between 11 and 19 then 'High' when ${CUR_SCORE_SQL} between 6 and 10 then 'Medium' else 'Low' end)`;
 
 /** A level that may be privileged: it starts with "admin", or with "super" and later "admin", in any case. A superset of rulesWs
  *  `isPrivilegedLevel` (/^(super\s*admin|admin)/i, which matches only these ASCII letters): callers read these grants and decide with
@@ -69,6 +107,8 @@ export const WS_FIELDS: Readonly<Record<string, Readonly<Record<string, FieldDef
     userId: text("userId", "(w.data ->> 'userId')"),
     system: text("system", "(w.data ->> 'system')"),
     adminLike: bool("((w.data ->> 'level') ~* '^(super.*admin|admin)')", (d) => { const v = textOf(d.level); return v === null ? null : typeof v === "string" && ADMIN_LIKE.test(v); }),
+    /* paging phase 2: the account inventory's query (ws/query.ts "access") */
+    status: text("status", "(w.data ->> 'status')"), user: text("user", "(w.data ->> 'user')"), level: text("level", "(w.data ->> 'level')"),
   },
   "access-request": {
     userId: text("userId", "(w.data ->> 'userId')"),
@@ -96,7 +136,11 @@ export const WS_FIELDS: Readonly<Record<string, Readonly<Record<string, FieldDef
     result: text("result", "(w.data ->> 'result')"),
     syncedAt: num("syncedAt", "(case when jsonb_typeof(w.data -> 'syncedAt') = 'number' then (w.data ->> 'syncedAt')::numeric end)"),
   },
-  evidence: { controls: json("controls", "(w.data -> 'controls')"), reviewStatus: textAt("review", "status", "(w.data -> 'review' ->> 'status')") },
+  evidence: {
+    controls: json("controls", "(w.data -> 'controls')"), reviewStatus: textAt("review", "status", "(w.data -> 'review' ->> 'status')"),
+    /* paging phase 2: the evidence register's query (ws/query.ts "evidence"); `rowId` is an external auditor's shared ids */
+    rowId: rowId("w.id"), id: text("id", "(w.data ->> 'id')"), name: text("name", "(w.data ->> 'name')"), type: text("type", "(w.data ->> 'type')"), by: text("by", "(w.data ->> 'by')"),
+  },
   "evidence-request": {
     status: text("status", "(w.data ->> 'status')"),
     assigneeId: text("assigneeId", "(w.data ->> 'assigneeId')"),
@@ -124,12 +168,27 @@ export const WS_FIELDS: Readonly<Record<string, Readonly<Record<string, FieldDef
     pendingAcceptance: bool("(jsonb_typeof(w.data -> 'pendingAcceptance') = 'object')", (d) => (d.pendingAcceptance === undefined ? null : isObj(d.pendingAcceptance))),
     acceptanceUntil: textAt("acceptance", "until", "(w.data -> 'acceptance' ->> 'until')"),
     acceptanceLogged: bool("coalesce((w.data -> 'acceptance' ->> 'expiredLogged') = 'true', false)", (d) => isTrueText(at(d, "acceptance", "expiredLogged"))),
+    /* paging phase 2: the risk register's query (ws/query.ts "risks"): its filters, search and heat-map cells */
+    id: text("id", "(w.data ->> 'id')"), title: text("title", "(w.data ->> 'title')"), desc: text("desc", "(w.data ->> 'desc')"), cat: text("cat", "(w.data ->> 'cat')"),
+    team: text("team", "(w.data ->> 'team')"), jur: text("jur", "(w.data ->> 'jur')"),
+    l: num("l", NUM_SQL("l")), i: num("i", NUM_SQL("i")), rl: num("rl", NUM_SQL("rl")), ri: num("ri", NUM_SQL("ri")),
+    /** the current likelihood and impact as the register reads them (`curOf`): the heat map's "current" cells */
+    curL: computedNum(CUR_L_SQL, (d) => curOf(d, "cl", "l", "rl")), curI: computedNum(CUR_I_SQL, (d) => curOf(d, "ci", "i", "ri")),
+    /** the current rating band (owner decision 3 of phase 2: exact, computed from the stored scores; see `bandOf`) */
+    curBand: computed(CUR_BAND_SQL, (d) => bandOf(curScore(d))),
   },
   "risk-import": {
     approvalId: text("approvalId", "(w.data ->> 'approvalId')"),
     applied: bool("coalesce((w.data ->> 'applied') = 'true', false)", (d) => isTrueText(d.applied)),
   },
-  issue: { ownerId: text("ownerId", "(w.data ->> 'ownerId')"), status: text("status", "(w.data ->> 'status')") },
+  issue: {
+    ownerId: text("ownerId", "(w.data ->> 'ownerId')"), status: text("status", "(w.data ->> 'status')"),
+    /* paging phase 2: the issues list's query (ws/query.ts "issues"): severity, owner, search, and the due buckets from the stored due day */
+    sev: text("sev", "(w.data ->> 'sev')"), owner: text("owner", "(w.data ->> 'owner')"), id: text("id", "(w.data ->> 'id')"), title: text("title", "(w.data ->> 'title')"),
+    dueDate: text("dueDate", "(w.data ->> 'dueDate')"),
+    /** the due date is a day (issueDueText counts days only then; anything else is shown as written and is never overdue) */
+    dueIsDay: bool("coalesce((w.data ->> 'dueDate') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$', false)", (d) => { const v = textOf(d.dueDate); return typeof v === "string" && ISO_DAY.test(v); }),
+  },
   /** an incident that is not closed has no closing time (commitments.ts) */
   incident: { closedAt: num("closedAt", "(case when jsonb_typeof(w.data -> 'closedAt') = 'number' then (w.data ->> 'closedAt')::numeric end)") },
   "ai-system": {
@@ -166,13 +225,20 @@ export const WS_FIELDS: Readonly<Record<string, Readonly<Record<string, FieldDef
 /** A condition on one field: equal to a text, a boolean (bool fields) or null (missing or JSON null), one of some texts, anything but one
  *  text (`not`: a missing value counts as different, as `x !== "Closed"` does), or (json fields) containing a JSON value. Several fields are
  *  all required (and). Paging phase 1b: a range (`gt`, `gte`, `lt`, `lte`, one or two of them): numbers for a number field, texts for a text
- *  field (compared by code point, as `collate "C"`); a missing value is never in a range. */
+ *  field (compared by code point, as `collate "C"`); a missing value is never in a range.
+ *  Paging phase 2 (text fields): `notIn` (none of some texts; a missing value is none of them) and `has` (contains the text, ignoring case:
+ *  `strpos(lower(...), $n) > 0`, never a LIKE pattern; the value is lower-cased here, and the database's lower() and JavaScript's agree for
+ *  ASCII letters; owner decision 5 of phase 2: no accent folding). And two lists of wheres: `$and` (every one holds) and `$or` (at least one
+ *  holds), so a request's conditions are added to a scope and never replace one of its fields. */
 export interface WhereRange { gt?: number | string; gte?: number | string; lt?: number | string; lte?: number | string }
-export type WhereValue = string | boolean | null | { in: readonly string[] } | { not: string } | { contains: unknown } | WhereRange;
-export type Where = Readonly<Record<string, WhereValue>>;
-/** At most this many values in one `in`. */
+export type WhereValue = string | boolean | null | { in: readonly string[] } | { not: string } | { notIn: readonly string[] } | { has: string } | { contains: unknown } | WhereRange;
+export type Where = { readonly [field: string]: WhereValue | readonly Where[] | undefined; readonly $and?: readonly Where[]; readonly $or?: readonly Where[] };
+/** At most this many values in one `in` or `notIn`. */
 export const WHERE_IN_MAX = 1000;
-const JSON_MAX = 4000; const TEXT_BOUND_MAX = 200;
+/** Paging phase 2: at most this many wheres in one `$and` or `$or`, nested at most this deep, and this many conditions in all (the query layer
+ *  builds a where in code from a dataset's declared filters and at most a few search words; ws/query.ts bounds them first). */
+export const WHERE_LIST_MAX = 24; export const WHERE_DEPTH_MAX = 4; export const WHERE_TERMS_MAX = 128;
+const JSON_MAX = 4000; const TEXT_BOUND_MAX = 200; const HAS_MAX = 100;
 type RangeOp = keyof WhereRange;
 const RANGE_SQL: Readonly<Record<RangeOp, string>> = { gt: ">", gte: ">=", lt: "<", lte: "<=" };
 /** The bounds of a range value (one or two of gt, gte, lt, lte and nothing else), or null when `v` is not a range. */
@@ -192,63 +258,107 @@ export const cmpC = (a: string, b: string): number => {
   return a.length === b.length ? 0 : a.length < b.length ? -1 : 1;
 };
 
-/** What a where compiles to: " and <expr> <op> $n" fragments only (reviewed expressions, fixed operators, numbered parameters), the values
- *  for those parameters, and the same test for the stand-in. */
-export interface CompiledWhere { sql: string; args: unknown[]; test: (data: Obj) => boolean }
+/** What a where compiles to: " and <expr> <op> $n" fragments only (reviewed expressions, fixed operators, numbered parameters, and for `$or`
+ *  the fixed words `or` and `true` in parentheses), the values for those parameters, and the same test for the stand-in (on the record's data
+ *  and, for the `rowId` field, its id). */
+export interface CompiledWhere { sql: string; args: unknown[]; test: (data: Obj, id?: string) => boolean }
+type Test = (d: Obj, id?: string) => boolean;
 /** Compiles `where` for `kind`, numbering parameters from `$first`. Refuses (throws) an unknown kind or field, a value of the wrong type, an
- *  empty or oversized `in`, or a containment value that is not JSON. Never puts a value, or a name from `where`, into the SQL text. */
+ *  empty or oversized `in`, `notIn` or list, a containment value that is not JSON, or a where nested too deep or too large. Never puts a
+ *  value, or a name from `where`, into the SQL text. */
 export function compileWhere(kind: string, where: Where, first: number): CompiledWhere {
   const reg = Object.hasOwn(WS_FIELDS, kind) ? WS_FIELDS[kind] : null;
-  if (!where || typeof where !== "object" || Array.isArray(where)) throw new Error("where: an object of fields");
   if (!Number.isSafeInteger(first) || first < 1) throw new Error("where: parameters start at $1 or later");
-  const parts: string[] = []; const args: unknown[] = []; const tests: ((d: Obj) => boolean)[] = [];
+  const args: unknown[] = []; let terms = 0;
   /** Adds a value as the next parameter and returns its placeholder ($n): the only way a value reaches the statement. */
   const param = (v: unknown) => { args.push(v); return `$${first + args.length - 1}`; };
-  for (const name of Object.keys(where)) {
-    const f = reg && Object.hasOwn(reg, name) ? reg[name] : null;
-    if (!f) throw new Error(`where: ${String(kind).slice(0, 40)}.${name.slice(0, 40)} is not a reviewed field`);
-    const v = where[name];
-    if (f.type === "json") { // containment only: `w.data -> key` is JSON null (not SQL null) for a stored null, so `is null` would differ in memory
-      if (!v || typeof v !== "object" || !("contains" in v) || Object.keys(v).length !== 1) throw new Error(`where: ${kind}.${name} takes { contains }`);
-      const raw = JSON.stringify((v as { contains: unknown }).contains);
-      if (typeof raw !== "string" || raw.length > JSON_MAX) throw new Error(`where: ${kind}.${name} contains a JSON value`);
-      const want = JSON.parse(raw) as unknown;
-      parts.push(` and ${f.sql} @> ${param(raw)}::jsonb`); tests.push((d) => jsonContains(f.get(d), want));
-      continue;
-    }
-    if (v === null) { parts.push(` and ${f.sql} is null`); tests.push((d) => f.get(d) == null); continue; }
-    const range = rangeOf(v);
-    if (range) { // paging phase 1b: fixed operators; the bound is a parameter of the field's own type
-      if (f.type !== "num" && f.type !== "text") throw new Error(`where: ${kind}.${name} takes no range`);
-      for (const [op, x] of range) {
-        if (f.type === "num" ? typeof x !== "number" || !Number.isFinite(x) : typeof x !== "string" || x.length > TEXT_BOUND_MAX) throw new Error(`where: ${kind}.${name} takes a ${f.type === "num" ? "finite number" : "text"} bound`);
-        parts.push(f.type === "num" ? ` and ${f.sql} ${RANGE_SQL[op]} ${param(x)}::numeric` : ` and ${f.sql} collate "C" ${RANGE_SQL[op]} ${param(x)}::text`);
-        tests.push((d) => { const y = f.get(d); return f.type === "num" ? typeof y === "number" && inRange(op, y < (x as number) ? -1 : y > (x as number) ? 1 : 0) : typeof y === "string" && inRange(op, cmpC(y, x as string)); });
+  /** One where: its predicates (each a whole boolean expression), all required, and the same tests in memory. */
+  const one = (w: Where, depth: number): { preds: string[]; tests: Test[] } => {
+    if (!w || typeof w !== "object" || Array.isArray(w)) throw new Error("where: an object of fields");
+    if (depth > WHERE_DEPTH_MAX) throw new Error("where: nested too deep");
+    const preds: string[] = []; const tests: Test[] = [];
+    for (const name of Object.keys(w)) {
+      if (++terms > WHERE_TERMS_MAX) throw new Error("where: too many conditions");
+      const v = (w as Record<string, unknown>)[name];
+      if (name === "$and" || name === "$or") { // paging phase 2: a list of wheres, every one or at least one
+        if (!Array.isArray(v) || !v.length || v.length > WHERE_LIST_MAX) throw new Error(`where: ${name} takes 1 to ${WHERE_LIST_MAX} wheres`);
+        const parts = (v as Where[]).map((x) => one(x, depth + 1));
+        if (name === "$and") for (const p of parts) { preds.push(...p.preds); tests.push(...p.tests); }
+        else {
+          preds.push(`(${parts.map((p) => `(${p.preds.length ? p.preds.join(" and ") : "true"})`).join(" or ")})`);
+          tests.push((d, id) => parts.some((p) => p.tests.every((t) => t(d, id))));
+        }
+        continue;
       }
-      continue;
+      const f = reg && Object.hasOwn(reg, name) ? reg[name] : null;
+      if (!f) throw new Error(`where: ${String(kind).slice(0, 40)}.${name.slice(0, 40)} is not a reviewed field`);
+      if (f.type === "json") { // containment only: `w.data -> key` is JSON null (not SQL null) for a stored null, so `is null` would differ in memory
+        if (!v || typeof v !== "object" || !("contains" in v) || Object.keys(v).length !== 1) throw new Error(`where: ${kind}.${name} takes { contains }`);
+        const raw = JSON.stringify((v as { contains: unknown }).contains);
+        if (typeof raw !== "string" || raw.length > JSON_MAX) throw new Error(`where: ${kind}.${name} contains a JSON value`);
+        const want = JSON.parse(raw) as unknown;
+        preds.push(`${f.sql} @> ${param(raw)}::jsonb`); tests.push((d, id) => jsonContains(f.get(d, id), want));
+        continue;
+      }
+      if (v === null) { preds.push(`${f.sql} is null`); tests.push((d, id) => f.get(d, id) == null); continue; }
+      const range = rangeOf(v);
+      if (range) { // paging phase 1b: fixed operators; the bound is a parameter of the field's own type
+        if (f.type !== "num" && f.type !== "text") throw new Error(`where: ${kind}.${name} takes no range`);
+        for (const [op, x] of range) {
+          if (f.type === "num" ? typeof x !== "number" || !Number.isFinite(x) : typeof x !== "string" || x.length > TEXT_BOUND_MAX) throw new Error(`where: ${kind}.${name} takes a ${f.type === "num" ? "finite number" : "text"} bound`);
+          preds.push(f.type === "num" ? `${f.sql} ${RANGE_SQL[op]} ${param(x)}::numeric` : `${f.sql} collate "C" ${RANGE_SQL[op]} ${param(x)}::text`);
+          tests.push((d, id) => { const y = f.get(d, id); return f.type === "num" ? typeof y === "number" && inRange(op, y < (x as number) ? -1 : y > (x as number) ? 1 : 0) : typeof y === "string" && inRange(op, cmpC(y, x as string)); });
+        }
+        continue;
+      }
+      if (f.type === "num") throw new Error(`where: ${kind}.${name} takes null or a range`);
+      if (f.type === "bool") {
+        if (typeof v !== "boolean") throw new Error(`where: ${kind}.${name} takes true, false or null`);
+        preds.push(`${f.sql} = ${param(v)}::boolean`); tests.push((d, id) => f.get(d, id) === v);
+        continue;
+      }
+      if (typeof v === "string") { preds.push(`${f.sql} = ${param(v)}::text`); tests.push((d, id) => f.get(d, id) === v); continue; }
+      const keys = v && typeof v === "object" && !Array.isArray(v) ? Object.keys(v) : [];
+      if (keys.length === 1 && keys[0] === "not") {
+        const x = (v as { not: unknown }).not; if (typeof x !== "string") throw new Error(`where: ${kind}.${name} takes { not: text }`);
+        preds.push(`${f.sql} is distinct from ${param(x)}::text`); tests.push((d, id) => f.get(d, id) !== x);
+        continue;
+      }
+      if (keys.length === 1 && (keys[0] === "in" || keys[0] === "notIn")) {
+        const xs = (v as Record<string, unknown>)[keys[0]];
+        if (!Array.isArray(xs) || !xs.length || xs.length > WHERE_IN_MAX || !xs.every((x) => typeof x === "string")) throw new Error(`where: ${kind}.${name} takes 1 to ${WHERE_IN_MAX} texts`);
+        const set = new Set(xs as string[]);
+        if (keys[0] === "in") { preds.push(`${f.sql} = any(${param([...set])}::text[])`); tests.push((d, id) => { const x = f.get(d, id); return typeof x === "string" && set.has(x); }); }
+        else { // paging phase 2: none of them; a missing value is none of them (as `not` counts it different), so an unknown comparison is true
+          preds.push(`coalesce(${f.sql} <> all(${param([...set])}::text[]), true)`); tests.push((d, id) => { const x = f.get(d, id); return typeof x !== "string" || !set.has(x); });
+        }
+        continue;
+      }
+      if (keys.length === 1 && keys[0] === "has") { // paging phase 2: search, ignoring case; strpos, so % and _ are plain characters
+        const x = (v as { has: unknown }).has;
+        if (typeof x !== "string" || !x.length || x.length > HAS_MAX) throw new Error(`where: ${kind}.${name} takes { has: 1 to ${HAS_MAX} characters }`);
+        const want = x.toLowerCase();
+        preds.push(`strpos(lower(${f.sql}), ${param(want)}::text) > 0`); tests.push((d, id) => { const y = f.get(d, id); return typeof y === "string" && y.toLowerCase().includes(want); });
+        continue;
+      }
+      throw new Error(`where: ${kind}.${name} takes a text, null, { in }, { notIn }, { not } or { has }`);
     }
-    if (f.type === "num") throw new Error(`where: ${kind}.${name} takes null or a range`);
-    if (f.type === "bool") {
-      if (typeof v !== "boolean") throw new Error(`where: ${kind}.${name} takes true, false or null`);
-      parts.push(` and ${f.sql} = ${param(v)}::boolean`); tests.push((d) => f.get(d) === v);
-      continue;
-    }
-    if (typeof v === "string") { parts.push(` and ${f.sql} = ${param(v)}::text`); tests.push((d) => f.get(d) === v); continue; }
-    if (v && typeof v === "object" && "not" in v && Object.keys(v).length === 1) {
-      const x = v.not; if (typeof x !== "string") throw new Error(`where: ${kind}.${name} takes { not: text }`);
-      parts.push(` and ${f.sql} is distinct from ${param(x)}::text`); tests.push((d) => f.get(d) !== x);
-      continue;
-    }
-    if (v && typeof v === "object" && "in" in v && Object.keys(v).length === 1 && Array.isArray(v.in)) {
-      const xs = v.in;
-      if (!xs.length || xs.length > WHERE_IN_MAX || !xs.every((x) => typeof x === "string")) throw new Error(`where: ${kind}.${name} takes 1 to ${WHERE_IN_MAX} texts`);
-      const set = new Set(xs); parts.push(` and ${f.sql} = any(${param([...set])}::text[])`);
-      tests.push((d) => { const x = f.get(d); return typeof x === "string" && set.has(x); });
-      continue;
-    }
-    throw new Error(`where: ${kind}.${name} takes a text, null, { in } or { not }`);
-  }
-  return { sql: parts.join(""), args, test: (d) => tests.every((t) => t(d)) };
+    return { preds, tests };
+  };
+  const top = one(where, 0);
+  return { sql: top.preds.map((p) => ` and ${p}`).join(""), args, test: (d, id) => top.tests.every((t) => t(d, id)) };
+}
+
+/** Paging phase 2: a field `countBy` may group by: a reviewed text or bool field of `kind` (named in code, never by a request). */
+export function groupField(kind: string, name: string): FieldDef {
+  const reg = Object.hasOwn(WS_FIELDS, kind) ? WS_FIELDS[kind] : null; const f = reg && Object.hasOwn(reg, name) ? reg[name] : null;
+  if (!f || (f.type !== "text" && f.type !== "bool")) throw new Error(`where: ${String(kind).slice(0, 40)}.${String(name).slice(0, 40)} is not a reviewed field to group by`);
+  return f;
+}
+/** A record's value of a grouped field as the database returns it: a text, a boolean or null. A JSON object or array in a text field (the
+ *  server never writes one there) is grouped as "(JSON)" here, where the database would group it under its JSON text. */
+export function groupValue(f: FieldDef, d: Obj, id: string): string | boolean | null {
+  const v = f.get(d, id); return v === NOT_TEXT ? "(JSON)" : typeof v === "string" || typeof v === "boolean" ? v : null;
 }
 
 /** jsonb containment (`a @> b`) as Postgres defines it: objects contain the pairs asked for (recursively), arrays contain every element asked

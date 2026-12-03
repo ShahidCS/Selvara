@@ -258,6 +258,16 @@
           "file": "front-end/src/server/ws/common.ts",
           "find": "if (c.a.platform || !c.a.company) return err(403, \"Not permitted.\");",
           "what": "every workspace route refuses platform sessions"
+        },
+        {
+          "file": "front-end/src/server/ws/query.ts",
+          "find": "mod: \"issues\", kind: \"issue\", order: \"newest\",",
+          "what": "paging phase 2: the dataset query (GET ws/query/issues), the same module check and rows as the list"
+        },
+        {
+          "file": "front-end/src/server/ws/query.ts",
+          "find": "if (!modAllowed(actor.role, ds.mod)) refuse(\"Not permitted.\");",
+          "what": "paging phase 2: the query route refuses a role that cannot open the module (403), as the data route"
         }
       ]
     },

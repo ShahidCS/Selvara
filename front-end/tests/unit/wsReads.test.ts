@@ -20,8 +20,13 @@ wsReadsContract("in-memory stand-in", () => ({
 
 /** The registry as reviewed. Changing a field (or adding one) changes this list: review the SQL, and test the field in both stores. */
 const NUM = (k: string) => `(case when jsonb_typeof(w.data -> '${k}') = 'number' then (w.data ->> '${k}')::numeric end)`;
+/** Paging phase 2: a risk's current likelihood or impact (riskNorm fills a missing one, then sCur's `cl || l`) and its current score. */
+const CUR = (c: string, l: string, r: string) => `(case when ${NUM(c)} is not null then coalesce(nullif(${NUM(c)}, 0), ${NUM(l)}) else coalesce(nullif(case when ${NUM(r)} is not null and ${NUM(l)} is not null then greatest(${NUM(r)}, ${NUM(l)} - 1) end, 0), ${NUM(l)}) end)`;
+const SCORE = `(${CUR("cl", "l", "rl")} * ${CUR("ci", "i", "ri")})`;
 const REVIEWED_FIELDS = [
   "grant.userId (w.data ->> 'userId')", "grant.system (w.data ->> 'system')", "grant.adminLike ((w.data ->> 'level') ~* '^(super.*admin|admin)')",
+  // paging phase 2: the account inventory's query
+  "grant.status (w.data ->> 'status')", "grant.user (w.data ->> 'user')", "grant.level (w.data ->> 'level')",
   "access-request.userId (w.data ->> 'userId')", "access-request.status (w.data ->> 'status')", "access-request.approvalId (w.data ->> 'approvalId')", "access-request.level (w.data ->> 'level')",
   // paging phase 1b
   "access-review.status (w.data ->> 'status')", "access-review.accounts (w.data -> 'accounts')", "contractor.id (w.data ->> 'id')", "contractor.name (w.data ->> 'name')",
@@ -31,6 +36,8 @@ const REVIEWED_FIELDS = [
   "control.exceptionOpen (case when jsonb_typeof(w.data -> 'exceptions') = 'array' then exists (select 1 from jsonb_array_elements(w.data -> 'exceptions') e where (e ->> 'expiryLogged') is distinct from 'true') else false end)",
   "test.controls (w.data -> 'controls')", "test.result (w.data ->> 'result')", `test.syncedAt ${NUM("syncedAt")}`,
   "evidence.controls (w.data -> 'controls')", "evidence.reviewStatus (w.data -> 'review' ->> 'status')",
+  // paging phase 2: the evidence register's query (the row's own id, for an external auditor's shared evidence)
+  "evidence.rowId w.id", "evidence.id (w.data ->> 'id')", "evidence.name (w.data ->> 'name')", "evidence.type (w.data ->> 'type')", "evidence.by (w.data ->> 'by')",
   "evidence-request.status (w.data ->> 'status')", "evidence-request.assigneeId (w.data ->> 'assigneeId')", "evidence-request.controlId (w.data ->> 'controlId')", "evidence-request.fw (w.data ->> 'fw')",
   "evidence-request.ref (w.data ->> 'ref')", "evidence-request.engagementId (w.data ->> 'engagementId')", `evidence-request.dueAt ${NUM("dueAt")}`, "evidence-request.reminderSent ((w.data -> 'notified' ->> 'reminder') is not null)",
   "export-flag.status (w.data ->> 'status')", "export-flag.requesterId (w.data ->> 'requesterId')", // paging: the remaining checks
@@ -40,8 +47,16 @@ const REVIEWED_FIELDS = [
   "policy-feedback.policyId (w.data ->> 'policyId')", "policy-feedback.userId (w.data ->> 'userId')", // WS6: remarks and concerns by policy and by writer
   "risk.ownerId (w.data ->> 'ownerId')", "risk.status (w.data ->> 'status')", "risk.actions (w.data -> 'actions')", "risk.pendingAcceptance (jsonb_typeof(w.data -> 'pendingAcceptance') = 'object')",
   "risk.acceptanceUntil (w.data -> 'acceptance' ->> 'until')", "risk.acceptanceLogged coalesce((w.data -> 'acceptance' ->> 'expiredLogged') = 'true', false)",
+  // paging phase 2: the risk register's query: filters, search, heat-map cells and the current rating band (riskNorm, then sCur and rband)
+  "risk.id (w.data ->> 'id')", "risk.title (w.data ->> 'title')", "risk.desc (w.data ->> 'desc')", "risk.cat (w.data ->> 'cat')", "risk.team (w.data ->> 'team')", "risk.jur (w.data ->> 'jur')",
+  `risk.l ${NUM("l")}`, `risk.i ${NUM("i")}`, `risk.rl ${NUM("rl")}`, `risk.ri ${NUM("ri")}`, `risk.curL ${CUR("cl", "l", "rl")}`, `risk.curI ${CUR("ci", "i", "ri")}`,
+  `risk.curBand (case when ${SCORE} between 20 and 25 then 'Extreme' when ${SCORE} between 11 and 19 then 'High' when ${SCORE} between 6 and 10 then 'Medium' else 'Low' end)`,
   "risk-import.approvalId (w.data ->> 'approvalId')", "risk-import.applied coalesce((w.data ->> 'applied') = 'true', false)",
-  "issue.ownerId (w.data ->> 'ownerId')", "issue.status (w.data ->> 'status')", `incident.closedAt ${NUM("closedAt")}`, "ai-system.ownerId (w.data ->> 'ownerId')", "ai-system.status (w.data ->> 'status')",
+  "issue.ownerId (w.data ->> 'ownerId')", "issue.status (w.data ->> 'status')",
+  // paging phase 2: the issues list's query: severity, owner, search, and the due buckets from the stored due day
+  "issue.sev (w.data ->> 'sev')", "issue.owner (w.data ->> 'owner')", "issue.id (w.data ->> 'id')", "issue.title (w.data ->> 'title')", "issue.dueDate (w.data ->> 'dueDate')",
+  "issue.dueIsDay coalesce((w.data ->> 'dueDate') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$', false)",
+  `incident.closedAt ${NUM("closedAt")}`, "ai-system.ownerId (w.data ->> 'ownerId')", "ai-system.status (w.data ->> 'status')",
   "ai-system.builtin (w.data ->> 'builtin')", "ai-system.nameLower (lower(w.data ->> 'name'))", "ai-shadow.nameLower (lower(w.data ->> 'name'))", // paging: the remaining checks
   "agent.autonomy (w.data ->> 'autonomy')", "agent-run.agentId (w.data ->> 'agentId')", "agent-run.decision (w.data ->> 'decision')", "offboard-run.status (w.data ->> 'status')",
   "trust-request.who (w.data ->> 'who')", "trust-request.whoId (w.data ->> 'whoId')", "trust-request.status (w.data ->> 'status')", `trust-request.atMs ${NUM("atMs")}`,
@@ -66,7 +81,7 @@ describe("paging phase 1a: the reviewed field registry and the where compiler", 
 
   it("refuses unknown kinds and fields, prototype keys, and values of the wrong type or size", () => {
     const bad: [string, unknown][] = [
-      ["grant", { level: "Admin" }], ["grant", JSON.parse('{"__proto__": "x"}')], ["grant", { constructor: "x" }], ["grant", { toString: "x" }],
+      ["grant", { tier: "Admin" }], ["grant", JSON.parse('{"__proto__": "x"}')], ["grant", { constructor: "x" }], ["grant", { toString: "x" }],
       ["contractor", { userId: "u1" }], ["grant", { userId: 1 }], ["grant", { userId: ["u1"] }], ["grant", { userId: { in: [] } }], ["grant", { userId: { in: [1] } }],
       ["grant", { userId: { in: Array.from({ length: 1001 }, (_, i) => `u${i}`) } }], ["grant", { userId: { in: ["u1"], not: "u2" } }], ["grant", { userId: { not: null } }],
       ["grant", { adminLike: "true" }], ["grant", { adminLike: { in: ["true"] } }], ["risk", { actions: null }], ["risk", { actions: "u1" }], ["risk", { actions: { contains: undefined } }],

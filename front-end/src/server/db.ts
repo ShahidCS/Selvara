@@ -7,7 +7,7 @@ import { PassThrough, UpstreamError, logWarning, upstream } from "./errors";
 import { heldNow, holding } from "./connGuard";
 
 /** The database version this code needs (schema_version). Older databases are refused: the server fails closed instead of half-working. */
-export const SCHEMA_VERSION = 27;
+export const SCHEMA_VERSION = 28;
 
 /** Who is acting. The tenant comes from the session, never from the request. */
 export interface DbCtx { tenantId: string | null; userId: string | null; platform?: boolean; /** A server job with no person: the verified billing webhook (0010) or the retention purge job (0017). */ system?: "billing-webhook" | "retention-purge" }
@@ -32,14 +32,16 @@ export class Db {
 
   /** Runs `work` in one transaction with the request context set. Commits on success, rolls back on any error. The transaction's connection
    *  is held until then; a nested `tx` started from inside `work` asks the pool for a second one, which can wait for the small pool's
-   *  time-out, or on the company's audit chain for this very transaction: it is logged (`db.connection.nested`, connGuard.ts). */
-  async tx<T>(ctx: DbCtx, work: (q: Tx) => Promise<T>, opts: { skipSchemaCheck?: boolean } = {}): Promise<T> {
+   *  time-out, or on the company's audit chain for this very transaction: it is logged (`db.connection.nested`, connGuard.ts). Paging
+   *  phase 2: `readOnly` runs it as one consistent snapshot (repeatable read, read only): every statement sees the same committed state,
+   *  and the database refuses any write in it. */
+  async tx<T>(ctx: DbCtx, work: (q: Tx) => Promise<T>, opts: { skipSchemaCheck?: boolean; readOnly?: boolean } = {}): Promise<T> {
     if (heldNow()?.owner === this) logWarning("db.connection.nested", { pool: "app" });
     if (!opts.skipSchemaCheck) await this.ensureSchema();
     let c: PoolClient;
     try { c = await this.pool.connect(); } catch (e) { throw upstream("db.connect", e); }
     try {
-      await c.query("begin");
+      await c.query(opts.readOnly ? "begin isolation level repeatable read read only" : "begin");
       const args = ctxArgs(ctx);
       await c.query("select set_config('app.tenant_id', $1, true), set_config('app.user_id', $2, true), set_config('app.platform', $3, true), set_config('app.system', $4, true)", args);
       const q: Tx = { query: async (text, values) => { try { return (await c.query(text, values)).rows; } catch (e) { throw upstream("db.query", e); } } };

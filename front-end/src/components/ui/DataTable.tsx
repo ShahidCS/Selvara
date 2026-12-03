@@ -3,9 +3,10 @@ import { ACTIONS_W, CHECKBOX_W, COLUMN_WIDTHS, COL_DEFAULT, COL_MAX, COL_MIN, sa
 import { useLayer } from "@/hooks/useLayer";
 import { useData, useModState } from "@/lib/store";
 import { useLargeText } from "@/hooks/useLargeText";
+import { useServerRows } from "@/hooks/useServerRows";
 import type { ExportFilter } from "@/lib/exportDatasets";
 import {
-  ALL, nextSort, pageInfo, pageWindow, queryRows, selectionState, toggleAll, toggleOne, type TableState,
+  ALL, nextSort, pageInfo, pageWindow, queryRows, selectionState, serverViewOf, toggleAll, toggleOne, type TableState,
 } from "@/lib/dataTable";
 import { Icon } from "./Icon";
 import { Select } from "./Select";
@@ -79,6 +80,11 @@ export interface DataTableProps<T> {
   activeKey?: string;
   /** C2: the one next step offered when the list itself is empty ("Add vendor"). */
   emptyAction?: { label: string; run: () => void };
+  /** Paging phase 2: in the production build, the table reads its list from the server a page at a time (GET /api/ws/query/<dataset>,
+   *  services/query.ts) instead of `rows`: the server applies the tab, the search and the filters, and answers the totals and the tab
+   *  counts; the rows keep the list's default order (no column sort). Change `version` after the list changed, to load the page again. The
+   *  demonstration build keeps `rows`. No screen sets it yet (phase 3 switches them one module at a time). */
+  source?: { dataset: string; version?: number } | null;
 }
 
 /** A cell with its optional second line (R13); an empty second line is left out. */
@@ -115,9 +121,12 @@ export function DataTable<T>(p: DataTableProps<T>) {
   const sizes = p.sizes || [10, 25, 50];
   const [st, setSt] = useModState<TableState>(`dt.${p.id}`, initial(sizes, p.columns as DTColumn<unknown>[]));
   const patch = (x: Partial<TableState>) => setSt({ ...st, ...x });
+  // paging phase 2: the page from the server (null: the table's own rows, as in the demonstration build)
+  const srv = useServerRows<T>(p.source?.dataset ?? null, serverViewOf(st), st.page, p.source?.version ?? 0);
+  const held = srv ? srv.rows : p.rows; // the rows the table holds: the selection, the bulk actions and the empty columns work on these
 
-  const cols = p.columns.filter((c) => !st.hidden.includes(c.key) && !(c.emptyWhen && p.rows.length > 0 && p.rows.every(c.emptyWhen)));
-  const measureKey = JSON.stringify([st.tab, st.q, st.filters, st.sort, st.page, st.size, p.rows.length, cols.map((c) => c.key)]);
+  const cols = p.columns.filter((c) => !st.hidden.includes(c.key) && !(c.emptyWhen && held.length > 0 && held.every(c.emptyWhen)));
+  const measureKey = JSON.stringify([st.tab, st.q, st.filters, st.sort, st.page, st.size, held.length, srv?.page, cols.map((c) => c.key)]);
   const tab = p.tabs?.find((t) => t.key === st.tab) || null;
   // I2, I3: fixed column widths (session overrides, then the column's own, then the shared defaults); the rest share what is left
   const [colW, setColW] = useState<Record<string, number>>({});
@@ -195,11 +204,12 @@ export function DataTable<T>(p: DataTableProps<T>) {
     setColW((m) => ({ ...m, [key]: w })); if (save) saveSessionWidth(p.id, key, w);
   };
   const valueOf = (key: string) => { const c = p.columns.find((x) => x.key === key); return c?.sortBy || c?.value; };
-  const rows = queryRows(p.rows, { tab, search: p.searchText ? { q: st.q || "", text: p.searchText } : null, filters: (p.filters || []).map((f) => ({ key: f.key, get: f.get, test: f.test ? (r: T, want: string) => f.test!(r, want) : undefined })), state: st, value: valueOf });
-  const info = pageInfo(rows.length, st.page, st.size);
-  const pageRows = rows.slice(info.from ? info.from - 1 : 0, info.to);
+  const rows = srv ? srv.rows : queryRows(p.rows, { tab, search: p.searchText ? { q: st.q || "", text: p.searchText } : null, filters: (p.filters || []).map((f) => ({ key: f.key, get: f.get, test: f.test ? (r: T, want: string) => f.test!(r, want) : undefined })), state: st, value: valueOf });
+  const shown = srv ? srv.matched : rows.length; const of = srv ? srv.total : p.rows.length; // how many match the view, of how many
+  const info = srv ? pageInfo(srv.matched, srv.page, st.size) : pageInfo(rows.length, st.page, st.size);
+  const pageRows = srv ? srv.rows : rows.slice(info.from ? info.from - 1 : 0, info.to);
   const pageIds = pageRows.map(p.rowKey);
-  const live = new Set(p.rows.map(p.rowKey));
+  const live = new Set(held.map(p.rowKey));
   const selected = st.selected.filter((id) => live.has(id));
   const sel = selectionState(pageIds, selected);
   const selectable = !!p.bulk?.length; // WS3: selection only where a real bulk action exists
@@ -211,8 +221,12 @@ export function DataTable<T>(p: DataTableProps<T>) {
   const added = st.added || [];
   const shownFilter = (f: DTFilter<T>) => !f.more || added.includes(f.key) || (st.filters[f.key] && st.filters[f.key] !== ALL);
   const hiddenFilters = (p.filters || []).filter((f) => !shownFilter(f));
-  const sortable = p.columns.filter((c) => c.value || c.sortBy);
-  const sortCol = st.sort ? p.columns.find((c) => c.key === st.sort!.key) : null;
+  const canSort = (c: DTColumn<T>) => !srv && !!(c.value || c.sortBy); // a server list keeps its default order
+  const sortable = p.columns.filter(canSort);
+  const sortCol = st.sort && !srv ? p.columns.find((c) => c.key === st.sort!.key) : null;
+  const tabCount = (t: DTTab<T>) => (srv ? (t.key === ALL ? srv.total : srv.tabs?.[t.key] ?? 0) : p.rows.filter(t.match).length);
+  // a page not reached yet cannot be opened directly on a server list (each page starts where the one before ended)
+  const reach = srv ? srv.reach : Infinity;
   const addFilter = (ev: React.MouseEvent) => L.popover(ev, (close) => (
     <>{hiddenFilters.map((f) => <button key={f.key} role="menuitem" onClick={() => { close(); patch({ added: [...added, f.key] }); }}>{f.label}</button>)}</>
   ), { label: "Add filter", align: "start" });
@@ -247,7 +261,7 @@ export function DataTable<T>(p: DataTableProps<T>) {
   };
 
   /** WS3: what the table shows (tab, search, filters), sent with the export so the server applies the same view to its own list. */
-  const exportNow = () => p.export?.run({ tab: st.tab && st.tab !== ALL ? st.tab : null, q: (st.q || "").trim(), filters: Object.fromEntries(Object.entries(st.filters).filter(([, v]) => v && v !== ALL)) }, p.rows);
+  const exportNow = () => p.export?.run({ tab: st.tab && st.tab !== ALL ? st.tab : null, q: (st.q || "").trim(), filters: Object.fromEntries(Object.entries(st.filters).filter(([, v]) => v && v !== ALL)) }, srv ? [] : p.rows);
 
   const onRowClick = (e: React.MouseEvent, r: T) => {
     if (!p.onOpen || (e.target as HTMLElement).closest("button,a,input,select,label,textarea")) return;
@@ -265,7 +279,7 @@ export function DataTable<T>(p: DataTableProps<T>) {
         <div className="dt-tabs"><div className="tabs" role="tablist" aria-label={`${p.label} status`}>
           {[{ key: ALL, label: ALL, match: () => true } as DTTab<T>, ...p.tabs].map((t) => (
             <button key={t.key} className="tab" role="tab" aria-selected={st.tab === t.key} onClick={() => patch({ tab: t.key, page: 1 })}>
-              {t.label} <span className="dt-n">{p.rows.filter(t.match).length}</span>
+              {t.label} <span className="dt-n">{tabCount(t)}</span>
             </button>
           ))}
         </div></div>
@@ -288,7 +302,7 @@ export function DataTable<T>(p: DataTableProps<T>) {
         {hiddenFilters.length ? <button className="fchip add" aria-haspopup="menu" onClick={addFilter}><Icon name="plus" />Add filter</button> : null}
         {filtered ? <button className="btn btn-ghost sm" onClick={reset}>Clear filters</button> : null}
         <span className="dt-spacer" />
-        <span className="dt-end"><span className="dt-sum" role="status" aria-live="polite">{rows.length === p.rows.length ? `${rows.length} row${rows.length === 1 ? "" : "s"}` : `${rows.length} of ${p.rows.length} row${p.rows.length === 1 ? "" : "s"}`}{st.sort ? `, sorted by ${p.columns.find((c) => c.key === st.sort!.key)?.header}` : ""}</span>
+        <span className="dt-end"><span className="dt-sum" role="status" aria-live="polite">{srv?.loading && !srv.rows.length ? "Loading rows" : shown === of ? `${shown} row${shown === 1 ? "" : "s"}` : `${shown} of ${of} row${of === 1 ? "" : "s"}`}{sortCol ? `, sorted by ${sortCol.header}` : ""}</span>
         {sortable.length ? <button className="dt-sortbtn" aria-haspopup="menu" onClick={sortMenu}><span className="dt-sortlbl">Sorted by <b>{sortCol ? sortCol.header : "default order"}</b></span><span className="vh">{sortCol ? `, ${st.sort!.dir === "asc" ? "ascending" : "descending"}` : ""}. Change sort</span><Icon name="swap" /></button> : null}
         {p.export ? <button type="button" className="btn btn-secondary sm dt-export" aria-label={`Export ${p.label}`} onClick={exportNow}><Icon name="download" />Export</button> : null}
         <button className="icon-btn" aria-label="Columns" aria-haspopup="menu" onClick={(e) => L.popover(e, (close) => <ColumnsMenu id={p.id} cols={p.columns} sizes={sizes} close={close} />, { label: "Columns" })}><Icon name="rows" /></button></span>
@@ -299,14 +313,14 @@ export function DataTable<T>(p: DataTableProps<T>) {
         <div className="dt-selbar" role="toolbar" aria-label={`Actions for ${selected.length} selected`}>
           <span className="dt-selbar-n" role="status" aria-live="polite">{selected.length} selected</span>
           {(p.bulk || []).map((b) => (
-            <button key={b.label} type="button" className="btn btn-secondary sm" disabled={b.disabled} title={b.title} onClick={() => b.run(p.rows.filter((r) => selected.includes(p.rowKey(r))))}>{b.icon ? <Icon name={b.icon} /> : null}{b.label}</button>
+            <button key={b.label} type="button" className="btn btn-secondary sm" disabled={b.disabled} title={b.title} onClick={() => b.run(held.filter((r) => selected.includes(p.rowKey(r))))}>{b.icon ? <Icon name={b.icon} /> : null}{b.label}</button>
           ))}
           <button type="button" className="btn btn-ghost sm" onClick={() => patch({ selected: [] })}><Icon name="x" />Clear selection</button>
         </div>
       ) : null}
 
       <div className="tbl-wrap" ref={wrapRef}>
-        <table ref={tblRef} className="tbl dt-fixed" aria-label={p.label} style={{ width: Math.max(wrapW, fixedW + cols.reduce((a, c) => a + widthOf(c), 0)) || undefined }}>
+        <table ref={tblRef} className="tbl dt-fixed" aria-label={p.label} aria-busy={srv?.loading || undefined} style={{ width: Math.max(wrapW, fixedW + cols.reduce((a, c) => a + widthOf(c), 0)) || undefined }}>
           <colgroup>
             {selectable ? <col style={{ width: CHECKBOX_W }} /> : null}
             {cols.map((c) => <col key={c.key} style={{ width: widthOf(c) }} />)}
@@ -320,8 +334,8 @@ export function DataTable<T>(p: DataTableProps<T>) {
               {cols.map((c) => {
                 const s = st.sort && st.sort.key === c.key ? st.sort.dir : null;
                 return (
-                  <th key={c.key} scope="col" className={`${c.align === "end" ? "r " : ""}${c.nowrap ? "nw " : ""}${c.value || c.sortBy ? "sortable" : ""}`} aria-sort={c.value || c.sortBy ? (s === "asc" ? "ascending" : s === "desc" ? "descending" : "none") : undefined}>
-                    {c.value || c.sortBy ? (
+                  <th key={c.key} scope="col" className={`${c.align === "end" ? "r " : ""}${c.nowrap ? "nw " : ""}${canSort(c) ? "sortable" : ""}`} aria-sort={canSort(c) ? (s === "asc" ? "ascending" : s === "desc" ? "descending" : "none") : undefined}>
+                    {canSort(c) ? (
                       <button className="th-sort" onClick={() => patch({ sort: nextSort(st.sort, c.key), page: 1 })}>
                         {c.header}<Icon name="chevd" className={`th-car${s ? " on" : ""}${s === "asc" ? " up" : ""}`} />
                       </button>
@@ -337,7 +351,10 @@ export function DataTable<T>(p: DataTableProps<T>) {
             {pageRows.length === 0 ? (
               <tr><td colSpan={span} className="dt-empty">{/* H2: "no results" only when a search or filter is on; otherwise there is simply nothing yet */}
                 {/* C2: no results echo the search and offer to clear it, with a suggestion; an empty list says why and offers one next step */}
-                {(st.q || "").trim() ? (
+                {srv?.error ? (
+                  <span role="alert">{srv.error}{" "}<button type="button" className="linkbtn inline" onClick={srv.retry}>Try again</button></span>
+                ) : srv?.loading ? <span role="status">Loading {p.label.toLowerCase()}…</span>
+                : (st.q || "").trim() ? (
                   <span role="status">No results for “{(st.q || "").trim()}”{Object.values(st.filters).some((v) => v && v !== ALL) || tab ? " in this view" : ""}. Check the spelling, or search for a shorter word or an ID.{" "}
                     <button type="button" className="linkbtn inline" onClick={() => patch({ q: "", page: 1 })}>Clear search</button>
                     {Object.values(st.filters).some((v) => v && v !== ALL) ? <>{" "}<button type="button" className="linkbtn inline" onClick={reset}>Clear all filters</button></> : null}</span>
@@ -364,9 +381,9 @@ export function DataTable<T>(p: DataTableProps<T>) {
         <nav className="pg" aria-label="Pagination">
           <button className="pg-b" aria-label="Previous page" disabled={info.page <= 1} onClick={() => patch({ page: info.page - 1 })}><Icon name="chevl" /></button>
           {pageWindow(info.page, info.pages).map((n, i) => n === null ? <span key={"g" + i} className="pg-gap" aria-hidden="true">…</span> : (
-            <button key={n} className="pg-b" aria-label={`Page ${n}`} aria-current={n === info.page ? "page" : undefined} onClick={() => patch({ page: n })}>{n}</button>
+            <button key={n} className="pg-b" aria-label={`Page ${n}`} aria-current={n === info.page ? "page" : undefined} disabled={n > reach} title={n > reach ? "Open the pages before it first" : undefined} onClick={() => patch({ page: n })}>{n}</button>
           ))}
-          <button className="pg-b" aria-label="Next page" disabled={info.page >= info.pages} onClick={() => patch({ page: info.page + 1 })}><Icon name="chevron" /></button>
+          <button className="pg-b" aria-label="Next page" disabled={info.page >= info.pages || info.page >= reach} onClick={() => patch({ page: info.page + 1 })}><Icon name="chevron" /></button>
         </nav>
         <label className="dt-rows">Rows
           <Select compact inline value={st.size} onChange={(e) => patch({ size: Number(e.target.value), page: 1 })}>{sizes.map((n) => <option key={n} value={n}>{n}</option>)}</Select>

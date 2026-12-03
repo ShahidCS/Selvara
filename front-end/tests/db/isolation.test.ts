@@ -1630,7 +1630,7 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect((await admin.query("select count(*)::int as n from public.notices")).rows[0].n).toBe(before);
       expect((await admin.query("select count(*)::int as n from public.schema_version where version = 27")).rows[0].n).toBe(1);
       expect((await admin.query("select count(*)::int as n from pg_constraint where conname in ('notices_link_internal', 'notices_read_after')")).rows[0].n).toBe(2);
-      expect(SCHEMA_VERSION).toBe(27);
+      expect(SCHEMA_VERSION).toBeGreaterThanOrEqual(27); // paging phase 2: 0028 (tests/db/paging2.test.ts) records 28
     });
   });
 

@@ -30,6 +30,7 @@ import { uploadSettingsRoutes } from "./uploads";
 import { fileRoutes } from "../files/routes";
 import { activityRoutes } from "./activity";
 import { timeZoneRoutes } from "./timezone";
+import { queryRoutes } from "./query";
 
 /** Documents the browser builds from data the person already sees (Statement of Applicability, the cross-framework matrix, a control's
  *  workpaper, a framework's gap report), recorded in the audit log before the file is made, and the module each belongs to. WS3: a table's
@@ -61,5 +62,5 @@ export function workspaceRoutes(h: WsHelpers) {
   return { "GET ws/members": members, "POST ws/exports": exported, ...exportRoutes(h), ...assuranceRoutes(h), ...evidenceRoutes(h), ...evidenceRequestRoutes(h), ...policyRoutes(h), ...policyReadingRoutes(h), ...delegationRoutes(h), ...peopleRoutes(h), ...accessRoutes(h), ...flowRoutes(h),
     ...riskRoutes(h), ...issueRoutes(h), ...reportRoutes(h), ...insightRoutes(h),
     ...fourEyesRoutes(h), ...vendorRoutes(h), ...questionnaireRoutes(h), ...trustRoutes(h), ...commitmentRoutes(h), ...auditRoutes(h),
-    ...aiRoutes(h), ...assistantRoutes(h), ...apiRoutes(h), ...integrationRoutes(h), ...billingWsRoutes(h), ...uploadSettingsRoutes(h), ...fileRoutes(h), ...activityRoutes(h), ...timeZoneRoutes(h) };
+    ...aiRoutes(h), ...assistantRoutes(h), ...apiRoutes(h), ...integrationRoutes(h), ...billingWsRoutes(h), ...uploadSettingsRoutes(h), ...fileRoutes(h), ...activityRoutes(h), ...timeZoneRoutes(h), ...queryRoutes(h) };
 }

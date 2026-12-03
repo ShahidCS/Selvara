@@ -374,6 +374,16 @@
           "file": "front-end/src/server/ws/audits.ts",
           "find": "GET ws/audits/:id/snapshots/:sid",
           "what": "auditors download shared snapshots from Audits"
+        },
+        {
+          "file": "front-end/src/server/ws/query.ts",
+          "find": "mod: \"risk\", kind: \"risk\", order: \"oldest\",",
+          "what": "paging phase 2: the dataset query (GET ws/query/risks), the same module check and rows as the list"
+        },
+        {
+          "file": "front-end/src/server/ws/query.ts",
+          "find": "if (!modAllowed(actor.role, ds.mod)) refuse(\"Not permitted.\");",
+          "what": "paging phase 2: the query route refuses a role that cannot open the module (403), as the data route"
         }
       ]
     },

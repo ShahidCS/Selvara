@@ -79,6 +79,11 @@ async function pendingDelete(t: WsTx, e: Evidence) {
   return a && a.status === "Pending" && a.expiresAt > t.now ? a : null;
 }
 
+/** One evidence item as the register reads it (the data route and the dataset query, ws/query.ts): file paths stay on the server; each file
+ *  carries what the viewer may do with it (`can`, a hint; GET files/evidence/... decides); WS10: earlier versions' files, viewable as before.
+ *  An external auditor's answer also drops member ids (the caller applies `withoutMemberIds`). */
+export const evidenceView = (x: Rec<Evidence>, can: ReturnType<typeof fileCan>) => ({ ...x.data, _v: x.version, attachments: x.data.attachments.map(({ path: _p, ...a }) => (void _p, { ...a, can })),
+  retained: (x.data.retained ?? []).map(({ path: _p, ...a }) => (void _p, { ...a, can })) });
 export function evidenceRoutes(h: WsHelpers) {
   const tx = <T,>(d: Deps, c: { actor: import("./store").Actor }, w: (t: WsTx) => Promise<T>) => d.ws.tx(c.actor, d.now(), w);
   const input = (b: Record<string, unknown>) => {
@@ -93,8 +98,7 @@ export function evidenceRoutes(h: WsHelpers) {
     const scope = await auditorScope(t); const sees = (id: string) => !scope || scope.evidence.has(id); // an auditor: only what is shared with them
     const can = fileCan("evidence", c.actor.role); // WS2: what the viewer offers on each file (a hint; GET files/evidence/... decides)
     // newest first, as the register shows them; file paths stay on the server
-    const items = (await t.list<Evidence>("evidence")).filter((x) => sees(x.id)).map((x) => ({ ...x.data, _v: x.version, attachments: x.data.attachments.map(({ path: _p, ...a }) => (void _p, { ...a, can })),
-      retained: (x.data.retained ?? []).map(({ path: _p, ...a }) => (void _p, { ...a, can })) })).reverse(); // WS10: earlier versions' files, viewable as before
+    const items = (await t.list<Evidence>("evidence")).filter((x) => sees(x.id)).map((x) => evidenceView(x, can)).reverse();
     const out = { evidence: items, approvals: (await approvalsView(t, DEL, names)).filter((a) => sees(String(a.subject ?? ""))), filesConfigured: d.files.configured, uploadMax: uploadLimitBytes(await uploadLimitMb(t)) };
     return scope ? withoutMemberIds(out) : out; // an external auditor: collector and reviewer names stay, member ids do not
   })); });

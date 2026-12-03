@@ -1,5 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import { FILE_RESPONSE_HEADERS, handle, RESPONSE_HEADERS } from "@/server/core";
+import { FILE_RESPONSE_HEADERS, handle, queryOf, RESPONSE_HEADERS } from "@/server/core";
 import { clientAddress, deps } from "@/server/env";
 import { UPLOAD_MAX_BYTES } from "@/lib/uploadPolicy";
 
@@ -44,7 +44,7 @@ export default async function api(req: NextApiRequest, res: NextApiResponse) {
     }
   }
   const headers = Object.fromEntries(Object.entries(req.headers).map(([k, v]) => [k, Array.isArray(v) ? v.join(",") : v]));
-  const out = await handle(d, { method: String(req.method), path, body, raw, headers, cookies: parseCookies(req.headers.cookie), ip: clientAddress(req.headers, req.socket.remoteAddress) });
+  const out = await handle(d, { method: String(req.method), path, body, raw, headers, cookies: parseCookies(req.headers.cookie), ip: clientAddress(req.headers, req.socket.remoteAddress), query: queryOf(req.url) });
   if (out.cookies) res.setHeader("Set-Cookie", out.cookies);
   const file = out.bytes !== undefined; // a file's bytes (core.ts BYTES_ROUTES): its own headers, sent as they are
   for (const [k, v] of Object.entries(out.headers ?? {})) if (RESPONSE_HEADERS.has(k.toLowerCase()) || (file && FILE_RESPONSE_HEADERS.has(k.toLowerCase()))) res.setHeader(k, v);
