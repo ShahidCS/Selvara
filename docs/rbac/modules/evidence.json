@@ -1812,6 +1812,32 @@
       "risk": "L",
       "recommendation": "Compliance to decide whether an approved deletion may remove evidence younger than the minimum; if not, refuse it with the date it becomes deletable.",
       "fixed": "v0.4.9 (#170)"
+    },
+    {
+      "id": "GAP-106",
+      "title": "Evidence requests past the first 5,000 never went Overdue, got no reminder and could be asked twice",
+      "category": "Missing server check",
+      "description": "Before this fix: the overdue and reminder sweep and the one-open-request rule (one per person and control, requirement or engagement) read the requests a list returns, the oldest 5,000, so a newer request was never marked Overdue, its requester and the control owner were never told, and the same evidence could be asked of the same person twice.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/evidenceRequests.ts",
+          "find": "const late = await sweepDue<EvidenceRequest>(t, ER_KIND, { status: WAITING, dueAt: { lte: t.now } }",
+          "what": "only the requests that are due are read"
+        },
+        {
+          "file": "front-end/src/server/ws/evidenceRequests.ts",
+          "find": "const same = engagementId ? { engagementId } : controlId ? { controlId } : { controlId: null, fw: asked.fw, ref: asked.ref };",
+          "what": "the assignee's open requests for the same target"
+        },
+        {
+          "file": "front-end/tests/unit/paging1b-defects.test.ts",
+          "find": "request #5,001 goes Overdue and another gets its reminder (the scheduled job); the one-open rule sees it",
+          "what": "test"
+        }
+      ],
+      "risk": "M",
+      "recommendation": "Sweep by status and deadline, at most a bounded number a run; check the one-open rule with a targeted read.",
+      "fixed": "v0.4.13 (#202)"
     }
   ]
 }

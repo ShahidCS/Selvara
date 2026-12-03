@@ -1075,7 +1075,7 @@
       "evidence": [
         {
           "file": "front-end/src/server/ws/access.ts",
-          "find": "isPrivilegedLevel(g.level) || isPrivilegedSystem(g.system)",
+          "find": "isPrivilegedLevel(g.data.level) || isPrivilegedSystem(g.data.system)",
           "what": "the review's privileged scope includes privileged systems"
         },
         {
@@ -1118,6 +1118,37 @@
       "risk": "H",
       "recommendation": "Decide privileged access from every grant (a targeted read), never from a capped list.",
       "fixed": "v0.4.12 (#197, #198)"
+    },
+    {
+      "id": "GAP-100",
+      "title": "An access review froze only the oldest 5,000 grants",
+      "category": "Missing server check",
+      "description": "Before this fix: starting an access review read the grants a list returns, the oldest 5,000, so in a company with more grants the review froze an incomplete population and completing it recertified only part of the access (in the privileged scope, a privileged grant past the limit was left out). The same-pending-request rule, a contractor named by id and whether a grant is already in an open review read capped lists too.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/access.ts",
+          "find": "await t.scan<Grant>(\"grant\", {}, (b) => {",
+          "what": "every grant is read, a batch at a time"
+        },
+        {
+          "file": "front-end/src/server/ws/access.ts",
+          "find": "await t.audit(\"access.review.refused\",",
+          "what": "a scope over the ceiling is refused and audited, never frozen in part"
+        },
+        {
+          "file": "front-end/src/server/ws/access.ts",
+          "find": "async function samePending(t: WsTx, userId: string, system: string, level: string) {",
+          "what": "the same pending request, read by person and level"
+        },
+        {
+          "file": "front-end/tests/unit/paging1b-defects.test.ts",
+          "find": "a review over the ceiling is refused and audited; one under it includes grant #5,001",
+          "what": "test"
+        }
+      ],
+      "risk": "H",
+      "recommendation": "Read a review's whole population with a targeted read; refuse (audited) a population over the ceiling instead of freezing part of it.",
+      "fixed": "v0.4.13 (#202)"
     }
   ]
 }

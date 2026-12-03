@@ -17,6 +17,13 @@ export interface ReviewAccount { id: string; grantId: string; userId: string | n
 export interface AccessReview { id: string; name: string; scope: string; status: "Open" | "Complete"; createdBy: string; createdById: string; completedBy?: string; at: number; accounts: ReviewAccount[] }
 export const ACCESS_KINDS = ["access-request"];
 const SCOPES = ["All accounts", "Privileged accounts only"];
+/** Paging phase 1b: the most accounts one access review holds. A review's population is complete or the review is not started: a scope with
+ *  more is refused (audited, access.review.refused), never frozen with only part of its accounts. */
+export const REVIEW_MAX = 5000;
+/** Paging phase 1b: the most grants read to find a review's population (refused past it with WsTooLarge, never cut). */
+const GRANT_SCAN_MAX = 100_000;
+const thousands = (n: number) => n.toLocaleString("en-GB");
+export const reviewTooLarge = (n: number | null) => `This scope holds ${n === null ? `more than ${thousands(REVIEW_MAX)}` : thousands(n)} accounts, more than the ${thousands(REVIEW_MAX)} one access review can hold, so nothing was started. Review privileged accounts only, or select accounts in the inventory and start a recertification.`;
 /** The systems (lower case) on which someone in the company holds admin-level access. Paging phase 1a: from every grant, not the first 5,000
  *  of a list: the grants whose level may be admin-level are read (fields.ts `adminLike`, a superset) and decided by `isPrivilegedLevel`
  *  itself, so a grant past the list's limit still makes its system privileged (two approvers, SOD_MATRIX section 3, Access). */
@@ -33,11 +40,18 @@ const privilegedAccess = async (t: WsTx, r: { system: string; level: string }) =
 /** A member or contractor of the company, by id (or exact name). */
 async function personRef(d: Deps, t: WsTx, v: { id?: unknown; name?: unknown }) {
   const ms = (await membersOf(d, t.actor)).map((m) => ({ id: m.id, name: m.name }));
-  const cs = (await t.list<Contractor>("contractor")).map((x) => ({ id: x.data.id, name: x.data.name }));
-  const all = [...ms, ...cs]; const id = str(v.id, 100); const name = txt(v.name, 100);
+  const id = str(v.id, 100); const name = txt(v.name, 100);
+  // paging phase 1b: the contractors with this id (or this name), read by it: every contractor, not the oldest 5,000
+  const cs = (await t.find<Contractor>("contractor", id ? { id } : { name })).map((x) => ({ id: x.data.id, name: x.data.name }));
+  const all = [...ms, ...cs];
   const hits = id ? all.filter((p) => p.id === id) : all.filter((p) => p.name === name);
   if (hits.length !== 1) invalid(hits.length > 1 ? "Two people share this name. Choose them from the list." : "Choose a member or contractor of your company.");
   return hits[0];
+}
+/** Whether the same access is already requested for this person and pending (paging phase 1b: their pending requests at this level are
+ *  read, every one, and the system compared as before, without case). */
+async function samePending(t: WsTx, userId: string, system: string, level: string) {
+  return (await t.find<AccessRequest>("access-request", { status: "Pending", userId, level })).some((x) => x.data.status === "Pending" && x.data.userId === userId && x.data.system.toLowerCase() === system.toLowerCase() && x.data.level === level);
 }
 /** Adds the grant unless the same person already holds the same access (paging phase 1a: every grant of that person is read). */
 export async function grantFor(t: WsTx, r: { userId: string; user: string; system: string; level: string; id?: string }, source: string) {
@@ -72,8 +86,7 @@ export function accessRoutes(h: WsHelpers) {
       const who = forOther ? await personRef(d, t, { id: r.body.userId, name: r.body.user }) : { id: me.id, name: me.name };
       const q = { system: txt(r.body.system, 100), level: str(r.body.level, 20), reason: txt(r.body.reason, 300) };
       const bad = accessRequestBlock({ ...q, forOther: who.id !== me.id, employee: !["admin", "owner"].includes(me.role) }); if (bad) invalid(bad);
-      if ((await t.list<AccessRequest>("access-request")).some((x) => x.data.status === "Pending" && x.data.userId === who.id && x.data.system.toLowerCase() === q.system.toLowerCase() && x.data.level === q.level))
-        invalid("The same access request is already pending.");
+      if (await samePending(t, who.id, q.system, q.level)) invalid("The same access request is already pending.");
       const id = `AR-${String(await t.next("access-request", 0)).padStart(2, "0")}`;
       await t.insert("access-request", id, { id, user: who.name, userId: who.id, requester: me.name, requesterId: me.id, ...q, reason: q.reason || "—", status: "Pending", stage: "", at: t.now } satisfies AccessRequest);
       await t.audit("access.requested", `${q.system} (${q.level}) for ${who.name}`, "Access");
@@ -126,8 +139,7 @@ export function accessRoutes(h: WsHelpers) {
       if (!(await privilegedAccess(t, { system, level }))) {
         await grantFor(t, { userId: who.id, user: who.name, system, level }, `recorded by ${me.name}: ${reason}`); return ok();
       }
-      if ((await t.list<AccessRequest>("access-request")).some((x) => x.data.status === "Pending" && x.data.userId === who.id && x.data.system.toLowerCase() === system.toLowerCase() && x.data.level === level))
-        invalid("The same access request is already pending.");
+      if (await samePending(t, who.id, system, level)) invalid("The same access request is already pending.");
       const others = (await membersOf(d, me)).filter((m) => ["admin", "owner"].includes(m.role) && ![me.id, who.id].includes(m.id));
       if (!others.length) invalid("Privileged access needs a second approver, and there is no eligible one (not you, not the person).");
       const id = `AR-${String(await t.next("access-request", 0)).padStart(2, "0")}`;
@@ -154,15 +166,25 @@ export function accessRoutes(h: WsHelpers) {
     refuse(roleBlock(c.actor.role, "starting an access review", "admin", "owner"));
     const name = txt(r.body.name, 120); if (!name) invalid("Review name is required.");
     const scope = /privileged/i.test(str(r.body.scope, 160)) ? SCOPES[1] : SCOPES[0]; // "All privileged accounts" (the form's default) means privileged only
-    return tx(d, c, async (t) => {
-      const grants = (await t.list<Grant>("grant")).map((x) => x.data).filter((g) => scope === SCOPES[0] || isPrivilegedLevel(g.level) || isPrivilegedSystem(g.system));
+    const out = await tx(d, c, async (t) => {
+      // paging phase 1b: the whole population, every grant read a batch at a time (never the oldest 5,000 of a list); a scope with more than
+      // REVIEW_MAX accounts is refused and the refusal audited, so a review never freezes part of its population
+      const all = scope === SCOPES[0]; const total = all ? await t.count("grant") : null;
+      const grants: Grant[] = []; let over = total !== null && total > REVIEW_MAX;
+      if (!over) await t.scan<Grant>("grant", {}, (b) => {
+        for (const g of b) if (all || isPrivilegedLevel(g.data.level) || isPrivilegedSystem(g.data.system)) { if (grants.length >= REVIEW_MAX) { over = true; return false; } grants.push(g.data); }
+        return true;
+      }, { batch: 1000, max: GRANT_SCAN_MAX });
+      if (over) { await t.audit("access.review.refused", `${name}; by ${c.actor.name}; ${scope}; ${total ?? `more than ${REVIEW_MAX}`} account(s) in scope, more than one review holds (${REVIEW_MAX}); nothing frozen`, "Access"); return { refused: reviewTooLarge(total) }; }
       if (!grants.length) invalid("There is no access in this scope to review.");
       const id = `REV-${await t.next("access-review", 100)}`;
       await t.insert("access-review", id, { id, name, scope, status: "Open", createdBy: c.actor.name, createdById: c.actor.id, at: t.now,
         accounts: grants.map((g, i) => ({ id: `${id}-${i + 1}`, grantId: g.id, userId: g.userId, user: g.user, system: g.system, level: g.level, decision: "" })) } satisfies AccessReview);
       await t.audit("access.review.created", `${name}; by ${c.actor.name}; ${scope}; ${grants.length} account(s) frozen`, "Access");
-      return ok({ id });
+      return { id };
     });
+    if ("refused" in out) return invalid(out.refused); // after the refusal's entry committed
+    return ok(out);
   });
   /** WS3 (decision D6): "Start recertification" on the selected accounts of the inventory: one access review (the same model as above) holding
    *  the selected grants, with the same rules as starting a review (an admin or owner; a review with privileged accounts is completed by
@@ -175,11 +197,11 @@ export function accessRoutes(h: WsHelpers) {
     const me = c.actor;
     return tx(d, c, async (t) => {
       const grants = new Map((await t.getMany<Grant>("grant", ids)).map((x) => [x.id, x.data])); // by id (paging phase 1a)
-      const open = (await t.list<AccessReview>("access-review")).map((x) => x.data).filter((v) => v.status === "Open");
-      const inReview = (gid: string) => open.find((v) => v.accounts.some((a) => a.grantId === gid));
+      // paging phase 1b: the open review holding each grant, read by containment (every review, not the oldest 5,000)
+      const inReview = async (gid: string) => (await t.find<AccessReview>("access-review", { status: "Open", accounts: { contains: [{ grantId: gid }] } })).map((x) => x.data).find((v) => v.status === "Open" && v.accounts.some((a) => a.grantId === gid));
       const results: { id: string; ok: boolean; status: number; error?: string }[] = []; const picked: Grant[] = [];
       for (const id of ids) {
-        const g = grants.get(id); const busy = g ? inReview(id) : null;
+        const g = grants.get(id); const busy = g ? await inReview(id) : null;
         if (!g) results.push({ id, ok: false, status: 404, error: "Grant not found." });
         else if (busy) results.push({ id, ok: false, status: 409, error: `Already in an open access review (${busy.id} ${busy.name}).` });
         else { picked.push(g); results.push({ id, ok: true, status: 200 }); }

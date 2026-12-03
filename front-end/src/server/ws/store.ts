@@ -10,7 +10,7 @@ import type { AuditRow, Store } from "../types";
 import type { MemoryStore } from "../memory";
 import type { ChainCheck, ChainHead, ExpectedHead } from "@/lib/auditHead";
 import { Tracker, approvalRecord, type AuditExtra } from "./structured";
-import { compileWhere, type Where } from "./fields";
+import { cmpC, compileWhere, type Where } from "./fields";
 
 /** The database's chain check (0020) as the server returns it. */
 export const chainCheckOf = (c: Record<string, unknown>): ChainCheck => {
@@ -37,7 +37,10 @@ export function logCapped(actor: Actor, kind: string): void {
   logWarning("ws.list.capped", { kind: KIND_RE.test(kind) ? kind : "?", tenantId: actor.tenantId, limit: WS_LIST_LIMIT });
 }
 /** Who acts: always from the session, never from the request. `role` is the base company role (admin, owner, analyst, ...). */
-export interface Actor { id: string; name: string; role: string; tenantId: string; ip: string; /** Phase 3c-1c: the kinds whose list had more than WS_LIST_LIMIT records in this request (the export route passes it to the list routes it runs, server/ws/exports.ts); the list returned the first WS_LIST_LIMIT. */ capped?: Set<string>; /** EDGE-18: the version of the record named in the path that the person loaded (X-Record-Version); checked once per request. */ expect?: { id: string; version: number; done?: boolean }; /** EDGE-16: the viewer's IANA time zone (validated), for "today"; undefined means UTC. */ tz?: string; /** Filled after a commit with what was audited (webhook events, server/ws/webhooks.ts). */ committed?: { action: string; target: string }[] }
+export interface Actor { id: string; name: string; role: string; tenantId: string; ip: string; /** Phase 3c-1c: the kinds whose list had more than WS_LIST_LIMIT records in this request (the export route passes it to the list routes it runs, server/ws/exports.ts); the list returned the first WS_LIST_LIMIT. */ capped?: Set<string>; /** EDGE-18: the version of the record named in the path that the person loaded (X-Record-Version); checked once per request. */ expect?: { id: string; version: number; done?: boolean }; /** EDGE-16: the viewer's IANA time zone (validated), for "today"; undefined means UTC. */ tz?: string; /** Filled after a commit with what was audited (webhook events, server/ws/webhooks.ts) and the record each entry names, if any (the delegation expiries to tell, server/ws/delegation.ts). */ committed?: Committed[] }
+/** One audit entry a unit of work committed: its action, its target and the record it names (recordKind and recordId, as stored). */
+export interface Committed { action: string; target: string; recordKind?: string; recordId?: string }
+const committedOf = (e: AuditRow): Committed => ({ action: e.action, target: e.target, ...(e.recordKind && e.recordId ? { recordKind: e.recordKind, recordId: e.recordId } : {}) });
 export interface Rec<T = Record<string, unknown>> { id: string; data: T; version: number; /** WS7: when and by whom the record was created and last changed, from the row (server-set; migration 0025) */ stamps?: RecStamps }
 /** A record's server stamps: ISO 8601 UTC instants; people by user id and display name (null: someone without an account, or "System"). */
 export interface RecStamps { createdAt: string; createdBy: string | null; createdByName: string | null; updatedAt: string; updatedBy: string | null; updatedByName: string | null; /** created before 0025: the creator was derived from the audit log, or is unknown */ backfilled: boolean }
@@ -68,7 +71,17 @@ export const SCAN_BATCH = 500; export const SCAN_MAX = 20_000;
 /** Paging phase 1a: `getMany` looks ids up this many at a time. */
 export const MANY_CHUNK = 500;
 export interface FindOptions { /** default FIND_MAX */ limit?: number; /** by (created, id): oldest first (default) or newest first */ order?: "asc" | "desc" }
-export interface ScanOptions { /** records a statement, default SCAN_BATCH */ batch?: number; /** default SCAN_MAX */ max?: number; order?: "asc" | "desc" }
+export interface ScanOptions { /** records a statement, default SCAN_BATCH */ batch?: number; /** default SCAN_MAX */ max?: number; order?: "asc" | "desc";
+  /** Paging phase 1b: start after this record (its created time and id, `cursorOf`), for work that continues in a later request */ after?: ScanCursor | null }
+/** Where a scan stopped: a record's created time (ms) and id. */
+export interface ScanCursor { createdMs: number; id: string }
+/** The cursor of a record a read returned (its server stamps' created time and its id). */
+export const cursorOf = (r: Rec<unknown>): ScanCursor => ({ createdMs: Date.parse(r.stamps?.createdAt ?? ""), id: r.id });
+const cursorArgs = (c: ScanCursor | null | undefined): [string, string] | null => {
+  if (!c) return null;
+  if (!Number.isSafeInteger(c.createdMs) || typeof c.id !== "string" || !c.id || c.id.length > 160) throw new Error("scan: a cursor is a record's created time and id");
+  return [String(c.createdMs), c.id];
+};
 /** A scan's callback: return false to stop early. */
 export type ScanFn<T> = (batch: Rec<T>[]) => unknown;
 const clampInt = (v: unknown, lo: number, hi: number, dflt: number) => { const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, Math.floor(n))) : dflt; };
@@ -162,7 +175,7 @@ const checkKind = (k: string) => { if (!KIND_RE.test(k)) throw new Error("bad ki
 export class PgWsStore implements WsStore {
   constructor(private db: Db, private store: Store) {}
   async tx<T>(actor: Actor, now: number, work: (t: WsTx) => Promise<T>): Promise<T> {
-    const store = this.store; const notices: { userId: string; text: string; link: string | null }[] = []; const done: { action: string; target: string }[] = [];
+    const store = this.store; const notices: { userId: string; text: string; link: string | null }[] = []; const done: Committed[] = [];
     const by = isUuid(actor.id) ? actor.id : null; // the record's last writer (null for someone without an account); the database sets it again (0025)
     const track = new Tracker();
     try {
@@ -217,7 +230,7 @@ export class PgWsStore implements WsStore {
           async scan<R>(kind: string, where: Where, fn: ScanFn<R>, opts: ScanOptions = {}) {
             checkKind(kind); const c = compileWhere(kind, where, 6);
             const batch = clampInt(opts.batch, 1, 1000, SCAN_BATCH); const max = clampInt(opts.max, 1, 1_000_000, SCAN_MAX);
-            let seen = 0; let after: [string, string] | null = null;
+            let seen = 0; let after: [string, string] | null = cursorArgs(opts.after);
             for (;;) {
               const ask = Math.min(batch, max - seen + 1); const args = [actor.tenantId, kind, ask, after?.[0] ?? null, after?.[1] ?? null, ...c.args];
               const r = opts.order === "desc"
@@ -259,8 +272,9 @@ export class PgWsStore implements WsStore {
             return Number(r[0].n);
           },
           async audit(action, target, cat, system, extra) {
-            await q.query(auditSql, auditArgs(entry(actor, now, action, target, cat, system, { ...track.claim(action, target, extra), onBehalfOf: extra?.onBehalfOf })));
-            done.push({ action, target });
+            const e = entry(actor, now, action, target, cat, system, { ...track.claim(action, target, extra), onBehalfOf: extra?.onBehalfOf });
+            await q.query(auditSql, auditArgs(e));
+            done.push({ ...committedOf(e), target });
           },
           async request(a) {
             const r = await q.query<{ id: string }>(`insert into approvals (tenant_id, kind, title, subject_ref, payload, needs, approver_roles, forbid, requested_by, created_ms, expires_ms, domain)
@@ -314,14 +328,7 @@ export class PgWsStore implements WsStore {
   }
 }
 
-/** Code-point order, as the database's "C" collation compares text (UTF-8 bytes): never the locale's order. */
-export const cmpC = (a: string, b: string): number => {
-  for (let i = 0, j = 0; i < a.length && j < b.length;) {
-    const x = a.codePointAt(i)!, y = b.codePointAt(j)!; if (x !== y) return x < y ? -1 : 1;
-    i += x > 0xffff ? 2 : 1; j += y > 0xffff ? 2 : 1;
-  }
-  return a.length === b.length ? 0 : a.length < b.length ? -1 : 1;
-};
+export { cmpC }; // code-point order, as the database's "C" collation (fields.ts)
 const byCreated = (a: { createdAt: number; id: string }, b: { createdAt: number; id: string }) => a.createdAt - b.createdAt || cmpC(a.id, b.id);
 const byRow = (a: { created: number; id: string }, b: { created: number; id: string }) => a.created - b.created || cmpC(a.id, b.id);
 /** A stand-in row, with the stamps the database keeps (0008, 0025). */
@@ -378,7 +385,7 @@ export class MemoryWsStore implements WsStore {
       async scan<R>(kind: string, where: Where, fn: ScanFn<R>, opts: ScanOptions = {}) {
         checkKind(kind); const c = compileWhere(kind, where, 6);
         const batch = clampInt(opts.batch, 1, 1000, SCAN_BATCH); const max = clampInt(opts.max, 1, 1_000_000, SCAN_MAX);
-        let seen = 0; let after: MemRow | null = null; const desc = opts.order === "desc";
+        const from = cursorArgs(opts.after); let seen = 0; let after: { created: number; id: string } | null = from ? { created: Number(from[0]), id: from[1] } : null; const desc = opts.order === "desc";
         for (;;) { // as the database: each batch is read anew after the last one's (created, id), so changes made by `fn` are seen as there
           const ask = Math.min(batch, max - seen + 1); const last = after;
           const rows = matching(kind, c.test).filter((r) => !last || (desc ? byRow(r, last) < 0 : byRow(r, last) > 0));
@@ -454,7 +461,7 @@ export class MemoryWsStore implements WsStore {
       const out = await work(versioned(t));
       for (const e of pending) await store.audit(e);
       for (const n of pending2) await store.insertNotice({ id: randomUUID().replace(/-/g, "").slice(0, 12), userId: n.userId, at: now, text: n.text.slice(0, 300), tenantId: actor.tenantId, link: n.link });
-      actor.committed?.push(...pending.map((e) => ({ action: e.action, target: e.target })));
+      actor.committed?.push(...pending.map(committedOf));
       return out;
     } catch (e) {
       st.rows = new Map(snap.rows); st.counters = snap.counters; st.requests = snap.requests;

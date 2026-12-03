@@ -271,3 +271,4 @@ From the [gap report](../../rbac-gap-report.md):
 | GAP-036 | Low | Open | SOD matrix names analyst/admin as importers; owners can import too |
 | GAP-094 | High | Fixed in v0.4.12 (#197, #198) | A risk import updated risks past the first 5,000 without the second admin |
 | GAP-095 | Medium | Fixed in v0.4.12 (#197, #198) | A pending Board acceptance was cancelled when 200 newer requests existed |
+| GAP-102 | Medium | Fixed in v0.4.13 (#202) | A register snapshot sealed only the oldest 5,000 risks, and acceptances past them never expired |

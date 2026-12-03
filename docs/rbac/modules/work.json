@@ -227,7 +227,7 @@
         },
         {
           "file": "front-end/src/server/ws/insight.ts",
-          "find": "if (open.filter((x) => x.data.requesterId === c.actor.id).length >= 20) invalid(",
+          "find": "if ((await t.count(\"vendor-request\", { status: \"Pending\", requesterId: c.actor.id })) >= 20) invalid(",
           "what": "20 waiting per person"
         },
         {
@@ -654,6 +654,32 @@
       "risk": "L",
       "recommendation": "Build the list from every server four-eyes kind the person may decide (including named-approver kinds through actsAs), so the inbox and its count are complete.",
       "fixed": "v0.4.11 (#191, phase 4b, WS9)"
+    },
+    {
+      "id": "GAP-103",
+      "title": "A second live delegation or a delegation loop was allowed past the first 5,000 delegations",
+      "category": "Missing segregation of duties",
+      "description": "Before this fix: the rules one live delegation per person and no loops (SOD_MATRIX section 9) read the delegations a list returns, the oldest 5,000, so with more delegations a person could hold two live delegations or two people could delegate to each other; acting as a delegate and the expiry sweep missed delegations past the limit too.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/delegation.ts",
+          "find": "const liveOf = async (where: { fromId: string; toId?: string }) =>",
+          "what": "live delegations read by the people and the time"
+        },
+        {
+          "file": "front-end/src/server/ws/delegation.ts",
+          "find": "return sweepDue<Delegation>(t, \"delegation\", { revokedAt: null, endedLogged: false, until: { lte: t.now } }",
+          "what": "the expiry sweep reads only those due"
+        },
+        {
+          "file": "front-end/tests/unit/paging1b-defects.test.ts",
+          "find": "delegations: one live delegation and no loops, acting as a delegate, and the expiry sweep, past the list's limit",
+          "what": "test"
+        }
+      ],
+      "risk": "M",
+      "recommendation": "Read the delegations of the people concerned, live by their time, with a targeted read.",
+      "fixed": "v0.4.13 (#202)"
     }
   ]
 }

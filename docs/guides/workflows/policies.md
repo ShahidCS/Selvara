@@ -244,3 +244,4 @@ From the [gap report](../../rbac-gap-report.md):
 | GAP-018 | Low | Open | Acknowledgement count and reminders include people who cannot acknowledge |
 | GAP-019 | Low | Open | Readers receive approval and draft details through the change log |
 | GAP-020 | Low | Open | An approved but unpublished version can block the policy |
+| GAP-108 | Low | Fixed in v0.4.13 (#202) | An emergency change on a policy past the first 5,000 did not lapse, and reminders went to people who had acknowledged |

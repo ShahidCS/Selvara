@@ -1065,5 +1065,42 @@
       "extra": true
     }
   ],
-  "gaps": []
+  "gaps": [
+    {
+      "id": "GAP-104",
+      "title": "Trust Center limits, unsubscribe links and update emails stopped at the list's limit",
+      "category": "Missing server check",
+      "description": "Before this fix: requests and questions are never pruned, and the limits (3 requests an hour per address or member, 20 questions an hour per member, one pending request, 10 pending per organisation, 200 pending) counted the oldest 5,000, so past them the limits no longer held. The unsubscribe link of a subscriber past the first 5,000 answered that the subscription had ended while it went on, and an update email reached only the first 2,000 subscribers (at most 5,000 messages).",
+      "evidence": [
+        {
+          "file": "front-end/src/server/trustpublic.ts",
+          "find": "if ((await t.count(\"trust-request\", { who: v.email, atMs: { gt: t.now - HOUR } })) >= 3)",
+          "what": "counted by address and hour"
+        },
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "if ((await t.count(\"trust-chat\", { whoId: me.id, atMs: { gt: t.now - 3600_000 } })) >= 20)",
+          "what": "a member's questions counted by person and hour"
+        },
+        {
+          "file": "front-end/src/server/trustpublic.ts",
+          "find": "const sub = (await t.find<Sub>(\"trust-sub\", { token }))",
+          "what": "the subscription found by its token"
+        },
+        {
+          "file": "front-end/src/server/trustpublic.ts",
+          "find": "{ batch: FANOUT_BATCH, after: run.data.cursor }",
+          "what": "every subscriber, a batch at a time, continued by later runs"
+        },
+        {
+          "file": "front-end/tests/unit/paging1b-defects.test.ts",
+          "find": "an update email reaches every subscriber, in batches continued by the scheduled job, never cut at 2,000",
+          "what": "test"
+        }
+      ],
+      "risk": "M",
+      "recommendation": "Count limits with targeted reads by person and time; find a subscription by its token; send updates to every subscriber in batches that continue.",
+      "fixed": "v0.4.13 (#202)"
+    }
+  ]
 }

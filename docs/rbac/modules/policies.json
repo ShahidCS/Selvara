@@ -1281,6 +1281,32 @@
       ],
       "risk": "L",
       "recommendation": "Let the owner withdraw an Approved version to draft, or let an admin rename the approver with a reason."
+    },
+    {
+      "id": "GAP-108",
+      "title": "An emergency change on a policy past the first 5,000 did not lapse, and reminders went to people who had acknowledged",
+      "category": "Missing server check",
+      "description": "Before this fix: the sweep that takes an emergency policy change out of force after its deadline read the policies a list returns, the oldest 5,000, and the acknowledgement reminder counted the acknowledgements among the oldest 5,000, so people who had acknowledged were reminded.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "await t.scan<Policy>(\"policy\", { pendingException: true }, async (batch) => { for (const rec of batch) {",
+          "what": "only the policies with a pending emergency change are read"
+        },
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "await t.scan<Ack>(\"policy-ack\", { policyId: p.id, ver: l!.ver }",
+          "what": "this version's acknowledgements"
+        },
+        {
+          "file": "front-end/tests/unit/paging1b-defects.test.ts",
+          "find": "policies: the acknowledgement reminder skips acknowledgement #5,001; an emergency change on policy #5,001 lapses",
+          "what": "test"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Sweep and count with targeted reads.",
+      "fixed": "v0.4.13 (#202)"
     }
   ]
 }

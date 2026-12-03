@@ -10,7 +10,9 @@
    - The same daily run makes the signed audit checkpoint (LOG-05, checkpoint.ts), after the purge and even when the purge fails; without
      AUDIT_CHECKPOINT_SIGNING_KEY it is skipped with one warning in the log, and nothing else changes.
    - WS4 (decision D9): it also runs the evidence request reminders and overdue notices (ws/evidenceRequests.ts runReminders), the same
-     function as GET /api/cron/reminders, until the owner schedules that route hourly. Each stage is sent once, so running both is safe. */
+     function as GET /api/cron/reminders, until the owner schedules that route hourly. Each stage is sent once, so running both is safe.
+   - Paging phase 1b: it also continues the Trust Center update emails a company still has to send (trustpublic.ts runTrustUpdates, at most
+     20 seconds), as GET /api/cron/reminders does. A run's progress is saved after each batch, so running both is safe. */
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { ApprovalRow } from "./directory";
 import { MemoryPlatform } from "./platform";
@@ -53,7 +55,9 @@ export async function cronPurge(d: Deps, r: { headers: Record<string, string | u
   const checkpoint = await runCheckpoint(d);
   // WS4 (decision D9): the evidence request reminders run with the daily job too, until the owner schedules GET /api/cron/reminders hourly
   const reminders = await runReminders(d).catch((e) => { logFailure("cron/purge (reminders)", e); return null; });
-  return { status: 200, body: { id: x.id, ...(reminders ? { reminders } : {}), mode: x.mode, due: x.due, deleted: x.deleted, files: x.files, filesFailed: x.filesFailed, ...(x.refused ? { refused: x.refused } : {}),
+  // paging phase 1b: Trust Center update emails still to be sent (the rest of a run continues in the next job)
+  const trustUpdates = await (await import("./trustpublic")).runTrustUpdates(d, 20_000).catch((e) => { logFailure("cron/purge (trust updates)", e); return null; });
+  return { status: 200, body: { id: x.id, ...(reminders ? { reminders } : {}), ...(trustUpdates ? { trustUpdates } : {}), mode: x.mode, due: x.due, deleted: x.deleted, files: x.files, filesFailed: x.filesFailed, ...(x.refused ? { refused: x.refused } : {}),
     companiesDeleted: x.closures?.companies ?? 0, ...(x.closures?.refused.length ? { closuresRefused: x.closures.refused } : {}), checkpoint } };
 }
 

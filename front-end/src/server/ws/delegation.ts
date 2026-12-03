@@ -4,13 +4,16 @@
    request or is excluded from it, and keeps every exclusion of their own. People are compared by user id.
    WS1 (owner decision D10):
    - Creating, extending and ending a delegation each need a fresh step-up for exactly that action (server/stepup.ts consumeStepUp, purposes
-     DELEGATION_STEP_UP): without one the answer is 403 with code STEP_UP_REQUIRED and nothing changes. The request itself is checked first,
-     so a step-up is never spent on a form that cannot pass, and every check runs again inside the unit of work.
+     DELEGATION_STEP_UP): without one the answer is 403 with code STEP_UP_REQUIRED and nothing changes. The request itself is checked first
+     (for a new delegation every rule, one live delegation and no loop included), so a step-up is never spent on a request that cannot pass,
+     and every check runs again inside the unit of work.
    - Extending: only the delegator, by whole days, with a reason, and never past DELEGATION_MAX_DAYS from the delegation's start.
    - The delegate and every other active admin or owner of the company are told in the app (a link to Your account › Out of office &
      delegation) and by email (names, the end time and the link only) when a delegation starts, is extended, ends or runs out. The expiry is
      told once, after the unit of work that recorded it has committed (the notified flag is set in its own unit of work).
-   - Every change is audited with its record (kind delegation) and the values before and after (the store's tracker). */
+   - Every change is audited with its record (kind delegation) and the values before and after (the store's tracker).
+   Paging phase 1b: every rule and sweep reads the delegations it needs with targeted reads (by id, by the people concerned and the time, or
+   only those due), never from a list cut at the store's limit. */
 import { DELEGATION_PATH, DELEGATION_STEP_UP, DELEGATION_STEP_UP_MSG, delegationBlock, delegationExtendBlock, delegationRecipients, roleBlock, type DelegationStepUp } from "@/lib/rulesWs";
 import { STEP_UP_FAILED_MSG, STEP_UP_REQUIRED } from "@/lib/exportPolicy";
 import type { Ctx, Req, Res } from "../core";
@@ -19,8 +22,8 @@ import { consumeStepUp } from "../stepup";
 import { sha256Hex } from "../crypto";
 import { logSecurityEvent } from "../errors";
 import { sendMail, type DelegationEvent } from "../mail";
-import { invalid, missing, ok, onCommitted, pickOne, refuse, str, txt, wsRoute, type WsHelpers } from "./common";
-import { WsConflict, type Actor, type WsTx } from "./store";
+import { invalid, missing, ok, onCommitted, pickOne, refuse, str, sweepDue, txt, wsRoute, type WsHelpers } from "./common";
+import { cmpC, WsConflict, type Actor, type WsTx } from "./store";
 
 export interface Delegation {
   id: string; from: string; fromId: string; to: string; toId: string; reason: string; createdAt: number; until: number; revokedAt?: number; revokedBy?: string; endedLogged?: boolean;
@@ -60,29 +63,36 @@ async function mailAll(d: Deps, a: Actor, ev: DelegationEvent, x: Delegation, pe
   }
 }
 
-/** Records, once each, delegations that ran out (the delegate and the company's admins and owners are told after this commits). */
+/** Live delegations (not revoked, not run out) in a where: paging phase 1b reads them by these fields, never from a capped list. */
+const LIVE = (now: number) => ({ revokedAt: null, until: { gt: now } }) as const;
+/** Records, once each, delegations that ran out. Paging phase 1b: only those due (not revoked, not recorded, run out) are read, oldest first;
+ *  one request records at most SWEEP_MAX of them and the next continues (a delegation that ran out is never live, recorded or not). Each
+ *  expiry is audited with the delegation as its record: WS1 tells exactly those delegations after this unit of work commits (tellExpiries). */
 export async function sweepDelegations(t: WsTx) {
-  for (const r of await t.list<Delegation>("delegation")) {
+  return sweepDue<Delegation>(t, "delegation", { revokedAt: null, endedLogged: false, until: { lte: t.now } }, async (r) => {
     const x = r.data;
-    if (!x.revokedAt && !x.endedLogged && x.until <= t.now) { x.endedLogged = true; await t.update("delegation", r.id, x, r.version); await t.audit("delegation.expired", `${x.id}: ${x.from} → ${x.to}, ran out at ${utc(x.until)}`, "Approval", true, record(x.id)); }
-  }
+    if (x.revokedAt || x.endedLogged || !(x.until <= t.now)) return false;
+    x.endedLogged = true; await t.update("delegation", r.id, x, r.version);
+    await t.audit("delegation.expired", `${r.id}: ${x.from} → ${x.to}, ran out at ${utc(x.until)}`, "Approval", true, record(r.id));
+    return true;
+  });
 }
-/** WS1: after a change that recorded an expiry has committed, the expiries not yet told are told (in the app and by email), once: the flag is
- *  set in the same unit of work as the notices, and a delegation another request is already telling is left to it. */
+/** WS1: after a change that recorded expiries has committed, exactly those delegations (the records of its committed `delegation.expired`
+ *  entries, at most SWEEP_MAX a request) are told, in the app and by email, once: each is read by its id, the flag is set in the same unit of
+ *  work as the notices, and a delegation another request is already telling is left to it. */
 async function tellExpiries(d: Deps, a: Actor) {
-  if (!a.committed?.some((e) => e.action === "delegation.expired")) return;
+  const ids = [...new Set((a.committed ?? []).filter((e) => e.action === "delegation.expired" && e.recordKind === "delegation" && e.recordId).map((e) => e.recordId!))];
+  if (!ids.length) return;
   const people = await peopleOf(d, a);
   let told: Delegation[] = [];
   try {
     told = await d.ws.tx(a, d.now(), async (t) => {
       const out: Delegation[] = [];
-      await t.scan<Delegation>("delegation", { revokedAt: null }, async (batch) => { // the targeted read: delegations nobody ended
-        for (const r of batch) {
-          const x = r.data; if (x.revokedAt || !x.endedLogged || x.expiryNotified || x.until > t.now) continue;
-          x.expiryNotified = true; await t.update("delegation", r.id, x, r.version);
-          await notifyAll(t, "expired", x, people, null, "System"); out.push(x);
-        }
-      });
+      for (const r of await t.getMany<Delegation>("delegation", ids)) { // the targeted read: by id, only those recorded
+        const x = r.data; if (x.revokedAt || !x.endedLogged || x.expiryNotified || x.until > t.now) continue;
+        x.expiryNotified = true; await t.update("delegation", r.id, x, r.version);
+        await notifyAll(t, "expired", x, people, null, "System"); out.push(x);
+      }
       return out;
     });
   } catch (e) { if (e instanceof WsConflict) return; throw e; }
@@ -98,12 +108,16 @@ export async function actsAs(t: WsTx, actor: Actor, namedId: string | null | und
   if (actor.id === namedId) return { ok: true, onBehalfOf: null };
   if (!["admin", "owner"].includes(actor.role)) return { ok: false, onBehalfOf: null };
   if (conflict.requestedBy === namedId || (conflict.forbid ?? []).includes(namedId)) return { ok: false, onBehalfOf: null };
-  const d = (await t.list<Delegation>("delegation")).map((x) => x.data).find((x) => x.fromId === namedId && x.toId === actor.id && live(x, t.now));
+  // paging phase 1b: this pair's live delegations, read by the people and the time (one live delegation per person: at most a few)
+  const d = (await t.find<Delegation>("delegation", { fromId: namedId, toId: actor.id, ...LIVE(t.now) })).map((x) => x.data).find((x) => live(x, t.now));
   return d ? { ok: true, onBehalfOf: d.from, onBehalfOfId: d.fromId } : { ok: false, onBehalfOf: null };
 }
-/** The delegations the person gave or received (Your account › Out of office & delegation, and the banners), with whether each is live. */
+/** The delegations the person gave or received (Your account › Out of office & delegation, and the banners), with whether each is live: every
+ *  one, read by the person (paging phase 1b), oldest first as before. */
 export async function delegationsOf(t: WsTx, userId: string) {
-  return (await t.list<Delegation>("delegation")).map((x) => x.data).filter((x) => x.fromId === userId || x.toId === userId).map((x) => ({ ...x, live: live(x, t.now) }));
+  const all = new Map<string, { created: string; x: Delegation }>();
+  for (const where of [{ fromId: userId }, { toId: userId }]) await t.scan<Delegation>("delegation", where, (b) => { for (const r of b) all.set(r.id, { created: r.stamps?.createdAt ?? "", x: r.data }); });
+  return [...all.entries()].sort(([a, x], [b, y]) => (x.created < y.created ? -1 : x.created > y.created ? 1 : cmpC(a, b))).map(([, { x }]) => ({ ...x, live: live(x, t.now) }));
 }
 
 /** WS1: null when the request carries a step-up token for exactly this action, issued to this session and person (it is used up either way);
@@ -125,13 +139,20 @@ export function delegationRoutes(h: WsHelpers) {
     refuse(roleBlock(me.role, "delegating approvals", "admin", "owner"));
     const people = await peopleOf(d, me);
     const to = r.body.toId || r.body.to ? pickOne(people, r.body.toId, r.body.to, "Choose another admin or owner.") : null;
-    const check = (all: Delegation[], now: number) => delegationBlock({ role: me.role, toRole: to?.role ?? null, self: to?.id === me.id, days, reason,
-      live: all.some((x) => x.fromId === me.id && live(x, now)), loop: !!to && all.some((x) => x.fromId === to.id && x.toId === me.id && live(x, now)) });
-    stop(check([], d.now())); // the form itself, before a step-up is spent on it
+    /* Every rule of a new delegation (SOD_MATRIX section 9), one set: the role, an eligible delegate (another active admin or owner), not
+       oneself, 1 to 14 whole days, a reason of at least 10 characters, then (paging phase 1b, read by the people and the time with targeted
+       reads, never from a capped list) one live outgoing delegation per person and no loop. No chains is actsAs' rule. */
+    const form = { role: me.role, toRole: to?.role ?? null, self: to?.id === me.id, days, reason };
+    const rules = async (t: WsTx) => {
+      const liveOf = async (where: { fromId: string; toId?: string }) => (await t.find<Delegation>("delegation", { ...where, ...LIVE(t.now) })).some((x) => live(x.data, t.now));
+      return delegationBlock({ ...form, live: false, loop: false })
+        || delegationBlock({ ...form, live: await liveOf({ fromId: me.id }), loop: !!to && (await liveOf({ fromId: to.id, toId: me.id })) });
+    };
+    stop(await tx(d, c, rules)); // before a step-up is spent on the request
     const gate = await stepUpGate(d, r, c, DELEGATION_STEP_UP.create); if (gate) return gate;
     const x = await tx(d, c, async (t) => {
       await sweepDelegations(t);
-      stop(check((await t.list<Delegation>("delegation")).map((y) => y.data), t.now));
+      stop(await rules(t)); // every rule again, inside the unit of work
       const id = `DG-${await t.next("delegation", 100)}`; const until = t.now + days * DAY;
       const x: Delegation = { id, from: me.name, fromId: me.id, to: to!.name, toId: to!.id, reason, createdAt: t.now, until };
       await t.insert("delegation", id, x);

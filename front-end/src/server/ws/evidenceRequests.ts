@@ -69,7 +69,7 @@ import { sendMail } from "../mail";
 import { cronAuthorized, cronSecretOf } from "../purge";
 import { acceptUpload, uploadLimitMb } from "../upload";
 import type { FileSurfaceDef } from "../files/routes";
-import { invalid, missing, ok, refuse, str, txt, wsRoute, type WsHelpers } from "./common";
+import { invalid, missing, ok, refuse, str, sweepDue, txt, wsRoute, type WsHelpers } from "./common";
 import { LIB_FRAMEWORKS, LIB_REQS } from "./catalogue";
 import { addShared, assertNotFrozen, auditorScope, auditorScopeOf, engagementLive, live, withoutMemberIds, type Audit, type AuditorScope } from "./audits";
 import { companyZoneIn } from "./timezone";
@@ -189,54 +189,66 @@ async function sendAll(d: Deps, tenantId: string, mails: Mail[], actor: string, 
   for (const m of mails) await sendMail(d, m.to, { t: "evidence-request", stage: m.stage, title: m.title, due: m.due, link: `${d.site.origin}${m.path}` }, { tenantId, actor, ip }).catch(() => undefined);
 }
 
-/** Overdue and reminders for one company, in one unit of work. Returns the emails to send once it has committed. */
-async function sweepIn(t: WsTx, people: Map<string, Person>): Promise<{ mails: Mail[]; overdue: number; reminders: number }> {
+/** Overdue and reminders for one company, in one unit of work. Returns the emails to send once it has committed. Paging phase 1b: only the
+ *  requests that are due are read (waiting for their assignee, by status and deadline; for a reminder, not reminded yet and inside the lead
+ *  time), oldest first, never from a list cut at 5,000 (the 0027 partial index covers open requests). One run changes at most SWEEP_MAX of
+ *  each; `more` says some were left, for the next read or run. */
+async function sweepIn(t: WsTx, people: Map<string, Person>, lim: SweepLimits = {}): Promise<{ mails: Mail[]; overdue: number; reminders: number; more: boolean }> {
   const days = await reminderDaysIn(t); const mails: Mail[] = []; let overdue = 0, reminders = 0;
-  for (const rec of await t.list<EvidenceRequest>(ER_KIND)) {
-    const x = rec.data; if (x.status !== "Open" && x.status !== "Rejected") continue;
-    if (t.now >= x.dueAt) {
-      const from = x.status; x.status = "Overdue"; x.events.push({ status: "Overdue", at: isoUtc(t.now), by: "System" });
-      const first = !x.notified.overdue; if (first) x.notified.overdue = t.now;
-      await t.update(ER_KIND, x.id, x, rec.version); overdue++;
-      await t.audit("evidence.request.overdue", `${x.id}: ${from} → Overdue; due ${x.due}${first ? "; requester and control owner told" : ""}`, CAT, true, { record: { kind: ER_KIND, id: x.id } });
-      if (!first) continue;
-      const ownerId = x.controlId ? (await t.get<Control>("control", x.controlId))?.data.ownerId ?? null : null;
-      for (const uid of new Set([x.requesterId, ownerId, x.assigneeId].filter((v): v is string => !!v))) {
-        const p = people.get(uid); if (!p) continue; // only active members
-        const link = linkFor(p, x);
-        await t.notify(uid, uid === x.assigneeId ? `Overdue: ${x.title}, due ${x.due}. Upload and submit the evidence.` : `Overdue: ${x.assignee} has not submitted ${x.title} (due ${x.due}).`, link);
-        if (uid !== x.assigneeId && p.email) mails.push({ to: p.email, stage: "overdue", title: x.title, due: x.due, path: link ?? erPath(x.id) });
-      }
-      for (const c of erCoRequesters(x)) if (people.has(c.userId)) await t.notify(c.userId, `Overdue: ${x.assignee} has not submitted ${x.title} (due ${x.due}).`, erPathFor(x.id, "auditor")); // in the app only
-      continue;
+  const WAITING = { in: ["Open", "Rejected"] };
+  const late = await sweepDue<EvidenceRequest>(t, ER_KIND, { status: WAITING, dueAt: { lte: t.now } }, async (rec) => {
+    const x = rec.data; if ((x.status !== "Open" && x.status !== "Rejected") || !(t.now >= x.dueAt)) return false;
+    const from = x.status; x.status = "Overdue"; x.events.push({ status: "Overdue", at: isoUtc(t.now), by: "System" });
+    const first = !x.notified.overdue; if (first) x.notified.overdue = t.now;
+    await t.update(ER_KIND, x.id, x, rec.version); overdue++;
+    await t.audit("evidence.request.overdue", `${x.id}: ${from} → Overdue; due ${x.due}${first ? "; requester and control owner told" : ""}`, CAT, true, { record: { kind: ER_KIND, id: x.id } });
+    if (!first) return true;
+    const ownerId = x.controlId ? (await t.get<Control>("control", x.controlId))?.data.ownerId ?? null : null;
+    for (const uid of new Set([x.requesterId, ownerId, x.assigneeId].filter((v): v is string => !!v))) {
+      const p = people.get(uid); if (!p) continue; // only active members
+      const link = linkFor(p, x);
+      await t.notify(uid, uid === x.assigneeId ? `Overdue: ${x.title}, due ${x.due}. Upload and submit the evidence.` : `Overdue: ${x.assignee} has not submitted ${x.title} (due ${x.due}).`, link);
+      if (uid !== x.assigneeId && p.email) mails.push({ to: p.email, stage: "overdue", title: x.title, due: x.due, path: link ?? erPath(x.id) });
     }
-    if (erReminderNow(x, t.now, days)) {
-      x.notified.reminder = t.now; await t.update(ER_KIND, x.id, x, rec.version); reminders++;
-      await t.audit("evidence.request.reminder.sent", `${x.id}: due ${x.due}; reminder ${days} day${days === 1 ? "" : "s"} before`, CAT, true, { record: { kind: ER_KIND, id: x.id } });
-      const p = people.get(x.assigneeId); if (!p) continue;
-      await t.notify(p.id, `Reminder: ${x.title} is due ${x.due}.`, erPath(x.id));
-      if (p.email) mails.push({ to: p.email, stage: "reminder", title: x.title, due: x.due, path: erPath(x.id) });
-    }
-  }
-  return { mails, overdue, reminders };
+    for (const c of erCoRequesters(x)) if (people.has(c.userId)) await t.notify(c.userId, `Overdue: ${x.assignee} has not submitted ${x.title} (due ${x.due}).`, erPathFor(x.id, "auditor")); // in the app only
+    return true;
+  }, lim);
+  const soon = days > 0 ? await sweepDue<EvidenceRequest>(t, ER_KIND, { status: WAITING, reminderSent: false, dueAt: { gt: t.now, lte: t.now + days * 86_400_000 } }, async (rec) => {
+    const x = rec.data; if (!erReminderNow(x, t.now, days)) return false;
+    x.notified.reminder = t.now; await t.update(ER_KIND, x.id, x, rec.version); reminders++;
+    await t.audit("evidence.request.reminder.sent", `${x.id}: due ${x.due}; reminder ${days} day${days === 1 ? "" : "s"} before`, CAT, true, { record: { kind: ER_KIND, id: x.id } });
+    const p = people.get(x.assigneeId); if (!p) return true;
+    await t.notify(p.id, `Reminder: ${x.title} is due ${x.due}.`, erPath(x.id));
+    if (p.email) mails.push({ to: p.email, stage: "reminder", title: x.title, due: x.due, path: erPath(x.id) });
+    return true;
+  }, lim) : { changed: 0, more: false };
+  return { mails, overdue, reminders, more: late.more || soon.more };
 }
 /** Runs the overdue and reminder sweep for the actor's company. A conflict with someone else's change at the same moment is left for the next
  *  read or run (nothing is sent twice: the notice is queued in the same unit of work that stamps the stage). */
-async function sweep(d: Deps, a: Actor) {
+async function sweep(d: Deps, a: Actor, lim: SweepLimits = {}) {
   const people = await peopleOf(d, a);
   try {
-    const r = await d.ws.tx(a, d.now(), (t) => sweepIn(t, people));
+    const r = await d.ws.tx(a, d.now(), (t) => sweepIn(t, people, lim));
     await sendAll(d, a.tenantId, r.mails, "System", "system");
     return r;
-  } catch (e) { if (e instanceof WsConflict) return { mails: [], overdue: 0, reminders: 0 }; throw e; }
+  } catch (e) { if (e instanceof WsConflict) return { mails: [], overdue: 0, reminders: 0, more: false }; throw e; }
 }
+/** Paging phase 1b: the most sweeps the job runs for one company (each changes at most SWEEP_MAX of each stage); the rest wait for the next. */
+const SWEEP_PASSES = 4;
+/** The scheduled job is not a page's request: each pass may change up to 500 of each stage within 10 seconds (a page's read keeps the default
+ *  SWEEP_MAX and about one second, hotfix v0.4.12). */
+type SweepLimits = { max?: number; budgetMs?: number };
+const JOB_LIMITS: SweepLimits = { max: 500, budgetMs: 10_000 };
 /** The reminder job: every company with requests waiting for their assignee (0027), each in its own context. */
 export async function runReminders(d: Deps) {
   const tenants = await d.plat.evidenceRequestTenants();
   let overdue = 0, reminders = 0, failed = 0;
   for (const tenantId of tenants) {
     const sys: Actor = { id: "", name: "System", role: "system", tenantId, ip: "system" };
-    try { const r = await sweep(d, sys); overdue += r.overdue; reminders += r.reminders; } catch (e) { failed++; logFailure("cron/reminders", e); }
+    try { // paging phase 1b: a company with more due than one run changes gets a few more runs (each its own unit of work)
+      for (let pass = 0; pass < SWEEP_PASSES; pass++) { const r = await sweep(d, sys, JOB_LIMITS); overdue += r.overdue; reminders += r.reminders; if (!r.more) break; }
+    } catch (e) { failed++; logFailure("cron/reminders", e); }
   }
   return { companies: tenants.length, overdue, reminders, failed };
 }
@@ -245,7 +257,10 @@ export async function cronReminders(d: Deps, r: { headers: Record<string, string
   const secret = cronSecretOf(d);
   if (secret.length < 32) return { status: 503, body: { error: "The reminder job is not configured." } };
   if (!cronAuthorized(r.headers.authorization, secret)) return { status: 403, body: { error: "Not permitted." } };
-  return { status: 200, body: await runReminders(d) };
+  const reminders = await runReminders(d);
+  // paging phase 1b: the Trust Center update emails a company still has to send continue here too (at most 20 seconds)
+  const trustUpdates = await (await import("../trustpublic")).runTrustUpdates(d, 20_000).catch((e) => { logFailure("cron/reminders (trust updates)", e); return null; });
+  return { status: 200, body: { ...reminders, ...(trustUpdates ? { trustUpdates } : {}) } };
 }
 
 /** The request as this person may see it: the Evidence library sees everything; anyone else their own uploads only, and no member ids. An
@@ -319,8 +334,10 @@ export async function createRequest(d: Deps, me: Actor, b: NewRequest): Promise<
     if (fw && ref) fwName = await requirementOf(t, fw, ref);
     const newTitle = engagementId ? title.trim().replace(/\s+/g, " ") : erTitle({ controlId, controlTitle, fw, ref, fwName });
     const asked = { controlId, fw: fw && ref ? fw : null, ref: fw && ref ? ref : null, engagementId, title: newTitle };
-    const liveRec = (await t.list<EvidenceRequest>(ER_KIND)).find((x) => ["Open", "Submitted", "Rejected", "Overdue"].includes(x.data.status) && x.data.assigneeId === to.id
-      && erSameTarget({ ...x.data, engagementId: x.data.engagementId ?? null }, asked));
+    // paging phase 1b: the assignee's open requests for this control, requirement or engagement (every request, not the oldest 5,000)
+    const same = engagementId ? { engagementId } : controlId ? { controlId } : { controlId: null, fw: asked.fw, ref: asked.ref };
+    const liveRec = (await t.find<EvidenceRequest>(ER_KIND, { assigneeId: to.id, status: { in: ["Open", "Submitted", "Rejected", "Overdue"] }, ...same }))
+      .find((x) => ["Open", "Submitted", "Rejected", "Overdue"].includes(x.data.status) && x.data.assigneeId === to.id && erSameTarget({ ...x.data, engagementId: x.data.engagementId ?? null }, asked));
     if (liveRec) {
       // decision 5: one open request per person and control (or requirement, or engagement and title). Decision A: an external auditor joins it.
       if (!auditor) invalid(erDuplicateBlock(to.name, liveRec.id, me.role));

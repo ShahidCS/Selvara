@@ -12,7 +12,7 @@ import { erStatusNow } from "@/lib/evidenceRequests";
 import type { Deps } from "../types";
 import type { Control, FwCustom, FwState } from "./assurance";
 import { LIB_FRAMEWORKS } from "./catalogue";
-import { invalid, modAllowed, ok, refuse, txt, wsRoute, type WsHelpers } from "./common";
+import { invalid, modAllowed, nameTakenIn, ok, refuse, txt, wsRoute, type WsHelpers } from "./common";
 import type { Issue } from "./issues";
 import type { Risk } from "./risk";
 import type { AccessRequest } from "./access";
@@ -152,9 +152,9 @@ export function insightRoutes(h: WsHelpers) {
     if (!name || !reason) invalid("Vendor name and purpose are required.");
     const crit = CRITS.includes(String(r.body.crit)) ? String(r.body.crit) : "Medium";
     return tx(d, c, async (t) => {
-      const open = (await t.list<VendorRequest>("vendor-request")).filter((x) => x.data.status === "Pending");
-      if (open.some((x) => x.data.name.toLowerCase() === name.toLowerCase())) invalid("A request for this vendor is already waiting.");
-      if (open.filter((x) => x.data.requesterId === c.actor.id).length >= 20) invalid("You have 20 vendor requests waiting. Wait for procurement to decide them.");
+      // paging phase 1b: among every pending request (never the oldest 5,000 of a list): one per vendor name, 20 per requester
+      if (await nameTakenIn(t, "vendor-request", { status: "Pending" }, name)) invalid("A request for this vendor is already waiting.");
+      if ((await t.count("vendor-request", { status: "Pending", requesterId: c.actor.id })) >= 20) invalid("You have 20 vendor requests waiting. Wait for procurement to decide them.");
       const id = `VR-${String(await t.next("vendor-request", 0)).padStart(2, "0")}`;
       await t.insert("vendor-request", id, { id, name, cat: txt(r.body.cat, 60) || "General", reason, requester: c.actor.name, requesterId: c.actor.id, data: r.body.data === true, crit, at: isoDayOf(t.now), status: "Pending" } satisfies VendorRequest);
       await t.audit("vendor.requested", `${name} (${crit} tier)`, "Vendor");

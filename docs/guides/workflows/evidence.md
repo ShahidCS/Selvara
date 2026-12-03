@@ -259,3 +259,4 @@ From the [gap report](../../rbac-gap-report.md):
 | GAP-014 | Low | Fixed in phase 3a (WS3) | Register CSV exports are not recorded |
 | GAP-015 | Low | Open | Database lets a support session read workspace records |
 | GAP-090 | Low | Fixed in v0.4.9 (#170) | Approved evidence deletion does not check the retention minimum |
+| GAP-106 | Medium | Fixed in v0.4.13 (#202) | Evidence requests past the first 5,000 never went Overdue, got no reminder and could be asked twice |
