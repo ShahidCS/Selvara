@@ -1401,7 +1401,7 @@
       ],
       "risk": "L",
       "recommendation": "Check uniqueness and one-open rules with targeted reads.",
-      "fixed": "Unreleased (paging phase 1b)"
+      "fixed": "v0.4.13 (#202)"
     }
   ]
 }

@@ -231,4 +231,4 @@ From the [gap report](../../rbac-gap-report.md):
 | GAP-008 | Low | Open | Export records ignore an auditor's scope |
 | GAP-009 | Low | Open | Control page says evidence is attached, but controls and evidence are not linked |
 | GAP-091 | Low | Fixed in v0.4.9 (#170) | A control's creator can name themselves owner and declare it Pass alone |
-| GAP-101 | High | Fixed in Unreleased (paging phase 1b) | A control's status could be set by hand although a test past the first 5,000 covers it |
+| GAP-101 | High | Fixed in v0.4.13 (#202) | A control's status could be set by hand although a test past the first 5,000 covers it |

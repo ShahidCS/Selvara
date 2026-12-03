@@ -1100,7 +1100,7 @@
       ],
       "risk": "M",
       "recommendation": "Count limits with targeted reads by person and time; find a subscription by its token; send updates to every subscriber in batches that continue.",
-      "fixed": "Unreleased (paging phase 1b)"
+      "fixed": "v0.4.13 (#202)"
     }
   ]
 }

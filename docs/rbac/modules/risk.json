@@ -1571,7 +1571,7 @@
       ],
       "risk": "M",
       "recommendation": "Seal a snapshot of the whole register or refuse it; sweep acceptances by status and date.",
-      "fixed": "Unreleased (paging phase 1b)"
+      "fixed": "v0.4.13 (#202)"
     }
   ]
 }

@@ -1306,7 +1306,7 @@
       ],
       "risk": "L",
       "recommendation": "Sweep and count with targeted reads.",
-      "fixed": "Unreleased (paging phase 1b)"
+      "fixed": "v0.4.13 (#202)"
     }
   ]
 }
