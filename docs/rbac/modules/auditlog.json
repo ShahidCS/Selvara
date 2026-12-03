@@ -243,7 +243,7 @@
       "sources": [
         {
           "file": "front-end/src/server/ws/store.ts",
-          "find": "select chain_n, at_ms, actor, action, target, cat, hash, prev_hash, hash_v, pii_hash, redacted_ms from audit_log where tenant_id = $1 and chain_n is not null",
+          "find": "select chain_n, at_ms, actor, action, target, cat, hash, prev_hash, hash_v, pii_hash, redacted_ms, on_behalf_of from audit_log where tenant_id = $1 and chain_n is not null",
           "what": "fields returned to admins"
         },
         {
@@ -621,7 +621,7 @@
       "sources": [
         {
           "file": "front-end/src/server/ws/audits.ts",
-          "find": "entries: (await t.auditPage(null, 500)).map(shape)",
+          "find": "const page = await t.auditPage(null, 500);",
           "what": "newest 500 sent to the screen"
         },
         {

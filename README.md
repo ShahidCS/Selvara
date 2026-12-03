@@ -66,7 +66,7 @@ It is designed for **regulated sectors** (banks and financial institutions, crit
 - **External:** [Vendor portal](docs/guides/workflows/vendor-portal.md) · [Public Trust Center](docs/guides/workflows/trust-public.md)
 - **Workspace › Settings:** [Team & Rules (users and company administration)](docs/guides/workflows/team.md) · [Integrations](docs/guides/workflows/integrations.md) · [API, Webhooks & Custom Tests](docs/guides/workflows/api.md) · [AI Assistant](docs/guides/workflows/assistant.md) · [Billing & Invoices](docs/guides/workflows/billingws.md) · [Audit Logs (workspace)](docs/guides/workflows/auditlog.md) · [Security Controls](docs/guides/workflows/appsec.md)
 - **Workspace and Admin Console:** [Records of Processing (RoPA)](docs/guides/workflows/ropa.md)
-- **Every signed-in person:** [Your account (sign-in and security)](docs/guides/workflows/account.md) · [Help centre](docs/guides/workflows/help.md)
+- **Every signed-in person:** [Your account (profile, security, out of office and delegation)](docs/guides/workflows/account.md) · [Help centre](docs/guides/workflows/help.md)
 - **Admin Console:** [Customers & Usage](docs/guides/workflows/admin-customers.md) · [Billing (platform)](docs/guides/workflows/admin-billing.md) · [Exchange Rates & Tax](docs/guides/workflows/admin-rates.md) · [MFA Resets](docs/guides/workflows/admin-mfa.md) · [Audit Logs (platform)](docs/guides/workflows/admin-auditlog.md) · [Elevated Access](docs/guides/workflows/admin-elevation.md) · [Platform Security](docs/guides/workflows/admin-security.md)
 <!-- /generated:module-index -->
 
@@ -392,7 +392,7 @@ Platform staff never see company data, except a **read-only support session** (m
 | [Audit Logs (workspace)](docs/guides/workflows/auditlog.md) | ⚠️ | ⚠️ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | [Records of Processing (RoPA)](docs/guides/workflows/ropa.md) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | [Security Controls](docs/guides/workflows/appsec.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ |
-| [Your account (sign-in and security)](docs/guides/workflows/account.md) | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ |
+| [Your account (profile, security, out of office and delegation)](docs/guides/workflows/account.md) | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ |
 | [Help centre](docs/guides/workflows/help.md) | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ |
 | [Customers & Usage](docs/guides/workflows/admin-customers.md) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | [Billing (platform)](docs/guides/workflows/admin-billing.md) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |

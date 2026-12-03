@@ -4,9 +4,11 @@
   "area": "Workspace › Overview",
   "routes": [
     "/ws/work",
-    "/ws/me (redirects to /ws/work?tab=policies)"
+    "/ws/me (redirects to /ws/work?tab=policies; /ws/me#security to /auth/security)",
+    "/ws/work?tab=security, /ws/work/security (redirect to /auth/security, WS1)",
+    "/ws/work?tab=delegation, /ws/work/delegation (redirect to /auth/delegation, WS1)"
   ],
-  "purpose": "The signed-in person's own page. WS9 (owner decision D12): one list of what is waiting for them, served by GET ws/data/actionable and read by the header, the summary cards, My tasks, the header's approvals pill and the sidebar badge: issues assigned to them, their open risk treatment actions, the reviews and approvals they can decide now (also by delegation; each access request on its own), evidence requests assigned to them (WS4) and evidence reviews assigned to them; published policies to acknowledge are a separate count; the badge is both. My tasks is sorted by due date with the overdue first. WS4: a request's own page (/ws/work/ER-n) lets its assignee upload and submit, and its requester reassign or cancel. Also a link to account security, delegation for admins and owners, \"Request access\" and \"Request a new vendor\".",
+  "purpose": "The signed-in person's own page. WS9 (owner decision D12): one list of what is waiting for them, served by GET ws/data/actionable and read by the header, the summary cards, My tasks, the header's approvals pill and the sidebar badge: issues assigned to them, their open risk treatment actions, the reviews and approvals they can decide now (also by delegation; each access request on its own), evidence requests assigned to them (WS4) and evidence reviews assigned to them; published policies to acknowledge are a separate count; the badge is both. My tasks is sorted by due date with the overdue first. WS4: a request's own page (/ws/work/ER-n) lets its assignee upload and submit, and its requester reassign or cancel. Two tabs, Tasks and Policies (WS1: account security and delegation moved to Settings › Your account; their old links redirect there). My tasks has a link \"Away? Delegate your approvals\" for admins and owners. Also \"Request access\" and \"Request a new vendor\".",
   "objects": [
     {
       "name": "Work item (computed)",
@@ -41,27 +43,9 @@
         "at (server time)"
       ],
       "ownedBy": "the acknowledging member"
-    },
-    {
-      "name": "Delegation",
-      "fields": [
-        "id DG-n",
-        "from / fromId",
-        "to / toId",
-        "reason (10+)",
-        "createdAt",
-        "until (1 to 14 days)",
-        "revokedAt / revokedBy",
-        "endedLogged"
-      ],
-      "ownedBy": "the delegator"
     }
   ],
   "states": [
-    {
-      "name": "Delegation: Live / Ended (revoked or expired)",
-      "meaning": "Live until the end time unless revoked; expiry is logged once by the System."
-    },
     {
       "name": "Vendor request: Pending",
       "meaning": "Created here; decided in the Vendors module."
@@ -71,68 +55,33 @@
       "meaning": "No lifecycle of their own; each follows its module."
     }
   ],
-  "transitions": [
-    {
-      "from": "—",
-      "to": "Delegation Live",
-      "action": "Delegate my approvals",
-      "by": "Company Admin or Owner (to another Admin or Owner)"
-    },
-    {
-      "from": "Delegation Live",
-      "to": "Ended",
-      "action": "End delegation",
-      "by": "the delegator, or any Company Admin"
-    },
-    {
-      "from": "Delegation Live",
-      "to": "Ended",
-      "action": "Expiry",
-      "by": "System (logged on the next sweep)"
-    }
-  ],
+  "transitions": [],
   "steps": [
     "**Admin, Owner, Risk Analyst or Employee** opens My Work → the server computes their issues, actions and the decisions approvalBlock lets them take → each decision links to its module, where it is decided through that module's route.",
     "**Any of those members** reads a published policy and acknowledges it → the server records the live version with the server's time → `policy.acknowledged`.",
-    "**Company Admin or Owner** delegates their named-approver slot to another Admin or Owner for 1–14 days with a reason → the delegate is notified → the delegate can decide requests that name the delegator (recorded as on behalf) → the delegator or any Company Admin can end it.",
     "**Any of those members** requests a new vendor → stored as a pending vendor request (max 20 waiting per person, one per vendor name) → decided in Vendors.",
     "WS9: **anyone with My Work** opens it: the header, the cards and My tasks read the same list (GET ws/data/actionable); open tasks first by due date, overdue first; policies to acknowledge apart; the sidebar badge and the header pill are the same figures"
   ],
   "sod": [
     "My Work lists only decisions the person may take (approvalBlock: not the requester, not a forbidden subject/owner, an approver role, not already voted, not expired). The decision itself runs in each module's route with the same checks and a reason of at least 10 characters; the database refuses a requester's or forbidden person's vote.",
-    "Delegation never adds authority: delegator and delegate must be Admin or Owner; no self-delegation; one live delegation per delegator; no loops; no chains (only the delegator's own slot); it does not cover requests the delegator raised or is excluded from; the delegate keeps their own exclusions; the delegate must still hold Admin or Owner when deciding; every on-behalf decision is logged.",
+    "Decisions by delegation (Your account › Out of office & delegation, see the account module) are listed for the live delegate through the named approver; the decision's own route applies every rule again.",
     "Where two approvers are needed the delegate counts as the named approver, never as the second person."
   ],
   "deletion": [
-    "Nothing is deleted here. Delegations end by revocation or expiry and stay recorded; acknowledgements are kept per version."
+    "Nothing is deleted here. Acknowledgements are kept per version; delegations are in the account module."
   ],
   "notifications": [
     {
-      "trigger": "Delegation created",
-      "recipients": "the delegate",
-      "channel": "in-app"
-    },
-    {
-      "trigger": "Delegation ended or expired; vendor request; acknowledgement",
+      "trigger": "Vendor request; acknowledgement",
       "recipients": "—",
       "channel": "none"
     }
   ],
   "auditEvents": [
     {
-      "event": "delegation.created",
-      "when": "delegation started",
-      "fields": "actor, time, id, from → to, until, reason"
-    },
-    {
-      "event": "delegation.revoked / delegation.expired",
-      "when": "ended by a person / ran out (System)",
-      "fields": "actor or System, time, id, from → to"
-    },
-    {
       "event": "approval.<kind>.on_behalf",
       "when": "a delegate decides a member MFA reset for the named approver (policies record it in their own history)",
-      "fields": "actor, time, request, on behalf of"
+      "fields": "actor, time, request, on behalf of (the entry's on_behalf_of: the delegator's user id, shown by name in the audit log)"
     },
     {
       "event": "policy.acknowledged",
@@ -160,7 +109,7 @@
     },
     {
       "case": "Plan limit reached",
-      "behaviour": "No plan limit. Vendor requests: at most 20 waiting per person and one waiting request per vendor name. Delegation: 1 to 14 days, one live per delegator."
+      "behaviour": "No plan limit. Vendor requests: at most 20 waiting per person and one waiting request per vendor name."
     },
     {
       "case": "File upload rejected",
@@ -170,7 +119,7 @@
   "specific": [
     {
       "q": "What appears in My Work?",
-      "a": "Tasks tab (server, GET ws/data/work): issues the person owns that are not closed; risk treatment actions assigned to them; for risk owners, risks with changes requested or expired acceptances; decisions they may take now: risk reviews submitted by others (admins), Board evidence and risk imports, issue closures, external report distribution, vendor/trust/questionnaire four-eyes requests, policies where they are the named approver, and (admins/owners) a count of pending access requests. Plus My tasks from GET ws/data/me (policies to acknowledge, and policies to approve or publish as named approver or live delegate). Policies tab: published policies with acknowledgement. Account security: a link to the account page. Delegation tab: admins and owners only. Not listed: MFA reset and offboarding requests, evidence deletion, control exceptions, emergency policy changes, AI/API/assistant/integration approvals and second access approvals (see gap)."
+      "a": "Tasks tab (server, GET ws/data/work): issues the person owns that are not closed; risk treatment actions assigned to them; for risk owners, risks with changes requested or expired acceptances; decisions they may take now: risk reviews submitted by others (admins), Board evidence and risk imports, issue closures, external report distribution, vendor/trust/questionnaire four-eyes requests, policies where they are the named approver, and (admins/owners) a count of pending access requests. Plus My tasks from GET ws/data/me (policies to acknowledge, and policies to approve or publish as named approver or live delegate). Policies tab: published policies with acknowledgement. WS1: no Account security or Delegation tab any more: both are in Settings › Your account (Security, and Out of office & delegation for admins and owners), and the old links open them. Not listed: MFA reset and offboarding requests, evidence deletion, control exceptions, emergency policy changes, AI/API/assistant/integration approvals and second access approvals (see gap)."
     },
     {
       "q": "Who decides approvals?",
@@ -178,16 +127,16 @@
     },
     {
       "q": "What are the delegation limits?",
-      "a": "Only a Company Admin or Owner may delegate, only to another active Admin or Owner, never to themselves; 1 to 14 whole days; reason of at least 10 characters; one live delegation per delegator; no loop (A→B while B→A). It covers only the delegator's named-approver slot (policies in review and publishing, member MFA resets; offboarding has no named approver), never requests the delegator raised or is excluded from, never platform approvals, and cannot be passed on. The delegator or any Company Admin can end it; expiry is logged by the System."
+      "a": "See the account module (Your account › Out of office & delegation, WS1). In short: Company Admin or Owner to another active Admin or Owner, never themselves, 1 to 14 days (extensions included), a reason, a fresh step-up for each change, no loops or chains, never for requests the delegator raised or is excluded from or for platform approvals."
     },
     {
       "q": "What happens to /ws/me?",
-      "a": "It redirects to /ws/work?tab=policies. The me permission (admin, owner, analyst, employee) gates the personal tabs and the delegation and acknowledgement routes."
+      "a": "It redirects to /ws/work?tab=policies (and /ws/me#security to Your account › Security). The me permission (admin, owner, analyst, employee) gates the Policies tab, Your account's delegation and acknowledgement routes."
     }
   ],
   "demoDifferences": [
-    "The demonstration shows seeded reviews, remarks and an in-page account security panel; production shows server-computed items and links to the account page.",
-    "Demo vendor requests and delegations live in browser memory and compare people by name; production stores them and compares user ids."
+    "The demonstration shows seeded reviews and remarks; production shows server-computed items.",
+    "Demo vendor requests live in browser memory and compare people by name; production stores them and compares user ids."
   ],
   "actions": [
     {
@@ -617,87 +566,6 @@
           "file": "front-end/src/server/ws/policies.ts",
           "find": "if (what === \"acknowledge\" && me.role === \"auditor\") refuse(",
           "what": "auditors refused"
-        }
-      ]
-    },
-    {
-      "action": "Delegate my approvals (named-approver slot)",
-      "extra": true,
-      "cells": {
-        "super": "N",
-        "support": "N",
-        "admin": "C",
-        "owner": "C",
-        "analyst": "N",
-        "employee": "N",
-        "auditor": "N",
-        "vendor": "N",
-        "viewer": "N"
-      },
-      "notes": {
-        "admin": "To another active Admin or Owner, not self; 1–14 days; reason 10+; one live delegation; no loops.",
-        "owner": "As admin.",
-        "analyst": "Refused: \"delegating approvals requires admin or owner\".",
-        "employee": "As analyst."
-      },
-      "sources": [
-        {
-          "file": "front-end/src/server/ws/delegation.ts",
-          "find": "\"POST ws/delegations\": create",
-          "what": "create route (module me)"
-        },
-        {
-          "file": "front-end/src/lib/rulesWs.ts",
-          "find": "return roleBlock(d.role, \"delegating approvals\", \"admin\", \"owner\")",
-          "what": "delegator role"
-        },
-        {
-          "file": "front-end/src/lib/rulesWs.ts",
-          "find": "|| (!d.toRole || ![\"admin\", \"owner\"].includes(d.toRole) ? \"Choose another admin or owner.\" : null)",
-          "what": "delegate role"
-        },
-        {
-          "file": "front-end/src/lib/rulesWs.ts",
-          "find": "export const DELEGATION_MAX_DAYS = 14;",
-          "what": "14-day maximum"
-        },
-        {
-          "file": "front-end/src/server/ws/delegation.ts",
-          "find": "if (conflict.requestedBy === namedId || (conflict.forbid ?? []).includes(namedId)) return { ok: false, onBehalfOf: null };",
-          "what": "never for requests the delegator raised or is excluded from"
-        }
-      ]
-    },
-    {
-      "action": "End a delegation",
-      "extra": true,
-      "cells": {
-        "super": "N",
-        "support": "N",
-        "admin": "C",
-        "owner": "C",
-        "analyst": "N",
-        "employee": "N",
-        "auditor": "N",
-        "vendor": "N",
-        "viewer": "N"
-      },
-      "notes": {
-        "admin": "Their own, or anyone's in the company (safety valve); live delegations only.",
-        "owner": "Their own only.",
-        "analyst": "Refused unless they delegated it (they cannot delegate).",
-        "employee": "As analyst."
-      },
-      "sources": [
-        {
-          "file": "front-end/src/server/ws/delegation.ts",
-          "find": "\"POST ws/delegations/:id/revoke\": revoke",
-          "what": "revoke route"
-        },
-        {
-          "file": "front-end/src/server/ws/delegation.ts",
-          "find": "if (x.fromId !== c.actor.id && c.actor.role !== \"admin\") refuse(\"Only the person who delegated, or a company admin, can end it.\");",
-          "what": "delegator or any company admin"
         }
       ]
     },

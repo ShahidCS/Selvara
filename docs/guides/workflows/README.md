@@ -10,7 +10,7 @@ Each page stands on its own and follows the same template: purpose, key objects,
 | Module | Route | What it is for |
 |---|---|---|
 | [Overview](overview.md) | `/ws/overview` | The company's security posture at a glance (compliance, risks, failing controls, issues, audits, vendor reviews, coverage heat map) and the Board & executive pack. |
-| [My Work](work.md) | `/ws/work`, `/ws/me (redirects to /ws/work?tab=policies)` | The signed-in person's own page. |
+| [My Work](work.md) | `/ws/work`, `/ws/me (redirects to /ws/work?tab=policies; /ws/me#security to /auth/security)`, `/ws/work?tab=security, /ws/work/security (redirect to /auth/security, WS1)`, `/ws/work?tab=delegation, /ws/work/delegation (redirect to /auth/delegation, WS1)` | The signed-in person's own page. |
 | [Reports](reports.md) | `/ws/reports` | Generates draft report packs from the company's records on demand (executive posture, ISO 27001 SoA, risk register, access recertification, vendor risk) and keeps distribution schedules. |
 
 ## Workspace › Assurance
@@ -76,7 +76,7 @@ Each page stands on its own and follows the same template: purpose, key objects,
 
 | Module | Route | What it is for |
 |---|---|---|
-| [Your account (sign-in and security)](account.md) | `/auth`, `/login` | Every signed-in person, including platform staff, manages their own sign-in and security: password, authenticator apps and recovery codes, passkeys, active sessions (sign out the others), the last sign-in and security n… |
+| [Your account (profile, security, out of office and delegation)](account.md) | `/auth (redirects to /auth/security; /auth#tours to /auth/profile#tours)`, `/auth/profile`, `/auth/security`, `/auth/delegation (Company Admin and Owner)`, `/auth/previews (demonstration build)`, `/login` | Every signed-in person, including platform staff, manages their own sign-in and security: password, authenticator apps and recovery codes, passkeys, active sessions (sign out the others), the last sign-in and security n… |
 | [Help centre](help.md) | `/help`, `/help/:article`, `/help/ask`, `/help/questions` | A searchable set of guides for everyone signed in, and 'Ask Selvara support' for company members: a person sends a question from their company session, follows up on it and reads the answers under My questions. |
 
 ## Admin Console

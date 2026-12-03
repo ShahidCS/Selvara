@@ -1,12 +1,16 @@
 {
   "slug": "account",
-  "name": "Your account (sign-in and security)",
+  "name": "Your account (profile, security, out of office and delegation)",
   "area": "Every signed-in person",
   "routes": [
-    "/auth",
+    "/auth (redirects to /auth/security; /auth#tours to /auth/profile#tours)",
+    "/auth/profile",
+    "/auth/security",
+    "/auth/delegation (Company Admin and Owner)",
+    "/auth/previews (demonstration build)",
     "/login"
   ],
-  "purpose": "Every signed-in person, including platform staff, manages their own sign-in and security: password, authenticator apps and recovery codes, passkeys, active sessions (sign out the others), the last sign-in and security notices, and which of their companies the session works in. Signed out, people sign in with a mandatory second step, reset a forgotten password with their second factor, ask to join a company or accept an invitation.",
+  "purpose": "Every signed-in person, including platform staff, manages their own sign-in and security: password, authenticator apps and recovery codes, passkeys, active sessions (sign out the others), the last sign-in and security notices, and which of their companies the session works in. Signed out, people sign in with a mandatory second step, reset a forgotten password with their second factor, ask to join a company or accept an invitation. WS1: Settings › Your account has three sections: Profile (name, email, role and company, read only; own time zone; guided tours), Security (sign-in history, two-step verification and recovery codes, sessions and the session rules, passkeys, password, security activity) and, for company admins and owners, Out of office & delegation: hand their named-approver slot (policies in review and publishing, member MFA resets) to another active admin or owner for up to 14 days, extend it within that maximum, end it; each change needs a fresh step-up. Banners across the app show an active delegation to the delegator and to the delegate. The avatar menu's \"Your account\" opens it.",
   "objects": [
     {
       "name": "Account (profile and Supabase Auth user)",
@@ -65,6 +69,22 @@
         "at"
       ],
       "ownedBy": "the person"
+    },
+    {
+      "name": "Delegation",
+      "fields": [
+        "id DG-n",
+        "from / fromId",
+        "to / toId",
+        "reason (10+)",
+        "createdAt",
+        "until (1 to 14 days from the start, extensions included)",
+        "extensions (at, days, reason, end before and after)",
+        "revokedAt / revokedBy / revokedById",
+        "endedLogged",
+        "expiryNotified"
+      ],
+      "ownedBy": "the delegator"
     }
   ],
   "states": [
@@ -83,6 +103,10 @@
     {
       "name": "Authenticator set-up: Waiting for the first code",
       "meaning": "A new app is confirmed by its first code within 10 minutes (5 tries)."
+    },
+    {
+      "name": "Delegation: Live / Ended (revoked or expired)",
+      "meaning": "Live until the end time unless revoked; expiry is logged once by the System."
     }
   ],
   "transitions": [
@@ -109,6 +133,30 @@
       "to": "Session in company B",
       "action": "Switch company",
       "by": "a company member with an active membership in B (never platform staff)"
+    },
+    {
+      "from": "—",
+      "to": "Delegation Live",
+      "action": "Delegate my approvals (with a step-up)",
+      "by": "Company Admin or Owner (to another active Admin or Owner)"
+    },
+    {
+      "from": "Delegation Live",
+      "to": "Delegation Live",
+      "action": "Extend (with a step-up; within 14 days of the start)",
+      "by": "the delegator"
+    },
+    {
+      "from": "Delegation Live",
+      "to": "Ended",
+      "action": "End delegation (with a step-up)",
+      "by": "the delegator, or any Company Admin"
+    },
+    {
+      "from": "Delegation Live",
+      "to": "Ended",
+      "action": "Expiry",
+      "by": "System (logged and told on the next sweep)"
     }
   ],
   "steps": [
@@ -116,16 +164,19 @@
     "**Any signed-in person** changes the password with the current one → every other session ends and the person is told.",
     "**Any signed-in person** adds, replaces or removes an authenticator app with the password and a current code (or replaces a lost app with a recovery code) → recovery codes are issued when none are left → the person is told and the change is audited.",
     "**Any signed-in person** signs out the other sessions, regenerates recovery codes (password confirmed within 5 minutes), or switches to another company they belong to.",
-    "**Signed-out person** asks for a reset link → emailed (same answer whether or not the account exists) → within 60 minutes enters a code from the authenticator or a recovery code and a new password → every session ends."
+    "**Signed-out person** asks for a reset link → emailed (same answer whether or not the account exists) → within 60 minutes enters a code from the authenticator or a recovery code and a new password → every session ends.",
+    "**Company Admin or Owner** opens Your account › Out of office & delegation, chooses another active Admin or Owner, 1–14 days and a reason, and confirms it's them (authenticator code with the password, or a passkey) → the delegate and every other admin and owner are told in the app and by email → the delegate can decide requests that name the delegator (recorded on behalf, `on_behalf_of`) → the delegator extends it (step-up, within 14 days of the start) or ends it (step-up; any Company Admin may too) → each change and the expiry are told the same way."
   ],
   "sod": [
     "Self-service only: nobody can change another person's password, factors or sessions here. Member MFA resets are People four-eyes requests; admin and owner MFA resets are the platform's requests to a named super admin.",
-    "Step-up: changing the password needs the current one; adding, replacing or removing an app needs the password and a current code; new recovery codes and adding or removing a passkey need the password confirmed in the last 5 minutes. Wrong passwords count as failed sign-ins."
+    "Step-up: changing the password needs the current one; adding, replacing or removing an app needs the password and a current code; new recovery codes and adding or removing a passkey need the password confirmed in the last 5 minutes. Wrong passwords count as failed sign-ins.",
+    "Delegation never adds authority: delegator and delegate must be Admin or Owner; no self-delegation; one live delegation per delegator; no loops; no chains (only the delegator's own slot); it does not cover requests the delegator raised or is excluded from; the delegate keeps their own exclusions; the delegate must still hold Admin or Owner when deciding; every on-behalf decision carries on_behalf_of. WS1: each create, extend and end needs a fresh step-up for that action (owner decision D10)."
   ],
   "deletion": [
     "Removing an authenticator app or a passkey deletes it; the last app of a company or support account and the last passkey of a platform super admin cannot be removed.",
     "Sessions are revoked, not deleted; ended sessions are purged after the company's 'security' retention period by the platform purge job.",
-    "Accounts are never deleted here: erasure is a platform super admin four-eyes request with a 14-day grace period."
+    "Accounts are never deleted here: erasure is a platform super admin four-eyes request with a 14-day grace period.",
+    "Delegations are never deleted: they end by revocation, offboarding or expiry and stay recorded."
   ],
   "notifications": [
     {
@@ -142,6 +193,16 @@
       "trigger": "Password reset requested",
       "recipients": "the account email",
       "channel": "email (reset link from Supabase Auth)"
+    },
+    {
+      "trigger": "Delegation created, extended, ended or expired (WS1)",
+      "recipients": "the delegate and every other active Company Admin and Owner (not the person who made the change; on expiry, the delegator too)",
+      "channel": "in-app (link to Your account › Out of office & delegation) and email (names, end time and link only)"
+    },
+    {
+      "trigger": "Delegation ended by offboarding",
+      "recipients": "the other side of the delegation",
+      "channel": "in-app"
     }
   ],
   "auditEvents": [
@@ -174,6 +235,26 @@
       "event": "auth.ip.blocked (platform log); security events (function log)",
       "when": "network blocks; failed sign-ins, locks and re-authentication failures",
       "fields": "address or keyed hash of the email, never the address itself for unknown accounts"
+    },
+    {
+      "event": "delegation.created",
+      "when": "delegation started (after a step-up)",
+      "fields": "actor, time, record (delegation), id, from → to, until, reason, until before and after"
+    },
+    {
+      "event": "delegation.extended",
+      "when": "the delegator extended it (after a step-up)",
+      "fields": "actor, time, record, id, until before and after, days added, reason"
+    },
+    {
+      "event": "delegation.revoked / delegation.expired",
+      "when": "ended by a person (after a step-up) or by offboarding / ran out (System)",
+      "fields": "actor or System, time, record, id, from → to, revokedAt before and after"
+    },
+    {
+      "event": "auth.step_up.confirmed (delegation:create, delegation:extend, delegation:end)",
+      "when": "the step-up before a delegation change",
+      "fields": "actor, time, purpose, method"
     }
   ],
   "edgeCases": [
@@ -218,11 +299,16 @@
     {
       "q": "Can platform staff switch into a company?",
       "a": "No. Switching company is for company members between their own active memberships; platform staff are refused and reach a company only through a support session on a live grant (read-only)."
+    },
+    {
+      "q": "What are the delegation limits?",
+      "a": "Only a Company Admin or Owner may delegate, only to another active Admin or Owner of the company, never to themselves; 1 to 14 whole days, extensions included (only the delegator extends, with a reason); reason of at least 10 characters; one live delegation per delegator; no loop (A→B while B→A). It covers only the delegator's named-approver slot (policies in review and publishing, member MFA resets), never requests the delegator raised or is excluded from, never platform approvals, and cannot be passed on. Creating, extending and ending each need a fresh step-up (WS1). The delegator or any Company Admin can end it; expiry is logged by the System. Every action under it is shown as \"<delegate> on behalf of <delegator>\"."
     }
   ],
   "demoDifferences": [
     "The demonstration keeps accounts, sessions and factors in the browser, with labelled demo accounts (one-hour sessions, the second-step code shown on screen, the shared password cannot be changed); production keeps them on the server and has no demo accounts.",
-    "The demonstration's breach check uses a local list; production calls a breach-range route that the server does not provide (see gaps)."
+    "The demonstration's breach check uses a local list; production calls a breach-range route that the server does not provide (see gaps).",
+    "Demo delegations live in browser memory and compare people by name; the step-up shows its one-time code on screen. Production stores them, compares user ids and asks for the password and an authenticator code or a passkey."
   ],
   "actions": [
     {
@@ -890,6 +976,140 @@
           "file": "front-end/src/server/core.ts",
           "find": "\"account.time_zone.changed\"",
           "what": "audited with the value before and after"
+        }
+      ]
+    },
+    {
+      "action": "Delegate my approvals (named-approver slot)",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "To another active Admin or Owner of the company, not self; 1–14 days; reason 10+; one live delegation; no loops; a fresh step-up for this action (WS1, D10), refused 403 STEP_UP_REQUIRED without.",
+        "owner": "As admin.",
+        "analyst": "Refused: \"delegating approvals requires admin or owner\".",
+        "employee": "As analyst."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/delegation.ts",
+          "find": "\"POST ws/delegations\": create",
+          "what": "create route (module me)"
+        },
+        {
+          "file": "front-end/src/server/ws/delegation.ts",
+          "find": "const gate = await stepUpGate(d, r, c, DELEGATION_STEP_UP.create); if (gate) return gate;",
+          "what": "step-up for creating (WS1)"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "return roleBlock(d.role, \"delegating approvals\", \"admin\", \"owner\")",
+          "what": "delegator role"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "|| (!d.toRole || ![\"admin\", \"owner\"].includes(d.toRole) ? \"Choose another admin or owner.\" : null)",
+          "what": "delegate role"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const DELEGATION_MAX_DAYS = 14;",
+          "what": "14-day maximum"
+        },
+        {
+          "file": "front-end/src/server/ws/delegation.ts",
+          "find": "if (conflict.requestedBy === namedId || (conflict.forbid ?? []).includes(namedId)) return { ok: false, onBehalfOf: null };",
+          "what": "never for requests the delegator raised or is excluded from"
+        }
+      ]
+    },
+    {
+      "action": "Extend a delegation",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Their own live delegation only (not the delegate, not another admin): whole days, a reason of 10+ characters, never past 14 days from its start; a fresh step-up for this action (WS1).",
+        "owner": "As admin.",
+        "analyst": "Refused: they cannot delegate.",
+        "employee": "As analyst."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/delegation.ts",
+          "find": "\"POST ws/delegations/:id/extend\": extend",
+          "what": "extend route (WS1)"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "(!d.isFrom ? \"Only the person who delegated can extend it.\" : null)",
+          "what": "the delegator only"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const delegationExtendRoom = (x: { createdAt: number; until: number }): number => Math.max(0, Math.floor((x.createdAt + DELEGATION_MAX_DAYS * DAY - x.until) / DAY));",
+          "what": "within 14 days of the start"
+        },
+        {
+          "file": "front-end/src/server/ws/delegation.ts",
+          "find": "const gate = await stepUpGate(d, r, c, DELEGATION_STEP_UP.extend); if (gate) return gate;",
+          "what": "step-up for extending"
+        }
+      ]
+    },
+    {
+      "action": "End a delegation",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Their own, or anyone's in the company (safety valve); live delegations only; a fresh step-up for this action (WS1).",
+        "owner": "Their own only, with a fresh step-up.",
+        "analyst": "Refused unless they delegated it (they cannot delegate).",
+        "employee": "As analyst."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/delegation.ts",
+          "find": "\"POST ws/delegations/:id/revoke\": revoke",
+          "what": "end route"
+        },
+        {
+          "file": "front-end/src/server/ws/delegation.ts",
+          "find": "x.fromId !== me.id && me.role !== \"admin\" ? \"Only the person who delegated, or a company admin, can end it.\"",
+          "what": "delegator or any company admin"
+        },
+        {
+          "file": "front-end/src/server/ws/delegation.ts",
+          "find": "const gate = await stepUpGate(d, r, c, DELEGATION_STEP_UP.end); if (gate) return gate;",
+          "what": "step-up for ending (WS1)"
         }
       ]
     }

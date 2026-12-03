@@ -1,6 +1,6 @@
 # My Workspace (`/ws/me`, module key `me`) — board `member-workspace`
 
-> **Merged into My Work.** The page is now part of My Work (`/ws/work`): the greeting and counts sit at the top, My tasks and My remarks are on the Tasks tab, published policies on the Policies tab, account security and delegation on their own tabs. The components moved to `src/features/work/` (`WorkModule.tsx` replaces `MeModule.tsx`). `/ws/me` still works and opens the Policies tab. The `me` permission still gates the personal tabs.
+> **Merged into My Work.** The page is now part of My Work (`/ws/work`): the greeting and counts sit at the top, My tasks and My remarks are on the Tasks tab, published policies on the Policies tab. WS1: account security and delegation moved to Settings › Your account (`/auth/security`, `/auth/delegation`; `src/features/auth/YourAccount.tsx` `SecuritySection`, `DelegationSection.tsx`), and My Work has two tabs, Tasks and Policies. The components moved to `src/features/work/` (`WorkModule.tsx` replaces `MeModule.tsx`). `/ws/me` still works and opens the Policies tab (`/ws/me#security` opens Your account › Security). The `me` permission still gates the Policies tab.
 
 Source: board `member-workspace` (template.html, script1.js) and `docs/architecture/SPEC_BOARDS.md` section 4. All data is synthetic.
 
@@ -12,9 +12,9 @@ Source: board `member-workspace` (template.html, script1.js) and `docs/architect
 | My remarks (policy, section, text, "Owner to review by", Open/Overdue) | 4.G2 | `me/MyRemarks.tsx` | Done (read-only) | No way to add a remark here, as in the board |
 | Published policies (read only, version, owner, approved date, "Acknowledged <date>" / "Not acknowledged", "Read & acknowledge" -> "Done") | 4.G3 | `me/PublishedPolicies.tsx`, `services/me.ts` | Done | Derived from `DATA.policies` with status Active; approval dates in `meSeed.json` |
 | Toast "Acknowledged X — recorded with timestamp in the audit log" + `wsLog("policy.acknowledged")` | 4.G3 | `PublishedPolicies.tsx`, `MyTasks.tsx` | Done | Log text `Name vX`, category Policy |
-| Account security: password row, MFA row, "Change password" / "Add a passkey" | 4.G4 | `me/AccountSecurity.tsx` | Done | Links go to `/auth` gallery (board linked its Auth page) |
-| Recovery codes row "8 of 10 unused", "Regenerating invalidates old codes" | 4.G4 | `AccountSecurity.tsx`, `lib/me.ts` | Done + added "Regenerate codes" | Board had text only; regeneration (modal, codes shown once, "I have stored my recovery codes" gate) added per the build plan `regenerateCodes` |
-| Active sessions (Current / Active / Signed out) + "Sign out other sessions", toast "Other sessions signed out" | 4.G4 | `AccountSecurity.tsx` | Done | Demo list in `meSeed.json`, no IP addresses; logs `session.others.revoked` |
+| Account security: password row, MFA row, "Change password" / "Add a passkey" | 4.G4 | `auth/YourAccount.tsx` (`SecuritySection`) | Done (moved) | WS1: on Settings › Your account › Security (`/auth/security`), no longer a My Work tab |
+| Recovery codes row "8 of 10 unused", "Regenerating invalidates old codes" | 4.G4 | `auth/YourAccount.tsx`, `lib/me.ts` | Done + added "Regenerate codes" (WS1: on Your account › Security) | Board had text only; regeneration (modal, codes shown once, "I have stored my recovery codes" gate) added per the build plan `regenerateCodes` |
+| Active sessions (Current / Active / Signed out) + "Sign out other sessions", toast "Other sessions signed out" | 4.G4 | `auth/YourAccount.tsx` | Done (WS1: on Your account › Security, with the session rules) | Demo list in `meSeed.json`, no IP addresses; logs `session.others.revoked` |
 | Role-scoped nav (3 sections) | 4.G6 | not done | Out of scope | See Conflicts to decide |
 | Role gate | n/a | `MeModule.tsx` | Added | `modAllowed(role,"ws","me")`, else a "Not available for your role" state |
 
