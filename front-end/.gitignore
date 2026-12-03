@@ -11,3 +11,5 @@ npm-debug.log*
 playwright-report
 test-results
 coverage
+# next dev (Next.js 16) writes its own AGENTS.md here; the project's instructions for agents are the repository root's AGENTS.md
+AGENTS.md
