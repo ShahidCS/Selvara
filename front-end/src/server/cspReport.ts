@@ -8,6 +8,7 @@
    Never kept: the code sample (it can hold what a person typed), the IP address, cookies, user agent. Reports caused by browser extensions
    (chrome-extension:, moz-extension:, safari-extension: ...) are dropped as noise. Identical reports are counted, not repeated. */
 import type { Db } from "./db";
+import { guardStandIn } from "./connGuard";
 
 export interface CspEntry { directive: string; blocked: string; page: string; source: string; line: number }
 export interface CspRow extends CspEntry { hits: number; firstAt: number; lastAt: number }
@@ -81,6 +82,7 @@ export class PgCspReports implements CspReports {
 /** The stand-in for the server tests: the same rules as csp_report_add (30-day window, 500 rows, counting). */
 export class MemoryCspReports implements CspReports {
   rows: CspRow[] = [];
+  constructor() { guardStandIn(this, "csp"); } // a second connection inside a unit of work is refused (connGuard.ts)
   async add(e: CspEntry, at: number): Promise<CspAdd> {
     this.rows = this.rows.filter((r) => r.lastAt >= at - CSP_KEEP_DAYS * 86_400_000);
     const same = this.rows.find((r) => r.directive === e.directive && r.blocked === e.blocked && r.page === e.page && r.source === e.source && r.line === e.line);
