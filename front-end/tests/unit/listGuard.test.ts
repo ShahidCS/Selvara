@@ -27,7 +27,6 @@ const TO_MIGRATE: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   },
   "src/server/ws/assistant.ts": {
     "ai-system": 1, // check: the AI register governs the assistant (archived, blocked or prohibited stops it)
-    contractor: 1, // check: people's names to mask in a request
     control: 1, risk: 1, evidence: 1, questionnaire: 1, // check: what an agent's trigger reads (at most 25 records are sent)
     "?": 1, // check: the weekly posture figures (counts of controls, risks, issues, evidence)
     "agent-run": 1, // display: the runs

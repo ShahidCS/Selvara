@@ -96,9 +96,13 @@ function partsOf(ref: string, data: Record<string, unknown>, prefix = ""): PiiPa
   }
   return out;
 }
-/** Names of the company's people (members, read before the unit of work, and contractors): a name in a request is personal data. */
+/** Names of the company's people (members, read before the unit of work, and contractors): a name in a request is personal data. Paging:
+ *  every contractor, a batch at a time (never the oldest 5,000 of a list); more than the scan's maximum refuses the request (WsTooLarge)
+ *  rather than send a name unchecked. */
 async function peopleNames(t: WsTx, members: readonly Member[]) {
-  return [...members.map((m) => m.name), ...(await t.list<{ name: string }>("contractor")).map((x) => x.data.name)];
+  const names = members.map((m) => m.name);
+  await t.scan<{ name: string }>("contractor", {}, (b) => { for (const x of b) names.push(x.data.name); }, { batch: 1000 });
+  return names;
 }
 /** A record as the model reads it: each value masked first (masking JSON text would miss a name split over lines), and "<" escaped so a
  *  record cannot close the <records> block and pose as instructions. */
