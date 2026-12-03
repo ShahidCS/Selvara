@@ -54,12 +54,15 @@ export async function applyErasure(d: Deps, t: PTx, a: ApprovalRow, approvers: s
   await t.audit("privacy.erasure.scheduled", `${rec.pseudonym} (${rec.email}): blocked now, erased after ${new Date(rec.dueAt).toISOString().slice(0, 10)}; ticket ${rec.ticket}; requested by ${rec.requestedBy}; approved by ${approvers}`, "Access");
 }
 
-/** The erasure records, newest first, with the person's current name while they still exist. */
-export async function listErasures(d: Deps, t: PTx) {
+/** The erasure records, read inside the platform store's unit of work. */
+export async function erasureRecords(t: PTx): Promise<ErasureRecord[]> { return (await t.list<ErasureRecord>(REC)).map((r) => r.data); }
+/** The erasure records, newest first, with the person's current name while they still exist: the names are read after the unit of work
+ *  that read the records (connGuard.ts). */
+export async function listErasures(d: Deps, records: ErasureRecord[], now: number) {
   const out = [];
-  for (const r of await t.list<ErasureRecord>(REC)) {
-    const x = r.data; const p = x.status === "Scheduled" ? await d.store.profileById(x.userId) : null;
-    out.push({ ...x, person: p && p.status !== "Erased" ? p.person : x.pseudonym, due: x.status === "Scheduled" && t.now >= x.dueAt });
+  for (const x of records) {
+    const p = x.status === "Scheduled" ? await d.store.profileById(x.userId) : null;
+    out.push({ ...x, person: p && p.status !== "Erased" ? p.person : x.pseudonym, due: x.status === "Scheduled" && now >= x.dueAt });
   }
   return out.sort((a, b) => b.scheduledAt - a.scheduledAt);
 }
