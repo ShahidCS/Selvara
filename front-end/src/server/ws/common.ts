@@ -91,15 +91,23 @@ export async function approvalsView(t: WsTx, kinds: string[], names: Map<string,
   }));
 }
 /** Paging phase 1c: one read of expired requests, and the most one sweep marks (the rest are marked by the next request; until then every
- *  decision and screen already treats a pending request past its expiry as expired). */
-export const SWEEP_BATCH = 100; export const SWEEP_MAX = 500;
+ *  decision and screen already treats a pending request past its expiry as expired).
+ *  Hotfix (v0.4.12): the sweep runs inside the request that reads a module's data, and each request it marks costs two statements (the
+ *  status and its audit entry). With a backlog (requests that expired outside the newest-200 window the earlier sweep looked at) 500 a request
+ *  meant about 1,000 statements, several seconds to over a minute at the database's round trip, rolled back whole when the request timed out.
+ *  So one sweep now marks at most SWEEP_MAX and stops starting new ones after SWEEP_BUDGET_MS; concurrent sweeps skip each other's rows
+ *  (the database read locks them, SKIP LOCKED) instead of waiting on them. */
+export const SWEEP_BATCH = 50; export const SWEEP_MAX = 50; export const SWEEP_BUDGET_MS = 1_000;
+const monotonic = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 /** Marks pending requests of these kinds that ran out as Expired, once, with their audit entry, and returns them. Every pending request is
- *  found (by status and expiry, oldest first, in batches), not only those among the newest 200 (paging phase 1c). */
-export async function sweepApprovals(t: WsTx, kinds: string[]): Promise<ApprovalRow[]> {
-  const out: ApprovalRow[] = []; const seen = new Set<string>();
+ *  found (by status and expiry, oldest first, in batches), not only those among the newest 200 (paging phase 1c). `clock` (milliseconds,
+ *  monotonic) is for tests. */
+export async function sweepApprovals(t: WsTx, kinds: string[], clock: () => number = monotonic): Promise<ApprovalRow[]> {
+  const out: ApprovalRow[] = []; const seen = new Set<string>(); const until = clock() + SWEEP_BUDGET_MS;
   while (out.length < SWEEP_MAX) {
     const batch = (await t.pendingApprovals(kinds, true, Math.min(SWEEP_BATCH, SWEEP_MAX - out.length))).filter((a) => !seen.has(a.id));
     for (const a of batch) {
+      if (clock() > until) return out; // the rest wait for the next request
       seen.add(a.id); await t.setApproval(a.id, "Expired"); out.push(a);
       await t.audit(`approval.${a.kind}.expired`, `${a.title} (${a.id})`, "Approval", true, { record: approvalRecord(a) });
     }

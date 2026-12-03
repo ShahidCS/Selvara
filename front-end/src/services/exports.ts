@@ -30,8 +30,14 @@ import { API_BASE, API_MODE, ApiError, apiFetch, netFetch, viaApi } from "@/serv
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export interface ExportAccess { datasets: Record<string, { allowed: boolean; sensitive: boolean }>; stepUp: { totp: boolean; passkey: boolean } }
-/** What the signed-in person may export (production: from the server, once per session and company; reloaded after a settings change). */
-export const exportAccess = createStore<{ access: ExportAccess | null; key: string; loading: boolean }>({ access: null, key: "", loading: false });
+/** What the signed-in person may export (production: from the server, once per session and company; reloaded after a settings change).
+ *  `failed`: the person (key) whose last load failed; it is not asked again by itself (hotfix: a failing answer made every table ask again at
+ *  once, each failure doubling the requests until the session hit the rate limit), only when the person, role or company changes or a
+ *  settings change reloads it. Their tables show no Export button meanwhile; the server decides every export anyway. */
+export const exportAccess = createStore<{ access: ExportAccess | null; key: string; loading: boolean; failed?: string }>({ access: null, key: "", loading: false });
+/** Whether a table should ask for the export permissions of `key` now: not loaded for this key, not on the way, and not failed for it. */
+export const exportAccessDue = (st: { key: string; loading: boolean; failed?: string }, key: string) => st.key !== key && !st.loading && st.failed !== key;
+let accessInflight: { key: string; p: Promise<ExportAccess> } | null = null;
 
 /* ---------- the demonstration build's state (this browser tab only) ---------- */
 let demoSettings: ExportSettings = {};
@@ -57,9 +63,14 @@ export async function loadExportAccess(force = false): Promise<ExportAccess> {
   const s = appStore.get(); const key = `${s.role}|${s.company?.ref ?? ""}|${s.who ?? ""}`;
   return viaApi<ExportAccess>(() => { const a = demoAccess(); exportAccess.set({ access: a, key }); return a; }, async () => {
     const cur = exportAccess.get(); if (!force && cur.access && cur.key === key) return cur.access;
-    exportAccess.set({ loading: true });
-    try { const a = await apiFetch<ExportAccess>("/ws/exports/access"); exportAccess.set({ access: a, key, loading: false }); return a; }
-    catch (e) { exportAccess.set({ loading: false }); throw e; }
+    if (!force && accessInflight?.key === key) return accessInflight.p; // the tables of one page share one request
+    const p = (async () => {
+      exportAccess.set({ loading: true });
+      try { const a = await apiFetch<ExportAccess>("/ws/exports/access"); exportAccess.set({ access: a, key, loading: false, failed: undefined }); return a; }
+      catch (e) { exportAccess.set({ loading: false, failed: key }); throw e; }
+    })();
+    accessInflight = { key, p }; p.then(() => undefined, () => undefined).finally(() => { if (accessInflight?.p === p) accessInflight = null; });
+    return p;
   });
 }
 
