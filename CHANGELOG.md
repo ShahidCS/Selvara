@@ -64,9 +64,23 @@ No migration (the schema stays at 27; the new records are kinds of `ws_records`,
 - **An acknowledgement is recorded for the exact version and content hash**, with the person and the server's time, once, never overwritten. **A new published version starts a new set of acknowledgements**; the earlier ones are kept.
 - **An approval is bound to the content it approved.** If the text of an approved version changed before it was published, publishing is refused (409), the version goes back to In review and the approver is told (`policy.approval.invalidated`). An approval made before this release names no hash and still counts; publishing still needs the version to be opened first.
 - **Staff cannot reject a published policy**: they raise a concern with its owner instead ("Staff cannot reject a published policy. Raise a concern with its owner instead.").
-- The self-approval, named-approver, delegation and emergency-change rules are unchanged (owner decision D14). The retrospective approval of an emergency change is decided as before, without the viewer (to decide).
+- The self-approval, named-approver, delegation and emergency-change rules are unchanged (owner decision D14). The retrospective approval of an emergency change was at first decided as before, without the viewer; it now needs the emergency version read too (see "WS6 follow-up" below).
 
 **Deploy notes (WS6):** nothing to run or set. Acknowledgements recorded before this release keep counting for their version. A version in review, or approved and not yet published, must be opened in the viewer by its approver before it can be decided or published.
+
+### WS6 follow-up: an emergency change is read before its retrospective decision
+
+No migration, no new secret, setting, permission or dependency. New route: `POST /api/ws/policies/:id/exceptions/:exId/review`; the decision route `POST /api/ws/policies/:id/exceptions/:exId` now needs the `hash` it was shown. Owner decision: the retrospective approval of an emergency change requires the approver to open the policy first. The rules are drafts for compliance review (`docs/security/SOD_MATRIX.md` section 5.1, `docs/security/CONTROLS.md` ACC-35).
+
+#### Changed
+- **Approve retrospectively and Reject on an emergency change open the policy viewer** on the emergency version: its text with the changes marked against the version it replaced, who published it and when, the justification and the deadline. The decision (Approve or Reject, with a reason of at least 10 characters, as before) opens only once the text has been read to its end; someone who may not decide reads it without the decision.
+- **The server refuses the retrospective approval or rejection of an emergency change unless it served that emergency version to the person deciding** (403, "Open and read this version of the policy first..."; a hash that is no longer the version's: 409). Opening it records the served version as for every other decision (`policy.viewed`); `policy.exception.approved` and `policy.exception.rejected` carry the hash decided on (`decidedHash`). Who may decide is unchanged (a different admin or owner, never the person who published it or its authors, within 5 business days) and is checked first; nothing is written before the served record is checked. An emergency change that a later version has replaced is still served for its decision.
+- The demonstration build applies the same rules.
+
+#### Added
+- Tests: unit `ws6-read-before-ack.test.ts` (approve and reject without the version served, with a hash of content never served, and with a stale hash; the refusal order; opening serves the emergency version and the one it replaced, once, and grants nothing; the decision's entry carries the hash) and `ws6-demo.test.ts` (the same in the demonstration); the emergency cases in `ws-group2.test.ts`, `ws-sod-batch.test.ts` and `sodFixes.test.ts` open the version first; end-to-end `policy-reading.spec.ts` (the retrospective approval in the viewer, gated until read to the end).
+
+**Deploy notes (WS6 follow-up):** nothing to run or set. A pending emergency change must be opened in the viewer by the person deciding before it can be approved or rejected; a call to the decision route without the `hash` it was shown is refused (403).
 
 ### Server: one database connection per request's unit of work
 

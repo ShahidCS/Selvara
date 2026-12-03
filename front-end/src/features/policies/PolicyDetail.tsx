@@ -44,9 +44,12 @@ export function PolicyDetail({ id }: { id: string }) {
       case "reject": await svc.rejectVersion(id, { reason: d.reason, hash: r.hash }); return "Rejected: the version is back in draft for its owner";
       case "defer": await svc.deferDecision(id, { remarks: d.remarks, hash: r.hash }); return "Saved: it stays in your queue to decide later";
       case "publish": await svc.publishVersion(id, r.hash); return "Published";
+      case "exception": await svc.decideException(id, d.id, d.decision, d.reason, r.hash); return d.decision === "approve" ? "Emergency change approved retrospectively" : "Emergency change rejected";
     }
   };
   const review = (initial?: Choice) => openPolicyViewer(L, `Review ${p.name} v${work?.ver ?? ""}`, { load: () => svc.openForReview(id), decide, initial });
+  /** WS6: the retrospective decision on an emergency change is taken in the viewer too, on the emergency version the server served */
+  const retro = (x: svc.PolicyException, initial: "approve" | "reject") => openPolicyViewer(L, `Review emergency change ${p.name} v${x.ver}`, { load: () => svc.openException(id, x.id), decide, initial });
   const feedback = feedbackOnPolicy(p);
   const a = p.acceptance; const myAck = live ? ackOf(me.name, p.id) : null;
   /** A blocked action never looks like the default one: a disabled primary or danger button drops to the secondary style. */
@@ -71,8 +74,8 @@ export function PolicyDetail({ id }: { id: string }) {
               <div style={{ fontWeight: 600 }}><Icon name="alert" /> Emergency change v{x.ver}: retrospective approval {st === "Overdue" ? "OVERDUE" : "required"} by {x.dueBy}</div>
               <div style={{ fontSize: ".78125rem", color: "var(--muted)", margin: "3px 0 8px" }}>Published by {x.by} on <When at={x.at} /> ({x.id}). Reason: {x.reason}. A different admin/owner must approve within {svc.EMERGENCY_DAYS} business days.</div>
               <div className="btngrp">
-                {btn("Approve retrospectively", "check", why, () => reasonModal(L, "Approve emergency change", { intro: <>Emergency change <strong>{x.id}</strong> published v{x.ver} on <When at={x.at} />.</>, label: "Approval reason", min: 10, confirm: "Approve", run: async (r) => { await svc.decideException(id, x.id, "approve", r); return "Emergency change approved retrospectively"; } }), "btn-primary")}
-                {btn("Reject", "x", why, () => reasonModal(L, "Reject emergency change", { intro: <>Emergency change <strong>{x.id}</strong> published v{x.ver} on <When at={x.at} />.</>, label: "Reason", min: 10, confirm: "Reject", danger: true, run: async (r) => { await svc.decideException(id, x.id, "reject", r); return "Emergency change rejected"; } }))}
+                {btn("Approve retrospectively", "check", why, () => retro(x, "approve"), "btn-primary")}
+                {btn("Reject", "x", why, () => retro(x, "reject"))}
               </div>
               <Why t={why} />
             </div></div>
