@@ -22,7 +22,7 @@ import type { PActor, PTx, PlatStore } from "./platstore";
 import type { AuditRow, Deps } from "./types";
 import { WsConflict, WsRefused } from "./ws/store";
 import { applyPurgeDeletion, cronSecretOf, enableBlock, PURGE_KIND, purgeState, runSummary, switchOff, type PurgeReport } from "./purge";
-import { applyErasure, cancelErasure, completeErasure, ERASE_KIND, listErasures, requestErasure } from "./erasure";
+import { applyErasure, blockForErasure, cancelErasure, completeErasure, ERASE_KIND, eraseBlock, erasureRecords, listErasures, pseudonymOf, requestErasure } from "./erasure";
 import { applyCancelClose, applyClose, CANCEL_CLOSE_KIND, CLOSE_KIND, EXPORT_WINDOW_MS, listClosures, openClosure, pstoreOf as closurePstore } from "./closure";
 
 type H = (d: Deps, r: Req) => Promise<Res>;
@@ -44,12 +44,36 @@ const minor = (v: unknown) => { const n = Number(String(v ?? "").replace(/,/g, "
 const invoiceView = (i: Invoice, now: number) => ({ ...i, status: shown(i, now), outstanding: outstanding(i), due: new Date(i.dueAt).toISOString().slice(0, 10), issued: new Date(i.issuedAt).toISOString().slice(0, 10) });
 
 /* ---------------- what an approved group 8 request does (in the decision's transaction) ---------------- */
-export async function applyGroup8(d: Deps, q: Tx | null, a: ApprovalRow, approvers: string, decider: PActor) {
+/** What an approved request checks in the directory and the platform (pool connections of their own), read before the decision's
+ *  transaction (connGuard.ts) for one request. The decision refuses with `block` before anything changes. */
+export interface Group8Check { id: string; block: string | null }
+export async function group8Check(d: Deps, a: ApprovalRow, deciderId: string): Promise<Group8Check> {
+  const p = a.payload as Record<string, unknown>;
+  // the person may still be erased: left every company, not platform staff, not erased already (the database checks again at completion)
+  if (a.kind === ERASE_KIND) { const bad = await eraseBlock(d, String(p.userId)); return { id: a.id, block: bad ? `${bad} Reject this request.` : null }; }
+  // still an active admin or owner of that company when it is applied (a person who left or changed role is not reset this way)
+  if (a.kind === "mfa-reset-admin") {
+    const still = (await d.plat.companyAdmins(deciderId)).some((x) => x.userId === String(p.userId) && x.tenantId === String(p.tenantId));
+    return { id: a.id, block: still ? null : `${p.person} is no longer an admin or owner of ${p.company}. Reject this request.` };
+  }
+  return { id: a.id, block: null };
+}
+/** Applies an approved request in the decision's transaction. Returns what goes once the decision has committed, if anything (the caller
+ *  runs it then, admin.ts): the admin MFA reset's email, whose entry in the company's log is written on another connection and would wait
+ *  for the chain lock the decision holds after its own entry there (connGuard.ts). */
+export async function applyGroup8(d: Deps, q: Tx | null, a: ApprovalRow, approvers: string, decider: PActor, checked: Group8Check): Promise<(() => Promise<void>) | undefined> {
   const p = a.payload as Record<string, unknown>; const by = `requested by ${a.requestedByName}; approved by ${approvers}`;
-  if (a.kind === ERASE_KIND) { await within(d, q, decider, (t) => applyErasure(d, t, a, approvers)); return; }
-  if (a.kind === PURGE_KIND) { await within(d, q, decider, (t) => applyPurgeDeletion(t, a, approvers)); return; }
-  if (a.kind === CLOSE_KIND) { await within(d, q, decider, (t) => applyClose(d, q, t, a, approvers, decider.id!)); return; }
-  if (a.kind === CANCEL_CLOSE_KIND) { await within(d, q, decider, (t) => applyCancelClose(d, q, t, a, approvers, decider.id!)); return; }
+  if (checked.id !== a.id) throw new WsRefused("This request cannot be applied here.", 409); // deny by default: checked before the decision, for this request
+  if (checked.block) throw new WsRefused(checked.block, 409);
+  if (a.kind === ERASE_KIND) {
+    // the record and its entry first (they fail before anything changes), then the account is blocked and its sessions end: safe to repeat
+    // if the decision is retried, and a failure rolls the decision back
+    const userId = await within(d, q, decider, (t) => applyErasure(t, a, approvers, pseudonymOf(d, String(p.userId))));
+    await blockForErasure(d, userId, d.now()); return undefined;
+  }
+  if (a.kind === PURGE_KIND) { await within(d, q, decider, (t) => applyPurgeDeletion(t, a, approvers)); return undefined; }
+  if (a.kind === CLOSE_KIND) { await within(d, q, decider, (t) => applyClose(d, q, t, a, approvers, decider.id!)); return undefined; }
+  if (a.kind === CANCEL_CLOSE_KIND) { await within(d, q, decider, (t) => applyCancelClose(d, q, t, a, approvers, decider.id!)); return undefined; }
   if (a.kind.startsWith("billing.") && a.kind !== "billing.pricing") {
     await within(d, q, decider, async (t) => {
       const rec = await t.get<Invoice>("billing-invoice", String(p.invoiceId)); if (!rec) throw new WsRefused("The invoice no longer exists.", 409);
@@ -82,17 +106,17 @@ export async function applyGroup8(d: Deps, q: Tx | null, a: ApprovalRow, approve
       await t.audit(a.kind === "rates.release" ? "rate.held.released" : "rate.override.applied", `${next.country} ${next.currency}: ${cur.rate} → ${next.rate}; ${next.taxType} ${next.taxRate} % from ${next.taxEffective}; reason: ${p.reason}; ticket ${p.ticket}; ${by}`);
     });
   } else if (a.kind === "mfa-reset-admin") {
-    const uid = String(p.userId);
-    // still an active admin or owner of that company when it is applied (a person who left or changed role is not reset this way)
-    if (!(await d.plat.companyAdmins(decider.id!)).some((x) => x.userId === uid && x.tenantId === String(p.tenantId))) throw new WsRefused(`${p.person} is no longer an admin or owner of ${p.company}. Reject this request.`, 409);
+    const uid = String(p.userId); // still an admin or owner of that company: checked before the decision (group8Check)
     // the record first (it fails before anything changes), then the effects, each safe to repeat if the decision is retried:
-    // the person's authenticators go (Supabase), then their recovery codes and every session, in every company
+    // the person's authenticators go (Supabase), then their recovery codes and every session, in every company, and the notice
     await within(d, q, decider, (t) => t.audit("mfa.reset.approved", `${p.person} (${p.company}); ticket ${p.ticket}; identity checks: call-back, sponsor, ID; ${by}; effects: authenticators and recovery codes removed, sessions ended, person told`, "Authentication", String(p.tenantId)));
     await d.auth.resetMfa(uid); await d.store.replaceRecovery(uid, []);
     for (const ss of await d.store.sessionsOf(uid)) if (!ss.revokedAt) await d.store.updateSession(ss.idHash, { revokedAt: d.now(), revokedWhy: "MFA reset by the platform" });
     await d.store.insertNotice({ id: `n${d.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, userId: uid, at: d.now(), text: "Selvara's support team reset your multi-factor authentication. Sign in again and enrol a new authenticator. If you did not ask for this, contact your company admin at once." });
-    const person = await d.store.profileById(uid); if (person) await sendMail(d, person.email, { t: "mfa-reset", link: `${d.site.origin}/login` }, { tenantId: String(p.tenantId), actor: "Platform", ip: "platform" });
+    // the email goes once the decision has committed (its entry in the company's log: another connection), as a company's own reset (ws/flow.ts)
+    return async () => { const person = await d.store.profileById(uid); if (person) await sendMail(d, person.email, { t: "mfa-reset", link: `${d.site.origin}/login` }, { tenantId: String(p.tenantId), actor: "Platform", ip: "platform" }); };
   } else throw new WsRefused("This request cannot be applied here.", 409);
+  return undefined;
 }
 /** A refund of what was paid through the provider goes back through it, up to what the provider received and has not refunded yet. Called
  *  only after the ledger rules passed, as the last step before the entry is written; the idempotency key is stable across retries, so a
@@ -121,6 +145,11 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
     const id = await d.plat.requestApproval(c.p.id, { kind, title, subject, payload, ttlMs: 24 * HOUR, forbid }, d.now(), h.entry(d, r, c.p, c.a, `approval.${kind}.requested`, title));
     return { status: 202, body: { pending: true, id } } as Res;
   };
+  /** A platform store unit of work that may need a second super admin decides inside and returns `ask`; the request (the platform's own
+   *  approvals, another pool connection) is made once it has committed (connGuard.ts). The answers are those `request` gives. */
+  type Ask = { ask: { kind: string; subject: string; title: string; payload: Record<string, unknown> } };
+  const asking = (kind: string, subject: string, title: string, payload: Record<string, unknown>): Ask => ({ ask: { kind, subject, title, payload } });
+  const settle = (d: Deps, r: Req, c: Ctx, out: Res | Ask): Promise<Res> | Res => ("ask" in out ? request(d, r, c, out.ask.kind, out.ask.subject, out.ask.title, out.ask.payload) : out);
   const pay = (d: Deps) => (d.payments === undefined ? stripeFromEnv(process.env, d.net) : d.payments);
   /** Each company's status as the platform lists it (billing stops for any that is not Active: server/billing.ts billingStop). */
   const companyStatuses = async (d: Deps, c: Ctx) => new Map((await d.plat.companies(c.p.id)).map((x) => [x.id, x.status as string]));
@@ -128,19 +157,22 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
     sendMail(d, to, { t: "invoice", id: inv.id, amount: money(outstanding(inv) || inv.total, inv.currency), due: new Date(inv.dueAt).toISOString().slice(0, 10), link: `${d.site.origin}/ws/billingws`, resent }, { tenantId: inv.tenantId, actor: c.p.person, ip: r.ip });
 
   /* ---------- billing ---------- */
-  const billingData = staff(async (d, _r, c) => ok(await pstoreOf(d).tx(actorOf(c, _r), d.now(), async (t) => {
-    const now = d.now(); const accounts = await t.list<Account>("billing-account"); const invoices = (await t.list<Invoice>("billing-invoice")).map((x) => x.data);
-    const companies = await d.plat.companies(c.p.id); const p = pay(d);
-    const answered = new Set((await t.list("billing-plan-answer")).map((x) => x.id));
-    const requests = (await t.list<{ plan: string; by?: string; at: number; status?: string; company?: string }>("billing-plan-request")).map((x) => ({ id: x.id, tenantId: x.tenantId, ...x.data }));
-    return {
-      accounts: accounts.map((x) => { const mine = invoices.filter((i) => i.tenantId === x.id); return { ...x.data, balance: mine.reduce((n, i) => n + outstanding(i), 0), pastDue: mine.filter((i) => shown(i, now) === "Past due").length, lastInvoice: mine.at(-1)?.id ?? null }; }),
-      invoices: invoices.map((i) => invoiceView(i, now)).reverse(), entries: (await t.list<Entry>("billing-entry")).map((x) => x.data).reverse().slice(0, 300),
-      companies: companies.map((x) => ({ id: x.id, ref: x.ref, name: x.name, status: x.status, hasAccount: accounts.some((a) => a.id === x.id) })),
-      prices: (await priceList(t)).data, methods: METHODS.filter((m) => m !== "Card (Stripe)" || !!p), payments: p ? { mode: p.mode } : null, planRequests: requests.filter((x) => !answered.has(x.id)).reverse(),
-      thresholdUsd: FINANCE_DUAL_USD_CENTS / 100, mail: mailConfigured(d),
-    };
-  }, { read: true })));
+  const billingData = staff(async (d, _r, c) => {
+    const companies = await d.plat.companies(c.p.id); // the platform's companies, read before the unit of work (connGuard.ts)
+    return ok(await pstoreOf(d).tx(actorOf(c, _r), d.now(), async (t) => {
+      const now = d.now(); const accounts = await t.list<Account>("billing-account"); const invoices = (await t.list<Invoice>("billing-invoice")).map((x) => x.data);
+      const p = pay(d);
+      const answered = new Set((await t.list("billing-plan-answer")).map((x) => x.id));
+      const requests = (await t.list<{ plan: string; by?: string; at: number; status?: string; company?: string }>("billing-plan-request")).map((x) => ({ id: x.id, tenantId: x.tenantId, ...x.data }));
+      return {
+        accounts: accounts.map((x) => { const mine = invoices.filter((i) => i.tenantId === x.id); return { ...x.data, balance: mine.reduce((n, i) => n + outstanding(i), 0), pastDue: mine.filter((i) => shown(i, now) === "Past due").length, lastInvoice: mine.at(-1)?.id ?? null }; }),
+        invoices: invoices.map((i) => invoiceView(i, now)).reverse(), entries: (await t.list<Entry>("billing-entry")).map((x) => x.data).reverse().slice(0, 300),
+        companies: companies.map((x) => ({ id: x.id, ref: x.ref, name: x.name, status: x.status, hasAccount: accounts.some((a) => a.id === x.id) })),
+        prices: (await priceList(t)).data, methods: METHODS.filter((m) => m !== "Card (Stripe)" || !!p), payments: p ? { mode: p.mode } : null, planRequests: requests.filter((x) => !answered.has(x.id)).reverse(),
+        thresholdUsd: FINANCE_DUAL_USD_CENTS / 100, mail: mailConfigured(d),
+      };
+    }, { read: true }));
+  });
   /** Sets up (or changes) a company's billing account: plan, cycle, currency, country (tax), contact, address, method. Changes apply from the next invoice. */
   const accountSave = elevated(async (d, r, c) => {
     const m = meta(r); if (m.bad) return err(400, m.bad);
@@ -212,7 +244,7 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
   const finance = elevated(async (d, r, c) => {
     const kind = r.path[4] as FinanceKind; if (!["credit", "refund", "markpaid", "writeoff", "void"].includes(kind)) return err(404, "Not found.");
     const m = meta(r); if (m.bad) return err(400, m.bad);
-    return pstoreOf(d).tx(actorOf(c, r), d.now(), async (t) => {
+    return settle(d, r, c, await pstoreOf(d).tx(actorOf(c, r), d.now(), async (t): Promise<Res | Ask> => {
       const rec = await t.get<Invoice>("billing-invoice", s(r.path[3], 40)); if (!rec) return err(404, "Invoice not found.");
       const inv = rec.data; const amount = kind === "markpaid" || kind === "writeoff" ? outstanding(inv) : kind === "void" ? 0 : minor(r.body.amount);
       const bad = financeBlock(kind, inv, amount); if (bad) return err(409, bad);
@@ -222,12 +254,12 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
       const dual = kind === "writeoff" || usd === null || usd > FINANCE_DUAL_USD_CENTS || (inv.currency !== "USD" && !(await appliedRate(t, inv.currency)));
       if (dual) {
         const title = `${FINANCE_TITLE[kind]} ${money(kind === "void" ? inv.total : amount, inv.currency)} on ${inv.id} (${inv.ref})${usd !== null ? `, about ${money(usd, "USD")}` : ""}`;
-        return request(d, r, c, `billing.${kind}`, inv.id, title, { invoiceId: inv.id, amount, reason: m.reason, ticket: m.ticket });
+        return asking(`billing.${kind}`, inv.id, title, { invoiceId: inv.id, amount, reason: m.reason, ticket: m.ticket }); // asked once this commits
       }
       const provider = kind === "refund" ? await providerRefund(d, t, inv, amount, `refund-${inv.id}-${inv.refunded}-${amount}`) : undefined;
       const out = await applyFinance(t, rec, kind, amount, { by: `${c.p.person} (single elevated super admin, below USD ${FINANCE_DUAL_USD_CENTS / 100})`, reason: m.reason, ticket: m.ticket, provider: provider?.id }, provider?.amount);
       return ok(invoiceView(out, t.now));
-    });
+    }));
   });
   /** A payment link (provider's hosted checkout) for what is still due, to send to the billing contact. */
   const payLink = elevated(async (d, r, c) => {
@@ -285,11 +317,11 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
   });
   const rateAction = elevated(async (d, r, c) => {
     const code = s(r.path[2], 2).toUpperCase(); const action = r.path[3]; const m = meta(r); if (m.bad) return err(400, m.bad);
-    return pstoreOf(d).tx(actorOf(c, r), d.now(), async (t) => {
+    return settle(d, r, c, await pstoreOf(d).tx(actorOf(c, r), d.now(), async (t): Promise<Res | Ask> => {
       const rec = await t.get<Rate>("billing-rate", code); const cur = rec?.data ?? REFERENCE_RATES.find((x) => x.code === code); if (!cur) return err(404, "Rate not found.");
       if (action === "release") {
         if (cur.status !== "Held" || !cur.candidate) return err(400, "This rate is not held.");
-        return request(d, r, c, "rates.release", code, `Release the held ${cur.currency} rate for ${cur.country}: ${cur.rate || "none"} → ${cur.candidate.rate} (${cur.candidate.reason})`, { code, candidateAt: cur.candidate.at, reason: m.reason, ticket: m.ticket });
+        return asking("rates.release", code, `Release the held ${cur.currency} rate for ${cur.country}: ${cur.rate || "none"} → ${cur.candidate.rate} (${cur.candidate.reason})`, { code, candidateAt: cur.candidate.at, reason: m.reason, ticket: m.ticket });
       }
       if (action === "reject") { // safe direction: the rate in force stays
         if (cur.status !== "Held" || !rec) return err(400, "This rate is not held.");
@@ -307,10 +339,10 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
         if (!(taxRate >= 0 && taxRate <= 100)) return err(400, "Enter a tax rate from 0 to 100.");
         if (!["VAT", "GST", "GST/HST", "Sales tax", "WHT", "None"].includes(taxType)) return err(400, "Choose a tax type from the list.");
         if (!/^\d{4}-\d{2}-\d{2}$/.test(taxEffective)) return err(400, "Choose the date the tax rate applies from.");
-        return request(d, r, c, "rates.override", code, `Override ${cur.country}: ${currency} ${rate} per USD; ${taxType} ${taxRate} % from ${taxEffective}`, { code, values: { currency, rate, taxType, taxRate, taxEffective }, reason: m.reason, ticket: m.ticket });
+        return asking("rates.override", code, `Override ${cur.country}: ${currency} ${rate} per USD; ${taxType} ${taxRate} % from ${taxEffective}`, { code, values: { currency, rate, taxType, taxRate, taxEffective }, reason: m.reason, ticket: m.ticket });
       }
       return err(404, "Not found.");
-    });
+    }));
   });
 
   /* ---------- admin-level MFA resets ---------- */
@@ -367,12 +399,14 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
     return ok({ ip });
   });
   /* ---------- account erasure (EDGE-19, erasure.ts): elevated super admins; a second one approves ---------- */
-  const erasures = staff(async (d, r, c) => ok(await pstoreOf(d).tx(actorOf(c, r), d.now(), (t) => listErasures(d, t), { read: true })));
+  /** The records in a read-only unit of work; the people's names after it (connGuard.ts). */
+  const erasureRecs = (d: Deps, r: Req, c: Ctx) => pstoreOf(d).tx(actorOf(c, r), d.now(), (t) => erasureRecords(t), { read: true });
+  const erasures = staff(async (d, r, c) => ok(await listErasures(d, await erasureRecs(d, r, c), d.now())));
   const erasureRequest = elevated(async (d, r, c) => {
     const m = meta(r); if (m.bad) return err(400, m.bad);
     const who = await requestErasure(d, s(r.body.email, 254)); if ("error" in who) return err(409, who.error);
     if (who.userId === c.p.id) return err(403, "Segregation of duties: you cannot ask to erase your own account.");
-    const scheduled = (await pstoreOf(d).tx(actorOf(c, r), d.now(), (t) => listErasures(d, t), { read: true })).some((x) => x.userId === who.userId && x.status === "Scheduled");
+    const scheduled = (await erasureRecs(d, r, c)).some((x) => x.userId === who.userId && x.status === "Scheduled");
     if (scheduled) return err(409, "An erasure is already scheduled for this account.");
     return request(d, r, c, ERASE_KIND, who.userId, `Erase account ${who.masked}; ticket ${m.ticket}`, { userId: who.userId, email: who.masked, reason: m.reason, ticket: m.ticket }, [who.userId]);
   });
@@ -384,7 +418,7 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
   });
   const erasureComplete = elevated(async (d, r, c) => {
     const id = s(r.path[2], 40);
-    return ok(await pstoreOf(d).tx(actorOf(c, r), d.now(), (t) => completeErasure(d, t, actorOf(c, r), id)));
+    return ok(await completeErasure(d, pstoreOf(d), actorOf(c, r), id)); // its own short units of work (erasure.ts)
   });
   /* ---------- closing a company (GAP-077, closure.ts, migration 0022): closing and cancelling are four-eyes between elevated super admins ---------- */
   const closures = staff(async (d, r, c) => ok(await pstoreOf(d).tx(actorOf(c, r), d.now(), (t) => listClosures(t), { read: true })));

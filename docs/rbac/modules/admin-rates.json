@@ -264,7 +264,7 @@
         },
         {
           "file": "front-end/src/server/admin8.ts",
-          "find": "return request(d, r, c, \"rates.override\", code,",
+          "find": "return asking(\"rates.override\", code,",
           "what": "override is a request"
         },
         {
@@ -349,7 +349,7 @@
       "sources": [
         {
           "file": "front-end/src/server/admin8.ts",
-          "find": "return request(d, r, c, \"rates.release\", code,",
+          "find": "return asking(\"rates.release\", code,",
           "what": "release request"
         },
         {
@@ -731,7 +731,7 @@
       "sources": [
         {
           "file": "front-end/src/server/admin8.ts",
-          "find": "return request(d, r, c, \"rates.release\", code,",
+          "find": "return asking(\"rates.release\", code,",
           "what": "release request"
         },
         {

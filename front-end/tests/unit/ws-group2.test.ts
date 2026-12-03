@@ -48,6 +48,8 @@ const day = (n: number) => new Date(clock + n * 86400_000).toISOString().slice(0
 /** WS6: the version is opened (served and recorded) before a decision or an acknowledgement, which names the hash it was shown. */
 const review = async (cookie: string, id: string) => body<{ hash: string }>(await call("POST", `ws/policies/${id}/review`, {}, cookie)).hash;
 const seen = async (cookie: string, id: string) => body<{ hash: string }>(await call("POST", `ws/me/policies/${id}/view`, {}, cookie)).hash;
+/** WS6: an emergency change is opened (its emergency version served and recorded) before its retrospective decision. */
+const exReview = async (cookie: string, id: string, ex: string) => body<{ hash: string }>(await call("POST", `ws/policies/${id}/exceptions/${ex}/review`, {}, cookie)).hash;
 async function team() {
   const jordan = await member("jordan@acme.example", "admin", "Jordan Avery");
   const casey = await member("casey@acme.example", "admin", "Casey Morgan");
@@ -94,10 +96,11 @@ describe("policies", () => {
     expect((await call("POST", `ws/policies/${id}/emergency`, { reason: "too short" }, jordan.cookie)).status).toBe(400);
     const r = body<{ exId: string; dueBy: string }>(await call("POST", `ws/policies/${id}/emergency`, { reason: "Active ransomware incident, contain now" }, jordan.cookie));
     expect(r.exId).toBe("PX-1");
-    const decide = (cookie: string, decision = "approve") => call("POST", `ws/policies/${id}/exceptions/PX-1`, { decision, reason: "Checked the incident record" }, cookie);
-    expect((await decide(jordan.cookie)).status).toBe(403); // published it
-    expect((await decide(owen.cookie)).status).toBe(403); // wrote it
-    expect((await decide(casey.cookie)).status).toBe(200);
+    const decide = (cookie: string, hash?: string) => call("POST", `ws/policies/${id}/exceptions/PX-1`, { decision: "approve", reason: "Checked the incident record", ...(hash ? { hash } : {}) }, cookie);
+    expect((await decide(jordan.cookie, await exReview(jordan.cookie, id, "PX-1"))).status).toBe(403); // published it (reading grants nothing)
+    expect((await decide(owen.cookie, await exReview(owen.cookie, id, "PX-1"))).status).toBe(403); // wrote it
+    expect((await decide(casey.cookie)).status).toBe(403); // WS6: not read yet
+    expect((await decide(casey.cookie, await exReview(casey.cookie, id, "PX-1"))).status).toBe(200);
     expect(log("policy.exception.approved")[0].target).toBe(`${id} v1.0 PX-1 by Casey Morgan`);
   });
   it("delegation: the named approver's delegate may approve; a delegation cannot be chained, looped or self-made", async () => {

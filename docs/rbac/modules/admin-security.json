@@ -61,8 +61,8 @@
       "meaning": "Ends by itself; lifted early by an elevated super admin."
     },
     {
-      "name": "Erasure: Requested -> Scheduled -> Completed, or Cancelled",
-      "meaning": "Scheduled blocks the account at once; completion after 14 days."
+      "name": "Erasure: Requested -> Scheduled -> Completing -> Completed, or Cancelled",
+      "meaning": "Scheduled blocks the account at once; completion after 14 days. Completing (a mark on the scheduled record) while the erasure runs: it can no longer be cancelled, and completing again finishes a completion that stopped half way."
     },
     {
       "name": "Purge: Report-only -> Deletion requested -> Deleting; Off",
@@ -89,15 +89,21 @@
       "by": "a second elevated Platform Super Admin (not the requester, not the person)"
     },
     {
-      "from": "Scheduled",
+      "from": "Scheduled (not Completing)",
       "to": "Cancelled",
       "action": "Cancel",
       "by": "any elevated Platform Super Admin (reason >= 15)"
     },
     {
       "from": "Scheduled",
-      "to": "Completed",
+      "to": "Completing -> Completed",
       "action": "Hard delete (Erase now, after 14 days)",
+      "by": "any elevated Platform Super Admin"
+    },
+    {
+      "from": "Completing",
+      "to": "Completed",
+      "action": "Finish erasure (complete again after a completion stopped half way)",
       "by": "any elevated Platform Super Admin"
     },
     {
@@ -680,7 +686,7 @@
         "viewer": "N"
       },
       "notes": {
-        "super": "Erase now: only a scheduled erasure (approved by a second super admin) after its 14 days, by any elevated super admin; eligibility re-checked; irreversible (erase_person). The database checks the scheduled erasure, the second super admin's approval and the 14 days itself (migration 0018)."
+        "super": "Erase now: only a scheduled erasure (approved by a second super admin) after its 14 days, by any elevated super admin; eligibility re-checked; irreversible (erase_person). The database checks the scheduled erasure, the second super admin's approval and the 14 days itself (migration 0018). Three steps: marked Completing (version-checked), erased, then recorded Completed with its entry; a completion that stopped half way is finished by completing again (when the counts are not known, the record and the entry say so)."
       },
       "sources": [
         {
@@ -692,6 +698,11 @@
           "file": "front-end/src/server/erasure.ts",
           "find": "if (t.now < r.data.dueAt) throw new WsRefused(",
           "what": "not before 14 days"
+        },
+        {
+          "file": "front-end/src/server/erasure.ts",
+          "find": "completing: { at: t.now, by: actor.name }",
+          "what": "marked Completing first, version-checked"
         },
         {
           "file": "supabase/migrations/0018_erasure_four_eyes.sql",
@@ -825,7 +836,7 @@
         "viewer": "N"
       },
       "notes": {
-        "super": "Elevated, single person (any super admin, including the requester), reason >= 15, during the 14 days; unblocks the account."
+        "super": "Elevated, single person (any super admin, including the requester), reason >= 15, during the 14 days; unblocks the account. Refused once a completion has started (Completing)."
       },
       "sources": [
         {
@@ -837,6 +848,11 @@
           "file": "front-end/src/server/erasure.ts",
           "find": "await d.auth.setBanned(userId, false);",
           "what": "account unblocked"
+        },
+        {
+          "file": "front-end/src/server/erasure.ts",
+          "find": "if (r.data.completing) throw new WsRefused(\"This erasure is being completed and can no longer be cancelled.\", 409);",
+          "what": "refused while Completing"
         },
         {
           "file": "front-end/src/server/admin8.ts",

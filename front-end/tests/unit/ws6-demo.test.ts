@@ -8,7 +8,8 @@ import { BINDING_BROKEN, NOT_READ, STAFF_REJECT, STALE_READ } from "@/lib/policy
 import { acknowledge } from "@/services/me";
 import { ackStatusFor, contentHashOf, feedbackOnPolicy, liveText, myFeedback, readPolicy, replyFeedback, sendFeedback } from "@/services/policyReading";
 import {
-  approveVersion, createPolicy, deferDecision, findPolicy, openForReview, publishVersion, rejectVersion, returnToDraft, savePolicy, submitForReview, workVersion,
+  approveVersion, createPolicy, decideException, deferDecision, emergencyPublish, findPolicy, liveVersion, openException, openForReview, publishVersion, rejectVersion, returnToDraft,
+  savePolicy, submitForReview, workVersion,
 } from "@/features/policies/services/policies";
 import { contentHash } from "@/server/ws/policyReading";
 
@@ -138,5 +139,46 @@ describe("demonstration: deciding on the version read", () => {
     as("owner"); expect(await returnToDraft(id, "Please add the timeout", r.hash)).toBe(true);
     const id2 = await inReview("Badge policy", "Wear your badge.");
     as("admin"); expect(await returnToDraft(id2, "Withdrawn to add a rule")).toBe(true); // the owner withdraws: nothing to read
+  });
+});
+
+describe("demonstration: the retrospective decision on an emergency change", () => {
+  /** Jordan Avery (admin) writes a policy and publishes it at once as an emergency change (exception PX-1). */
+  async function emergency(name: string, body: string) {
+    as("admin");
+    const { id } = await createPolicy({ name, body, cycle: 12 });
+    await emergencyPublish(id, "Active ransomware incident, contain now");
+    return id;
+  }
+  it("approve and reject need the emergency version served to the person deciding; the publisher reads it but never decides", async () => {
+    const id = await emergency("Incident containment policy", "Isolate the affected hosts at once.");
+    as("owner"); // Owen Hart: a different person
+    const known = await contentHashOf(liveVersion(findPolicy(id))!); // knowing the hash is not reading it: nothing was served
+    for (const decision of ["approve", "reject"] as const) {
+      await expect(decideException(id, "PX-1", decision, "Checked the incident record")).rejects.toThrow(NOT_READ);
+      await expect(decideException(id, "PX-1", decision, "Checked the incident record", known)).rejects.toThrow(NOT_READ);
+      await expect(decideException(id, "PX-1", decision, "Checked the incident record", FAKE)).rejects.toThrow(STALE_READ);
+    }
+    expect(findPolicy(id).exceptions[0].status).toBe("Pending"); // nothing was decided
+    expect(logged("policy.exception.approved").filter((e) => e.target.startsWith(id))).toEqual([]);
+    const r = await openException(id, "PX-1");
+    expect(r).toMatchObject({ mode: "review", ver: "1.0", status: "Published", emergency: true, actsAsApprover: true, previous: null, exception: { id: "PX-1", by: "Jordan Avery" } });
+    expect(r.hash).toBe(known);
+    as("admin"); // Jordan Avery published it
+    const mine = await openException(id, "PX-1"); expect(mine.actsAsApprover).toBe(false);
+    await expect(decideException(id, "PX-1", "approve", "Approving my own emergency change", mine.hash)).rejects.toThrow(/Segregation of duties/);
+    as("owner");
+    expect(await decideException(id, "PX-1", "approve", "Checked the incident record", r.hash)).toMatchObject({ status: "Approved", decidedBy: "Owen Hart" });
+    expect(logged("policy.exception.approved").filter((e) => e.target.startsWith(id))).toHaveLength(1);
+    await expect(openException(id, "PX-1")).rejects.toThrow("The exception is already approved.");
+  });
+  it("reject on the version read takes the emergency change out of force", async () => {
+    const id = await emergency("Remote access emergency policy", "Disable the VPN for contractors.");
+    as("admin2"); // Casey Morgan
+    await expect(decideException(id, "PX-1", "reject", "No incident record supports this")).rejects.toThrow(NOT_READ);
+    const r = await openException(id, "PX-1");
+    expect(await decideException(id, "PX-1", "reject", "No incident record supports this", r.hash)).toMatchObject({ status: "Rejected", decidedBy: "Casey Morgan" });
+    expect(liveVersion(findPolicy(id))).toBeUndefined(); // no earlier approved version: it went back to draft
+    expect(findPolicy(id).versions.map((v: { status: string }) => v.status)).toEqual(["Draft"]);
   });
 });

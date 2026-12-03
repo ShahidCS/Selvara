@@ -52,31 +52,35 @@ Platform-level security operations: the addresses blocked after repeated failed 
 | State | Meaning |
 |---|---|
 | Block: Active / Lifted / Ended | Ends by itself; lifted early by an elevated super admin. |
-| Erasure: Requested -&gt; Scheduled -&gt; Completed, or Cancelled | Scheduled blocks the account at once; completion after 14 days. |
+| Erasure: Requested -&gt; Scheduled -&gt; Completing -&gt; Completed, or Cancelled | Scheduled blocks the account at once; completion after 14 days. Completing (a mark on the scheduled record) while the erasure runs: it can no longer be cancelled, and completing again finishes a completion that stopped half way. |
 | Purge: Report-only -&gt; Deletion requested -&gt; Deleting; Off | Report-only for the first 30 days; deletion only after four-eyes; off at once. |
 
 ```mermaid
 stateDiagram-v2
     direction LR
     state "Block, Active / Lifted / Ended" as s0
-    state "Erasure, Requested - Scheduled - Completed, or Cancelled" as s1
+    state "Erasure, Requested - Scheduled - Completing - Completed, or Cancelled" as s1
     state "Purge, Report-only - Deletion requested - Deleting, Off" as s2
     state "Block Active" as s3
     state "Lifted" as s4
     state "Erasure requested" as s5
     state "Scheduled" as s6
-    state "Cancelled" as s7
-    state "Completed" as s8
-    state "Report-only" as s9
-    state "Deleting" as s10
-    state "Report-only (off)" as s11
+    state "Scheduled (not Completing)" as s7
+    state "Cancelled" as s8
+    state "Completing - Completed" as s9
+    state "Completing" as s10
+    state "Completed" as s11
+    state "Report-only" as s12
+    state "Deleting" as s13
+    state "Report-only (off)" as s14
     s3 --> s4 : Lift a block (an elevated Platform Super Admin (single, reason = 15))
     [*] --> s5 : Create (ask to erase) (an elevated Platform Super Admin)
     s5 --> s6 : Approve (a second elevated Platform Super Admin (not the requester,…)
-    s6 --> s7 : Cancel (any elevated Platform Super Admin (reason = 15))
-    s6 --> s8 : Hard delete (Erase now, after 14 days) (any elevated Platform Super Admin)
-    s9 --> s10 : Switch deletion on (request + approve) (elevated super admin asks after 30 days of runs, a second e…)
-    s10 --> s11 : Switch deletion off (one elevated super admin with a reason)
+    s7 --> s8 : Cancel (any elevated Platform Super Admin (reason = 15))
+    s6 --> s9 : Hard delete (Erase now, after 14 days) (any elevated Platform Super Admin)
+    s10 --> s11 : Finish erasure (complete again after a completion stopped h… (any elevated Platform Super Admin)
+    s12 --> s13 : Switch deletion on (request + approve) (elevated super admin asks after 30 days of runs, a second e…)
+    s13 --> s14 : Switch deletion off (one elevated super admin with a reason)
 ```
 
 | From | To | Action | Who can do it |
@@ -84,8 +88,9 @@ stateDiagram-v2
 | Block Active | Lifted | Lift a block | an elevated Platform Super Admin (single, reason &gt;= 15) |
 | (none) | Erasure requested | Create (ask to erase) | an elevated Platform Super Admin |
 | Erasure requested | Scheduled | Approve | a second elevated Platform Super Admin (not the requester, not the person) |
-| Scheduled | Cancelled | Cancel | any elevated Platform Super Admin (reason &gt;= 15) |
-| Scheduled | Completed | Hard delete (Erase now, after 14 days) | any elevated Platform Super Admin |
+| Scheduled (not Completing) | Cancelled | Cancel | any elevated Platform Super Admin (reason &gt;= 15) |
+| Scheduled | Completing -&gt; Completed | Hard delete (Erase now, after 14 days) | any elevated Platform Super Admin |
+| Completing | Completed | Finish erasure (complete again after a completion stopped half way) | any elevated Platform Super Admin |
 | Report-only | Deleting | Switch deletion on (request + approve) | elevated super admin asks after 30 days of runs; a second elevated super admin approves |
 | Deleting | Report-only (off) | Switch deletion off | one elevated super admin with a reason |
 
@@ -117,12 +122,12 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Soft delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Hard delete | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Erase now: only a scheduled erasure (approved by a second super admin) after its 14 days, by any elevated super admin; eligibility re-checked; irreversible (erase_person). The database checks the scheduled erasure, the second super admin's approval and the 14 days itself (migration 0018). |
+| Hard delete | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Erase now: only a scheduled erasure (approved by a second super admin) after its 14 days, by any elevated super admin; eligibility re-checked; irreversible (erase_person). The database checks the scheduled erasure, the second super admin's approval and the 14 days itself (migration 0018). Three steps: marked Completing (version-checked), erased, then recorded Completed with its entry; a completion that stopped half way is finished by completing again (when the counts are not known, the record and the entry say so). |
 | Change owner | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Lift a sign-in block * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated, single person, reason &gt;= 15; the level resets. |
-| Cancel a scheduled erasure * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated, single person (any super admin, including the requester), reason &gt;= 15, during the 14 days; unblocks the account. |
+| Cancel a scheduled erasure * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated, single person (any super admin, including the requester), reason &gt;= 15, during the 14 days; unblocks the account. Refused once a completion has started (Completing). |
 | Switch retention deletion on (four-eyes) * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated request with reason &gt;= 15 and ticket, refused during the first 30 days of report-only runs; a second elevated super admin approves; the database re-checks before deleting. |
 | Switch retention deletion off * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated, single person, reason &gt;= 15 (safe direction). |
 | Run the retention purge * | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |

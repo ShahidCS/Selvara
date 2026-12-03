@@ -15,7 +15,10 @@ import { AsyncLocalStorage } from "node:async_hooks";
 
 /** The unit of work the current async call chain runs: which pool holds its connection (`owner`; null for the stand-ins, which model one
  *  pool), what it is, and its request context. `joined`: work that joined it (Db.within), which writes as part of it. */
-export interface Held { owner: object | null; what: string; tenantId: string | null; userId: string | null; joined?: boolean; /** the owner's own handle on the connection (Db: the transaction to join) */ handle?: unknown }
+export interface Held { owner: object | null; what: string; tenantId: string | null; userId: string | null; joined?: boolean; /** the owner's own handle on the connection (Db: the transaction to join) */ handle?: unknown;
+  /** The companies whose audit chain this unit of work locked by writing into their log, when it acts for none (the platform's: migration
+   *  0010 platform_company_audit, 0024 audit_log_chain), held until it commits. Shared by the work that joins it. */
+  chains?: Set<string> }
 const held = new AsyncLocalStorage<Held>();
 
 /** Runs `fn` as the unit of work `h` (the connection it holds is marked for everything `fn` awaits). */
@@ -60,9 +63,18 @@ export function joining<T>(what: string, tenantId: string | null, userId: string
   if (h.tenantId !== tenantId || h.userId !== userId) throw new SecondConnection(what, h.what);
   return held.run({ ...h, joined: true }, fn);
 }
-/** The stand-in's model of the audit chain's lock (migration 0024): an entry for the company whose unit of work is open in this chain, written
- *  from outside that unit of work (another connection, such as the store's REST client), waits for that unit of work to commit. */
+/** The stand-in's model of the audit chain's lock (migration 0024): an entry for the company whose unit of work is open in this chain, or
+ *  whose log that unit of work already wrote into (`chains`), written from outside that unit of work (another connection, such as the
+ *  store's REST client), waits for that unit of work to commit. */
 export function chainFree(what: string, tenantId: string | null | undefined): void {
   const h = held.getStore();
-  if (h && !h.joined && tenantId && h.tenantId === tenantId) throw new SecondConnection(`${what} (an audit entry for the same company, written on another connection)`, h.what);
+  if (h && !h.joined && tenantId && (h.tenantId === tenantId || h.chains?.has(tenantId))) throw new SecondConnection(`${what} (an audit entry for the same company, written on another connection)`, h.what);
+}
+/** The stand-in's model of a platform unit of work writing into a company's log on its own connection (platform_company_audit): `fn` writes
+ *  as part of it, and the unit of work holds that company's chain lock from then until it commits. Runs `fn` alone when none is held. */
+export async function ownChain<T>(tenantId: string, fn: () => Promise<T>): Promise<T> {
+  const h = held.getStore();
+  if (!h) return fn();
+  const out = await held.run({ ...h, joined: true }, fn);
+  h.chains?.add(tenantId); return out;
 }

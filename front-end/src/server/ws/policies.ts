@@ -7,11 +7,11 @@
    An emergency change whose retrospective approval is rejected, or not given within 5 business days (the request expires then), stops being
    the live policy (src/lib/policyEmergency.ts). The owner never approves or publishes their own policy, however they became the owner, and
    offboarding that makes the named approver the owner returns the version to draft.
-   WS6 (policyReading.ts): an acknowledgement or a decision (approve, reject, request changes, publish, save and decide later) is refused unless
-   the server served that exact version (its label and content hash) to that person; the approval is bound to the hash it approved, and a
-   change of content after it sends the version back to review. Rejecting needs a reason of at least 15 characters; staff never reject. The
-   self-approval, named-approver, delegation and emergency rules are unchanged (owner decision D14: one named approver; a second approver only
-   on the emergency path). */
+   WS6 (policyReading.ts): an acknowledgement or a decision (approve, reject, request changes, publish, save and decide later, and the
+   retrospective approval or rejection of an emergency change, on its emergency version) is refused unless the server served that exact
+   version (its label and content hash) to that person; the approval is bound to the hash it approved, and a change of content after it sends
+   the version back to review. Rejecting needs a reason of at least 15 characters; staff never reject. The self-approval, named-approver,
+   delegation and emergency rules are unchanged (owner decision D14: one named approver; a second approver only on the emergency path). */
 import {
   POLICY_CYCLES, POLICY_EMERGENCY_DAYS, addBusinessDaysIso, addMonthsIso, bumpMinor, endOfLocalDay, isoDayOf, policyApproveBlock, policyApproverBlock, policyDecideExceptionBlock,
   policyEditBlock, policyEffectiveBlock, policyEmergencyBlock, policyPublishBlock, policySubmitBlock, roleBlock, textBlock,
@@ -23,7 +23,8 @@ import { approvalsView, invalid, membersOf, modAllowed, missing, namesOf, ok, re
 import { assertNotFrozen, auditorScope, scopeGuard, withoutMemberIds } from "./audits";
 import { actsAs, delegationsOf, sweepDelegations } from "./delegation";
 import { WsRefused, isoUtc, type Actor, type Rec, type WsTx } from "./store";
-import { BINDING_BROKEN, CHANGES_MIN, NOTE_MAX, REJECT_MIN, STALE_READ, ackStatusOf, policyRejectBlock, type PolicyReading } from "@/lib/policyReading";
+import { BINDING_BROKEN, CHANGES_MIN, EXCEPTION_REASON_MAX, NOTE_MAX, REJECT_MIN, STALE_READ, ackStatusOf, policyRejectBlock, type PolicyReading } from "@/lib/policyReading";
+import type { ApprovalRow } from "../directory";
 import {
   DRAFT_KIND, ackCounts, ackersOf, acksOfUser, assertRead, carryView, contentHash, draftId, feedbackOfPolicies, feedbackOfUser, feedbackView, recordAck, recordView, type Ack, type DecisionDraft,
 } from "./policyReading";
@@ -94,6 +95,14 @@ async function dropDraft(t: WsTx, policyId: string, ver: string) {
 async function viaDelegate(t: WsTx, me: Actor, p: Policy, w: Version | undefined): Promise<{ ok: boolean; onBehalfOf: string | null; onBehalfOfId?: string | null }> {
   const as = await actsAs(t, me, w?.approverId, { requestedBy: w?.submittedById, forbid: [p.ownerId] });
   return as.onBehalfOf && (me.id === p.ownerId || me.id === w?.submittedById) ? { ok: false, onBehalfOf: null } : as;
+}
+/** The version an emergency change published (its label and the emergency flag); none once a rejection or lapse returned it to draft. */
+const emergencyOf = (p: Policy, x: PolicyException) => p.versions.find((y) => y.ver === x.ver && y.emergency);
+/** Why this person cannot decide the retrospective approval of an emergency change (null: they may): the exception is pending, an admin or
+ *  owner, never the publisher or an author or editor of the version, and the four-eyes request's own rules (not expired, not forbidden). */
+function exceptionBlock(t: WsTx, me: Actor, x: PolicyException, v: Version | undefined, a: ApprovalRow): string | null {
+  return policyDecideExceptionBlock(x.status, me.role, me.id === x.byId || (!!v && editorIds(v).has(me.id)))
+    || approvalBlock({ key: me.id, base: me.role }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((y) => y.by) }, t.now);
 }
 /** The owner never approves or publishes their own policy: not as the named approver (ownership can change after the approver was named,
  *  for example in offboarding), and not as an approver's delegate. */
@@ -402,6 +411,26 @@ export function policyRoutes(h: WsHelpers) {
     });
   });
 
+  /* WS6: an admin or owner opens an emergency change for its retrospective decision: the server serves the emergency version (label and
+     content hash), records that it did (the same served record as every other decision), and sends the version it replaced for the changes
+     and whether the person may decide. Opening it decides nothing. */
+  const exceptionReview = wsRoute(h, "policies", async (d, r, c) => {
+    await hide(d, c, str(r.path[2], 20));
+    const me = c.actor;
+    refuse(roleBlock(me.role, "opening an emergency change for a decision", "admin", "owner"));
+    return tx(d, c, async (t) => {
+      await lapseEmergencies(t); // past the deadline there is nothing left to decide
+      const p = (await policy(t, str(r.path[2], 20))).data; const x = p.exceptions.find((e) => e.id === str(r.path[4], 20)) ?? missing("Exception");
+      if (x.status !== "Pending") invalid(`The exception is already ${x.status.toLowerCase()}.`);
+      const v = emergencyOf(p, x) ?? missing("Emergency version"); const a = (await t.approval(x.approvalId, EMG)) ?? missing("Request");
+      const hash = await contentHash(v); const at = await recordView(t, p.id, v, hash); const prev = previousOf(p, v);
+      const out: PolicyReading = { mode: "review", id: p.id, name: v.name, ver: v.ver, hash, body: v.body, owner: p.owner, status: v.status, publishedAt: v.publishedAt, effective: v.effective, emergency: true,
+        previous: prev ? { ver: prev.ver, name: prev.name, body: prev.body } : null, feedback: [], draft: null, actsAsApprover: !exceptionBlock(t, me, x, v, a), onBehalfOf: null, bindingBroken: false,
+        exception: { id: x.id, by: x.by, at: x.at, reason: x.reason, dueBy: x.dueBy }, viewedAt: at };
+      return ok(out);
+    });
+  });
+
   const exceptionDecide = wsRoute(h, "policies", async (d, r, c) => {
     await hide(d, c, str(r.path[2], 20));
     const decision = str(r.body.decision, 10); if (decision !== "approve" && decision !== "reject") invalid("Choose approve or reject.");
@@ -410,11 +439,12 @@ export function policyRoutes(h: WsHelpers) {
     return tx(d, c, async (t) => {
       await lapseEmergencies(t); // past the deadline there is nothing left to decide
       const rec = await policy(t, str(r.path[2], 20)); const p = rec.data; const x = p.exceptions.find((e) => e.id === str(r.path[4], 20)) ?? missing("Exception");
-      const v = p.versions.find((y) => y.ver === x.ver && y.emergency);
+      const v = emergencyOf(p, x);
       const a = (await t.approval(x.approvalId, EMG)) ?? missing("Request");
-      refuse(policyDecideExceptionBlock(x.status, me.role, me.id === x.byId || (!!v && editorIds(v).has(me.id))),
-        approvalBlock({ key: me.id, base: me.role }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((y) => y.by) }, t.now));
-      const reason = txt(r.body.reason, 300); const bad = reasonBlock(reason); if (bad) invalid(bad);
+      refuse(exceptionBlock(t, me, x, v, a));
+      if (!v) missing("Emergency version"); // deny by default: nothing to have read
+      const reason = txt(r.body.reason, EXCEPTION_REASON_MAX); const bad = reasonBlock(reason); if (bad) invalid(bad);
+      const hash = await assertRead(t, p.id, v!, r.body.hash); // WS6: only on the emergency version served to the person deciding, before anything is written
       if (decision === "approve") { await t.vote(a.id, reason); await t.setApproval(a.id, "Approved", reason); }
       else await t.setApproval(a.id, "Rejected", reason);
       await t.audit(`approval.policy.emergency.${decision === "approve" ? "approved" : "rejected"}`, `${a.title} (${a.id}); reason: ${reason}`, "Approval", false, { record: { kind: "policy", id: p.id } });
@@ -423,7 +453,7 @@ export function policyRoutes(h: WsHelpers) {
       // a rejected emergency change does not stay the live policy: the last approved version is live again (or it returns to draft)
       const what = decision === "reject" ? unwind(p, x, isoDayOf(t.now), "rejected") : "";
       if (what) log(t, p, x.ver, "Emergency change taken out of force", what);
-      await save(t, rec); await t.audit(`policy.exception.${decision === "approve" ? "approved" : "rejected"}`, `${p.id} v${x.ver} ${x.id} by ${me.name}${what ? `; ${what}` : ""}`, "Policy");
+      await save(t, rec); await t.audit(`policy.exception.${decision === "approve" ? "approved" : "rejected"}`, `${p.id} v${x.ver} ${x.id} by ${me.name}${what ? `; ${what}` : ""}`, "Policy", false, { changes: { decidedHash: { from: null, to: hash } } });
       if (decision === "reject") await t.notify(p.ownerId, `${me.name} rejected the emergency change to policy ${p.id} v${x.ver}. ${what}.`);
       return ok(x);
     });
@@ -451,7 +481,7 @@ export function policyRoutes(h: WsHelpers) {
   return {
     "GET ws/data/me": meData, "POST ws/me/acknowledgements": meAck,
     "GET ws/data/policies": data, "POST ws/policies": create, "PATCH ws/policies/:id": edit, "POST ws/policies/:id/:what": action,
-    "POST ws/policies/:id/exceptions/:exId": exceptionDecide,
+    "POST ws/policies/:id/exceptions/:exId": exceptionDecide, "POST ws/policies/:id/exceptions/:exId/review": exceptionReview,
   };
 }
 export type { Ack };

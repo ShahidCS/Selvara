@@ -4,6 +4,73 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [0.4.15] - 2026-12-03
+
+Paging phase 2, read before acknowledging or deciding on a policy, one select everywhere, and one database connection per unit of work:
+- **One database connection per unit of work** (#206, #215):
+  - offboarding, which failed in production every time, now completes;
+  - an approved MFA reset with email set up no longer waits on its own company's audit chain, for members, vendor contacts and company admins;
+  - requests, and the Admin Console's billing, finance, rate and account erasure actions, no longer take a second connection from inside their transaction.
+- **Paging** (#207, #210, #211):
+  - the remaining checks read every record, not the first 5,000 (GAP-109 to GAP-114);
+  - a new query route reads a list a page at a time (no screen uses it yet);
+  - an export reads every row of its view, or is refused as too large, never cut short.
+- **The AI Assistant's PII blocker** checks every person's name, up to 50,000 (#213, owner decision 1).
+- **WS6** (#208, #214): a policy version is read in the viewer before it is acknowledged or decided on, including the retrospective decision on an emergency change. Remarks and concerns go to the policy's owner.
+- **WS8** (#209): every select field is the kit's one `Select`, drawn the same everywhere.
+- **Demo:** the sign-in page says why when the workspace opens on a session that has already ended (#212).
+
+**Migration 0028 (the schema moves from 27 to 28).** No new secret, setting, permission or dependency. New routes:
+- `GET /api/ws/query/<dataset>`;
+- `POST /api/ws/me/policies/:id/view`, `.../remarks` and `.../concerns`;
+- `POST /api/ws/me/feedback/:id`;
+- `POST /api/ws/policies/:id/exceptions/:exId/review`;
+- the actions `review`, `defer` and `reject` on the existing `POST /api/ws/policies/:id/:what`.
+
+Run 0028 on the staging project, deploy staging and check `/api/system/ready` before pushing the tag.
+
+Merge this version bump before pushing the signed tag `v0.4.15`: the release workflow refuses a tag whose commit is not versioned 0.4.15.
+
+**Before approving the production release:**
+1. **Run `supabase/migrations/0028_ws_paging_indexes.sql` on the production database before approving the deploy.**
+   - The server needs schema 28 and answers 503 (`SCHEMA_OUTDATED`) on an older one, so the deploy's readiness check fails until it is applied.
+   - It only adds indexes, is safe to run twice, and v0.4.14 keeps working on it.
+   - Building the indexes inside the migration briefly blocks writes to `ws_records`; its header gives the `CREATE INDEX CONCURRENTLY` alternative.
+2. Nothing to set.
+3. **After the deploy:**
+   - `/api/system/ready` answers ready.
+   - Offboarding a member completes.
+   - My Work › Policies › Read & acknowledge opens the policy viewer, and Acknowledge opens once the text has been scrolled to its end.
+4. **Tell company admins and owners:**
+   - **Read before deciding:** a policy is acknowledged, approved, published, sent back, rejected or retrospectively decided (an emergency change) only after it has been opened in the viewer. A version waiting for a decision must be opened by the person deciding first.
+   - **New versions:** each published version starts a new set of acknowledgements. The earlier ones are kept, and acknowledgements recorded before this release still count for their version.
+   - **Remarks and concerns:** members can add a remark when acknowledging, or raise a concern with the policy's owner. Staff can't reject a published policy.
+   - **Large exports:** an export of more than 25,000 rows or 4 MB is refused, with how to narrow it, instead of being cut short.
+   - **Very large companies:** above 50,000 people and contractors, an AI request is refused with a message.
+5. **Before any rollback to v0.4.14:** finish every account erasure shown as Completing (Platform Security). v0.4.14 shows it as Scheduled and would let it be cancelled.
+6. **Review:** the SOD_MATRIX section 5.1 and CONTROLS text are drafts for qualified compliance review. That covers ACC-18, ACC-22, ACC-24, ACC-25, ACC-29, ACC-35, DATA-11, DATA-14, DATA-15 and DATA-16.
+
+The detailed notes for this release follow.
+
+### Admin Console: one database connection per unit of work
+
+No migration (the schema stays at 28), no new route, permission, secret, setting or dependency. The responses of every route below are unchanged; the account erasure list shows one new state, Completing. Completes "Server: one database connection per request's unit of work" below for the Admin Console.
+
+#### Fixed
+- **The Admin Console read the platform from inside the platform store's transaction** (the billing list, and finance and rate actions that need a second super admin), holding two of the instance's three connections. The billing list reads the companies first; a finance action above the threshold (or a write-off) and a held-rate release or rate override are decided in the platform store's unit of work, which writes nothing when it asks, and the request is asked once it has committed (`202` with the request, and the same `409` answers for a request already waiting or no second super admin).
+- **An approved account erasure and an approved admin-level MFA reset read the directory and the platform inside the decision's transaction.** Whether the person may still be erased (left every company, not platform staff), and whether the person is still an admin or owner of that company, are now read before it; a request that no longer fits is refused with the same "... Reject this request." answer (`409`) before anything changes. The erasure list and the check for an erasure already scheduled read the records in their own unit of work and the names after it. The database's own checks stay (`erase_person_block`, migration 0018, and `erase_person` at completion).
+- **An approved admin-level MFA reset with email set up waited on its own company's audit chain.** The decision writes `mfa.reset.approved` into the company's log on its own connection (`platform_company_audit`), which holds that company's chain lock until it commits; the email's entry for the same company, written on another connection, waited for it. The email now goes once the decision has committed, as a company's own MFA reset already does; the reset, the recovery codes, the sessions and the notice stay in the decision, and a failed email still never undoes it.
+
+#### Changed
+- **Completing an account erasure is three steps** (CONTROLS ACC-29): a short unit of work marks the scheduled record Completing (version-checked, only when it is due); the person is erased outside any platform store transaction (`erase_person`, which checks the approval and the 14 days itself); a short unit of work marks it Completed with its entry. A cancellation is refused once a completion has started ("This erasure is being completed and can no longer be cancelled."). Completing again finishes a completion that stopped half way: when the person was already erased by the earlier attempt, `erase_person` refuses a second run ("already erased"), the remaining steps run, and the record and the entry say the counts are not known (each company's own log has its `privacy.erasure.completed`). A completion refused before the person was erased (they joined a company or became staff again) takes the mark off, so the erasure can be cancelled.
+- **Platform Security, account erasure** (production): a Completing erasure shows the state with an icon and its label, when it started and a "Finish erasure" action in place of Cancel.
+
+#### Added
+- `server/connGuard.ts`: the platform store's stand-in holds its connection while a unit of work runs, and the in-memory platform decision holds the decision's (closing a company and cancelling a closure join it, as they run on the decision's transaction in the database); a platform unit of work that wrote into a company's log holds that company's chain lock until it commits (`Held.chains`). The retention purge stand-in reads the companies' evidence periods before its unit of work.
+- Tests: unit `admin-connections.test.ts` (the guard; the billing list, finance below and above the threshold, rate release and override, and erasure list, request, cancel and completion with the same responses; a cancellation refused while Completing; completing again after a failure before and after the person was erased; an approved erasure and an admin MFA reset refused before anything changes; the admin MFA reset's email after the decision); db `connections.test.ts` (the platform store on a pool of one; completion on one connection; completing again after a failure, with both audit chains intact; a company's chain lock held by a platform unit of work).
+
+**Deploy notes (Admin Console connections):** nothing to run or set. Completing is a mark on the scheduled erasure record (`platform_records`), not a new status, so the database's checks still see a scheduled erasure. A release before this one shows a Completing erasure as Scheduled and would let it be cancelled; finish any Completing erasure before rolling back.
+
 ### Paging phase 2a: lists read a page at a time from the server (the query layer; no screen switched yet)
 
 **Migration 0028 (schema 28).** One new route, `GET /api/ws/query/<dataset>`. No new permission, secret, setting or dependency. No screen changes: the screens still read their module's data route, and the demonstration build is unchanged. The owner's eight decisions for phase 2 are recorded in `docs/architecture/DECISIONS.md`.
@@ -64,9 +131,23 @@ No migration (the schema stays at 27; the new records are kinds of `ws_records`,
 - **An acknowledgement is recorded for the exact version and content hash**, with the person and the server's time, once, never overwritten. **A new published version starts a new set of acknowledgements**; the earlier ones are kept.
 - **An approval is bound to the content it approved.** If the text of an approved version changed before it was published, publishing is refused (409), the version goes back to In review and the approver is told (`policy.approval.invalidated`). An approval made before this release names no hash and still counts; publishing still needs the version to be opened first.
 - **Staff cannot reject a published policy**: they raise a concern with its owner instead ("Staff cannot reject a published policy. Raise a concern with its owner instead.").
-- The self-approval, named-approver, delegation and emergency-change rules are unchanged (owner decision D14). The retrospective approval of an emergency change is decided as before, without the viewer (to decide).
+- The self-approval, named-approver, delegation and emergency-change rules are unchanged (owner decision D14). The retrospective approval of an emergency change was at first decided as before, without the viewer; it now needs the emergency version read too (see "WS6 follow-up" below).
 
 **Deploy notes (WS6):** nothing to run or set. Acknowledgements recorded before this release keep counting for their version. A version in review, or approved and not yet published, must be opened in the viewer by its approver before it can be decided or published.
+
+### WS6 follow-up: an emergency change is read before its retrospective decision
+
+No migration, no new secret, setting, permission or dependency. New route: `POST /api/ws/policies/:id/exceptions/:exId/review`; the decision route `POST /api/ws/policies/:id/exceptions/:exId` now needs the `hash` it was shown. Owner decision: the retrospective approval of an emergency change requires the approver to open the policy first. The rules are drafts for compliance review (`docs/security/SOD_MATRIX.md` section 5.1, `docs/security/CONTROLS.md` ACC-35).
+
+#### Changed
+- **Approve retrospectively and Reject on an emergency change open the policy viewer** on the emergency version: its text with the changes marked against the version it replaced, who published it and when, the justification and the deadline. The decision (Approve or Reject, with a reason of at least 10 characters, as before) opens only once the text has been read to its end; someone who may not decide reads it without the decision.
+- **The server refuses the retrospective approval or rejection of an emergency change unless it served that emergency version to the person deciding** (403, "Open and read this version of the policy first..."; a hash that is no longer the version's: 409). Opening it records the served version as for every other decision (`policy.viewed`); `policy.exception.approved` and `policy.exception.rejected` carry the hash decided on (`decidedHash`). Who may decide is unchanged (a different admin or owner, never the person who published it or its authors, within 5 business days) and is checked first; nothing is written before the served record is checked. An emergency change that a later version has replaced is still served for its decision.
+- The demonstration build applies the same rules.
+
+#### Added
+- Tests: unit `ws6-read-before-ack.test.ts` (approve and reject without the version served, with a hash of content never served, and with a stale hash; the refusal order; opening serves the emergency version and the one it replaced, once, and grants nothing; the decision's entry carries the hash) and `ws6-demo.test.ts` (the same in the demonstration); the emergency cases in `ws-group2.test.ts`, `ws-sod-batch.test.ts` and `sodFixes.test.ts` open the version first; end-to-end `policy-reading.spec.ts` (the retrospective approval in the viewer, gated until read to the end).
+
+**Deploy notes (WS6 follow-up):** nothing to run or set. A pending emergency change must be opened in the viewer by the person deciding before it can be approved or rejected; a call to the decision route without the `hash` it was shown is refused (403).
 
 ### Server: one database connection per request's unit of work
 
@@ -81,7 +162,7 @@ No migration (the schema stays at 27), no new route, secret, setting or dependen
 - `server/connGuard.ts`: marks the connection a unit of work holds (per async call chain). The in-memory stand-ins the server tests and the end-to-end API project use (directory, platform, support, help desk, CSP reports, platform store) refuse a second connection inside a workspace unit of work, and an audit entry for the same company written on another connection, with an error that says what to do; the database logs `db.connection.nested` when it happens anyway.
 - Tests: unit `connections.test.ts` (the guard, every module's data read for three roles, offboarding directly and by approval, an MFA reset with email set up, a Trust Center account from before F1-02, owners assigned on issues and risks); db `connections.test.ts` (with a pool of one: a directory read inside a unit of work times out; ending a membership and reading one for the person acting join it, roll back with it, and keep the audit chain intact; with a pool of two: an audit entry for the same company on a second connection waits for the chain lock until the statement time-out).
 
-**Deploy notes (one connection):** nothing to run or set. Not changed yet, logged by `db.connection.nested`: the Admin Console's billing list, finance and rate requests, and erasure checks still read the platform from inside the platform store's transaction (staff only; no lock wait found).
+**Deploy notes (one connection):** nothing to run or set. The Admin Console's billing list, finance and rate requests, and erasure checks still read the platform from inside the platform store's transaction in this change (staff only, logged by `db.connection.nested`); "Admin Console: one database connection per unit of work" above moves them out.
 
 ### Paging: the remaining checks read every record, not the first 5,000
 

@@ -111,8 +111,9 @@ Enforced in the service layer (mock) and mirrored in the UI; the real API must e
 | Self-approval, second-approver and emergency rules preserved (D14) | unchanged `policyApproveBlock`, `policyPublishBlock`, `viaDelegate`, emergency exception path | Done | No second approver added |
 | A decision is bound to the version hash; a content change invalidates it | server `publish` (`approvedHash`), `assertRead` on each decision | Done | 409 and back to In review |
 | The API refuses an acknowledgement or decision unless the version was served to that user | server `assertRead` (403 not served, 409 stale) | Done | Unit `ws6-read-before-ack.test.ts`; e2e `api/ws6-policy-reading.api.spec.ts` |
+| The retrospective approval or rejection of an emergency change is taken in the viewer, on the emergency version served to that user (owner decision) | server `POST ws/policies/:id/exceptions/:exId/review` and `assertRead` in `POST ws/policies/:id/exceptions/:exId`; `services/policies.ts` `openException`, `decideException`; `PolicyViewer.tsx` (the exception mode); `PolicyDetail.tsx` | Done | The changes are marked against the version it replaced; reason of at least 10 characters (unchanged); `decidedHash` on `policy.exception.*`. Unit `ws6-read-before-ack.test.ts`, `ws6-demo.test.ts`; e2e `policy-reading.spec.ts` |
 
 Open questions (WS6):
-1. The retrospective approval of an emergency change (`POST ws/policies/:id/exceptions/:exId`) is not gated by the served record: decide whether it should be.
+1. Resolved (owner decision): the retrospective approval or rejection of an emergency change is gated by the served record like every other decision (row above).
 2. Reject returns the version to Draft (no new status "Rejected"); the change log and the audit say "Rejected".
 3. In the demonstration, served records, remarks and concerns and decision drafts live in browser memory and compare people by name.
