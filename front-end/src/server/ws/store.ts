@@ -5,7 +5,7 @@
 import { randomUUID } from "node:crypto";
 import type { Db, Tx } from "../db";
 import { auditArgs, auditSql, loadApprovals, loadWsApprovalsById, loadWsPendingApprovals, type ApprovalRow, type ApprovalStatus } from "../directory";
-import { PassThrough, UpstreamError } from "../errors";
+import { PassThrough, UpstreamError, logWarning } from "../errors";
 import type { AuditRow, Store } from "../types";
 import type { MemoryStore } from "../memory";
 import type { ChainCheck, ChainHead, ExpectedHead } from "@/lib/auditHead";
@@ -27,6 +27,15 @@ export const rewindAudit = (store: Store, len: number) => {
 
 /** The most records of one kind a list returns (the store's limit). Phase 3c-1c: a list that had more says so (Actor.capped). */
 export const WS_LIST_LIMIT = 5000;
+/** Paging phase 0: the kinds whose list was cut, by request (the actor is made for one request), so each is logged once. */
+const cappedLogged = new WeakMap<Actor, Set<string>>();
+/** Paging phase 0: a list cut at the limit is logged for the operator once per request and kind (`ws.list.capped`): the kind, the company
+ *  and the limit, never a value or a record. The list itself is unchanged (the oldest WS_LIST_LIMIT records). */
+export function logCapped(actor: Actor, kind: string): void {
+  let seen = cappedLogged.get(actor); if (!seen) cappedLogged.set(actor, (seen = new Set()));
+  if (seen.has(kind)) return; seen.add(kind);
+  logWarning("ws.list.capped", { kind: KIND_RE.test(kind) ? kind : "?", tenantId: actor.tenantId, limit: WS_LIST_LIMIT });
+}
 /** Who acts: always from the session, never from the request. `role` is the base company role (admin, owner, analyst, ...). */
 export interface Actor { id: string; name: string; role: string; tenantId: string; ip: string; /** Phase 3c-1c: the kinds whose list had more than WS_LIST_LIMIT records in this request (the export route passes it to the list routes it runs, server/ws/exports.ts); the list returned the first WS_LIST_LIMIT. */ capped?: Set<string>; /** EDGE-18: the version of the record named in the path that the person loaded (X-Record-Version); checked once per request. */ expect?: { id: string; version: number; done?: boolean }; /** EDGE-16: the viewer's IANA time zone (validated), for "today"; undefined means UTC. */ tz?: string; /** Filled after a commit with what was audited (webhook events, server/ws/webhooks.ts). */ committed?: { action: string; target: string }[] }
 export interface Rec<T = Record<string, unknown>> { id: string; data: T; version: number; /** WS7: when and by whom the record was created and last changed, from the row (server-set; migration 0025) */ stamps?: RecStamps }
@@ -169,7 +178,7 @@ export class PgWsStore implements WsStore {
           async list<R>(kind: string) {
             checkKind(kind);
             const all = await q.query(`${SEL} where w.tenant_id = $1 and w.kind = $2 and w.deleted_ms is null order by w.created_ms, w.id limit $3`, [actor.tenantId, kind, WS_LIST_LIMIT + 1]);
-            if (all.length > WS_LIST_LIMIT) actor.capped?.add(kind); // one more than the limit was there: the list is cut (phase 3c-1c)
+            if (all.length > WS_LIST_LIMIT) { actor.capped?.add(kind); logCapped(actor, kind); } // one more than the limit was there: the list is cut (phase 3c-1c)
             const r = all.slice(0, WS_LIST_LIMIT);
             track.list(kind, r.map((x) => String(x.id)));
             return r.map((x) => recOf<R>(x));
@@ -347,7 +356,7 @@ export class MemoryWsStore implements WsStore {
       async get<R>(kind: string, id: string) { const r = st.rows.get(key(actor.tenantId, kind, id)); if (!r || r.deleted) return null; track.read(kind, id); return recOfRow<R>(r); },
       async list<R>(kind: string) {
         const all = [...st.rows.values()].filter((r) => r.tenantId === actor.tenantId && r.kind === kind && !r.deleted).sort((a, b) => a.created - b.created || a.id.localeCompare(b.id));
-        if (all.length > WS_LIST_LIMIT) actor.capped?.add(kind); // as the database's list: the first WS_LIST_LIMIT records
+        if (all.length > WS_LIST_LIMIT) { actor.capped?.add(kind); logCapped(actor, kind); } // as the database's list: the first WS_LIST_LIMIT records
         const rows = all.slice(0, WS_LIST_LIMIT);
         const out: Rec<R>[] = []; for (const r of rows) out.push(await recOfRow<R>(r));
         track.list(kind, out.map((r) => r.id)); return out;

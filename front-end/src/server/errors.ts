@@ -65,3 +65,10 @@ export interface SecurityEvent { event: string; ip: string; route?: string; stat
 export function logSecurityEvent(e: SecurityEvent, now = Date.now()): void {
   console.warn(JSON.stringify({ level: "warn", at: new Date(now).toISOString(), ...e, ...(e.requestId ? { requestId: e.requestId.slice(0, 80) } : {}) }));
 }
+
+/** One structured line for an operational warning: something worked, but not as fully as it should, and the operator should know (a list cut
+ *  at the store's limit, paging phase 0). A security event goes to `logSecurityEvent` and a failure to `logFailure`; this carries only the
+ *  event and a few facts (a kind, a company id, a limit), never a request value, a record's content, an address or a token. */
+export function logWarning(event: string, facts: Readonly<Record<string, string | number | boolean>>, now = Date.now()): void {
+  console.warn(JSON.stringify({ level: "warn", at: new Date(now).toISOString(), event, ...facts }));
+}
