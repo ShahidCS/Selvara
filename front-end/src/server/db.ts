@@ -6,7 +6,7 @@ import { Pool, type PoolClient, type QueryResultRow } from "pg";
 import { PassThrough, UpstreamError, upstream } from "./errors";
 
 /** The database version this code needs (schema_version). Older databases are refused: the server fails closed instead of half-working. */
-export const SCHEMA_VERSION = 27;
+export const SCHEMA_VERSION = 28;
 
 /** Who is acting. The tenant comes from the session, never from the request. */
 export interface DbCtx { tenantId: string | null; userId: string | null; platform?: boolean; /** A server job with no person: the verified billing webhook (0010) or the retention purge job (0017). */ system?: "billing-webhook" | "retention-purge" }
@@ -24,13 +24,15 @@ export class Db {
   private checkedAt = 0;
   constructor(private pool: Pool, private now: () => number = Date.now) {}
 
-  /** Runs `work` in one transaction with the request context set. Commits on success, rolls back on any error. */
-  async tx<T>(ctx: DbCtx, work: (q: Tx) => Promise<T>, opts: { skipSchemaCheck?: boolean } = {}): Promise<T> {
+  /** Runs `work` in one transaction with the request context set. Commits on success, rolls back on any error. Paging phase 2: `readOnly`
+   *  runs it as one consistent snapshot (repeatable read, read only): every statement sees the same committed state, and the database
+   *  refuses any write in it. */
+  async tx<T>(ctx: DbCtx, work: (q: Tx) => Promise<T>, opts: { skipSchemaCheck?: boolean; readOnly?: boolean } = {}): Promise<T> {
     if (!opts.skipSchemaCheck) await this.ensureSchema();
     let c: PoolClient;
     try { c = await this.pool.connect(); } catch (e) { throw upstream("db.connect", e); }
     try {
-      await c.query("begin");
+      await c.query(opts.readOnly ? "begin isolation level repeatable read read only" : "begin");
       await c.query("select set_config('app.tenant_id', $1, true), set_config('app.user_id', $2, true), set_config('app.platform', $3, true), set_config('app.system', $4, true)",
         [idOrEmpty(ctx.tenantId, "tenant"), idOrEmpty(ctx.userId, "user"), ctx.platform ? "on" : "", ctx.system === "billing-webhook" || ctx.system === "retention-purge" ? ctx.system : ""]);
       const q: Tx = { query: async (text, values) => { try { return (await c.query(text, values)).rows; } catch (e) { throw upstream("db.query", e); } } };

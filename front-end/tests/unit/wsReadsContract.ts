@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { WsTooLarge, cursorOf, type Actor, type Rec, type WsStore, type WsTx } from "@/server/ws/store";
+import { PAGE_DEFAULT, PAGE_MAX, WsTooLarge, cursorOf, type Actor, type Page, type Rec, type ScanCursor, type WsStore, type WsTx } from "@/server/ws/store";
+import type { Where } from "@/server/ws/fields";
 
 /* Paging phase 1a: the contract of the store's targeted reads (getMany, find, exists, count, scan), run against the in-memory stand-in
    (tests/unit/wsReads.test.ts) and against Postgres (tests/db/paging.test.ts), so both stores give the same answers: equality, `in`, `not`,
@@ -129,7 +130,7 @@ export function wsReadsContract(store: string, harness: () => ReadsHarness) {
     });
 
     it("refuses a field outside the registry and values of the wrong type (a programming error: the unit of work fails, nothing is read)", async () => {
-      for (const where of [{ level: "Admin" }, { "userId') or true --": "x" }, { userId: { in: [] } }, { userId: 7 }, { adminLike: "true" }, { actions: null }, { userId: { contains: "u1" } }] as never[])
+      for (const where of [{ tier: "Admin" }, { "userId') or true --": "x" }, { userId: { in: [] } }, { userId: 7 }, { adminLike: "true" }, { actions: null }, { userId: { contains: "u1" } }] as never[])
         await expect(tx((t) => t.find("grant", where))).rejects.toThrow(); // the stand-in says why (wsReads.test.ts); the database's unit of work reports "db.tx"
       await expect(tx((t) => t.find("contractor", { userId: "u1" } as never))).rejects.toThrow();
       await expect(tx((t) => t.count("Grant; drop"))).rejects.toThrow();
@@ -214,6 +215,112 @@ export function wsReadsContract(store: string, harness: () => ReadsHarness) {
       for (const [kind, where] of [["control", { exceptionOpen: { gt: 1 } }], ["evidence", { controls: { lt: "x" } }], ["delegation", { until: { lt: "5" } }], ["delegation", { until: 5 }], ["delegation", { until: { in: ["5"] } }],
         ["risk", { acceptanceUntil: { lt: 5 } }], ["risk", { acceptanceUntil: { gt: "a", lt: "b", gte: "c" } }], ["risk", { acceptanceUntil: { gt: "a", other: "b" } }], ["delegation", { until: { lt: Number.POSITIVE_INFINITY } }]] as const)
         await expect(tx((t) => t.find(kind, where as never))).rejects.toThrow();
+    });
+
+    /* ---------- paging phase 2: pages, grouped counts, lists of conditions, search, the row's id, computed fields, read-only units of work ---------- */
+    it("phase 2: pages by (created, id) either way, ties in code-point order; the next page starts after the last row; nothing skipped or repeated", async () => {
+      const walk = async (sort: "asc" | "desc", limit: number, where: Where = {}, a = h.X) => {
+        const seen: string[][] = []; let after: ScanCursor | null = null;
+        for (let i = 0; i < 20; i++) { const from = after; const p: Page<Record<string, unknown>> = await tx((t) => t.page("grant", where, { limit, after: from, sort }), a); seen.push(ids(p.rows)); after = p.next; if (!after) break; }
+        return seen;
+      };
+      const DESC = [...ASC].reverse();
+      expect(await walk("asc", 3)).toEqual([ASC.slice(0, 3), ASC.slice(3, 6), ASC.slice(6)]);
+      expect(await walk("desc", 3)).toEqual([DESC.slice(0, 3), DESC.slice(3, 6), DESC.slice(6)]);
+      expect(await walk("asc", 7)).toEqual([ASC]); // exactly one page: no next page
+      expect(await walk("asc", 2, { userId: "u1" })).toEqual([["G-10", "G-9"]]);
+      expect(await walk("asc", 50, {}, h.Y)).toEqual([["G-10", "Y-1"]]); // another company's own; the removed record never
+      const first = await tx((t) => t.page("grant", {}, { limit: 3 }));
+      expect(first.next).toEqual({ createdMs: h.t0 + 1, id: "G-9" });
+      for (const r of first.rows) expect(r.data).toEqual(expect.objectContaining({ _v: expect.any(Number), _stamps: expect.any(Object) })); // record versions kept
+    });
+
+    it("phase 2: a page's size is clamped to 1..100 (default 50), and a cursor that is not a record's place is refused", async () => {
+      expect(PAGE_DEFAULT).toBe(50); expect(PAGE_MAX).toBe(100);
+      expect(ids((await tx((t) => t.page("grant", {}, { limit: 0 }))).rows)).toEqual(ASC.slice(0, 1));
+      expect(ids((await tx((t) => t.page("grant", {}, { limit: Number.NaN }))).rows)).toEqual(ASC);
+      expect(ids((await tx((t) => t.page("grant", {}, { limit: 10_000 }))).rows)).toEqual(ASC);
+      for (const bad of [{ createdMs: Number.NaN, id: "a" }, { createdMs: 1.5, id: "a" }, { createdMs: 1, id: "" }, { createdMs: 1, id: "x".repeat(161) }]) await expect(tx((t) => t.page("grant", {}, { after: bad }))).rejects.toThrow();
+      await expect(tx((t) => t.page("Grant; drop", {}))).rejects.toThrow();
+      await expect(tx((t) => t.page("grant", { tier: "x" } as never))).rejects.toThrow();
+    });
+
+    it("phase 2: $and and $or lists (a request's conditions are added to a scope, never replace it), notIn, and has (case-insensitive, never a pattern)", async () => {
+      expect(ids(await tx((t) => t.find("grant", { $or: [{ userId: "u1" }, { system: "Wiki" }] })))).toEqual(["G-10", "G-9", "X1", "Z"]);
+      expect(ids(await tx((t) => t.find("grant", { userId: "u1", $or: [{ system: "vault" }, { system: "Wiki" }] })))).toEqual(["G-9"]);
+      expect(ids(await tx((t) => t.find("grant", { $and: [{ userId: "u1" }, { userId: { not: "u1" } }] })))).toEqual([]); // the scope stays
+      expect(ids(await tx((t) => t.find("grant", { $or: [{}, { userId: "u9" }] })))).toEqual(ASC); // an empty where holds
+      expect(ids(await tx((t) => t.find("grant", { $or: [{ $and: [{ userId: "u2" }, { system: "HR" }] }, { userId: "u3" }] })))).toEqual(["a", "X1"]);
+      expect(ids(await tx((t) => t.find("grant", { userId: { notIn: ["u1", "u2"] } })))).toEqual(["B", "X1", "Z"]); // missing and null are none of them
+      expect(ids(await tx((t) => t.find("grant", { system: { has: "VAU" } })))).toEqual(["G-10", "G-9", "g-1"]);
+      expect(ids(await tx((t) => t.find("grant", { level: { has: "admin" } })))).toEqual(["B", "G-10", "a", "Z"]);
+      for (const x of ["%", "_", "V%t", "\\", "'"]) expect(ids(await tx((t) => t.find("grant", { system: { has: x } })))).toEqual([]); // plain characters, never a LIKE pattern
+      expect(await tx((t) => t.count("grant", { $or: [{ system: { has: "wiki" } }, { level: { has: "WRITE" } }] }))).toBe(3);
+      expect(ids(await tx((t) => t.find("grant", { $or: [{ userId: "u1" }, { userId: "u2" }] }), h.Y))).toEqual(["G-10", "Y-1"]);
+      for (const where of [{ $or: [] }, { $and: "x" }, { $or: [null] }, { system: { has: "" } }, { system: { has: "x".repeat(101) } }, { system: { notIn: [] } }, { adminLike: { has: "t" } },
+        { $or: Array.from({ length: 25 }, () => ({ userId: "u1" })) }, { $or: [{ $or: [{ $or: [{ $or: [{ $or: [{ userId: "u1" }] }] }] }] }] }] as never[])
+        await expect(tx((t) => t.find("grant", where))).rejects.toThrow();
+    });
+
+    it("phase 2: grouped counts by a reviewed field, in one order (missing, false, true, then texts by code point)", async () => {
+      expect(await tx((t) => t.countBy("grant", {}, "system"))).toEqual([{ value: "HR", n: 2 }, { value: "Vault", n: 2 }, { value: "Wiki", n: 2 }, { value: "vault", n: 1 }]);
+      expect(await tx((t) => t.countBy("grant", {}, "userId"))).toEqual([{ value: null, n: 2 }, { value: "u1", n: 2 }, { value: "u2", n: 2 }, { value: "u3", n: 1 }]);
+      expect(await tx((t) => t.countBy("grant", {}, "adminLike"))).toEqual([{ value: null, n: 1 }, { value: false, n: 2 }, { value: true, n: 4 }]);
+      expect(await tx((t) => t.countBy("grant", { system: { in: ["Vault", "vault"] } }, "userId"))).toEqual([{ value: "u1", n: 2 }, { value: "u2", n: 1 }]);
+      expect(await tx((t) => t.countBy("grant", {}, "userId"), h.Y)).toEqual([{ value: "u1", n: 2 }]);
+      expect(await tx((t) => t.countBy("grant", { userId: "nobody" }, "system"))).toEqual([]);
+      for (const [kind, field] of [["grant", "tier"], ["risk", "actions"], ["risk", "l"], ["grant", "__proto__"], ["grant", "w.id"]] as const) await expect(tx((t) => t.countBy(kind, {}, field))).rejects.toThrow();
+    });
+
+    it("phase 2: several named counts in one read, each within the scope; the names never matter to the statement", async () => {
+      const named = { vault: { system: "Vault" }, "x') or true --": { userId: null }, admins: { adminLike: true }, none: { userId: "nobody" }, all: {}, either: { $or: [{ userId: "u3" }, { system: "HR" }] } };
+      expect(await tx((t) => t.countMany("grant", {}, named))).toEqual({ total: 7, counts: { vault: 2, "x') or true --": 2, admins: 4, none: 0, all: 7, either: 3 } });
+      expect(await tx((t) => t.countMany("grant", { userId: "u1" }, named))).toEqual({ total: 2, counts: { vault: 1, "x') or true --": 0, admins: 1, none: 0, all: 2, either: 0 } });
+      expect(await tx((t) => t.countMany("grant", {}, named), h.Y)).toEqual({ total: 2, counts: { vault: 2, "x') or true --": 0, admins: 2, none: 0, all: 2, either: 0 } });
+      expect(await tx((t) => t.countMany("grant", {}, {}))).toEqual({ total: 7, counts: {} });
+      // the same count asked twice (a KPI that is also a tab) and a count with no conditions: each answered as if asked alone
+      const twice = { a: { system: "Vault" }, b: { adminLike: true }, again: { system: "Vault" }, all: {}, b2: { adminLike: true } };
+      expect(await tx((t) => t.countMany("grant", { userId: "u1" }, twice))).toEqual({ total: 2, counts: { a: 1, b: 1, again: 1, all: 2, b2: 1 } });
+      await expect(tx((t) => t.countMany("grant", {}, { a: { system: "Vault" }, b: { system: "Vault", tier: "x" } } as never))).rejects.toThrow();
+      await expect(tx((t) => t.countMany("grant", {}, Object.fromEntries(Array.from({ length: 25 }, (_, i) => [`k${i}`, {}]))))).rejects.toThrow();
+      await expect(tx((t) => t.countMany("grant", {}, { bad: { tier: "x" } } as never))).rejects.toThrow();
+    });
+
+    it("phase 2: the row's own id, an issue's due day, and a risk's current likelihood, impact and rating band (as the register computes them)", async () => {
+      await h.ws.tx(h.X, h.t0 + 5, async (t) => {
+        for (const [id, data] of [["Q2", { name: "b" }], ["Q1", { id: "other", name: "a" }]] as const) await t.insert("evidence", id, data);
+        for (const [id, data] of [["I1", { dueDate: "2026-12-01" }], ["I2", { dueDate: "2026-12-05" }], ["I3", { dueDate: "2027-01-20" }], ["I4", { dueDate: "soon" }], ["I5", {}], ["I6", { dueDate: 20261201 }],
+          ["I7", { dueDate: "2026-12-05T10:00" }]] as const) await t.insert("issue", id, data);
+        for (const [id, data] of [["P1", { l: 5, i: 5, cl: 4, ci: 5, rl: 1, ri: 1 }], ["P2", { l: 4, i: 4, rl: 2, ri: 2 }], ["P3", { l: 3, i: 4, cl: 0, ci: 2, rl: 1, ri: 1 }], ["P4", { l: 1, i: 1, rl: 0, ri: 0 }],
+          ["P5", { l: "5", i: 5 }], ["P6", { l: 5, i: 4, cl: 4, ci: 4, rl: 2, ri: 2 }], ["P7", { l: 5, i: 5, cl: null, ci: null, rl: 5, ri: 5 }]] as const) await t.insert("risk", id, data);
+      });
+      expect(ids(await tx((t) => t.find("evidence", { rowId: { in: ["Q2", "Q1", "other", "nope"] } })))).toEqual(["Q1", "Q2"]); // the row's id, not its data's
+      expect(ids(await tx((t) => t.find("evidence", { rowId: "Q1" })))).toEqual(["Q1"]);
+      expect(ids(await tx((t) => t.find("evidence", { rowId: "Q1" }), h.Y))).toEqual([]);
+      expect(ids(await tx((t) => t.find("issue", { dueIsDay: true, dueDate: { lt: "2026-12-03" } })))).toEqual(["I1"]);
+      expect(ids(await tx((t) => t.find("issue", { dueIsDay: true, dueDate: { gt: "2026-12-03", lte: "2026-12-10" } })))).toEqual(["I2"]);
+      expect(ids(await tx((t) => t.find("issue", { dueIsDay: false })))).toEqual(["I4", "I5", "I6", "I7"]);
+      const mine = (xs: Rec[]) => ids(xs).filter((x) => /^P\d$/.test(x)); // this test's risks
+      const bands = await tx(async (t) => { const out: Record<string, string[]> = {}; for (const b of ["Extreme", "High", "Medium", "Low"]) out[b] = mine(await t.find("risk", { curBand: b })); return out; });
+      expect(bands).toEqual({ Extreme: ["P1", "P7"], High: ["P6"], Medium: ["P2", "P3"], Low: ["P4", "P5"] });
+      expect(await tx((t) => t.countBy("risk", { $or: [{ l: { gte: 1 } }, { i: { gte: 1 } }] }, "curBand"))).toEqual([{ value: "Extreme", n: 2 }, { value: "High", n: 1 }, { value: "Low", n: 2 }, { value: "Medium", n: 2 }]);
+      expect(mine(await tx((t) => t.find("risk", { curL: { gte: 3, lte: 3 } })))).toEqual(["P2", "P3"]);
+      expect(mine(await tx((t) => t.find("risk", { curI: { gte: 2, lte: 2 } })))).toEqual(["P3"]);
+      expect(mine(await tx((t) => t.find("risk", { curL: null })))).toEqual(["P5"]);
+    });
+
+    it("phase 2: a read-only unit of work reads (no row lock) and refuses every write; nothing changes", async () => {
+      const ro = <T,>(work: (t: WsTx) => Promise<T>) => h.ws.tx(h.X, h.t0 + 10_000, work, { readOnly: true });
+      expect((await ro((t) => t.get("grant", "G-10")))?.id).toBe("G-10");
+      expect(ids((await ro((t) => t.page("grant", {}, { limit: 2 }))).rows)).toEqual(ASC.slice(0, 2));
+      expect(await ro((t) => t.count("grant"))).toBe(7);
+      const writes: ((t: WsTx) => Promise<unknown>)[] = [
+        (t) => t.insert("grant", "NEW", { id: "NEW" }), async (t) => { const r = (await t.get("grant", "Z"))!; await t.update("grant", "Z", { ...r.data, level: "Read" }, r.version); },
+        async (t) => { const r = (await t.get("grant", "Z"))!; await t.remove("grant", "Z", r.version); }, (t) => t.next("grant", 0), (t) => t.audit("grant.read", "nothing"), (t) => t.notify(h.X.id, "hello"),
+      ];
+      for (const w of writes) await expect(ro(w)).rejects.toThrow();
+      expect(ids(await tx((t) => t.find("grant", {})))).toEqual(ASC);
+      expect((await tx((t) => t.get<{ level: string }>("grant", "Z")))?.data.level).toBe("admin-ro");
     });
   });
 }

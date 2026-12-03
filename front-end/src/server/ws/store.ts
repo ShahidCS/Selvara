@@ -10,7 +10,7 @@ import type { AuditRow, Store } from "../types";
 import type { MemoryStore } from "../memory";
 import type { ChainCheck, ChainHead, ExpectedHead } from "@/lib/auditHead";
 import { Tracker, approvalRecord, type AuditExtra } from "./structured";
-import { cmpC, compileWhere, type Where } from "./fields";
+import { cmpC, compileWhere, groupField, groupValue, type Where } from "./fields";
 
 /** The database's chain check (0020) as the server returns it. */
 export const chainCheckOf = (c: Record<string, unknown>): ChainCheck => {
@@ -84,6 +84,35 @@ const cursorArgs = (c: ScanCursor | null | undefined): [string, string] | null =
 };
 /** A scan's callback: return false to stop early. */
 export type ScanFn<T> = (batch: Rec<T>[]) => unknown;
+/** Paging phase 2: a page holds this many records unless the caller asks for another number (1 to PAGE_MAX; owner decision 2 of phase 2). */
+export const PAGE_DEFAULT = 50; export const PAGE_MAX = 100;
+/** Paging phase 2: `countBy` refuses (WsTooLarge) more distinct values than this: it counts tabs and KPIs by a status or a band, not by a name. */
+export const COUNT_BY_MAX = 200;
+/** Paging phase 2: `countMany` takes at most this many named counts (a list's tabs, KPIs and its filtered total, in one read). */
+export const COUNT_MANY_MAX = 24;
+const countNames = (named: Readonly<Record<string, Where>>): string[] => {
+  const keys = Object.keys(named); if (keys.length > COUNT_MANY_MAX) throw new Error(`countMany: at most ${COUNT_MANY_MAX} counts`); return keys;
+};
+export interface PageOptions { /** default PAGE_DEFAULT, at most PAGE_MAX */ limit?: number; /** start after this record (the `next` of the page before) */ after?: ScanCursor | null;
+  /** by (created, id): oldest first (default) or newest first */ sort?: "asc" | "desc" }
+/** One page: its records, and where the next page starts (null when there is none). */
+export interface Page<T> { rows: Rec<T>[]; next: ScanCursor | null }
+/** How many matching records hold one value of the grouped field (null: missing). */
+export interface CountGroup { value: string | boolean | null; n: number }
+/** Paging phase 2: how a unit of work runs. `readOnly`: one consistent snapshot (the database: repeatable read, read only), so a page, its
+ *  totals, its tab counts and its KPIs agree, and an export reads every row as of one moment; any write is refused. */
+export interface WsTxOptions { readOnly?: boolean }
+/** Groups in one order in both stores: missing first, then false and true, then texts by code point. */
+const byGroup = (a: CountGroup, b: CountGroup): number => {
+  const rank = (v: CountGroup["value"]) => (v === null ? 0 : typeof v === "boolean" ? 1 : 2);
+  return rank(a.value) - rank(b.value) || (typeof a.value === "boolean" ? Number(a.value) - Number(b.value) : typeof a.value === "string" ? cmpC(a.value, String(b.value)) : 0);
+};
+const READ_ONLY = "This unit of work is read-only: nothing can be written in it.";
+/** A read-only unit of work: every write is refused here, before the database (which refuses it too: `read only`). */
+const readOnlyTx = (t: WsTx): WsTx => {
+  const no = (): never => { throw new Error(READ_ONLY); };
+  return { ...t, insert: no, update: no, remove: no, next: no, audit: no, request: no, vote: no, setApproval: no, notify: no };
+};
 const clampInt = (v: unknown, lo: number, hi: number, dflt: number) => { const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, Math.floor(n))) : dflt; };
 
 export interface WsTx {
@@ -110,6 +139,15 @@ export interface WsTx {
   /** Calls `fn` with the matching records a batch at a time (keyset on created and id; a record changed meanwhile keeps its place), until
    *  they are all read or `fn` returns false; returns how many were read. More than `max` (default SCAN_MAX) is refused (WsTooLarge). */
   scan<T = Record<string, unknown>>(kind: string, where: Where, fn: ScanFn<T>, opts?: ScanOptions): Promise<number>;
+  /** Paging phase 2: one page of the matching records (keyset on created and id, oldest or newest first), at most `limit` (default
+   *  PAGE_DEFAULT, clamped to 1..PAGE_MAX), after `after`; `next` is the last record's place when more follow. */
+  page<T = Record<string, unknown>>(kind: string, where: Where, opts?: PageOptions): Promise<Page<T>>;
+  /** Paging phase 2: how many matching records hold each value of `field` (a reviewed text or bool field of `kind`), in `byGroup` order.
+   *  More than COUNT_BY_MAX distinct values is refused (WsTooLarge). */
+  countBy(kind: string, where: Where, field: string): Promise<CountGroup[]>;
+  /** Paging phase 2: in one read of the records of `kind` that match `where`, how many there are (`total`) and how many of them also match
+   *  each named where (`counts`, by the same names; at most COUNT_MANY_MAX). The names stay in code: they never reach the statement. */
+  countMany(kind: string, where: Where, named: Readonly<Record<string, Where>>): Promise<{ total: number; counts: Record<string, number> }>;
   /** The next number of a per-company sequence, starting after `start`. */
   next(kind: string, start: number): Promise<number>;
   /** An entry in the company's log; `system` attributes it to "System" (an expiry noticed during someone else's action). WS7: the entry
@@ -148,7 +186,7 @@ export interface RecordAuditQuery { kind: string; id: string; /** action prefixe
 export interface RecordAuditEntry { chainN: number; at: number; actor: string; actorId: string | null; action: string; target: string; cat: string; onBehalfOf: string | null; changes: AuditRow["changes"] | null; recordKind: string | null; recordId: string | null; v: number; redacted?: boolean }
 /** `v` 2 (migration 0014): the hash covers `piiHash` in place of actor, target and ip; `redacted`: the person was erased (EDGE-19). */
 export interface CompanyAuditEntry { chainN: number; at: number; actor: string; action: string; target: string; cat: string; hash: string; prevHash: string; v?: number; piiHash?: string; redacted?: boolean; /** WS1: the user id the actor acted for by delegation (on_behalf_of) */ onBehalfOf?: string | null }
-export interface WsStore { tx<T>(actor: Actor, now: number, work: (t: WsTx) => Promise<T>): Promise<T> }
+export interface WsStore { tx<T>(actor: Actor, now: number, work: (t: WsTx) => Promise<T>, opts?: WsTxOptions): Promise<T> }
 
 /** A notice's link (0027): an internal page path only ("/ws/work/ER-3"); anything else is dropped. */
 export const NOTICE_LINK = /^\/(ws|auth|admin|help)(\/(?!\.\.?(\/|$))[A-Za-z0-9._-]+)*$/;
@@ -174,17 +212,19 @@ const checkKind = (k: string) => { if (!KIND_RE.test(k)) throw new Error("bad ki
 
 export class PgWsStore implements WsStore {
   constructor(private db: Db, private store: Store) {}
-  async tx<T>(actor: Actor, now: number, work: (t: WsTx) => Promise<T>): Promise<T> {
+  async tx<T>(actor: Actor, now: number, work: (t: WsTx) => Promise<T>, opts: WsTxOptions = {}): Promise<T> {
     const store = this.store; const notices: { userId: string; text: string; link: string | null }[] = []; const done: Committed[] = [];
     const by = isUuid(actor.id) ? actor.id : null; // the record's last writer (null for someone without an account); the database sets it again (0025)
-    const track = new Tracker();
+    const track = new Tracker(); const readOnly = opts.readOnly === true;
     try {
       const out = await this.db.tx({ tenantId: actor.tenantId, userId: actor.id }, async (q: Tx) => {
         const t: WsTx = {
           actor, now,
           async get<R>(kind: string, id: string) {
             checkKind(kind);
-            const r = await q.query(`${SEL} where w.tenant_id = $1 and w.kind = $2 and w.id = $3 and w.deleted_ms is null for update of w`, [actor.tenantId, kind, id]);
+            const r = readOnly // paging phase 2: a read-only snapshot takes no row lock (the database refuses one there)
+              ? await q.query(`${SEL} where w.tenant_id = $1 and w.kind = $2 and w.id = $3 and w.deleted_ms is null`, [actor.tenantId, kind, id])
+              : await q.query(`${SEL} where w.tenant_id = $1 and w.kind = $2 and w.id = $3 and w.deleted_ms is null for update of w`, [actor.tenantId, kind, id]);
             if (r[0]) track.read(kind, id);
             return r[0] ? recOf<R>(r[0]) : null;
           },
@@ -244,6 +284,47 @@ export class PgWsStore implements WsStore {
               track.list(kind, r.map((x) => String(x.id)));
               if ((await fn(r.map((x) => recOf<R>(x)))) === false || r.length < ask) return seen;
             }
+          },
+          async page<R>(kind: string, where: Where, opts: PageOptions = {}) {
+            checkKind(kind); const after = cursorArgs(opts.after); const c = compileWhere(kind, where, after ? 6 : 4);
+            const limit = clampInt(opts.limit, 1, PAGE_MAX, PAGE_DEFAULT); const desc = opts.sort === "desc";
+            // one more than the page (whether more follow); the keyset as a row comparison, which the paging index (0028) answers directly
+            const args = after ? [actor.tenantId, kind, limit + 1, after[0], after[1], ...c.args] : [actor.tenantId, kind, limit + 1, ...c.args];
+            const r = after
+              ? desc
+                ? await q.query(`${SEL} where w.tenant_id = $1 and w.kind = $2 and w.deleted_ms is null
+                    and (w.created_ms, w.id collate "C") < ($4::bigint, $5::text)${c.sql} order by w.created_ms desc, w.id collate "C" desc limit $3`, args)
+                : await q.query(`${SEL} where w.tenant_id = $1 and w.kind = $2 and w.deleted_ms is null
+                    and (w.created_ms, w.id collate "C") > ($4::bigint, $5::text)${c.sql} order by w.created_ms, w.id collate "C" limit $3`, args)
+              : desc
+                ? await q.query(`${SEL} where w.tenant_id = $1 and w.kind = $2 and w.deleted_ms is null${c.sql} order by w.created_ms desc, w.id collate "C" desc limit $3`, args)
+                : await q.query(`${SEL} where w.tenant_id = $1 and w.kind = $2 and w.deleted_ms is null${c.sql} order by w.created_ms, w.id collate "C" limit $3`, args);
+            const rows = r.slice(0, limit); const last = rows[rows.length - 1];
+            track.list(kind, rows.map((x) => String(x.id)));
+            return { rows: rows.map((x) => recOf<R>(x)), next: r.length > limit && last ? { createdMs: Number(last.created_ms), id: String(last.id) } : null };
+          },
+          async countBy(kind, where, field) {
+            checkKind(kind); const group = groupField(kind, field); const c = compileWhere(kind, where, 4);
+            const r = await q.query<{ v: unknown; n: string }>(`select ${group.sql} as v, count(*) as n from ws_records w where w.tenant_id = $1 and w.kind = $2 and w.deleted_ms is null${c.sql} group by 1 limit $3`,
+              [actor.tenantId, kind, COUNT_BY_MAX + 1, ...c.args]);
+            if (r.length > COUNT_BY_MAX) throw new WsTooLarge("countBy", kind, COUNT_BY_MAX);
+            return r.map((x) => ({ value: typeof x.v === "string" || typeof x.v === "boolean" ? x.v : null, n: Number(x.n) })).sort(byGroup);
+          },
+          async countMany(kind, where, named) {
+            checkKind(kind); const keys = countNames(named); const c = compileWhere(kind, where, 3); const args: unknown[] = [actor.tenantId, kind, ...c.args];
+            // each named count is `count(*) filter (where true <compiled where>)`, its values numbered after the ones before; aliases n0, n1, ...
+            // A count with no conditions is the total, and one asked twice (a KPI that is also a tab) is computed once: each costs a pass of
+            // JSON reads over every record.
+            const col: string[] = []; const once = new Map<string, string>(); let counts = "";
+            for (const [i, k] of keys.entries()) {
+              const x = compileWhere(kind, named[k], args.length + 1); const same = JSON.stringify(named[k]);
+              if (!x.sql) { col.push("total"); continue; }
+              const had = once.get(same); if (had) { col.push(had); continue; }
+              args.push(...x.args); counts += `, count(*) filter (where true${x.sql}) as n${i}`; once.set(same, `n${i}`); col.push(`n${i}`);
+            }
+            const r = await q.query(`select count(*) as total${counts} from ws_records w where w.tenant_id = $1 and w.kind = $2 and w.deleted_ms is null${c.sql}`, args);
+            const row = r[0] ?? {};
+            return { total: Number(row.total ?? 0), counts: Object.fromEntries(keys.map((k, i) => [k, Number(row[col[i]] ?? 0)])) };
           },
           async insert(kind, id, data) {
             checkKind(kind);
@@ -316,8 +397,8 @@ export class PgWsStore implements WsStore {
               v: Number(e.hash_v ?? 1), ...(e.redacted_ms != null ? { redacted: true } : {}) }));
           },
         };
-        return work(versioned(t));
-      });
+        return work(versioned(readOnly ? readOnlyTx(t) : t));
+      }, { readOnly });
       for (const n of notices) await store.insertNotice({ id: randomUUID().replace(/-/g, "").slice(0, 12), userId: n.userId, at: now, text: n.text.slice(0, 300), tenantId: actor.tenantId, link: n.link }).catch(() => undefined);
       actor.committed?.push(...done);
       return out;
@@ -343,7 +424,7 @@ export class MemoryWsStore implements WsStore {
   get rows() { return this.st.rows; }
   constructor(private store: Store) {}
   private key = (t: string, k: string, i: string) => `${t}\u0000${k}\u0000${i}`;
-  async tx<T>(actor: Actor, now: number, work: (t: WsTx) => Promise<T>): Promise<T> {
+  async tx<T>(actor: Actor, now: number, work: (t: WsTx) => Promise<T>, opts: WsTxOptions = {}): Promise<T> {
     const st = this.st; const key = this.key;
     const snap = { rows: structuredClone([...st.rows]), counters: new Map(st.counters), requests: structuredClone(st.requests), log: (this.store as unknown as { auditLog: AuditRow[] }).auditLog.length };
     const store = this.store;
@@ -398,6 +479,32 @@ export class MemoryWsStore implements WsStore {
           track.list(kind, out.map((r) => r.id));
           if ((await fn(out)) === false || page.length < ask) return seen;
         }
+      },
+      async page<R>(kind: string, where: Where, opts: PageOptions = {}) {
+        checkKind(kind); const c = compileWhere(kind, where, 6);
+        const limit = clampInt(opts.limit, 1, PAGE_MAX, PAGE_DEFAULT); const from = cursorArgs(opts.after); const desc = opts.sort === "desc";
+        const last = from ? { created: Number(from[0]), id: from[1] } : null;
+        const rows = matching(kind, c.test).filter((r) => !last || (desc ? byRow(r, last) < 0 : byRow(r, last) > 0));
+        if (desc) rows.reverse();
+        const page = rows.slice(0, limit); const end = page[page.length - 1];
+        const out: Rec<R>[] = []; for (const r of page) out.push(await recOfRow<R>(r));
+        track.list(kind, out.map((r) => r.id));
+        return { rows: out, next: rows.length > limit && end ? { createdMs: end.created, id: end.id } : null };
+      },
+      async countBy(kind, where, field) {
+        checkKind(kind); const group = groupField(kind, field); const c = compileWhere(kind, where, 4); const n = new Map<string | boolean | null, number>();
+        for (const r of matching(kind, c.test)) { const v = groupValue(group, r.data && typeof r.data === "object" && !Array.isArray(r.data) ? r.data as Record<string, unknown> : {}, r.id); n.set(v, (n.get(v) ?? 0) + 1); }
+        if (n.size > COUNT_BY_MAX) throw new WsTooLarge("countBy", kind, COUNT_BY_MAX);
+        return [...n].map(([value, k]) => ({ value, n: k })).sort(byGroup);
+      },
+      async countMany(kind, where, named) {
+        checkKind(kind); const keys = countNames(named); const base = compileWhere(kind, where, 3); const tests = keys.map((k) => compileWhere(kind, named[k], 1).test);
+        const counts = keys.map(() => 0); let total = 0;
+        for (const r of matching(kind, base.test)) {
+          const d = r.data && typeof r.data === "object" && !Array.isArray(r.data) ? r.data as Record<string, unknown> : {}; total++;
+          tests.forEach((t, i) => { if (t(d, r.id)) counts[i]++; });
+        }
+        return { total, counts: Object.fromEntries(keys.map((k, i) => [k, counts[i]])) };
       },
       async insert(kind, id, data) {
         checkKind(kind); const k = key(actor.tenantId, kind, id); if (st.rows.has(k)) throw new WsConflict("That id is already taken. Reload and try again.");
@@ -458,7 +565,7 @@ export class MemoryWsStore implements WsStore {
       },
     };
     try {
-      const out = await work(versioned(t));
+      const out = await work(versioned(opts.readOnly === true ? readOnlyTx(t) : t));
       for (const e of pending) await store.audit(e);
       for (const n of pending2) await store.insertNotice({ id: randomUUID().replace(/-/g, "").slice(0, 12), userId: n.userId, at: now, text: n.text.slice(0, 300), tenantId: actor.tenantId, link: n.link });
       actor.committed?.push(...pending.map(committedOf));
@@ -496,6 +603,10 @@ export function versioned(t: WsTx): WsTx {
     async getMany<R>(kind: string, ids: readonly string[]) { return (await t.getMany<R>(kind, ids)).map((r) => withVersion(r)!); },
     async find<R>(kind: string, where: Where, opts?: FindOptions) { return (await t.find<R>(kind, where, opts)).map((r) => withVersion(r)!); },
     scan<R>(kind: string, where: Where, fn: ScanFn<R>, opts?: ScanOptions) { return t.scan<R>(kind, where, (b) => fn(b.map((r) => withVersion(r)!)), opts); },
+    /* paging phase 2: a page's records carry `_v` and `_stamps` as every other read's */
+    async page<R>(kind: string, where: Where, opts?: PageOptions) { const p = await t.page<R>(kind, where, opts); return { rows: p.rows.map((r) => withVersion(r)!), next: p.next }; },
+    countBy: (kind, where, field) => t.countBy(kind, where, field),
+    countMany: (kind, where, named) => t.countMany(kind, where, named),
     exists: (kind, where) => t.exists(kind, where),
     count: (kind, where) => t.count(kind, where),
     insert: (kind, id, data) => t.insert(kind, id, withoutVersion(data)),
