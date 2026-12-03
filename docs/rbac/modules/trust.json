@@ -1041,7 +1041,7 @@
         },
         {
           "file": "front-end/src/server/ws/trust.ts",
-          "find": "if (reqs.filter((x) => x.whoId === me.id && x.atMs > t.now - 3600_000).length >= 3) invalid(\"Too many requests. Please wait an hour before trying again.\");",
+          "find": "if ((await t.count(\"trust-request\", { whoId: me.id, atMs: { gt: t.now - 3600_000 } })) >= 3) invalid(\"Too many requests. Please wait an hour before trying again.\");",
           "what": "3 an hour"
         }
       ]
@@ -1419,7 +1419,7 @@
         },
         {
           "file": "front-end/src/server/trustpublic.ts",
-          "find": ".filter((x) => x.email && x.token)",
+          "find": ".filter((x) => x.data.email && x.data.token)",
           "what": "only public subscribers are emailed"
         },
         {

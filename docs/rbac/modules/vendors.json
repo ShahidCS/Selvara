@@ -1376,6 +1376,32 @@
       "risk": "L",
       "recommendation": "Done: exported by the server, audited data.exported.",
       "fixed": "phase 3a (WS3)"
+    },
+    {
+      "id": "GAP-107",
+      "title": "Vendor names, waiting questionnaires and portal contacts past the first 5,000 were not seen",
+      "category": "Missing server check",
+      "description": "Before this fix: unique vendor names, one waiting questionnaire per vendor, one pending request per vendor name and 20 per requester, and whether an address is one of the company's portal contacts read capped lists, so duplicates were accepted and a contact past the limit was taken as unknown.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/vendors.ts",
+          "find": "const nameTaken = (t: WsTx, name: string) => nameTakenIn(t, \"vendor\", {}, name);",
+          "what": "every vendor's name, without case"
+        },
+        {
+          "file": "front-end/src/server/ws/vendors.ts",
+          "find": "const waitingFor = (t: WsTx, vendorId: string) => t.exists(\"vendor-questionnaire\", { vendorId, status: { not: \"Submitted\" } });",
+          "what": "a waiting questionnaire of the vendor"
+        },
+        {
+          "file": "front-end/tests/unit/paging1b-defects.test.ts",
+          "find": "vendors: names are unique without case (ASCII and not), one pending request per name, one waiting questionnaire",
+          "what": "test"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Check uniqueness and one-open rules with targeted reads.",
+      "fixed": "Unreleased (paging phase 1b)"
     }
   ]
 }

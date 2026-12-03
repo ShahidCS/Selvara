@@ -229,3 +229,4 @@ From the [gap report](../../rbac-gap-report.md):
 |---|---|---|---|
 | GAP-068 | Low | Open | Owners are named as approvers of assistant requests but cannot decide them |
 | GAP-099 | Medium | Fixed in v0.4.12 (#197, #198) | An agent's autonomy was judged on the company's oldest 5,000 runs |
+| GAP-105 | Medium | Fixed in Unreleased (paging phase 1b) | An agent past the first 5,000 kept acting on its own after its certification lapsed |
