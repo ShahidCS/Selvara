@@ -380,6 +380,16 @@ export function filterText(f: ExportFilter | null | undefined): string {
   return parts.join("; ") || "none";
 }
 
+/** Paging phase 2b: the filter's names only ("tab, search, sev"), for the audit entry of a refused export: never a value (a search may hold
+ *  anything). */
+export function filterNames(f: ExportFilter | null | undefined): string {
+  const names: string[] = [];
+  if (f?.tab && f.tab !== "All") names.push("tab");
+  if (typeof f?.q === "string" && f.q.trim()) names.push("search");
+  for (const [k, v] of Object.entries(f?.filters ?? {})) if (v && v !== "All" && v !== "all") names.push(k.slice(0, 40));
+  return names.join(", ") || "none";
+}
+
 /* ---------- the step-up setting (phase 3c-1, owner decision D1 of phase 3) ---------- */
 /** What can need a step-up: every table export, and the audit log's own exports (its file and evidence package, purpose export:auditlog). */
 export interface StepUpItem { id: string; label: string; module: string; byDefault: boolean }

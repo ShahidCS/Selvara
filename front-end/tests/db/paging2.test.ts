@@ -2,7 +2,8 @@
    role): migration 0028 (safe to run twice, records schema 28), the planner using its indexes for pages, and for filters where row level
    security allows (the table owner; see the migration's header), pages and the dataset
    query at 50,000 records of one kind (a page under 200 ms, the query's p95 under 300 ms, a page at most 256 KB at the default size), and the
-   read-only snapshot (one consistent read; the database refuses a write in it). Synthetic data only.
+   read-only snapshot (one consistent read; the database refuses a write in it). Paging phase 2b: an export's read (every row of a view,
+   a batch at a time, in one repeatable-read, read-only snapshot; over the limit it only counts). Synthetic data only.
 
    Run: TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/selvara_test npm run test:db
    The URL must name a THROWAWAY database and a superuser: the tests drop and recreate its schemas. Never point it at Supabase. */
@@ -13,7 +14,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Client } from "pg";
 import { type Db, type Tx, SCHEMA_VERSION, dbFromEnv } from "@/server/db";
 import { PgWsStore, PAGE_DEFAULT, PAGE_MAX, type Actor, type ScanCursor } from "@/server/ws/store";
-import { runQuery, type QueryAnswer } from "@/server/ws/query";
+import { EXPORT_SCAN_BATCH, exportViewOf, queryAll, runQuery, type QueryAnswer } from "@/server/ws/query";
+import { EXPORT_MAX_ROWS } from "@/lib/exportPolicy";
 import { MemoryStore } from "@/server/memory";
 import type { Deps } from "@/server/types";
 import type { Req } from "@/server/core";
@@ -186,4 +188,51 @@ describe.runIf(!!URL_)("paging phase 2 (Postgres, 50,000 records)", () => {
     expect((await admin.query("select current_setting('default_transaction_read_only') as ro")).rows[0].ro).toBe("off"); // only that transaction was read-only
     await admin.query("delete from public.ws_records where tenant_id = $1 and id = 'NEW-1'", [A]);
   });
+
+  /* Paging phase 2b: a table export reads every row of its view from one read-only snapshot (server/ws/query.ts queryAll). */
+  it("an export's read: every row of the view a batch at a time in one repeatable-read, read-only snapshot (changes committed while it reads are not in it); over the limit it counts and reads nothing", async () => {
+    const seen: { iso?: string; ro?: string; scans: number; statements: string[] } = { scans: 0, statements: [] };
+    let during: (() => Promise<unknown>) | null = null;
+    // the app's own connection, watched: what each statement of the export's unit of work is, and a change committed by another
+    // connection just before the first batch is read (the snapshot was taken at the count, the unit of work's first statement)
+    const watched = { tx: (ctx: never, work: (q: Tx) => Promise<unknown>, opts: never) => app.tx(ctx, (q) => work({
+      query: async (text: string, values?: unknown[]) => {
+        if (/from ws_records w/.test(text)) {
+          seen.statements.push(/count\(\*\)/.test(text) ? "count" : /order by w\.created_ms/.test(text) ? "scan" : "other");
+          if (/order by w\.created_ms desc/.test(text) && seen.scans++ === 0) {
+            const s = (await q.query<{ iso: string; ro: string }>("select current_setting('transaction_isolation') as iso, current_setting('transaction_read_only') as ro"))[0];
+            seen.iso = s.iso; seen.ro = s.ro; if (during) { const f = during; during = null; await f(); }
+          }
+        }
+        return q.query(text, values);
+      },
+    } as Tx), opts) } as unknown as Db;
+    const d = { ws: new PgWsStore(watched, new MemoryStore(() => T0)), secret: "paging2-db-test-secret-not-a-real-one-0123456789", now: () => T0 + 10_000_000 } as unknown as Deps;
+    const open = async () => (await admin.query<{ n: number }>(`select count(*)::int as n from public.ws_records where tenant_id = $1 and kind = 'issue' and deleted_ms is null and data ->> 'status' = 'Open'`, [A])).rows[0].n;
+    const want = await open(); expect(want).toBeGreaterThan(15_000); expect(want).toBeLessThanOrEqual(EXPORT_MAX_ROWS);
+    during = async () => { // committed elsewhere while the export reads: a new open issue, and an open one closed
+      await admin.query(`insert into public.ws_records (tenant_id, kind, id, data, created_ms, updated_ms) values ($1, 'issue', 'NEW-2B', '{"id":"NEW-2B","status":"Open","title":"Synthetic"}', $2, $2)`, [A, T0 + 5]);
+      await admin.query(`update public.ws_records set data = jsonb_set(data, '{status}', '"Closed"'), version = version + 1 where tenant_id = $1 and kind = 'issue' and id = 'R-3'`, [A]);
+    };
+    const s0 = performance.now();
+    const got = await queryAll(d, alexA(), "issues", exportViewOf("issues", { tab: "Open" }), EXPORT_MAX_ROWS);
+    const took = performance.now() - s0;
+    expect(seen.iso).toBe("repeatable read"); expect(seen.ro).toBe("on");
+    expect(got.matched).toBe(want); expect(got.rows).toHaveLength(want); // every row, none twice (below)
+    const ids = (got.rows as { id: string; status: string }[]).map((x) => x.id); expect(new Set(ids).size).toBe(want);
+    expect(ids).not.toContain("NEW-2B"); expect(ids).toContain("R-3"); // as of one moment: the insert and the close came after it
+    expect((got.rows as { id: string; status: string }[]).every((x) => x.status === "Open")).toBe(true);
+    expect(seen.scans).toBe(Math.ceil((want + 1) / EXPORT_SCAN_BATCH)); // a batch at a time (the last one finds the end)
+    expect(await open()).toBe(want); // committed: one more open, one fewer
+    const after = await queryAll(d, alexA(), "issues", exportViewOf("issues", { tab: "Open" }), EXPORT_MAX_ROWS);
+    const later = (after.rows as { id: string }[]).map((x) => x.id); expect(later).toContain("NEW-2B"); expect(later).not.toContain("R-3");
+    // the whole list is more than one export holds: counted in the snapshot, never read (no batch), and the caller refuses it
+    seen.statements = []; seen.scans = 0;
+    const all = await queryAll(d, alexA(), "issues", exportViewOf("issues", {}), EXPORT_MAX_ROWS);
+    expect(all.rows).toBeNull(); expect(all.matched).toBeGreaterThan(EXPORT_MAX_ROWS); expect(all.total).toBe(all.matched);
+    expect(seen.statements.filter((x) => x === "scan")).toEqual([]);
+    console.info(JSON.stringify({ paging2b: { exportRows: want, readMs: Math.round(took) } }));
+    await admin.query("delete from public.ws_records where tenant_id = $1 and id = 'NEW-2B'", [A]);
+    await admin.query(`update public.ws_records set data = jsonb_set(data, '{status}', '"Open"'), version = version + 1 where tenant_id = $1 and kind = 'issue' and id = 'R-3'`, [A]);
+  }, 120_000);
 });

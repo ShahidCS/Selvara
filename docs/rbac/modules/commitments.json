@@ -514,7 +514,12 @@
         {
           "file": "front-end/src/server/ws/exports.ts",
           "find": "await t.audit(\"data.exported\",",
-          "what": "audited (data.exported: dataset, filters, row count, file name, a cut at the store's limit) before the file is sent"
+          "what": "audited (data.exported: dataset, filters, row count, file name) before the file is sent"
+        },
+        {
+          "file": "front-end/src/server/ws/exports.ts",
+          "find": "t.audit(\"data.export.refused\",",
+          "what": "paging phase 2b: an export over 25,000 rows or 4 MB is refused (400, EXPORT_TOO_LARGE) and audited (data.export.refused: counts and the filters' names, never a value); never cut short"
         },
         {
           "file": "front-end/src/lib/exportDatasets.ts",
