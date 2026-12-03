@@ -16,3 +16,4 @@ export * from "./Docs";
 export * from "./KvCard";
 export * from "./PageState";
 export * from "./When";
+export * from "./Select";

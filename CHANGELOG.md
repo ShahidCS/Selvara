@@ -18,6 +18,21 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 **Deploy notes (paging phase 2a):** run migration `0028_ws_paging_indexes.sql` in each project, staging first, **before** deploying this release: the server needs schema 28 and answers 503 (`SCHEMA_OUTDATED`) on an older database. It adds indexes only, so the release before it keeps working on it; writes to workspace records wait while the indexes build (a few seconds for a few hundred thousand records; reads continue). For a large database, build the indexes first with `CREATE INDEX CONCURRENTLY` as the file's header explains (docs/guides/SUPABASE.md section 2). `ws.list.capped` warnings continue until phase 3 (owner decision 8).
 
+### WS8: one select, drawn the same everywhere
+
+No server change, no migration, no new dependency.
+
+#### Changed
+- **Every native select is the kit's `Select`** (`@/components/ui`, owner decision D11): 51 fields in 32 files (forms and settings pages, register filters, the evidence request and bulk-assign people pickers, the vendor portal's answers, and DataTable's "Rows per page"). It is still a real `<select>` (the keyboard, the screen reader and the phone's own picker are unchanged); the kit draws the rest:
+  - one chevron, the one the dialogs' `SelectList` uses, in a gutter at the end of the field that the text never enters: a long choice ends in an ellipsis instead of running under the arrow (Delegate to and For under Your account › Out of office & delegation, a framework requirement's control mapping, Rows per page);
+  - the text and the chevron centred on the field's height at every size;
+  - hover, focus and disabled from the tokens, the same as `SelectList`'s button (disabled: the subtle surface, the quiet edge, the not-allowed cursor; hover no longer lights up a disabled field);
+  - in forced colours the chevron takes the system's text colour.
+- Dialogs keep `SelectList` (the list opens in the dialog's flow); the rich comboboxes (the command palette, the customer search) and DataTable's filter chips are not selects and are unchanged.
+
+#### Added
+- Tests: unit `select.test.tsx` (the markup contract, and a guard that fails on a bare `<select>` anywhere under `src`); end-to-end `select.spec.ts` (at 320px the text box ends before the chevron, the longest choice of the app is cut with an ellipsis, the chevron is centred; hover, focus and disabled match the tokens; the keyboard chooses).
+
 ### WS6: read a policy before acknowledging or deciding on it
 
 No migration (the schema stays at 27; the new records are kinds of `ws_records`, read by their id), no new secret, setting or dependency. New routes: `POST /api/ws/me/policies/:id/view`, `POST /api/ws/me/policies/:id/remarks`, `POST /api/ws/me/policies/:id/concerns` and `POST /api/ws/me/feedback/:id`; new policy actions on the existing `POST /api/ws/policies/:id/:what`: `review`, `defer` and `reject`. The rules are drafts for compliance review (`docs/security/SOD_MATRIX.md` section 5, `docs/security/CONTROLS.md` ACC-35).

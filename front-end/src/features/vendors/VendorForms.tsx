@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Empty, FormActions, FormMessage, FormSection, Page } from "@/components/ui";
+import { Empty, FormActions, FormMessage, FormSection, Page, Select } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { useUnsavedGuard } from "@/hooks/useUnsavedGuard";
 import { getMe, wsLog } from "@/lib/audit";
@@ -63,7 +63,7 @@ export function VendorFormPage() {
           <div className={pf.cls("name")}><label htmlFor="vn-name">Vendor name <Req />{pf.tag("name")}</label><input ref={ref} className="input" id="vn-name" maxLength={120} placeholder="e.g. Acme Cloud" value={name} onChange={(e) => { setName(e.target.value); pf.clear("name"); setErr(""); }} {...inv("name")} />{errMsg("name")}</div>
           <div style={grid2}>
             <div className={pf.cls("cat")}><label htmlFor="vn-cat">Category{pf.tag("cat")}</label><input className="input" id="vn-cat" maxLength={80} placeholder="e.g. Messaging" value={cat} onChange={(e) => { setCat(e.target.value); pf.clear("cat"); }} /></div>
-            <div className={pf.cls("tier")}><label htmlFor="vn-tier">Tier{pf.tag("tier")}</label><select className="select" id="vn-tier" value={tier} onChange={(e) => { setTier(e.target.value); pf.clear("tier"); }}>{VENDOR_TIERS.map((x) => <option key={x}>{x}</option>)}</select></div>
+            <div className={pf.cls("tier")}><label htmlFor="vn-tier">Tier{pf.tag("tier")}</label><Select id="vn-tier" value={tier} onChange={(e) => { setTier(e.target.value); pf.clear("tier"); }}>{VENDOR_TIERS.map((x) => <option key={x}>{x}</option>)}</Select></div>
           </div>
         </FormSection>
         <FormSection n={2} title="Initial risk" note="You can reassess later; the tier sets the cadence.">
@@ -98,7 +98,7 @@ export function ReassessFormPage({ id }: { id: string }) {
         <FormSection n={1} title="Result" note={`Sets the next review date from the tier cadence (${TIER_WINDOW[v.tier]}).`}>
           <div style={grid2}>
             <div className="field"><label htmlFor="vr-score">New risk score (0-100) <Req /></label><input ref={ref} className="input" id="vr-score" type="number" min={0} max={100} step="any" value={score} onChange={(e) => setScore(e.target.value)} aria-invalid={!!err} aria-describedby={err ? "vr-err" : undefined} /></div>
-            <div className="field"><label htmlFor="vr-out">Outcome</label><select className="select" id="vr-out" value={out} onChange={(e) => setOut(e.target.value)}>{REASSESS_OUTCOMES.map((o) => <option key={o}>{o}</option>)}</select></div>
+            <div className="field"><label htmlFor="vr-out">Outcome</label><Select id="vr-out" value={out} onChange={(e) => setOut(e.target.value)}>{REASSESS_OUTCOMES.map((o) => <option key={o}>{o}</option>)}</Select></div>
           </div>
         </FormSection>
         <FormSection n={2} title="Assessor"><div className="field"><label htmlFor="vr-by">Assessor</label><input className="input" id="vr-by" maxLength={80} value={by} onChange={(e) => setBy(e.target.value)} /></div></FormSection>

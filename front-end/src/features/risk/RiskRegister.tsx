@@ -1,6 +1,6 @@
 /* Risk register tab (source renderRiskReg, lines 2559-2603). */
 import { riskNextStep } from "@/lib/insights";
-import { DataTable, StatusChip, type DTColumn } from "@/components/ui";
+import { DataTable, StatusChip, type DTColumn, Select } from "@/components/ui";
 import { DATA } from "@/lib/data";
 import { Ib, Lb, RBANDS, RISK_STATUSES, riskOpen, riskPriority, riskRatingOf, sCur, sInh, sRes } from "@/lib/risk";
 import { useModState } from "@/lib/store";
@@ -22,9 +22,9 @@ import * as svc from "./services/risks";
 function Sel({ id, val, opts, label, set }: { id: keyof RiskFilter; val: string; opts: string[]; label: string; set: (v: string) => void }) {
   return (
     <label className="field" style={{ flex: "1 1 130px", margin: 0 }}><span className="flab">{label}</span>
-      <select className="select" id={`rf-${id}`} value={val} onChange={(e) => set(e.target.value)}>
+      <Select id={`rf-${id}`} value={val} onChange={(e) => set(e.target.value)}>
         <option value="all">All</option>{opts.map((o) => <option key={o} value={o}>{o}</option>)}
-      </select></label>
+      </Select></label>
   );
 }
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Empty, FormActions, FormMessage, FormSection, Page } from "@/components/ui";
+import { Empty, FormActions, FormMessage, FormSection, Page, Select } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { useUnsavedGuard } from "@/hooks/useUnsavedGuard";
 import { getMe } from "@/lib/audit";
@@ -46,7 +46,7 @@ export function EvidenceFormPage({ id }: { id?: string }) {
       <div className="scroll rec-scroll"><form className="rec-form" onSubmit={submit} noValidate>
         <FormSection n={1} title="Evidence" note="What it is and what kind of record.">
           <div className="field"><label htmlFor="ev-name">Name <Req /></label><input ref={ref} className="input" id="ev-name" maxLength={160} value={name} onChange={(x) => setName(x.target.value)} placeholder="e.g. Access review Q4 sign-off" aria-invalid={!!err} aria-describedby={err ? "ev-err" : undefined} /></div>
-          <div className="field"><label htmlFor="ev-type">Type</label><select className="select" id="ev-type" value={type} onChange={(x) => setType(x.target.value)}>{svc.EVIDENCE_TYPES.map((t) => <option key={t}>{t}</option>)}</select></div>
+          <div className="field"><label htmlFor="ev-type">Type</label><Select id="ev-type" value={type} onChange={(x) => setType(x.target.value)}>{svc.EVIDENCE_TYPES.map((t) => <option key={t}>{t}</option>)}</Select></div>
         </FormSection>
         <FormSection n={2} title="Controls it supports" note="A control's owner can set it to Pass only with evidence linked here and accepted by someone else. Changing the links sends accepted evidence back to review.">
           <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}><legend className="vh">Controls it supports</legend>
