@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Empty, FormActions, FormMessage, FormSection, Page } from "@/components/ui";
+import { Empty, FormActions, FormMessage, FormSection, Page, Select } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { useUnsavedGuard } from "@/hooks/useUnsavedGuard";
 import { sodMessage } from "@/lib/approvalFlow";
@@ -40,7 +40,7 @@ export function InviteFormPage() {
           <div className="field"><label htmlFor="ti-email">Work email <span style={{ color: "var(--bad-ink)" }}>*</span></label><input ref={ref} className="input" id="ti-email" type="email" maxLength={254} autoComplete="off" spellCheck={false} placeholder="name@company.example" value={email} onChange={(e) => setEmail(e.target.value)} aria-invalid={!!err} aria-describedby={err ? "ti-err" : undefined} /></div>
         </FormSection>
         <FormSection n={2} title="Role" note="What they can reach once they accept.">
-          <div className="field"><label htmlFor="ti-role">Role</label><select className="select" id="ti-role" value={role} onChange={(e) => setRole(e.target.value)}>{svc.USER_ROLES.map((r) => <option key={r}>{r}</option>)}</select></div>
+          <div className="field"><label htmlFor="ti-role">Role</label><Select id="ti-role" value={role} onChange={(e) => setRole(e.target.value)}>{svc.USER_ROLES.map((r) => <option key={r}>{r}</option>)}</Select></div>
           {svc.isPrivilegedRole(role) ? <p className="field help" role="status">A privileged role needs approval from a second admin before the invitation is sent.</p> : null}
         </FormSection>
         {err ? <FormMessage id="ti-err">{err}</FormMessage> : null}

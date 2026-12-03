@@ -4,7 +4,7 @@
 import { useState } from "react";
 import { ExplainCard } from "@/components/kit/ExplainCard";
 import { explainRisk } from "@/lib/insights";
-import { Chip, Icon, StatusChip, Stepper, Empty, When, RecordStamps } from "@/components/ui";
+import { Chip, Icon, StatusChip, Stepper, Empty, When, RecordStamps, Select } from "@/components/ui";
 import { openActivity, useCanSeeActivity } from "@/components/kit/ActivityPanel";
 import { stampsOf } from "@/services/activity";
 import { API_ON } from "@/lib/rbac";
@@ -55,7 +55,7 @@ function AcceptForm({ id, needAuth, scRes, block, onDone }: { id: string; needAu
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <label className="field" style={{ flex: "1 1 150px", margin: 0 }}><span className="flab">Board decision reference</span><input className="input" id="rk-bd-ref" maxLength={20} placeholder="BRD-2026-04" disabled={off} value={ref} onChange={(e) => setRef(e.target.value)} /></label>
             <label className="field" style={{ flex: "1 1 140px", margin: 0 }}><span className="flab">Decision date</span><input className="input" type="date" id="rk-bd-date" disabled={off} value={date} onChange={(e) => setDate(e.target.value)} /></label>
-            <label className="field" style={{ flex: "1 1 170px", margin: 0 }}><span className="flab">Approving body</span><select className="select" id="rk-bd-body" disabled={off} value={body} onChange={(e) => setBody(e.target.value)}>{BOARD_BODIES.map((b) => <option key={b}>{b}</option>)}</select></label>
+            <label className="field" style={{ flex: "1 1 170px", margin: 0 }}><span className="flab">Approving body</span><Select id="rk-bd-body" disabled={off} value={body} onChange={(e) => setBody(e.target.value)}>{BOARD_BODIES.map((b) => <option key={b}>{b}</option>)}</Select></label>
           </div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
             <label className="field" style={{ flex: "2 1 220px", margin: 0 }}><span className="flab">Minutes reference or file name</span><input className="input" id="rk-bd-min" maxLength={120} disabled={off || !!file} value={file ? safeFileName(file.name) : minutes} onChange={(e) => setMinutes(e.target.value)} /></label>
@@ -65,7 +65,7 @@ function AcceptForm({ id, needAuth, scRes, block, onDone }: { id: string; needAu
         </>
       ) : (
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <label className="field" style={{ flex: "1 1 160px", margin: 0 }}><span className="flab">Accepting authority</span><select className="select" id="rk-acc-auth" disabled={off} value={by} onChange={(e) => setBy(e.target.value)}>{AUTHS.map((a) => <option key={a}>{a}</option>)}</select></label>
+          <label className="field" style={{ flex: "1 1 160px", margin: 0 }}><span className="flab">Accepting authority</span><Select id="rk-acc-auth" disabled={off} value={by} onChange={(e) => setBy(e.target.value)}>{AUTHS.map((a) => <option key={a}>{a}</option>)}</Select></label>
         </div>
       )}
       <label className="field" style={{ flex: "0 0 auto", margin: 0, maxWidth: 220 }}><span className="flab">Valid until (max 12 months)</span><input className="input" type="date" id="rk-acc-until" disabled={off} value={until} onChange={(e) => setUntil(e.target.value)} /></label>
@@ -122,8 +122,8 @@ function ScoreCard({ id, label, lk, ik, was, fl, fi, canEdit, onSet }: { id: str
     <div style={{ border: "1px solid var(--line)", borderRadius: 12, padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}><strong style={{ fontSize: ".8125rem" }}>{label}</strong><BandPill score={lk * ik} /></div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-        <label className="field" style={{ margin: 0 }}><span className="flab">Likelihood</span><select className="select" id={`${id}-${fl}`} value={lk} disabled={!canEdit} onChange={(e) => onSet(fl, Number(e.target.value))}>{[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n} · {Lb[n - 1]}</option>)}</select>{hint(lk, was.lk)}</label>
-        <label className="field" style={{ margin: 0 }}><span className="flab">Impact</span><select className="select" id={`${id}-${fi}`} value={ik} disabled={!canEdit} onChange={(e) => onSet(fi, Number(e.target.value))}>{[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n} · {Ib[n - 1]}</option>)}</select>{hint(ik, was.ik)}</label>
+        <label className="field" style={{ margin: 0 }}><span className="flab">Likelihood</span><Select id={`${id}-${fl}`} value={lk} disabled={!canEdit} onChange={(e) => onSet(fl, Number(e.target.value))}>{[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n} · {Lb[n - 1]}</option>)}</Select>{hint(lk, was.lk)}</label>
+        <label className="field" style={{ margin: 0 }}><span className="flab">Impact</span><Select id={`${id}-${fi}`} value={ik} disabled={!canEdit} onChange={(e) => onSet(fi, Number(e.target.value))}>{[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n} · {Ib[n - 1]}</option>)}</Select>{hint(ik, was.ik)}</label>
       </div>
     </div>
   );
@@ -337,9 +337,9 @@ export default function RiskDetail({ id }: { id: string }) {
           )) : <div style={{ fontSize: ".8125rem", color: "var(--bad-ink)" }}>No platform control mapped. Map at least one before approval.</div>}
           {canEdit ? (
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 6 }}>
-              <select className="select" id="rk-mapsel" aria-label="Map a control" style={{ flex: "1 1 220px" }} value={mapSel} onChange={(e) => setMapSel(e.target.value)}>
+              <Select id="rk-mapsel" aria-label="Map a control" boxStyle={{ flex: "1 1 220px" }} value={mapSel} onChange={(e) => setMapSel(e.target.value)}>
                 <option value="">Map a control…</option>{mapOpts.map((c) => <option key={c.id} value={c.id}>{c.id} — {c.title}</option>)}
-              </select>
+              </Select>
               <button className="btn btn-secondary sm" onClick={doMap}>Map control</button>
             </div>
           ) : null}

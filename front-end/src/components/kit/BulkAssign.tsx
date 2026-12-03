@@ -2,7 +2,7 @@
    choice, runs the action (services/bulk.ts: the server applies each record's own rules) and then shows what happened to each record, so a
    partial result is never mistaken for a full one. */
 import { useState } from "react";
-import { Icon } from "@/components/ui";
+import { Icon, Select } from "@/components/ui";
 import { LayerFoot, type LayerApi } from "@/hooks/useLayer";
 import { useMembers } from "@/components/kit/MemberSelect";
 import { apiMessage } from "@/components/kit/serverRequests";
@@ -65,9 +65,9 @@ function BulkAssign({ spec, close, toast }: { spec: BulkAssignSpec; close: () =>
     <div data-testid="bulk-form">
       <p className="field help" style={{ marginTop: 0 }}>Each of the {spec.ids.length} selected {spec.noun} is checked on its own, with the same rules as changing it one by one; you see the result for each.</p>
       {spec.pick ? (
-        <div className="field"><label htmlFor="bulk-who">{spec.pick.label}</label><select className="select" id="bulk-who" value={who} onChange={(e) => { setWho(e.target.value); setErr(""); }} aria-describedby={spec.pick.help ? "bulk-who-help" : undefined}>
+        <div className="field"><label htmlFor="bulk-who">{spec.pick.label}</label><Select id="bulk-who" value={who} onChange={(e) => { setWho(e.target.value); setErr(""); }} aria-describedby={spec.pick.help ? "bulk-who-help" : undefined}>
           <option value="">Choose a person</option>
-          {API_ON ? members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>) : spec.pick.demoPeople.map((p) => <option key={p} value={p}>{p}</option>)}</select>
+          {API_ON ? members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>) : spec.pick.demoPeople.map((p) => <option key={p} value={p}>{p}</option>)}</Select>
           {spec.pick.help ? <p className="field help" id="bulk-who-help">{spec.pick.help}</p> : null}</div>) : null}
       {spec.name ? <div className="field"><label htmlFor="bulk-name">{spec.name.label}</label><input className="input" id="bulk-name" maxLength={120} placeholder={spec.name.placeholder} value={name} onChange={(e) => setName(e.target.value)} /></div> : null}
       {spec.reason ? <div className="field"><label htmlFor="bulk-reason">Reason (at least {REASON_MIN} characters)</label><textarea className="input" id="bulk-reason" rows={2} maxLength={300} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} /></div> : null}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Icon } from "@/components/ui";
+import { Icon, Select } from "@/components/ui";
 import { ELEV_DURATIONS, ELEV_FAIL, ELEV_MAX_MIN, ELEV_REASON_MAX, ELEV_REASON_MIN, validTicket, useElevation } from "@/lib/elevation";
 import { clampText } from "@/lib/security";
 import { useLayer } from "@/hooks/useLayer";
@@ -68,7 +68,7 @@ export function RequestElevation() {
             </div>
             <div className="field" style={{ maxWidth: 220 }}>
               <label htmlFor="elMins">Duration (maximum {ELEV_MAX_MIN} minutes)</label>
-              <select className="select" id="elMins" value={mins} onChange={(e) => setMins(Number(e.target.value))}>{ELEV_DURATIONS.map((m) => <option key={m} value={m}>{m} minutes</option>)}</select>
+              <Select id="elMins" value={mins} onChange={(e) => setMins(Number(e.target.value))}>{ELEV_DURATIONS.map((m) => <option key={m} value={m}>{m} minutes</option>)}</Select>
             </div>
             <div><button className="btn btn-primary" onClick={next}><Icon name="shieldcheck" />Continue to hardware key</button></div>
           </>

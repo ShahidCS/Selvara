@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { DataTable, Icon, KpiStrip, KpiTile, Page, Segmented, type DTColumn, Person } from "@/components/ui";
+import { DataTable, Icon, KpiStrip, KpiTile, Page, Segmented, type DTColumn, Person, Select } from "@/components/ui";
 import { DATA } from "@/lib/data";
 import { useApp, useData } from "@/lib/store";
 import { useGo, useRoute } from "@/lib/route";
@@ -122,9 +122,9 @@ function RequestsView({ seg }: { seg: React.ReactNode }) {
       </KpiStrip>
       {role.replace(/\d+$/, "") === "admin" ? (
         <div className="field" style={{ maxWidth: 360 }}><label htmlFor="er-remind">Reminder before the due date</label>
-          <select className="select" id="er-remind" value={days} onChange={(e) => void change(Number(e.target.value))} aria-describedby="er-remind-help">
+          <Select id="er-remind" value={days} onChange={(e) => void change(Number(e.target.value))} aria-describedby="er-remind-help">
             {Array.from({ length: ER_REMINDER.max - ER_REMINDER.min + 1 }, (_, i) => i + ER_REMINDER.min).map((v) => <option key={v} value={v}>{v === 0 ? "No reminder" : `${v} day${v === 1 ? "" : "s"} before`}</option>)}
-          </select>
+          </Select>
           <p className="field help" id="er-remind-help">The assignee is reminded in Selvara and by email. Once the deadline has passed, the requester and the control owner are told.</p></div>
       ) : null}
       {role.replace(/\d+$/, "") === "admin" ? <OverdueSetting /> : null}

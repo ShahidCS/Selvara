@@ -313,6 +313,19 @@ main#content{grid-area:main;min-width:0;min-height:0;overflow:hidden;display:fle
 .input[aria-invalid="true"]:focus,.select[aria-invalid="true"]:focus,textarea[aria-invalid="true"]:focus{box-shadow:0 0 0 3px var(--bad-bg)}
 .input::placeholder,textarea::placeholder{color:var(--faint);opacity:1;font-style:italic} /* F4: a placeholder never reads as a value */
 .input[readonly]{background:var(--surface-2);color:var(--muted);cursor:default}
+/* WS8 (owner decision D11): Select (components/ui/Select.tsx), the kit's one native select. The wrapper owns the size and the select fills it;
+   the browser's arrow is removed and the kit's chevron (the one SelectList draws) sits in a gutter that the text box ends before, so a long
+   choice ends in an ellipsis instead of running under it. Logical properties: it mirrors in a right-to-left page. */
+.sel{position:relative;display:block;width:100%;max-width:100%;min-width:0}
+.sel-inline{display:inline-block;width:auto;vertical-align:middle}
+.sel>select.select{display:block;width:100%;max-width:none;margin:0;appearance:none;-webkit-appearance:none;-moz-appearance:none;padding-block:0;padding-inline:11px calc(11px + 16px + var(--space-2));text-overflow:ellipsis;white-space:nowrap;overflow:hidden;cursor:pointer}
+.sel-inline>select.select{width:auto}
+.sel-chev{position:absolute;inset-inline-end:11px;top:50%;width:16px;height:16px;margin-top:-8px;color:var(--muted);pointer-events:none}
+.sel-sm>select.select{height:1.75rem;padding-inline:8px calc(8px + 14px + var(--space-1));font-size:.78125rem}
+.sel-sm>.sel-chev{inset-inline-end:8px;width:14px;height:14px;margin-top:-7px}
+/* disabled, the same for SelectList's button: the subtle surface, the quiet edge, the muted text, the not-allowed cursor; hover leaves it */
+.sel>select.select:disabled,.lb-btn:disabled{background:var(--surface-2);color:var(--muted);border-color:var(--line);cursor:not-allowed;opacity:1}
+@media (forced-colors:active){.sel-chev{color:CanvasText}.sel>select.select:disabled+.sel-chev{color:GrayText}}
 .linkbtn{font:inherit;background:none;border:0;padding:0;cursor:pointer;color:var(--accent-ink)}
 /* a link inside running text needs a cue besides colour (WCAG 1.4.1) */
 .linkbtn.inline{text-decoration:underline;text-underline-offset:3px}
@@ -1399,7 +1412,7 @@ pre code{background:none;border:0;padding:0;white-space:pre}
    collapse with the sign-in page's own spacing. */
 form:not(.rec-form):not([style*="gap"])>.field+*,form:not(.rec-form):not([style*="gap"])>p+.field{margin-top:12px}
 /* A form's text runs the full width of its card; only its inputs, selects, option buttons and button rows keep a readable width. */
-.fields-cap .input,.fields-cap .select,.fields-cap textarea,.fields-cap .btngrp{max-width:640px}
+.fields-cap .input,.fields-cap .select,.fields-cap .sel,.fields-cap textarea,.fields-cap .btngrp{max-width:640px}
 .fields-cap .seg{width:fit-content;max-width:100%}
 /* Hand-built tab bars (.seg with role="tablist") behave like .tabs: one line that scrolls sideways on a phone instead of wrapping. */
 .seg[role="tablist"]{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}

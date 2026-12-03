@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { useState, useSyncExternalStore } from "react";
-import { Empty, Icon, StatusChip, Table } from "@/components/ui";
+import { Empty, Icon, StatusChip, Table, Select } from "@/components/ui";
 import { openRequestEvidence } from "@/components/kit/EvidenceRequestForm";
 import { requestPath } from "@/services/evidenceRequests";
 import type { LayerApi } from "@/components/shell/LayerProvider";
@@ -36,9 +36,9 @@ function ShareAdd({ L, id, kind, have }: { L: LayerApi; id: string; kind: svc.Sh
       <div className="field" style={{ margin: 0, flex: "1 1 160px" }}><label htmlFor={`sh-q-${kind}`}>{`Search ${k.label.toLowerCase()}`}</label>
         <input className="input" id={`sh-q-${kind}`} type="search" maxLength={80} placeholder="ID or name" value={q} onChange={(e) => setQ(e.target.value)} /></div>
       <div className="field" style={{ margin: 0, flex: "2 1 220px" }}><label htmlFor={`sh-pick-${kind}`}>{`${k.label} to share`}</label>
-        <select className="select" id={`sh-pick-${kind}`} value={chosen} onChange={(e) => setPick(e.target.value)} disabled={!opts.length}>
+        <Select id={`sh-pick-${kind}`} value={chosen} onChange={(e) => setPick(e.target.value)} disabled={!opts.length}>
           {opts.length ? opts.map((x) => <option key={x.id} value={x.id}>{x.id} — {k.name(x)}</option>) : <option value="">Nothing to add</option>}
-        </select></div>
+        </Select></div>
       <button className="btn btn-secondary sm" disabled={!chosen} onClick={share}><Icon name="plus" />Share {k.one}</button>
     </div>
   );
@@ -60,9 +60,9 @@ function SnapshotShare({ L, a, editable, canManage }: { L: LayerApi; a: any; edi
       {editable ? (
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end", margin: "0 0 10px" }}>
           <div className="field" style={{ margin: 0, flex: "2 1 220px" }}><label htmlFor="sh-pick-snapshots">Snapshot to share</label>
-            <select className="select" id="sh-pick-snapshots" value={chosen} onChange={(e) => setPick(e.target.value)} disabled={!opts.length}>
+            <Select id="sh-pick-snapshots" value={chosen} onChange={(e) => setPick(e.target.value)} disabled={!opts.length}>
               {opts.length ? opts.map((s) => <option key={s.id} value={s.id}>{s.id} — {s.at} · {s.count} risks · {s.scope}</option>) : <option value="">Nothing to add</option>}
-            </select></div>
+            </Select></div>
           <button className="btn btn-secondary sm" disabled={!chosen} onClick={() => set(chosen, true)}><Icon name="plus" />Share snapshot</button>
         </div>
       ) : null}

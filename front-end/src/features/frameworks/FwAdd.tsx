@@ -1,4 +1,4 @@
-import { Chip, FormMessage, Icon, Table } from "@/components/ui";
+import { Chip, FormMessage, Icon, Table, Select } from "@/components/ui";
 import { DATA } from "@/lib/data";
 import { useModState } from "@/lib/store";
 import { REQ_PAGE, fwCanAdmin } from "@/lib/frameworks";
@@ -57,7 +57,7 @@ export function FwAdd({ onAdded }: { onAdded: (id: string) => void }) {
         <div className="field" style={{ margin: 0 }}><label htmlFor="fa-short">Short name <Req /></label><input className="input" id="fa-short" required value={A.short} onChange={(e) => set({ short: e.target.value })} {...inv("short")} />{errLine("short")}</div>
         <label className="field" style={{ margin: 0 }}><span className="flab">Full name</span><input className="input" value={A.fname} onChange={(e) => set({ fname: e.target.value })} /></label>
         <label className="field" style={{ margin: 0 }}><span className="flab">Version</span><input className="input" value={A.version} onChange={(e) => set({ version: e.target.value })} placeholder="2024" /></label>
-        <label className="field" style={{ margin: 0 }}><span className="flab">Kind</span><select className="select" value={A.kind} onChange={(e) => set({ kind: e.target.value })}>{["Standard", "Framework", "Regulation"].map((k) => <option key={k}>{k}</option>)}</select></label>
+        <label className="field" style={{ margin: 0 }}><span className="flab">Kind</span><Select value={A.kind} onChange={(e) => set({ kind: e.target.value })}>{["Standard", "Framework", "Regulation"].map((k) => <option key={k}>{k}</option>)}</Select></label>
         <label className="field" style={{ margin: 0 }}><span className="flab">Region</span><input className="input" value={A.region} onChange={(e) => set({ region: e.target.value })} placeholder="Global" /></label>
       </div>
       <div className="field" style={{ margin: 0 }}><label htmlFor="fa-text">Requirements, one per line <Req /></label><textarea className="input" id="fa-text" required rows={6} maxLength={60300} style={{ resize: "vertical" }} value={A.text} onChange={(e) => set({ text: e.target.value })} {...inv("text")} />{errLine("text")}</div>

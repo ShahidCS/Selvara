@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Empty, FormActions, FormSection, Icon, Page, Person, SeverityBars } from "@/components/ui";
+import { Empty, FormActions, FormSection, Icon, Page, Person, SeverityBars, Select } from "@/components/ui";
 import { DATA } from "@/lib/data";
 import { useLayer } from "@/hooks/useLayer";
 import { useUnsavedGuard } from "@/hooks/useUnsavedGuard";
@@ -72,10 +72,10 @@ export function IssueFormPage({ id }: { id?: string }) {
           </FormSection>
           <FormSection n={2} title="Ownership and timing" note="How serious it is, who fixes it and by when.">
             <div className="grid2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-              <div className="field"><label htmlFor="is-sev">Severity</label><select className="select" id="is-sev" disabled={!!coreWhy} value={sev} onChange={(e) => setSev(e.target.value)}>{svc.ISSUE_SEVS.map((s) => <option key={s}>{s}</option>)}</select></div>
+              <div className="field"><label htmlFor="is-sev">Severity</label><Select id="is-sev" disabled={!!coreWhy} value={sev} onChange={(e) => setSev(e.target.value)}>{svc.ISSUE_SEVS.map((s) => <option key={s}>{s}</option>)}</Select></div>
               {API_ON ? (coreWhy ? <div className="field"><label htmlFor="is-owner">Owner</label><input className="input" id="is-owner" disabled value={String(i?.owner ?? "")} readOnly /></div>
                 : <MemberSelect id="is-owner" value={owner || myMemberId(members)} onChange={setOwner} />)
-                : <div className="field"><label htmlFor="is-owner">Owner</label><select className="select" id="is-owner" disabled={!!coreWhy} value={owner} onChange={(e) => setOwner(e.target.value)}>{ownerOpts.map((o) => <option key={o}>{o}</option>)}</select></div>}
+                : <div className="field"><label htmlFor="is-owner">Owner</label><Select id="is-owner" disabled={!!coreWhy} value={owner} onChange={(e) => setOwner(e.target.value)}>{ownerOpts.map((o) => <option key={o}>{o}</option>)}</Select></div>}
             </div>
             <div className="field"><label htmlFor="is-due">Due date</label><input className="input" type="date" id="is-due" disabled={!!coreWhy} value={due} onChange={(e) => setDue(e.target.value)} aria-invalid={!!err && errAt === "due"} aria-describedby={err && errAt === "due" ? "is-err" : undefined} />
               {err && errAt === "due" ? <p className="errmsg" id="is-err" role="alert" style={{ margin: "4px 0 0" }}><Icon name="alert" /><span>{err}</span></p> : null}</div>

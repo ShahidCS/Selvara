@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Icon, KvCard, Segmented } from "@/components/ui";
+import { Icon, KvCard, Segmented, Select } from "@/components/ui";
 import { isBrand, type BrandId } from "@/lib/brand";
 import { useLayer } from "@/hooks/useLayer";
 import { wsLog } from "@/lib/audit";
@@ -50,8 +50,8 @@ export function SettingsTab({ manage }: { manage: boolean }) {
       <div className="sectitle" style={{ marginTop: 0 }}>Review cycles, appetite and SLAs</div>
       {manage ? <p className="field help" style={{ margin: "0 0 8px" }}>Each setting on this tab applies as soon as you change it (text fields when you leave them or press Enter).</p> : null}
       <div className="grid2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-        <div className="field"><label htmlFor="ts-cycle">Access/control review cycle</label><select className="select" id="ts-cycle" disabled={!manage} value={T.reviewCycle} onChange={(e) => pick("reviewCycle", e.target.value, svc.REVIEW_CYCLES, "Review cycle")}>{svc.REVIEW_CYCLES.map((x) => <option key={x}>{x}</option>)}</select></div>
-        <div className="field"><label htmlFor="ts-app">Risk appetite</label><select className="select" id="ts-app" disabled={!manage} value={T.appetite} onChange={(e) => pick("appetite", e.target.value, svc.APPETITES, "Appetite")}>{svc.APPETITES.map((x) => <option key={x}>{x}</option>)}</select></div>
+        <div className="field"><label htmlFor="ts-cycle">Access/control review cycle</label><Select id="ts-cycle" disabled={!manage} value={T.reviewCycle} onChange={(e) => pick("reviewCycle", e.target.value, svc.REVIEW_CYCLES, "Review cycle")}>{svc.REVIEW_CYCLES.map((x) => <option key={x}>{x}</option>)}</Select></div>
+        <div className="field"><label htmlFor="ts-app">Risk appetite</label><Select id="ts-app" disabled={!manage} value={T.appetite} onChange={(e) => pick("appetite", e.target.value, svc.APPETITES, "Appetite")}>{svc.APPETITES.map((x) => <option key={x}>{x}</option>)}</Select></div>
         <div className="field"><label htmlFor="ts-sla">Standard remediation SLA</label><input className="input" id="ts-sla" maxLength={40} readOnly={!manage} value={sla} onChange={(e) => setSla(e.target.value)} onBlur={() => commit("controlSla", sla)} onKeyDown={enter("controlSla", sla)} /></div>
         <div className="field"><label htmlFor="ts-crit">Critical remediation SLA</label><input className="input" id="ts-crit" maxLength={40} readOnly={!manage} value={crit} onChange={(e) => setCrit(e.target.value)} onBlur={() => commit("critSla", crit)} onKeyDown={enter("critSla", crit)} /></div>
       </div>
