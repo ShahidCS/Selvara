@@ -3,7 +3,9 @@
    work cannot get a second one; ending a membership and reading one for the person acting join the unit of work instead (Db.within). With a
    pool of two: an audit entry for the same company, written on a second connection, waits for the chain lock the unit of work holds until the
    statement time-out, which is how offboarding failed before it joined the unit of work.
-   The Admin Console's platform store (PgPlatStore) on a pool of one: a platform read inside its unit of work cannot get a second connection
+   The Admin Console's platform store (PgPlatStore): once its unit of work wrote into a company's log, an entry for that company on another
+   connection waits for the chain lock (why an approved admin MFA reset emails after its decision commits). On a pool of one: a platform
+   read inside its unit of work cannot get a second connection
    (the billing list read the companies this way); an erasure completes in three steps on one connection, with the database's own check
    still seeing it Scheduled while it is being completed, a cancellation refused meanwhile, and a retry after the person was erased recorded
    without counts (a second erase_person refuses with 55000).
@@ -147,6 +149,16 @@ describe.runIf(!!URL_)("one connection per unit of work (Postgres)", () => {
     const recordOf = async (id: string) => (await admin.query<{ data: ErasureRecord }>("select data from public.platform_records where kind = 'account-erasure' and id = $1", [id])).rows[0].data;
     const statusOfProfile = async (id: string) => (await admin.query<{ status: string }>("select status from public.profiles where id = $1", [id])).rows[0].status;
     const codeOf = async (p: Promise<unknown>) => { try { await p; return "ok"; } catch (e) { return e instanceof UpstreamError ? e.code : e instanceof WsRefused ? `refused ${e.status}` : String(e); } };
+
+    it("a platform unit of work that wrote into a company's log holds that company's chain lock: an entry for it on another connection waits until the time-out", async () => {
+      const db = dbOf(2, 1_500); const ps = new PgPlatStore(db); const started = Date.now();
+      await expect(ps.tx(ivyP, Date.now(), async (t) => {
+        await t.audit("test.platform.first", "the platform's entry in Company A's log (as an approved admin MFA reset writes it)", "Authentication", A);
+        await db.tx({ tenantId: A, userId: alex }, (q) => q.query(auditSql, auditArgs(entry("test.email.sent")))); // as the email's entry, written by the REST store
+      })).rejects.toThrow();
+      expect(Date.now() - started).toBeGreaterThanOrEqual(1_400);
+      expect((await admin.query("select count(*)::int as n from public.audit_log where action in ('test.platform.first', 'test.email.sent')")).rows[0].n).toBe(0); // neither committed
+    });
 
     it("with one connection, a platform read inside a platform store unit of work cannot get a second one; read before it, it works", async () => {
       const { ps, plat } = services(dbOf(1));
