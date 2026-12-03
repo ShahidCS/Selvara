@@ -5,7 +5,7 @@ import { MemoryDirectory } from "@/server/directory";
 import { MemoryPlatform } from "@/server/platform";
 import { MemorySupport } from "@/server/support";
 import { MemoryWsStore, type Actor } from "@/server/ws/store";
-import { SWEEP_MAX } from "@/server/ws/common";
+import { onCommitted, SWEEP_MAX } from "@/server/ws/common";
 import { MemoryFileStore } from "@/server/ws/files";
 import { compose, type MailMessage } from "@/server/mail";
 import type { Deps } from "@/server/types";
@@ -19,7 +19,7 @@ import { DELEGATION_PATH, delegationExtendBlock, delegationExtendRoom, delegatio
    it, against the in-memory stand-ins. Synthetic people and companies only. */
 const ORIGIN = "https://app.example.test"; const PW = "Lantern-orbit-Quince-71"; const DAY = 86_400_000;
 let clock = 1_800_000_000_000; let d: Deps; let auth: MemoryAuth; let store: MemoryStore; let dir: MemoryDirectory; let ACME = ""; let OTHER = ""; let mail: MailMessage[] = [];
-const used = new Map<string, number>();
+const used = new Map<string, number>(); const seen: string[] = [];
 beforeEach(() => {
   clock = 1_800_000_000_000; used.clear(); mail = []; auth = new MemoryAuth(() => clock); store = new MemoryStore(() => clock); dir = new MemoryDirectory(store);
   const plat = new MemoryPlatform(store, dir);
@@ -241,6 +241,15 @@ describe("WS1: the delegate and every other admin or owner are told, in the app 
     expect(recorded()).toHaveLength(n); expect(ran()).toHaveLength(n); expect(emailed()).toBe(3 * n); // told once
     expect(ran()).not.toContain("Old From"); // recorded before this change: never told now
     expect(mail.filter((m) => m.subject.startsWith("Delegation ran out")).map((m) => m.text).join("\n")).not.toMatch(/Old From/);
+  });
+  it("every after-commit listener sees what the change audited, whatever order the listeners were registered in", async () => {
+    // registered here, after the route modules' own listeners (outgoing webhooks among them), and given its own copy of the entries
+    onCommitted(async (_d, a) => { seen.push(...(a.committed ?? []).map((x) => x.action)); a.committed = []; });
+    const { jordan, casey, owen } = await team();
+    seen.length = 0; await createOk(jordan, casey);
+    expect(seen).toContain("delegation.created");
+    seen.length = 0; await createOk(owen, jordan); // a listener that empties its copy leaves the others' entries as they were
+    expect(seen).toContain("delegation.created");
   });
   it("the email holds only the two names, the end time and the link: never the reason", async () => {
     const { jordan, casey } = await team();

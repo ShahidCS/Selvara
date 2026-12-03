@@ -26,7 +26,8 @@ export const txt = (v: unknown, max = 500) => str(v, max * 2).trim().slice(0, ma
 
 const afterCommit: ((d: Deps, a: Actor) => Promise<void>)[] = [];
 /** Runs after a route's changes committed, with what was audited (outgoing webhooks, server/ws/webhooks.ts; Trust Center update emails,
- *  server/trustpublic.ts). Each listener once per module load. */
+ *  server/trustpublic.ts; delegation expiry notices, server/ws/delegation.ts). Each listener once per module load, each with its own copy of
+ *  the committed entries. */
 export const onCommitted = (fn: (d: Deps, a: Actor) => Promise<void>) => { if (!afterCommit.includes(fn)) afterCommit.push(fn); };
 /** A workspace route: a member of the session's company whose role may open `mod`. Refusals from rules and stale copies become answers. */
 /** EDGE-18: the version the person loaded of the record named in the path (the id after the module), if the screen sent it. */
@@ -41,7 +42,9 @@ export function wsRoute(h: WsHelpers, mod: string | null, fn: WsHandler): H {
     const actor: Actor = { id: c.p.id, name: c.p.person, role: c.a.role, tenantId: c.a.company.id, ip: r.ip, tz: validTimeZone(r.headers["x-time-zone"]), expect: expectedVersion(r), committed: [], ...(r.capped ? { capped: r.capped } : {}) };
     try {
       const out = await fn(d, r, { ...c, actor });
-      if (actor.committed?.length) for (const fn of afterCommit) await fn(d, actor).catch(() => undefined); // never fails the change itself
+      // never fails the change itself; each listener gets its own copy of the entries, so none depends on the order listeners were registered in
+      const done = actor.committed ?? [];
+      if (done.length) for (const fn of afterCommit) await fn(d, { ...actor, committed: [...done] }).catch(() => undefined);
       return out;
     }
     catch (e) {
