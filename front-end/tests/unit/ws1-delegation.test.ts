@@ -56,6 +56,8 @@ async function team() {
 }
 const body = <T,>(r: Res) => r.body as T;
 const logged = (action: string) => store.auditLog.filter((x) => x.action === action);
+/** WS6: a decision is taken on the version served to the person, naming the hash it was shown. */
+const review = async (who: Who, id: string) => body<{ hash: string }>(await call("POST", `ws/policies/${id}/review`, {}, who.cookie)).hash;
 const noticesOf = (who: Who) => store.notices.filter((n) => n.userId === who.id && /delegat/i.test(n.text));
 /** Signs the person in again (a jump of the clock past the idle or absolute limit ends their session). */
 async function again(who: Who): Promise<Who> {
@@ -146,8 +148,8 @@ describe("WS1: who may delegate, and to whom", () => {
     expect((await call("POST", `ws/policies/${pol}/submit`, { approverId: jordan.id }, owen.cookie)).status).toBe(200);
     const sam = await member("sam@northwind.example", "admin", "Sam Reed");
     await createOk(owen, sam); // Owen (the author) cannot approve anyway; Sam gains nothing over Jordan's slot
-    expect((await call("POST", `ws/policies/${pol}/approve`, { reason: "Approving through a chain" }, sam.cookie)).status).toBe(403);
-    expect((await call("POST", `ws/policies/${pol}/approve`, { reason: "Approving as Jordan's delegate" }, casey.cookie)).status).toBe(200); // the direct delegate can
+    expect((await call("POST", `ws/policies/${pol}/approve`, { reason: "Approving through a chain", hash: await review(sam, pol) }, sam.cookie)).status).toBe(403);
+    expect((await call("POST", `ws/policies/${pol}/approve`, { reason: "Approving as Jordan's delegate", hash: await review(casey, pol) }, casey.cookie)).status).toBe(200); // the direct delegate can
     expect(logged("policy.approved")[0]).toMatchObject({ actorId: casey.id, onBehalfOf: jordan.id });
   });
 });
@@ -300,11 +302,12 @@ describe("WS1: every action under a delegation is recorded as on behalf of the d
     await createOk(casey, owen);
     const pol = body<{ id: string }>(await call("POST", "ws/policies", { name: "Access policy", body: "Review quarterly" }, jordan.cookie)).id;
     await call("POST", `ws/policies/${pol}/submit`, { approverId: casey.id }, jordan.cookie);
-    expect((await call("POST", `ws/policies/${pol}/return`, { reason: "Please add the review cadence" }, owen.cookie)).status).toBe(200);
+    expect((await call("POST", `ws/policies/${pol}/return`, { reason: "Please add the review cadence", hash: await review(owen, pol) }, owen.cookie)).status).toBe(200);
     expect(logged("policy.returned").at(-1)).toMatchObject({ actorId: owen.id, onBehalfOf: casey.id });
     await call("POST", `ws/policies/${pol}/submit`, { approverId: casey.id }, jordan.cookie);
-    expect((await call("POST", `ws/policies/${pol}/approve`, { reason: "Reviewed against ISO A.5.15" }, owen.cookie)).status).toBe(200);
-    expect((await call("POST", `ws/policies/${pol}/publish`, {}, owen.cookie)).status).toBe(200);
+    const h = await review(owen, pol);
+    expect((await call("POST", `ws/policies/${pol}/approve`, { reason: "Reviewed against ISO A.5.15", hash: h }, owen.cookie)).status).toBe(200);
+    expect((await call("POST", `ws/policies/${pol}/publish`, { hash: h }, owen.cookie)).status).toBe(200);
     for (const action of ["policy.approved", "policy.published"]) expect(logged(action).at(-1), action).toMatchObject({ actorId: owen.id, onBehalfOf: casey.id });
   });
   it("the delegation's own changes are audited with the record and the values before and after, at server time", async () => {

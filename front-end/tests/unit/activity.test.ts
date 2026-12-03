@@ -93,7 +93,8 @@ describe("structured audit entries (0024)", () => {
     const p = body<{ id: string }>(await call("POST", "ws/policies", { name: "Backup policy", body: "Back up daily" }, jordan.cookie)).id;
     await call("POST", `ws/policies/${p}/submit`, { approverId: casey.id }, jordan.cookie);
     expect(last("policy.submitted")).toMatchObject({ recordKind: "policy", recordId: p, changes: { approverId: { from: null, to: casey.id } } });
-    expect((await call("POST", `ws/policies/${p}/approve`, { reason: "Approved while Casey is away" }, owen.cookie)).status).toBe(200);
+    const read = body<{ hash: string }>(await call("POST", `ws/policies/${p}/review`, {}, owen.cookie)).hash; // WS6: opened first
+    expect((await call("POST", `ws/policies/${p}/approve`, { reason: "Approved while Casey is away", hash: read }, owen.cookie)).status).toBe(200);
     const e = last("policy.approved");
     expect(e).toMatchObject({ actorId: owen.id, onBehalfOf: casey.id, recordKind: "policy", recordId: p });
     expect(Object.entries(e.changes!).some(([k, v]) => k.startsWith("versions[") && v.to === "Approved")).toBe(true);

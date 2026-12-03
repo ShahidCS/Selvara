@@ -1,25 +1,19 @@
-import { Chip, Empty, Facts, When } from "@/components/ui";
+import { Empty, Facts, When } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
-import { getMe, wsLog } from "@/lib/audit";
+import { getMe } from "@/lib/audit";
 import { useData } from "@/lib/store";
-import { SodError } from "@/lib/sod";
-import { ackOf, approvedOn, publishedPolicies, publishedText } from "@/lib/me";
-import { openPolicyAck } from "@/components/kit/PolicyAck";
-import { acknowledge } from "@/services/me";
+import { ackOf, approvedOn, publishedPolicies } from "@/lib/me";
+import { AckChip, openPolicyReader } from "@/components/kit/PolicyViewer";
+import { ackStatusFor } from "@/services/policyReading";
 
-/** Read-only approved versions + per-user acknowledgement. No edit or approve controls here by design. */
+/** Read-only approved versions + per-user acknowledgement. No edit or approve controls here by design. WS6: Read & acknowledge opens the policy
+ *  viewer (the version, its owner and approval date); Acknowledge opens once the text has been read to its end, and the server records it only
+ *  for the version it served to the person. A remark or a concern goes to the policy's owner. */
 export default function PublishedPolicies() {
   useData();
   const L = useLayer();
   const user = getMe().name;
   const pubs = publishedPolicies();
-  /** The policy text opens first; the acknowledgement is recorded only from under it (B2-14). */
-  const ack = (p: { id: string; name: string; ver: string; owner: string }) => openPolicyAck(L, { name: p.name, ver: p.ver, owner: p.owner, text: publishedText(p.id), run: async () => {
-    const a = await acknowledge(user, p.id);
-    if (!a) throw new SodError("This policy is not published, so it cannot be acknowledged.");
-    wsLog("policy.acknowledged", `${p.name} v${a.ver}`, "Policy");
-    return `Acknowledged ${p.name} — recorded with timestamp in the audit log`;
-  } });
   return (
     <section id="library" className="card" aria-labelledby="me-pub-h">
       <div className="c-head"><h2 id="me-pub-h">Published policies</h2><span className="sub r">Read only · approved versions</span></div>
@@ -27,14 +21,15 @@ export default function PublishedPolicies() {
         {pubs.length === 0 ? <Empty compact icon="policies" title="No policies are published yet" /> : (
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 10 }}>
             {pubs.map((p: { id: string; name: string; ver: string; owner: string }) => {
-              const a = ackOf(user, p.id);
+              const a = ackOf(user, p.id); const s = ackStatusFor(user, p.id);
               return (
-                <div key={p.id} style={{ border: "1px solid var(--line)", borderRadius: 10, padding: "12px 14px", display: "flex", flexDirection: "column", gap: 6 }}>
+                <div key={p.id} data-policy={p.id} style={{ border: "1px solid var(--line)", borderRadius: 10, padding: "12px 14px", display: "flex", flexDirection: "column", gap: 6 }}>
                   <div style={{ fontWeight: 600 }}>{p.name}</div>
-                  <Facts items={[["Version", p.ver], ["Owner", p.owner], ["Approved", <When key="ap" at={approvedOn(p.id)} />]]} />
+                  <Facts items={[["Version", p.ver], ["Owner", p.owner], ["Approved", <When key="ap" at={approvedOn(p.id)} />], ["Acknowledged", a ? <When key="ak" at={a.at} /> : null]]} />
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                    <Chip cls={a ? "ok" : "warn"}>{a ? <>Acknowledged <When at={a.at} /></> : "Not acknowledged"}</Chip>
-                    <button className={`btn sm ${a ? "btn-secondary" : "btn-primary"}`} disabled={!!a} onClick={() => ack(p)} aria-label={a ? `${p.name}: done` : `Read & acknowledge ${p.name}`}>{a ? "Done" : "Read & acknowledge"}</button>
+                    <AckChip s={s} />
+                    {/* reading stays open after acknowledging: the text, a remark for the owner, and their answers */}
+                    <button className={`btn sm ${a ? "btn-secondary" : "btn-primary"}`} onClick={() => openPolicyReader(L, p)} aria-label={a ? `Read ${p.name}` : `Read & acknowledge ${p.name}`}>{a ? "Read" : "Read & acknowledge"}</button>
                   </div>
                 </div>
               );

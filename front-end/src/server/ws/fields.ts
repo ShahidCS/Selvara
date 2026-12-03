@@ -114,7 +114,9 @@ export const WS_FIELDS: Readonly<Record<string, Readonly<Record<string, FieldDef
     pendingException: bool("(case when jsonb_typeof(w.data -> 'exceptions') = 'array' then exists (select 1 from jsonb_array_elements(w.data -> 'exceptions') e where (e ->> 'status') = 'Pending') else false end)",
       (d) => elements(d.exceptions).some((e) => isObj(e) && textOf(e.status) === "Pending")),
   },
-  "policy-ack": { policyId: text("policyId", "(w.data ->> 'policyId')"), ver: text("ver", "(w.data ->> 'ver')") },
+  "policy-ack": { policyId: text("policyId", "(w.data ->> 'policyId')"), ver: text("ver", "(w.data ->> 'ver')"), /** WS6: a person's acknowledgements */ userId: text("userId", "(w.data ->> 'userId')") },
+  /** WS6: remarks and concerns, by policy (for its owner) and by writer (My remarks) */
+  "policy-feedback": { policyId: text("policyId", "(w.data ->> 'policyId')"), userId: text("userId", "(w.data ->> 'userId')") },
   risk: {
     ownerId: text("ownerId", "(w.data ->> 'ownerId')"),
     status: text("status", "(w.data ->> 'status')"),

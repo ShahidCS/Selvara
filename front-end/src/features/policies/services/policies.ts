@@ -11,8 +11,10 @@ import { approve as engineApprove, reject as engineReject, requestApproval, getA
 import {
   addBusinessDays, addMonths, eligiblePeople, fmtDay, guard, iAm, isoDay, parseDay, parseIso, personByName, reasonText, roleReason, samePerson, selfReason,
 } from "@/lib/grcSod";
-import { viaApi } from "@/services/http";
-import { wsPatch, wsPost } from "@/services/ws";
+import { apiFetch, apiLive, viaApi } from "@/services/http";
+import { assertReadDemo, carryDemoView, contentHashOf, serveDemo } from "@/services/policyReading";
+import { BINDING_BROKEN, CHANGES_MIN, NOTE_MAX, REJECT_MIN, policyRejectBlock, type PolicyReading } from "@/lib/policyReading";
+import { loadWorkspace, wsPatch, wsPost } from "@/services/ws";
 import { assertNotFrozen, inAuditorScope } from "@/services/audits";
 import { unwindEmergency, unwoundText } from "@/lib/policyEmergency";
 
@@ -28,6 +30,7 @@ export interface PolicyVersion {
   approver?: string; approverRole?: string; submittedAt?: string;
   approvedBy?: string; approvedOnBehalfOf?: string; approvedAt?: string; approvalReason?: string; effective?: string;
   publishedBy?: string; publishedAt?: string; supersededAt?: string;
+  /** WS6: the content hash the approval was given on, and the one published */ approvedHash?: string; publishedHash?: string;
   emergency?: boolean; exceptionId?: string;
   /** An emergency version taken out of force: its retrospective approval was rejected, or not given in time. */
   withdrawn?: "rejected" | "lapsed";
@@ -223,23 +226,98 @@ export function setApprover(id: string, approverName: string) {
   }, () => send<any>("POST", `/policies/${enc(id)}/approver`, { approver: approverName }));
 }
 
-/** Named approver returns a version to draft with remarks, or the owner withdraws it. */
-export function returnToDraft(id: string, reason: string) {
+/* ---------- WS6: a decision is taken on the version read (docs/security/SOD_MATRIX.md section 5) ----------
+   The server records that it served a version to the person (POST ws/policies/:id/review) and refuses a decision that does not name that
+   version's content hash. The demonstration applies the same rules to this tab's records (services/policyReading.ts). */
+
+/** The demonstration's private draft remarks (Save and decide later), per version and person, in memory for this tab only. */
+const DRAFTS = new Map<string, { remarks: string; at: string; hash: string }>();
+const draftKey = (id: string, ver: string) => `${id}:${ver}:${getActor().name.toLowerCase()}`;
+/** The current content hash of the working version (the demonstration only: the server computes its own). */
+const demoHash = async (id: string): Promise<string> => { if (apiLive()) return ""; const w = workVersion(findPolicy(id)); return w ? contentHashOf(w) : ""; };
+/** The version before the working one, for the changes: the latest published or superseded version before it. */
+export function previousOf(p: any, w: PolicyVersion): PolicyVersion | null {
+  const all = (p.versions || []) as PolicyVersion[]; const i = all.indexOf(w);
+  return all.slice(0, i < 0 ? all.length : i).reverse().find((v) => v.status === "Published" || v.status === "Superseded") ?? null;
+}
+
+/** Opens the working version (in review, or approved and waiting to be published) for a decision; records that it was served. Decides nothing. */
+export async function openForReview(id: string): Promise<PolicyReading> {
+  if (apiLive()) return apiFetch<PolicyReading>(`/ws/policies/${enc(id)}/review`, { method: "POST", body: JSON.stringify({}) });
+  const p = need(id); guard(roleReason("opening a policy version for a decision", "admin", "owner"));
+  const w = workVersion(p);
+  if (!w || (w.status !== "In review" && w.status !== "Approved")) throw new SodError("Only a version in review, or approved and waiting to be published, is opened for a decision.");
+  const { hash, at } = await serveDemo(p.id, w); const prev = previousOf(p, w); const d = DRAFTS.get(draftKey(p.id, w.ver));
+  return {
+    mode: "review", id: p.id, name: w.name, ver: w.ver, hash, body: w.body, owner: p.owner, status: w.status, approver: w.approver, submittedAt: w.submittedAt,
+    approvedBy: w.approvedBy, approvedOnBehalfOf: w.approvedOnBehalfOf, approvedAt: w.approvedAt, effective: w.effective,
+    previous: prev ? { ver: prev.ver, name: prev.name, body: prev.body } : null, feedback: [],
+    draft: d ? { remarks: d.remarks, at: d.at, stale: d.hash !== hash } : null,
+    actsAsApprover: !!w.approver && actsAs(w.approver), onBehalfOf: w.approver ? onBehalfOf(w.approver) : null,
+    bindingBroken: !!w.approvedHash && w.approvedHash !== hash, viewedAt: at,
+  };
+}
+
+/** Named approver (or their delegate) asks for changes on the version they read; or the owner withdraws it (nothing to read). */
+export async function returnToDraft(id: string, reason: string, hash?: string) {
+  const now = await demoHash(id);
   return viaApi(() => {
     const p = need(id); assertNotFrozen("policy", id, "policy change"); const w = workVersion(p);
     if (!w || w.status !== "In review") throw new SodError("Only a version in review can be returned to draft.");
     const isApprover = !!w.approver && actsAs(w.approver);
     if (!isApprover) guard(roleReason("returning a policy to draft", "admin", "owner"), isPolicyOwner(p) ? null : "Only the named approver or the policy owner can return it to draft.");
     else guard(selfReason("the author or a last editor cannot act as approver", ...editorsOf(w)));
-    const r = reasonText(reason, 10, "A reason");
-    w.status = "Draft"; w.approver = undefined; w.approverRole = undefined; syncTop(p);
-    log(p, w.ver, isApprover ? "Changes requested" : "Withdrawn from review", r); wsLog("policy.returned", `${p.id} v${w.ver}: ${r}`, "Policy");
+    const r = reasonText(reason, CHANGES_MIN, "A reason");
+    if (isApprover) assertReadDemo(p.id, w.ver, now, hash);
+    const proxy = isApprover && w.approver ? onBehalfOf(w.approver) : null;
+    w.status = "Draft"; w.approver = undefined; w.approverRole = undefined; syncTop(p); if (isApprover) DRAFTS.delete(draftKey(p.id, w.ver));
+    log(p, w.ver, isApprover ? "Changes requested" : "Withdrawn from review", proxy ? `${r} (on behalf of ${proxy}, by delegation)` : r);
+    wsLog("policy.returned", `${p.id} v${w.ver}: ${r}`, "Policy");
     return true;
-  }, () => send<any>("POST", `/policies/${enc(id)}/return`, { reason }));
+  }, () => send<any>("POST", `/policies/${enc(id)}/return`, { reason, ...(hash ? { hash } : {}) }));
 }
 
-/** Approval (separate from publication). Named approver only; never the author or a last editor. Freezes the version. */
-export function approveVersion(id: string, input: { reason: string; effective?: string }) {
+/** WS6: why the person cannot reject the working version (the same people as approve; staff raise a concern instead). */
+export function whyCannotReject(p: any): string | null {
+  const w = workVersion(p); const me = getActor();
+  return policyRejectBlock({ role: me.base, workStatus: w?.status ?? null, approver: w?.approver ?? null, isEditor: !!w && editorsOf(w).some((e) => samePerson(e, me.name)),
+    actsAsApprover: !!w?.approver && actsAs(w.approver), published: !!liveVersion(p) }) || (w ? ownerReason(p, w, "reject") : null);
+}
+/** WS6: Reject. The named approver or their delegate, a reason of at least REJECT_MIN characters, on the version read; it returns to draft. */
+export async function rejectVersion(id: string, input: { reason: string; hash: string }) {
+  const now = await demoHash(id);
+  return viaApi(() => {
+    const p = need(id); guard(whyCannotReject(p)); assertNotFrozen("policy", id, "policy reject"); const w = workVersion(p) as PolicyVersion;
+    const reason = reasonText(input.reason, REJECT_MIN, "A rejection reason");
+    assertReadDemo(p.id, w.ver, now, input.hash);
+    const proxy = w.approver ? onBehalfOf(w.approver) : null;
+    w.status = "Draft"; w.approver = undefined; w.approverRole = undefined; syncTop(p); DRAFTS.delete(draftKey(p.id, w.ver));
+    log(p, w.ver, "Rejected", proxy ? `${reason} (on behalf of ${proxy}, by delegation)` : reason);
+    wsLog("policy.rejected", `${p.id} v${w.ver} by ${getActor().name}${proxy ? ` on behalf of ${proxy} (delegation)` : ""}: ${reason}`, "Policy");
+    return true;
+  }, () => send<any>("POST", `/policies/${enc(id)}/reject`, input));
+}
+/** WS6: Save and decide later. The named approver or their delegate keeps the version in their queue and saves draft remarks only they read. */
+export async function deferDecision(id: string, input: { remarks: string; hash: string }) {
+  const now = await demoHash(id);
+  return viaApi(() => {
+    const p = need(id); const w = workVersion(p);
+    if (!w || (w.status !== "In review" && w.status !== "Approved")) throw new SodError("Only a version waiting for a decision can be saved to decide later.");
+    guard(roleReason("deciding on a policy", "admin", "owner"), w.approver && actsAs(w.approver) ? null : `Only the named approver (${w.approver}) can do this.`,
+      selfReason("the author or a last editor cannot decide on their own policy", ...editorsOf(w)), ownerReason(p, w, "approve"));
+    const remarks = String(input.remarks ?? "").trim().slice(0, NOTE_MAX);
+    const hash = assertReadDemo(p.id, w.ver, now, input.hash);
+    const at = new Date().toISOString(); DRAFTS.set(draftKey(p.id, w.ver), { remarks, at, hash });
+    // the remarks are private: the entry says that a draft was saved, never what it says
+    wsLog("policy.decision.deferred", `${p.id} v${w.ver} by ${getActor().name}: saved to decide later`, "Policy");
+    return { at };
+  }, () => send<{ at: string }>("POST", `/policies/${enc(id)}/defer`, input));
+}
+
+/** Approval (separate from publication). Named approver only; never the author or a last editor; on the version read (WS6: bound to its
+ *  content hash). Freezes the version. */
+export async function approveVersion(id: string, input: { reason: string; effective?: string; hash?: string }) {
+  const now = await demoHash(id);
   return viaApi(() => {
     const p = need(id); guard(whyCannotApprove(p)); assertNotFrozen("policy", id, "policy approve"); const w = workVersion(p) as PolicyVersion;
     const reason = reasonText(input.reason, 10, "An approval reason");
@@ -247,28 +325,40 @@ export function approveVersion(id: string, input: { reason: string; effective?: 
     if (!/^\d{4}-\d{2}-\d{2}$/.test(eff) || Number.isNaN(parseIso(eff).getTime())) throw new SodError("Enter a valid effective date.");
     if (eff < today()) throw new SodError("The effective date cannot be in the past.");
     if (parseIso(eff).getTime() > Date.now() + 90 * 86400_000) throw new SodError("The effective date can be at most 90 days ahead.");
-    if (w.ver.startsWith("0.")) w.ver = "1.0";
+    const hash = assertReadDemo(p.id, w.ver, now, input.hash);
+    const read = w.ver; if (w.ver.startsWith("0.")) w.ver = "1.0";
+    if (w.ver !== read) carryDemoView(p.id, read, w.ver, hash); // the same content, under its new number
     const proxy = w.approver ? onBehalfOf(w.approver) : null; // acting for the named approver through a delegation
-    w.status = "Approved"; w.approvedBy = getActor().name; w.approvedOnBehalfOf = proxy || undefined; w.approvedAt = today(); w.approvalReason = reason; w.effective = eff;
-    syncTop(p); log(p, w.ver, "Approved (immutable)", proxy ? `${reason} (on behalf of ${proxy}, by delegation)` : reason);
+    w.status = "Approved"; w.approvedBy = getActor().name; w.approvedOnBehalfOf = proxy || undefined; w.approvedAt = today(); w.approvalReason = reason; w.effective = eff; w.approvedHash = hash;
+    syncTop(p); log(p, w.ver, "Approved (immutable)", proxy ? `${reason} (on behalf of ${proxy}, by delegation)` : reason); DRAFTS.delete(draftKey(p.id, read));
     wsLog("policy.approved", `${p.id} v${w.ver} by ${w.approvedBy}${proxy ? ` on behalf of ${proxy} (delegation)` : ""}, effective ${eff}`, "Policy");
     return { ver: w.ver };
   }, () => send<any>("POST", `/policies/${enc(id)}/approve`, input));
 }
 
-export function publishVersion(id: string) {
+/** Publication by the named approver (or their delegate) of the version they read. WS6: if the text no longer matches the approval's hash,
+ *  the approval no longer counts and the version goes back to review (the server answers 409 and keeps that change). */
+export async function publishVersion(id: string, hash?: string) {
+  const now = await demoHash(id);
   return viaApi(() => {
     const p = need(id); guard(whyCannotPublish(p)); assertNotFrozen("policy", id, "policy publish"); const w = workVersion(p) as PolicyVersion;
+    if (w.approvedHash && w.approvedHash !== now) {
+      w.status = "In review"; for (const k of ["approvedBy", "approvedOnBehalfOf", "approvedAt", "approvalReason", "effective", "approvedHash"] as const) delete w[k];
+      syncTop(p); log(p, w.ver, "Approval invalidated", "The text changed after it was approved; it needs a new approval");
+      wsLog("policy.approval.invalidated", `${p.id} v${w.ver}: the content changed after approval; back in review`, "Policy");
+      throw new SodError(BINDING_BROKEN);
+    }
+    assertReadDemo(p.id, w.ver, now, hash);
     const prev = liveVersion(p); if (prev) { prev.status = "Superseded"; prev.supersededAt = today(); }
     const proxy = w.approver ? onBehalfOf(w.approver) : null;
-    w.status = "Published"; w.publishedBy = getActor().name; w.publishedAt = today();
-    syncTop(p); p.body = w.body;
+    w.status = "Published"; w.publishedBy = getActor().name; w.publishedAt = today(); w.publishedHash = now;
+    syncTop(p); p.body = w.body; DRAFTS.delete(draftKey(p.id, w.ver));
     p.review = fmtDay(addMonths(parseIso(w.effective || today()), w.cycle));
     p.acceptance = { required: 42, done: 0 };
     log(p, w.ver, "Published", "Effective " + (w.effective || today()) + (prev ? "; v" + prev.ver + " superseded (kept in history)" : ""));
     wsLog("policy.published", `${p.id} v${w.ver} by ${w.publishedBy}${proxy ? ` on behalf of ${proxy} (delegation)` : ""}` + (prev ? `, supersedes v${prev.ver}` : ""), "Policy");
     return { ver: w.ver };
-  }, () => send<any>("POST", `/policies/${enc(id)}/publish`, {}));
+  }, () => send<any>("POST", `/policies/${enc(id)}/publish`, hash ? { hash } : {}).catch(async (e) => { if ((e as { status?: number })?.status === 409) await loadWorkspace(); throw e; })); // 409: back in review on the server
 }
 
 /** Emergency change: admin publishes immediately; an exception record needs retrospective approval within 5 business days by a different person. */

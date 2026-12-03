@@ -9,7 +9,7 @@ import { WS_AUDIT } from "@/lib/audit";
 import { fwEdits, touchFw } from "@/lib/frameworks";
 import { approvals, type Approval } from "@/lib/approvals";
 import { delegations } from "@/lib/delegation";
-import { setAcks } from "@/lib/me";
+import { setAcks, setFeedback } from "@/lib/me";
 import type { Actionable } from "@/lib/actionable";
 import { ACCESS_REQUESTS, ACCESS_REVIEWS, VENDOR_REQS } from "@/lib/requests";
 import { RISK_ENT, RISK_LIVE_AUDITS, RISK_PARTIES, RISK_SNAPSHOTS } from "@/lib/risk";
@@ -83,7 +83,7 @@ const LOADERS: Record<string, (b: any) => void> = {
   /** My Work's Policies tab and (WS1) Your account's delegation section and banners: published policies (also for roles without the Policies module), acknowledgements, delegations. */
   me(b) {
     if (!modAllowed(appStore.get().role, "ws", "policies")) DATA.policies = b.published;
-    setAcks(appStore.get().who || "", b.acks || {}); setDelegations(b.delegations || []);
+    setAcks(appStore.get().who || "", b.acks || {}); setDelegations(b.delegations || []); setFeedback(b.feedback || []); // WS6: the person's own remarks and concerns
   },
   people(b) { DATA.people = b.people; setApprovals(["mfa-reset-member", "offboard"], b.approvals); wsMeta.set({ offboarding: Array.isArray(b.offboarding) ? b.offboarding : [] }); },
   access(b) { DATA.access = b.grants; fill(ACCESS_REQUESTS, b.requests); fill(ACCESS_REVIEWS, b.reviews); setApprovals(["access-request"], b.approvals); },
@@ -169,7 +169,7 @@ function clearAll() {
   fill(ANSWER_LIB, []); fill(KB_DOCS, []); fill(TRUST_FAQ, []); fill(TRUST_SUBPROC, []); fill(TRUST_UPDATES, []); fill(STANDARD_TERMS, []);
   TRUST.accounts = []; TRUST.requests = []; TRUST.decisions = []; TRUST.blocked = []; TRUST.chats = []; TRUST.activity = []; TRUST.modeHist = [];
   g4Meta.set({ contacts: [], vendorQs: [], portalContacts: [], assigned: [], trustPublic: null, incidents: [], subscribers: 0, auditors: [], auditlog: { firstBad: null, verifiedAt: null, packages: [] } });
-  fill(ACCESS_REQUESTS, []); fill(ACCESS_REVIEWS, []); setAcks("", {}); delegations.set({ list: [] });
+  fill(ACCESS_REQUESTS, []); fill(ACCESS_REVIEWS, []); setAcks("", {}); setFeedback([]); delegations.set({ list: [] });
   fill(RISK_PARTIES, []); fill(RISK_SNAPSHOTS, []); fill(RISK_ENT, []); fill(RISK_LIVE_AUDITS, []); fill(SCHED_PACKS, []); fill(VENDOR_REQS, []);
   approvals.set((s) => ({ list: s.list.filter((a) => !SERVER_KINDS.includes(a.kind)) }));
   wsMeta.set({ members: [], library: [], loaded: {}, actionable: null });

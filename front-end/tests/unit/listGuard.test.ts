@@ -48,7 +48,6 @@ const TO_MIGRATE: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   "src/server/ws/issues.ts": { issue: 1 }, // display: the issues
   "src/server/ws/people.ts": { grant: 1, contractor: 1 }, // display: the workforce (People)
   "src/server/ws/policies.ts": {
-    "policy-ack": 3, // display: acknowledgements (Policies, My Work and its tasks)
     policy: 3, // display: the policies, My Work; check: My Work's decisions (each decided again by its route)
   },
   "src/server/ws/questionnaires.ts": {

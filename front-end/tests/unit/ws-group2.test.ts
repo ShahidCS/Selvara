@@ -45,6 +45,9 @@ const stepUp = async (email: string, cookie: string, purpose: string) => body<{ 
 
 
 const day = (n: number) => new Date(clock + n * 86400_000).toISOString().slice(0, 10);
+/** WS6: the version is opened (served and recorded) before a decision or an acknowledgement, which names the hash it was shown. */
+const review = async (cookie: string, id: string) => body<{ hash: string }>(await call("POST", `ws/policies/${id}/review`, {}, cookie)).hash;
+const seen = async (cookie: string, id: string) => body<{ hash: string }>(await call("POST", `ws/me/policies/${id}/view`, {}, cookie)).hash;
 async function team() {
   const jordan = await member("jordan@acme.example", "admin", "Jordan Avery");
   const casey = await member("casey@acme.example", "admin", "Casey Morgan");
@@ -66,12 +69,13 @@ describe("policies", () => {
     expect(store.notices.some((n) => n.userId === owen.id && /approve policy P-001/.test(n.text))).toBe(true);
     expect((await call("POST", `ws/policies/${id}/approve`, { reason: "Reviewed against ISO A.5.10" }, casey.cookie)).body).toEqual({ error: "Only the named approver (Owen Hart) can do this." });
     expect((await call("POST", `ws/policies/${id}/approve`, { reason: "Reviewed against ISO A.5.10", effective: day(-1) }, owen.cookie)).status).toBe(400);
-    expect(body<{ ver: string }>(await call("POST", `ws/policies/${id}/approve`, { reason: "Reviewed against ISO A.5.10" }, owen.cookie)).ver).toBe("1.0");
+    const h = await review(owen.cookie, id);
+    expect(body<{ ver: string }>(await call("POST", `ws/policies/${id}/approve`, { reason: "Reviewed against ISO A.5.10", hash: h }, owen.cookie)).ver).toBe("1.0");
     expect((await call("PATCH", `ws/policies/${id}`, { name: "x", body: "y" }, jordan.cookie)).body).toEqual({ error: "Content is locked while the version is approved." });
-    expect((await call("POST", `ws/policies/${id}/publish`, {}, owen.cookie)).status).toBe(200);
+    expect((await call("POST", `ws/policies/${id}/publish`, { hash: h }, owen.cookie)).status).toBe(200);
     const pol = () => call("GET", "ws/data/policies", {}, jordan.cookie).then((r) => body<{ policies: { status: string; acceptance: { required: number; done: number } }[] }>(r).policies[0]);
     expect((await pol()).status).toBe("Active"); expect((await pol()).acceptance).toEqual({ required: 4, done: 0 });
-    expect((await call("POST", "ws/me/acknowledgements", { policyId: id }, priya.cookie)).status).toBe(200);
+    expect((await call("POST", "ws/me/acknowledgements", { policyId: id, hash: await seen(priya.cookie, id) }, priya.cookie)).status).toBe(200);
     expect((await pol()).acceptance.done).toBe(1);
     expect(body<{ outstanding?: number } | number>(await call("POST", `ws/policies/${id}/remind`, {}, jordan.cookie))).toBe(3);
     expect((await call("POST", `ws/policies/${id}/remind`, {}, jordan.cookie)).status).toBe(400); // once a day
@@ -104,7 +108,7 @@ describe("policies", () => {
     expect((await call("POST", "ws/delegations", { toId: casey.id, days: 3, reason: "Back the other way", stepUp: await stepUp("owen@acme.example", owen.cookie, "delegation:create") }, owen.cookie)).body).toEqual({ error: "That person has delegated to you. End that delegation first." });
     const id = body<{ id: string }>(await call("POST", "ws/policies", { name: "Backup policy", body: "Back up daily" }, jordan.cookie)).id;
     await call("POST", `ws/policies/${id}/submit`, { approverId: casey.id }, jordan.cookie);
-    expect((await call("POST", `ws/policies/${id}/approve`, { reason: "Approved while Casey is away" }, owen.cookie)).status).toBe(200);
+    expect((await call("POST", `ws/policies/${id}/approve`, { reason: "Approved while Casey is away", hash: await review(owen.cookie, id) }, owen.cookie)).status).toBe(200);
     expect(log("policy.approved")[0].target).toMatch(/by Owen Hart on behalf of Casey Morgan \(delegation\)/);
   });
 });

@@ -5,6 +5,8 @@ import { guardedWrite } from "@/lib/submitGuard";
 import { effectiveZone } from "@/lib/timeZone";
 export const API_MODE = (process.env.NEXT_PUBLIC_API_MODE || "mock") as "mock" | "http";
 export const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL || "").replace(/\/$/, "");
+/** Whether calls go to the real API (as `viaApi` decides), for a service whose demonstration branch is asynchronous. */
+export const apiLive = (): boolean => API_MODE === "http" && !!API_BASE;
 
 /** `code`: a machine-readable reason some refusals carry (WS3: STEP_UP_REQUIRED, STEP_UP_NO_FACTOR), so a screen can react to it. */
 export class ApiError extends Error { constructor(public status: number, message: string, public code?: string) { super(message); } }
