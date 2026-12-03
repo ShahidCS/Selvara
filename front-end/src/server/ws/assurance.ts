@@ -12,7 +12,7 @@ import { approvalBlock, reasonBlock } from "@/lib/rules";
 import type { Deps } from "../types";
 import { LIB_CONTROLS, LIB_FRAMEWORKS, LIB_REQS } from "./catalogue";
 import { assertNotFrozen, auditorScope, frozenIn, scopeGuard, withoutMemberIds, type AuditorScope } from "./audits";
-import { approvalsView, invalid, memberRef, membersOf, missing, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
+import { approvalsView, invalid, memberRef, membersOf, missing, ok, refuse, str, sweepApprovals, sweepDue, txt, wsRoute, type WsHelpers } from "./common";
 import { WsConflict, isoUtc, type Actor, type Rec, type WsTx } from "./store";
 import type { Evidence } from "./evidence";
 import { createRequest } from "./evidenceRequests";
@@ -43,13 +43,27 @@ async function saveFw(t: WsTx, s: { id: string; data: FwState; version: number }
   if (s.version === 0) await t.insert("fw", s.id, s.data); else await t.update("fw", s.id, s.data, s.version);
 }
 async function control(t: WsTx, id: string) { return (await t.get<Control>("control", id)) ?? missing("Control"); }
-/** Re-derives the status of these controls from their linked tests (automatic; audited when it changes). */
+/** The tests linked to a control: every one (paging phase 1b: read by containment on their controls, never from a list cut at 5,000). */
+export async function testsOf(t: WsTx, controlId: string): Promise<Test[]> {
+  const out: Test[] = [];
+  await t.scan<Test>("test", { controls: { contains: [controlId] } }, (b) => { for (const x of b) if (Array.isArray(x.data.controls) && x.data.controls.includes(controlId)) out.push(x.data); });
+  return out;
+}
+/** Paging phase 1b: past this many controls, followTests reads every test once (a batch at a time) instead of the tests of each control. */
+const FOLLOW_ONE_READ = 50;
+/** Re-derives the status of these controls from their linked tests (automatic; audited when it changes). Paging phase 1b: the tests of each
+ *  control are read by containment, or for many controls every test once (refused past the scan's maximum, never cut). */
 export async function followTests(t: WsTx, ids: string[]) {
-  const tests = (await t.list<Test>("test")).map((x) => x.data);
-  for (const id of new Set(ids)) {
+  const want = [...new Set(ids)]; let byControl: Map<string, Test[]> | null = null;
+  if (want.length > FOLLOW_ONE_READ) {
+    const m = new Map<string, Test[]>(want.map((id) => [id, []]));
+    await t.scan<Test>("test", {}, (b) => { for (const x of b) for (const id of Array.isArray(x.data.controls) ? new Set(x.data.controls) : []) m.get(id)?.push(x.data); });
+    byControl = m;
+  }
+  for (const id of want) {
     const c = await t.get<Control>("control", id); if (!c) continue;
     if (await frozenIn(t, "control", id)) continue; // GAP-025: held as frozen; the tests move it again once the engagement is complete
-    const next = statusFromTests(tests.filter((x) => x.controls.includes(id)).map((x) => x.result));
+    const next = statusFromTests((byControl?.get(id) ?? await testsOf(t, id)).map((x) => x.result));
     if (next && next !== c.data.status) {
       const from = c.data.status; c.data.status = next; await t.update("control", id, c.data, c.version);
       await t.audit("control.status.followed-tests", `${id}: ${from} → ${next} (automated tests)`);
@@ -80,25 +94,29 @@ async function newControlId(t: WsTx, domain: string) {
 /* ---------- reads ---------- */
 async function controlsData(d: Deps, t: WsTx) {
   await sweepApprovals(t, EXC);
-  const today = isoDayOf(t.now); const controls = await t.list<Control>("control");
-  // paging phase 1c: each exception's request by its id, never searched for among the newest 200
-  const aps = new Map((await t.approvalsById(controls.flatMap((c) => (c.data.exceptions ?? []).filter((x) => !x.expiryLogged).map((x) => x.approvalId)), EXC)).map((a) => [a.id, a]));
-  for (const c of controls) { // an approved exception that ran out is recorded once
-    let changed = false;
-    for (const x of c.data.exceptions ?? []) {
-      const a = aps.get(x.approvalId);
-      if (!x.expiryLogged && a?.status === "Approved" && exceptionStateOf(a.status, x.expires, today, { now: t.now, expiresAt: x.expiresAt }) === "Expired") { x.expiryLogged = true; changed = true; await t.audit("control.exception.expired", `${c.id} ${x.id} expired ${x.expires}`); }
+  const today = isoDayOf(t.now);
+  // an approved exception that ran out is recorded once. Paging phase 1b: only the controls with an exception whose expiry is not recorded are
+  // read (every one, a batch at a time, never the oldest 5,000); paging phase 1c: each exception's request by its id
+  await t.scan<Control>("control", { exceptionOpen: true }, async (batch) => {
+    const aps = new Map((await t.approvalsById(batch.flatMap((c) => (c.data.exceptions ?? []).filter((x) => !x.expiryLogged).map((x) => x.approvalId)), EXC)).map((a) => [a.id, a]));
+    for (const c of batch) {
+      let changed = false;
+      for (const x of c.data.exceptions ?? []) {
+        const a = aps.get(x.approvalId);
+        if (!x.expiryLogged && a?.status === "Approved" && exceptionStateOf(a.status, x.expires, today, { now: t.now, expiresAt: x.expiresAt }) === "Expired") { x.expiryLogged = true; changed = true; await t.audit("control.exception.expired", `${c.id} ${x.id} expired ${x.expires}`); }
+      }
+      if (changed) await t.update("control", c.id, c.data, c.version);
     }
-    if (changed) await t.update("control", c.id, c.data, c.version);
-  }
-  // an automated Pass not refreshed for 3 days needs data again (no scheduler: syncs run when an admin opens Integrations)
+  });
+  // an automated Pass not refreshed for 3 days needs data again (no scheduler: syncs run when an admin opens Integrations). Paging phase 1b:
+  // only the tests that passed and were last synced before then are read; at most SWEEP_MAX a request, the next continues
   const stale: string[] = [];
-  for (const x of await t.list<Test>("test")) {
-    if (isAutomated(x.id) && x.data.result === "Pass" && x.data.syncedAt && t.now - x.data.syncedAt > AUTOMATED_STALE) {
-      Object.assign(x.data, { result: "Needs data", items: [], note: "Not refreshed for 3 days: an admin opens Integrations to sync it." }); await t.update("test", x.id, x.data, x.version);
-      await t.audit("test.result.recorded", `${x.id} ${x.data.name}: Needs data by System: not refreshed for 3 days`, "Control", true); stale.push(...x.data.controls);
-    }
-  }
+  await sweepDue<Test>(t, "test", { result: "Pass", syncedAt: { lt: t.now - AUTOMATED_STALE } }, async (x) => {
+    if (!(isAutomated(x.id) && x.data.result === "Pass" && x.data.syncedAt && t.now - x.data.syncedAt > AUTOMATED_STALE)) return false;
+    Object.assign(x.data, { result: "Needs data", items: [], note: "Not refreshed for 3 days: an admin opens Integrations to sync it." }); await t.update("test", x.id, x.data, x.version);
+    await t.audit("test.result.recorded", `${x.id} ${x.data.name}: Needs data by System: not refreshed for 3 days`, "Control", true); stale.push(...x.data.controls);
+    return true;
+  });
   if (stale.length) await followTests(t, stale);
   const members = await membersOf(d, t.actor); const names = new Map(members.map((m) => [m.id, m.name]));
   const scope = await auditorScope(t); const sees = (id: string) => !scope || scope.controls.has(id); // an auditor: only what is shared with them
@@ -248,12 +266,15 @@ export function assuranceRoutes(h: WsHelpers) {
         return ok(x.attestation);
       }
       if (action === "status") {
-        const linked = (await t.list<Test>("test")).filter((y) => y.data.controls.includes(id)).length;
+        const linked = (await testsOf(t, id)).length; // every linked test (paging phase 1b)
         refuse(setStatusBlock(me.role, isOwner, x.owner, linked));
         const status = str(r.body.status, 30); if (!(CONTROL_STATUSES as readonly string[]).includes(status)) invalid("Unknown status.");
         const reason = txt(r.body.reason, 500); const bad = textBlock(reason, 10); if (bad) invalid(bad);
         // GAP-091: Pass only on evidence linked to this control and accepted by someone other than its owner
-        const backing = status === "Pass" ? independentEvidence((await t.list<Evidence>("evidence")).map((y) => y.data), id, (e) => e.review.byId === x.ownerId) : [];
+        // paging phase 1b: the accepted evidence linked to this control, every item (read by containment), not the oldest 5,000
+        const linkedEvidence: Evidence[] = [];
+        if (status === "Pass") await t.scan<Evidence>("evidence", { controls: { contains: [id] }, reviewStatus: "Accepted" }, (b) => { linkedEvidence.push(...b.map((y) => y.data)); });
+        const backing = status === "Pass" ? independentEvidence(linkedEvidence, id, (e) => e.review.byId === x.ownerId) : [];
         refuse(passEvidenceBlock(status, backing.length));
         const from = x.status; x.status = status;
         const on = backing.length ? `; evidence ${backing.slice(0, 5).map((e) => `${e.id} accepted by ${e.review.by}`).join(", ")}` : "";
@@ -373,10 +394,12 @@ export function assuranceRoutes(h: WsHelpers) {
   const testSync = wsRoute(h, "controls", async (d, _r, c) => {
     refuse(runTestsBlock(c.actor.role));
     return tx(d, c, async (t) => {
-      const all = (await t.list<Test>("test")).filter((x) => !isAutomated(x.id)); // an automated test's time is its last sync, never re-stamped
-      for (const x of all) { x.data.last = stamp(t.now); await t.update("test", x.id, x.data, x.version); }
-      await t.audit("tests.synced", `${all.length} tests`);
-      await followTests(t, all.flatMap((x) => x.data.controls)); return ok(true);
+      // every manual test, a batch at a time (paging phase 1b: never the oldest 5,000; refused past the scan's maximum, never cut)
+      // an automated test's time is its last sync, never re-stamped
+      let n = 0; const controls: string[] = [];
+      await t.scan<Test>("test", {}, async (b) => { for (const x of b) if (!isAutomated(x.id)) { x.data.last = stamp(t.now); await t.update("test", x.id, x.data, x.version); n++; controls.push(...x.data.controls); } });
+      await t.audit("tests.synced", `${n} tests`);
+      await followTests(t, controls); return ok(true);
     });
   });
 

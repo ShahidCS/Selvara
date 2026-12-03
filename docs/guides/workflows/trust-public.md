@@ -198,4 +198,8 @@ The public demonstration runs on synthetic data in the browser. Where it differs
 
 ## Known gaps
 
-None recorded in the [gap report](../../rbac-gap-report.md).
+From the [gap report](../../rbac-gap-report.md):
+
+| ID | Risk | Status | Finding |
+|---|---|---|---|
+| GAP-104 | Medium | Fixed in Unreleased (paging phase 1b) | Trust Center limits, unsubscribe links and update emails stopped at the list's limit |

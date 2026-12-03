@@ -8,9 +8,11 @@
    - Verifying: a work email (personal and temporary domains refused), a one-time code by email, then a visitor session for this company
      (server/visitor.ts). Without email set up, the page is read-only and says so.
    - Requests: for "Documents under NDA" with a reason (the approver chooses which to grant), 3 an hour per address, one pending at a time, 200 pending at most; a blocked domain may ask, but its requests cannot be
-     approved. Questions to the chatbot: 20 an hour per network address, answered only from verified answers.
-   - Subscriptions: verified addresses only; each update email carries a one-click unsubscribe link. A new public document is emailed to
-     subscribers after its publication was approved and committed.
+     approved. Questions to the chatbot: 20 an hour per network address, answered only from verified answers. Paging phase 1b: the limits
+     count the requests by address, status and time (targeted reads), never in a list cut at 5,000 (trust requests are never pruned).
+   - Subscriptions: verified addresses only; each update email carries a one-click unsubscribe link (the subscription is found by its token).
+     A new public document is emailed to every subscriber after its publication was approved and committed (paging phase 1b: in batches,
+     continued by later requests and the scheduled job; never cut at 2,000).
    - Documents are viewed and downloaded through the server (WS2, phase 1b: GET trust-public/<code>/files/<id>/<as>, server/files/serve.ts),
      never through a storage link: each view, preview or download counts against the open limits (60 an hour per network address, 1,000 an
      hour per company) and is audited when it is served (file.viewed or file.downloaded).
@@ -24,7 +26,8 @@ import type { Deps } from "./types";
 import { checkCode, endVisitor, sendCode, visitorOf, workEmailBlock, type Visitor } from "./visitor";
 import { onCommitted } from "./ws/common";
 import type { Answer } from "./ws/questionnaires";
-import { WsConflict, WsRefused, type Actor, type WsTx } from "./ws/store";
+import { WsConflict, WsRefused, cursorOf, type Actor, type Rec, type ScanCursor, type WsTx } from "./ws/store";
+import { logFailure } from "./errors";
 import { accountFor, accountsOf, activity, personAccess, blockedBy, botAnswer, labelOf, NEEDS_PERSON, pageView, settings, visitorKey, type Chat, type Resource, type Settings, type TrustRequest } from "./ws/trust";
 import { isNdaDoc, NDA_DOCS, sectionsOf } from "@/lib/trustSections";
 import { companyClosing } from "./closing";
@@ -110,14 +113,15 @@ const request = guard(async (d, r) => {
     const rid = s(r.body.resourceId, 20); const rec = rid ? await t.get<Resource>("trust-resource", rid) : null;
     const mine = accountFor(await accountsOf(d, t), visitorKey(d, v.email));
     if (rid && (!rec || (isNdaDoc(rec.data.access) && !personAccess(mine?.person).includes(rec.id)))) bad(NO_DOC, 404); // GAP-061: per person
-    const reqs = (await t.list<TrustRequest>("trust-request")).map((x) => x.data);
-    if (reqs.filter((x) => x.who === v.email && x.atMs > t.now - HOUR).length >= 3) bad("Too many requests. Please wait an hour before trying again.", 429);
+    // paging phase 1b: counted by address and hour, and by status, in every request of the company (never a list cut at 5,000)
+    if ((await t.count("trust-request", { who: v.email, atMs: { gt: t.now - HOUR } })) >= 3) bad("Too many requests. Please wait an hour before trying again.", 429);
     if (rec) return { queued: false, why: rec.data.access === "Public" ? "This document is public: open it directly." : "You already have access to this document." };
     const reason = s(r.body.reason, 300); if (reason.length < 10) bad("Give a reason of at least 10 characters.", 400);
-    if (reqs.some((x) => x.who === v.email && !x.resourceId && x.status === "Pending")) return { queued: false, why: "You already asked for documents under NDA. You get an email when it is decided." };
-    const dom = v.email.split("@")[1];
-    if (reqs.filter((x) => x.status === "Pending" && x.who.endsWith(`@${dom}`)).length >= 10) bad("Your organisation has many requests waiting. Please wait until they are decided.", 429);
-    if (reqs.filter((x) => x.status === "Pending").length >= 200) bad("Requests cannot be taken right now. Please try again later, or ask your contact at the company.", 503);
+    if ((await t.find<TrustRequest>("trust-request", { who: v.email, status: "Pending" })).some((x) => !x.data.resourceId)) return { queued: false, why: "You already asked for documents under NDA. You get an email when it is decided." };
+    const dom = v.email.split("@")[1]; let fromDomain = 0;
+    await t.scan<TrustRequest>("trust-request", { status: "Pending" }, (b) => { fromDomain += b.filter((x) => String(x.data.who ?? "").endsWith(`@${dom}`)).length; return fromDomain < 10; });
+    if (fromDomain >= 10) bad("Your organisation has many requests waiting. Please wait until they are decided.", 429);
+    if ((await t.count("trust-request", { status: "Pending" })) >= 200) bad("Requests cannot be taken right now. Please try again later, or ask your contact at the company.", 503);
     const id = `TR-${await t.next("trust-request", 0)}`;
     await t.insert("trust-request", id, { id, who: v.email, whoId: "", company: labelOf(v.email), resource: NDA_DOCS, resourceId: "", reason, at: new Date(t.now).toISOString().slice(0, 10), atMs: t.now, status: "Pending" } satisfies TrustRequest);
     await t.audit("trust.access.requested", `${id}: ${NDA_DOCS} (public page)${blockedBy(v.email, (await settings(t)).data.blocked.map((b) => b.domain)).length ? "; blocked domain" : ""}`, "Policy");
@@ -176,7 +180,7 @@ const unsubscribe = guard(async (d, r) => {
   // works even when the page has been turned off: a subscriber can always leave
   const tenantId = await companyOf(d, r.path[1]); if (!tenantId) return err(404, "This link is not valid.");
   const out = await d.ws.tx(actorFor(tenantId, r.ip), d.now(), async (t) => {
-    const sub = (await t.list<Sub>("trust-sub")).find((x) => x.data.token && x.data.token === token); if (!sub) return "gone" as const;
+    const sub = (await t.find<Sub>("trust-sub", { token })).find((x) => x.data.token && x.data.token === token); if (!sub) return "gone" as const; // by its token (paging phase 1b)
     await t.update("trust-sub", sub.id, { ...sub.data, email: "", token: "", ended: new Date(t.now).toISOString().slice(0, 10) }, sub.version); // kept as a tombstone, without the address
     await t.audit("trust.unsubscribed", "a subscriber (public page)", "Policy");
     return "done" as const;
@@ -200,35 +204,99 @@ const ask = guard(async (d, r) => {
   return out ? ok(out) : err(404, NOT_PUBLIC);
 });
 
-/* Update emails: after a document's publication is approved and committed, one message per subscriber goes to an outbox (kept for 7 days),
-   which is sent in small concurrent batches within a time budget: 15 seconds right after the approval, and 5 more each time an admin opens
-   the Trust Center, until it is empty. A lock keeps two requests from sending the same messages. */
+/* Update emails (paging phase 1b): after a document's publication is approved and committed, one run (record trust-fanout, TF-<n>) starts
+   for the titles made public, audited with the number of subscribers (trust.updates.queued; never an address). Its subscribers are read a
+   batch at a time after the run's cursor, oldest first, and each gets one email per title, in small concurrent batches within a time budget:
+   15 seconds right after the approval, 5 more each time an admin opens the Trust Center, and the scheduled job (cron/purge daily, and
+   cron/reminders) continues every company with a run left. The cursor and the counts are saved after each batch, so a run that is stopped
+   (the time is up, the function ends) continues where it stopped, and at most the batch in flight could be sent twice. When no subscriber is
+   left the run is closed and audited (trust.updates.sent, with how many were sent and failed); a page turned off stops it
+   (trust.updates.stopped). A lock keeps two requests from sending the same run. Before this release the emails waited in a key-value outbox
+   (at most 5,000, from the first 2,000 subscribers): one still waiting is sent first, the same way as before. */
 interface Out { to: string; title: string; token: string }
+export interface Fanout { id: string; titles: string[]; at: number; by: string; subscribers: number; cursor: ScanCursor | null; sent: number; failed: number; passes: number; done: boolean; stopped?: boolean }
 const OUTBOX_MS = 7 * 86_400_000;
+/** Subscribers one batch reads (each gets one email per title, five at a time). */
+export const FANOUT_BATCH = 25;
+/** The companies with a run left (the platform's key-value store), for the scheduled job. */
+const FANOUT_DUE = { ns: "trust-fanout-due", key: "all", ttl: 30 * 86_400_000 };
+/** A subscriber who can be emailed: an address and its unsubscribe token (members' subscriptions have neither). */
+const MAILABLE = { token: { gt: "" } } as const;
+async function markDue(d: Deps, tenantId: string, due: boolean) {
+  const all = (await d.store.kvGet<string[]>(FANOUT_DUE.ns, FANOUT_DUE.key)) ?? [];
+  if (due === all.includes(tenantId)) return;
+  await d.store.kvSet(FANOUT_DUE.ns, FANOUT_DUE.key, due ? [...all, tenantId] : all.filter((x) => x !== tenantId), FANOUT_DUE.ttl);
+}
 onCommitted(async (d, a) => {
   const titles = (a.committed ?? []).filter((x) => x.action === "trust.visibility.changed" && x.target.includes(" → Public")).map((x) => x.target.split(" → Public")[0]);
   if (!titles.length) return;
-  const subs = await d.ws.tx({ ...a, committed: undefined }, d.now(), async (t) => ((await settings(t)).data.publicPage?.on ? (await t.list<Sub>("trust-sub")).map((x) => x.data).filter((x) => x.email && x.token) : []));
-  if (!subs.length) return;
-  const box = (await d.store.kvGet<Out[]>("trust-outbox", a.tenantId)) ?? [];
-  await d.store.kvSet("trust-outbox", a.tenantId, [...box, ...subs.slice(0, 2000).flatMap((x) => titles.map((title) => ({ to: x.email, title, token: x.token })))].slice(0, 5000), OUTBOX_MS);
+  const run = await d.ws.tx({ ...a, committed: undefined }, d.now(), async (t) => {
+    if (!(await settings(t)).data.publicPage?.on) return null;
+    const subscribers = await t.count("trust-sub", MAILABLE); if (!subscribers) return null;
+    const id = `TF-${await t.next("trust-fanout", 0)}`;
+    await t.insert("trust-fanout", id, { id, titles, at: t.now, by: a.name, subscribers, cursor: null, sent: 0, failed: 0, passes: 0, done: false } satisfies Fanout);
+    await t.audit("trust.updates.queued", `${id}: ${titles.join(", ").slice(0, 300)}; ${subscribers} subscriber(s), ${subscribers * titles.length} email(s)`, "Policy", true, { record: { kind: "trust-fanout", id } });
+    return id;
+  });
+  if (!run) return;
+  await markDue(d, a.tenantId, true);
   await drainOutbox(d, a.tenantId, 15_000);
 });
-/** Sends what waits in a company's update outbox, within `budgetMs`. */
+/** The key-value outbox written before paging phase 1b (kept 7 days), sent as before. */
+async function drainLegacy(d: Deps, tenantId: string, page: Settings["publicPage"], left: () => number) {
+  let box = (await d.store.kvGet<Out[]>("trust-outbox", tenantId)) ?? []; if (!box.length) return;
+  while (box.length && page?.on && left() > 0) {
+    const batch = box.slice(0, 5); box = box.slice(5);
+    await Promise.all(batch.map((m) => sendMail(d, m.to, { t: "trust-update", company: page.name, title: m.title, link: `${d.site.origin}/trust/${page.ref}`, unsubscribe: `${d.site.origin}/trust/${page.ref}#unsubscribe=${m.token}` }, { tenantId, actor: "System", ip: "system" })));
+    if (box.length) await d.store.kvSet("trust-outbox", tenantId, box, OUTBOX_MS); else await d.store.kvDel("trust-outbox", tenantId);
+  }
+  if (!page?.on) await d.store.kvDel("trust-outbox", tenantId); // the page was turned off: nothing more is announced
+}
+/** Sends what waits for a company's subscribers, within `budgetMs`: the oldest run first, a batch at a time, saving where it stopped. */
 export async function drainOutbox(d: Deps, tenantId: string, budgetMs: number) {
-  if (!(await d.store.kvGet("trust-outbox", tenantId))) return;
   if (await d.store.kvGet("trust-outbox-lock", tenantId)) return;
   await d.store.kvSet("trust-outbox-lock", tenantId, 1, budgetMs + 30_000);
+  const start = Date.now(); const left = () => budgetMs - (Date.now() - start); const sys = actorFor(tenantId, "system");
+  const tx = <T,>(work: (t: WsTx) => Promise<T>) => d.ws.tx({ ...sys, name: "System" }, d.now(), work);
   try {
-    const page = await d.ws.tx(actorFor(tenantId, "system"), d.now(), async (t) => (await t.get<Settings>("trust-settings", "settings"))?.data.publicPage);
-    const start = Date.now(); let box = (await d.store.kvGet<Out[]>("trust-outbox", tenantId)) ?? [];
-    while (box.length && page?.on && Date.now() - start < budgetMs) {
-      const batch = box.slice(0, 5); box = box.slice(5);
-      await Promise.all(batch.map((m) => sendMail(d, m.to, { t: "trust-update", company: page.name, title: m.title, link: `${d.site.origin}/trust/${page.ref}`, unsubscribe: `${d.site.origin}/trust/${page.ref}#unsubscribe=${m.token}` }, { tenantId, actor: "System", ip: "system" })));
-      if (box.length) await d.store.kvSet("trust-outbox", tenantId, box, OUTBOX_MS); else await d.store.kvDel("trust-outbox", tenantId);
+    const page = await tx(async (t) => (await t.get<Settings>("trust-settings", "settings"))?.data.publicPage);
+    await drainLegacy(d, tenantId, page, left);
+    while (left() > 0) {
+      const run = await tx(async (t) => { let r: Rec<Fanout> | null = null; await t.scan<Fanout>("trust-fanout", { done: false }, (b) => { r = b[0] ?? null; return false; }, { batch: 1 }); return r as Rec<Fanout> | null; });
+      if (!run) { await markDue(d, tenantId, false); return; }
+      const subs = page?.on ? await tx(async (t) => { let b: Rec<Sub>[] = []; await t.scan<Sub>("trust-sub", MAILABLE, (x) => { b = x; return false; }, { batch: FANOUT_BATCH, after: run.data.cursor }); return b; }) : [];
+      let sent = 0, failed = 0;
+      const mails = subs.filter((x) => x.data.email && x.data.token).flatMap((x) => run.data.titles.map((title) => ({ to: x.data.email, title, token: x.data.token })));
+      for (let i = 0; i < mails.length && page?.on; i += 5) {
+        const out = await Promise.all(mails.slice(i, i + 5).map((m) => sendMail(d, m.to, { t: "trust-update", company: page.name, title: m.title, link: `${d.site.origin}/trust/${page.ref}`, unsubscribe: `${d.site.origin}/trust/${page.ref}#unsubscribe=${m.token}` }, { tenantId, actor: "System", ip: "system" }).catch(() => ({ sent: false }))));
+        for (const o of out) if (o.sent) sent++; else failed++;
+      }
+      const closed = await tx(async (t) => { // the run's progress, in its own unit of work after the emails left
+        const cur = await t.get<Fanout>("trust-fanout", run.id); if (!cur || cur.data.done) return true;
+        const x = cur.data; x.sent += sent; x.failed += failed; x.passes += 1; if (subs.length) x.cursor = cursorOf(subs[subs.length - 1]);
+        if (!page?.on || subs.length < FANOUT_BATCH) {
+          x.done = true; x.stopped = !page?.on;
+          await t.update("trust-fanout", run.id, x, cur.version);
+          if (x.stopped) await t.audit("trust.updates.stopped", `${x.id}: the public page was turned off; ${x.sent} email(s) sent before, the rest not sent`, "Policy", true, { record: { kind: "trust-fanout", id: x.id } });
+          else await t.audit("trust.updates.sent", `${x.id}: ${x.sent} email(s) sent, ${x.failed} not sent, to ${x.subscribers} subscriber(s) at the start, in ${x.passes} batch(es)`, "Policy", true, { record: { kind: "trust-fanout", id: x.id } });
+          return true;
+        }
+        await t.update("trust-fanout", run.id, x, cur.version); return false;
+      });
+      if (!closed && left() <= 0) await markDue(d, tenantId, true); // more is left: the scheduled job continues it
     }
-    if (!page?.on) await d.store.kvDel("trust-outbox", tenantId); // the page was turned off: nothing more is announced
-  } finally { await d.store.kvDel("trust-outbox-lock", tenantId); }
+  } catch (e) { if (!(e instanceof WsConflict)) logFailure("trust/updates", e); } // left for the next request or job
+  finally { await d.store.kvDel("trust-outbox-lock", tenantId); }
+}
+/** The scheduled job's part (cron/purge and cron/reminders): every company with a run left, within `budgetMs` in all. */
+export async function runTrustUpdates(d: Deps, budgetMs: number) {
+  const start = Date.now(); const due = (await d.store.kvGet<string[]>(FANOUT_DUE.ns, FANOUT_DUE.key)) ?? [];
+  let companies = 0;
+  for (const tenantId of due) {
+    const left = budgetMs - (Date.now() - start); if (left <= 0) break;
+    companies++; await drainOutbox(d, tenantId, left);
+  }
+  return { companies, left: ((await d.store.kvGet<string[]>(FANOUT_DUE.ns, FANOUT_DUE.key)) ?? []).length };
 }
 
 export function trustPublicRoutes(): Record<string, (d: Deps, r: Req) => Promise<Res>> {

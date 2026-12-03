@@ -423,11 +423,11 @@ export function trustRoutes(h: WsHelpers) {
     // naming a document under NDA that is not granted to them answers as if it did not exist (no probing of ids or names)
     if (rid && (!rec || (isNdaDoc(rec.data.access) && !personAccess(mine?.person).includes(rec.id)))) missing("Resource");
     const em = await emailOf(d, me.id); if (!em) invalid("Your account has no email address.");
-    const reqs = (await t.list<TrustRequest>("trust-request")).map((x) => x.data);
-    if (reqs.filter((x) => x.whoId === me.id && x.atMs > t.now - 3600_000).length >= 3) invalid("Too many requests. Please wait an hour before trying again.");
+    // paging phase 1b: counted by person and hour, and by status, in every request of the company (never a list cut at 5,000)
+    if ((await t.count("trust-request", { whoId: me.id, atMs: { gt: t.now - 3600_000 } })) >= 3) invalid("Too many requests. Please wait an hour before trying again.");
     if (rec) return { queued: false };
     const reason = txt(b.reason, 300); if (reason.length < 10) invalid("Give a reason of at least 10 characters.");
-    if (reqs.some((x) => x.whoId === me.id && !x.resourceId && x.status === "Pending") || reqs.filter((x) => x.status === "Pending").length >= 200) return { queued: false };
+    if ((await t.find<TrustRequest>("trust-request", { whoId: me.id, status: "Pending" })).some((x) => !x.data.resourceId) || (await t.count("trust-request", { status: "Pending" })) >= 200) return { queued: false };
     const id = `TR-${await t.next("trust-request", 0)}`;
     await t.insert("trust-request", id, { id, who: em, whoId: me.id, company: labelOf(em), resource: NDA_DOCS, resourceId: "", reason, at: isoDayOf(t.now), atMs: t.now, status: "Pending" } satisfies TrustRequest);
     await t.audit("trust.access.requested", `${id}: ${NDA_DOCS}`, "Policy");
@@ -450,8 +450,8 @@ export function trustRoutes(h: WsHelpers) {
   });
   const ask = visitor(async (_d, t, b, _p, me) => {
     const q = txt(b.q, 1000); if (!q) invalid("Enter a question first");
-    const chats = await t.list<Chat>("trust-chat");
-    if (chats.filter((x) => x.data.whoId === me.id && x.data.atMs > t.now - 3600_000).length >= 20) invalid("Too many questions. Please wait an hour before asking again.");
+    // paging phase 1b: the person's questions of the last hour are counted (questions are never pruned)
+    if ((await t.count("trust-chat", { whoId: me.id, atMs: { gt: t.now - 3600_000 } })) >= 20) invalid("Too many questions. Please wait an hour before asking again.");
     const pool = (await t.list<Answer>("answer")).map((x) => x.data).filter((x) => x.verified);
     const ans = (await settings(t)).data.chatbot ? botAnswer(q, pool) : null;
     const id = `TC-${await t.next("trust-chat", 0)}`;

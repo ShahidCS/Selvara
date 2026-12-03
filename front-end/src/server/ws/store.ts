@@ -10,7 +10,7 @@ import type { AuditRow, Store } from "../types";
 import type { MemoryStore } from "../memory";
 import type { ChainCheck, ChainHead, ExpectedHead } from "@/lib/auditHead";
 import { Tracker, approvalRecord, type AuditExtra } from "./structured";
-import { compileWhere, type Where } from "./fields";
+import { cmpC, compileWhere, type Where } from "./fields";
 
 /** The database's chain check (0020) as the server returns it. */
 export const chainCheckOf = (c: Record<string, unknown>): ChainCheck => {
@@ -68,7 +68,17 @@ export const SCAN_BATCH = 500; export const SCAN_MAX = 20_000;
 /** Paging phase 1a: `getMany` looks ids up this many at a time. */
 export const MANY_CHUNK = 500;
 export interface FindOptions { /** default FIND_MAX */ limit?: number; /** by (created, id): oldest first (default) or newest first */ order?: "asc" | "desc" }
-export interface ScanOptions { /** records a statement, default SCAN_BATCH */ batch?: number; /** default SCAN_MAX */ max?: number; order?: "asc" | "desc" }
+export interface ScanOptions { /** records a statement, default SCAN_BATCH */ batch?: number; /** default SCAN_MAX */ max?: number; order?: "asc" | "desc";
+  /** Paging phase 1b: start after this record (its created time and id, `cursorOf`), for work that continues in a later request */ after?: ScanCursor | null }
+/** Where a scan stopped: a record's created time (ms) and id. */
+export interface ScanCursor { createdMs: number; id: string }
+/** The cursor of a record a read returned (its server stamps' created time and its id). */
+export const cursorOf = (r: Rec<unknown>): ScanCursor => ({ createdMs: Date.parse(r.stamps?.createdAt ?? ""), id: r.id });
+const cursorArgs = (c: ScanCursor | null | undefined): [string, string] | null => {
+  if (!c) return null;
+  if (!Number.isSafeInteger(c.createdMs) || typeof c.id !== "string" || !c.id || c.id.length > 160) throw new Error("scan: a cursor is a record's created time and id");
+  return [String(c.createdMs), c.id];
+};
 /** A scan's callback: return false to stop early. */
 export type ScanFn<T> = (batch: Rec<T>[]) => unknown;
 const clampInt = (v: unknown, lo: number, hi: number, dflt: number) => { const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, Math.floor(n))) : dflt; };
@@ -217,7 +227,7 @@ export class PgWsStore implements WsStore {
           async scan<R>(kind: string, where: Where, fn: ScanFn<R>, opts: ScanOptions = {}) {
             checkKind(kind); const c = compileWhere(kind, where, 6);
             const batch = clampInt(opts.batch, 1, 1000, SCAN_BATCH); const max = clampInt(opts.max, 1, 1_000_000, SCAN_MAX);
-            let seen = 0; let after: [string, string] | null = null;
+            let seen = 0; let after: [string, string] | null = cursorArgs(opts.after);
             for (;;) {
               const ask = Math.min(batch, max - seen + 1); const args = [actor.tenantId, kind, ask, after?.[0] ?? null, after?.[1] ?? null, ...c.args];
               const r = opts.order === "desc"
@@ -314,14 +324,7 @@ export class PgWsStore implements WsStore {
   }
 }
 
-/** Code-point order, as the database's "C" collation compares text (UTF-8 bytes): never the locale's order. */
-export const cmpC = (a: string, b: string): number => {
-  for (let i = 0, j = 0; i < a.length && j < b.length;) {
-    const x = a.codePointAt(i)!, y = b.codePointAt(j)!; if (x !== y) return x < y ? -1 : 1;
-    i += x > 0xffff ? 2 : 1; j += y > 0xffff ? 2 : 1;
-  }
-  return a.length === b.length ? 0 : a.length < b.length ? -1 : 1;
-};
+export { cmpC }; // code-point order, as the database's "C" collation (fields.ts)
 const byCreated = (a: { createdAt: number; id: string }, b: { createdAt: number; id: string }) => a.createdAt - b.createdAt || cmpC(a.id, b.id);
 const byRow = (a: { created: number; id: string }, b: { created: number; id: string }) => a.created - b.created || cmpC(a.id, b.id);
 /** A stand-in row, with the stamps the database keeps (0008, 0025). */
@@ -378,7 +381,7 @@ export class MemoryWsStore implements WsStore {
       async scan<R>(kind: string, where: Where, fn: ScanFn<R>, opts: ScanOptions = {}) {
         checkKind(kind); const c = compileWhere(kind, where, 6);
         const batch = clampInt(opts.batch, 1, 1000, SCAN_BATCH); const max = clampInt(opts.max, 1, 1_000_000, SCAN_MAX);
-        let seen = 0; let after: MemRow | null = null; const desc = opts.order === "desc";
+        const from = cursorArgs(opts.after); let seen = 0; let after: { created: number; id: string } | null = from ? { created: Number(from[0]), id: from[1] } : null; const desc = opts.order === "desc";
         for (;;) { // as the database: each batch is read anew after the last one's (created, id), so changes made by `fn` are seen as there
           const ask = Math.min(batch, max - seen + 1); const last = after;
           const rows = matching(kind, c.test).filter((r) => !last || (desc ? byRow(r, last) < 0 : byRow(r, last) > 0));

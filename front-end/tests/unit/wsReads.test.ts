@@ -19,14 +19,32 @@ wsReadsContract("in-memory stand-in", () => ({
 }));
 
 /** The registry as reviewed. Changing a field (or adding one) changes this list: review the SQL, and test the field in both stores. */
+const NUM = (k: string) => `(case when jsonb_typeof(w.data -> '${k}') = 'number' then (w.data ->> '${k}')::numeric end)`;
 const REVIEWED_FIELDS = [
   "grant.userId (w.data ->> 'userId')", "grant.system (w.data ->> 'system')", "grant.adminLike ((w.data ->> 'level') ~* '^(super.*admin|admin)')",
-  "access-request.userId (w.data ->> 'userId')", "access-request.status (w.data ->> 'status')", "access-request.approvalId (w.data ->> 'approvalId')",
-  "delegation.fromId (w.data ->> 'fromId')", "delegation.toId (w.data ->> 'toId')", "delegation.revokedAt (w.data ->> 'revokedAt')",
-  "control.ownerId (w.data ->> 'ownerId')", "policy.ownerId (w.data ->> 'ownerId')",
-  "risk.ownerId (w.data ->> 'ownerId')", "risk.status (w.data ->> 'status')", "risk.actions (w.data -> 'actions')",
+  "access-request.userId (w.data ->> 'userId')", "access-request.status (w.data ->> 'status')", "access-request.approvalId (w.data ->> 'approvalId')", "access-request.level (w.data ->> 'level')",
+  // paging phase 1b
+  "access-review.status (w.data ->> 'status')", "access-review.accounts (w.data -> 'accounts')", "contractor.id (w.data ->> 'id')", "contractor.name (w.data ->> 'name')",
+  "delegation.fromId (w.data ->> 'fromId')", "delegation.toId (w.data ->> 'toId')", "delegation.revokedAt (w.data ->> 'revokedAt')", `delegation.until ${NUM("until")}`,
+  "delegation.endedLogged coalesce((w.data ->> 'endedLogged') = 'true', false)",
+  "control.ownerId (w.data ->> 'ownerId')",
+  "control.exceptionOpen (case when jsonb_typeof(w.data -> 'exceptions') = 'array' then exists (select 1 from jsonb_array_elements(w.data -> 'exceptions') e where (e ->> 'expiryLogged') is distinct from 'true') else false end)",
+  "test.controls (w.data -> 'controls')", "test.result (w.data ->> 'result')", `test.syncedAt ${NUM("syncedAt")}`,
+  "evidence.controls (w.data -> 'controls')", "evidence.reviewStatus (w.data -> 'review' ->> 'status')",
+  "evidence-request.status (w.data ->> 'status')", "evidence-request.assigneeId (w.data ->> 'assigneeId')", "evidence-request.controlId (w.data ->> 'controlId')", "evidence-request.fw (w.data ->> 'fw')",
+  "evidence-request.ref (w.data ->> 'ref')", "evidence-request.engagementId (w.data ->> 'engagementId')", `evidence-request.dueAt ${NUM("dueAt")}`, "evidence-request.reminderSent ((w.data -> 'notified' ->> 'reminder') is not null)",
+  "policy.ownerId (w.data ->> 'ownerId')",
+  "policy.pendingException (case when jsonb_typeof(w.data -> 'exceptions') = 'array' then exists (select 1 from jsonb_array_elements(w.data -> 'exceptions') e where (e ->> 'status') = 'Pending') else false end)",
+  "policy-ack.policyId (w.data ->> 'policyId')", "policy-ack.ver (w.data ->> 'ver')",
+  "risk.ownerId (w.data ->> 'ownerId')", "risk.status (w.data ->> 'status')", "risk.actions (w.data -> 'actions')", "risk.pendingAcceptance (jsonb_typeof(w.data -> 'pendingAcceptance') = 'object')",
+  "risk.acceptanceUntil (w.data -> 'acceptance' ->> 'until')", "risk.acceptanceLogged coalesce((w.data -> 'acceptance' ->> 'expiredLogged') = 'true', false)",
+  "risk-import.approvalId (w.data ->> 'approvalId')", "risk-import.applied coalesce((w.data ->> 'applied') = 'true', false)",
   "issue.ownerId (w.data ->> 'ownerId')", "issue.status (w.data ->> 'status')", "ai-system.ownerId (w.data ->> 'ownerId')", "ai-system.status (w.data ->> 'status')",
-  "agent-run.agentId (w.data ->> 'agentId')", "agent-run.decision (w.data ->> 'decision')", "offboard-run.status (w.data ->> 'status')",
+  "agent.autonomy (w.data ->> 'autonomy')", "agent-run.agentId (w.data ->> 'agentId')", "agent-run.decision (w.data ->> 'decision')", "offboard-run.status (w.data ->> 'status')",
+  "trust-request.who (w.data ->> 'who')", "trust-request.whoId (w.data ->> 'whoId')", "trust-request.status (w.data ->> 'status')", `trust-request.atMs ${NUM("atMs")}`,
+  "trust-chat.whoId (w.data ->> 'whoId')", `trust-chat.atMs ${NUM("atMs")}`, "trust-sub.token (w.data ->> 'token')", "trust-fanout.done coalesce((w.data ->> 'done') = 'true', false)",
+  "vendor.nameLower (lower(w.data ->> 'name'))", "vendor-request.status (w.data ->> 'status')", "vendor-request.requesterId (w.data ->> 'requesterId')", "vendor-request.nameLower (lower(w.data ->> 'name'))",
+  "vendor-questionnaire.vendorId (w.data ->> 'vendorId')", "vendor-questionnaire.status (w.data ->> 'status')", "vendor-questionnaire.portalEmail (w.data -> 'portal' ->> 'email')",
 ];
 
 describe("paging phase 1a: the reviewed field registry and the where compiler", () => {
@@ -59,30 +77,41 @@ describe("paging phase 1a: the reviewed field registry and the where compiler", 
     let seed = 20261202; const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
     const CH = ["'", '"', "\\", "$", "$1", ";", "--", "/*", "*/", " or 1=1", ")", "(", "::text", "\u0000", "‮", "é", "😀", "%", "_", "\n", "w.data", "and", " "];
     const str = () => Array.from({ length: Math.floor(rnd() * 12) }, () => CH[Math.floor(rnd() * CH.length)]).join("");
-    const OPS = { text: /^ and (\(w\.data ->> '[A-Za-z]+'\)) (= \$(\d+)::text|= any\(\$(\d+)::text\[\]\)|is distinct from \$(\d+)::text|is null)$/, bool: /^ and (\(\(w\.data ->> 'level'\) ~\* '\^\(super\.\*admin\|admin\)'\)) (= \$(\d+)::boolean|is null)$/, json: /^ and (\(w\.data -> '[A-Za-z]+'\)) @> \$(\d+)::jsonb$/ };
+    // one fragment: the field's own reviewed SQL, one fixed operator, one numbered parameter (paging phase 1b: ranges, one fragment per bound)
+    const ONE = {
+      text: String.raw`(?:= \$\d+::text|= any\(\$\d+::text\[\]\)|is distinct from \$\d+::text|is null|collate "C" (?:>|>=|<|<=) \$\d+::text)`,
+      bool: String.raw`(?:= \$\d+::boolean|is null)`, json: String.raw`(?:@> \$\d+::jsonb)`, num: String.raw`(?:is null|(?:>|>=|<|<=) \$\d+::numeric)`,
+    };
+    const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     for (let n = 0; n < 500; n++) {
       const kinds = Object.keys(WS_FIELDS); const kind = kinds[Math.floor(rnd() * kinds.length)]; const fields = Object.keys(WS_FIELDS[kind]);
       const where: Record<string, WhereValue> = {};
       for (const f of fields) if (rnd() < 0.6) {
         const type = WS_FIELDS[kind][f].type; const r = rnd();
         where[f] = type === "json" ? { contains: rnd() < 0.5 ? [{ ownerId: str() }] : str() } : type === "bool" ? (r < 0.4 ? true : r < 0.8 ? false : null)
-          : r < 0.4 ? str() : r < 0.6 ? { in: [str(), str()] } : r < 0.8 ? { not: str() } : null;
+          : type === "num" ? (r < 0.3 ? null : r < 0.6 ? { lt: Math.floor(rnd() * 1e13) } : { gte: rnd() * 100, lte: 1e13 })
+          : r < 0.3 ? str() : r < 0.45 ? { in: [str(), str()] } : r < 0.6 ? { not: str() } : r < 0.8 ? { gte: str(), lt: str() } : null;
       }
       const first = 3 + Math.floor(rnd() * 4); const c = compileWhere(kind, where, first);
-      const parts = c.sql.split(/(?= and \()/).filter(Boolean); let next = first;
-      expect(parts.length).toBe(Object.keys(where).length);
-      for (const [i, part] of parts.entries()) {
-        const f = WS_FIELDS[kind][Object.keys(where)[i]]; const m = OPS[f.type].exec(part);
-        expect(m, part).not.toBeNull(); expect(m![1]).toBe(f.sql);
-        const num = m!.slice(3).find((x) => x !== undefined) ?? (f.type === "json" ? m![2] : undefined);
-        if (num !== undefined) expect(Number(num)).toBe(next++);
+      let rest = c.sql; let next = first;
+      for (const [name, v] of Object.entries(where)) { // the fragments, in the where's order
+        const f = WS_FIELDS[kind][name];
+        const bounds = v && typeof v === "object" && !("in" in v) && !("not" in v) && !("contains" in v) ? Object.keys(v).length : 1;
+        for (let b = 0; b < bounds; b++) {
+          const m = new RegExp(`^ and ${esc(f.sql)} ${ONE[f.type]}`).exec(rest);
+          expect(m, rest.slice(0, 200)).not.toBeNull();
+          for (const p of m![0].slice(f.sql.length + 5).matchAll(/\$(\d+)/g)) expect(Number(p[1])).toBe(next++);
+          rest = rest.slice(m![0].length);
+        }
       }
+      expect(rest).toBe("");
       expect(c.args.length).toBe(next - first);
       for (const [f, v] of Object.entries(where)) { // every text value is among the parameters exactly as given
         if (typeof v === "string") expect(c.args).toContain(v);
         else if (v && typeof v === "object" && "not" in v) expect(c.args).toContain(v.not);
         else if (v && typeof v === "object" && "in" in v) expect(c.args).toContainEqual([...new Set(v.in)]);
         else if (v && typeof v === "object" && "contains" in v) expect(c.args).toContain(JSON.stringify(v.contains));
+        else if (v && typeof v === "object") for (const b of Object.values(v)) expect(c.args).toContain(b); // a range's bounds
         void f;
       }
     }

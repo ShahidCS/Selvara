@@ -16,7 +16,7 @@ import {
 } from "@/lib/rulesWs";
 import type { Deps } from "../types";
 import { liveEngagements, sharedSnapshotsOf, type Audit } from "./audits";
-import { approvalsView, invalid, memberRef, membersOf, missing, modAllowed, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
+import { approvalsView, invalid, memberRef, membersOf, missing, modAllowed, ok, refuse, str, sweepApprovals, sweepDue, txt, wsRoute, type WsHelpers } from "./common";
 import { WsConflict, type Actor, type Rec, type WsTx } from "./store";
 
 /** A member who may own risk work: someone whose role opens the risk register or My Work (never a vendor or viewer account). */
@@ -49,6 +49,11 @@ interface ImportRow { id: string; title: string; cat: string; owner: string; l: 
 interface StagedImport { id: string; fileName: string; rows: ImportRow[]; nNew: number; nUpd: number; importer: string; importerId: string; approvalId: string; applied: boolean }
 
 export const RISK_KINDS = ["risk.board-evidence", "risk.import"];
+/** Paging phase 1b: the most risks one register snapshot holds. A snapshot is complete or it is not taken: more is refused (audited,
+ *  risk.register.snapshot.refused), never sealed with only part of the register. */
+export const SNAPSHOT_MAX = 5000;
+const RISK_SCAN_MAX = 100_000;
+export const snapshotTooLarge = (n: number | null) => `The register holds ${n === null ? `more than ${SNAPSHOT_MAX.toLocaleString("en-GB")} risks in this scope` : `${n.toLocaleString("en-GB")} risks`}, more than the ${SNAPSHOT_MAX.toLocaleString("en-GB")} one snapshot can hold, so no snapshot was taken. Contact your Selvara administrator.`;
 const BOARD = "Board / CEO";
 const sRes = (r: Risk) => r.rl * r.ri;
 const isOpen = (r: Risk) => r.status !== "Accepted" && r.status !== "Closed";
@@ -112,38 +117,42 @@ function finalize(t: WsTx, r: Risk, by: { id: string; name: string }) {
 
 /** Requests that ran out, pending acceptances whose request ended elsewhere, staged imports that ended, and acceptances past their date. Each
  *  request is read by the id its record names (paging phase 1c): one is taken as withdrawn only when the company truly has no such request,
- *  never because newer requests pushed it out of the newest 200. */
+ *  never because newer requests pushed it out of the newest 200. Paging phase 1b: only the records concerned are read (risks with a pending
+ *  acceptance, staged imports not applied, accepted risks whose acceptance ran out and is not recorded yet), never the oldest 5,000 of a list;
+ *  at most SWEEP_MAX expiries are recorded in one request and the next continues. */
 export async function sweepRisk(t: WsTx) {
   await sweepApprovals(t, RISK_KINDS);
   const today = isoDayOf(t.now);
-  const risks = await t.list<Risk>("risk"); const staged = await t.list<StagedImport>("risk-import");
-  const named = [...risks.map((x) => x.data.pendingAcceptance?.approvalId), ...staged.filter((x) => !x.data.applied).map((x) => x.data.approvalId)].filter((x): x is string => !!x);
-  const aps = new Map((await t.approvalsById(named, RISK_KINDS)).map((a) => [a.id, a]));
-  for (const rec of risks) {
-    const r = rec.data; let changed = false;
-    const p = r.pendingAcceptance;
-    if (p) {
+  await t.scan<Risk>("risk", { pendingAcceptance: true }, async (batch) => {
+    const aps = new Map((await t.approvalsById(batch.map((x) => x.data.pendingAcceptance?.approvalId).filter((x): x is string => !!x), RISK_KINDS)).map((a) => [a.id, a]));
+    for (const rec of batch) {
+      const r = rec.data; const p = r.pendingAcceptance; if (!p) continue;
       const a = p.approvalId ? aps.get(p.approvalId) : undefined;
       const st = !a ? "Withdrawn" : a.status === "Pending" && a.expiresAt <= t.now ? "Expired" : a.status;
-      if (st !== "Pending" && st !== "Approved") {
-        delete r.pendingAcceptance; changed = true;
-        log(t, r, `Board evidence ${p.board?.ref} ${st.toLowerCase()}; acceptance not effective`, true);
-        await t.audit(`risk.board-evidence.${st.toLowerCase()}`, `${r.id} — Board ref ${p.board?.ref}, approval ${p.approvalId}`, "Risk", true);
-      }
+      if (st === "Pending" || st === "Approved") continue;
+      delete r.pendingAcceptance;
+      log(t, r, `Board evidence ${p.board?.ref} ${st.toLowerCase()}; acceptance not effective`, true);
+      await t.audit(`risk.board-evidence.${st.toLowerCase()}`, `${r.id} — Board ref ${p.board?.ref}, approval ${p.approvalId}`, "Risk", true);
+      await save(t, rec);
     }
-    if (r.status === "Accepted" && r.acceptance && !r.acceptance.expiredLogged && r.acceptance.until < today) {
-      r.acceptance.expiredLogged = true; changed = true;
-      log(t, r, `Acceptance expired on ${r.acceptance.until}; review the risk and accept it again or reopen it`, true);
-      await t.audit("risk.acceptance.expired", `${r.id}: accepted by ${r.acceptance.by} until ${r.acceptance.until}`, "Risk", true);
-      if (r.ownerId) await t.notify(r.ownerId, `The acceptance of risk ${r.id} ${r.title.slice(0, 80)} expired on ${r.acceptance.until}. Review it.`);
+  });
+  await sweepDue<Risk>(t, "risk", { status: "Accepted", acceptanceLogged: false, acceptanceUntil: { lt: today } }, async (rec) => {
+    const r = rec.data;
+    if (!(r.status === "Accepted" && r.acceptance && !r.acceptance.expiredLogged && r.acceptance.until < today)) return false;
+    r.acceptance.expiredLogged = true;
+    log(t, r, `Acceptance expired on ${r.acceptance.until}; review the risk and accept it again or reopen it`, true);
+    await t.audit("risk.acceptance.expired", `${r.id}: accepted by ${r.acceptance.by} until ${r.acceptance.until}`, "Risk", true);
+    if (r.ownerId) await t.notify(r.ownerId, `The acceptance of risk ${r.id} ${r.title.slice(0, 80)} expired on ${r.acceptance.until}. Review it.`);
+    await save(t, rec); return true;
+  });
+  await t.scan<StagedImport>("risk-import", { applied: false }, async (batch) => {
+    const aps = new Map((await t.approvalsById(batch.map((x) => x.data.approvalId).filter((x): x is string => typeof x === "string" && !!x), RISK_KINDS)).map((a) => [a.id, a]));
+    for (const rec of batch) {
+      const x = rec.data; if (x.applied) continue;
+      const a = aps.get(x.approvalId);
+      if (!a || (a.status !== "Pending" && a.status !== "Approved") || a.expiresAt <= t.now && a.status === "Pending") { await t.remove("risk-import", rec.id, rec.version); }
     }
-    if (changed) await save(t, rec);
-  }
-  for (const rec of staged) {
-    const x = rec.data; if (x.applied) continue;
-    const a = aps.get(x.approvalId);
-    if (!a || (a.status !== "Pending" && a.status !== "Approved") || a.expiresAt <= t.now && a.status === "Pending") { await t.remove("risk-import", rec.id, rec.version); }
-  }
+  });
 }
 
 /** The register as the screens read it. */
@@ -495,8 +504,18 @@ export function riskRoutes(h: WsHelpers) {
   const snapshot = wsRoute(h, "risk", async (d, r, c) => {
     refuse(roleBlock(c.actor.role, "taking a register snapshot", "admin"));
     const scope = r.body.scope === "approved" ? "approved" : "all";
-    return tx(d, c, async (t) => {
-      const pool = (await t.list<Risk>("risk")).map((x) => x.data).filter((x) => scope === "all" || x.review === "Approved");
+    const out = await tx(d, c, async (t) => {
+      // paging phase 1b: the whole register, read a batch at a time (never the oldest 5,000 of a list); a snapshot of more than SNAPSHOT_MAX
+      // risks is refused and the refusal audited, so a sealed snapshot is always complete
+      const total = scope === "all" ? await t.count("risk") : null; const pool: Risk[] = []; let over = total !== null && total > SNAPSHOT_MAX;
+      if (!over) await t.scan<Risk>("risk", {}, (b) => {
+        for (const x of b) if (scope === "all" || x.data.review === "Approved") { if (pool.length >= SNAPSHOT_MAX) { over = true; return false; } pool.push(x.data); }
+        return true;
+      }, { batch: 1000, max: RISK_SCAN_MAX });
+      if (over) {
+        await t.audit("risk.register.snapshot.refused", `${scope === "approved" ? "Approved risks" : "All risks"}: ${total ?? `more than ${SNAPSHOT_MAX}`} risks, more than one snapshot holds (${SNAPSHOT_MAX}); nothing sealed`, "Risk");
+        return { refused: snapshotTooLarge(total) };
+      }
       const content = pool.map((x) => ({ id: x.id, title: x.title, cat: x.cat, owner: x.owner, l: x.l, i: x.i, cl: x.cl, ci: x.ci, rl: x.rl, ri: x.ri, treat: x.treat, status: x.status, review: x.review, reviewed: x.reviewed, linked: x.linked, acceptance: x.acceptance ? { by: x.acceptance.by, until: x.acceptance.until, board: x.acceptance.board?.ref ?? null } : null }));
       const sha256 = createHash("sha256").update(JSON.stringify(content)).digest("hex");
       const id = `RS-${String(await t.next("risk-snapshot", 0)).padStart(3, "0")}`;
@@ -504,8 +523,10 @@ export function riskRoutes(h: WsHelpers) {
       const at = new Date(t.now).toISOString().slice(0, 16).replace("T", " ");
       await t.insert("risk-snapshot", id, { id, at, count: pool.length, scope: scope === "approved" ? "Approved risks" : "All risks", hash: sha256.slice(0, 12), sha256, by: c.actor.name, byId: c.actor.id, content } satisfies RiskSnapshot);
       await t.audit("risk.register.snapshot", `${pool.length} risks (${scope}), SHA-256 ${sha256}`, "Risk");
-      return ok({ ok: true, count: pool.length, scope, hash: sha256.slice(0, 12) });
+      return { ok: true, count: pool.length, scope, hash: sha256.slice(0, 12) };
     });
+    if ("refused" in out) return invalid(out.refused); // after the refusal's entry committed
+    return ok(out);
   });
   /** A stored snapshot's frozen content, for download (admins). */
   const snapshotGet = wsRoute(h, "risk", async (d, r, c) => {
@@ -549,7 +570,7 @@ export function riskRoutes(h: WsHelpers) {
     return tx(d, c, async (t) => {
       await sweepRisk(t);
       const a = (await t.approval(str(r.path[2], 60), ["risk.import"])) ?? missing("Request");
-      const rec = (await t.list<StagedImport>("risk-import")).find((x) => x.data.approvalId === a.id);
+      const rec = (await t.find<StagedImport>("risk-import", { approvalId: a.id })).find((x) => x.data.approvalId === a.id); // by its request (paging phase 1b)
       if (decision === "withdraw") {
         if (a.requestedBy !== me.id) refuse("Only the person who imported the file can withdraw it.");
         if (a.status !== "Pending") invalid(`Request is ${a.status.toLowerCase()}.`);

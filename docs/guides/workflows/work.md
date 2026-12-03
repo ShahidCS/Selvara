@@ -186,3 +186,4 @@ From the [gap report](../../rbac-gap-report.md):
 | ID | Risk | Status | Finding |
 |---|---|---|---|
 | GAP-002 | Low | Fixed in v0.4.11 (#191, phase 4b, WS9) | My Work's decisions list misses several pending approvals |
+| GAP-103 | Medium | Fixed in Unreleased (paging phase 1b) | A second live delegation or a delegation loop was allowed past the first 5,000 delegations |

@@ -1035,6 +1035,27 @@
       "risk": "M",
       "recommendation": "Read the agent's own newest decided runs for the window the rule needs.",
       "fixed": "v0.4.12 (#197, #198)"
+    },
+    {
+      "id": "GAP-105",
+      "title": "An agent past the first 5,000 kept acting on its own after its certification lapsed",
+      "category": "Missing server check",
+      "description": "Before this fix: the sweep that lowers an acting agent to \"Suggests only\" when its certification lapses read the agents a list returns, the oldest 5,000 (the register has no cap), so a newer agent kept acting without a current certification.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/assistant.ts",
+          "find": "await sweepDue<Agent>(t, \"agent\", { autonomy: { in: LADDER.slice(1) } }",
+          "what": "every acting agent is read"
+        },
+        {
+          "file": "front-end/tests/unit/paging1b-defects.test.ts",
+          "find": "assistant: agent #5,001 acting with a lapsed certification is lowered",
+          "what": "test"
+        }
+      ],
+      "risk": "M",
+      "recommendation": "Sweep the acting agents with a targeted read.",
+      "fixed": "Unreleased (paging phase 1b)"
     }
   ]
 }

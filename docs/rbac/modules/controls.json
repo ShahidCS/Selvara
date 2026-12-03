@@ -963,7 +963,7 @@
         },
         {
           "file": "front-end/src/server/ws/assurance.ts",
-          "find": "const backing = status === \"Pass\" ? independentEvidence((await t.list<Evidence>(\"evidence\")).map((y) => y.data), id, (e) => e.review.byId === x.ownerId) : [];",
+          "find": "const backing = status === \"Pass\" ? independentEvidence(linkedEvidence, id, (e) => e.review.byId === x.ownerId) : [];",
           "what": "linked evidence accepted by someone other than the owner"
         },
         {
@@ -1354,7 +1354,7 @@
         },
         {
           "file": "front-end/src/server/ws/assurance.ts",
-          "find": "const backing = status === \"Pass\" ? independentEvidence((await t.list<Evidence>(\"evidence\")).map((y) => y.data), id, (e) => e.review.byId === x.ownerId) : [];",
+          "find": "const backing = status === \"Pass\" ? independentEvidence(linkedEvidence, id, (e) => e.review.byId === x.ownerId) : [];",
           "what": "linked evidence accepted by someone other than the owner"
         },
         {
@@ -1371,6 +1371,37 @@
       "risk": "L",
       "recommendation": "Require a second person (or accepted evidence) for a manual Pass, or a linked test recorded by someone else; or name someone other than the creator as owner when controls are created or adopted.",
       "fixed": "v0.4.9 (#170)"
+    },
+    {
+      "id": "GAP-101",
+      "title": "A control's status could be set by hand although a test past the first 5,000 covers it",
+      "category": "Missing segregation of duties",
+      "description": "Before this fix: the rule that a control's status follows its linked tests (no manual override) counted the tests a list returns, the oldest 5,000, so the owner of a control covered only by a newer test could set its status by hand, and a newer failing test did not move the control. The stale automated test sweep, the exception expiry sweep and the evidence that backs a manual Pass (GAP-091) read capped lists too.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "const linked = (await testsOf(t, id)).length;",
+          "what": "every linked test is counted"
+        },
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "await t.scan<Test>(\"test\", { controls: { contains: [controlId] } }",
+          "what": "tests read by containment on their controls"
+        },
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "await t.scan<Control>(\"control\", { exceptionOpen: true }, async (batch) => {",
+          "what": "the exception expiry sweep reads only the controls concerned"
+        },
+        {
+          "file": "front-end/tests/unit/paging1b-defects.test.ts",
+          "find": "a failing test #5,001 moves its control and makes its status follow the tests (no manual override)",
+          "what": "test"
+        }
+      ],
+      "risk": "H",
+      "recommendation": "Read a control's tests and evidence by containment on their controls; sweep only the records that are due.",
+      "fixed": "Unreleased (paging phase 1b)"
     }
   ]
 }

@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { WsTooLarge, type Actor, type Rec, type WsStore, type WsTx } from "@/server/ws/store";
+import { WsTooLarge, cursorOf, type Actor, type Rec, type WsStore, type WsTx } from "@/server/ws/store";
 
 /* Paging phase 1a: the contract of the store's targeted reads (getMany, find, exists, count, scan), run against the in-memory stand-in
    (tests/unit/wsReads.test.ts) and against Postgres (tests/db/paging.test.ts), so both stores give the same answers: equality, `in`, `not`,
@@ -134,6 +134,86 @@ export function wsReadsContract(store: string, harness: () => ReadsHarness) {
       await expect(tx((t) => t.find("contractor", { userId: "u1" } as never))).rejects.toThrow();
       await expect(tx((t) => t.count("Grant; drop"))).rejects.toThrow();
       expect(await tx((t) => t.count("grant"))).toBe(7); // nothing changed
+    });
+
+    /* ---------- paging phase 1b: ranges, fields one level down, lower-cased names, the reviewed predicates, and a scan that resumes ---------- */
+    it("phase 1b: number ranges; a missing value, JSON null or a number written as text is never in a range", async () => {
+      await h.ws.tx(h.X, h.t0 + 5, async (t) => {
+        for (const [id, data] of [["D1", { until: 100, fromId: "u1" }], ["D2", { until: 200.5 }], ["D3", { until: "150" }], ["D4", { until: null }], ["D5", {}],
+          ["D6", { until: 1_800_000_000_000, endedLogged: true }], ["D7", { until: -5, endedLogged: "true" }], ["D8", { until: 300, endedLogged: false, revokedAt: 0 }]] as const) await t.insert("delegation", id, data);
+      });
+      expect(ids(await tx((t) => t.find("delegation", { until: { lte: 200.5 } })))).toEqual(["D1", "D2", "D7"]);
+      expect(ids(await tx((t) => t.find("delegation", { until: { gt: 100, lt: 300 } })))).toEqual(["D2"]);
+      expect(ids(await tx((t) => t.find("delegation", { until: { gte: 1_800_000_000_000 } })))).toEqual(["D6"]);
+      expect(ids(await tx((t) => t.find("delegation", { until: null })))).toEqual(["D3", "D4", "D5"]);
+      expect(ids(await tx((t) => t.find("delegation", { endedLogged: true })))).toEqual(["D6", "D7"]); // the text the database reads is "true"
+      expect(ids(await tx((t) => t.find("delegation", { endedLogged: false, until: { lte: 300 } })))).toEqual(["D1", "D2", "D8"]);
+      expect(await tx((t) => t.count("delegation", { until: { gt: -10 }, fromId: "u1" }))).toBe(1);
+    });
+
+    it("phase 1b: text ranges in code-point order (as collate \"C\"), a field one level down, and the reviewed predicates", async () => {
+      await h.ws.tx(h.Y, h.t0 + 5, async (t) => {
+        for (const [id, data] of [["A1", { status: "Accepted", acceptance: { until: "2027-01-31" } }], ["A2", { acceptance: { until: "2026-12-31", expiredLogged: true } }],
+          ["A3", { acceptance: { until: "2027-02-01", expiredLogged: "true" } }], ["A4", { acceptance: { until: "Z" } }], ["A5", { acceptance: { until: "a" } }], ["A6", { acceptance: "2026-01-01" }],
+          ["A7", { pendingAcceptance: { by: "x" } }], ["A8", { pendingAcceptance: null }], ["A9", { pendingAcceptance: [1] }]] as const) await t.insert("risk", id, data);
+      });
+      const y = <T,>(work: (t: WsTx) => Promise<T>) => tx(work, h.Y);
+      expect(ids(await y((t) => t.find("risk", { acceptanceUntil: { lt: "2027-02-01" } })))).toEqual(["A1", "A2"]);
+      expect(ids(await y((t) => t.find("risk", { acceptanceUntil: { gte: "Z" } })))).toEqual(["A4", "A5"]); // "Z" before "a" by code point
+      expect(ids(await y((t) => t.find("risk", { acceptanceUntil: { gt: "2027", lte: "2027-12" } })))).toEqual(["A1", "A3"]);
+      expect(ids(await y((t) => t.find("risk", { acceptanceUntil: null, status: { not: "x" } })))).toEqual(["A6", "A7", "A8", "A9"]);
+      expect(ids(await y((t) => t.find("risk", { acceptanceLogged: true })))).toEqual(["A2", "A3"]);
+      expect(ids(await y((t) => t.find("risk", { pendingAcceptance: true })))).toEqual(["A7"]);
+      expect(ids(await y((t) => t.find("risk", { pendingAcceptance: false })))).toEqual(["A8", "A9"]);
+      expect(await y((t) => t.count("risk", { pendingAcceptance: null }))).toBe(6);
+      await h.ws.tx(h.X, h.t0 + 6, async (t) => {
+        for (const [id, data] of [["E1", { review: { status: "Accepted" }, controls: ["C-1", "C-2"] }], ["E2", { review: { status: "Rejected" }, controls: ["C-2"] }], ["E3", { review: ["Accepted"], controls: "C-1" }],
+          ["E4", { review: null, controls: [] }], ["E5", { review: { status: 5 }, controls: [{ id: "C-1" }] }]] as const) await t.insert("evidence", id, data);
+        for (const [id, data] of [["K1", { exceptions: [{ expiryLogged: true }] }], ["K2", { exceptions: [{ expiryLogged: true }, { id: "x" }] }], ["K3", { exceptions: [] }], ["K4", { exceptions: { a: 1 } }],
+          ["K5", {}], ["K6", { exceptions: ["text"] }], ["K7", { exceptions: [{ expiryLogged: "true" }] }], ["K8", { exceptions: [{ expiryLogged: false }] }]] as const) await t.insert("control", id, data);
+        for (const [id, data] of [["P1", { exceptions: [{ status: "Pending" }] }], ["P2", { exceptions: [{ status: "Approved" }, { status: "Pending" }] }], ["P3", { exceptions: [{ status: "pending" }] }],
+          ["P4", { exceptions: "Pending" }], ["P5", {}]] as const) await t.insert("policy", id, data);
+        for (const [id, data] of [["R1", { notified: { reminder: 123 } }], ["R2", { notified: { reminder: null } }], ["R3", { notified: {} }], ["R4", {}], ["R5", { notified: { reminder: {} } }], ["R6", { notified: [1] }]] as const)
+          await t.insert("evidence-request", id, data);
+      });
+      expect(ids(await tx((t) => t.find("evidence", { reviewStatus: "Accepted" })))).toEqual(["E1"]);
+      expect(ids(await tx((t) => t.find("evidence", { reviewStatus: null })))).toEqual(["E3", "E4"]); // not an object: null, as ->> reads it
+      expect(ids(await tx((t) => t.find("evidence", { reviewStatus: "5" })))).toEqual(["E5"]);
+      expect(ids(await tx((t) => t.find("evidence", { controls: { contains: ["C-1"] } })))).toEqual(["E1"]);
+      expect(ids(await tx((t) => t.find("evidence", { controls: { contains: ["C-2"] }, reviewStatus: { not: "Accepted" } })))).toEqual(["E2"]);
+      expect(ids(await tx((t) => t.find("control", { exceptionOpen: true })))).toEqual(["K2", "K6", "K8"]);
+      expect(ids(await tx((t) => t.find("control", { exceptionOpen: false })))).toEqual(["K1", "K3", "K4", "K5", "K7"]);
+      expect(ids(await tx((t) => t.find("policy", { pendingException: true })))).toEqual(["P1", "P2"]);
+      expect(ids(await tx((t) => t.find("evidence-request", { reminderSent: true })))).toEqual(["R1", "R5"]);
+      expect(ids(await tx((t) => t.find("evidence-request", { reminderSent: false })))).toEqual(["R2", "R3", "R4", "R6"]);
+    });
+
+    it("phase 1b: lower-cased names compare with a lower-cased value", async () => {
+      await h.ws.tx(h.X, h.t0 + 7, async (t) => {
+        for (const [id, data] of [["V1", { name: "Acme Cloud" }], ["V2", { name: "ACME CLOUD" }], ["V3", { name: "acme  cloud" }], ["V4", { name: 42 }], ["V5", {}]] as const) await t.insert("vendor", id, data);
+      });
+      expect(ids(await tx((t) => t.find("vendor", { nameLower: "acme cloud" })))).toEqual(["V1", "V2"]);
+      expect(ids(await tx((t) => t.find("vendor", { nameLower: "42" })))).toEqual(["V4"]);
+      expect(ids(await tx((t) => t.find("vendor", { nameLower: null })))).toEqual(["V5"]);
+      expect(await tx((t) => t.exists("vendor", { nameLower: "Acme Cloud" }))).toBe(false); // the value is compared as given
+    });
+
+    it("phase 1b: a scan resumes after a record's cursor, either way, and refuses a cursor that is not one", async () => {
+      const from = await tx(async (t) => cursorOf((await t.getMany("grant", ["G-9"]))[0]));
+      expect(from).toEqual({ createdMs: h.t0 + 1, id: "G-9" });
+      const got: string[] = []; await tx((t) => t.scan("grant", {}, (b) => { got.push(...ids(b)); }, { batch: 2, after: from }));
+      expect(got).toEqual(ASC.slice(3));
+      const back: string[] = []; await tx((t) => t.scan("grant", {}, (b) => { back.push(...ids(b)); }, { order: "desc", after: from }));
+      expect(back).toEqual(["G-10", "B"]);
+      const gap: string[] = []; await tx((t) => t.scan("grant", {}, (b) => { gap.push(...ids(b)); }, { after: { createdMs: h.t0 + 2, id: "Y" } })); // a record that is not there
+      expect(gap).toEqual(["Z", "g-1"]);
+      for (const bad of [{ createdMs: Number.NaN, id: "a" }, { createdMs: 1.5, id: "a" }, { createdMs: 1, id: "" }]) await expect(tx((t) => t.scan("grant", {}, () => undefined, { after: bad }))).rejects.toThrow();
+    });
+
+    it("phase 1b: refuses a range on a field that takes none, a bound of the wrong type, and more than two bounds", async () => {
+      for (const [kind, where] of [["control", { exceptionOpen: { gt: 1 } }], ["evidence", { controls: { lt: "x" } }], ["delegation", { until: { lt: "5" } }], ["delegation", { until: 5 }], ["delegation", { until: { in: ["5"] } }],
+        ["risk", { acceptanceUntil: { lt: 5 } }], ["risk", { acceptanceUntil: { gt: "a", lt: "b", gte: "c" } }], ["risk", { acceptanceUntil: { gt: "a", other: "b" } }], ["delegation", { until: { lt: Number.POSITIVE_INFINITY } }]] as const)
+        await expect(tx((t) => t.find(kind, where as never))).rejects.toThrow();
     });
   });
 }
