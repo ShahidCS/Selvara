@@ -4,6 +4,12 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Fixed
+- After a release, a tab opened before it showed "This page didn't load" for every module it had not opened yet, and Retry could not help: each module is its own file named by its content, and the new deployment no longer has the earlier version's files (every workspace module changed at least one file between 0.4.11 and 0.4.12). The page now reloads itself once to get the new version and opens the module; if a module still cannot load right after that, it says "Selvara has been updated" and its button reloads. Offline, nothing reloads and Retry asks again (`src/lib/staleChunk.ts`, `features/registry.ts`).
+- Sweeping expired four-eyes requests (paging phase 1c) is bounded per request: at most 50 requests and about one second, instead of up to 500 (about 1,000 statements, from several seconds to over a minute at the database's round trip, rolled back whole on a time-out so the next request started again). Concurrent sweeps skip the requests another one is marking (`for update skip locked`) instead of waiting on them past the 8-second statement limit, and no request is marked or logged twice. Until a request is marked, every screen and decision already treats it as expired.
+- A failing export-permission check (`GET /api/ws/exports/access`) is no longer asked again at once by every table: the retries doubled until the session reached the rate limit. The tables of a page share one request; after a failure the Export button stays hidden until the person, role or company changes (the server decides every export anyway).
+- Tests: an end-to-end project (`api`) that runs the production screens (`NEXT_PUBLIC_API_MODE=http`, `next dev`) against the real server routes over in-memory stand-ins, with no database or secret: a company admin opens every workspace module and Team & Rules tab with no load failure, failing read or console error; an ended session leads to the sign-in page; a failing export-permission check is asked once. Also an end-to-end test for a module file replaced by a release, and unit and database tests for the bounded sweep.
+
 ### Paging phase 0: a cut list is logged, a guard on new lists, and the size of each module's answer
 
 No migration (the schema stays at 27), no new route, setting, secret or dependency. The store's `list` and its limit (the oldest 5,000 records of a kind) are unchanged.

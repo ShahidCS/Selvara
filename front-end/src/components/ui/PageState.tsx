@@ -25,15 +25,17 @@ export function PageSkeleton({ label = "Loading this page", kind = "register" }:
   );
 }
 
-/** Shown when a page could not be loaded or crashed while drawing. `slow` is the softer message while a load is taking long. */
-export function PageLoadError({ onRetry, slow = false }: { onRetry: () => void; slow?: boolean }) {
+/** Shown when a page could not be loaded or crashed while drawing. `slow` is the softer message while a load is taking long. `updated`: the
+ *  page's file belongs to an earlier version of Selvara that a release replaced (lib/staleChunk.ts); only a reload helps, so the button
+ *  reloads and says so. */
+export function PageLoadError({ onRetry, slow = false, updated = false }: { onRetry: () => void; slow?: boolean; updated?: boolean }) {
   return (
     <div className="page">
-      <div className="empty page-error" role={slow ? "status" : "alert"}>
-        <div className="ei"><Icon name={slow ? "clock" : "alert"} /></div>
-        <h4>{slow ? "This page is taking longer than usual" : "This page didn’t load"}</h4>
-        <p>{slow ? "Your connection may be slow. You can keep waiting or try again." : "Check your connection and try again."}</p>
-        <button type="button" className="btn btn-primary" onClick={onRetry}><Icon name="refresh" />Retry</button>
+      <div className="empty page-error" role={slow ? "status" : "alert"} data-testid={updated ? "page-updated" : undefined}>
+        <div className="ei"><Icon name={slow ? "clock" : updated ? "refresh" : "alert"} /></div>
+        <h4>{slow ? "This page is taking longer than usual" : updated ? "Selvara has been updated" : "This page didn’t load"}</h4>
+        <p>{slow ? "Your connection may be slow. You can keep waiting or try again." : updated ? "Reload to open this page in the latest version." : "Check your connection and try again."}</p>
+        <button type="button" className="btn btn-primary" onClick={onRetry}><Icon name="refresh" />{updated ? "Reload" : "Retry"}</button>
       </div>
     </div>
   );

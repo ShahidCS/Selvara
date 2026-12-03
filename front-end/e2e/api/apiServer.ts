@@ -1,0 +1,70 @@
+/* API-mode e2e harness: the real server code (src/server, `handle`) with the in-memory stand-ins the unit tests use (MemoryAuth, MemoryStore,
+   MemoryWsStore, the memory directory and platform), run inside the Playwright worker. The browser's /api requests are answered by it through
+   page.route, so the production build's screens (NEXT_PUBLIC_API_MODE=http) are exercised against the real routes, their checks and their
+   answers' shapes, with no database, no Supabase and no secret. Test-only: never imported by the app. Synthetic people and company only. */
+import type { Page, Route } from "@playwright/test";
+import { COOKIE, handle, type Req } from "@/server/core";
+import { MemoryAuth, MemoryStore } from "@/server/memory";
+import { MemoryDirectory } from "@/server/directory";
+import { MemoryPlatform } from "@/server/platform";
+import { MemorySupport } from "@/server/support";
+import { MemoryWsStore } from "@/server/ws/store";
+import { MemoryFileStore } from "@/server/ws/files";
+import type { Deps } from "@/server/types";
+import { totpAt } from "@/lib/totp";
+
+export const PW = "Lantern-orbit-Quince-71";
+export interface Failure { method: string; path: string; status: number; error: string }
+
+export class ApiServer {
+  readonly d: Deps; readonly auth: MemoryAuth; readonly store: MemoryStore; readonly dir: MemoryDirectory; readonly company: string;
+  /** Answers of 500 and above (and 4xx on reads), newest last: a screen that failed to load names its request here. */
+  readonly failures: Failure[] = [];
+  private lastStep = new Map<string, number>();
+  constructor(readonly origin: string) {
+    this.auth = new MemoryAuth(); this.store = new MemoryStore(); this.dir = new MemoryDirectory(this.store);
+    const plat = new MemoryPlatform(this.store, this.dir);
+    this.company = this.dir.addCompany("northwind", "Northwind Payments");
+    const host = new URL(origin).hostname;
+    this.d = { auth: this.auth, store: this.store, dir: this.dir, plat, sup: new MemorySupport(this.store, this.dir, plat), ws: new MemoryWsStore(this.store), files: new MemoryFileStore(),
+      site: { origin, rpId: host }, secret: "e2e-harness-secret-not-a-real-one-0123456789", now: () => Date.now(), mail: null, payments: null, cronSecret: null };
+  }
+  async call(method: string, path: string, body: Record<string, unknown> = {}, cookie?: string, headers: Record<string, string> = {}) {
+    const r: Req = { method, path: path.split("?")[0].split("/").filter(Boolean).map(decodeURIComponent), body, ip: "198.51.100.7", cookies: cookie ? { [COOKIE]: cookie } : {},
+      headers: { origin: this.origin, "content-type": "application/json", "user-agent": "Mozilla/5.0 Chrome/140", ...headers } };
+    return handle(this.d, r);
+  }
+  /** The authenticator code now (codes are single use: a second sign-in in the same 30 seconds waits for the next one). */
+  private async code(email: string) {
+    let step = Math.floor(Date.now() / 30_000);
+    while ((this.lastStep.get(email) ?? -1) >= step) { await new Promise((r) => setTimeout(r, 1_000)); step = Math.floor(Date.now() / 30_000); }
+    this.lastStep.set(email, step); return totpAt(this.auth.secretOf(email)!, Date.now());
+  }
+  /** A member of the company with this role, signed in: returns the session cookie's value. */
+  async member(email: string, role: string, person: string): Promise<{ id: string; cookie: string }> {
+    const id = await this.auth.createUser(email, PW, person); await this.auth.confirmUser(id);
+    await this.store.insertProfile({ id, email, person, status: "Active", requestedAt: Date.now() }); this.dir.addMember(this.company, id, role);
+    const st = await this.call("POST", "auth/sign-in", { email, password: PW });
+    const v = await this.call("POST", "auth/sign-in/verify", { ticket: (st.body as { ticket: string }).ticket, code: await this.code(email) });
+    const cookie = v.cookies?.[0]?.match(new RegExp(`${COOKIE}=([^;]*)`))?.[1];
+    if (!cookie) throw new Error(`sign-in failed for ${email}: ${v.status} ${JSON.stringify(v.body)}`);
+    return { id, cookie };
+  }
+  /** Answers this page's /api requests from the in-process server, as `cookie`'s session (a cookie the server sets replaces it). */
+  async serve(page: Page, cookie: string) {
+    let jar = cookie;
+    await page.route("**/api/**", async (route: Route) => {
+      const req = route.request(); const url = new URL(req.url());
+      const path = url.pathname.replace(/^\/api\//, "");
+      let body: Record<string, unknown> = {};
+      const raw = req.postData();
+      if (raw) { try { const v = JSON.parse(raw); body = v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch { body = {}; } }
+      const h = await req.allHeaders();
+      const out = await this.call(req.method(), path, body, jar, { "content-type": h["content-type"] ?? "application/json", ...(h["x-time-zone"] ? { "x-time-zone": h["x-time-zone"] } : {}) });
+      for (const c of out.cookies ?? []) { const m = c.match(new RegExp(`^${COOKIE}=([^;]*)`)); if (m) jar = m[1]; }
+      if (out.status >= 500 || (req.method() === "GET" && out.status >= 400)) this.failures.push({ method: req.method(), path, status: out.status, error: JSON.stringify(out.body ?? null).slice(0, 300) });
+      if (out.bytes) { await route.fulfill({ status: out.status, headers: out.headers, body: Buffer.from(out.bytes) }); return; }
+      await route.fulfill({ status: out.status, headers: { "content-type": "application/json", "cache-control": "no-store", ...(out.headers ?? {}) }, body: out.body === undefined ? "" : JSON.stringify(out.body) });
+    });
+  }
+}

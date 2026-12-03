@@ -13,6 +13,7 @@ const REVIEWED = new Set([
   "LIMIT",                                      // directory.ts: a constant
   `tenantId ? "a.tenant_id = $1 and a.domain = 'ws'" : "a.tenant_id is null and $1::uuid is null and a.domain = 'admin'"`, // directory.ts: two fixed WHERE fragments
   'id ? "for update of a" : ""',                // directory.ts: a row lock or not
+  'expired ? " for update of a skip locked" : ""', // directory.ts (hotfix): the sweep's expired requests, locked, skipping rows another request holds
   "SEL",                                        // ws/store.ts: a constant select list (a record with its stamps, 0025)
   "PCOLS",                                      // platstore.ts: a constant column list (a platform record with its stamps, 0025)
   "c.sql",                                      // ws/store.ts (paging phase 1a): a where compiled by ws/fields.ts compileWhere: " and <reviewed field expression> <fixed operator> $n" only (tests/unit/wsReads.test.ts)
