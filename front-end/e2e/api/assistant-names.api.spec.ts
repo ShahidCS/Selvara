@@ -8,8 +8,10 @@ test("the Ask view flags a member's name in the question, in any case, before an
   const admin = await api.member("jordan@northwind.example", "admin", "Jordan Avery");
   await api.member("ana@northwind.example", "analyst", "Ana Silva");
   await api.serve(page, admin.cookie);
-  await page.goto("/ws/assistant");
+  await page.goto("/ws/work");
   await settle(page);
+  await expect(page.locator("main#content h1").first()).toBeVisible({ timeout: 60_000 });
+  await page.getByRole("button", { name: /^Ask AI/ }).click(); // as a person opens it (the topbar button)
   const box = page.getByLabel("Ask the assistant");
   await expect(box).toBeVisible({ timeout: 60_000 });
   await box.fill("Draft a reminder about the quarterly access review");
