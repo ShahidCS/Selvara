@@ -10,7 +10,8 @@ export function parseRoute(path: string): Route {
   const clean = path.split("?")[0].split("#")[0];
   const h = clean.split("/").filter(Boolean);
   if (!h.length) return { space: "ws", mod: "overview", param: null, sub: null };
-  if (h[0] === "auth") return { space: "auth", mod: "auth", param: null, sub: null };
+  // WS1: Your account's sections have their own addresses (/auth/profile, /auth/security, /auth/delegation; lib/accountSections.ts)
+  if (h[0] === "auth") return { space: "auth", mod: "auth", param: h[1] ? safeDecode(h[1]) : null, sub: null };
   // the Help centre is for everyone signed in, like Your account (not a role-gated module): /help, /help/<article>, /help/ask, /help/questions
   if (h[0] === "help") return { space: "auth", mod: "help", param: h[1] ? safeDecode(h[1]) : null, sub: null };
   const space = h[0] === "admin" ? "admin" : "ws";

@@ -5,7 +5,8 @@ import { actsAs, delegations, DELEGATION, DAY_MS, givenBy, givenTo } from "@/lib
 import { WS_AUDIT } from "@/lib/audit";
 import { SodError } from "@/lib/sod";
 import { appStore } from "@/lib/store";
-import { createDelegation, eligibleDelegates, revokeDelegation, sweepDelegations } from "@/services/delegation";
+import { createDelegation, eligibleDelegates, extendDelegation, revokeDelegation, sweepDelegations } from "@/services/delegation";
+import { confirmStepUp, stepUpOptions } from "@/services/exports";
 
 /* Delegation of a named approver slot. Personas: admin = Jordan Avery, admin2 = Casey Morgan, owner = Owen Hart, owner2 = Taylor Reed,
    employee = Priya Nair, auditor = Morgan Blake. vitest runs without a DOM: only the rules are tested here. */
@@ -17,7 +18,10 @@ const raise = (o: { by?: string; named?: string; domain?: "ws" | "admin"; needs?
   as(o.by ?? "employee");
   return requestApproval({ kind: "deleg.test", title: "Approve the delegated thing", approverRoles: o.roles ?? ["admin", "owner"], needs: o.needs ?? 1, domain: o.domain ?? "ws", forbid: o.forbid, payload: { approver: o.named ?? "Jordan Avery" } });
 };
-const delegate = async (from: string, to: string, extra: Partial<{ days: number; reason: string }> = {}) => { as(from); return createDelegation({ to, days: extra.days ?? 7, reason: extra.reason ?? reason }); };
+/** WS1: a step-up token for one delegation change (the demonstration's on-screen code, as the "Confirm it's you" prompt types it). */
+const token = async (purpose: string) => { const o = await stepUpOptions(purpose); return confirmStepUp(purpose, { method: "totp", password: "", code: o.demoCode! }); };
+const delegate = async (from: string, to: string, extra: Partial<{ days: number; reason: string }> = {}) => { as(from); return createDelegation({ to, days: extra.days ?? 7, reason: extra.reason ?? reason }, await token("delegation:create")); };
+const end = async (id: string) => revokeDelegation(id, await token("delegation:end"));
 afterEach(() => { approvals.set({ list: [] }); delegations.set({ list: [] }); applied = []; as("super"); });
 
 describe("starting a delegation", () => {
@@ -118,14 +122,44 @@ describe("ending a delegation", () => {
   });
   it("the delegator can end it at once, and a company admin can end anyone's; others cannot", async () => {
     const a = raise(); const d = await delegate("owner", "Casey Morgan", {}); // Owen Hart delegates
-    as("employee"); await expect(revokeDelegation(d.id)).rejects.toThrow(/Only the person who delegated/);
-    as("owner2"); await expect(revokeDelegation(d.id)).rejects.toThrow(/Only the person who delegated/);
-    as("admin"); await revokeDelegation(d.id); // a company admin may
+    as("employee"); await expect(end(d.id)).rejects.toThrow(/Only the person who delegated/);
+    as("owner2"); await expect(end(d.id)).rejects.toThrow(/Only the person who delegated/);
+    as("admin"); await end(d.id); // a company admin may
     expect(givenTo("Casey Morgan")).toEqual([]);
-    await expect(revokeDelegation(d.id)).rejects.toThrow(/already ended/);
-    const e = await delegate("admin", "Casey Morgan"); as("admin"); await revokeDelegation(e.id);
+    await expect(end(d.id)).rejects.toThrow(/already ended/);
+    const e = await delegate("admin", "Casey Morgan"); as("admin"); await end(e.id);
     as("admin2"); expect(whyCannotDecide(a)).toMatch(/named approver/);
     expect(WS_AUDIT.filter((x) => x.action === "delegation.revoked")).toHaveLength(2);
-    await expect(revokeDelegation("DG-999")).rejects.toThrow(/not found/);
+    await expect(end("DG-999")).rejects.toThrow(/not found/);
+  });
+});
+
+describe("WS1: a fresh step-up for every change, and extending within the maximum (demonstration build)", () => {
+  it("starting, extending and ending each need a step-up for exactly that change, used once", async () => {
+    as("admin");
+    await expect(createDelegation({ to: "Casey Morgan", days: 3, reason })).rejects.toThrow(/not valid any more/); // none
+    await expect(createDelegation({ to: "Casey Morgan", days: 3, reason }, "demo-forged-token")).rejects.toThrow(/not valid any more/);
+    await expect(createDelegation({ to: "Casey Morgan", days: 3, reason }, await token("delegation:end"))).rejects.toThrow(/not valid any more/); // another action
+    expect(delegations.get().list).toEqual([]);
+    const t = await token("delegation:create");
+    const d = await createDelegation({ to: "Casey Morgan", days: 3, reason }, t);
+    await revokeDelegation(d.id, await token("delegation:end"));
+    await expect(createDelegation({ to: "Casey Morgan", days: 3, reason }, t)).rejects.toThrow(/not valid any more/); // used once
+    const e = await createDelegation({ to: "Owen Hart", days: 3, reason }, await token("delegation:create"));
+    await expect(extendDelegation(e.id, { days: 2, reason: "Leave extended by two days" })).rejects.toThrow(/not valid any more/);
+    await expect(revokeDelegation(e.id)).rejects.toThrow(/not valid any more/);
+    expect(givenBy("Jordan Avery")?.until).toBe(e.createdAt + 3 * DAY_MS); // nothing changed without one
+  });
+  it("only the delegator extends, by whole days with a reason, and never past 14 days from the start", async () => {
+    const d = await delegate("admin", "Casey Morgan", { days: 7 });
+    as("admin2"); await expect(extendDelegation(d.id, { days: 2, reason: "Leave extended by two days" }, await token("delegation:extend"))).rejects.toThrow(/Only the person who delegated/);
+    as("admin");
+    await expect(extendDelegation(d.id, { days: 8, reason: "Leave extended by eight days" }, await token("delegation:extend"))).rejects.toThrow(/at most 7 days/);
+    await expect(extendDelegation(d.id, { days: 2, reason: "short" }, await token("delegation:extend"))).rejects.toThrow(/at least 10/);
+    await expect(extendDelegation(d.id, { days: 1.5, reason: "Leave extended a little" }, await token("delegation:extend"))).rejects.toThrow(/how many days/);
+    const x = await extendDelegation(d.id, { days: 7, reason: "Leave extended by a week" }, await token("delegation:extend"));
+    expect(x.until - x.createdAt).toBe(14 * DAY_MS);
+    expect(WS_AUDIT.some((e) => e.action === "delegation.extended" && e.target.includes(d.id))).toBe(true);
+    await expect(extendDelegation(d.id, { days: 1, reason: "One more day please" }, await token("delegation:extend"))).rejects.toThrow(/already does/);
   });
 });

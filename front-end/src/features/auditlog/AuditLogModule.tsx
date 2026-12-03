@@ -1,5 +1,5 @@
 import { Chip, DataTable, Icon, Page, When, activate, type DTColumn } from "@/components/ui";
-import { WS_AUDIT, entryInstant, verifyWsChain } from "@/lib/audit";
+import { WS_AUDIT, entryInstant, onBehalfOfEntry, verifyWsChain } from "@/lib/audit";
 import { ropaById, ropaFor } from "@/lib/ropa";
 import { useApp, useData, useModState } from "@/lib/store";
 import { SUBNAV } from "@/lib/subnav";
@@ -48,7 +48,9 @@ export default function AuditLogModule() {
     { key: "seq", header: "#", value: (l) => l.seq, render: (l) => <span className="num" style={{ color: "var(--muted)" }}>{l.seq}</span> },
     { key: "at", header: "Timestamp", value: (l) => l.at, render: (l) => <span className="num" style={{ color: "var(--muted)", whiteSpace: "nowrap" }}><When at={entryInstant(l)} /></span> },
     { key: "cat", header: "Category", value: (l) => l.cat, render: (l) => <Chip cls="neutral">{l.cat}</Chip> },
-    { key: "actor", header: "Actor", value: (l) => l.actor, locked: true, render: (l) => <span className="strong" style={{ whiteSpace: "nowrap" }}>{l.actor}</span> },
+    // WS1: an action taken under a delegation reads "<delegate> on behalf of <delegator>"
+    { key: "actor", header: "Actor", value: (l) => { const b = onBehalfOfEntry(l); return b ? `${l.actor} on behalf of ${b}` : l.actor; }, locked: true,
+      render: (l) => { const b = onBehalfOfEntry(l); return <span className="strong" style={{ whiteSpace: "nowrap" }}>{l.actor}{b ? <span className="act-behalf" data-testid="audit-behalf"> on behalf of <b>{b}</b></span> : null}</span>; } },
     { key: "action", header: "Action", value: (l) => l.action, render: (l) => <span className="num">{l.action}</span> },
     { key: "target", header: "Target", value: (l) => l.target, render: (l) => <span style={{ display: "block", minWidth: 160, maxWidth: 320 }}>{l.target}</span> },
     { key: "ropa", header: "RoPA activity", value: (l) => ropaFor(l) || "", render: (l) => {
@@ -72,7 +74,7 @@ export default function AuditLogModule() {
             : view === "ropa" ? <RopaRegister entries={WS_AUDIT} intro={API_ON ? "Record of Processing Activities under GDPR Article 30: a reference register to adapt to your company. Each event in your log is tagged to one of these activities. Confirm with your DPO before relying on it." : "Record of Processing Activities under GDPR Article 30. Each event is tagged to one of these activities. Synthetic sample — confirm with the DPO before relying on it."} />
             : view === "exp" ? <EvidenceView onGenerate={doPackage} can={can} />
             : (
-              <DataTable<Entry> id="audit-log" label="Audit log" rows={rows} rowKey={(l) => String(l.seq)} columns={cols} searchText={(l) => `${l.actor} ${l.action} ${l.target} ${l.cat}`}
+              <DataTable<Entry> id="audit-log" label="Audit log" rows={rows} rowKey={(l) => String(l.seq)} columns={cols} searchText={(l) => `${l.actor} ${onBehalfOfEntry(l) ?? ""} ${l.action} ${l.target} ${l.cat}`}
                 tabs={svc.AUDIT_CATS.filter((c) => c !== "All").map((c) => ({ key: c, label: c, match: (l: Entry) => l.cat === c }))} />
             )}
         </div>

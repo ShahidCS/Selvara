@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import Link from "next/link";
 import { Chip, Empty, Icon } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { getMe, wsLog } from "@/lib/audit";
@@ -11,6 +12,7 @@ import { dueText, isOverdue, KIND_LABEL, type ActionItem, type AckItem, type Act
 import { openPolicyAck } from "@/components/kit/PolicyAck";
 import { acknowledge } from "@/services/me";
 import { wsMeta } from "@/services/ws";
+import { DELEGATION_PAGE, canDelegate } from "@/lib/accountSections";
 
 /** WS9: what is waiting for the person (lib/approvalsWaiting.ts actionableFor), the one object behind My Work's header, cards and this list,
  *  the header pill and the sidebar badge. Re-read whenever the data or the server's copy changes. */
@@ -40,7 +42,9 @@ export default function MyTasks({ role }: { role: string }) {
   const row = { display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center", padding: "10px 0", borderBottom: "1px solid var(--line)", flexWrap: "wrap" } as const;
   return (
     <div className="card" style={{ flex: "1 1 420px" }} data-testid="my-tasks">
-      <div className="c-head"><h2>My tasks</h2><span className="sub">{a.counts.open} open{a.counts.policies ? `, ${a.counts.policies} to acknowledge` : ""}</span></div>
+      <div className="c-head"><h2>My tasks</h2><span className="sub">{a.counts.open} open{a.counts.policies ? `, ${a.counts.policies} to acknowledge` : ""}</span>
+        {/* WS1: next to the decisions, for the roles that can hand over their approver slot (Your account › Out of office & delegation) */}
+        {canDelegate(role) ? <div className="r"><Link className="btn btn-ghost sm" href={DELEGATION_PAGE} data-tour="work-delegate"><Icon name="calendar" />Away? Delegate your approvals</Link></div> : null}</div>
       <div className="c-body flush">
         {!a.tasks.length && !a.acks.length ? <Empty compact icon="check" title="No open tasks">Nothing is waiting on you.</Empty> : (
           <>

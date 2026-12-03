@@ -151,7 +151,7 @@ export function TourHost() {
           {i > 0 ? <button className="btn btn-secondary sm" onClick={() => setI(i - 1)}><Icon name="chevl" />Back</button> : null}
           <button className="btn btn-primary sm" onClick={next}>{last ? <><Icon name="check" />Done</> : <>Next<Icon name="chevron" /></>}</button>
         </div>
-        {last ? <p className="tour-foot">Choose how often tours start in <Link href="/auth#tours" onClick={() => end(true)}>Your account › Guided tours</Link>.</p> : null}
+        {last ? <p className="tour-foot">Choose how often tours start in <Link href="/auth/profile#tours" onClick={() => end(true)}>Your account › Profile › Guided tours</Link>.</p> : null}
       </div>
     </>
   );

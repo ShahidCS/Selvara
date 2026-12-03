@@ -1,0 +1,97 @@
+/* WS3 (owner decision D10): the "Confirm it's you" step-up prompt, a fresh code from the person's authenticator app (with their password) or
+   a passkey, for one action. Used by the sensitive exports (TableExport.tsx, the audit log) and, WS1, by starting, extending and ending a
+   delegation. The server decides (server/stepup.ts): the token it returns is bound to this session, this person and this action, works once
+   and lapses after 5 minutes. Someone with neither factor is sent to Your account › Security to add one. */
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { DemoCodeNotice } from "@/components/kit/DemoCodeNotice";
+import { apiMessage } from "@/components/kit/serverRequests";
+import { LayerFoot, type LayerApi } from "@/hooks/useLayer";
+import { getAssertion, passkeysSupported } from "@/lib/webauthn";
+import { STEP_UP_NO_FACTOR, STEP_UP_NO_FACTOR_MSG, STEP_UP_REQUIRED } from "@/lib/exportPolicy";
+import { SECURITY_PATH } from "@/lib/accountSections";
+import { ApiError } from "@/services/http";
+import { confirmStepUp, stepUpOptions, type StepUpOptions } from "@/services/exports";
+
+/** What the prompt says for one kind of action: why it asks, the demonstration code's line, and the confirm button. */
+export interface StepUpCopy { intro: string; demo: string; confirm: string }
+export const EXPORT_STEP_UP_COPY: StepUpCopy = {
+  intro: "Your company asks for a fresh confirmation before this export. Confirm it's you to continue: the confirmation works once, for this export only, within 5 minutes.",
+  demo: "Demo accounts have no authenticator app. Your code for this export:", confirm: "Confirm and export",
+};
+
+/** Opens the step-up prompt; resolves with a token for `purpose`, or null when the person cancels. */
+export function askStepUp(L: LayerApi, purpose: string, copy: StepUpCopy = EXPORT_STEP_UP_COPY): Promise<string | null> {
+  return new Promise((resolve) => {
+    let done = false; const finish = (t: string | null) => { if (!done) { done = true; resolve(t); } };
+    L.openModal("Confirm it's you", (close) => <StepUpForm purpose={purpose} copy={copy} done={(t) => { finish(t); close(); }} gone={() => finish(null)} />);
+  });
+}
+/** Asks for a step-up, then runs `act` with the token. If the server still answers STEP_UP_REQUIRED (the token lapsed on the way), asks once
+ *  more. Resolves null when the person cancels; any other refusal is thrown. */
+export async function withStepUp<T>(L: LayerApi, purpose: string, copy: StepUpCopy, act: (token: string) => Promise<T>): Promise<T | null> {
+  for (let attempt = 0; ; attempt++) {
+    const token = await askStepUp(L, purpose, copy); if (!token) return null;
+    try { return await act(token); }
+    catch (e) { if (!(e instanceof ApiError && e.code === STEP_UP_REQUIRED) || attempt > 0) throw e; }
+  }
+}
+
+function StepUpForm({ purpose, copy, done, gone }: { purpose: string; copy: StepUpCopy; done: (token: string | null) => void; gone: () => void }) {
+  const [opt, setOpt] = useState<StepUpOptions | null>(null); const [noFactor, setNoFactor] = useState(""); const [loadErr, setLoadErr] = useState("");
+  const [pw, setPw] = useState(""); const [code, setCode] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const goneRef = useRef(gone); goneRef.current = gone; // eslint-disable-line react-hooks/refs -- the latest callback for the unmount below
+  // closed with Escape or the close icon: the action is cancelled. WS1: only once it is really gone; React's development mode mounts, unmounts
+  // and mounts again at once, which used to cancel the prompt before it was shown (the production build was not affected)
+  const live = useRef(false);
+  useEffect(() => { live.current = true; return () => { live.current = false; setTimeout(() => { if (!live.current) goneRef.current(); }, 0); }; }, []);
+  useEffect(() => {
+    let on = true;
+    stepUpOptions(purpose).then((o) => { if (on) setOpt(o); }, (e) => {
+      if (!on) return;
+      if (e instanceof ApiError && e.code === STEP_UP_NO_FACTOR) setNoFactor(e.message || STEP_UP_NO_FACTOR_MSG); else setLoadErr(apiMessage(e, "Could not start the confirmation."));
+    });
+    return () => { on = false; };
+  }, [purpose]);
+  const demo = !!opt?.demoCode;
+  const withCode = async (e: React.FormEvent) => {
+    e.preventDefault(); if (busy) return;
+    if (!/^\d{6}$/.test(code.trim())) { setErr("Enter the 6-digit code."); return; }
+    if (!demo && !pw) { setErr("Enter your password."); return; }
+    setBusy(true); setErr("");
+    try { done(await confirmStepUp(purpose, { method: "totp", password: pw, code: code.trim() })); }
+    catch (x) { setErr(apiMessage(x, "Could not confirm. Try again.")); setBusy(false); if (demo) void stepUpOptions(purpose).then(setOpt, () => undefined); }
+  };
+  const withPasskey = async () => {
+    if (!opt?.challenge || !opt.rpId || busy) return; setBusy(true); setErr("");
+    try { const assertion = await getAssertion({ challenge: opt.challenge, rpId: opt.rpId, allow: opt.allow ?? [] }); done(await confirmStepUp(purpose, { method: "passkey", assertion })); }
+    catch (x) { setErr(x instanceof ApiError ? apiMessage(x, "Your passkey could not be verified. Try again.") : "Your passkey could not be used. Try again, or use your authenticator app."); setBusy(false); void stepUpOptions(purpose).then(setOpt, () => undefined); }
+  };
+  if (noFactor) return (
+    <div data-testid="step-up-no-factor">
+      <p role="alert" style={{ margin: 0 }}>{noFactor}</p>
+      <LayerFoot><Link className="btn btn-primary" href={SECURITY_PATH}>Go to Your account › Security</Link></LayerFoot>
+    </div>
+  );
+  if (loadErr) return <p role="alert" style={{ color: "var(--bad-ink)", margin: 0 }}>{loadErr}</p>;
+  if (!opt) return <p style={{ color: "var(--muted)", margin: 0 }}>Preparing the confirmation…</p>;
+  return (
+    <form onSubmit={withCode} noValidate data-testid="step-up">
+      <p style={{ margin: "0 0 12px", lineHeight: 1.5 }}>{copy.intro}</p>
+      {demo ? <DemoCodeNotice heading="Demo account." statement={copy.demo} code={opt.demoCode!} /> : null}
+      {opt.totp ? (
+        <>
+          {!demo ? <div className="field"><label htmlFor="su-x-pw">Password</label><input className="input" id="su-x-pw" type="password" autoComplete="current-password" value={pw} onChange={(e) => { setPw(e.target.value); setErr(""); }} /></div> : null}
+          <div className="field"><label htmlFor="su-x-code">Authentication code</label><input className="input" id="su-x-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code}
+            onChange={(e) => { setCode(e.target.value.replace(/\D/g, "")); setErr(""); }} aria-invalid={!!err} aria-describedby="su-x-err" data-focus /></div>
+        </>
+      ) : null}
+      <p className="field help" id="su-x-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <LayerFoot>
+        <button type="button" className="btn btn-secondary" onClick={() => done(null)}>Cancel</button>
+        {opt.passkey && passkeysSupported() ? <button type="button" className="btn btn-secondary" disabled={busy} onClick={withPasskey}>Use a passkey</button> : null}
+        {opt.totp ? <button type="button" className="btn btn-primary" disabled={busy} onClick={(e) => withCode(e as unknown as React.FormEvent)}>{copy.confirm}</button> : null}
+      </LayerFoot>
+    </form>
+  );
+}
