@@ -193,7 +193,7 @@ async function sendAll(d: Deps, tenantId: string, mails: Mail[], actor: string, 
  *  requests that are due are read (waiting for their assignee, by status and deadline; for a reminder, not reminded yet and inside the lead
  *  time), oldest first, never from a list cut at 5,000 (the 0027 partial index covers open requests). One run changes at most SWEEP_MAX of
  *  each; `more` says some were left, for the next read or run. */
-async function sweepIn(t: WsTx, people: Map<string, Person>): Promise<{ mails: Mail[]; overdue: number; reminders: number; more: boolean }> {
+async function sweepIn(t: WsTx, people: Map<string, Person>, lim: SweepLimits = {}): Promise<{ mails: Mail[]; overdue: number; reminders: number; more: boolean }> {
   const days = await reminderDaysIn(t); const mails: Mail[] = []; let overdue = 0, reminders = 0;
   const WAITING = { in: ["Open", "Rejected"] };
   const late = await sweepDue<EvidenceRequest>(t, ER_KIND, { status: WAITING, dueAt: { lte: t.now } }, async (rec) => {
@@ -212,7 +212,7 @@ async function sweepIn(t: WsTx, people: Map<string, Person>): Promise<{ mails: M
     }
     for (const c of erCoRequesters(x)) if (people.has(c.userId)) await t.notify(c.userId, `Overdue: ${x.assignee} has not submitted ${x.title} (due ${x.due}).`, erPathFor(x.id, "auditor")); // in the app only
     return true;
-  });
+  }, lim);
   const soon = days > 0 ? await sweepDue<EvidenceRequest>(t, ER_KIND, { status: WAITING, reminderSent: false, dueAt: { gt: t.now, lte: t.now + days * 86_400_000 } }, async (rec) => {
     const x = rec.data; if (!erReminderNow(x, t.now, days)) return false;
     x.notified.reminder = t.now; await t.update(ER_KIND, x.id, x, rec.version); reminders++;
@@ -221,21 +221,25 @@ async function sweepIn(t: WsTx, people: Map<string, Person>): Promise<{ mails: M
     await t.notify(p.id, `Reminder: ${x.title} is due ${x.due}.`, erPath(x.id));
     if (p.email) mails.push({ to: p.email, stage: "reminder", title: x.title, due: x.due, path: erPath(x.id) });
     return true;
-  }) : { changed: 0, more: false };
+  }, lim) : { changed: 0, more: false };
   return { mails, overdue, reminders, more: late.more || soon.more };
 }
 /** Runs the overdue and reminder sweep for the actor's company. A conflict with someone else's change at the same moment is left for the next
  *  read or run (nothing is sent twice: the notice is queued in the same unit of work that stamps the stage). */
-async function sweep(d: Deps, a: Actor) {
+async function sweep(d: Deps, a: Actor, lim: SweepLimits = {}) {
   const people = await peopleOf(d, a);
   try {
-    const r = await d.ws.tx(a, d.now(), (t) => sweepIn(t, people));
+    const r = await d.ws.tx(a, d.now(), (t) => sweepIn(t, people, lim));
     await sendAll(d, a.tenantId, r.mails, "System", "system");
     return r;
   } catch (e) { if (e instanceof WsConflict) return { mails: [], overdue: 0, reminders: 0, more: false }; throw e; }
 }
 /** Paging phase 1b: the most sweeps the job runs for one company (each changes at most SWEEP_MAX of each stage); the rest wait for the next. */
 const SWEEP_PASSES = 4;
+/** The scheduled job is not a page's request: each pass may change up to 500 of each stage within 10 seconds (a page's read keeps the default
+ *  SWEEP_MAX and about one second, hotfix v0.4.12). */
+type SweepLimits = { max?: number; budgetMs?: number };
+const JOB_LIMITS: SweepLimits = { max: 500, budgetMs: 10_000 };
 /** The reminder job: every company with requests waiting for their assignee (0027), each in its own context. */
 export async function runReminders(d: Deps) {
   const tenants = await d.plat.evidenceRequestTenants();
@@ -243,7 +247,7 @@ export async function runReminders(d: Deps) {
   for (const tenantId of tenants) {
     const sys: Actor = { id: "", name: "System", role: "system", tenantId, ip: "system" };
     try { // paging phase 1b: a company with more due than one run changes gets a few more runs (each its own unit of work)
-      for (let pass = 0; pass < SWEEP_PASSES; pass++) { const r = await sweep(d, sys); overdue += r.overdue; reminders += r.reminders; if (!r.more) break; }
+      for (let pass = 0; pass < SWEEP_PASSES; pass++) { const r = await sweep(d, sys, JOB_LIMITS); overdue += r.overdue; reminders += r.reminders; if (!r.more) break; }
     } catch (e) { failed++; logFailure("cron/reminders", e); }
   }
   return { companies: tenants.length, overdue, reminders, failed };

@@ -6,7 +6,7 @@ import { MemoryPlatform } from "@/server/platform";
 import { MemorySupport } from "@/server/support";
 import { MemoryPlatStore } from "@/server/platstore";
 import { MemoryWsStore, type Actor } from "@/server/ws/store";
-import { SWEEP_MAX } from "@/server/ws/common";
+import { SWEEP_BUDGET_MS, SWEEP_MAX, sweepApprovals } from "@/server/ws/common";
 import { MemoryFileStore } from "@/server/ws/files";
 import type { Deps } from "@/server/types";
 import { ACCESS_SECOND_TTL_H } from "@/lib/rulesWs";
@@ -136,6 +136,21 @@ describe("paging phase 1c: four-eyes requests by their id", () => {
     await riskData(ana); expect(log("approval.risk.import.expired")).toHaveLength(SWEEP_MAX);
     await riskData(ana); expect(log("approval.risk.import.expired")).toHaveLength(SWEEP_MAX + 20);
     await riskData(ana); expect(log("approval.risk.import.expired")).toHaveLength(SWEEP_MAX + 20); // once each
+  });
+
+  it("hotfix: a module's data read sweeps a backlog a little at a time (count and time bounded), and always returns its data", async () => {
+    expect(SWEEP_MAX).toBeLessThanOrEqual(50); expect(SWEEP_BUDGET_MS).toBeLessThanOrEqual(1_000); // about 100 statements and a second a request, at most
+    const { jordan, casey } = await team();
+    await ws.tx(actorOf(jordan), clock, async (t) => { for (let i = 0; i < 230; i++) await t.request({ kind: "risk.import", title: `Old ${i}`, subject: "x", payload: {}, needs: 1, approverRoles: ["admin"], forbid: [], ttlMs: 60_000 }); });
+    clock += 120_000; const ana = await signIn({ ...casey, id: casey.id });
+    for (let n = 1; n <= 4; n++) { expect((await call("GET", "ws/data/risk", {}, ana.cookie)).status).toBe(200); expect(log("approval.risk.import.expired")).toHaveLength(n * SWEEP_MAX); }
+    // the time budget: with a slow store the sweep stops starting new ones once the budget is spent; the next request carries on
+    let now = 0; const tick = () => (now += 300); // each look at the clock: 300 ms later
+    const marked = await ws.tx(actorOf(jordan), clock, (t) => sweepApprovals(t, ["risk.import"], tick));
+    expect(marked.length).toBeGreaterThan(0); expect(marked.length).toBeLessThan(SWEEP_MAX);
+    expect(log("approval.risk.import.expired")).toHaveLength(4 * SWEEP_MAX + marked.length);
+    while ((await ws.tx(actorOf(jordan), clock, (t) => sweepApprovals(t, ["risk.import"]))).length) { /* the rest, a sweep at a time */ }
+    expect(new Set(log("approval.risk.import.expired").map((e) => e.target)).size).toBe(230); // each once
   });
 
   it("a control exception's request is found by its id: one pending at a time, and its expiry is recorded", async () => {

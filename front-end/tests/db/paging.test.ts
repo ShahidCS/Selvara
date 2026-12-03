@@ -95,6 +95,22 @@ describe.runIf(!!URL_)("paging phases 1c and 1a (Postgres)", () => {
     expect(e.rows.map((x) => x.actor)).toEqual(["System"]);
   });
 
+  it("hotfix: concurrent sweeps skip each other's requests (no lock wait), and each request is marked once", async () => {
+    const ids = await requests(A, "vendor.waiver", 30, T0, 1000);
+    let release!: () => void; const held = new Promise<void>((r) => { release = r; }); let started!: () => void; const begun = new Promise<void>((r) => { started = r; });
+    // the first unit of work sweeps and keeps its locks until released; the second sweeps meanwhile and must not wait for it
+    const first = ws.tx(alexA(), T0 + 60_000, async (t) => { const m = await sweepApprovals(t, ["vendor.waiver"]); started(); await held; return m.length; });
+    await begun;
+    const t0 = Date.now(); const second = await ws.tx(alexA(), T0 + 60_000, (t) => sweepApprovals(t, ["vendor.waiver"]));
+    expect(Date.now() - t0).toBeLessThan(4_000); // not blocked behind the first one's row locks (statement timeout 8 s)
+    release(); const n1 = await first;
+    expect(n1 + second.length).toBe(30);
+    expect(new Set(second.map((a) => a.id)).size).toBe(second.length);
+    for (const id of ids) expect(await statusOf(id)).toBe("Expired");
+    const e = await admin.query<{ n: number }>("select count(*)::int as n from public.audit_log where tenant_id = $1 and action = 'approval.vendor.waiver.expired'", [A]);
+    expect(e.rows[0].n).toBe(30); // once each
+  });
+
   const riskRec = (id: string, approvalId: string) => ({ id, title: "Core banking outage", desc: "", cat: "Technology", team: "Engineering", jur: "Global", register: "Information Security", owner: "Blair Ng", ownerId: blair,
     l: 5, i: 5, cl: 4, ci: 4, rl: 4, ri: 4, status: "Open", treat: "Mitigate", review: "Draft", linked: [], identified: "2027-01-01", reviewed: "2027-01-01", history: [], actions: [],
     pendingAcceptance: { by: "Board / CEO", at: "2027-01-01", until: "2027-06-01", note: "Board accepted the exposure", comp: "", recordedBy: "Alex Kim", recordedById: alex, score: 16, board: { ref: "BRD-1", date: "2026-12-20", body: "Board", minutes: "Item 5" }, approvalId } });

@@ -92,8 +92,14 @@ export async function approvalsView(t: WsTx, kinds: string[], names: Map<string,
   }));
 }
 /** Paging phase 1c: one read of expired requests, and the most one sweep marks (the rest are marked by the next request; until then every
- *  decision and screen already treats a pending request past its expiry as expired). */
-export const SWEEP_BATCH = 100; export const SWEEP_MAX = 500;
+ *  decision and screen already treats a pending request past its expiry as expired).
+ *  Hotfix (v0.4.12): the sweep runs inside the request that reads a module's data, and each request it marks costs two statements (the
+ *  status and its audit entry). With a backlog (requests that expired outside the newest-200 window the earlier sweep looked at) 500 a request
+ *  meant about 1,000 statements, several seconds to over a minute at the database's round trip, rolled back whole when the request timed out.
+ *  So one sweep now marks at most SWEEP_MAX and stops starting new ones after SWEEP_BUDGET_MS; concurrent sweeps skip each other's rows
+ *  (the database read locks them, SKIP LOCKED) instead of waiting on them. */
+export const SWEEP_BATCH = 50; export const SWEEP_MAX = 50; export const SWEEP_BUDGET_MS = 1_000;
+const monotonic = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 /** Paging phase 1b: whether a record of `kind` matching `where` has this `name`, compared without case as before (`toLowerCase` on both),
  *  among every record (never the oldest 5,000 of a list). A plain-ASCII name is looked up by the kind's lower-cased `nameLower` field (the
  *  database lower-cases ASCII letters as JavaScript does); any other name is compared here, every matching record read a batch at a time. */
@@ -111,11 +117,13 @@ export const SWEEP_READ_MAX = 5000;
  *  batch at a time. `fn` handles one record (deciding with the rule itself) and says whether it changed it. The sweep stops once it changed
  *  `max` (default SWEEP_MAX) or read SWEEP_READ_MAX records, so it stays within the request's time; what it changed no longer matches
  *  `where`, so the next request continues where it stopped. Returns how many it changed and whether some were left. */
-export async function sweepDue<T>(t: WsTx, kind: string, where: Where, fn: (rec: Rec<T>) => Promise<boolean>, opts: { max?: number; batch?: number } = {}): Promise<{ changed: number; more: boolean }> {
-  const max = opts.max ?? SWEEP_MAX; let changed = 0, read = 0, more = false;
+export async function sweepDue<T>(t: WsTx, kind: string, where: Where, fn: (rec: Rec<T>) => Promise<boolean>, opts: { max?: number; batch?: number; budgetMs?: number; clock?: () => number } = {}): Promise<{ changed: number; more: boolean }> {
+  // as sweepApprovals (hotfix, v0.4.12): at most `max` changes and no new one started after the budget (SWEEP_BUDGET_MS by default, so a
+  // page's request stays fast; a scheduled job may pass a larger `max` and `budgetMs`)
+  const max = opts.max ?? SWEEP_MAX; const clock = opts.clock ?? monotonic; const until = clock() + (opts.budgetMs ?? SWEEP_BUDGET_MS); let changed = 0, read = 0, more = false;
   await t.scan<T>(kind, where, async (batch) => {
     for (const rec of batch) {
-      if (changed >= max || read >= SWEEP_READ_MAX) { more = true; return false; }
+      if (changed >= max || read >= SWEEP_READ_MAX || clock() > until) { more = true; return false; }
       read++; if (await fn(rec)) changed++;
     }
     return true;
@@ -123,12 +131,14 @@ export async function sweepDue<T>(t: WsTx, kind: string, where: Where, fn: (rec:
   return { changed, more };
 }
 /** Marks pending requests of these kinds that ran out as Expired, once, with their audit entry, and returns them. Every pending request is
- *  found (by status and expiry, oldest first, in batches), not only those among the newest 200 (paging phase 1c). */
-export async function sweepApprovals(t: WsTx, kinds: string[]): Promise<ApprovalRow[]> {
-  const out: ApprovalRow[] = []; const seen = new Set<string>();
+ *  found (by status and expiry, oldest first, in batches), not only those among the newest 200 (paging phase 1c). `clock` (milliseconds,
+ *  monotonic) is for tests. */
+export async function sweepApprovals(t: WsTx, kinds: string[], clock: () => number = monotonic): Promise<ApprovalRow[]> {
+  const out: ApprovalRow[] = []; const seen = new Set<string>(); const until = clock() + SWEEP_BUDGET_MS;
   while (out.length < SWEEP_MAX) {
     const batch = (await t.pendingApprovals(kinds, true, Math.min(SWEEP_BATCH, SWEEP_MAX - out.length))).filter((a) => !seen.has(a.id));
     for (const a of batch) {
+      if (clock() > until) return out; // the rest wait for the next request
       seen.add(a.id); await t.setApproval(a.id, "Expired"); out.push(a);
       await t.audit(`approval.${a.kind}.expired`, `${a.title} (${a.id})`, "Approval", true, { record: approvalRecord(a) });
     }
