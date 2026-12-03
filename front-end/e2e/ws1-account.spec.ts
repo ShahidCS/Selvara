@@ -55,11 +55,17 @@ test("old addresses open the right section", async ({ browser }, ti) => {
   for (const [from, to] of [
     ["/ws/work?tab=security", /\/auth\/security$/], ["/ws/work/security", /\/auth\/security$/],
     ["/ws/work?tab=delegation", /\/auth\/delegation$/], ["/ws/work/delegation", /\/auth\/delegation$/],
-    ["/auth", /\/auth\/security$/], ["/auth#tours", /\/auth\/profile#tours$/], ["/ws/me", /\/ws\/work\?tab=policies$/], ["/ws/me#security", /\/auth\/security$/],
+    ["/auth", /\/auth\/security$/], ["/auth#tours", /\/auth\/profile#tours$/], ["/auth/profile", /\/auth\/profile$/], ["/auth/delegation", /\/auth\/delegation$/], ["/ws/me", /\/ws\/work\?tab=policies$/], ["/ws/me#security", /\/auth\/security$/],
   ] as const) {
     await p.goto(from);
     await expect(p, from).toHaveURL(to);
     await expect(p.locator("main#content h1").first()).toBeVisible();
+  }
+  // a full load of a section's own address stays on it (the router knows the address only once it is ready)
+  for (const [path, title] of [["/auth/profile", "Profile"], ["/auth/security", "Security"], ["/auth/delegation", "Out of office & delegation"]] as const) {
+    await p.goto(path);
+    await expect(p.getByRole("heading", { level: 1 })).toHaveText(title);
+    await expect(p).toHaveURL(new RegExp(`${path}$`));
   }
   // a client-side link to the old tab too
   await nextPush(p, "/ws/work?tab=security");

@@ -38,7 +38,7 @@ export default function WorkModule() {
   const { param } = useRoute(); const router = useRouter();
   // WS1: an old link to the former Account security or Delegation tab opens its section of Your account
   const hash = typeof window === "undefined" ? "" : window.location.hash.slice(1);
-  const moved = accountPathForWorkTab(param) ?? accountPathForWorkTab(queryTab(router.asPath)) ?? accountPathForWorkTab(hash);
+  const moved = !router.isReady ? null : accountPathForWorkTab(param) ?? accountPathForWorkTab(queryTab(router.asPath)) ?? accountPathForWorkTab(hash);
   useEffect(() => { if (moved) void router.replace(moved); }, [moved, router]);
   if (moved) return null;
   if (param && ER_ID.test(param)) return <EvidenceRequestPage id={param} />; // WS4: a request's page, /ws/work/ER-n

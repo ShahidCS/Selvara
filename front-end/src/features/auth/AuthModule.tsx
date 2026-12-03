@@ -16,9 +16,10 @@ import { useApp } from "@/lib/store";
  *  section: /auth to Security, /auth#tours to Profile's Guided tours (lib/accountSections.ts). C6: the cards sit straight on the page. */
 export default function AuthModule() {
   const { param } = useRoute(); const router = useRouter(); const role = useApp((s) => s.role);
-  const to = accountRedirect(param, typeof window === "undefined" ? "" : window.location.hash);
+  // on a full page load the router knows the real address only once it is ready (before that it holds the page's pattern)
+  const to = router.isReady ? accountRedirect(param, typeof window === "undefined" ? "" : window.location.hash) : null;
   useEffect(() => { if (to) void router.replace(to); }, [to, router]);
-  if (to) return null;
+  if (!router.isReady || to) return null;
   const section = param as AccountSection;
   const offered = accountSectionsFor(role, !API_ON).some((s) => s.key === section);
   return (

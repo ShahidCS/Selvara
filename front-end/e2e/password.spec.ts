@@ -1,13 +1,13 @@
 import { test, expect } from "@playwright/test";
 import { openAs } from "./helpers";
 
-/* (e) live password policy on /auth > Set password. The policy itself is unit-tested; this proves the UI wires it up. */
+/* (e) live password policy on Your account › Sign-in previews (/auth/previews) > Set password. The policy itself is unit-tested; this proves the UI wires it up. */
 test.describe("password policy on /auth", () => {
   test.beforeEach(async ({}, ti) => { ti.setTimeout(45_000); });
 
   const setup = async (browser: import("@playwright/test").Browser, ti: import("@playwright/test").TestInfo) => {
     const s = await openAs(browser, ti, "admin");
-    await s.page.goto("/auth");
+    await s.page.goto("/auth/previews"); // WS1: the sign-in previews are a section of Your account (demonstration build)
     await s.page.locator('[role=tab], button', { hasText: /^Set password$/ }).first().click();
     const pw = s.page.locator("input[type=password]").first();
     await expect(pw).toBeVisible();
