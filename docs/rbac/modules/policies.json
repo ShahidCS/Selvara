@@ -1116,8 +1116,8 @@
         },
         {
           "file": "front-end/src/services/me.ts",
-          "find": "wsPost<Ack>(\"/ws/me/acknowledgements\", { policyId })",
-          "what": "used by roles without Policies"
+          "find": "wsPost<Ack>(\"/ws/me/acknowledgements\", { policyId: r.id, ...body })",
+          "what": "used by roles without Policies; sends the version and the content hash the viewer was served"
         }
       ],
       "extra": true

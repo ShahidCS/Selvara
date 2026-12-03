@@ -6,7 +6,7 @@ import { useApp, useData, useModState } from "@/lib/store";
 import { useGo } from "@/lib/route";
 import { useLayer } from "@/hooks/useLayer";
 import { AccessRequestForm, VendorRequestForm } from "./RequestModals";
-import { API_ON, modAllowed } from "@/lib/rbac";
+import { modAllowed } from "@/lib/rbac";
 import { getMe } from "@/lib/audit";
 import { hasRole } from "@/lib/sod";
 import { SECURITY_PATH, accountPathForWorkTab } from "@/lib/accountSections";
@@ -72,7 +72,7 @@ function WorkHome() {
         <WorkSummary />
         <div style={{ display: "flex", flexWrap: "wrap", gap: 14, alignItems: "stretch" }}>
           <MyTasks role={role} />
-          {API_ON || !personal ? null : <MyRemarks role={role} />}
+          {personal ? <MyRemarks /> : null}
         </div>
       </>;
   // the member banner explains what a member cannot do; a role that manages the team (company admin) does not need it
@@ -90,7 +90,7 @@ function WorkHome() {
           {/* one line per role: an owner or analyst creates and decides things, so the member wording would understate what they can do */}
           {hasRole(role, "owner") ? <><strong>Owner access.</strong> You manage the controls, policies and risks you own and decide the approvals assigned to you. Settings and team management are for company admins.</>
             : hasRole(role, "analyst") ? <><strong>Risk analyst access.</strong> You work on risks, issues and controls. Settings and team management are for company admins.</>
-            : <><strong>Member access.</strong> You can read published policies{API_ON ? "" : ", add remarks on policies you are invited to,"} and acknowledge policies. Only a policy&apos;s creator can edit it; settings and team management are for company admins.</>}
+            : <><strong>Member access.</strong> You can read published policies, acknowledge them, and send remarks or concerns to their owners. Only a policy&apos;s creator can edit it; settings and team management are for company admins.</>}
         </div>
       ) : null}
       {tabs.length > 1 ? (

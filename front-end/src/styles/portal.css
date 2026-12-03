@@ -1560,3 +1560,20 @@ th:hover .col-rs::after,.col-rs:focus-visible::after{opacity:1}
 :root[data-text="large"] .nbadge{position:static;box-shadow:none}
 :root[data-text="large"] .tabbar-ic{width:auto;min-width:44px;height:auto;min-height:28px;padding-inline:.5rem;display:flex;align-items:center;gap:.25rem}
 :root[data-text="large"] .tabbar-b{position:static}
+
+/* WS6: the policy viewer (components/kit/PolicyViewer.tsx). The text reads in its own scroll box, focusable for the keyboard; the decision opens
+   once it has been read to the end. Changes against the previous version are marked with a sign and a hidden word, never colour alone. */
+.pv-doc{max-height:min(46vh,440px);overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--surface-2);padding:12px 14px;line-height:1.55;overscroll-behavior:contain}
+.pv-doc:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+.pv-text{white-space:pre-wrap;overflow-wrap:anywhere;max-width:75ch;margin:0}
+.pv-line{display:flex;gap:8px;white-space:pre-wrap;overflow-wrap:anywhere;max-width:80ch;padding:0 4px;border-radius:4px}
+.pv-mark{flex:0 0 1ch;font-weight:700;color:var(--muted)}
+.pv-add{background:var(--ok-bg);color:var(--ok-ink)}
+.pv-del{background:var(--bad-bg);color:var(--bad-ink);text-decoration:line-through}
+.pv-add .pv-mark,.pv-del .pv-mark{color:inherit;text-decoration:none}
+.pv-gate{display:flex;gap:6px;align-items:center;margin:8px 0 0;font-size:var(--fs-help);color:var(--muted)}
+.pv-gate[data-done]{color:var(--ok-ink)}
+.pv-stack{display:flex;flex-direction:column;gap:12px}
+.pv-fb{border:1px solid var(--line);border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:4px;min-width:0}
+.pv-fb-h{display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap;font-size:.75rem;font-weight:600}
+.pv-thread{margin:4px 0 0;padding:0 0 0 10px;border-left:2px solid var(--line);display:flex;flex-direction:column;gap:6px;list-style:none}

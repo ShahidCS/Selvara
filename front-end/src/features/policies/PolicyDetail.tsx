@@ -3,14 +3,14 @@ import { API_ON } from "@/lib/rbac";
 import { useEffect } from "react";
 import { Chip, Empty, Icon, Page, Ring, Stepper, StatusChip, Table, Timeline, When, type TimelineItem } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
-import { wsLog } from "@/lib/audit";
 import { ackOf } from "@/lib/me";
-import { bumpData, useApp, useData } from "@/lib/store";
-import { getActor, SodError } from "@/lib/sod";
+import { useApp, useData } from "@/lib/store";
+import { getActor } from "@/lib/sod";
 import { useGo } from "@/lib/route";
 import { isoDay, samePerson, uiMessage } from "@/lib/grcSod";
-import { acknowledge } from "@/services/me";
-import { openPolicyAck } from "@/components/kit/PolicyAck";
+import { FeedbackItem, openFeedbackReply, openPolicyReader, openPolicyViewer, type Choice, type Decision } from "@/components/kit/PolicyViewer";
+import { feedbackOnPolicy } from "@/services/policyReading";
+import type { PolicyReading } from "@/lib/policyReading";
 import * as svc from "@/features/policies/services/policies";
 import { ReassignForm, SubmitForm, VER_ICON, VER_TONE, Why, openMapControl, reasonModal } from "./PolicyLayers";
 import { RecordTabs } from "@/components/kit/ActivityPanel";
@@ -34,11 +34,20 @@ export function PolicyDetail({ id }: { id: string }) {
   const live = svc.liveVersion(p), work = svc.workVersion(p);
   const state = svc.policyState(p);
   const open = svc.openExceptions(p);
-  const run = async (fn: () => Promise<unknown>, ok: string) => {
-    try { await fn(); L.toast(ok); bumpData(); } catch (e) { L.toast(uiMessage(e), false); }
-  };
   const remind = async () => { try { const out = await svc.remindOutstanding(id); L.toast("Reminder sent to " + out + " people"); } catch (e) { L.toast(uiMessage(e), false); } };
-  const editWhy = svc.whyCannotEdit(p), submitWhy = svc.whyCannotSubmit(p), apprWhy = svc.whyCannotApprove(p), pubWhy = svc.whyCannotPublish(p), emWhy = svc.whyCannotEmergency(p);
+  const editWhy = svc.whyCannotEdit(p), submitWhy = svc.whyCannotSubmit(p), apprWhy = svc.whyCannotApprove(p), pubWhy = svc.whyCannotPublish(p), emWhy = svc.whyCannotEmergency(p), rejWhy = svc.whyCannotReject(p);
+  /* WS6: every decision is taken in the policy viewer, on the version the server served (its content hash); the service refuses it otherwise */
+  const decide = async (r: PolicyReading, d: Decision): Promise<string> => {
+    switch (d.kind) {
+      case "approve": await svc.approveVersion(id, { reason: d.reason, effective: d.effective || isoDay(), hash: r.hash }); return "Approved: version is now immutable";
+      case "changes": await svc.returnToDraft(id, d.comment, r.hash); return "Returned to draft with your comments";
+      case "reject": await svc.rejectVersion(id, { reason: d.reason, hash: r.hash }); return "Rejected: the version is back in draft for its owner";
+      case "defer": await svc.deferDecision(id, { remarks: d.remarks, hash: r.hash }); return "Saved: it stays in your queue to decide later";
+      case "publish": await svc.publishVersion(id, r.hash); return "Published";
+    }
+  };
+  const review = (initial?: Choice) => openPolicyViewer(L, `Review ${p.name} v${work?.ver ?? ""}`, { load: () => svc.openForReview(id), decide, initial });
+  const feedback = feedbackOnPolicy(p);
   const a = p.acceptance; const myAck = live ? ackOf(me.name, p.id) : null;
   /** A blocked action never looks like the default one: a disabled primary or danger button drops to the secondary style. */
   const btn = (label: string, icon: string, why: string | null, onClick: () => void, cls = "btn-secondary") =>
@@ -93,14 +102,11 @@ export function PolicyDetail({ id }: { id: string }) {
                     /* the next step in the lifecycle is the one primary action; the others are secondary; blocked ones sit apart with the reason below */
                     const acts: { label: string; icon: string; why: string | null; run: () => void; cls?: string }[] = [
                       { label: "Submit for review", icon: "ext", why: submitWhy, run: () => L.openModal("Submit for review", <SubmitForm id={id} L={L} />), cls: "btn-primary" },
-                      { label: "Approve", icon: "check", why: apprWhy, cls: "btn-primary", run: () => reasonModal(L, `Approve ${p.name} v${work?.ver}`, {
-                        label: "Approval reason", min: 10, confirm: "Approve (immutable)",
-                        extra: (set, v) => <div className="field"><label htmlFor="pol-eff">Effective date</label><input className="input" id="pol-eff" type="date" min={isoDay()} value={v.eff ?? isoDay()} onChange={(e) => set("eff", e.target.value)} /></div>,
-                        run: async (r, v) => { await svc.approveVersion(id, { reason: r, effective: v.eff || isoDay() }); return "Approved: version is now immutable"; },
-                      }) },
-                      { label: "Publish", icon: "ext", why: pubWhy, run: () => run(() => svc.publishVersion(id), "Published"), cls: "btn-primary" },
+                      { label: "Approve", icon: "check", why: apprWhy, cls: "btn-primary", run: () => review("approve") },
+                      { label: "Publish", icon: "ext", why: pubWhy, run: () => review(), cls: "btn-primary" },
                       { label: !work && live ? "New draft version" : "Edit", icon: "edit", why: editWhy, run: () => go(`/ws/policies/${encodeURIComponent(id)}/edit`) },
-                      { label: "Request changes", icon: "back", why: apprWhy, run: () => reasonModal(L, "Request changes", { label: "Remarks for the author", min: 10, confirm: "Return to draft", danger: true, run: async (r) => { await svc.returnToDraft(id, r); return "Returned to draft"; } }) },
+                      { label: "Request changes", icon: "back", why: apprWhy, run: () => review("changes") },
+                      ...(work?.status === "In review" ? [{ label: "Reject", icon: "x", why: rejWhy, run: () => review("reject") }] : []),
                       ...(work?.status === "In review" ? [{ label: "Withdraw", icon: "back", why: svc.isPolicyOwner(p) ? null : "Only the policy owner can withdraw.", run: () => reasonModal(L, "Withdraw from review", { label: "Reason", min: 10, confirm: "Withdraw", run: async (r) => { await svc.returnToDraft(id, r); return "Withdrawn to draft"; } }) }] : []),
                       { label: "Emergency publish", icon: "alert", why: emWhy, cls: "btn-danger", run: () => reasonModal(L, "Emergency change", { label: "Emergency justification", min: 20, confirm: "Publish now (creates exception)", danger: true, run: async (r) => { const x = await svc.emergencyPublish(id, r); return `Published. Retrospective approval due by ${x.dueBy}`; } }) },
                       { label: "Reassign owner", icon: "user", why: svc.whyCannotReassign(p), run: () => L.openModal("Reassign owner", <ReassignForm id={id} L={L} />) },
@@ -149,15 +155,20 @@ export function PolicyDetail({ id }: { id: string }) {
                   <div className="btngrp">
                     {manager ? btn("Remind outstanding", "bell", null, () => remind(), "btn-ghost") : null}
                     {me.base === "auditor" ? <span className="field help" style={{ margin: 0 }}>Auditors review policies; acknowledgement is for the company&apos;s own members.</span>
-                      : myAck ? <Chip cls="ok" icon="check">You acknowledged v{live.ver}{myAck.at ? <> on <When at={myAck.at} /></> : ""}</Chip>
-                      : <button className="btn btn-primary sm" disabled={!!canAckWhy} title={canAckWhy || undefined} onClick={() => openPolicyAck(L, { name: p.name, ver: live.ver, owner: p.owner, text: live.body || "", run: async () => {
-                          const r = await acknowledge(me.name, id); if (!r) throw new SodError("This policy is not published, so it cannot be acknowledged.");
-                          wsLog("policy.acknowledged", `${p.id} v${live.ver} by ${me.name}`, "Policy"); return "Acknowledged";
-                        } })}><Icon name="check" />Read &amp; acknowledge</button>}
+                      : myAck ? <><Chip cls="ok" icon="check">You acknowledged v{live.ver}{myAck.at ? <> on <When at={myAck.at} /></> : ""}</Chip>
+                          <button className="btn btn-ghost sm" onClick={() => openPolicyReader(L, p)}><Icon name="policies" />Read</button></>
+                      : <button className="btn btn-primary sm" disabled={!!canAckWhy} title={canAckWhy || undefined} onClick={() => openPolicyReader(L, p)}><Icon name="check" />Read &amp; acknowledge</button>}
                   </div>
                 </>
               ) : <p className="field help">Acceptance tracking begins once the policy is published.</p>}
             </div></div>
+
+            {/* WS6: the remarks and concerns members sent on this policy, for its owner only (the server sends them to the owner alone) */}
+            {svc.isPolicyOwner(p) ? <div className="card" data-testid="policy-feedback"><div className="c-head"><h2>Remarks and concerns</h2><span className="sub">{feedback.filter((f) => f.status === "Open").length} open</span></div><div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              {feedback.length ? feedback.map((f) => <FeedbackItem key={f.id} f={f} head={<>{f.type === "concern" ? "Concern" : "Remark"} on v{f.ver}</>}
+                action={f.canRespond ? <div className="btngrp" style={{ marginTop: 4 }}><button className="btn btn-ghost sm" onClick={() => openFeedbackReply(L, f, true)} aria-label={`Respond to ${f.by}`}><Icon name="message" />Respond</button></div> : null} />)
+                : <Empty compact icon="policies" title="No remarks or concerns">Members&apos; remarks and concerns on this policy appear here, kept with the version they read.</Empty>}
+            </div></div> : null}
 
             <div className="card"><div className="c-head"><h2>Mapped controls</h2></div><div className="c-body">
               <div className="btngrp" style={{ marginBottom: 8 }}>
