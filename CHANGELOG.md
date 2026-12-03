@@ -4,6 +4,19 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Fixed: the sign-in page says why when the workspace opens on a session that has already ended (demo)
+
+- **Before:** the demo checks its session when the workspace opens and every 30 seconds after. Only the 30-second check recorded why the session ended. If the session had already ended when the workspace opened, the sign-in page gave no reason. Two ways this happened:
+  - a workspace page was reloaded after the demo's 1-hour limit;
+  - the workspace was opened again from a page outside it, such as the public Trust Center.
+- **Now:**
+  - both checks record the reason (`components/shell/AppShell.tsx`, `checkDemoSession`);
+  - the step that returns a person to their page after signing in no longer deletes a reason recorded in the same moment.
+- **Tests:** two new end-to-end tests run the first check on an ended session every time. Both failed before the fix.
+- **The WS1 test "after a session ends, the sign-in page says why"** failed intermittently on main (3 of 12 runs) because of this bug. It jumped the clock as soon as the address changed, sometimes before the workspace had opened. With the fix it passed 40 of 40 runs.
+
+Demo only, client side: no server change, migration, route, setting or dependency.
+
 ## [0.4.14] - 2026-12-03
 
 WS1: Your account in Settings, and delegation of approvals with a fresh step-up (owner decision D10), banners and notices (#204):
