@@ -74,7 +74,8 @@ async function company() {
   // a policy: Owen submits it to Casey as the named approver; Casey delegates her approvals to Jordan
   const pol = body<{ id: string }>(await call("POST", "ws/policies", { name: "Acceptable use", body: "Use systems for work.", cycle: 12 }, owen.cookie)).id;
   expect((await call("POST", `ws/policies/${pol}/submit`, { approverId: casey.id }, owen.cookie)).status).toBe(200);
-  expect((await call("POST", "ws/delegations", { toId: jordan.id, days: 3, reason: "Annual leave week" }, casey.cookie)).status).toBe(200);
+  const tok = (await call("POST", "me/step-up", { purpose: "delegation:create", method: "totp", password: PW, code: await code(casey.email) }, casey.cookie)).body as { token: string }; // WS1
+  expect((await call("POST", "ws/delegations", { toId: jordan.id, days: 3, reason: "Annual leave week", stepUp: tok.token }, casey.cookie)).status).toBe(200);
   // a published policy everyone must acknowledge
   const pub = body<{ id: string }>(await call("POST", "ws/policies", { name: "Clean desk", body: "Lock screens.", cycle: 12 }, jordan.cookie)).id;
   await call("POST", `ws/policies/${pub}/submit`, { approverId: owen.id }, jordan.cookie);

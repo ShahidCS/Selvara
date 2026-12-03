@@ -9,7 +9,7 @@ test("settings: one sidebar entry, a left menu across the settings pages, and ol
   await side.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(p).toHaveURL(/\/ws\/team$/);
   const menu = p.getByRole("navigation", { name: "Settings" });
-  for (const name of ["Team & Rules", "Billing & Invoices", "Integrations", "API, Webhooks & Custom Tests", "AI Assistant", "Security Controls", "Audit Logs", "Your account"]) await expect(menu.getByRole("link", { name })).toBeVisible();
+  for (const name of ["Team & Rules", "Billing & Invoices", "Integrations", "API, Webhooks & Custom Tests", "AI Assistant", "Security Controls", "Audit Logs", "Profile", "Security", "Out of office & delegation"]) await expect(menu.getByRole("link", { name, exact: true })).toBeVisible(); // WS1: Your account in its sections
   await menu.getByRole("link", { name: "Integrations" }).click();
   await expect(p).toHaveURL(/\/ws\/integrations$/);
   await expect(menu.getByRole("link", { name: "Integrations" })).toHaveAttribute("aria-current", "page");
@@ -26,7 +26,7 @@ test("settings: a role sees only the settings it can open; review settings read 
   const o = await openAs(browser, ti, "owner"); // an owner opens Security Controls only
   await gotoModule(o.page, "/ws/appsec");
   const menu = o.page.getByRole("navigation", { name: "Settings" });
-  await expect(menu.getByRole("link")).toHaveText(["Security Controls", "Your account"]);
+  await expect(menu.getByRole("link")).toHaveText(["Security Controls", "Profile", "Security", "Out of office & delegation", "Sign-in previews"]); // WS1: Your account in its sections (the previews in the demonstration only)
   await o.close();
   const s = await openAs(browser, ti, "admin"); const p = s.page;
   await gotoModule(p, "/ws/team");

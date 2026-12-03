@@ -307,14 +307,21 @@ describe("paging phase 1b: uniqueness and one-open rules see record #5,001", () 
     fill("delegation", WS_LIST_LIMIT + 1, (i) => ({ from: "Other", fromId: `other-${i}`, to: "Another", toId: `another-${i}`, reason: "Leave", createdAt: 1, until: clock - DAY, endedLogged: true }), "DG-OLD");
     newest("delegation", "DG-LIVE", { from: "Jordan Avery", fromId: jordan.id, to: "Casey Morgan", toId: casey.id, reason: "Annual leave", createdAt: clock, until: clock + 5 * DAY });
     const again = await call("POST", "ws/delegations", { toId: casey.id, days: 3, reason: "Conference week" }, jordan.cookie);
-    expect(again.status).toBeGreaterThanOrEqual(400); expect(body<{ error: string }>(again).error).toMatch(/live delegation|already/i);
+    // WS1: every rule, these two included, is checked before a step-up is asked for (and again inside the unit of work)
+    expect(again.status).toBe(400); expect(body<{ error: string }>(again).error).toMatch(/already have an active delegation/);
     const loop = await call("POST", "ws/delegations", { toId: jordan.id, days: 3, reason: "Conference week" }, casey.cookie);
-    expect(loop.status).toBeGreaterThanOrEqual(400);
+    expect(loop.status).toBe(400); expect(body<{ error: string }>(loop).error).toMatch(/has delegated to you/);
     expect(await ws.tx({ ...sys(), id: casey.id, name: "Casey Morgan", role: "admin" }, clock, (t) => actsAs(t, t.actor, jordan.id))).toMatchObject({ ok: true, onBehalfOf: "Jordan Avery" });
     newest("delegation", "DG-ENDED", { from: "Jordan Avery", fromId: jordan.id, to: "Casey Morgan", toId: casey.id, reason: "Earlier leave", createdAt: clock - 10 * DAY, until: clock - 1 });
     await call("GET", "ws/data/me", {}, jordan.cookie);
     expect(dataOf<{ endedLogged?: boolean }>("delegation", "DG-ENDED").endedLogged).toBe(true);
-    expect(log("delegation.expired").map((e) => e.target)).toEqual(["Jordan Avery → Casey Morgan"]);
+    expect(log("delegation.expired").map((e) => e.target)).toEqual([expect.stringMatching(/^DG-ENDED: Jordan Avery → Casey Morgan, ran out at /)]);
+    expect(log("delegation.expired")[0]).toMatchObject({ actor: "System", recordKind: "delegation", recordId: "DG-ENDED" });
+    // WS1: exactly the delegation this sweep recorded is told after it committed, never the 5,001 older ones recorded before
+    expect(store.notices.filter((n) => /ran out at/.test(n.text)).map((n) => n.userId).sort()).toEqual([jordan.id, casey.id].sort());
+    expect(sent.filter((m) => m.subject.startsWith("Delegation ran out")).map((m) => m.to).sort()).toEqual(["casey@acme.example", "jordan@acme.example"]);
+    expect(dataOf<{ expiryNotified?: boolean }>("delegation", "DG-ENDED").expiryNotified).toBe(true);
+    expect(dataOf<{ expiryNotified?: boolean }>("delegation", "DG-OLD-1").expiryNotified).toBeUndefined();
     const mine = body<{ delegations: { id: string }[] }>(await call("GET", "ws/data/me", {}, jordan.cookie)).delegations.map((x) => x.id);
     expect(mine).toEqual(["DG-LIVE", "DG-ENDED"]); // every delegation of the person, oldest first
   });

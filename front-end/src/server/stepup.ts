@@ -8,12 +8,12 @@
    - An authenticator code is accepted once (a replayed code within its window is refused), wrong passwords and codes count against the address
      and the account exactly as the other re-checks do, and each confirmation is audited (auth.step_up.confirmed, category Security).
    - Someone with neither an authenticator app nor a passkey is told to add one under Your account (409, STEP_UP_NO_FACTOR).
-   Phase 6 (delegation) reuses consumeStepUp with its own purpose. */
+   WS1 (delegation) reuses consumeStepUp with its own purposes: delegation:create, delegation:extend and delegation:end (lib/rulesWs.ts). */
 import type { Ctx, Req, Res } from "./core";
 import type { AuditRow, Deps, Profile } from "./types";
 import { scalarText } from "./text";
 import { verifyAssertion } from "@/lib/webauthn";
-import { STEP_UP_NO_FACTOR, STEP_UP_NO_FACTOR_MSG, STEP_UP_TTL_MS, validPurpose } from "@/lib/exportPolicy";
+import { STEP_UP_NO_FACTOR, STEP_UP_TTL_MS, stepUpNoFactorMsg, validPurpose } from "@/lib/exportPolicy";
 import { logSecurityEvent } from "./errors";
 
 type H = (d: Deps, r: Req) => Promise<Res>;
@@ -30,7 +30,7 @@ interface Token { sid: string; userId: string; purpose: string; exp: number; met
 const s = (v: unknown, max = 300) => scalarText(v).slice(0, max);
 const ok = (body?: unknown): Res => ({ status: body === undefined ? 204 : 200, body });
 const err = (status: number, error: string, code?: string): Res => ({ status, body: code ? { error, code } : { error } });
-const noFactor = () => err(409, STEP_UP_NO_FACTOR_MSG, STEP_UP_NO_FACTOR);
+const noFactor = (purpose: string) => err(409, stepUpNoFactorMsg(purpose), STEP_UP_NO_FACTOR);
 
 /** Takes the step-up token for this action: true only when it was issued to this session and person, for exactly this purpose, and has not
  *  expired. The token is gone afterwards whatever the answer (single use). */
@@ -45,7 +45,7 @@ export function stepUpRoutes(h: StepUpHelpers): Record<string, H> {
   const options = h.signed(async (d, r, c) => {
     const purpose = s(r.body.purpose, 80); if (!validPurpose(purpose)) return err(400, "Unknown action.");
     const totp = (await d.auth.listTotp(c.p.id)).length > 0; const keys = await d.store.passkeysOf(c.p.id);
-    if (!totp && !keys.length) return noFactor();
+    if (!totp && !keys.length) return noFactor(purpose);
     if (!keys.length) return ok({ totp, passkey: false });
     const challenge = h.randomId(32);
     await d.store.kvSet(STEP_UP.CHALLENGE_NS, c.s.idHash, { challenge, purpose, userId: c.p.id }, STEP_UP.CHALLENGE_TTL_MS);
@@ -62,7 +62,7 @@ export function stepUpRoutes(h: StepUpHelpers): Record<string, H> {
       return err(status, msg);
     };
     if (method === "totp") {
-      if (!(await d.auth.listTotp(c.p.id)).length) return noFactor();
+      if (!(await d.auth.listTotp(c.p.id)).length) return noFactor(purpose);
       const code = s(r.body.code, 20).trim();
       if (!/^\d{6}$/.test(code)) return err(400, "Enter the 6-digit code from your authenticator app.");
       const res = await d.auth.signInWithPassword(c.p.email, s(r.body.password, 1024));

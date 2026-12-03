@@ -412,12 +412,17 @@ export function auditRoutes(h: WsHelpers) {
     if (exporting) { const gate = await exportGate(d, r, c, "auditlog", STEP_UP_AUDITLOG); if (gate) return gate; } // phase 3c-1: the step-up when the company keeps it on
     return tx(d, c, async (t) => ok(await fn(d, t, r.body, r.body)));
   });
-  const shape = (e: CompanyAuditEntry) => ({ seq: e.chainN, at: new Date(e.at).toISOString().slice(0, 16).replace("T", " "), /** WS7: the instant, shown in the reader's zone */ atMs: e.at, actor: e.actor, action: e.action, target: e.target, cat: e.cat, hash: e.hash, prev: e.prevHash,
-    ...(e.v ? { v: e.v } : {}), ...(e.piiHash ? { piiHash: e.piiHash } : {}), ...(e.redacted ? { redacted: true } : {}) });
-  const logData = logRoute(async (_d, t) => ({
-    entries: (await t.auditPage(null, 500)).map(shape), verification: (await t.get<{ at: string; by: string; firstBad: number | null; entries: number }>("audit-verify", "last"))?.data ?? null,
-    packages: (await t.list<{ id: string; at: string; by: string; entries: number; sha: string }>("audit-package")).map((x) => x.data).reverse(),
-  }));
+  /** WS1: `name` turns the delegator's user id (on_behalf_of) into their name for the screen ("X on behalf of Y"); never an id. */
+  const shape = (e: CompanyAuditEntry, name?: (id: string) => string) => ({ seq: e.chainN, at: new Date(e.at).toISOString().slice(0, 16).replace("T", " "), /** WS7: the instant, shown in the reader's zone */ atMs: e.at, actor: e.actor, action: e.action, target: e.target, cat: e.cat, hash: e.hash, prev: e.prevHash,
+    ...(e.v ? { v: e.v } : {}), ...(e.piiHash ? { piiHash: e.piiHash } : {}), ...(e.redacted ? { redacted: true } : {}), ...(e.onBehalfOf && name ? { onBehalfOf: name(e.onBehalfOf) } : {}) });
+  const logData = logRoute(async (d, t) => {
+    const page = await t.auditPage(null, 500);
+    const names = page.some((e) => e.onBehalfOf) ? new Map((await d.dir.members(t.actor.tenantId, t.actor.id)).map((m) => [m.userId, m.person])) : null;
+    return {
+      entries: page.map((e) => shape(e, (id) => names?.get(id) ?? "Former member")), verification: (await t.get<{ at: string; by: string; firstBad: number | null; entries: number }>("audit-verify", "last"))?.data ?? null,
+      packages: (await t.list<{ id: string; at: string; by: string; entries: number; sha: string }>("audit-package")).map((x) => x.data).reverse(),
+    };
+  });
   /** Verifies every entry, then the newest against the chain's head; with `expectedHead` ({n, hash} from an earlier export, package or
    *  report), also whether the log still contains it (GAP-069). */
   const verify = logRoute(async (_d, t, b) => {
@@ -463,14 +468,14 @@ export function auditRoutes(h: WsHelpers) {
     await exportLimit(t);
     const rows = await newest(t); const chainHead = await t.auditHead(); // GAP-069: the head the file was taken from
     const cell = csvCell; // the shared formula guard (lib/format.ts), as every other export
-    const content = format === "json" ? JSON.stringify({ chainHead, entries: rows.map(shape) }, null, 2)
+    const content = format === "json" ? JSON.stringify({ chainHead, entries: rows.map((e) => shape(e)) }, null, 2)
       : ["chain_n,at,actor,action,target,cat,hash,prev_hash,hash_v,pii_hash,redacted", ...rows.map((e) => [e.chainN, new Date(e.at).toISOString(), e.actor, e.action, e.target, e.cat, e.hash, e.prevHash, e.v ?? 1, e.piiHash ?? "", e.redacted ? "yes" : ""].map(cell).join(",")), headCsvLine(chainHead)].join("\r\n");
     await t.audit("auditlog.exported", `${rows.length} entries, ${format.toUpperCase()}; chain head ${chainHead.n}`, "System");
     return { fileName: `workspace-audit-log.${format}`, type: format === "json" ? "application/json" : "text/csv", content, chainHead };
   }, true);
   const pack = logRoute(async (_d, t) => {
     await exportLimit(t);
-    const rows = (await newest(t)).map(shape).reverse();
+    const rows = (await newest(t)).map((e) => shape(e)).reverse();
     const body = JSON.stringify(rows); const sha = createHash("sha256").update(body).digest("hex");
     const id = `WEXP-${String(await t.next("audit-package", 0)).padStart(3, "0")}`; const at = new Date(t.now).toISOString();
     const chainHead = await t.auditHead(); // GAP-069

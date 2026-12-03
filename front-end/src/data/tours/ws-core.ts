@@ -17,14 +17,14 @@ export const TOURS: Tours = {
     ],
   },
   work: {
-    version: 1,
+    version: 2, // WS1: Account security and Delegation moved to Settings › Your account
     title: "Your work",
     steps: [
-      { target: "main#content h1", title: "Everything waiting for you", body: "My Work collects what you need to act on: your tasks, policies to read, your account security and approval delegation." },
-      { target: 'main#content [role="tablist"]', title: "Sections", body: "Switch between Tasks, Policies, Account security and Delegation here. You see only the sections your role can use." },
+      { target: "main#content h1", title: "Everything waiting for you", body: "My Work collects what you need to act on: your tasks and the policies to read." },
+      { target: 'main#content [role="tablist"]', title: "Sections", body: "Switch between Tasks and Policies here. You see only the sections your role can use." },
       { target: 'main#content [role="tablist"] [role="tab"]:nth-of-type(1)', title: "Tasks", body: "Issues you own, risk treatment actions assigned to you and the reviews and approvals waiting for you, with due dates. Open an item to decide it on its page." },
       { target: 'main#content [role="tablist"] [role="tab"]:nth-of-type(2)', title: "Policies to acknowledge", body: "Policies lists every published policy. Read each one and acknowledge it there; the greeting above counts the ones still to do." },
-      { target: 'main#content [role="tablist"] [role="tab"]:nth-of-type(3)', title: "Security and delegation", body: "Check your sign-in and two-step verification under Account security. Admins and owners can delegate approvals to another admin or owner for up to 14 days." },
+      { target: '[data-tour="work-delegate"]', title: "Away?", body: "Admins and owners can hand their approvals to another admin or owner for up to 14 days, under Your account › Out of office & delegation. Your sign-in and security settings are under Your account too." },
     ],
   },
   reports: {

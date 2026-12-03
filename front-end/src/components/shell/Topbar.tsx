@@ -13,6 +13,7 @@ import { useRouter } from "next/router";
 import { notificationsFor, unreadCount } from "@/lib/notifications";
 import { CUSTOMERS } from "@/lib/platform";
 import { useGo, useRoute } from "@/lib/route";
+import { ACCOUNT_HOME, accountLabel } from "@/lib/accountSections";
 import { useLayer } from "./LayerProvider";
 import Link from "next/link";
 import { NotificationsBody } from "./NotificationsPanel";
@@ -88,7 +89,8 @@ export function Topbar() {
         ) : null}
         <div className="div" />
         {modAllowed(roleId, "ws", "work") ? <button role="menuitem" onClick={() => { close(); go("/ws/work"); }}><Icon name="user" />My work</button> : null}
-        <button role="menuitem" onClick={() => { close(); go("/auth"); }}><Icon name="access" />Sign-in &amp; security</button>
+        {/* WS1: Settings › Your account (profile, security, out of office and delegation) */}
+        <button role="menuitem" onClick={() => { close(); go(ACCOUNT_HOME); }}><Icon name="user" />Your account</button>
         <button role="menuitemcheckbox" aria-checked={density === "compact"} onClick={() => { const d = density === "compact" ? "comfortable" : "compact"; appStore.set({ density: d }); persist(); close(); L.toast("Density: " + (d === "compact" ? "Compact" : "Comfortable")); }}><Icon name={density === "compact" ? "check" : "blank"} />Compact density</button>
         <button role="menuitem" aria-label={`Theme: ${THEME_NAME[theme] ?? theme}. Change theme`} onClick={() => { close(); cycleTheme(); }}><Icon name={themeIcon} />Theme: {THEME_NAME[theme] ?? theme}</button>
         <button role="menuitem" onClick={() => { close(); openShortcuts(L); }}><Icon name="grid" />Keyboard shortcuts</button>
@@ -124,10 +126,10 @@ export function Topbar() {
         ) : (
           route.param ? (
             <>
-              <span className="sep"><Icon name="chevron" /></span><Link href={route.space === "auth" ? `/${route.mod}` : `/${route.space}/${route.mod}`}>{title}</Link>
+              <span className="sep"><Icon name="chevron" /></span><Link href={route.mod === "auth" ? ACCOUNT_HOME : route.space === "auth" ? `/${route.mod}` : `/${route.space}/${route.mod}`}>{title}</Link>
               <span className="sep"><Icon name="chevron" /></span>
               {route.sub ? <><Link href={route.param === "test" ? `/${route.space}/${route.mod}` : `/${route.space}/${route.mod}/${encodeURIComponent(route.param)}`}>{route.param === "test" ? "Tests" : route.param}</Link><span className="sep"><Icon name="chevron" /></span><span className="cur" aria-current="page">{SUB_LABEL[route.sub] ?? route.sub}</span></>
-                : <span className="cur" aria-current="page">{route.mod === "help" ? helpCrumb(route.param) : route.param === "new" || route.param === "import" || route.param === "answer" ? SUB_LABEL[route.param] : route.param}</span>}
+                : <span className="cur" aria-current="page">{route.mod === "help" ? helpCrumb(route.param) : route.mod === "auth" ? accountLabel(route.param) ?? route.param : route.param === "new" || route.param === "import" || route.param === "answer" ? SUB_LABEL[route.param] : route.param}</span>}
             </>
           ) : <><span className="sep"><Icon name="chevron" /></span><span className="cur" aria-current="page">{title}</span></>
         )}

@@ -4,7 +4,14 @@ import { nowStamp } from "./format";
 import { appStore, bumpData } from "./store";
 import { API_ON, roleOf } from "./rbac";
 
-export interface WsEntry { seq: number; prev: string; hash: string; at: string; actor: string; action: string; target: string; cat: string; /** production (WS7): the entry's UTC instant; `at` is its UTC minute */ atMs?: number }
+export interface WsEntry { seq: number; prev: string; hash: string; at: string; actor: string; action: string; target: string; cat: string; /** production (WS7): the entry's UTC instant; `at` is its UTC minute */ atMs?: number; /** WS1, production: the delegator's name when the actor acted by delegation (on_behalf_of) */ onBehalfOf?: string }
+/** WS1: who the actor acted for by delegation ("X on behalf of Y"). Production: only the server's structured field (on_behalf_of), never the
+ *  entry's words, which can quote a reason someone typed. The demonstration's entries have no such field: their own words "on behalf of <name>
+ *  (delegation)" or "(on behalf of <name>, by delegation)". Null when the actor acted for themselves. */
+export function onBehalfOfEntry(e: Pick<WsEntry, "target" | "onBehalfOf">): string | null {
+  if (API_ON) return e.onBehalfOf || null;
+  return /on behalf of ([^,()]+?)(?: \(delegation\)|, by delegation\))/.exec(e.target)?.[1] ?? null;
+}
 /** When an entry happened, for showing in the reader's zone: production's instant, else the demonstration's wall-clock minute in this browser. */
 export function entryInstant(e: Pick<WsEntry, "at" | "atMs">): number | string {
   if (typeof e.atMs === "number") return e.atMs;

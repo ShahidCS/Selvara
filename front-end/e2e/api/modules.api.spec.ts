@@ -1,6 +1,6 @@
 import { expect, test, type ConsoleMessage, type Page } from "@playwright/test";
 import { SERVER_READY, modAllowed } from "@/lib/rbac";
-import { ApiServer, type Failure } from "./apiServer";
+import { ApiServer, settle, type Failure } from "./apiServer";
 
 /* API-mode smoke test (hotfix after the v0.4.12 deploy). The demonstration build's suite never runs the production screens
    (NEXT_PUBLIC_API_MODE=http): this project serves them (playwright.config.ts, project "api", `next dev` in API mode) and answers /api from the
@@ -36,6 +36,7 @@ async function open(page: Page, to: string) {
 }
 async function start(page: Page) {
   await page.goto("/ws/work");
+  await settle(page);
   await expect(page.locator("main#content h1").first()).toBeVisible({ timeout: 60_000 });
 }
 
@@ -69,6 +70,9 @@ test("an ended session leads to the sign-in page, never to the generic error", a
   await push(page, "/ws/team"); // the next page asks the server for its data
   await expect(page).toHaveURL(/\/login/);
   await expect(page.getByText(/Your session ended/)).toBeVisible();
+  // WS1: only that it ended; the rules are on Your account › Security
+  await expect(page.getByRole("status").filter({ hasText: "Sign in to continue." })).toHaveText("Your session ended. Sign in to continue.");
+  await expect(page.getByText(/minutes without activity/)).toHaveCount(0);
   await expect(page.getByText(/This page didn.t load/)).toHaveCount(0);
 });
 

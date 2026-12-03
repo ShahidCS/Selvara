@@ -16,7 +16,7 @@ import { PgPlatform } from "@/server/platform";
 import { PgSupport } from "@/server/support";
 import { PgHelpDesk } from "@/server/helpdesk";
 import { PgCspReports } from "@/server/cspReport";
-import { PgWsStore, WsConflict, WsRefused, type Actor } from "@/server/ws/store";
+import { PgWsStore, WsConflict, WsRefused, type Actor, type Committed } from "@/server/ws/store";
 import { MemoryStore } from "@/server/memory";
 import type { AuditRow } from "@/server/types";
 import { PgPlatStore } from "@/server/platstore";
@@ -1418,7 +1418,8 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
 
     it("version 1 and 2 entries still verify beside version 3 entries, which carry the record, the delegator and the changes", async () => {
       expect(await verifyD()).toBeNull();
-      await ws.tx(me(dana, "Dana Reyes"), Date.now(), async (t) => {
+      const committed: Committed[] = [];
+      await ws.tx({ ...me(dana, "Dana Reyes"), committed }, Date.now(), async (t) => {
         await t.insert("risk", "R-2", { id: "R-2", title: "Card data in logs", status: "Open", ownerId: dana });
         await t.audit("risk.created", "R-2: Card data in logs");
         const r = (await t.get<{ status: string; ownerId: string }>("risk", "R-2"))!;
@@ -1433,6 +1434,9 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
         changes: { status: { from: "Open", to: "In review" }, ownerId: { from: dana, to: quinn }, note: { from: null, to: "Reviewed with Quinn Doyle" } } });
       expect(rs[4]).toMatchObject({ record_kind: null, record_id: null, changes: null });
       expect(await verifyD()).toBeNull();
+      // after the commit, each entry is handed on with the record it names, as stored (WS1: the delegation expiries to tell are read from these)
+      expect(committed).toEqual([{ action: "risk.created", target: "R-2: Card data in logs", recordKind: "risk", recordId: "R-2" },
+        { action: "risk.submitted", target: "R-2 submitted for review", recordKind: "risk", recordId: "R-2" }, { action: "evidence.viewed.elsewhere", target: "no record here" }]);
       // the record's Activity reads its own entries by index, and the older entries by their text
       const act = await ws.tx(me(dana, "Dana Reyes"), Date.now(), (t) => t.recordAudit({ kind: "risk", id: "R-2", legacy: ["risk."], before: null, limit: 50 }));
       expect(act.map((e) => e.chainN)).toEqual([4, 3]);
@@ -1440,6 +1444,15 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect(old.map((e) => [e.chainN, e.v])).toEqual([[2, 2], [1, 1]]);
       expect(await app.tx({ tenantId: A, userId: alex }, (q) => q.query("select seq from audit_log where tenant_id = $1", [D]))).toEqual([]); // another company sees none of it
       expect((await admin.query("select indexdef from pg_indexes where indexname = 'audit_log_record'")).rows[0].indexdef).toMatch(/\(tenant_id, record_kind, record_id, seq\)/);
+    });
+
+    it("the company audit log's page carries the delegator (on_behalf_of) of each entry that has one, as the app reads it (WS1)", async () => {
+      const page = await ws.tx(me(dana, "Dana Reyes"), Date.now(), (t) => t.auditPage(null, 50));
+      expect(page.map((e) => [e.chainN, e.onBehalfOf ?? null])).toEqual([[5, null], [4, quinn], [3, null], [2, null], [1, null]]);
+      expect(page.filter((e) => "onBehalfOf" in e).map((e) => e.chainN)).toEqual([4]); // only where there is one
+      expect((await ws.tx(me(dana, "Dana Reyes"), Date.now(), (t) => t.auditPage(5, 1))).map((e) => [e.chainN, e.onBehalfOf])).toEqual([[4, quinn]]);
+      // another company's page holds none of it
+      expect(await ws.tx({ id: alex, name: "Alex Kim", role: "admin", tenantId: A, ip: "198.51.100.40" }, Date.now(), async (t) => (await t.auditPage(null, 500)).filter((e) => e.onBehalfOf === quinn))).toEqual([]);
     });
 
     it("changing the record, the delegator or the changes of an entry, or giving an older entry any of them, breaks verification", async () => {

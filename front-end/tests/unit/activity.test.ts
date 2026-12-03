@@ -87,7 +87,8 @@ describe("structured audit entries (0024)", () => {
     expect((await call("POST", `ws/frameworks/iso27001/requirements/${req}/map`, { control: "GOV-1", on: true }, jordan.cookie)).status).toBe(204);
     expect(last("framework.req.map")).toMatchObject({ recordKind: "fw-req", recordId: `iso27001:${req}`, changes: { controls: { to: expect.arrayContaining(["GOV-1"]) } } });
     // Casey (the named approver) delegates to Owen, who approves the policy on her behalf
-    expect((await call("POST", "ws/delegations", { toId: owen.id, days: 3, reason: "Annual leave week" }, casey.cookie)).status).toBe(200);
+    const tok = (await call("POST", "me/step-up", { purpose: "delegation:create", method: "totp", password: PW, code: await code("casey@northwind.example") }, casey.cookie)).body as { token: string }; // WS1
+    expect((await call("POST", "ws/delegations", { toId: owen.id, days: 3, reason: "Annual leave week", stepUp: tok.token }, casey.cookie)).status).toBe(200);
     expect(last("delegation.created")).toMatchObject({ recordKind: "delegation", changes: { until: { from: null, to: expect.any(Number) } } });
     const p = body<{ id: string }>(await call("POST", "ws/policies", { name: "Backup policy", body: "Back up daily" }, jordan.cookie)).id;
     await call("POST", `ws/policies/${p}/submit`, { approverId: casey.id }, jordan.cookie);

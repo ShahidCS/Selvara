@@ -83,6 +83,9 @@ export async function offboardRecords(t: WsTx, p: { id: string; name: string }, 
       for (const x of batch) if (!x.data.revokedAt && x.data.until > t.now) {
         x.data.revokedAt = t.now; x.data.revokedBy = t.actor.name; x.data.endedLogged = true; await t.update("delegation", x.id, x.data, x.version);
         await t.audit("delegation.revoked", `${x.id}: ${x.data.from} → ${x.data.to}, ended by offboarding`, "Approval");
+        // WS1: the other side of the delegation is told it ended (the person leaving is not)
+        const other = x.data.fromId === p.id ? x.data.toId : x.data.fromId;
+        await t.notify(other, other === x.data.toId ? `The delegation of ${x.data.from}'s approvals to you ended: ${x.data.from} was offboarded.` : `The delegation of your approvals to ${x.data.to} ended: ${x.data.to} was offboarded.`, "/auth/delegation");
       }
     });
   }

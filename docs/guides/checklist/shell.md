@@ -11,7 +11,7 @@
 | Collapsed-rail tooltip + sub-item flyout, 90/120 ms hover delays, focus support | 1291-1330 | `Sidebar.tsx` (`NavTip`) | Done |
 | Arrow-key roving focus through nav rows | 1319-1325 | `Sidebar.tsx` | Done |
 | Topbar: hamburger, collapse, breadcrumbs (incl. Billing > customer), search, bell, theme cycle, account | 1328-1346 | `components/shell/Topbar.tsx` | Done |
-| Role switcher popover (9 roles), "Sign-in & security" link, audit log entry, toast | 1172-1180 | `Topbar.tsx` | Done |
+| Role switcher popover (9 roles), "Your account" link (WS1; formerly "Sign-in & security"), audit log entry, toast | 1172-1180 | `Topbar.tsx` | Done |
 | Notifications popover | 1371 | `Topbar.tsx` | Done |
 | Theme cycle auto > light > dark, persisted | 1349 | `Topbar.tsx`, `lib/store.ts` | Done |
 | Drawer, modal, popover, scrim, Escape, focus trap + restore | 1351-1357 | `components/shell/LayerProvider.tsx` | Done (adds a11y: focus trap, `aria-modal`) |
@@ -26,4 +26,4 @@
 
 ## Open questions
 1. The prototype loads Inter from Google Fonts. Per your decision the stack is SF Pro Display/Text with system fallbacks and no web-font request. On non-Apple devices the fallback chain (Inter if installed, then system UI) applies.
-2. `go('#/auth')` Sign-in & security is a standalone screen (`/auth`); it ships in Phase 3.
+2. `go('#/auth')` Sign-in & security is a standalone screen (`/auth`); it shipped in Phase 3 and, WS1, is Settings › Your account (`/auth/profile`, `/auth/security`, `/auth/delegation`; `/auth` opens Security).

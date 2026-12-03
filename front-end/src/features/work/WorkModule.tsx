@@ -8,10 +8,8 @@ import { useLayer } from "@/hooks/useLayer";
 import { AccessRequestForm, VendorRequestForm } from "./RequestModals";
 import { API_ON, modAllowed } from "@/lib/rbac";
 import { getMe } from "@/lib/audit";
-import { DELEGATION } from "@/lib/delegation";
 import { hasRole } from "@/lib/sod";
-import AccountSecurity from "./AccountSecurity";
-import { DelegationCard } from "./DelegationCard";
+import { SECURITY_PATH, accountPathForWorkTab } from "@/lib/accountSections";
 import MyRemarks from "./MyRemarks";
 import MyTasks, { useActionable } from "./MyTasks";
 import PublishedPolicies from "./PublishedPolicies";
@@ -21,10 +19,11 @@ import { ER_ID } from "@/lib/evidenceRequests";
 import { useRoute } from "@/lib/route";
 
 
-/** The tabs of My Work. Tasks is first and the default; the others need the `me` permission (the personal part of the page, formerly
- *  "My Workspace" at /ws/me, which now opens the Policies tab). Delegation is only for the roles that can hold an approver slot. */
-export type WorkTab = "tasks" | "policies" | "security" | "delegation";
-const TABS: [WorkTab, string][] = [["tasks", "Tasks"], ["policies", "Policies"], ["security", "Account security"], ["delegation", "Delegation"]];
+/** The tabs of My Work: Tasks (first and the default) and Policies, which needs the `me` permission (the personal part of the page, formerly
+ *  "My Workspace" at /ws/me, which now opens the Policies tab). WS1: Account security and Delegation moved to Settings › Your account; their
+ *  old links (?tab=security, ?tab=delegation, /ws/work/security, /ws/work/delegation) open the section there (lib/accountSections.ts). */
+export type WorkTab = "tasks" | "policies";
+const TABS: [WorkTab, string][] = [["tasks", "Tasks"], ["policies", "Policies"]];
 export const WORK_TAB_KEY = "work.tab";
 const isTab = (v: unknown): v is WorkTab => TABS.some((t) => t[0] === v);
 
@@ -34,9 +33,14 @@ const queryTab = (asPath: string): string | null => {
   return q ? new URLSearchParams(q).get("tab") : null;
 };
 
-/** My Work: the greeting and counts, then Tasks, Policies, Account security and Delegation. Deny by default: a tab the role may not see is not offered. */
+/** My Work: the greeting and counts, then Tasks and Policies. Deny by default: a tab the role may not see is not offered. */
 export default function WorkModule() {
-  const { param } = useRoute();
+  const { param } = useRoute(); const router = useRouter();
+  // WS1: an old link to the former Account security or Delegation tab opens its section of Your account
+  const hash = typeof window === "undefined" ? "" : window.location.hash.slice(1);
+  const moved = !router.isReady ? null : accountPathForWorkTab(param) ?? accountPathForWorkTab(queryTab(router.asPath)) ?? accountPathForWorkTab(hash);
+  useEffect(() => { if (moved) void router.replace(moved); }, [moved, router]);
+  if (moved) return null;
   if (param && ER_ID.test(param)) return <EvidenceRequestPage id={param} />; // WS4: a request's page, /ws/work/ER-n
   return <WorkHome />;
 }
@@ -46,7 +50,7 @@ function WorkHome() {
   const router = useRouter();
   const L = useLayer(); const go = useGo();
   const personal = modAllowed(role, "ws", "me");
-  const tabs = TABS.filter(([k]) => k === "tasks" || (personal && (k !== "delegation" || hasRole(role, ...DELEGATION.ROLES))));
+  const tabs = TABS.filter(([k]) => k === "tasks" || personal);
   const [stored, setStored] = useModState<string>(WORK_TAB_KEY, "tasks");
   const q = queryTab(router.asPath);
   // a deep link wins and is remembered; stored state is never trusted blindly
@@ -64,8 +68,6 @@ function WorkHome() {
     pick(tabs[n][0]); document.getElementById(`work-tab-${tabs[n][0]}`)?.focus();
   };
   const body: ReactNode = tab === "policies" ? <PublishedPolicies />
-    : tab === "security" ? (API_ON ? <YourAccountLink /> : <AccountSecurity />)
-    : tab === "delegation" ? <DelegationCard />
     : <>
         <WorkSummary />
         <div style={{ display: "flex", flexWrap: "wrap", gap: 14, alignItems: "stretch" }}>
@@ -116,24 +118,11 @@ function useGreeting(role: string): string {
   return `${localGreeting()}, ${first}. ${workSummary(a.counts)}`;
 }
 
-/** Production: account security lives on Your account (/auth), which re-checks the password before a change. */
-function YourAccountLink() {
-  const go = useGo();
-  return (
-    <section className="card" aria-labelledby="work-sec-h">
-      <div className="c-head"><h2 id="work-sec-h">My account security</h2></div>
-      <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-        <p className="field help" style={{ margin: 0 }}>Your sign-in history, two-step verification, sessions, password and recovery codes are on Your account.</p>
-        <div><button className="btn btn-secondary sm" onClick={() => go("/auth")}>Open Your account</button></div>
-      </div>
-    </section>
-  );
-}
-
-/** The old address of the personal page (/ws/me, "My Workspace"): it now opens My Work on the Policies tab. */
+/** The old address of the personal page (/ws/me, "My Workspace"): it now opens My Work on the Policies tab; its former security section
+ *  (/ws/me#security) opens Your account › Security (WS1). */
 export function MeRedirect() {
   const router = useRouter();
-  useEffect(() => { void router.replace("/ws/work?tab=policies"); }, [router]);
+  useEffect(() => { void router.replace(window.location.hash === "#security" ? SECURITY_PATH : "/ws/work?tab=policies"); }, [router]);
   return null;
 }
 

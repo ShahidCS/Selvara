@@ -10,6 +10,8 @@ import { clearResume, keepForResume, peekResume, restoreFields, resumeWaitsFor, 
 import { loadWorkspace, wsMeta } from "@/services/ws";
 import { StepUpHost } from "@/components/kit/StepUp";
 import { ClosingBanner } from "@/components/kit/ClosingBanner";
+import { DelegationBanners } from "@/components/kit/DelegationBanners";
+import { accountLabel } from "@/lib/accountSections";
 import { confirmSession } from "@/services/authApi";
 import { loadDemoZones } from "@/services/timeZone";
 import { API_MODE, onSessionEnded } from "@/services/http";
@@ -177,7 +179,8 @@ function Frame({ children }: { children: ReactNode }) {
   const allowed = route.space === "auth" || (allowedSpaces(s.role).includes(route.space) && modAllowed(s.role, route.space, route.mod));
   // C2 (A2-6): every page has its own browser title, so tabs can be told apart and a screen reader announces the change
   const pageName = !known ? "Page not found" : route.mod === "auth" ? "Your account" : route.mod === "help" ? "Help centre" : (TITLE[route.mod] || [route.mod])[0];
-  const docTitle = `${route.param && known ? `${route.param} – ` : ""}${pageName} – Selvara`;
+  const paramName = route.mod === "auth" ? accountLabel(route.param) : route.param; // WS1: Your account's section by its name
+  const docTitle = `${paramName && known ? `${paramName} – ` : ""}${pageName} – Selvara`;
   return (
     <div id="app" className={`${s.collapsed ? "collapsed" : ""}${s.mobOpen ? " mobonly-open" : ""}`}>
       <Head><title>{docTitle}</title></Head>
@@ -192,6 +195,8 @@ function Frame({ children }: { children: ReactNode }) {
         ) : null}
         {/* GAP-077: a closing company's admins and owners may only read and export, until the end of the export window */}
         {s.closing && route.space === "ws" ? <ClosingBanner exportUntil={s.closing.exportUntil} role={s.role} /> : null}
+        {/* WS1: an active delegation, given or covered, on every page (not on the delegation section itself, which shows it) */}
+        {route.space !== "admin" && !(route.mod === "auth" && route.param === "delegation") ? <DelegationBanners /> : null}
         {/* A1: offline, what is on screen stays; the banner says what still works */}
         {!online ? (
           <div className="banner warn offline" role="status"><Icon name="alert" aria-hidden="true" />
@@ -201,7 +206,7 @@ function Frame({ children }: { children: ReactNode }) {
           <div className="page"><Empty icon="alert" title="Page not found" action={<button className="btn btn-primary" onClick={() => go(home)}>Back to {homeLabel}</button>}>That route doesn&apos;t exist or has moved.</Empty></div>
         ) : !confirmed || (s.hydrated && !allowed) ? null
           : API_MODE === "http" && route.space === "ws" && wsLoading ? <PageSkeleton kind={route.param ? "record" : "register"} label="Loading your records" />
-          : <PageBoundary resetKey={route.space + "/" + route.mod + "/" + (route.param || "")}>{(route.space === "ws" && SETTINGS_KEYS.includes(route.mod)) || route.mod === "auth" ? <SettingsFrame mod={route.mod}>{children}</SettingsFrame> : children}</PageBoundary>}
+          : <PageBoundary resetKey={route.space + "/" + route.mod + "/" + (route.param || "")}>{(route.space === "ws" && SETTINGS_KEYS.includes(route.mod)) || route.mod === "auth" ? <SettingsFrame mod={route.mod} section={route.mod === "auth" ? route.param : null}>{children}</SettingsFrame> : children}</PageBoundary>}
       </main>
       <TabBar />
       <div id="scrim-sb" onClick={() => appStore.set({ mobOpen: false })} />

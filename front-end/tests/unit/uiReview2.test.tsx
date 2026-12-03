@@ -72,11 +72,19 @@ describe("A8: keeping work when a session ends", async () => {
     S.keepForResume({ path: "/admin/billing", who: `${getMe().name}|admin` }, "ended");
     expect(S.resumePathFor((p) => !p.startsWith("/admin"))).toBeNull();
   });
-  it("says why, with the real limits", () => {
-    expect(S.whyText("demo-limit")).toContain("1 hour after you signed in");
-    expect(S.whyText("limit")).toContain("12 hours");
-    expect(S.whyText("revoked:Password changed")).toBe("You were signed out (password changed). Sign in to continue.");
-    expect(S.whyText("ended")).toMatch(/15 minutes without activity for admin roles, 30 minutes for other roles, and after 12 hours at most/);
+  it("says why in one short sentence (WS1: the rules themselves are on Your account › Security)", () => {
+    expect(S.whyText("ended")).toBe("Your session ended. Sign in to continue.");
+    expect(S.whyText("ended")).not.toMatch(/minutes|hours/);
+    expect(S.whyText("demo-limit")).toBe("Your demo session reached its 1-hour limit. Sign in to continue.");
+    expect(S.whyText("limit")).toBe("Your session reached its 12-hour limit. Sign in to continue.");
+    expect(S.whyText("revoked:Password changed")).toBe("You were signed out because your password was changed. Sign in to continue.");
+    expect(S.whyText("revoked:Password reset")).toBe("You were signed out because your password was reset. Sign in to continue.");
+    expect(S.whyText("revoked:Signed out from another session")).toBe("You were signed out from another session. Sign in to continue.");
+    expect(S.whyText("revoked:")).toBe("You were signed out. Sign in to continue.");
+    expect(S.whyText("revoked:Offboarded")).toBe("You were signed out (offboarded). Sign in to continue.");
+    for (const w of ["ended", "demo-limit", "limit", "revoked:Password changed", "revoked:Signed out from another session"]) expect(S.whyText(w).length).toBeLessThan(90);
+    // the rules moved to Your account › Security, from the same source (lib/credentials.ts POLICY)
+    expect(S.SESSION_RULES).toBe("Sessions end after 15 minutes without activity for admin roles, 30 minutes for other roles, and after 12 hours at most.");
   });
   it("never keeps passwords, codes, secrets or tokens", () => {
     const fake = { querySelectorAll: () => [

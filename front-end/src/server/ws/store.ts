@@ -37,7 +37,10 @@ export function logCapped(actor: Actor, kind: string): void {
   logWarning("ws.list.capped", { kind: KIND_RE.test(kind) ? kind : "?", tenantId: actor.tenantId, limit: WS_LIST_LIMIT });
 }
 /** Who acts: always from the session, never from the request. `role` is the base company role (admin, owner, analyst, ...). */
-export interface Actor { id: string; name: string; role: string; tenantId: string; ip: string; /** Phase 3c-1c: the kinds whose list had more than WS_LIST_LIMIT records in this request (the export route passes it to the list routes it runs, server/ws/exports.ts); the list returned the first WS_LIST_LIMIT. */ capped?: Set<string>; /** EDGE-18: the version of the record named in the path that the person loaded (X-Record-Version); checked once per request. */ expect?: { id: string; version: number; done?: boolean }; /** EDGE-16: the viewer's IANA time zone (validated), for "today"; undefined means UTC. */ tz?: string; /** Filled after a commit with what was audited (webhook events, server/ws/webhooks.ts). */ committed?: { action: string; target: string }[] }
+export interface Actor { id: string; name: string; role: string; tenantId: string; ip: string; /** Phase 3c-1c: the kinds whose list had more than WS_LIST_LIMIT records in this request (the export route passes it to the list routes it runs, server/ws/exports.ts); the list returned the first WS_LIST_LIMIT. */ capped?: Set<string>; /** EDGE-18: the version of the record named in the path that the person loaded (X-Record-Version); checked once per request. */ expect?: { id: string; version: number; done?: boolean }; /** EDGE-16: the viewer's IANA time zone (validated), for "today"; undefined means UTC. */ tz?: string; /** Filled after a commit with what was audited (webhook events, server/ws/webhooks.ts) and the record each entry names, if any (the delegation expiries to tell, server/ws/delegation.ts). */ committed?: Committed[] }
+/** One audit entry a unit of work committed: its action, its target and the record it names (recordKind and recordId, as stored). */
+export interface Committed { action: string; target: string; recordKind?: string; recordId?: string }
+const committedOf = (e: AuditRow): Committed => ({ action: e.action, target: e.target, ...(e.recordKind && e.recordId ? { recordKind: e.recordKind, recordId: e.recordId } : {}) });
 export interface Rec<T = Record<string, unknown>> { id: string; data: T; version: number; /** WS7: when and by whom the record was created and last changed, from the row (server-set; migration 0025) */ stamps?: RecStamps }
 /** A record's server stamps: ISO 8601 UTC instants; people by user id and display name (null: someone without an account, or "System"). */
 export interface RecStamps { createdAt: string; createdBy: string | null; createdByName: string | null; updatedAt: string; updatedBy: string | null; updatedByName: string | null; /** created before 0025: the creator was derived from the audit log, or is unknown */ backfilled: boolean }
@@ -144,7 +147,7 @@ export interface WsTx {
 export interface RecordAuditQuery { kind: string; id: string; /** action prefixes for the older entries' text match */ legacy: string[]; /** a control: also the requirement mappings that name it */ mappedControl?: boolean; before: number | null; limit: number }
 export interface RecordAuditEntry { chainN: number; at: number; actor: string; actorId: string | null; action: string; target: string; cat: string; onBehalfOf: string | null; changes: AuditRow["changes"] | null; recordKind: string | null; recordId: string | null; v: number; redacted?: boolean }
 /** `v` 2 (migration 0014): the hash covers `piiHash` in place of actor, target and ip; `redacted`: the person was erased (EDGE-19). */
-export interface CompanyAuditEntry { chainN: number; at: number; actor: string; action: string; target: string; cat: string; hash: string; prevHash: string; v?: number; piiHash?: string; redacted?: boolean }
+export interface CompanyAuditEntry { chainN: number; at: number; actor: string; action: string; target: string; cat: string; hash: string; prevHash: string; v?: number; piiHash?: string; redacted?: boolean; /** WS1: the user id the actor acted for by delegation (on_behalf_of) */ onBehalfOf?: string | null }
 export interface WsStore { tx<T>(actor: Actor, now: number, work: (t: WsTx) => Promise<T>): Promise<T> }
 
 /** A notice's link (0027): an internal page path only ("/ws/work/ER-3"); anything else is dropped. */
@@ -172,7 +175,7 @@ const checkKind = (k: string) => { if (!KIND_RE.test(k)) throw new Error("bad ki
 export class PgWsStore implements WsStore {
   constructor(private db: Db, private store: Store) {}
   async tx<T>(actor: Actor, now: number, work: (t: WsTx) => Promise<T>): Promise<T> {
-    const store = this.store; const notices: { userId: string; text: string; link: string | null }[] = []; const done: { action: string; target: string }[] = [];
+    const store = this.store; const notices: { userId: string; text: string; link: string | null }[] = []; const done: Committed[] = [];
     const by = isUuid(actor.id) ? actor.id : null; // the record's last writer (null for someone without an account); the database sets it again (0025)
     const track = new Tracker();
     try {
@@ -269,8 +272,9 @@ export class PgWsStore implements WsStore {
             return Number(r[0].n);
           },
           async audit(action, target, cat, system, extra) {
-            await q.query(auditSql, auditArgs(entry(actor, now, action, target, cat, system, { ...track.claim(action, target, extra), onBehalfOf: extra?.onBehalfOf })));
-            done.push({ action, target });
+            const e = entry(actor, now, action, target, cat, system, { ...track.claim(action, target, extra), onBehalfOf: extra?.onBehalfOf });
+            await q.query(auditSql, auditArgs(e));
+            done.push({ ...committedOf(e), target });
           },
           async request(a) {
             const r = await q.query<{ id: string }>(`insert into approvals (tenant_id, kind, title, subject_ref, payload, needs, approver_roles, forbid, requested_by, created_ms, expires_ms, domain)
@@ -290,10 +294,10 @@ export class PgWsStore implements WsStore {
           async setApproval(id, status, reason) { await q.query("update approvals set status = $2, decided_reason = coalesce($3, decided_reason) where id = $1", [id, status, reason ?? null]); },
           async notify(userId, text, link) { if (isUuid(userId) && !notices.some((n) => n.userId === userId && n.text === text)) notices.push({ userId, text, link: noticeLink(link) }); }, // sent only once the change has committed
           async auditPage(before, limit) {
-            const r = await q.query(`select chain_n, at_ms, actor, action, target, cat, hash, prev_hash, hash_v, pii_hash, redacted_ms from audit_log where tenant_id = $1 and chain_n is not null
+            const r = await q.query(`select chain_n, at_ms, actor, action, target, cat, hash, prev_hash, hash_v, pii_hash, redacted_ms, on_behalf_of from audit_log where tenant_id = $1 and chain_n is not null
               and ($2::bigint is null or chain_n < $2) order by chain_n desc limit $3`, [actor.tenantId, before, Math.min(500, Math.max(1, limit))]);
             return r.map((x) => ({ chainN: Number(x.chain_n), at: Number(x.at_ms), actor: String(x.actor), action: String(x.action), target: String(x.target), cat: String(x.cat), hash: String(x.hash ?? ""), prevHash: String(x.prev_hash ?? ""),
-              v: Number(x.hash_v ?? 1), ...(x.pii_hash ? { piiHash: String(x.pii_hash) } : {}), ...(x.redacted_ms != null ? { redacted: true } : {}) }));
+              v: Number(x.hash_v ?? 1), ...(x.pii_hash ? { piiHash: String(x.pii_hash) } : {}), ...(x.redacted_ms != null ? { redacted: true } : {}), ...(x.on_behalf_of ? { onBehalfOf: String(x.on_behalf_of) } : {}) }));
           },
           async auditVerify() { const r = await q.query<{ v: string | null }>("select public.company_audit_verify() as v"); return r[0]?.v == null ? null : Number(r[0].v); },
           async auditHead() { const r = await q.query<{ h: { scope: string; n: number; hash: string } }>("select public.company_audit_head() as h"); return { scope: String(r[0].h.scope), n: Number(r[0].h.n), hash: String(r[0].h.hash), at: isoUtc(now) }; },
@@ -436,7 +440,7 @@ export class MemoryWsStore implements WsStore {
       async auditPage(before, limit) { // the stand-in's chain (MemoryStore): numbered in order, with its own hashes
         const ms = store as unknown as MemoryStore;
         const log = ms.auditLog.filter((e) => e.tenantId === actor.tenantId)
-          .map((e, i) => { const s = ms.sealOfEntry?.(e); return { chainN: s?.n ?? i + 1, at: e.at, actor: e.actor, action: e.action, target: e.target, cat: e.cat, hash: s?.hash ?? "", prevHash: s?.prev ?? "" }; });
+          .map((e, i) => { const s = ms.sealOfEntry?.(e); return { chainN: s?.n ?? i + 1, at: e.at, actor: e.actor, action: e.action, target: e.target, cat: e.cat, hash: s?.hash ?? "", prevHash: s?.prev ?? "", ...(e.onBehalfOf ? { onBehalfOf: e.onBehalfOf } : {}) }; });
         return log.filter((x) => before == null || x.chainN < before).reverse().slice(0, limit);
       },
       async auditVerify() { return (store as unknown as MemoryStore).auditStatus?.(actor.tenantId).firstBad ?? null; },
@@ -457,7 +461,7 @@ export class MemoryWsStore implements WsStore {
       const out = await work(versioned(t));
       for (const e of pending) await store.audit(e);
       for (const n of pending2) await store.insertNotice({ id: randomUUID().replace(/-/g, "").slice(0, 12), userId: n.userId, at: now, text: n.text.slice(0, 300), tenantId: actor.tenantId, link: n.link });
-      actor.committed?.push(...pending.map((e) => ({ action: e.action, target: e.target })));
+      actor.committed?.push(...pending.map(committedOf));
       return out;
     } catch (e) {
       st.rows = new Map(snap.rows); st.counters = snap.counters; st.requests = snap.requests;

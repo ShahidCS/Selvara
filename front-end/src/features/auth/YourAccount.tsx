@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
-import { CardGrid, Chip, Icon, Segmented, Empty } from "@/components/ui";
+import { CardGrid, Chip, Facts, Icon, Segmented, Empty } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { getWelcome, hasRecentAuth, REAUTH_MS, SESSION_MS } from "@/lib/accountSecurity";
 import { LENGTH_COPY } from "@/lib/credentials";
-import { useData } from "@/lib/store";
+import { SESSION_RULES } from "@/lib/sessionEnd";
+import { roleOf } from "@/lib/rbac";
+import { useApp, useData } from "@/lib/store";
 import { resetTourProgress, setTourFreq, TOUR_FREQ_LABEL, useTourPrefs, type TourFreq } from "@/lib/tours";
 import * as auth from "@/services/authApi";
 import { signOutOthers } from "@/services/me";
@@ -19,14 +21,43 @@ import { setMyZone } from "@/services/timeZone";
 const When = ({ ms }: { ms: number }) => <time dateTime={new Date(ms).toISOString()} title={utcWhen(ms)}>{localWhen(ms)}</time>;
 const msg = (e: unknown, f: string) => (e instanceof Error && e.message ? e.message : f);
 
-/** The signed-in person's own account: sign-in history, second factor, sessions, password, recovery codes and security activity. Sensitive changes
- *  need the password again (within 5 minutes). Demo accounts are shown as such and cannot change their shared password or hold recovery codes. */
-export function YourAccount() {
-  const v = useData(); const L = useLayer();
+/** The signed-in person's own account, from the server in production (undefined while it loads, null when signed out). */
+function useAccountView() {
+  const v = useData();
   const [view, setView] = useState<auth.AccountView | null | undefined>(undefined);
   useEffect(() => { let on = true; auth.accountView().then((x) => { if (on) setView(x); }, () => { if (on) setView(null); }); return () => { on = false; }; }, [v]);
-  if (view === undefined) return <p className="field help" role="status">Loading your account…</p>;
-  if (!view) return <p className="field help">Sign in to see your account.</p>;
+  return view;
+}
+const Loading = () => <p className="field help" role="status">Loading your account…</p>;
+const SignedOut = () => <p className="field help">Sign in to see your account.</p>;
+
+/** WS1, Your account › Profile: who you are here (read only), your own time zone and how guided tours start. */
+export function ProfileSection() {
+  const view = useAccountView(); const role = useApp((s) => s.role); const company = useApp((s) => s.company);
+  if (view === undefined) return <Loading />;
+  if (!view) return <SignedOut />;
+  return (
+    <CardGrid cols={2} label="Profile">
+      <section className="card" aria-labelledby="ya-me"><div className="c-head"><h2 id="ya-me">Your profile</h2></div>
+        <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <Facts items={[["Display name", view.person], ["Email", <span key="e" className="num">{view.email}</span>], ["Role", roleOf(role).name], ["Company", company?.name ?? null]]} />
+          {/* WS1: there is no server route to change a display name: it appears on approvals, records and the audit log, so it stays read only here */}
+          <p className="field help" style={{ margin: 0 }}>Your name appears on your approvals, records and in the audit log, so it can&apos;t be changed here. If it is wrong, ask Selvara support (Help › Ask Selvara support).</p>
+        </div>
+      </section>
+      <MyTimeZone />
+      <GuidedTours />
+    </CardGrid>
+  );
+}
+
+/** WS1, Your account › Security: sign-in history, second factor, sessions and their rules, passkeys, password, recovery codes and security
+ *  activity. Sensitive changes need the password again (within 5 minutes). Demo accounts are shown as such and cannot change their shared
+ *  password or hold recovery codes. */
+export function SecuritySection() {
+  const L = useLayer(); const view = useAccountView();
+  if (view === undefined) return <Loading />;
+  if (!view) return <SignedOut />;
   const w = getWelcome();
   const others = view.sessions.filter((x) => !x.current).length;
   const out = async () => { try { const n = await signOutOthers(); L.toast(n ? `${n} other session${n === 1 ? "" : "s"} signed out` : "No other sessions"); } catch (e) { L.toast(msg(e, "Could not sign out other sessions"), false); } };
@@ -38,7 +69,7 @@ export function YourAccount() {
           <b>Demo account.</b> Shared and synthetic, for demonstration only. Limited: sessions end after {SESSION_MS.demo / 3_600_000} hour, the password cannot be changed or reset, and there is no authenticator or recovery codes (the second step shows its code on screen). Real accounts, created through Request to join, have all of these.
         </div>
       ) : null}
-      <CardGrid cols={2} label="Your account">
+      <CardGrid cols={2} label="Security">
       <section className="card" aria-labelledby="ya-last"><div className="c-head"><h2 id="ya-last">Sign-in history</h2></div>
         <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: ".8125rem" }}>
           <div><b>{view.person}</b> · <span className="num">{view.email}</span>{view.demo ? <> <Chip cls="warn" icon="alert">Demo account</Chip></> : null}</div>
@@ -47,7 +78,6 @@ export function YourAccount() {
           {w?.failedSince ? <div><Chip cls="warn" icon="alert">{w.failedSince} failed attempt{w.failedSince === 1 ? "" : "s"} before this sign-in</Chip></div> : null}
         </div>
       </section>
-
       <section className="card" aria-labelledby="ya-mfa"><div className="c-head"><h2 id="ya-mfa">Two-step verification</h2>{view.authenticators.length ? <div className="r"><span className="tag num">{view.authenticators.length} of {view.authenticatorsMax}</span></div> : null}</div>
         <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 10, fontSize: ".8125rem" }}>
           {view.demo ? <p style={{ margin: 0 }}>Demo accounts have no authenticator: the second step shows its code on screen.</p> : <>
@@ -92,13 +122,18 @@ export function YourAccount() {
         </div>
       </section>
 
+      {/* WS1: the session rules, which the sign-in page no longer repeats after a session ends */}
+      <section className="card" aria-labelledby="ya-rules"><div className="c-head"><h2 id="ya-rules">Session rules</h2></div>
+        <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: ".8125rem" }}>
+          <p style={{ margin: 0 }}>{SESSION_RULES}</p>
+          {view.demo ? <p style={{ margin: 0 }}>Demo accounts: a session ends {SESSION_MS.demo / 3_600_000} hour after you sign in.</p> : null}
+          <p className="field help" style={{ margin: 0 }}>Sensitive actions ask you to confirm it&apos;s you again: changing your password or recovery codes, approvals that change someone&apos;s access, delegating your approvals and some exports.</p>
+        </div>
+      </section>
+
       {view.passkeyRequired || view.passkeys.length ? <Passkeys view={view} /> : null}
 
       {view.demo ? null : <ChangePassword />}
-
-      <GuidedTours />
-
-      <MyTimeZone />
 
       <section className="card span-all" aria-labelledby="ya-act"><div className="c-head"><h2 id="ya-act">Security activity</h2></div>
         <div className="c-body">

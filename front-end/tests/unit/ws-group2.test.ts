@@ -40,6 +40,8 @@ async function member(email: string, role: string, person: string, company = ACM
 }
 const log = (action: string) => store.auditLog.filter((x) => x.action === action);
 const body = <T,>(r: Res) => r.body as T;
+/** WS1: a step-up with the person's authenticator app (password and a fresh code), for one delegation change. */
+const stepUp = async (email: string, cookie: string, purpose: string) => body<{ token: string }>(await call("POST", "me/step-up", { purpose, method: "totp", password: PW, code: await code(email) }, cookie)).token;
 
 
 const day = (n: number) => new Date(clock + n * 86400_000).toISOString().slice(0, 10);
@@ -98,8 +100,8 @@ describe("policies", () => {
     const { jordan, casey, owen } = await team();
     expect((await call("POST", "ws/delegations", { toId: owen.id, days: 15, reason: "Annual leave week" }, casey.cookie)).status).toBe(400);
     expect((await call("POST", "ws/delegations", { toId: casey.id, days: 3, reason: "Annual leave week" }, casey.cookie)).status).toBe(403);
-    expect((await call("POST", "ws/delegations", { toId: owen.id, days: 3, reason: "Annual leave week" }, casey.cookie)).status).toBe(200);
-    expect((await call("POST", "ws/delegations", { toId: casey.id, days: 3, reason: "Back the other way" }, owen.cookie)).body).toEqual({ error: "That person has delegated to you. End that delegation first." });
+    expect((await call("POST", "ws/delegations", { toId: owen.id, days: 3, reason: "Annual leave week", stepUp: await stepUp("casey@acme.example", casey.cookie, "delegation:create") }, casey.cookie)).status).toBe(200);
+    expect((await call("POST", "ws/delegations", { toId: casey.id, days: 3, reason: "Back the other way", stepUp: await stepUp("owen@acme.example", owen.cookie, "delegation:create") }, owen.cookie)).body).toEqual({ error: "That person has delegated to you. End that delegation first." });
     const id = body<{ id: string }>(await call("POST", "ws/policies", { name: "Backup policy", body: "Back up daily" }, jordan.cookie)).id;
     await call("POST", `ws/policies/${id}/submit`, { approverId: casey.id }, jordan.cookie);
     expect((await call("POST", `ws/policies/${id}/approve`, { reason: "Approved while Casey is away" }, owen.cookie)).status).toBe(200);
@@ -224,7 +226,7 @@ describe("cross-check fixes (group 2)", () => {
   });
   it("the owner never approves their own policy by delegation; readers get published text only; employees see their own access only", async () => {
     const { jordan, casey, owen, priya } = await team();
-    await call("POST", "ws/delegations", { toId: jordan.id, days: 3, reason: "Annual leave week" }, owen.cookie);
+    expect((await call("POST", "ws/delegations", { toId: jordan.id, days: 3, reason: "Annual leave week", stepUp: await stepUp("owen@acme.example", owen.cookie, "delegation:create") }, owen.cookie)).status).toBe(200);
     const id = body<{ id: string }>(await call("POST", "ws/policies", { name: "Backup policy", body: "Secret draft text" }, jordan.cookie)).id;
     await call("POST", `ws/policies/${id}/submit`, { approverId: owen.id }, jordan.cookie);
     expect((await call("POST", `ws/policies/${id}/approve`, { reason: "Approving as Owen's delegate" }, jordan.cookie)).status).toBe(403);

@@ -27,12 +27,13 @@ export function flowRoutes(h: WsHelpers) {
       const a = (await t.approval(id, KINDS)) ?? missing("Request");
       const mod = a.kind === "access-request" ? "access" : "people";
       if (!modAllowed(me.role, mod)) refuse("Not permitted.");
-      const closed = async (status: string, why = "") => {
+      // WS1: on a decision made by delegation, the closing entries carry the delegator too (on_behalf_of) and the request's record
+      const closed = async (status: string, why = "", extra?: { onBehalfOf: string | null; record: ReturnType<typeof approvalRecord> }) => {
         if (a.kind === "access-request") {
           const rq = await t.get<AccessRequest>("access-request", String(a.payload.reqId));
           if (rq) { rq.data.status = status === "rejected" ? "Denied" : "Expired"; rq.data.decisionReason = why; rq.data.decidedBy = me.name; await t.update("access-request", rq.id, rq.data, rq.version); }
-          await t.audit(status === "rejected" ? "access.request.denied" : "access.request.withdrawn", `${a.payload.system ? `${a.title.replace(/^Second approval: /, "")}` : a.title}${why ? `; reason: ${why}` : ""}`, "Access");
-        } else await t.audit(`${VERB[a.kind]}.${status}`, `${a.payload.person ?? ""}${why ? `; reason: ${why}` : ""}`, "Access");
+          await t.audit(status === "rejected" ? "access.request.denied" : "access.request.withdrawn", `${a.payload.system ? `${a.title.replace(/^Second approval: /, "")}` : a.title}${why ? `; reason: ${why}` : ""}`, "Access", false, extra);
+        } else await t.audit(`${VERB[a.kind]}.${status}`, `${a.payload.person ?? ""}${why ? `; reason: ${why}` : ""}`, "Access", false, extra);
       };
       if (decision === "withdraw") {
         if (a.requestedBy !== me.id) refuse("Only the requester can withdraw a request.");
@@ -58,7 +59,7 @@ export function flowRoutes(h: WsHelpers) {
         await t.audit(`approval.${a.kind}.on_behalf`, `${a.title} (${a.id}): ${decision === "approve" ? "approved" : "rejected"} by ${me.name} on behalf of ${as.onBehalfOf} (delegation)`, "Approval", false, behalf);
       }
       if (decision === "reject") {
-        await t.setApproval(a.id, "Rejected", reason); await t.audit(`approval.${a.kind}.rejected`, `${a.title} (${a.id}); reason: ${reason}`, "Approval", false, behalf); await closed("rejected", reason);
+        await t.setApproval(a.id, "Rejected", reason); await t.audit(`approval.${a.kind}.rejected`, `${a.title} (${a.id}); reason: ${reason}`, "Approval", false, behalf); await closed("rejected", reason, behalf);
         return ok({ status: "Rejected" });
       }
       await t.vote(a.id, reason);
@@ -74,7 +75,7 @@ export function flowRoutes(h: WsHelpers) {
       } else if (a.kind === "mfa-reset-member") {
         // applied before this unit of work commits: if it fails, the decision is undone too and can be made again (the reset is idempotent)
         await applyMfaReset(d, me.tenantId, String(a.payload.personId));
-        await t.audit("person.mfa.reset", `${a.payload.person}; approved by ${by}; ticket ${a.payload.ticket}; effects applied: sessions revoked, factors removed, user notified, re-enrolment forced, recovery codes invalidated`, "Access");
+        await t.audit("person.mfa.reset", `${a.payload.person}; approved by ${by}${as.onBehalfOf ? ` (${me.name} on behalf of ${as.onBehalfOf}, by delegation)` : ""}; ticket ${a.payload.ticket}; effects applied: sessions revoked, factors removed, user notified, re-enrolment forced, recovery codes invalidated`, "Access", false, behalf);
       } else if (a.kind === "offboard") {
         const p = { id: String(a.payload.personId), name: String(a.payload.person), member: a.payload.member !== false };
         const to = { id: String(a.payload.transferToId), name: String(a.payload.transferTo) };

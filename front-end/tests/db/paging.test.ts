@@ -242,9 +242,13 @@ describe.runIf(!!URL_)("paging phases 1c and 1a (Postgres)", () => {
 
     it("the delegation sweep and acting as a delegate reach delegation #5,001", async () => {
       expect(await ws.tx(alexE(), now, (t) => actsAs(t, t.actor, blair))).toMatchObject({ ok: true, onBehalfOf: "Blair Ng" });
-      await ws.tx(alexE(), now, (t) => sweepDelegations(t));
+      const a = { ...alexE(), committed: [] as NonNullable<Actor["committed"]> };
+      expect(await ws.tx(a, now, (t) => sweepDelegations(t))).toEqual({ changed: 1, more: false });
       expect((await admin.query("select data->>'endedLogged' as e from public.ws_records where tenant_id = $1 and kind = 'delegation' and id = 'DG-ENDED'", [E])).rows[0].e).toBe("true");
       expect((await admin.query("select count(*)::int as n from public.audit_log where tenant_id = $1 and action = 'delegation.expired'", [E])).rows[0].n).toBe(1);
+      // WS1: the committed entry names the delegation it recorded (the expiry is told for exactly those), stored with its record
+      expect(a.committed).toEqual([{ action: "delegation.expired", target: expect.stringMatching(/^DG-ENDED: Alex Kim → Blair Ng, ran out at /), recordKind: "delegation", recordId: "DG-ENDED" }]);
+      expect((await admin.query("select record_kind, record_id, actor from public.audit_log where tenant_id = $1 and action = 'delegation.expired'", [E])).rows).toEqual([{ record_kind: "delegation", record_id: "DG-ENDED", actor: "System" }]);
     });
 
     it("the evidence request sweep's filters find requests #5,001 and #5,002, and only them", async () => {

@@ -32,7 +32,7 @@ test("record page: a change shows on the Activity tab with who and when, and the
 test("time zone: chosen on Your account, then every time reads in it with the zone's name", async ({ browser }, ti) => {
   const s = await openAs(browser, ti, "admin"); const p = s.page;
   await gotoModule(p, "/ws/overview");
-  await nextPush(p, "/auth");
+  await nextPush(p, "/auth/profile");
   const card = p.getByTestId("my-time-zone");
   await expect(card).toBeVisible();
   await card.getByLabel("Your time zone").selectOption("Asia/Karachi");
