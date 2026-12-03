@@ -10,7 +10,7 @@ import type { Ctx, Req, Res } from "./core";
 import type { Log, Outcome } from "./directory";
 import type { AuditRow, Deps, Profile } from "./types";
 import type { PlatformAuditRow, PlatformKind } from "./platform";
-import { applyGroup8 } from "./admin8";
+import { applyGroup8, group8Check } from "./admin8";
 import { openClosure, pstoreOf as closurePstore } from "./closure";
 import { logSecurityEvent } from "./errors";
 import { verifyAssertion } from "@/lib/webauthn";
@@ -156,7 +156,9 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     const why = s(r.body.reason).trim(); const short = reasonBlock(why); if (short) return err(400, short);
     const row = await d.plat.approval(c.p.id, id); // paging phase 1c: by its id, never searched in the newest 200
     if (row?.payload.named && row.payload.named !== c.p.id) return err(403, `Only the named approver (${String(row.payload.namedName)}) can decide this request.`);
-    return outcome(await d.plat.decideApproval(actor, id, decision === "approve", why, d.now(), log(d, r, c), (q, a, by) => applyGroup8(d, q, a, by, { id: c.p.id, name: c.p.person, ip: r.ip })));
+    // what the change checks in the directory and the platform is read before the decision's transaction (connGuard.ts)
+    const checked = decision === "approve" && row ? await group8Check(d, row, c.p.id) : { id: "", block: null };
+    return outcome(await d.plat.decideApproval(actor, id, decision === "approve", why, d.now(), log(d, r, c), (q, a, by) => applyGroup8(d, q, a, by, { id: c.p.id, name: c.p.person, ip: r.ip }, checked)));
   });
 
   /* ---------- platform audit log ---------- */

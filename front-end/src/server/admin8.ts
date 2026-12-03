@@ -22,7 +22,7 @@ import type { PActor, PTx, PlatStore } from "./platstore";
 import type { AuditRow, Deps } from "./types";
 import { WsConflict, WsRefused } from "./ws/store";
 import { applyPurgeDeletion, cronSecretOf, enableBlock, PURGE_KIND, purgeState, runSummary, switchOff, type PurgeReport } from "./purge";
-import { applyErasure, cancelErasure, completeErasure, ERASE_KIND, erasureRecords, listErasures, requestErasure } from "./erasure";
+import { applyErasure, blockForErasure, cancelErasure, completeErasure, ERASE_KIND, eraseBlock, erasureRecords, listErasures, pseudonymOf, requestErasure } from "./erasure";
 import { applyCancelClose, applyClose, CANCEL_CLOSE_KIND, CLOSE_KIND, EXPORT_WINDOW_MS, listClosures, openClosure, pstoreOf as closurePstore } from "./closure";
 
 type H = (d: Deps, r: Req) => Promise<Res>;
@@ -44,9 +44,30 @@ const minor = (v: unknown) => { const n = Number(String(v ?? "").replace(/,/g, "
 const invoiceView = (i: Invoice, now: number) => ({ ...i, status: shown(i, now), outstanding: outstanding(i), due: new Date(i.dueAt).toISOString().slice(0, 10), issued: new Date(i.issuedAt).toISOString().slice(0, 10) });
 
 /* ---------------- what an approved group 8 request does (in the decision's transaction) ---------------- */
-export async function applyGroup8(d: Deps, q: Tx | null, a: ApprovalRow, approvers: string, decider: PActor) {
+/** What an approved request checks in the directory and the platform (pool connections of their own), read before the decision's
+ *  transaction (connGuard.ts) for one request. The decision refuses with `block` before anything changes. */
+export interface Group8Check { id: string; block: string | null }
+export async function group8Check(d: Deps, a: ApprovalRow, deciderId: string): Promise<Group8Check> {
+  const p = a.payload as Record<string, unknown>;
+  // the person may still be erased: left every company, not platform staff, not erased already (the database checks again at completion)
+  if (a.kind === ERASE_KIND) { const bad = await eraseBlock(d, String(p.userId)); return { id: a.id, block: bad ? `${bad} Reject this request.` : null }; }
+  // still an active admin or owner of that company when it is applied (a person who left or changed role is not reset this way)
+  if (a.kind === "mfa-reset-admin") {
+    const still = (await d.plat.companyAdmins(deciderId)).some((x) => x.userId === String(p.userId) && x.tenantId === String(p.tenantId));
+    return { id: a.id, block: still ? null : `${p.person} is no longer an admin or owner of ${p.company}. Reject this request.` };
+  }
+  return { id: a.id, block: null };
+}
+export async function applyGroup8(d: Deps, q: Tx | null, a: ApprovalRow, approvers: string, decider: PActor, checked: Group8Check) {
   const p = a.payload as Record<string, unknown>; const by = `requested by ${a.requestedByName}; approved by ${approvers}`;
-  if (a.kind === ERASE_KIND) { await within(d, q, decider, (t) => applyErasure(d, t, a, approvers)); return; }
+  if (checked.id !== a.id) throw new WsRefused("This request cannot be applied here.", 409); // deny by default: checked before the decision, for this request
+  if (checked.block) throw new WsRefused(checked.block, 409);
+  if (a.kind === ERASE_KIND) {
+    // the record and its entry first (they fail before anything changes), then the account is blocked and its sessions end: safe to repeat
+    // if the decision is retried, and a failure rolls the decision back
+    const userId = await within(d, q, decider, (t) => applyErasure(t, a, approvers, pseudonymOf(d, String(p.userId))));
+    await blockForErasure(d, userId, d.now()); return;
+  }
   if (a.kind === PURGE_KIND) { await within(d, q, decider, (t) => applyPurgeDeletion(t, a, approvers)); return; }
   if (a.kind === CLOSE_KIND) { await within(d, q, decider, (t) => applyClose(d, q, t, a, approvers, decider.id!)); return; }
   if (a.kind === CANCEL_CLOSE_KIND) { await within(d, q, decider, (t) => applyCancelClose(d, q, t, a, approvers, decider.id!)); return; }
@@ -82,9 +103,7 @@ export async function applyGroup8(d: Deps, q: Tx | null, a: ApprovalRow, approve
       await t.audit(a.kind === "rates.release" ? "rate.held.released" : "rate.override.applied", `${next.country} ${next.currency}: ${cur.rate} → ${next.rate}; ${next.taxType} ${next.taxRate} % from ${next.taxEffective}; reason: ${p.reason}; ticket ${p.ticket}; ${by}`);
     });
   } else if (a.kind === "mfa-reset-admin") {
-    const uid = String(p.userId);
-    // still an active admin or owner of that company when it is applied (a person who left or changed role is not reset this way)
-    if (!(await d.plat.companyAdmins(decider.id!)).some((x) => x.userId === uid && x.tenantId === String(p.tenantId))) throw new WsRefused(`${p.person} is no longer an admin or owner of ${p.company}. Reject this request.`, 409);
+    const uid = String(p.userId); // still an admin or owner of that company: checked before the decision (group8Check)
     // the record first (it fails before anything changes), then the effects, each safe to repeat if the decision is retried:
     // the person's authenticators go (Supabase), then their recovery codes and every session, in every company
     await within(d, q, decider, (t) => t.audit("mfa.reset.approved", `${p.person} (${p.company}); ticket ${p.ticket}; identity checks: call-back, sponsor, ID; ${by}; effects: authenticators and recovery codes removed, sessions ended, person told`, "Authentication", String(p.tenantId)));

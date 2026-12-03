@@ -40,18 +40,23 @@ export async function eraseBlock(d: Deps, userId: string): Promise<string | null
   return null;
 }
 
-/** What an approved erasure request does, in the decision's transaction: block the account, end its sessions, schedule the erasure. */
-export async function applyErasure(d: Deps, t: PTx, a: ApprovalRow, approvers: string) {
+/** What an approved erasure request records, in the decision's transaction: the erasure is scheduled, with its entry. Whether the person
+ *  may be erased is read before the decision (admin8.ts group8Check: the directory is another pool connection); the account is blocked
+ *  after this (blockForErasure). Returns the person. */
+export async function applyErasure(t: PTx, a: ApprovalRow, approvers: string, pseudonym: string): Promise<string> {
   const p = a.payload as Record<string, unknown>; const userId = String(p.userId);
-  const bad = await eraseBlock(d, userId); if (bad) throw new WsRefused(`${bad} Reject this request.`, 409);
   const prev = await t.get<ErasureRecord>(REC, userId);
   if (prev && prev.data.status === "Scheduled") throw new WsRefused("An erasure is already scheduled for this account. Reject this request.", 409);
-  const rec: ErasureRecord = { userId, pseudonym: pseudonymOf(d, userId), email: String(p.email), status: "Scheduled", reason: String(p.reason), ticket: String(p.ticket),
+  const rec: ErasureRecord = { userId, pseudonym, email: String(p.email), status: "Scheduled", reason: String(p.reason), ticket: String(p.ticket),
     requestedBy: a.requestedByName, approvedBy: approvers, approvalId: a.id, scheduledAt: t.now, dueAt: t.now + ERASURE_GRACE_MS };
   if (prev) await t.update(REC, userId, rec, prev.version); else await t.insert(REC, userId, null, rec);
-  await d.auth.setBanned(userId, true);
-  for (const s of await d.store.sessionsOf(userId)) if (!s.revokedAt) await d.store.updateSession(s.idHash, { revokedAt: t.now, revokedWhy: "Account erasure" });
   await t.audit("privacy.erasure.scheduled", `${rec.pseudonym} (${rec.email}): blocked now, erased after ${new Date(rec.dueAt).toISOString().slice(0, 10)}; ticket ${rec.ticket}; requested by ${rec.requestedBy}; approved by ${approvers}`, "Access");
+  return userId;
+}
+/** The account of an approved erasure is blocked at once and every session ends (in the decision, after its record: safe to repeat). */
+export async function blockForErasure(d: Deps, userId: string, at: number) {
+  await d.auth.setBanned(userId, true);
+  for (const s of await d.store.sessionsOf(userId)) if (!s.revokedAt) await d.store.updateSession(s.idHash, { revokedAt: at, revokedWhy: "Account erasure" });
 }
 
 /** The erasure records, read inside the platform store's unit of work. */
