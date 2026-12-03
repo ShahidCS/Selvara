@@ -107,6 +107,7 @@ export const WS_FIELDS: Readonly<Record<string, Readonly<Record<string, FieldDef
     dueAt: num("dueAt", "(case when jsonb_typeof(w.data -> 'dueAt') = 'number' then (w.data ->> 'dueAt')::numeric end)"),
     reminderSent: bool("((w.data -> 'notified' ->> 'reminder') is not null)", (d) => textOf(at(d, "notified", "reminder")) !== null),
   },
+  "export-flag": { status: text("status", "(w.data ->> 'status')"), requesterId: text("requesterId", "(w.data ->> 'requesterId')") },
   policy: {
     ownerId: text("ownerId", "(w.data ->> 'ownerId')"),
     /** an emergency exception still waiting for its decision (the lapse sweep reads these policies and decides by the due day) */
@@ -127,7 +128,15 @@ export const WS_FIELDS: Readonly<Record<string, Readonly<Record<string, FieldDef
     applied: bool("coalesce((w.data ->> 'applied') = 'true', false)", (d) => isTrueText(d.applied)),
   },
   issue: { ownerId: text("ownerId", "(w.data ->> 'ownerId')"), status: text("status", "(w.data ->> 'status')") },
-  "ai-system": { ownerId: text("ownerId", "(w.data ->> 'ownerId')"), status: text("status", "(w.data ->> 'status')") },
+  /** an incident that is not closed has no closing time (commitments.ts) */
+  incident: { closedAt: num("closedAt", "(case when jsonb_typeof(w.data -> 'closedAt') = 'number' then (w.data ->> 'closedAt')::numeric end)") },
+  "ai-system": {
+    ownerId: text("ownerId", "(w.data ->> 'ownerId')"), status: text("status", "(w.data ->> 'status')"),
+    /** "assistant" on the company's built-in AI Assistant (ai.ts) */
+    builtin: text("builtin", "(w.data ->> 'builtin')"),
+    nameLower: lower("name", "(lower(w.data ->> 'name'))"),
+  },
+  "ai-shadow": { nameLower: lower("name", "(lower(w.data ->> 'name'))") },
   agent: { autonomy: text("autonomy", "(w.data ->> 'autonomy')") },
   "agent-run": { agentId: text("agentId", "(w.data ->> 'agentId')"), decision: text("decision", "(w.data ->> 'decision')") },
   "offboard-run": { status: text("status", "(w.data ->> 'status')") },
