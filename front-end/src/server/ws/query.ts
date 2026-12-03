@@ -1,0 +1,234 @@
+/* Server-only. Paging phase 2: the dataset query layer. GET /api/ws/query/<dataset> answers one page of a workspace list with its totals,
+   its tab counts and its KPIs, filtered, searched and paged in the database (store.ts `page` and `countMany`), so a list never has to be
+   read whole. No screen uses it yet (phase 3 switches them one module at a time); the demonstration build keeps its in-browser tables.
+
+   Query string: `limit` (1 to 100, default 50; clamped), `cursor` (the `next` of the page before), `tab`, `q` (search words), `sort`
+   (`newest` or `oldest`), and the dataset's own filters by name (`sev=High`). A name the dataset does not declare, a value outside a filter's
+   fixed options, a parameter given twice, an unknown sort or tab, or a cursor that does not verify is refused (400); nothing is guessed.
+
+   Who sees what is exactly what the module's data route answers (GET ws/data/<module>), with its own functions: the role must open the module
+   (modAllowed), an External Auditor sees only the evidence shared with their live engagements (audits.ts auditorScope) and never member ids
+   (withoutMemberIds), and on the account inventory only admins and owners see every grant (others their own). The scope is a where the
+   request's conditions are added to (`$and`), so a filter can never widen it.
+
+   Field names come only from the registry below (each dataset declares its filters, tabs, search fields and KPIs in code over reviewed fields
+   of ws/fields.ts); a request's text is only ever a value, sent as a parameter. Search is each word in any declared field, ignoring case
+   (owner decision 5 of phase 2: no accent folding; the browser's own tables also ignore accents, so "resume" finds "Résumé" there and not
+   here). Every count is exact (owner decision 3).
+
+   A cursor is opaque and tamper-evident: the last row's place (created time and id), signed with an HMAC (a key derived from the app's secret
+   with its own label) over the company, the person, the dataset and the whole view (tab, search, filters, sort). Another person's, another
+   company's, another view's or an altered cursor is refused (400): start again from the first page.
+
+   One read-only snapshot (repeatable read, read only) answers the page, the totals, the tab counts and the KPIs, so they agree. Reads are not
+   audited, as the data routes' are not. The route does not run the modules' sweeps (expired acceptances, approvals): the data routes and the
+   scheduled jobs still do; phase 3 decides how a paged screen runs them. */
+import { createHmac, hkdfSync, timingSafeEqual } from "node:crypto";
+import { ISSUE_SEVERITIES, ISSUE_STATES, localDayOf } from "@/lib/rulesWs";
+import { fileCan } from "@/lib/fileAccess";
+import type { Deps } from "../types";
+import type { Req } from "../core";
+import { invalid, missing, modAllowed, ok, refuse, wsRoute, type WsHelpers } from "./common";
+import { auditorScope, withoutMemberIds } from "./audits";
+import { issueView, type Issue } from "./issues";
+import { evidenceView, type Evidence } from "./evidence";
+import { PAGE_DEFAULT, PAGE_MAX, type Actor, type Rec, type ScanCursor, type WsTx } from "./store";
+import { WHERE_IN_MAX, WHERE_LIST_MAX, type Where } from "./fields";
+
+/** What a dataset's functions know about the request: who asks, when, and the day it is for them (their time zone, as the data routes). */
+export interface QueryCtx { actor: Actor; now: number; today: string }
+/** A filter: the where for one value, and (when the screen offers a fixed list) the only values it takes. */
+export interface QueryFilter { options?: readonly string[]; where: (v: string, c: QueryCtx) => Where }
+/** What the viewer may see of a dataset: the where every read adds (`$and`), and how a page's records are answered. */
+export interface QueryScope { where: Where; view: (rows: Rec<Record<string, unknown>>[], c: QueryCtx) => unknown[]; auditor: boolean }
+export interface QueryDataset {
+  /** The module the role must open (modAllowed), as its data route. */ mod: string;
+  /** The record kind. */ kind: string;
+  /** The order the module's list shows by default. */ order: "newest" | "oldest";
+  /** The viewer's scope, or null when they see none of it (the answer is then empty). */
+  scope: (t: WsTx, c: QueryCtx) => Promise<QueryScope | null>;
+  /** The status tabs: their keys and the where of each. */
+  tabs?: { keys: readonly string[]; where: (k: string) => Where };
+  filters: Readonly<Record<string, QueryFilter>>;
+  /** Reviewed text fields the search looks in. */ search: readonly string[];
+  /** The KPI strip: each KPI is how many records of the scope match its where (`total`, the whole scope, is always there). */
+  kpis: (c: QueryCtx) => Record<string, Where>;
+}
+
+/** Adds an ISO day and a number of days (UTC calendar arithmetic, as issueDueText counts days). */
+const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86400_000).toISOString().slice(0, 10);
+/** The Issues list's due buckets (R15) from the stored due day: issueDueText says "Overdue Nd" before today, "Due today" today and "Due Nd"
+ *  after, and the list's bucket is "Due this week" for "Due 1d" to "Due 7d" only ("Due today" is "Later", as the list buckets it); a due
+ *  date that is not a day is always "Later". */
+const dueWhere = (bucket: string, today: string): Where => {
+  const week = addDays(today, 7);
+  if (bucket === "Overdue") return { dueIsDay: true, dueDate: { lt: today } };
+  if (bucket === "Due this week") return { dueIsDay: true, dueDate: { gt: today, lte: week } };
+  return { $or: [{ dueIsDay: false }, { dueDate: today }, { dueDate: { gt: week } }] };
+};
+const OPEN_ISSUE: Where = { status: { not: "Closed" } };
+const OPEN_RISK: Where = { status: { notIn: ["Accepted", "Closed"] } };
+const eq = (field: string): QueryFilter => ({ where: (v) => ({ [field]: v }) });
+/** Ids as `in` lists of at most WHERE_IN_MAX each (an `$or` of them), or null when there are none. */
+const idsWhere = (field: string, ids: readonly string[]): Where | null => {
+  if (!ids.length) return null;
+  const chunks: Where[] = []; for (let i = 0; i < ids.length; i += WHERE_IN_MAX) chunks.push({ [field]: { in: ids.slice(i, i + WHERE_IN_MAX) } });
+  if (chunks.length > WHERE_LIST_MAX) refuse("More records are shared with you than one list can show. Contact the company's administrator.");
+  return chunks.length === 1 ? chunks[0] : { $or: chunks };
+};
+const BANDS = ["Extreme", "High", "Medium", "Low"] as const;
+const REVIEW_TABS = ["Pending review", "Accepted", "Rejected"] as const;
+const reviewWhere = (k: string): Where => (k === "Pending review" ? { $or: [{ reviewStatus: null }, { reviewStatus: k }] } : { reviewStatus: k });
+const plain = (rows: Rec<Record<string, unknown>>[]) => rows.map((x) => x.data);
+
+/** The datasets. Each mirrors its module's data route (scope and view) and the table's tabs, filters and search (lib/exportDatasets.ts, the
+ *  definitions the browser's tables and exports use; tests/unit/paging2-query.test.ts checks they select the same rows). */
+export const QUERY_DATASETS: Readonly<Record<string, QueryDataset>> = {
+  issues: {
+    mod: "issues", kind: "issue", order: "newest",
+    scope: async () => ({ where: {}, auditor: false, view: (rows, c) => rows.map((x) => issueView(x.data as unknown as Issue, c.now, c.actor.tz)) }),
+    tabs: { keys: ISSUE_STATES, where: (k) => ({ status: k }) },
+    filters: {
+      sev: { options: ISSUE_SEVERITIES, where: (v) => ({ sev: v }) }, owner: eq("owner"),
+      due: { options: ["Overdue", "Due this week", "Later"], where: (v, c) => dueWhere(v, c.today) },
+    },
+    search: ["id", "title", "owner"], // the Issues table has no search box today (nor its export): phase 3 adds one with these fields
+    // the Issues KPI strip: open issues, overdue (open), high or critical (open), in progress
+    kpis: (c) => ({ open: OPEN_ISSUE, overdue: { $and: [OPEN_ISSUE, dueWhere("Overdue", c.today)] }, highOrCritical: { $and: [OPEN_ISSUE, { sev: { in: ["High", "Critical"] } }] }, inProgress: { status: "In progress" } }),
+  },
+  evidence: {
+    mod: "evidence", kind: "evidence", order: "newest",
+    scope: async (t, c) => {
+      const s = await auditorScope(t); const can = fileCan("evidence", c.actor.role);
+      const view = (rows: Rec<Record<string, unknown>>[]) => rows.map((x) => evidenceView(x as unknown as Rec<Evidence>, can));
+      if (!s) return { where: {}, auditor: false, view };
+      const shared = idsWhere("rowId", [...s.evidence]); // an External Auditor: only the evidence shared with their live engagements
+      return shared ? { where: shared, auditor: true, view } : null;
+    },
+    // the review states; evidence never reviewed has no state and is "Pending review" (lib/exportDatasets.ts reviewStatus)
+    tabs: { keys: REVIEW_TABS, where: reviewWhere },
+    filters: { type: eq("type"), by: eq("by") },
+    search: ["id", "name", "type", "by"],
+    kpis: () => ({ pendingReview: reviewWhere("Pending review"), accepted: reviewWhere("Accepted"), rejected: reviewWhere("Rejected") }),
+  },
+  risks: {
+    mod: "risk", kind: "risk", order: "oldest",
+    scope: async () => ({ where: {}, auditor: false, view: plain }),
+    filters: {
+      rating: { options: BANDS, where: (v) => ({ curBand: v }) },
+      status: eq("status"), cat: eq("cat"), team: eq("team"), jur: eq("jur"),
+      cell: { where: (v) => { // a heat-map cell: "inh|res|cur:<likelihood>:<impact>", open risks only (lib/exportDatasets.ts)
+        const m = /^(inh|res|cur):([1-5]):([1-5])$/.exec(v); if (!m) invalid("Unknown heat-map cell.");
+        const [l, i] = m![1] === "inh" ? ["l", "i"] : m![1] === "res" ? ["rl", "ri"] : ["curL", "curI"];
+        return { ...OPEN_RISK, [l]: { gte: Number(m![2]), lte: Number(m![2]) }, [i]: { gte: Number(m![3]), lte: Number(m![3]) } };
+      } },
+      mine: { options: ["yes"], where: (_v, c) => ({ ownerId: c.actor.id }) }, // "Only mine": the person's own risks, by member id
+    },
+    search: ["id", "title", "cat", "team", "desc"],
+    // open risks (not Accepted or Closed), and how many of them are in each current rating band
+    kpis: () => ({ open: OPEN_RISK, ...Object.fromEntries(BANDS.map((b) => [b.toLowerCase(), { $and: [OPEN_RISK, { curBand: b }] }])) }),
+  },
+  access: {
+    mod: "access", kind: "grant", order: "oldest",
+    // a person who does not decide access sees their own grants only (as GET ws/data/access)
+    scope: async (_t, c) => ({ where: ["admin", "owner"].includes(c.actor.role) ? {} : { userId: c.actor.id }, auditor: false, view: plain }),
+    filters: { system: eq("system"), status: eq("status") },
+    search: ["user", "system", "level"],
+    kpis: () => ({}),
+  },
+};
+/** The request's view, checked. */
+interface View { limit: number; cursor: string | null; tab: string | null; words: string[]; sort: "newest" | "oldest"; filters: [string, string][] }
+const RESERVED = new Set(["limit", "cursor", "tab", "q", "sort"]);
+export const QUERY_WORDS_MAX = 8; export const QUERY_PARAMS_MAX = 24; const VALUE_MAX = 200; const WORD_MAX = 100; const CURSOR_MAX = 400;
+const BAD_CURSOR = "This page link is no longer valid. Start again from the first page.";
+
+/** Reads the query string against the dataset's declared names; anything else is refused (400). */
+export function viewOf(ds: QueryDataset, q: Record<string, string[]> | undefined): View {
+  const params = q ?? {}; const names = Object.keys(params);
+  if (names.length > QUERY_PARAMS_MAX) invalid("Too many parameters for this list.");
+  const one = (k: string): string | null => {
+    const v = Object.hasOwn(params, k) ? params[k] : undefined; if (!v) return null;
+    if (v.length !== 1) invalid(`Give ${k.slice(0, 40)} once.`);
+    if (v[0].length > (k === "cursor" ? CURSOR_MAX : VALUE_MAX)) invalid(`The ${k.slice(0, 40)} is too long.`);
+    return v[0] === "" ? null : v[0]; // an empty parameter is one not given (as a form sends an empty field)
+  };
+  const filters: [string, string][] = [];
+  for (const k of names) {
+    if (RESERVED.has(k)) continue;
+    if (!Object.hasOwn(ds.filters, k)) invalid(`Unknown filter for this list: ${k.slice(0, 40)}.`);
+    const v = one(k); if (v === null || v === "All" || v === "all") continue; // the table's "All": no filter (as lib/exportDatasets.ts applyExportFilter)
+    const f = ds.filters[k]; if (f.options && !f.options.includes(v)) invalid(`Unknown value for the ${k.slice(0, 40)} filter.`);
+    filters.push([k, v]);
+  }
+  const rawLimit = one("limit"); const n = rawLimit === null ? PAGE_DEFAULT : Number(rawLimit);
+  if (!Number.isFinite(n)) invalid("The limit is a number of rows.");
+  const sort = one("sort") ?? ds.order; if (sort !== "newest" && sort !== "oldest") invalid("Sort by newest or oldest.");
+  const tab = one("tab"); const tabKey = tab && tab !== "All" ? tab : null;
+  if (tabKey && !ds.tabs?.keys.includes(tabKey)) invalid("Unknown tab for this list.");
+  const words = (one("q") ?? "").trim().split(/\s+/).filter(Boolean);
+  if (words.length > QUERY_WORDS_MAX) invalid(`Search for at most ${QUERY_WORDS_MAX} words.`);
+  if (words.some((w) => w.length > WORD_MAX)) invalid(`Search for words of at most ${WORD_MAX} characters.`);
+  return { limit: Math.max(1, Math.min(PAGE_MAX, Math.floor(n))), cursor: one("cursor"), tab: tabKey, words, sort: sort as View["sort"], filters: filters.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)) };
+}
+
+/* ---------- cursors: the last row's place, signed over who asks and the whole view ---------- */
+let derived: { from: string; key: Buffer } | null = null;
+const keyOf = (d: Deps) => { if (derived?.from !== d.secret) derived = { from: d.secret, key: Buffer.from(hkdfSync("sha256", d.secret, "selvara", "ws-query-cursor/v1", 32)) }; return derived.key; };
+const b64 = (b: Buffer | string) => Buffer.from(b).toString("base64url");
+/** What a cursor is bound to: the company, the person, the dataset and the view (never the page size, which may change between pages). */
+const boundTo = (a: Actor, dataset: string, v: View) => JSON.stringify([a.tenantId, a.id, dataset, v.sort, v.tab, v.words, v.filters]);
+const macOf = (d: Deps, bound: string, payload: string) => createHmac("sha256", keyOf(d)).update(`${bound}\u0000${payload}`).digest();
+export function signCursor(d: Deps, a: Actor, dataset: string, v: View, at: ScanCursor): string {
+  const payload = b64(JSON.stringify([at.createdMs, at.id])); return `${payload}.${b64(macOf(d, boundTo(a, dataset, v), payload))}`;
+}
+/** The place a cursor names, or a refusal (400) when it was not signed for this person, company, dataset and view, or was changed. */
+export function readCursor(d: Deps, a: Actor, dataset: string, v: View, cursor: string): ScanCursor {
+  const m = /^([A-Za-z0-9_-]{1,300})\.([A-Za-z0-9_-]{43})$/.exec(cursor); if (!m) return invalid(BAD_CURSOR);
+  const want = macOf(d, boundTo(a, dataset, v), m[1]); const got = Buffer.from(m[2], "base64url");
+  if (got.length !== want.length || !timingSafeEqual(got, want)) return invalid(BAD_CURSOR);
+  let x: unknown; try { x = JSON.parse(Buffer.from(m[1], "base64url").toString("utf8")); } catch { return invalid(BAD_CURSOR); }
+  if (!Array.isArray(x) || x.length !== 2 || !Number.isSafeInteger(x[0]) || typeof x[1] !== "string" || !x[1] || x[1].length > 160) return invalid(BAD_CURSOR);
+  return { createdMs: x[0] as number, id: x[1] as string };
+}
+
+/** The answer: one page, where the next starts, the scope's total, how many match the view, the tab counts and the KPIs. */
+export interface QueryAnswer { rows: unknown[]; next: string | null; limit: number; total: number; matched: number; tabs: Record<string, number> | null; kpis: Record<string, number> }
+
+export async function runQuery(d: Deps, r: Req, actor: Actor, dataset: string): Promise<QueryAnswer> {
+  const ds = Object.hasOwn(QUERY_DATASETS, dataset) ? QUERY_DATASETS[dataset] : null; if (!ds) return missing("List");
+  if (!modAllowed(actor.role, ds.mod)) refuse("Not permitted.");
+  const v = viewOf(ds, r.query);
+  const after = v.cursor ? readCursor(d, actor, dataset, v, v.cursor) : null;
+  const c: QueryCtx = { actor, now: d.now(), today: localDayOf(d.now(), actor.tz) };
+  const kpiWheres = ds.kpis(c); const tabKeys = ds.tabs?.keys ?? [];
+  return d.ws.tx(actor, c.now, async (t) => {
+    const scope = await ds.scope(t, c);
+    if (!scope) { // nothing of it is theirs
+      const zero = (keys: readonly string[]) => Object.fromEntries(keys.map((k) => [k, 0]));
+      return { rows: [], next: null, limit: v.limit, total: 0, matched: 0, tabs: ds.tabs ? zero(tabKeys) : null, kpis: zero(["total", ...Object.keys(kpiWheres)]) };
+    }
+    const parts: Where[] = [];
+    if (v.tab && ds.tabs) parts.push(ds.tabs.where(v.tab));
+    for (const [k, x] of v.filters) parts.push(ds.filters[k].where(x, c));
+    for (const w of v.words) parts.push({ $or: ds.search.map((f) => ({ [f]: { has: w } })) });
+    const page = await t.page<Record<string, unknown>>(ds.kind, { $and: [scope.where, ...parts] }, { limit: v.limit, after, sort: v.sort === "newest" ? "desc" : "asc" });
+    // one read of the scope counts it all: the total, the view's matches, each tab and each KPI (names stay here, never in the statement)
+    const named: Record<string, Where> = {};
+    tabKeys.forEach((k, i) => { named[`tab${i}`] = ds.tabs!.where(k); });
+    for (const [k, w] of Object.entries(kpiWheres)) named[`kpi.${k}`] = w;
+    if (parts.length) named.matched = { $and: parts };
+    const n = await t.countMany(ds.kind, scope.where, named);
+    const rows = scope.view(page.rows, c);
+    const out: QueryAnswer = {
+      rows: scope.auditor ? withoutMemberIds(rows) : rows, next: page.next ? signCursor(d, actor, dataset, v, page.next) : null, limit: v.limit,
+      total: n.total, matched: parts.length ? n.counts.matched : n.total, tabs: ds.tabs ? Object.fromEntries(tabKeys.map((k, i) => [k, n.counts[`tab${i}`]])) : null,
+      kpis: { total: n.total, ...Object.fromEntries(Object.keys(kpiWheres).map((k) => [k, n.counts[`kpi.${k}`]])) },
+    };
+    return out;
+  }, { readOnly: true });
+}
+
+export function queryRoutes(h: WsHelpers) {
+  return { "GET ws/query/:dataset": wsRoute(h, null, async (d, r, c) => ok(await runQuery(d, r, c.actor, String(r.path[2] ?? "")))) };
+}

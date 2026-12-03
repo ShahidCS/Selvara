@@ -1,11 +1,12 @@
 import { writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { COOKIE, handle, type Req, type Res } from "@/server/core";
+import { COOKIE, handle, queryOf, type Req, type Res } from "@/server/core";
 import { MemoryAuth, MemoryStore } from "@/server/memory";
 import { MemoryDirectory } from "@/server/directory";
 import { MemoryPlatform } from "@/server/platform";
 import { MemorySupport } from "@/server/support";
-import { MemoryWsStore } from "@/server/ws/store";
+import { MemoryWsStore, PAGE_DEFAULT, PAGE_MAX } from "@/server/ws/store";
+import { QUERY_DATASETS, type QueryAnswer } from "@/server/ws/query";
 import { MemoryFileStore } from "@/server/ws/files";
 import { MemoryPlatStore } from "@/server/platstore";
 import type { Deps } from "@/server/types";
@@ -135,7 +136,7 @@ async function setup() {
   const plat = new MemoryPlatform(store, dir); const ws = new MemoryWsStore(store); const ACME = dir.addCompany("acme-eu", "Acme Test Co");
   const d: Deps = { auth, store, dir, plat, sup: new MemorySupport(store, dir, plat), ws, files: new MemoryFileStore(), site: { origin: ORIGIN, rpId: "app.example.test" }, secret: "x".repeat(40), now: () => clock };
   const pstore = new MemoryPlatStore(store); d.pstore = pstore;
-  const call = (path: string, cookie: string, method = "GET", body: Record<string, unknown> = {}): Promise<Res> => handle(d, { method, path: path.split("/").filter(Boolean), body, ip: "198.51.100.7", cookies: { [COOKIE]: cookie },
+  const call = (path: string, cookie: string, method = "GET", body: Record<string, unknown> = {}): Promise<Res> => handle(d, { method, path: path.split("?")[0].split("/").filter(Boolean), query: queryOf(path), body, ip: "198.51.100.7", cookies: { [COOKIE]: cookie },
     headers: { origin: ORIGIN, "content-type": "application/json", "user-agent": "Mozilla/5.0 Chrome/140" } } as Req);
   const email = "jordan@acme.example"; const id = await auth.createUser(email, PW, "Jordan Avery"); await auth.confirmUser(id);
   await store.insertProfile({ id, email, person: "Jordan Avery", status: "Active", requestedAt: clock }); dir.addMember(ACME, id, "admin");
@@ -192,4 +193,24 @@ describe("paging phase 0: the size of each GET ws/data/<module> answer", () => {
       writeFileSync(process.env.PAYLOAD_REPORT, [`| Route | Kinds (N each; ×f: that share of N; (n): a fixed count) | ${SIZES.map((n) => `${n.toLocaleString("en-GB")} each`).join(" | ")} |`, `|---|---|${SIZES.map(() => "---:").join("|")}|`, ...rows].join("\n") + "\n");
     }
   });
+});
+
+/* Paging phase 2: one page of GET ws/query/<dataset> (server/ws/query.ts) for a company admin, with 5,000 realistic records of the dataset's
+   kind: the default page (50 rows) is at most 256 KB, and the largest (100 rows) at most 512 KB, whatever the company's size (a page never
+   grows with the list). docs/architecture/PAYLOAD_SIZES.md records the sizes. */
+const PAGE_BUDGET = 256 * 1024;
+describe("paging phase 2: the size of one page of GET ws/query/<dataset>", () => {
+  for (const [dataset, ds] of Object.entries(QUERY_DATASETS)) {
+    it(`${dataset}: the default page at most 256 KB at 5,000 records, the largest at most 512 KB`, async () => {
+      const s = await setup(); for (let i = 1; i <= 5000; i++) { const data = GEN[ds.kind](i, 5000); s.put(ds.kind, String(data.id), data, at(i)); }
+      const sizes: number[] = [];
+      for (const limit of [PAGE_DEFAULT, PAGE_MAX]) {
+        const res = await s.call(`ws/query/${dataset}?limit=${limit}`, s.cookie); expect(res.status, JSON.stringify(res.body).slice(0, 200)).toBe(200);
+        const a = res.body as QueryAnswer; expect(a.rows).toHaveLength(limit); expect(a.total).toBe(5000); expect(a.next).not.toBeNull();
+        sizes.push(Buffer.byteLength(JSON.stringify(a), "utf8"));
+      }
+      expect(sizes[0], `${dataset}: the default page`).toBeLessThanOrEqual(PAGE_BUDGET); expect(sizes[1], `${dataset}: the largest page`).toBeLessThanOrEqual(2 * PAGE_BUDGET);
+      if (process.env.PAYLOAD_REPORT) console.info(`| \`GET ws/query/${dataset}\` | ${ds.kind} | ${(sizes[0] / 1024).toFixed(1)} KB | ${(sizes[1] / 1024).toFixed(1)} KB |`);
+    }, 60_000);
+  }
 });

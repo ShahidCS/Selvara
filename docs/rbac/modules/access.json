@@ -253,6 +253,16 @@
           "file": "front-end/src/server/ws/common.ts",
           "find": "if (c.a.platform || !c.a.company) return err(403, \"Not permitted.\");",
           "what": "every workspace route refuses platform sessions"
+        },
+        {
+          "file": "front-end/src/server/ws/query.ts",
+          "find": "scope: async (_t, c) => ({ where: [\"admin\", \"owner\"].includes(c.actor.role) ? {} : { userId: c.actor.id }",
+          "what": "paging phase 2: the dataset query (GET ws/query/access): a person who does not decide access pages through their own grants only"
+        },
+        {
+          "file": "front-end/src/server/ws/query.ts",
+          "find": "if (!modAllowed(actor.role, ds.mod)) refuse(\"Not permitted.\");",
+          "what": "paging phase 2: the query route refuses a role that cannot open the module (403), as the data route"
         }
       ]
     },
