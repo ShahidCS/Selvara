@@ -76,6 +76,32 @@ test("an ended session leads to the sign-in page, never to the generic error", a
   await expect(page.getByText(/This page didn.t load/)).toHaveCount(0);
 });
 
+test("a workspace page reloaded after the session ended: the sign-in page says why; a browser never signed in is told nothing", async ({ page, baseURL }) => {
+  const api = new ApiServer(baseURL!); const { admin } = await company(api);
+  await api.serve(page, admin.cookie);
+  await start(page);
+  await open(page, "/ws/frameworks");
+  expect((await api.call("POST", "auth/sign-out", {}, admin.cookie)).status).toBe(204); // the server ends it (idle limit, signed out elsewhere)
+  // On load the top bar's notices and the tour preferences (GET /api/me/...) are asked for alongside the session check; their 401 also keeps
+  // why, but only while the tab still counts as signed in, so on a real network it depends on which answer comes first. The in-process
+  // server answers at once: hold them back so that the session check answers first and alone decides what the sign-in page says.
+  await page.route("**/api/me/**", async (route) => { await new Promise((r) => setTimeout(r, 3_000)); await route.fallback().catch(() => undefined); });
+  await page.reload(); // the frame's first check, GET /api/auth/session, now answers 401
+  await expect(page).toHaveURL(/\/login/);
+  await expect(page.getByRole("status").filter({ hasText: "Sign in to continue." })).toHaveText("Your session ended. Sign in to continue.");
+  await expect(page.getByText(/This page didn.t load/)).toHaveCount(0);
+
+  // a new browser that was never signed in: the same 401, but no session ended, so the sign-in page gives no reason
+  const fresh = await page.context().browser()!.newPage();
+  try {
+    await new ApiServer(baseURL!).serve(fresh, "");
+    await fresh.goto("/ws/frameworks");
+    await expect(fresh).toHaveURL(/\/login/);
+    await expect(fresh.getByLabel("Work email")).toBeVisible({ timeout: 60_000 });
+    await expect(fresh.getByText(/Sign in to continue/)).toHaveCount(0);
+  } finally { await fresh.close(); }
+});
+
 test("a failing export-permission check is asked once, not again in a loop", async ({ page, baseURL }) => {
   const api = new ApiServer(baseURL!); const { admin } = await company(api);
   await api.serve(page, admin.cookie);
