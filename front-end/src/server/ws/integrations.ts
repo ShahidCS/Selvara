@@ -18,7 +18,7 @@
      overwritten by hand in Controls, and a Pass not refreshed for 3 days needs data again.
    - Everything is in the company's own audit log, never a secret or token. */
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import type { ApprovalRow } from "../directory";
+import type { ApprovalRow, MemberRow } from "../directory";
 import { budget, httpsNet, newKeyPair, ProviderError } from "../integrations/net";
 import { integrationEnv, PROVIDERS, providerOf, type Account, type Check, type Config, type IntegrationEnv, type SyncOut } from "../integrations/providers";
 import type { Deps } from "../types";
@@ -57,11 +57,16 @@ registerFourEyes(KIND, { mod: "integrations", apply: async (d, t, ap: ApprovalRo
   await t.audit("integration.connected", `${c.label} (${c.id}; approved by ${by}; requested by ${ap.requestedByName})`, "System");
 } });
 
+/** Providers whose sync is checked for the accounts of people who left the company. */
+const LEAVERS = ["okta", "entra", "google"];
+/** Who left the company (the leavers check) and the admins a failed sync notifies, read before the sync's unit of work (connGuard.ts). */
+interface SyncPeople { left: MemberRow[]; admins: MemberRow[] }
+
 /** Writes a sync's results: automated tests (System), the account list, discovery, the run and the connection's health. */
-async function record(d: Deps, t: WsTx, c: Connection, out: SyncOut | null, error: ProviderError | null, system: boolean) {
+async function record(t: WsTx, c: Connection, out: SyncOut | null, error: ProviderError | null, system: boolean, people: SyncPeople) {
   const prov = providerOf(c.provider)!; let checks: Check[] = out?.checks ?? [];
-  if (out && ["okta", "entra", "google"].includes(c.provider)) { // people who left the company in Selvara and are still active in the provider
-    const gone = new Map((await d.dir.members(t.actor.tenantId, t.actor.id, "Removed")).map((m) => [m.email.toLowerCase(), m.person]));
+  if (out && LEAVERS.includes(c.provider)) { // people who left the company in Selvara and are still active in the provider
+    const gone = new Map(people.left.map((m) => [m.email.toLowerCase(), m.person]));
     const still = out.accounts.filter((a) => a.status === "Active" && a.email && gone.has(a.email));
     checks = [...checks, { key: `${c.provider}-leavers`, name: `No ${prov.name} account of a person who left is still active`, logic: "Accounts of people removed from the company in Selvara are suspended or deleted in the provider.", result: still.length ? "Fail" : "Pass",
       items: still.length ? still.slice(0, 20).map((a) => ({ item: `${a.email}: left the company, account still active`, result: "Fail" })) : [{ item: gone.size ? `${gone.size} people who left checked` : "Nobody has left the company in Selvara yet", result: "Pass" }], note: `${still.length} still active.` }];
@@ -99,7 +104,7 @@ async function record(d: Deps, t: WsTx, c: Connection, out: SyncOut | null, erro
   c.lastSyncAt = t.now; delete c.syncingUntil; c.health = error ? (error.status === 401 || error.status === 403 ? "Credential refused" : "Failing") : needs ? "Degraded" : "Healthy";
   if (out) { c.lastOkAt = t.now; c.counts = out.counts; c.label = out.label; delete c.lastError; } else c.lastError = error?.message;
   await t.audit(error ? "integration.sync_failed" : "integration.synced", error ? `${c.label} (${c.id}): ${error.message}` : `${c.label} (${c.id}): ${pass} pass, ${fail} fail, ${needs} need data`, "System", system);
-  if (error && was !== c.health) for (const m of await d.dir.members(t.actor.tenantId, t.actor.id, "Active")) if (m.role === "admin") await t.notify(m.userId, `Integration ${c.label.slice(0, 60)} could not sync: ${error.message.slice(0, 160)}`);
+  if (error && was !== c.health) for (const m of people.admins) await t.notify(m.userId, `Integration ${c.label.slice(0, 60)} could not sync: ${error.message.slice(0, 160)}`);
   await followTests(t, touched);
 }
 /** Applications people use: AI ones become discovered (shadow) AI, unless dismissed or registered; the others are matched to vendors'
@@ -151,18 +156,24 @@ export function integrationRoutes(h: WsHelpers) {
     let out: SyncOut | null = null; let error: ProviderError | null = null;
     try { out = await providerOf(c0.provider)!.sync(ctxOf(d), { ...c0.config, externalId: c0.externalId ?? "", privateKey: c0.sealedKey ?? "", kid: c0.config.kid ?? "" }); }
     catch (e) { error = e instanceof ProviderError ? e : new ProviderError("The provider's answer could not be read."); }
+    const people: SyncPeople = {
+      left: out && LEAVERS.includes(c0.provider) ? await d.dir.members(actor.tenantId, actor.id, "Removed") : [],
+      admins: error ? (await d.dir.members(actor.tenantId, actor.id, "Active")).filter((m) => m.role === "admin") : [],
+    };
     return d.ws.tx(actor, d.now(), async (t) => {
       const rec = await load(t, id); if (rec.data.status !== "Connected") invalid("The integration was disconnected during the sync.");
-      await record(d, t, rec.data, out, error, system);
+      await record(t, rec.data, out, error, system, people);
       await t.update("integration", rec.id, rec.data, rec.version);
       return { ok: !error, error: error?.message, health: rec.data.health };
     });
   }
 
-  const data = route(async (d, _r, c) => ok(await tx(d, c, async (t) => {
+  const data = route(async (d, _r, c) => {
+    const members = await d.dir.members(c.actor.tenantId, c.actor.id); // read before the unit of work (connGuard.ts)
+    return ok(await tx(d, c, async (t) => {
     await sweepApprovals(t, [KIND]);
     const env = envOf(d); const pend = await pendingOf(t, [KIND]); const site = d.site.origin;
-    const members = await d.dir.members(c.actor.tenantId, c.actor.id); const byEmail = new Map(members.map((m) => [m.email.toLowerCase(), m]));
+    const byEmail = new Map(members.map((m) => [m.email.toLowerCase(), m]));
     const names = new Map(members.map((m) => [m.userId, m.person]));
     const conns = (await t.list<Connection>("integration")).map((x) => x.data).filter((x) => x.status !== "Disconnected" || x.lastSyncAt || x.connectedAt);
     const tests = (await t.list<Test>("test")).map((x) => x.data);
@@ -187,7 +198,8 @@ export function integrationRoutes(h: WsHelpers) {
       runs: (await t.list<Run>("integration-run")).map((x) => x.data).sort((a, b) => b.at - a.at).slice(0, 50).map((x) => ({ ...x, when: stamp(x.at) })),
       approvals: await approvalsView(t, [KIND], names),
     };
-  })));
+    }));
+  });
   /** Starts a connection: Selvara's own per-company values first (AWS external id, Okta key pair), so the admin can set up the provider side. */
   const start = route(async (d, r, c) => {
     const p = providerOf(str(r.path[2], 10)) ?? missing("Integration"); refuse(p!.ready(envOf(d)));

@@ -183,8 +183,8 @@ describe.runIf(!!URL_)("paging phases 1c and 1a (Postgres)", () => {
 
     it("an admin-level grant past the limit makes its system and its holder privileged", async () => {
       expect([...await ws.tx(alexE(), later + 1, (t) => adminSystems(t))]).toEqual(["billing system"]);
-      const d = { dir: { members: async () => [] }, auth: { mfaEnrolled: async () => false } } as unknown as Deps;
-      const p = await ws.tx(alexE(), later + 1, (t) => personOf(d, t, "PP-1"));
+      const d = { auth: { mfaEnrolled: async () => false } } as unknown as Deps;
+      const p = await ws.tx(alexE(), later + 1, (t) => personOf(d, t, "PP-1", []));
       expect(p.accounts).toEqual([{ system: "Billing System", level: "Admin" }]); expect(privileged(p)).toBe(true);
     });
 

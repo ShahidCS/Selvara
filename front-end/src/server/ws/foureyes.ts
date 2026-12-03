@@ -12,7 +12,10 @@ import { invalid, missing, modAllowed, ok, refuse, stepUp, str, sweepApprovals, 
 import { PENDING_APPROVALS_MAX, WsTooLarge, type WsTx } from "./store";
 import { approvalRecord } from "./structured";
 
-export interface FourEyesKind { mod: string; apply: (d: Deps, t: WsTx, a: ApprovalRow, by: string) => Promise<void>;
+export interface FourEyesKind { mod: string;
+  /** Applies the change in the decision's unit of work. It may return what runs once that has committed (an email: its log entry is written
+   *  on another connection and would wait for this unit of work's audit chain lock; connGuard.ts); a failure there never undoes the change. */
+  apply: (d: Deps, t: WsTx, a: ApprovalRow, by: string) => Promise<void | (() => Promise<unknown>)>;
   /** The approver confirms their password first (POST /api/me/reauth, within the last few minutes). */ stepUp?: boolean;
   /** Runs in the same unit of work when the request is rejected (with the reason) or withdrawn. */ closed?: (t: WsTx, a: ApprovalRow, how: "rejected" | "withdrawn", reason: string) => Promise<void> }
 const KINDS = new Map<string, FourEyesKind>();
@@ -33,7 +36,8 @@ export function fourEyesRoutes(h: WsHelpers) {
   const decide = wsRoute(h, null, async (d, r, c) => {
     const me = c.actor; const decision = r.path[3];
     if (!["approve", "reject", "withdraw"].includes(decision)) return missing("Action");
-    return d.ws.tx(me, d.now(), async (t) => {
+    let after: (() => Promise<unknown>) | null = null;
+    const res = await d.ws.tx(me, d.now(), async (t) => {
       const kinds = fourEyesKinds(); await sweepApprovals(t, kinds);
       const a = (await t.approval(str(r.path[2], 60), kinds)) ?? missing("Request");
       const k = KINDS.get(a.kind)!; const rec = { record: approvalRecord(a) }; // WS7: the request's record, on each of its entries
@@ -57,11 +61,13 @@ export function fourEyesRoutes(h: WsHelpers) {
       await t.vote(a.id, reason);
       if (a.votes.length + 1 < a.needs) { await t.audit(`approval.${a.kind}.approval.recorded`, `${a.title} (${a.id})`, "Approval", false, rec); return ok({ status: "Pending", votes: a.votes.length + 1, needs: a.needs }); }
       await t.setApproval(a.id, "Approved", reason); await t.audit(`approval.${a.kind}.approved`, `${a.title} (${a.id}); reason: ${reason}`, "Approval", false, rec);
-      await k.apply(d, t, a, [...a.votes.map((v) => v.byName), me.name].join(", "));
+      after = (await k.apply(d, t, a, [...a.votes.map((v) => v.byName), me.name].join(", "))) || null;
       await t.audit(`${a.kind}.applied`, `${a.title} (${a.id})`, "Approval", false, rec);
       await t.notify(a.requestedBy, `Approved by ${me.name}: ${a.title.slice(0, 120)}`);
       return ok({ status: "Approved" });
     });
+    if (after) await (after as () => Promise<unknown>)().catch(() => undefined); // once the decision has committed
+    return res;
   });
   return { "POST ws/four-eyes/:id/:decision": decide };
 }

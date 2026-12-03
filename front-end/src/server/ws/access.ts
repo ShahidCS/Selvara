@@ -5,7 +5,7 @@
    a request records the grant here: provisioning in the source system stays with its administrators until the integrations (group 7). */
 import { ACCESS_LEVELS, ACCESS_SECOND_TTL_H, accessDecideBlock, accessRequestBlock, isPrivilegedLevel, isPrivilegedSystem, roleBlock, textBlock } from "@/lib/rulesWs";
 import type { Deps } from "../types";
-import { approvalsView, invalid, membersOf, missing, modAllowed, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
+import { approvalsView, invalid, membersOf, missing, modAllowed, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type Member, type WsHelpers } from "./common";
 import type { Contractor, Grant } from "./people";
 import type { Actor, WsTx } from "./store";
 
@@ -37,9 +37,9 @@ const privilegedRequest = (r: { system: string; level: string }, admin: Set<stri
 /** Whether access needs a second approver: a privileged level or system, or a system someone holds admin-level access to (every grant read). */
 const privilegedAccess = async (t: WsTx, r: { system: string; level: string }) => isPrivilegedLevel(r.level) || isPrivilegedSystem(r.system) || (await adminSystems(t)).has(r.system.toLowerCase());
 
-/** A member or contractor of the company, by id (or exact name). */
-async function personRef(d: Deps, t: WsTx, v: { id?: unknown; name?: unknown }) {
-  const ms = (await membersOf(d, t.actor)).map((m) => ({ id: m.id, name: m.name }));
+/** A member (among `members`, read before the unit of work) or contractor of the company, by id (or exact name). */
+async function personRef(t: WsTx, members: readonly Member[], v: { id?: unknown; name?: unknown }) {
+  const ms = members.map((m) => ({ id: m.id, name: m.name }));
   const id = str(v.id, 100); const name = txt(v.name, 100);
   // paging phase 1b: the contractors with this id (or this name), read by it: every contractor, not the oldest 5,000
   const cs = (await t.find<Contractor>("contractor", id ? { id } : { name })).map((x) => ({ id: x.data.id, name: x.data.name }));
@@ -68,9 +68,8 @@ export function accessRoutes(h: WsHelpers) {
   /** Employees (and anyone with My Work) may request; admins and owners decide. */
   const canRequest = (role: string) => modAllowed(role, "access") || modAllowed(role, "work");
 
-  const data = wsRoute(h, "access", async (d, _r, c) => ok(await tx(d, c, async (t) => {
+  const data = wsRoute(h, "access", async (d, _r, c) => { const names = namesOf(await membersOf(d, c.actor)); return ok(await tx(d, c, async (t) => {
     await sweepAccess(t);
-    const names = new Map((await membersOf(d, c.actor)).map((m) => [m.id, m.name]));
     const all = (await t.list<Grant>("grant")).map((x) => x.data); const admin = await adminSystems(t);
     const manager = ["admin", "owner"].includes(c.actor.role); const me = c.actor.id;
     // a person who does not decide access sees their own grants and requests only
@@ -78,12 +77,13 @@ export function accessRoutes(h: WsHelpers) {
     const requests = (await t.list<AccessRequest>("access-request")).map((x) => ({ ...x.data, privileged: privilegedRequest(x.data, admin) }))
       .filter((q) => manager || q.userId === me || q.requesterId === me).reverse();
     return { grants, requests, reviews: manager ? (await t.list<AccessReview>("access-review")).map((x) => x.data).reverse() : [], approvals: manager ? await approvalsView(t, ACCESS_KINDS, names) : [] };
-  })));
+  })); });
   const request = wsRoute(h, null, async (d, r, c) => {
     const me = c.actor; if (!canRequest(me.role)) refuse("Not permitted.");
+    const forOther = !!(r.body.userId || (r.body.user && txt(r.body.user, 100) !== me.name)) && str(r.body.userId, 100) !== me.id;
+    const members = forOther ? await membersOf(d, me) : [];
     return tx(d, c, async (t) => {
-      const forOther = !!(r.body.userId || (r.body.user && txt(r.body.user, 100) !== me.name)) && str(r.body.userId, 100) !== me.id;
-      const who = forOther ? await personRef(d, t, { id: r.body.userId, name: r.body.user }) : { id: me.id, name: me.name };
+      const who = forOther ? await personRef(t, members, { id: r.body.userId, name: r.body.user }) : { id: me.id, name: me.name };
       const q = { system: txt(r.body.system, 100), level: str(r.body.level, 20), reason: txt(r.body.reason, 300) };
       const bad = accessRequestBlock({ ...q, forOther: who.id !== me.id, employee: !["admin", "owner"].includes(me.role) }); if (bad) invalid(bad);
       if (await samePending(t, who.id, q.system, q.level)) invalid("The same access request is already pending.");
@@ -98,6 +98,7 @@ export function accessRoutes(h: WsHelpers) {
   const decide = wsRoute(h, "access", async (d, r, c) => {
     const me = c.actor; const decision = str(r.body.decision, 10); if (decision !== "Approved" && decision !== "Denied") invalid("Choose Approved or Denied.");
     const reason = txt(r.body.reason, 300); const bad = textBlock(reason, 10, "A reason"); if (bad) invalid("Give a reason of at least 10 characters.");
+    const members = await membersOf(d, me); // for a second approver, read before the unit of work (connGuard.ts)
     return tx(d, c, async (t) => {
       const rec = (await t.get<AccessRequest>("access-request", str(r.path[3], 20))) ?? missing("Request"); const q = rec.data;
       if (q.status !== "Pending" || q.stage === "second") invalid(q.stage === "second" ? "This request is waiting for its second approver." : "Request is no longer pending.");
@@ -109,7 +110,7 @@ export function accessRoutes(h: WsHelpers) {
         return ok(q);
       }
       if (await privilegedAccess(t, q)) {
-        const others = (await membersOf(d, me)).filter((m) => ["admin", "owner"].includes(m.role) && ![me.id, q.requesterId, q.userId].includes(m.id));
+        const others = members.filter((m) => ["admin", "owner"].includes(m.role) && ![me.id, q.requesterId, q.userId].includes(m.id));
         if (!others.length) invalid("No eligible second approver (not you, not the requester, not the beneficiary).");
         const a = await t.request({ kind: "access-request", title: `Second approval: ${q.user} → ${q.system} (${q.level})`, subject: q.user, needs: 1, approverRoles: ["admin", "owner"],
           forbid: [...new Set([q.requesterId, q.userId, me.id])].filter((x) => x !== me.id), ttlMs: ACCESS_SECOND_TTL_H * 3600_000, payload: { reqId: q.id, system: q.system, level: q.level, firstApprover: me.name, firstApproverId: me.id, firstReason: reason } });
@@ -132,15 +133,15 @@ export function accessRoutes(h: WsHelpers) {
     const reason = txt(r.body.reason, 300); if (reason.length < 10) invalid("Give a reason of at least 10 characters.");
     const level = str(r.body.level, 20); if (!(ACCESS_LEVELS as readonly string[]).includes(level)) invalid("Choose a valid access level.");
     const system = txt(r.body.system, 100); if (!system) invalid("System is required.");
-    const me = c.actor;
+    const me = c.actor; const members = await membersOf(d, me); // read before the unit of work (connGuard.ts)
     return tx(d, c, async (t) => {
-      const who = await personRef(d, t, { id: r.body.userId, name: r.body.user });
+      const who = await personRef(t, members, { id: r.body.userId, name: r.body.user });
       if (who.id === me.id) refuse("Segregation of duties: you cannot record access for yourself.");
       if (!(await privilegedAccess(t, { system, level }))) {
         await grantFor(t, { userId: who.id, user: who.name, system, level }, `recorded by ${me.name}: ${reason}`); return ok();
       }
       if (await samePending(t, who.id, system, level)) invalid("The same access request is already pending.");
-      const others = (await membersOf(d, me)).filter((m) => ["admin", "owner"].includes(m.role) && ![me.id, who.id].includes(m.id));
+      const others = members.filter((m) => ["admin", "owner"].includes(m.role) && ![me.id, who.id].includes(m.id));
       if (!others.length) invalid("Privileged access needs a second approver, and there is no eligible one (not you, not the person).");
       const id = `AR-${String(await t.next("access-request", 0)).padStart(2, "0")}`;
       const a = await t.request({ kind: "access-request", title: `Second approval: ${who.name} → ${system} (${level}), existing access`, subject: who.name, needs: 1, approverRoles: ["admin", "owner"],

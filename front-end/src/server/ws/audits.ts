@@ -28,7 +28,7 @@ import { endOfLocalDay, frozenBlock, frozenBy, isoDayOf, localDayOf, roleBlock, 
 import fwShort from "@/data/fwShort.json";
 import type { Deps } from "../types";
 import { LIB_FRAMEWORKS } from "./catalogue";
-import { invalid, membersOf, missing, ok, refuse, str, txt, wsRoute, type WsHelpers } from "./common";
+import { invalid, membersOf, missing, ok, refuse, str, txt, wsRoute, type Member, type WsHelpers } from "./common";
 import { createIssueIn } from "./issues";
 import type { RiskSnapshot } from "./risk";
 import { WsRefused, type Actor, type CompanyAuditEntry, type Rec, type WsTx } from "./store";
@@ -180,13 +180,15 @@ async function complete(t: WsTx, rec: Rec<Audit>, reason: string, how: string) {
 
 export function auditRoutes(h: WsHelpers) {
   const tx = <T,>(d: Deps, c: { actor: Actor }, w: (t: WsTx) => Promise<T>) => d.ws.tx(c.actor, d.now(), w);
-  /** A management change on one engagement; refused once the engagement is complete unless `whenComplete`. */
-  const manage = (fn: (d: Deps, t: WsTx, rec: Rec<Audit>, b: Record<string, unknown>, p: string[]) => Promise<unknown>, whenComplete = false) => wsRoute(h, "audits", async (d, r, c) => {
+  /** A management change on one engagement; refused once the engagement is complete unless `whenComplete`. `members`: the change picks a
+   *  member, so the company's members are read before the unit of work and passed in (connGuard.ts). */
+  const manage = (fn: (d: Deps, t: WsTx, rec: Rec<Audit>, b: Record<string, unknown>, p: string[], members: Member[]) => Promise<unknown>, opts: { whenComplete?: boolean; members?: boolean } = {}) => wsRoute(h, "audits", async (d, r, c) => {
     refuse(manageBlock(c.actor.role));
+    const members = opts.members ? await membersOf(d, c.actor) : [];
     return tx(d, c, async (t) => {
       await sweepAudits(t); const rec = await load(t, r.path[2]);
-      if (rec.data.stage === "Complete" && !whenComplete) invalid("This engagement is complete and locked.");
-      return ok({ ok: true, ...((await fn(d, t, rec, r.body, r.path)) as object) });
+      if (rec.data.stage === "Complete" && !opts.whenComplete) invalid("This engagement is complete and locked.");
+      return ok({ ok: true, ...((await fn(d, t, rec, r.body, r.path, members)) as object) });
     });
   });
   /** An action of the assigned auditor while their access is live. */
@@ -200,20 +202,23 @@ export function auditRoutes(h: WsHelpers) {
     });
   });
 
-  const data = wsRoute(h, "audits", async (d, _r, c) => ok(await tx(d, c, async (t) => {
+  const data = wsRoute(h, "audits", async (d, _r, c) => {
+    const isAuditor = c.actor.role === "auditor";
+    const auditors = isAuditor ? [] : (await membersOf(d, c.actor)).filter((m) => m.role === "auditor").map((m) => ({ id: m.id, name: m.name })); // read before the unit of work (connGuard.ts)
+    return ok(await tx(d, c, async (t) => {
     await sweepAudits(t);
     const today = isoDayOf(t.now); const all = (await t.list<Audit>("audit")).map((x) => x.data);
-    const isAuditor = c.actor.role === "auditor";
     const mine = isAuditor ? all.filter((a) => a.access.auditorId === c.actor.id && live(a, today, t.now)) : all;
     const snaps = (await t.list<RiskSnapshot>("risk-snapshot")).map((x) => x.data);
     const brief = (s: RiskSnapshot) => ({ id: s.id, at: s.at, count: s.count, scope: s.scope, hash: s.hash });
     const shared = (a: Audit) => { const ids = sharedSnapshotsOf(a); return snaps.filter((s) => ids.includes(s.id)).map(brief); };
     return {
       audits: mine.map((a) => ({ ...(isAuditor ? forAuditor(a) : auditView(a)), snapshots: shared(a) })).reverse(), stages: AUDIT_STAGES, fws: AUDIT_FWS,
-      auditors: isAuditor ? [] : (await membersOf(d, c.actor)).filter((m) => m.role === "auditor").map((m) => ({ id: m.id, name: m.name })),
+      auditors,
       /** management chooses from these which to share (an auditor gets none) */ riskSnapshots: isAuditor ? [] : snaps.map(brief).reverse(),
     };
-  })));
+    }));
+  });
   const create = wsRoute(h, "audits", async (d, r, c) => {
     refuse(manageBlock(c.actor.role));
     const name = txt(r.body.name, 120); if (!name) invalid("Audit name is required.");
@@ -226,9 +231,9 @@ export function auditRoutes(h: WsHelpers) {
       return ok({ id });
     });
   });
-  const grant = manage(async (d, t, rec, b) => {
+  const grant = manage(async (_d, t, rec, b, _p, members) => {
     const a = rec.data; if (a.access.status === "granted") invalid("Auditor access is already granted.");
-    const m = (await membersOf(d, t.actor)).find((x) => x.id === str(b.auditorId, 100) && x.role === "auditor");
+    const m = members.find((x) => x.id === str(b.auditorId, 100) && x.role === "auditor");
     if (!m) invalid("Choose the external auditor. Invite them in Team & Rules with the Auditor role first.");
     const today = localDayOf(t.now, t.actor.tz); const until = txt(b.until, 10); // EDGE-16: the granter's own today
     const ms = Date.parse(until + "T00:00:00Z"); // a real calendar day only ("2026-13-45" or "9999-99-99" never pass)
@@ -239,7 +244,7 @@ export function auditRoutes(h: WsHelpers) {
     await t.audit("audit.auditor.access.granted", `${a.id} ${a.name} → ${m!.name} until ${until}`, "Audit");
     await t.notify(m!.id, `${t.actor.name} gave you auditor access to ${a.name} until ${until}.`);
     return { auditor: m!.name, until };
-  });
+  }, { members: true });
   /** Management adds (on) or removes one control, evidence item or policy from what the engagement's auditor may see. */
   const share = manage(async (_d, t, rec, b) => {
     const a = rec.data; const kind = str(b.kind, 20) as ShareKind; const id = str(b.id, 40); const on = b.on !== false;
@@ -307,15 +312,15 @@ export function auditRoutes(h: WsHelpers) {
     await t.audit("audit.stage.reverted", `${a.id} ${a.name}: ${from} → ${a.stage} (undo by ${t.actor.name})`, "Audit");
     return { stage: a.stage };
   });
-  const addPbc = manage(async (d, t, rec, b) => {
+  const addPbc = manage(async (_d, t, rec, b, _p, members) => {
     const a = rec.data; const item = txt(b.item, 300); if (!item) invalid("Request description is required.");
-    const m = b.ownerId ? (await membersOf(d, t.actor)).find((x) => x.id === str(b.ownerId, 100)) : null;
+    const m = b.ownerId ? members.find((x) => x.id === str(b.ownerId, 100)) : null;
     const id = `PBC-${await t.next("audit-pbc", 0)}`;
     a.pbc.push({ id, item, owner: m?.name ?? (txt(b.owner, 80) || "Unassigned"), ownerId: m?.id, status: "Requested" }); await save(t, rec);
     await t.audit("audit.pbc.added", `${a.id}: ${item}`, "Audit");
     if (m && m.id !== t.actor.id) await t.notify(m.id, `${t.actor.name} asked you for audit evidence (${a.name}): ${item.slice(0, 120)}`);
     return { id };
-  });
+  }, { members: true });
   const advancePbc = manage(async (_d, t, rec, _b, p) => {
     const a = rec.data; const x = a.pbc.find((y) => y.id === str(p[4], 20)) ?? missing("Request");
     x.status = x.status === "Requested" ? "Outstanding" : x.status === "Outstanding" ? "Received" : "Requested"; await save(t, rec);
@@ -415,13 +420,17 @@ export function auditRoutes(h: WsHelpers) {
   /** WS1: `name` turns the delegator's user id (on_behalf_of) into their name for the screen ("X on behalf of Y"); never an id. */
   const shape = (e: CompanyAuditEntry, name?: (id: string) => string) => ({ seq: e.chainN, at: new Date(e.at).toISOString().slice(0, 16).replace("T", " "), /** WS7: the instant, shown in the reader's zone */ atMs: e.at, actor: e.actor, action: e.action, target: e.target, cat: e.cat, hash: e.hash, prev: e.prevHash,
     ...(e.v ? { v: e.v } : {}), ...(e.piiHash ? { piiHash: e.piiHash } : {}), ...(e.redacted ? { redacted: true } : {}), ...(e.onBehalfOf && name ? { onBehalfOf: name(e.onBehalfOf) } : {}) });
-  const logData = logRoute(async (d, t) => {
-    const page = await t.auditPage(null, 500);
-    const names = page.some((e) => e.onBehalfOf) ? new Map((await d.dir.members(t.actor.tenantId, t.actor.id)).map((m) => [m.userId, m.person])) : null;
-    return {
-      entries: page.map((e) => shape(e, (id) => names?.get(id) ?? "Former member")), verification: (await t.get<{ at: string; by: string; firstBad: number | null; entries: number }>("audit-verify", "last"))?.data ?? null,
-      packages: (await t.list<{ id: string; at: string; by: string; entries: number; sha: string }>("audit-package")).map((x) => x.data).reverse(),
-    };
+  const logData = wsRoute(h, "auditlog", async (d, _r, c) => {
+    refuse(roleBlock(c.actor.role, "reading the audit log", "admin"));
+    // the company's people by id (every status: an entry made by delegation names its delegator), read before the unit of work (connGuard.ts)
+    const names = new Map((await d.dir.members(c.actor.tenantId, c.actor.id)).map((m) => [m.userId, m.person]));
+    return tx(d, c, async (t) => {
+      const page = await t.auditPage(null, 500);
+      return ok({
+        entries: page.map((e) => shape(e, (id) => names.get(id) ?? "Former member")), verification: (await t.get<{ at: string; by: string; firstBad: number | null; entries: number }>("audit-verify", "last"))?.data ?? null,
+        packages: (await t.list<{ id: string; at: string; by: string; entries: number; sha: string }>("audit-package")).map((x) => x.data).reverse(),
+      });
+    });
   });
   /** Verifies every entry, then the newest against the chain's head; with `expectedHead` ({n, hash} from an earlier export, package or
    *  report), also whether the log still contains it (GAP-069). */
