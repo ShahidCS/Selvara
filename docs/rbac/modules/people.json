@@ -998,7 +998,7 @@
       ],
       "risk": "H",
       "recommendation": "Read a person's grants and items by their id; process at most a bounded number per run and record, show and audit what is left.",
-      "fixed": "Unreleased (paging phases 1c and 1a)"
+      "fixed": "v0.4.12 (#197, #198)"
     }
   ]
 }

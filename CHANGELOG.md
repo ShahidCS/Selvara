@@ -4,6 +4,33 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [0.4.12] - 2026-12-03
+
+Phase 3c-1 of the platform programme and paging phases 1c and 1a:
+- a per-company setting for which exports need a step-up, with relaxing it needing a second company admin, and exports for the group A tables (#194, WS3);
+- exports for integrations, API keys and webhooks, assistant agents, workspace invoices and the four-eyes requests table, with a step-up by default (#195);
+- exports with secret-looking values refused until a different company admin allows them once or blocks them, and a warning when an export is cut at the store's limit (#196);
+- four-eyes requests looked up by id instead of in the newest 200, with every expired request swept (#197; GAP-095, GAP-098);
+- targeted store reads, so the risk import, privileged-access checks, offboarding and the AI agent track record no longer miss records past the first 5,000 (#198; GAP-094, GAP-096, GAP-097, GAP-099).
+
+No migration (the schema stays at 27); no new secret or setting. Deploy to staging and check `/api/system/ready` before pushing the tag.
+
+Merge this version bump before pushing the signed tag `v0.4.12`: the release workflow refuses a tag whose commit is not versioned 0.4.12.
+
+**Before approving the production release:**
+1. Nothing to run or set: the production schema is already 27 (migrations 0026 and 0027 were applied for v0.4.11).
+2. **After the deploy:**
+   - `/api/system/ready` answers ready.
+   - The first requests after the deploy expire, as System, older expired four-eyes requests that sat outside the newest 200 (at most 500 per request). Their entries appear in the audit log; this is expected.
+3. **Tell company admins:**
+   - **Step-up setting:** Team & Rules › Export permissions has a "Step-up before export" list. Making it stricter applies at once; relaxing it needs a second company admin.
+   - **Flagged exports:** an export containing secret-looking values is refused and waits for a different company admin to allow it once, refuse it, or block it, under "Flagged exports".
+   - **Unfinished offboarding:** offboarding someone who owns more than 500 items finishes in steps. The rest shows in People under "Offboarding not finished", with Continue.
+   - **New exports:** frameworks, control tests and matrix, AI inventory, questionnaires and the answer library, commitments, audit engagements, integrations, API keys and webhooks, assistant agents, invoices and the requests table.
+4. **The findings:** GAP-094 to GAP-099, four rated High, are published in the repository, as the owner decided. They're fixed by this release, so keep the window between merge and production short.
+
+The detailed notes for each change follow.
+
 ### Paging phase 1a: the checks that decide rules read the records they need, not the first 5,000
 
 No migration (the schema stays at 27), no new setting, secret or dependency. New route: `POST /api/ws/people/offboarding/<id>/continue`; `GET /api/ws/data/people` also returns `offboarding` (the offboardings not finished). New workspace record kind `offboard-run`. The store's `list` and its limit of 5,000 records of a kind (the oldest) are unchanged; the screens' lists and exports move to paging in phase 2.

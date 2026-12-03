@@ -166,4 +166,4 @@ From the [gap report](../../rbac-gap-report.md):
 |---|---|---|---|
 | GAP-080 | Low | Open | Platform Support cannot withdraw its own MFA reset request from the production screen |
 | GAP-081 | Low | Open | Expiry of platform requests is audited only if someone later tries to decide them |
-| GAP-098 | High | Fixed in Unreleased (paging phases 1c and 1a) | The named super admin of an older admin MFA reset was not enforced |
+| GAP-098 | High | Fixed in v0.4.12 (#197, #198) | The named super admin of an older admin MFA reset was not enforced |

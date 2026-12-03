@@ -188,4 +188,4 @@ From the [gap report](../../rbac-gap-report.md):
 | GAP-037 | Medium | Fixed in v0.4.9 (#171) | Offboarding leaves risks, issues and AI systems with the leaver |
 | GAP-038 | Medium | Fixed in v0.4.9 (#170) | Workforce export is not audit-logged |
 | GAP-039 | Low | Open | Owners see 'Reset MFA' but the server refuses them |
-| GAP-097 | High | Fixed in Unreleased (paging phases 1c and 1a) | People with an admin-level grant past the first 5,000 were not privileged, and offboarding missed their items |
+| GAP-097 | High | Fixed in v0.4.12 (#197, #198) | People with an admin-level grant past the first 5,000 were not privileged, and offboarding missed their items |
