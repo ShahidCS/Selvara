@@ -878,5 +878,32 @@
       ]
     }
   ],
-  "gaps": []
+  "gaps": [
+    {
+      "id": "GAP-111",
+      "title": "An integration's sync knew only the oldest 5,000 AI systems, shadow AI and vendors, and kept runs past them",
+      "category": "Missing server check",
+      "description": "Before this fix: discovery took what it already knows (shadow AI and AI systems by name) and the vendors it matches applications to from lists, the oldest 5,000 of each. An application already found or registered past them was found again as new shadow AI, and a newer vendor's discovered applications were never updated. Runs were pruned to the newest 200 of the oldest 5,000, so runs past them were never removed.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/integrations.ts",
+          "find": "const isKnown = async (name: string) => known.has(name.toLowerCase()) || (await nameTakenIn(t, \"ai-shadow\", {}, name)) || (await nameTakenIn(t, \"ai-system\", {}, name));",
+          "what": "looked up by name among every record"
+        },
+        {
+          "file": "front-end/src/server/ws/integrations.ts",
+          "find": "const extra = Math.min((await t.count(\"integration-run\")) - RUNS_KEEP, RUNS_PRUNE_MAX); if (extra <= 0) return;",
+          "what": "runs counted, the oldest removed"
+        },
+        {
+          "file": "front-end/tests/unit/paging-checks.test.ts",
+          "find": "discovery knows the AI applications and vendors past the first 5,000, and keeps exactly the newest 200 of every run",
+          "what": "test"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Look names up with the lower-cased name field, scan the vendors, and count the runs before pruning.",
+      "fixed": "Unreleased (paging: the remaining checks)"
+    }
+  ]
 }

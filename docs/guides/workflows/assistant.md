@@ -230,3 +230,5 @@ From the [gap report](../../rbac-gap-report.md):
 | GAP-068 | Low | Open | Owners are named as approvers of assistant requests but cannot decide them |
 | GAP-099 | Medium | Fixed in v0.4.12 (#197, #198) | An agent's autonomy was judged on the company's oldest 5,000 runs |
 | GAP-105 | Medium | Fixed in v0.4.13 (#202) | An agent past the first 5,000 kept acting on its own after its certification lapsed |
+| GAP-109 | High | Fixed in Unreleased (paging: the remaining checks) | A contractor past the first 5,000 was a name the PII blocker did not know |
+| GAP-110 | Medium | Fixed in Unreleased (paging: the remaining checks) | The AI register's hold on the AI Assistant, and agents' triggers, read the oldest 5,000 records |

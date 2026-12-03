@@ -21,10 +21,11 @@ import { PREFILL_FORMS, checkValues } from "@/lib/prefill";
 import { AiUnavailable, type AiClient } from "../claude";
 import type { ApprovalRow } from "../directory";
 import type { Deps } from "../types";
-import { addAssistantSignal, ensureAssistantSystem, type AiSystem } from "./ai";
+import { addAssistantSignal, assistantSystem, ensureAssistantSystem } from "./ai";
 import { approvalsView, invalid, membersOf, missing, modAllowed, namesOf, ok, refuse, str, sweepApprovals, sweepDue, txt, wsRoute, type Member, type WsHelpers } from "./common";
 import { pendingOf, registerFourEyes } from "./foureyes";
 import type { Actor, Rec, WsTx } from "./store";
+import type { Where } from "./fields";
 
 export const SETTINGS_KINDS = ["ai.enable", "ai.mask"];
 export const AGENT_KINDS = ["assistant.agent.enable", "assistant.agent.autonomy", "assistant.agent.recertify", "assistant.mcp.grant"];
@@ -60,8 +61,10 @@ async function saveSettings(t: WsTx, patch: Partial<AiSettings>, what: string, b
 async function aiBlock(d: Deps, t: WsTx, s: AiSettings): Promise<string | null> {
   if (!d.ai) return "AI is not set up on this deployment yet: the platform operator adds the AI provider's key on the server.";
   if (!s.enabled) return "AI is off for your company. A company admin can turn it on in AI Assistant, Settings (a second admin approves).";
-  // the AI register governs the Assistant too: archived, Blocked or confirmed Prohibited stops every request
-  const sys = (await t.list<AiSystem>("ai-system")).find((x) => x.data.builtin === "assistant")?.data;
+  // the AI register governs the Assistant too: archived, Blocked or confirmed Prohibited stops every request. Its record that is not
+  // archived governs (turning AI on again registers it anew, the archived one stays for the trail); none: it is archived. Paging: a
+  // targeted read, however many AI systems there are.
+  const sys = (await assistantSystem(t))?.data;
   if (!sys || sys.status === "Archived") return "The AI Assistant is archived in the AI register. Turn AI off and on again to register it anew.";
   if (sys.guardrail === "Blocked" || (sys.euState.state === "Confirmed" && sys.euClass === "Prohibited")) return `The AI Assistant is blocked in the AI register (${sys.id}: guardrail ${sys.guardrail}, ${sys.euClass}).`;
   return null;
@@ -96,9 +99,13 @@ function partsOf(ref: string, data: Record<string, unknown>, prefix = ""): PiiPa
   }
   return out;
 }
-/** Names of the company's people (members, read before the unit of work, and contractors): a name in a request is personal data. */
+/** Names of the company's people (members, read before the unit of work, and contractors): a name in a request is personal data. Paging:
+ *  every contractor, a batch at a time (never the oldest 5,000 of a list); more than the scan's maximum refuses the request (WsTooLarge)
+ *  rather than send a name unchecked. */
 async function peopleNames(t: WsTx, members: readonly Member[]) {
-  return [...members.map((m) => m.name), ...(await t.list<{ name: string }>("contractor")).map((x) => x.data.name)];
+  const names = members.map((m) => m.name);
+  await t.scan<{ name: string }>("contractor", {}, (b) => { for (const x of b) names.push(x.data.name); }, { batch: 1000 });
+  return names;
 }
 /** A record as the model reads it: each value masked first (masking JSON text would miss a name split over lines), and "<" escaped so a
  *  record cannot close the <records> block and pose as instructions. */
@@ -172,20 +179,26 @@ async function sweepCerts(t: WsTx) {
   });
 }
 async function grantOf(t: WsTx, server: string) { return (await t.get<{ status: string }>("mcp-grant", server))?.data.status === "Granted"; }
-/** What an agent's trigger reads: its records (projected) and who would be told (owners by member id, never sent to the model). */
+/** What an agent's trigger reads: its records (projected) and who would be told (owners by member id, never sent to the model). Paging:
+ *  every record of the kind (a reviewed field narrows the read where there is one), oldest first, a batch at a time until RECORDS_MAX are
+ *  taken; the weekly figures are counted over every record. Never the oldest 5,000 of a list; more than the scan's maximum is refused. */
 async function triggerRecords(t: WsTx, a: Agent, members: readonly Member[]) {
   const items: { ref: string; data: Record<string, unknown> }[] = []; const to = new Set<string>();
   const add = (ref: string, data: Record<string, unknown>, owner?: string) => { if (items.length < RECORDS_MAX) { items.push({ ref, data: project(data) }); if (owner) to.add(owner); } };
-  if (a.trigger === "Control fails") for (const x of await t.list<Record<string, string>>("control")) { if (/fail/i.test(x.data.status ?? "")) add(x.id, x.data, x.data.ownerId); }
-  if (a.trigger === "Risk updated") for (const x of await t.list<Record<string, unknown>>("risk")) { const r = x.data as { status: string; rl: number; ri: number; ownerId: string }; if (r.status !== "Closed" && r.rl * r.ri >= 12) add(x.id, x.data, r.ownerId); }
-  if (a.trigger === "Evidence overdue") for (const x of await t.list<Record<string, unknown>>("evidence")) { const e = x.data as { review?: { status: string }; updated?: string; byId: string }; if (e.review?.status === "Rejected" || (e.review?.status === "Pending review" && String(e.updated ?? "") < isoDayOf(t.now - 14 * DAY))) add(x.id, x.data, e.byId); }
-  if (a.trigger === "On new questionnaire") for (const x of await t.list<Record<string, unknown>>("questionnaire")) { const q = x.data as { status: string; ownerId?: string; byId?: string }; if (!/complete|submitted/i.test(q.status ?? "")) add(x.id, x.data, q.ownerId ?? q.byId); }
+  /** The trigger's rule decides each record, as before; the scan stops once RECORDS_MAX are taken. */
+  const take = <T,>(kind: string, where: Where, pick: (x: Rec<T>) => void) =>
+    t.scan<T>(kind, where, (b) => { for (const x of b) { if (items.length >= RECORDS_MAX) return false; pick(x); } return items.length < RECORDS_MAX; });
+  if (a.trigger === "Control fails") await take<Record<string, string>>("control", {}, (x) => { if (/fail/i.test(x.data.status ?? "")) add(x.id, x.data, x.data.ownerId); });
+  if (a.trigger === "Risk updated") await take<Record<string, unknown>>("risk", { status: { not: "Closed" } }, (x) => { const r = x.data as { status: string; rl: number; ri: number; ownerId: string }; if (r.status !== "Closed" && r.rl * r.ri >= 12) add(x.id, x.data, r.ownerId); });
+  if (a.trigger === "Evidence overdue") await take<Record<string, unknown>>("evidence", { reviewStatus: { in: ["Rejected", "Pending review"] } }, (x) => { const e = x.data as { review?: { status: string }; updated?: string; byId: string }; if (e.review?.status === "Rejected" || (e.review?.status === "Pending review" && String(e.updated ?? "") < isoDayOf(t.now - 14 * DAY))) add(x.id, x.data, e.byId); });
+  if (a.trigger === "On new questionnaire") await take<Record<string, unknown>>("questionnaire", {}, (x) => { const q = x.data as { status: string; ownerId?: string; byId?: string }; if (!/complete|submitted/i.test(q.status ?? "")) add(x.id, x.data, q.ownerId ?? q.byId); });
   if (a.trigger === "On schedule (weekly)") {
-    const count = async (kind: string, f: (x: Record<string, unknown>) => boolean) => (await t.list<Record<string, unknown>>(kind)).filter((x) => f(x.data)).length;
+    let controls = 0, controlsFailing = 0, openRisks = 0, highRisks = 0;
+    await t.scan<Record<string, unknown>>("control", {}, (b) => { for (const x of b) { controls++; if (/fail/i.test(String(x.data.status))) controlsFailing++; } }, { batch: 1000 });
+    await t.scan<Record<string, unknown>>("risk", { status: { not: "Closed" } }, (b) => { for (const x of b) { openRisks++; if (Number(x.data.rl) * Number(x.data.ri) >= 12) highRisks++; } }, { batch: 1000 });
     items.push({ ref: "Posture figures", data: {
-      controls: await count("control", () => true), controlsFailing: await count("control", (x) => /fail/i.test(String(x.status))),
-      openRisks: await count("risk", (x) => x.status !== "Closed"), highRisks: await count("risk", (x) => x.status !== "Closed" && Number(x.rl) * Number(x.ri) >= 12),
-      openIssues: await count("issue", (x) => x.status !== "Closed"), evidenceAwaitingReview: await count("evidence", (x) => (x.review as { status?: string })?.status === "Pending review"),
+      controls, controlsFailing, openRisks, highRisks,
+      openIssues: await t.count("issue", { status: { not: "Closed" } }), evidenceAwaitingReview: await t.count("evidence", { reviewStatus: "Pending review" }),
     } });
     for (const m of members) if (m.role === "admin") to.add(m.id);
   }

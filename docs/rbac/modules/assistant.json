@@ -1056,6 +1056,63 @@
       "risk": "M",
       "recommendation": "Sweep the acting agents with a targeted read.",
       "fixed": "v0.4.13 (#202)"
+    },
+    {
+      "id": "GAP-109",
+      "title": "A contractor past the first 5,000 was a name the PII blocker did not know",
+      "category": "Missing server check",
+      "description": "Before this fix: the names the PII blocker looks for in an AI request (members and contractors) took the contractors from a list, the oldest 5,000. A request or an agent's records naming a newer contractor was sent to the AI provider unmasked: block mode did not block it and mask mode did not mask it.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/assistant.ts",
+          "find": "await t.scan<{ name: string }>(\"contractor\", {}, (b) => { for (const x of b) names.push(x.data.name); }, { batch: 1000 });",
+          "what": "every contractor's name"
+        },
+        {
+          "file": "front-end/tests/unit/paging-checks.test.ts",
+          "find": "a contractor past the first 5,000 is a name the blocker finds: blocked by default, masked when the company masks",
+          "what": "test"
+        }
+      ],
+      "risk": "H",
+      "recommendation": "Read every contractor's name with a scan; refuse the request when they cannot all be read.",
+      "fixed": "Unreleased (paging: the remaining checks)"
+    },
+    {
+      "id": "GAP-110",
+      "title": "The AI register's hold on the AI Assistant, and agents' triggers, read the oldest 5,000 records",
+      "category": "Missing server check",
+      "description": "Before this fix: the assistant's own record in the AI register was looked for among the oldest 5,000 AI systems. Past them, every request was refused as archived, turning AI on again registered the assistant a second time, and the PII blocker's signals were not recorded on it. After an archived record was registered anew, the archived one still governed, so the assistant stayed refused. What an agent's trigger reads (failing controls, high risks, overdue evidence, open questionnaires) and the weekly posture figures came from the oldest 5,000 records of each kind.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/ai.ts",
+          "find": "return (await t.find<AiSystem>(\"ai-system\", { builtin: \"assistant\", status: { not: \"Archived\" } }))[0] ?? null;",
+          "what": "the assistant's record that is not archived, among every AI system"
+        },
+        {
+          "file": "front-end/src/server/ws/assistant.ts",
+          "find": "const sys = (await assistantSystem(t))?.data;",
+          "what": "the register governs every request"
+        },
+        {
+          "file": "front-end/src/server/ws/assistant.ts",
+          "find": "t.scan<T>(kind, where, (b) => { for (const x of b) { if (items.length >= RECORDS_MAX) return false; pick(x); } return items.length < RECORDS_MAX; });",
+          "what": "a trigger reads every record until 25 are taken"
+        },
+        {
+          "file": "front-end/tests/unit/paging-checks.test.ts",
+          "find": "registered once, signals recorded, a clean request answered; blocked or archived stops it; turned on again, it is registered anew",
+          "what": "test"
+        },
+        {
+          "file": "front-end/tests/unit/paging-checks.test.ts",
+          "find": "each trigger finds the newest matching record, and the weekly posture figures count every record",
+          "what": "test"
+        }
+      ],
+      "risk": "M",
+      "recommendation": "Look the assistant's record up by a reviewed field; read triggers with scans and count the figures.",
+      "fixed": "Unreleased (paging: the remaining checks)"
     }
   ]
 }

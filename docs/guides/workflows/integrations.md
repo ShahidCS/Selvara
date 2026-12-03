@@ -194,4 +194,8 @@ The public demonstration runs on synthetic data in the browser. Where it differs
 
 ## Known gaps
 
-None recorded in the [gap report](../../rbac-gap-report.md).
+From the [gap report](../../rbac-gap-report.md):
+
+| ID | Risk | Status | Finding |
+|---|---|---|---|
+| GAP-111 | Low | Fixed in Unreleased (paging: the remaining checks) | An integration's sync knew only the oldest 5,000 AI systems, shadow AI and vendors, and kept runs past them |
