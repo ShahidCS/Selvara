@@ -3,7 +3,7 @@
    answer questions in the Admin Console (Customers, Support questions), not here. */
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Empty, FormActions, FormMessage, FormSection, Icon, Page, StatusChip, Skeleton } from "@/components/ui";
+import { Empty, FormActions, FormMessage, FormSection, Icon, Page, StatusChip, Skeleton, Select } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { useUnsavedGuard } from "@/hooks/useUnsavedGuard";
 import { HELP_ARTICLES, articleById, searchArticles, type HelpArticle } from "@/data/helpArticles";
@@ -130,7 +130,7 @@ function AskPage() {
       <div className="scroll rec-scroll"><form className="rec-form" onSubmit={submit} noValidate>
         <FormSection n={1} title="Your question" note="Only Selvara support staff see it, not your colleagues.">
           <div className="field"><label htmlFor="hq-topic">Topic <span style={{ color: "var(--bad-ink)" }}>*</span></label>
-            <select ref={ref} className="select" id="hq-topic" value={topic} onChange={(e) => { setTopic(e.target.value); clearErr("topic"); }} aria-invalid={!!errs.topic || undefined} aria-describedby={desc("topic")}><option value="">Choose a topic</option>{svc.HELP_TOPICS.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select>{fieldErr("topic")}</div>
+            <Select ref={ref} id="hq-topic" value={topic} onChange={(e) => { setTopic(e.target.value); clearErr("topic"); }} aria-invalid={!!errs.topic || undefined} aria-describedby={desc("topic")}><option value="">Choose a topic</option>{svc.HELP_TOPICS.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</Select>{fieldErr("topic")}</div>
           <div className="field"><label htmlFor="hq-subject">Subject <span style={{ color: "var(--bad-ink)" }}>*</span></label>
             <input className="input" id="hq-subject" maxLength={svc.SUBJECT_MAX} value={subject} onChange={(e) => { setSubject(e.target.value); clearErr("subject"); }} placeholder="e.g. How do I map one control to two frameworks?" aria-invalid={!!errs.subject || undefined} aria-describedby={desc("subject", "hq-hints")} />{fieldErr("subject")}</div>
           <div id="hq-hints" aria-live="polite">{hints.length ? <div className="help-hints"><span className="cell-sub">These guides may answer it:</span><ArticleList list={hints} /></div> : null}</div>

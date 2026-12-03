@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Empty, FormActions, FormMessage, FormSection, Page } from "@/components/ui";
+import { Empty, FormActions, FormMessage, FormSection, Page, Select } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { useUnsavedGuard } from "@/hooks/useUnsavedGuard";
 import { DATA } from "@/lib/data";
@@ -47,7 +47,7 @@ export function AiRegisterPage({ shadowId }: { shadowId: string | null }) {
           <div className="field"><label htmlFor="rN">Name <Req /></label><input ref={ref} className="input" id="rN" maxLength={120} placeholder="e.g. Fraud detection model" value={f.name} onChange={set("name")} aria-invalid={!!err} aria-describedby={err ? "rN-err" : undefined} />{err ? <FormMessage id="rN-err">{err}</FormMessage> : null}</div>
           <div style={gridStyle(12)}>
             <div className="field"><label htmlFor="rSurf">Surface</label><input className="input" id="rSurf" maxLength={120} placeholder="Where it runs" value={f.surface} onChange={set("surface")} /></div>
-            <div className="field"><label htmlFor="rT">Risk tier (interim)</label><select className="select" id="rT" value={f.tier} onChange={set("tier")}>{AI_TIERS.map((t) => <option key={t}>{t}</option>)}</select></div>
+            <div className="field"><label htmlFor="rT">Risk tier (interim)</label><Select id="rT" value={f.tier} onChange={set("tier")}>{AI_TIERS.map((t) => <option key={t}>{t}</option>)}</Select></div>
           </div>
           <div style={gridStyle(12)}>
             <div className="field"><label htmlFor="rModel">Model</label><input className="input" id="rModel" maxLength={120} placeholder="e.g. LLM, in-house" value={f.model} onChange={set("model")} /></div>
@@ -58,13 +58,13 @@ export function AiRegisterPage({ shadowId }: { shadowId: string | null }) {
           <div className="field"><label htmlFor="rP">Purpose</label><input className="input" id="rP" maxLength={200} placeholder="What it does" value={f.purpose} onChange={set("purpose")} /></div>
           <div className="field"><label htmlFor="rData">Data it can reach</label><input className="input" id="rData" maxLength={200} placeholder="e.g. Internal documents" value={f.data} onChange={set("data")} /></div>
           <div style={gridStyle(12)}>
-            <div className="field"><label htmlFor="rAuto">Autonomy</label><select className="select" id="rAuto" value={f.autonomy} onChange={set("autonomy")}>{AI_AUTONOMY.map((t) => <option key={t}>{t}</option>)}</select></div>
+            <div className="field"><label htmlFor="rAuto">Autonomy</label><Select id="rAuto" value={f.autonomy} onChange={set("autonomy")}>{AI_AUTONOMY.map((t) => <option key={t}>{t}</option>)}</Select></div>
             <div className="field"><label htmlFor="rUsers">Number of users</label><input className="input" id="rUsers" maxLength={40} placeholder="e.g. 20" value={f.users} onChange={set("users")} /></div>
           </div>
         </FormSection>
         <FormSection n={3} title="Ownership" note="Registering a system does not approve it.">
           {API_ON ? <MemberSelect id="rO" value={ownerId || myMemberId(members)} onChange={setOwnerId} help="The owner may change the system; they cannot confirm its classification or approve its assessment." />
-            : <div className="field"><label htmlFor="rO">Owner</label><select className="select" id="rO" value={f.owner} onChange={set("owner")}>{DATA.people.map((p) => <option key={p.id || p.name}>{p.name}</option>)}</select></div>}
+            : <div className="field"><label htmlFor="rO">Owner</label><Select id="rO" value={f.owner} onChange={set("owner")}>{DATA.people.map((p) => <option key={p.id || p.name}>{p.name}</option>)}</Select></div>}
         </FormSection>
         <FormActions><button type="button" className="btn btn-secondary" onClick={() => go(LIST)}>Cancel</button><button type="submit" className="btn btn-primary" disabled={busy}>Register</button></FormActions>
       </form></div>

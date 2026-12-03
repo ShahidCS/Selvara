@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Chip, Empty, Icon, Table } from "@/components/ui";
+import { Chip, Empty, Icon, Table, Select } from "@/components/ui";
 import { askReason } from "@/components/kit/ReasonDialog";
 import { useLayer } from "@/hooks/useLayer";
 import { sodMessage } from "@/lib/approvalFlow";
@@ -23,8 +23,8 @@ export function RulesTab({ manage }: { manage: boolean }) {
       {manage ? (
         <form onSubmit={create} noValidate style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 180px), 1fr))", gap: 8, alignItems: "end" }}>
           <div className="field" style={{ margin: 0 }}><label htmlFor="rl-name">Rule name</label><input className="input" id="rl-name" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} aria-invalid={!!err} aria-describedby={err ? "rl-err" : undefined} placeholder="Failing controls get an issue" /></div>
-          <div className="field" style={{ margin: 0 }}><label htmlFor="rl-trig">When</label><select className="select" id="rl-trig" value={trig} onChange={(e) => setTrig(e.target.value)}>{gov.TRIGGERS.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}</select></div>
-          <div className="field" style={{ margin: 0 }}><label htmlFor="rl-act">Then</label><select className="select" id="rl-act" value={act} onChange={(e) => setAct(e.target.value)}>{gov.ACTIONS.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}</select></div>
+          <div className="field" style={{ margin: 0 }}><label htmlFor="rl-trig">When</label><Select id="rl-trig" value={trig} onChange={(e) => setTrig(e.target.value)}>{gov.TRIGGERS.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}</Select></div>
+          <div className="field" style={{ margin: 0 }}><label htmlFor="rl-act">Then</label><Select id="rl-act" value={act} onChange={(e) => setAct(e.target.value)}>{gov.ACTIONS.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}</Select></div>
           <button type="submit" className="btn btn-secondary" style={{ justifySelf: "start" }}>Save draft</button>
         </form>
       ) : <p className="field help" style={{ margin: 0 }}>Read-only for your role.</p>}

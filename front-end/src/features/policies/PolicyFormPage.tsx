@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Empty, FormActions, FormMessage, FormSection, Page } from "@/components/ui";
+import { Empty, FormActions, FormMessage, FormSection, Page, Select } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { useUnsavedGuard } from "@/hooks/useUnsavedGuard";
 import { bumpData, useApp, useData } from "@/lib/store";
@@ -60,7 +60,7 @@ export function PolicyFormPage({ id }: { id?: string }) {
           </FormSection>
           <FormSection n={2} title="Review" note="How often it is reviewed, and why it changes.">
             <div className="grid2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-              <div className="field"><label htmlFor="pl-cycle">Review cycle</label><select className="select" id="pl-cycle" value={cycle} onChange={(e) => setCycle(Number(e.target.value))}>{svc.REVIEW_CYCLES.map((m) => <option key={m} value={m}>{m} months</option>)}</select></div>
+              <div className="field"><label htmlFor="pl-cycle">Review cycle</label><Select id="pl-cycle" value={cycle} onChange={(e) => setCycle(Number(e.target.value))}>{svc.REVIEW_CYCLES.map((m) => <option key={m} value={m}>{m} months</option>)}</Select></div>
               <div className="field"><label htmlFor="pl-note">Why this change{fresh ? <> <Req /></> : null}</label><input className="input" id="pl-note" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Recorded in the change log" aria-invalid={!!err && errAt === "note"} aria-describedby={err && errAt === "note" ? "pl-err" : undefined} />
                 {errAt === "note" ? <FieldErr id="pl-err" t={err} /> : null}</div>
             </div>

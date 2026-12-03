@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useEffect, useRef, useState } from "react";
-import { DataTable, Empty, Icon, KpiStrip, KpiTile, StatusChip, Table } from "@/components/ui";
+import { DataTable, Empty, Icon, KpiStrip, KpiTile, StatusChip, Table, Select } from "@/components/ui";
 import { BalanceFigure } from "./BillingDetail";
 import { money } from "@/lib/format";
 import { custList } from "@/lib/platform";
@@ -51,7 +51,7 @@ export function BillingList() {
         <div className="card">
           <div className="c-head" style={{ flexWrap: "wrap", gap: 8 }}><h2>Billing details</h2>
             <div style={{ marginLeft: "auto", minWidth: 200 }}><label className="vh" htmlFor="billSel">Invoice customer</label>
-              <select className="select" id="billSel" value={sel} onChange={(e) => select(e.target.value)}><option value="">Select a customer…</option>{list.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div></div>
+              <Select id="billSel" value={sel} onChange={(e) => select(e.target.value)}><option value="">Select a customer…</option>{list.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select></div></div>
           <div className="c-body scroll" id="billDetail" aria-live="polite">
             {!sel || !c ? <Empty icon="billing" title="No customer selected">Select a customer in the table, or choose one above, to see their plan, contact, invoices, amounts and tax.</Empty>
               : loading ? (

@@ -9,7 +9,7 @@ import { getActor } from "@/lib/sod";
 import { clampText } from "@/lib/security";
 import { FAIL_MSG, addMonths, isoDay, uiMessage } from "@/lib/grcSod";
 import { useGo } from "@/lib/route";
-import { Empty, FormActions, FormMessage, FormSection, Page } from "@/components/ui";
+import { Empty, FormActions, FormMessage, FormSection, Page, Select } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { useUnsavedGuard } from "@/hooks/useUnsavedGuard";
 import * as svc from "@/features/controls/services/controls";
@@ -49,7 +49,7 @@ export function ControlFormPage() {
       <div className="scroll rec-scroll"><form className="rec-form" onSubmit={submit} noValidate>
         <FormSection n={1} title="Control" note="What the control is and where it sits.">
           <div className="field"><label htmlFor="cc-title">Control title <Req /></label><input ref={ref} className="input" id="cc-title" maxLength={200} placeholder="e.g. Secrets rotated every 90 days" value={title} onChange={(e) => setTitle(e.target.value)} aria-invalid={!!err} aria-describedby={err ? "cc-err" : undefined} />{err ? <FormMessage id="cc-err">{err}</FormMessage> : null}</div>
-          <div className="field"><label htmlFor="cc-dom">Domain</label><select className="select" id="cc-dom" value={dom} onChange={(e) => setDom(e.target.value)}>{svc.CONTROL_DOMAINS.map((d) => <option key={d}>{d}</option>)}</select></div>
+          <div className="field"><label htmlFor="cc-dom">Domain</label><Select id="cc-dom" value={dom} onChange={(e) => setDom(e.target.value)}>{svc.CONTROL_DOMAINS.map((d) => <option key={d}>{d}</option>)}</Select></div>
         </FormSection>
         <FormSection n={2} title="Ownership" note="The owner attests to the control and can change its status when no test applies.">
           {API_ON ? <MemberSelect id="cc-owner" value={pickedOwner} onChange={setOwnerId} />
@@ -96,7 +96,7 @@ export function TestFormPage() {
         <FormSection n={2} title="Source and control" note="Where the data comes from and which control the result supports.">
           <div className="grid2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
             <div className="field"><label htmlFor="tc-src">Source</label><input className="input" id="tc-src" maxLength={80} value={src} onChange={(e) => setSrc(e.target.value)} /></div>
-            <div className="field"><label htmlFor="tc-ctrl">Supports control</label><select className="select" id="tc-ctrl" value={ctrl} onChange={(e) => setCtrl(e.target.value)}>{ctrlOpts.map((c) => <option key={c}>{c}</option>)}</select></div>
+            <div className="field"><label htmlFor="tc-ctrl">Supports control</label><Select id="tc-ctrl" value={ctrl} onChange={(e) => setCtrl(e.target.value)}>{ctrlOpts.map((c) => <option key={c}>{c}</option>)}</Select></div>
           </div>
         </FormSection>
         <FormActions><button type="button" className="btn btn-secondary" onClick={() => go(LIST)}>Cancel</button><button type="submit" className="btn btn-primary" disabled={busy}>Create test</button></FormActions>
