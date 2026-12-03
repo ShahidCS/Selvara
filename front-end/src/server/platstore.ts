@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import type { Db, Tx } from "./db";
 import { auditArgs, auditSql } from "./directory";
 import { UpstreamError } from "./errors";
-import { guardStandIn } from "./connGuard";
+import { connectionFree, guardStandIn, heldNow, holding } from "./connGuard";
 import type { AuditRow, Store } from "./types";
 import { WsConflict, rewindAudit } from "./ws/store";
 
@@ -99,15 +99,25 @@ export class PgPlatStore implements PlatStore {
   }
 }
 
+/** The in-memory platform decision's unit of work (MemoryPlatform.decideApproval marks it with this): the stand-in's model of the decision's
+ *  transaction, which the database passes to the change it applies (admin8.ts `within`: `over(q)`, the same connection). */
+export const PLATFORM_DECISION = Symbol("a platform decision's transaction");
+
 /** In-memory stand-in: the same records and rules the server relies on (the database's write rules are checked by the routes here). */
 export class MemoryPlatStore implements PlatStore {
   rows = new Map<string, { kind: string; id: string; tenantId: string | null; data: unknown; version: number; created: number; createdBy?: string | null; updated?: number; updatedBy?: string | null }>();
   counters = new Map<string, number>();
-  constructor(private store: Store) { guardStandIn(this, "pstore", {}, ["over"]); } // a unit of work started inside another is refused (connGuard.ts); `over` borrows one
+  constructor(private store: Store) { guardStandIn(this, "pstore", {}, ["over", "tx"]); } // `over` borrows a unit of work; `tx` checks for itself below
   private key = (k: string, i: string) => `${k}\u0000${i}`;
+  /** A unit of work holds its connection while `work` runs, as the database's does (connGuard.ts): a directory, platform or other pool call
+   *  inside it, or another unit of work, is refused (SecondConnection). Inside the in-memory platform decision, for the person deciding, it
+   *  runs as part of the decision instead (the database's decision applies its change on its own transaction). */
   async tx<T>(actor: PActor, now: number, work: (t: PTx) => Promise<T>): Promise<T> { // reads need no special path in memory
+    const h = heldNow(); const inDecision = !!h && !h.joined && h.handle === PLATFORM_DECISION && h.userId === actor.id;
+    if (!inDecision) connectionFree("pstore.tx");
     const snap = { rows: structuredClone([...this.rows]), counters: new Map(this.counters), log: (this.store as unknown as { auditLog: AuditRow[] }).auditLog.length };
-    try { return await work(this.over(null, actor, now)); }
+    const run = () => work(this.over(null, actor, now));
+    try { return await (inDecision ? run() : holding({ owner: null, what: "a platform store unit of work (pstore.tx)", tenantId: null, userId: actor.id }, run)); }
     catch (e) { this.rows = new Map(snap.rows); this.counters = snap.counters; rewindAudit(this.store, snap.log); throw e; }
   }
   over(_q: Tx | null, actor: PActor, now: number): PTx {

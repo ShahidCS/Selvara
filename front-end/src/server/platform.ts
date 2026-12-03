@@ -6,11 +6,11 @@ import { withdrawBlock } from "@/lib/rules";
 import type { Db, Tx } from "./db";
 import { ApplyConflict, auditArgs, auditSql, loadApprovals, names, refuse, type ApprovalRow, type Log, type MemoryDirectory, type Outcome } from "./directory";
 import { UpstreamError } from "./errors";
-import { guardStandIn } from "./connGuard";
+import { guardStandIn, holding } from "./connGuard";
 import type { AuditRow, Store } from "./types";
 import { MemoryWsStore, WsConflict, WsRefused } from "./ws/store";
 import { resolveRetention } from "@/lib/retention";
-import type { PlatStore } from "./platstore";
+import { PLATFORM_DECISION, type PlatStore } from "./platstore";
 import { NOT_ON, PURGE_SYSTEM, purgeState, type PurgeReport } from "./purge";
 import type { MemoryStore } from "./memory";
 import { CANCEL_CLOSE_KIND, CLOSE_SYSTEM, CLOSURE_REC, EXPORT_WINDOW_MS, memoryApprovedAt, memoryDeleteCompany } from "./closure";
@@ -277,7 +277,14 @@ export class MemoryPlatform implements Platform {
   /** Platform elevations, and support sessions (slice 3b: `tenantId` and `grantId` set, kept here because one person holds one live elevation of either kind). */
   elevations: (ElevationRow & { userId: string; endedAt?: number; tenantId?: string; grantId?: string })[] = [];
   requests: ApprovalRow[] = [];
-  constructor(private store: Store, private dir: MemoryDirectory) { guardStandIn(this, "plat"); } // a second connection inside a unit of work is refused (connGuard.ts)
+  /** A second connection inside a unit of work is refused (connGuard.ts). Closing a company and cancelling its closure are the database's
+   *  functions on the decision's own transaction (`q`), so they join the decision of the person deciding. */
+  constructor(private store: Store, private dir: MemoryDirectory) {
+    guardStandIn(this, "plat", {
+      closeCompany: (_q: Tx | null, deciderId: string) => [null, deciderId],
+      cancelCompanyClose: (_q: Tx | null, deciderId: string) => [null, deciderId],
+    });
+  }
   private async person(id: string) { return (await this.store.profileById(id))?.person ?? ""; }
   /** The stand-in's chain number and hash of an entry (MemoryStore), or none. */
   private sealOf(x: AuditRow) { const s = (this.store as MemoryStore).sealOfEntry?.(x); return { chainN: s?.n ?? null, hash: s?.hash ?? null }; }
@@ -319,7 +326,8 @@ export class MemoryPlatform implements Platform {
       if (!extra) return { ok: false, code: 409, error: "This request cannot be applied here." };
       const approvers = names(a, who); // before this vote is added, as the database path reads it
       a.votes.push({ by: actor.id, byName: who, at, reason }); a.status = "Approved"; a.decidedReason = reason;
-      try { await extra(null, a, approvers); }
+      // the change runs as the database's decision runs it: in the decision's transaction, which holds its connection (connGuard.ts)
+      try { await holding({ owner: null, what: "a platform decision (d.plat.decideApproval)", tenantId: null, userId: actor.id, handle: PLATFORM_DECISION }, () => extra(null, a, approvers)); }
       catch (e) { const m = refusal(e); if (!m) throw e; a.votes.pop(); a.status = "Pending"; delete a.decidedReason; return { ok: false, code: 409, error: m }; }
       await this.store.audit(log(`approval.${a.kind}.approved`, `${a.title} (${a.id}); reason: ${reason}`));
       return { ok: true, status: "Approved" };
@@ -451,6 +459,9 @@ export class MemoryPlatform implements Platform {
   async deleteClosedCompany(tenantId: string, at: number) { return memoryDeleteCompany(this, this.dir, this.store as MemoryStore, this.ws, tenantId, at); }
   async retentionPurge(now: number) {
     const ps = this.pstore; if (!ps) throw new Error("the stand-in needs the platform store");
+    // the companies' evidence periods, which the database reads inside its own function, are read before the stand-in's unit of work
+    const periods = new Map<string, ReturnType<typeof resolveRetention>[number]>();
+    if (this.ws instanceof MemoryWsStore) for (const c of this.dir.companies.values()) periods.set(c.id, resolveRetention(await this.dir.retentionOf(c.id)).find((x) => x.id === "evidence")!);
     return ps.tx(PURGE_SYSTEM, now, async (t) => {
       const s = await purgeState(t);
       const block = s.settings?.deletion !== "on" ? NOT_ON : s.deletionFrom === null || now < s.deletionFrom ? "the first 30 days are report-only" : null;
@@ -462,7 +473,7 @@ export class MemoryPlatform implements Platform {
       const paths: string[] = [];
       const rows = this.ws instanceof MemoryWsStore ? this.ws.rows : null;
       for (const c of rows ? this.dir.companies.values() : []) {
-        const ev = resolveRetention(await this.dir.retentionOf(c.id)).find((x) => x.id === "evidence")!;
+        const ev = periods.get(c.id)!;
         const cut = new Date(now); cut.setUTCMonth(cut.getUTCMonth() - ev.months); const day = cut.toISOString().slice(0, 10);
         let due = 0, deleted = 0;
         for (const r of rows!.values()) {
