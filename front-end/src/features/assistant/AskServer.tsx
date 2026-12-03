@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AIPanel, Chip, Icon, Select } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { DATA } from "@/lib/data";
-import { findPii } from "@/lib/pii";
+import { NamesMatcher, findPii } from "@/lib/pii";
 import { modAllowed } from "@/lib/rbac";
 import { useG6Settings } from "@/lib/g6";
 import { setModState, useApp, useData, useModState } from "@/lib/store";
@@ -55,7 +55,9 @@ export function AskServer({ scrollRef }: { scrollRef: React.RefObject<HTMLDivEle
   }, [from, role]);
   const has = (r: svc.AskRecord) => records.some((x) => x.mod === r.mod && x.id === r.id);
   const add = (list: svc.AskRecord[]) => setRecords((cur) => { const out = [...cur]; for (const r of list) if (out.length < max && !out.some((x) => x.mod === r.mod && x.id === r.id)) out.push(r); return out; });
-  const warn = useMemo(() => findPii([{ where: "your question", text }], members.map((m) => m.name)), [text, members]);
+  // the names are indexed once (lib/pii.ts); past the matcher's limit this early check stays quiet and the server refuses the request
+  const names = useMemo(() => { try { return new NamesMatcher(members.map((m) => m.name)); } catch { return null; } }, [members]);
+  const warn = useMemo(() => findPii([{ where: "your question", text }], names ?? []), [text, names]);
   const off = !s?.configured ? "AI is not set up on this deployment yet: the platform operator adds the AI provider's key on the server." : !s.enabled ? "AI is off for your company. A company admin turns it on in Settings, and a second admin approves." : "";
 
   const ask = async () => {
