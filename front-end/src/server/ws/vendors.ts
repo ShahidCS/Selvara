@@ -21,7 +21,7 @@ import { MFA_RESET_TTL_H, VENDOR_CRITICAL_TTL_H, VENDOR_FINDING_SEVS, VENDOR_OUT
 import { reasonBlock } from "@/lib/rules";
 import seed from "@/data/trustSeed.json";
 import type { Deps } from "../types";
-import { approvalsView, invalid, membersOf, missing, ok, refuse, stepUp, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
+import { approvalsView, invalid, membersOf, missing, nameTakenIn, ok, refuse, stepUp, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
 import { pendingOf, registerFourEyes } from "./foureyes";
 import type { VendorRequest } from "./insight";
 import type { Actor, Rec, WsTx } from "./store";
@@ -55,8 +55,15 @@ export interface VendorQuestionnaire {
 }
 export const VENDOR_MFA_RESET = "vendor.portal.mfa-reset";
 export const VENDOR_KINDS = ["vendor.request.critical", "vendor.gate", "vendor.tier", "vendor.waiver", VENDOR_MFA_RESET];
-/** The questionnaires this company sent to a portal contact's address (how the company holds the contact). */
-const portalQs = async (t: WsTx, email: string) => (await t.list<PortalQuestionnaire>("vendor-questionnaire")).map((x) => x.data).filter((q) => !!email && q.portal?.email === email);
+/** The questionnaires this company sent to a portal contact's address (how the company holds the contact). Paging phase 1b: every one, read
+ *  by the address (never the oldest 5,000 of a list). */
+const portalQs = async (t: WsTx, email: string) => {
+  const out: PortalQuestionnaire[] = []; if (!email) return out;
+  await t.scan<PortalQuestionnaire>("vendor-questionnaire", { portalEmail: email }, (b) => { for (const x of b) if (x.data.portal?.email === email) out.push(x.data); });
+  return out;
+};
+/** Whether a questionnaire is already waiting for this vendor's answers (paging phase 1b: every questionnaire of the vendor). */
+const waitingFor = (t: WsTx, vendorId: string) => t.exists("vendor-questionnaire", { vendorId, status: { not: "Submitted" } });
 /** The company's vendor portal contacts (admins and owners): their vendors, whether an authenticator app is set up, and a pending reset. */
 async function portalContacts(t: WsTx, pending: { kind: string; id: string; payload: Record<string, unknown> }[]) {
   const by = new Map<string, Set<string>>();
@@ -76,7 +83,8 @@ export function vendorDueText(next: string, today: string) {
 const forbidOf = (v: Vendor) => [v.requestedById, v.addedById].filter((x): x is string => !!x);
 async function load(t: WsTx, id: string): Promise<Rec<Vendor>> { return (await t.get<Vendor>("vendor", str(id, 40))) ?? missing("Vendor"); }
 const save = (t: WsTx, rec: Rec<Vendor>) => t.update("vendor", rec.id, rec.data, rec.version);
-const nameTaken = async (t: WsTx, name: string) => (await t.list<Vendor>("vendor")).some((x) => x.data.name.toLowerCase() === name.toLowerCase());
+/** Vendor names are unique without case, among every vendor (paging phase 1b). */
+const nameTaken = (t: WsTx, name: string) => nameTakenIn(t, "vendor", {}, name);
 
 /** The vendor as the screens read it: the review due text, certificate states and the pending four-eyes markers. */
 export function vendorView(v: Vendor, today: string, pending: { kind: string; id: string; payload: Record<string, unknown> }[]) {
@@ -303,8 +311,7 @@ export function vendorRoutes(h: WsHelpers) {
     const v = rec.data; const ms = await membersOf(d, t.actor);
     const contact = ms.find((m) => m.id === str(b.contactId, 100) && m.role === "vendor");
     if (!contact) invalid("Choose the vendor's contact. Invite them in Team & Rules with the Vendor role first.");
-    const open = (await t.list<VendorQuestionnaire>("vendor-questionnaire")).find((x) => x.data.vendorId === v.id && x.data.status !== "Submitted");
-    if (open) invalid("A questionnaire is already waiting for this vendor's answers.");
+    if (await waitingFor(t, v.id)) invalid("A questionnaire is already waiting for this vendor's answers.");
     const company = (await d.dir.companiesOf(t.actor.id)).find((m) => m.company.id === t.actor.tenantId)?.company.name ?? "your customer";
     const id = `VQ-${await t.next("vendor-questionnaire", 0)}`;
     await t.insert("vendor-questionnaire", id, { id, vendorId: v.id, vendor: v.name, contact: contact!.name, contactId: contact!.id, customer: company,
@@ -323,7 +330,7 @@ export function vendorRoutes(h: WsHelpers) {
     const dueIn = Math.round(Number(r.body.dueDays ?? 14)); if (!(dueIn >= 3 && dueIn <= 60)) invalid("Choose a due date 3 to 60 days ahead.");
     const out = await tx(d, c, async (t) => {
       const rec = await load(t, r.path[2]); const v = rec.data;
-      if ((await t.list<VendorQuestionnaire>("vendor-questionnaire")).some((x) => x.data.vendorId === v.id && x.data.status !== "Submitted")) invalid("A questionnaire is already waiting for this vendor's answers.");
+      if (await waitingFor(t, v.id)) invalid("A questionnaire is already waiting for this vendor's answers.");
       const company = (await d.dir.companiesOf(t.actor.id)).find((m) => m.company.id === t.actor.tenantId)?.company.name ?? "your customer";
       const id = `VQ-${await t.next("vendor-questionnaire", 0)}`; const { portal, token } = newPortal(email, day(t.now + dueIn * 86_400_000), t.now);
       const q: PortalQuestionnaire = { id, vendorId: v.id, vendor: v.name, contact: email, contactId: "", customer: company, questions: PORTAL_QUESTIONS.map((x) => ({ q: x.text, required: x.critical })),

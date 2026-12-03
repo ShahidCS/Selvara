@@ -123,8 +123,9 @@ export function policyOwnerChanged(t: WsTx, p: Policy, to: { id: string; name: s
  *  force and the owner is told. Run before anything reads or decides policies (Policies, My Work, acknowledgements, Overview), as approvals are swept. */
 export async function lapseEmergencies(t: WsTx) {
   const today = isoDayOf(t.now);
-  for (const rec of await t.list<Policy>("policy")) {
-    const p = rec.data; const due = p.exceptions.filter((x) => x.status === "Pending" && x.dueBy < today); if (!due.length) continue;
+  // paging phase 1b: only the policies with an emergency exception still pending are read (every one, never the oldest 5,000 of a list)
+  await t.scan<Policy>("policy", { pendingException: true }, async (batch) => { for (const rec of batch) {
+    const p = rec.data; const due = (p.exceptions ?? []).filter((x) => x.status === "Pending" && x.dueBy < today); if (!due.length) continue;
     for (const x of due) {
       const a = await t.approval(x.approvalId, EMG);
       if (a?.status === "Pending") { await t.setApproval(a.id, "Expired"); await t.audit("approval.policy.emergency.expired", `${a.title} (${a.id})`, "Approval", true, { record: { kind: "policy", id: p.id } }); }
@@ -135,7 +136,7 @@ export async function lapseEmergencies(t: WsTx) {
       await t.notify(p.ownerId, `${what} (policy ${p.id} ${p.name.slice(0, 80)}).`);
     }
     syncTop(p); await t.update("policy", rec.id, p, rec.version);
-  }
+  } });
 }
 /** What a reader (not an admin or owner) receives: published text only, no draft or approval details. */
 function forReader(p: Policy) {
@@ -294,7 +295,9 @@ export function policyRoutes(h: WsHelpers) {
         refuse(roleBlock(me.role, "sending reminders", "admin", "owner"));
         const l = live(p); if (!l) invalid("Only a published policy has acknowledgements to remind about.");
         if (p.lastRemindedAt && t.now - p.lastRemindedAt < 86400_000) invalid("A reminder was sent in the last 24 hours.");
-        const acked = new Set((await t.list<Ack>("policy-ack")).map((x) => x.data).filter((a) => a.policyId === p.id && a.ver === l!.ver).map((a) => a.userId));
+        // paging phase 1b: this version's acknowledgements, every one (read by policy and version), never the oldest 5,000 of a list
+        const acked = new Set<string>();
+        await t.scan<Ack>("policy-ack", { policyId: p.id, ver: l!.ver }, (b) => { for (const a of b) if (a.data.policyId === p.id && a.data.ver === l!.ver) acked.add(a.data.userId); });
         const out = (await membersOf(d, me)).filter((m) => !acked.has(m.id));
         for (const m of out) await t.notify(m.id, `Please read and acknowledge policy ${p.id} ${p.name} v${l!.ver}.`);
         p.lastRemindedAt = t.now; await save(t, rec);

@@ -22,7 +22,7 @@ import { AiUnavailable, type AiClient } from "../claude";
 import type { ApprovalRow } from "../directory";
 import type { Deps } from "../types";
 import { addAssistantSignal, ensureAssistantSystem, type AiSystem } from "./ai";
-import { approvalsView, invalid, membersOf, missing, modAllowed, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
+import { approvalsView, invalid, membersOf, missing, modAllowed, ok, refuse, str, sweepApprovals, sweepDue, txt, wsRoute, type WsHelpers } from "./common";
 import { pendingOf, registerFourEyes } from "./foureyes";
 import type { Actor, Rec, WsTx } from "./store";
 
@@ -160,15 +160,16 @@ async function recordBlock(t: WsTx, a: Agent, n: number): Promise<string | null>
 }
 const cleanBlock = async (t: WsTx, a: Agent, n: number) => ((await trackRecord(t, a.id, n || 3)).recentRejection ? `A person rejected one of its last ${n || 3} changes. Lower it and let it earn its way back.` : null);
 const approversFor = (a: Agent): 1 | 2 => (a.runsAs === "Service account" ? 2 : 1);
-/** Drops every acting agent whose certification lapsed to "Suggests only", once each, as System. */
+/** Drops every acting agent whose certification lapsed to "Suggests only", once each, as System. Paging phase 1b: only the agents that act
+ *  on their own are read (every one: the register has no cap), at most SWEEP_MAX lowered a request; the next continues. */
 async function sweepCerts(t: WsTx) {
-  for (const rec of await t.list<Agent>("agent")) {
+  await sweepDue<Agent>(t, "agent", { autonomy: { in: LADDER.slice(1) } }, async (rec) => {
     const a = rec.data;
-    if (rungOf(a.autonomy) > 0 && (!a.certifiedUntil || a.certifiedUntil <= t.now)) {
-      const from = a.autonomy; a.autonomy = LADDER[0]; delete a.certifiedUntil; delete a.certifiedBy;
-      await t.update("agent", rec.id, a, rec.version); await t.audit("assistant.agent.autonomy_lowered", `${a.name}: ${from} → ${a.autonomy} automatically, certification lapsed`, "System", true);
-    }
-  }
+    if (!(rungOf(a.autonomy) > 0 && (!a.certifiedUntil || a.certifiedUntil <= t.now))) return false;
+    const from = a.autonomy; a.autonomy = LADDER[0]; delete a.certifiedUntil; delete a.certifiedBy;
+    await t.update("agent", rec.id, a, rec.version); await t.audit("assistant.agent.autonomy_lowered", `${a.name}: ${from} → ${a.autonomy} automatically, certification lapsed`, "System", true);
+    return true;
+  });
 }
 async function grantOf(t: WsTx, server: string) { return (await t.get<{ status: string }>("mcp-grant", server))?.data.status === "Granted"; }
 /** What an agent's trigger reads: its records (projected) and who would be told (owners by member id, never sent to the model). */
