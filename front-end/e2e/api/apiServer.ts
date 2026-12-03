@@ -35,7 +35,8 @@ export class ApiServer {
     return handle(this.d, r);
   }
   /** The authenticator code now (codes are single use: a second sign-in in the same 30 seconds waits for the next one). */
-  private async code(email: string) {
+  /** WS1: public, for a step-up in the tests (password and this code). */
+  async code(email: string) {
     let step = Math.floor(Date.now() / 30_000);
     while ((this.lastStep.get(email) ?? -1) >= step) { await new Promise((r) => setTimeout(r, 1_000)); step = Math.floor(Date.now() / 30_000); }
     this.lastStep.set(email, step); return totpAt(this.auth.secretOf(email)!, Date.now());

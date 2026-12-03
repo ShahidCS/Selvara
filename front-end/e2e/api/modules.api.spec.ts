@@ -69,6 +69,9 @@ test("an ended session leads to the sign-in page, never to the generic error", a
   await push(page, "/ws/team"); // the next page asks the server for its data
   await expect(page).toHaveURL(/\/login/);
   await expect(page.getByText(/Your session ended/)).toBeVisible();
+  // WS1: only that it ended; the rules are on Your account › Security
+  await expect(page.getByRole("status").filter({ hasText: "Sign in to continue." })).toHaveText("Your session ended. Sign in to continue.");
+  await expect(page.getByText(/minutes without activity/)).toHaveCount(0);
   await expect(page.getByText(/This page didn.t load/)).toHaveCount(0);
 });
 

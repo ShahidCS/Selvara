@@ -136,7 +136,8 @@ test("demo accounts are labelled and limited; sessions and sign out the others",
   await fill(p, demoEmail("Jordan Avery"), DEMO_PASS); await demoSecondStep(p);
   await p.waitForURL(/\/ws\/overview$/);
   await nextPush(p, "/auth");
-  await expect(p.getByRole("tab", { name: "Your account" })).toHaveAttribute("aria-selected", "true");
+  await expect(p).toHaveURL(/\/auth\/security$/); // WS1: /auth opens Your account › Security
+  await expect(p.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: "Security", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(p.getByText(/Demo account\. Shared and synthetic/)).toBeVisible();
   await expect(p.getByRole("region", { name: "Change password" })).toHaveCount(0);
   const sessions = p.getByRole("list", { name: "Active sessions" });
