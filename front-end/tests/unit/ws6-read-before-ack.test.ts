@@ -60,6 +60,8 @@ const hashOf = (name: string, text: string) => sha256Hex(policyContentText(name,
 const review = async (cookie: string, id: string) => body<PolicyReading>(await call("POST", `ws/policies/${id}/review`, {}, cookie));
 /** A member opens the live version in the viewer. */
 const view = async (cookie: string, id: string) => body<PolicyReading>(await call("POST", `ws/me/policies/${id}/view`, {}, cookie));
+/** An admin or owner opens an emergency change for its retrospective decision: the server serves the emergency version and records it. */
+const exReview = async (cookie: string, id: string, ex = "PX-1") => body<PolicyReading>(await call("POST", `ws/policies/${id}/exceptions/${ex}/review`, {}, cookie));
 const ack = (cookie: string, id: string, hash?: string, ver?: string) => call("POST", "ws/me/acknowledgements", { policyId: id, ...(hash ? { hash } : {}), ...(ver ? { ver } : {}) }, cookie);
 const rows = (kind: string) => [...ws.rows.values()].filter((r) => r.kind === kind && !r.deleted);
 /** A policy drafted by Jordan and submitted to Owen. */
@@ -245,6 +247,67 @@ describe("WS6: deciding on a policy version", () => {
     for (const action of ["policy.decision.deferred", "policy.approved", "policy.published", "policy.rejected", "policy.returned"]) {
       expect(logged(action).at(-1), action).toMatchObject({ actorId: t.owen.id, onBehalfOf: t.casey.id });
     }
+  });
+});
+
+describe("WS6: the retrospective decision on an emergency change (owner decision: read before deciding)", () => {
+  /** Published 1.0 by Owen; Jordan, its owner, writes 1.1 and publishes it at once as an emergency change (exception PX-1). */
+  async function emergency(t: Awaited<ReturnType<typeof team>>) {
+    const id = await published(t, "Incident response", "Contain first.");
+    expect(body<{ ver: string }>(await call("PATCH", `ws/policies/${id}`, { name: "Incident response", body: "Contain first. Isolate hosts at once.", note: "Contain the incident" }, t.jordan.cookie)).ver).toBe("1.1");
+    expect((await call("POST", `ws/policies/${id}/emergency`, { reason: "Active ransomware incident, contain now" }, t.jordan.cookie)).status).toBe(200);
+    return id;
+  }
+  const decide = (cookie: string, id: string, decision: string, hash?: string) =>
+    call("POST", `ws/policies/${id}/exceptions/PX-1`, { decision, reason: "Checked the incident record", ...(hash ? { hash } : {}) }, cookie);
+  const pending = () => (rows("policy")[0].data as { exceptions: { status: string }[] }).exceptions[0].status;
+
+  it("approve and reject are refused unless the emergency version was served to the person deciding (fail-first); nothing is written", async () => {
+    const t = await team(); const id = await emergency(t);
+    const h = await hashOf("Incident response", "Contain first. Isolate hosts at once.");
+    for (const decision of ["approve", "reject"]) {
+      const bare = await decide(t.casey.cookie, id, decision); // before this change, this decided in one call
+      expect(bare.status, decision).toBe(403); expect(err(bare)).toBe(NOT_READ);
+      expect(err(await decide(t.casey.cookie, id, decision, h)), decision).toBe(NOT_READ); // knowing the hash is not reading: nothing was served to her
+      const stale = await decide(t.casey.cookie, id, decision, "f".repeat(64));
+      expect(stale.status, decision).toBe(409); expect(err(stale)).toBe(STALE_READ);
+    }
+    // deny by default, in order: the segregation-of-duties refusal comes first, a short reason next, and nothing is written before the read
+    expect(err(await decide(t.jordan.cookie, id, "approve"))).toMatch(/^Segregation of duties: the person who published the emergency change/);
+    expect((await call("POST", `ws/policies/${id}/exceptions/PX-1`, { decision: "approve", reason: "short" }, t.casey.cookie)).status).toBe(400);
+    expect(pending()).toBe("Pending");
+    expect(logged("policy.exception.approved")).toEqual([]); expect(logged("policy.exception.rejected")).toEqual([]);
+    expect(logged("approval.policy.emergency.approved")).toEqual([]); expect(logged("approval.policy.emergency.rejected")).toEqual([]);
+  });
+  it("opening it serves the emergency version with the version it replaced, once; reading grants nothing; approving binds the hash", async () => {
+    const t = await team(); const id = await emergency(t);
+    expect((await call("POST", `ws/policies/${id}/exceptions/PX-1/review`, {}, t.priya.cookie)).status).toBe(403); // a decision view is for admins and owners
+    expect((await call("POST", `ws/policies/${id}/exceptions/PX-9/review`, {}, t.casey.cookie)).status).toBe(404);
+    const r = await exReview(t.casey.cookie, id);
+    expect(r).toMatchObject({ mode: "review", id, ver: "1.1", status: "Published", emergency: true, body: "Contain first. Isolate hosts at once.", actsAsApprover: true, draft: null,
+      previous: { ver: "1.0", name: "Incident response", body: "Contain first." }, exception: { id: "PX-1", by: "Jordan Avery", reason: "Active ransomware incident, contain now" } });
+    expect(r.hash).toBe(await hashOf("Incident response", "Contain first. Isolate hosts at once."));
+    await exReview(t.casey.cookie, id); // opened again: still one record of it
+    expect(logged("policy.viewed").filter((e) => e.actorId === t.casey.id)).toHaveLength(1);
+    expect(pending()).toBe("Pending"); // opening decides nothing
+    // the publisher and author may open it too, but never decide it
+    const mine = await exReview(t.jordan.cookie, id); expect(mine.actsAsApprover).toBe(false);
+    expect((await decide(t.jordan.cookie, id, "approve", mine.hash)).status).toBe(403);
+    // the version read by someone else does not count for her
+    expect(err(await decide(t.owen.cookie, id, "approve", r.hash))).toBe(NOT_READ);
+    const res = await decide(t.casey.cookie, id, "approve", r.hash);
+    expect(res.status).toBe(200); expect(body<{ status: string; decidedBy: string }>(res)).toMatchObject({ status: "Approved", decidedBy: "Casey Morgan" });
+    expect(logged("policy.exception.approved")).toHaveLength(1);
+    expect(logged("policy.exception.approved")[0]).toMatchObject({ actorId: t.casey.id, recordKind: "policy", recordId: id, changes: expect.objectContaining({ decidedHash: { from: null, to: r.hash } }) });
+    expect(err(await call("POST", `ws/policies/${id}/exceptions/PX-1/review`, {}, t.casey.cookie))).toBe("The exception is already approved."); // decided: nothing left to open
+  });
+  it("reject on the version read takes the emergency change out of force, and the audit carries the hash", async () => {
+    const t = await team(); const id = await emergency(t);
+    const r = await exReview(t.owen.cookie, id);
+    expect((await decide(t.owen.cookie, id, "reject", r.hash)).status).toBe(200);
+    expect(logged("policy.exception.rejected")[0]).toMatchObject({ actorId: t.owen.id, recordKind: "policy", recordId: id, changes: expect.objectContaining({ decidedHash: { from: null, to: r.hash } }) });
+    expect(pending()).toBe("Rejected");
+    expect((await view(t.priya.cookie, id))).toMatchObject({ ver: "1.0", body: "Contain first." }); // the version it replaced is live again
   });
 });
 
