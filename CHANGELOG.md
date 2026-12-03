@@ -4,6 +4,21 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Server: one database connection per request's unit of work
+
+No migration (the schema stays at 27), no new route, secret, setting or dependency. The pool stays at three connections a server instance.
+
+#### Fixed
+- **Offboarding failed in production every time.** Ending the membership (`Directory.removeMember`) ran on a second database connection while the offboarding's own transaction held the company's audit chain lock (migration 0024), so its audit entry waited for a commit that never came, until the 8-second statement time-out. The membership now ends inside the offboarding's transaction (`Db.within`: same company and person, one connection, a savepoint), so the membership, the person's records and their audit entries commit together or not at all. Both the direct offboarding and the one a second approver approves.
+- **An approved member MFA reset, and a vendor contact's authenticator reset, failed in production when email was set up**: the email's audit entry is written for the same company on another connection and waited for the same lock. The email now goes once the decision has committed (a four-eyes kind may return what runs after the commit); a failed email still never undoes the reset.
+- **Requests read the directory from inside their transaction**, holding two of the instance's three connections: two or three such requests at once (any module's data read with names of members, assigning an owner, a policy reminder, an integration sync, a Trust Center read, a vendor questionnaire) waited for each other until the pool's 5-second time-out. The members, the company's name and the team approvals are now read before the transaction and passed in; a Trust Center account from before F1-02 checks a viewer's membership on the reader's own connection (`Directory.membership` for the person acting). Every rule and check is unchanged.
+
+#### Added
+- `server/connGuard.ts`: marks the connection a unit of work holds (per async call chain). The in-memory stand-ins the server tests and the end-to-end API project use (directory, platform, support, help desk, CSP reports, platform store) refuse a second connection inside a workspace unit of work, and an audit entry for the same company written on another connection, with an error that says what to do; the database logs `db.connection.nested` when it happens anyway.
+- Tests: unit `connections.test.ts` (the guard, every module's data read for three roles, offboarding directly and by approval, an MFA reset with email set up, a Trust Center account from before F1-02, owners assigned on issues and risks); db `connections.test.ts` (with a pool of one: a directory read inside a unit of work times out; ending a membership and reading one for the person acting join it, roll back with it, and keep the audit chain intact; with a pool of two: an audit entry for the same company on a second connection waits for the chain lock until the statement time-out).
+
+**Deploy notes (one connection):** nothing to run or set. Not changed yet, logged by `db.connection.nested`: the Admin Console's billing list, finance and rate requests, and erasure checks still read the platform from inside the platform store's transaction (staff only; no lock wait found).
+
 ## [0.4.14] - 2026-12-03
 
 WS1: Your account in Settings, and delegation of approvals with a fresh step-up (owner decision D10), banners and notices (#204):
