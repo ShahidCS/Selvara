@@ -152,9 +152,9 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
     sendMail(d, to, { t: "invoice", id: inv.id, amount: money(outstanding(inv) || inv.total, inv.currency), due: new Date(inv.dueAt).toISOString().slice(0, 10), link: `${d.site.origin}/ws/billingws`, resent }, { tenantId: inv.tenantId, actor: c.p.person, ip: r.ip });
 
   /* ---------- billing ---------- */
-  const billingData = staff(async (d, r, c) => {
+  const billingData = staff(async (d, _r, c) => {
     const companies = await d.plat.companies(c.p.id); // the platform's companies, read before the unit of work (connGuard.ts)
-    return ok(await pstoreOf(d).tx(actorOf(c, r), d.now(), async (t) => {
+    return ok(await pstoreOf(d).tx(actorOf(c, _r), d.now(), async (t) => {
       const now = d.now(); const accounts = await t.list<Account>("billing-account"); const invoices = (await t.list<Invoice>("billing-invoice")).map((x) => x.data);
       const p = pay(d);
       const answered = new Set((await t.list("billing-plan-answer")).map((x) => x.id));
@@ -413,7 +413,7 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
   });
   const erasureComplete = elevated(async (d, r, c) => {
     const id = s(r.path[2], 40);
-    return ok(await pstoreOf(d).tx(actorOf(c, r), d.now(), (t) => completeErasure(d, t, actorOf(c, r), id)));
+    return ok(await completeErasure(d, pstoreOf(d), actorOf(c, r), id)); // its own short units of work (erasure.ts)
   });
   /* ---------- closing a company (GAP-077, closure.ts, migration 0022): closing and cancelling are four-eyes between elevated super admins ---------- */
   const closures = staff(async (d, r, c) => ok(await pstoreOf(d).tx(actorOf(c, r), d.now(), (t) => listClosures(t), { read: true })));

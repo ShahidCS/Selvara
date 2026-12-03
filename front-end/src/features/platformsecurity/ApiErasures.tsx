@@ -10,9 +10,10 @@ import { apiFetch } from "@/services/http";
 
 /* Account erasure (EDGE-19, server erasure.ts). Platform super admins only, each elevated: one asks (reason, ticket), a second approves in
    Platform requests; the account is blocked at once and erased after 14 days unless cancelled. The person must have left every company
-   first (their company offboards them). Platform staff see the list; only an elevated super admin acts. */
-interface Erasure { userId: string; person: string; pseudonym: string; email: string; status: "Scheduled" | "Cancelled" | "Completed"; ticket: string; requestedBy: string; approvedBy: string;
-  scheduledAt: number; dueAt: number; due: boolean; completedAt?: number; cancelledAt?: number; result?: { auditEntries: number; records: number; companies: number } }
+   first (their company offboards them). Platform staff see the list; only an elevated super admin acts. An erasure being completed
+   (Completing) can no longer be cancelled; if its completion stopped part way, completing it again finishes it. */
+interface Erasure { userId: string; person: string; pseudonym: string; email: string; status: "Scheduled" | "Completing" | "Cancelled" | "Completed"; ticket: string; requestedBy: string; approvedBy: string;
+  scheduledAt: number; dueAt: number; due: boolean; completing?: { at: number; by: string }; completedAt?: number; cancelledAt?: number; result?: { auditEntries: number; records: number; companies: number } }
 const MIN = 15;
 
 export function ApiErasures({ s }: { s: ElevationState }) {
@@ -22,6 +23,10 @@ export function ApiErasures({ s }: { s: ElevationState }) {
   const lock = s.locked ? ELEVATE_TEXT : undefined;
   /** Erasure cannot be undone: it is confirmed first, naming the person and what is removed. Cancel has the first focus. */
   const confirmErase = (x: Erasure) => askReason(L, { title: `Erase ${x.person}'s account?`, label: "", danger: true, focusCancel: true, confirm: "Erase account", intro: <EraseSummary x={x} />,
+    run: async () => { await apiFetch(`/admin/erasures/${encodeURIComponent(x.userId)}/complete`, { method: "POST", body: "{}" }); return `${x.pseudonym}: erased`; } });
+  /** A completion that stopped part way (Completing) is finished by completing it again: the server erases what is left and records it. */
+  const confirmFinish = (x: Erasure) => askReason(L, { title: `Finish erasing ${x.person}'s account?`, label: "", danger: true, focusCancel: true, confirm: "Finish erasure",
+    intro: <><p style={{ margin: "0 0 8px" }}>{x.completing ? `${x.completing.by} started this erasure on ${utcMin(x.completing.at)}` : "This erasure was started"} and it did not finish. It can no longer be cancelled.</p><EraseSummary x={x} /></>,
     run: async () => { await apiFetch(`/admin/erasures/${encodeURIComponent(x.userId)}/complete`, { method: "POST", body: "{}" }); return `${x.pseudonym}: erased`; } });
   return (
     <section className="card" aria-labelledby="era-h">
@@ -35,13 +40,17 @@ export function ApiErasures({ s }: { s: ElevationState }) {
               {rows.map((x) => (
                 <tr key={x.userId + x.scheduledAt}>
                   <td><div className="strong">{x.person}</div><div className="field help" style={{ margin: 0 }}>{x.email}</div></td>
-                  <td>{x.status === "Completed" ? <Chip cls="ok" icon="check">Erased</Chip> : x.status === "Cancelled" ? <Chip cls="" icon="x">Cancelled</Chip> : x.due ? <Chip cls="warn" icon="alert">Due</Chip> : <Chip cls="warn" icon="clock">Blocked, waiting</Chip>}</td>
-                  <td className="num" style={{ fontSize: ".75rem" }}>{x.status === "Completed" && x.completedAt ? `done ${utcMin(x.completedAt)}` : utcMin(x.dueAt)}</td>
+                  <td>{x.status === "Completed" ? <Chip cls="ok" icon="check">Erased</Chip> : x.status === "Cancelled" ? <Chip cls="" icon="x">Cancelled</Chip> : x.status === "Completing" ? <Chip cls="warn" icon="refresh" title="Being erased: it can no longer be cancelled">Completing</Chip> : x.due ? <Chip cls="warn" icon="alert">Due</Chip> : <Chip cls="warn" icon="clock">Blocked, waiting</Chip>}</td>
+                  <td className="num" style={{ fontSize: ".75rem" }}>{x.status === "Completed" && x.completedAt ? `done ${utcMin(x.completedAt)}` : x.status === "Completing" && x.completing ? `started ${utcMin(x.completing.at)}` : utcMin(x.dueAt)}</td>
                   <td className="num">{x.ticket}</td>
                   <td className="r">{s.canElevate && x.status === "Scheduled" ? (
                     <div className="btngrp" style={{ justifyContent: "flex-end" }}>
                       <button className="btn btn-ghost sm" disabled={!!lock} title={lock} aria-label={`Cancel erasure: ${x.person}`} onClick={() => L.openModal("Cancel the erasure", (close) => <><p style={{ margin: "0 0 10px" }}>The erasure of <strong>{x.person}</strong>&apos;s account.</p><Cancel x={x} close={close} /></>)}><Icon name="x" />Cancel</button>
                       {x.due ? <button className="btn btn-danger sm" disabled={!!lock} title={lock} aria-label={`Erase now: ${x.person}`} onClick={() => confirmErase(x)}><Icon name="trash" />Erase now</button> : null}
+                    </div>
+                  ) : s.canElevate && x.status === "Completing" ? (
+                    <div className="btngrp" style={{ justifyContent: "flex-end" }}>
+                      <button className="btn btn-danger sm" disabled={!!lock} title={lock} aria-label={`Finish erasure: ${x.person}`} onClick={() => confirmFinish(x)}><Icon name="refresh" />Finish erasure</button>
                     </div>
                   ) : null}</td>
                 </tr>
