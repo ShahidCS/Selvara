@@ -19,6 +19,24 @@ No migration (the schema stays at 27), no new route, secret, setting or dependen
 
 **Deploy notes (one connection):** nothing to run or set. Not changed yet, logged by `db.connection.nested`: the Admin Console's billing list, finance and rate requests, and erasure checks still read the platform from inside the platform store's transaction (staff only; no lock wait found).
 
+### Paging: the remaining checks read every record, not the first 5,000
+
+No migration (the schema stays at 27), no new route, setting, secret or dependency. The store's `list` and its limit are unchanged; the static guard's allowlist lost every call site it reported as a check in these modules (AI governance, the AI Assistant, Commitments, export flags, Integrations, the Trust Center). Two checks it reports are left for their owners' work: My Work's policy decisions and drafting a questionnaire from the answer library.
+
+#### Security
+- **The PII blocker knows every contractor's name** (privacy; CONTROLS ACC-22; GAP-109): the names it looks for in an AI request took contractors from a list, the oldest 5,000, so a request or an agent's records naming a newer contractor was sent to the AI provider unmasked. Every contractor is now read; more than 20,000 refuses the request rather than send a name unchecked. Not changed: the blocker's name pattern holds the 2,000 longest names of members and contractors (`src/lib/pii.ts`).
+- **The AI register governs the AI Assistant however many AI systems there are** (GAP-110): its record was looked for among the oldest 5,000, so past them every request was refused as archived, turning AI on again registered it a second time and the blocker's signals were lost. The record that is not archived is now looked up by a reviewed field, and it is the one that governs: after the Assistant was archived, turning AI off and on again registers it anew, as the refusal says, where before the archived record kept refusing every request.
+- **What an agent reads** (GAP-110): each trigger (failing controls, high risks, overdue evidence, open questionnaires) reads every record until 25 are taken, and the weekly posture figures count every record.
+- **An integration's sync** (GAP-111): shadow AI and AI systems it already knows are looked up by name without case (an application found or registered past the first 5,000 was found again), every vendor is matched to the applications, and runs are pruned to the newest 200 of all of them (at most 5,000 removed a sync).
+- **An export's "Allow once"** (CONTROLS DATA-13; GAP-112): a person's allowance is found among every flag, and the sweep that marks an unused one Expired reads only the allowances (at most 50 a request; the next continues). An allowance past its time never covered an export, swept or not.
+- **Trust Center accounts and the active incident** (GAP-113, GAP-114): every account is read (a viewer's account past the first 5,000 had no access and could not accept the NDA); the active incident is the one with no closing time, among every incident.
+
+#### Added
+- **Store reads** (CONTROLS DATA-15): registry fields `ai-system.builtin`, `ai-system.nameLower`, `ai-shadow.nameLower`, `export-flag.status`, `export-flag.requesterId` and `incident.closedAt`, reviewed in the registry test and run against both stores (unit `wsReads.test.ts`, db `paging.test.ts`).
+- Tests: unit `paging-checks.test.ts` (each check with more than 5,000 records of its kind and the record that matters created last, through `handle`).
+
+**Deploy notes (the remaining checks):** nothing to run. In companies with many records: an AI request, an agent's run, an integration's sync or a Trust Center read refuses with a message rather than read more than 20,000 contractors, records of a trigger's kind, vendors or Trust Center accounts.
+
 ## [0.4.14] - 2026-12-03
 
 WS1: Your account in Settings, and delegation of approvals with a fresh step-up (owner decision D10), banners and notices (#204):
