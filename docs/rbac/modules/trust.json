@@ -1430,6 +1430,27 @@
       ],
       "risk": "L",
       "recommendation": "Send members an in-app or email update when a document is published, or remove the button."
+    },
+    {
+      "id": "GAP-113",
+      "title": "A Trust Center viewer's account past the first 5,000 was not found",
+      "category": "Missing server check",
+      "description": "Before this fix: the Trust Center accounts (who may see which documents under NDA, and who accepted the NDA) were read from a list, the oldest 5,000. A viewer whose account was newer had no access to what was granted to them and could not accept the NDA, and approving a request from their domain started a second account instead of adding to theirs.",
+      "evidence": [
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "const recs: Rec<Account>[] = []; await t.scan<Account>(\"trust-account\", {}, (b) => { recs.push(...b); }, { batch: 1000 }); if (!recs.length) return recs;",
+          "what": "every account, a batch at a time"
+        },
+        {
+          "file": "front-end/tests/unit/paging-checks.test.ts",
+          "find": "the visitor's own account is found: they accept the NDA for themselves",
+          "what": "test"
+        }
+      ],
+      "risk": "L",
+      "recommendation": "Read every account with a scan (refused past its maximum, never cut).",
+      "fixed": "Unreleased (paging: the remaining checks)"
     }
   ]
 }

@@ -59,13 +59,24 @@ export function refuse(...reasons: (string | null | undefined)[]): void { const 
 export const invalid = (m: string): never => { throw new WsRefused(m, 400); };
 export const missing = (what: string): never => { throw new WsRefused(`${what} not found.`, 404); };
 
-/** The company's active members (id, name, role), for owners and assignees. */
-export async function membersOf(d: Deps, a: Actor) {
-  return (await d.dir.members(a.tenantId, a.id, "Active")).map((m) => ({ id: m.userId, name: m.person, role: m.role }));
+/** The company's active members (id, name, role), for owners and assignees. The directory takes its own database connection: read them
+ *  before a unit of work (`d.ws.tx`) and pass them in, never inside one (it holds a connection; connGuard.ts). */
+export async function membersOf(d: Deps, a: Actor): Promise<Member[]> {
+  return (await d.dir.members(a.tenantId, a.id, "Active")).map(asMember);
 }
+/** An active member as membersOf gives them. */
+export interface Member { id: string; name: string; role: string }
+/** A directory row as membersOf gives it. */
+export const asMember = (m: { userId: string; person: string; role: string }): Member => ({ id: m.userId, name: m.person, role: m.role });
+/** The members' names by id (four-eyes requests show names, not ids). */
+export const namesOf = (ms: readonly Member[]) => new Map(ms.map((m) => [m.id, m.name]));
 /** Resolves an owner given as a member id (or, from older screens, an exact name) to an active member. */
 export async function memberRef(d: Deps, a: Actor, v: { id?: unknown; name?: unknown }, fallbackSelf = true): Promise<{ id: string; name: string }> {
-  const ms = await membersOf(d, a); const id = str(v.id, 100); const name = txt(v.name, 80).toLowerCase();
+  return memberIn(await membersOf(d, a), a, v, fallbackSelf);
+}
+/** memberRef among members read before the unit of work (membersOf). */
+export function memberIn(ms: readonly Member[], a: Actor, v: { id?: unknown; name?: unknown }, fallbackSelf = true): { id: string; name: string } {
+  const id = str(v.id, 100); const name = txt(v.name, 80).toLowerCase();
   const m = (id && ms.find((x) => x.id === id)) || (name && ms.find((x) => x.name.toLowerCase() === name)) || null;
   if (m) return { id: m.id, name: m.name };
   if (!id && !name && fallbackSelf) return { id: a.id, name: a.name };

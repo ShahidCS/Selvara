@@ -21,7 +21,7 @@ import { MFA_RESET_TTL_H, VENDOR_CRITICAL_TTL_H, VENDOR_FINDING_SEVS, VENDOR_OUT
 import { reasonBlock } from "@/lib/rules";
 import seed from "@/data/trustSeed.json";
 import type { Deps } from "../types";
-import { approvalsView, invalid, membersOf, missing, nameTakenIn, ok, refuse, stepUp, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
+import { approvalsView, invalid, membersOf, missing, nameTakenIn, namesOf, ok, refuse, stepUp, str, sweepApprovals, txt, wsRoute, type Member, type WsHelpers } from "./common";
 import { pendingOf, registerFourEyes } from "./foureyes";
 import type { VendorRequest } from "./insight";
 import type { Actor, Rec, WsTx } from "./store";
@@ -142,23 +142,30 @@ registerFourEyes(VENDOR_MFA_RESET, { mod: "vendors", stepUp: true, apply: async 
   if (!(await resetContactMfa(t, email))) invalid("This contact has no authenticator app to reset any more. Reject this request.");
   await t.audit("vendor.portal.mfa.reset_approved", `${who}; requested by ${a.requestedByName}; approved by ${by}; request ${a.id}`, "Vendor");
   await t.audit("vendor.portal.mfa.reset", `${who}: authenticator app and recovery codes removed, open portal sessions ended; they add an app at their next sign-in; request ${a.id}`, "Vendor");
-  // the contact is told (no secret, no link): as for a member's reset, sent last in the approval's unit of work; a mail failure never undoes it
-  await sendMail(d, email, { t: "vendor-mfa-reset", company: qs[0].customer }, { tenantId: t.actor.tenantId, actor: "System", ip: "system" });
+  // the contact is told (no secret, no link): as for a member's reset, once the approval's unit of work has committed (its log entry is
+  // written on another connection: connGuard.ts); a mail failure never undoes it
+  const company = qs[0].customer; const tenantId = t.actor.tenantId;
+  return () => sendMail(d, email, { t: "vendor-mfa-reset", company }, { tenantId, actor: "System", ip: "system" });
 }, closed: async (t, a, how, reason) => {
   const who = `Vendor contact ${maskEmail(String(a.payload.email ?? ""))} (${String(a.payload.vendors ?? "")})`;
   await t.audit(how === "rejected" ? "vendor.portal.mfa.reset_rejected" : "vendor.portal.mfa.reset_withdrawn", `${who}; request ${a.id}${reason ? `; reason: ${reason}` : ""}`, "Vendor");
 } });
 
+/** The company's name as a vendor sees it. The directory takes its own connection: read it before a unit of work (connGuard.ts). */
+const companyName = async (d: Deps, a: Actor) => (await d.dir.companiesOf(a.id)).find((m) => m.company.id === a.tenantId)?.company.name ?? "your customer";
+
 export function vendorRoutes(h: WsHelpers) {
   const tx = <T,>(d: Deps, c: { actor: Actor }, w: (t: WsTx) => Promise<T>) => d.ws.tx(c.actor, d.now(), w);
-  const manage = (fn: (d: Deps, t: WsTx, rec: Rec<Vendor>, b: Record<string, unknown>, p: string[]) => Promise<unknown>) => wsRoute(h, "vendors", async (d, r, c) => {
+  /** `people`: the company's members and its name (`pre`), read before the unit of work (connGuard.ts) for the actions that need them. */
+  const manage = (fn: (d: Deps, t: WsTx, rec: Rec<Vendor>, b: Record<string, unknown>, p: string[], pre: { ms: Member[]; company: string }) => Promise<unknown>, opts: { people?: boolean } = {}) => wsRoute(h, "vendors", async (d, r, c) => {
     refuse(vendorManageBlock(c.actor.role));
-    return tx(d, c, async (t) => { await sweepApprovals(t, VENDOR_KINDS); const rec = await load(t, r.path[2]); return ok({ ok: true, ...((await fn(d, t, rec, r.body, r.path)) as object) }); });
+    const pre = opts.people ? { ms: await membersOf(d, c.actor), company: await companyName(d, c.actor) } : { ms: [], company: "" };
+    return tx(d, c, async (t) => { await sweepApprovals(t, VENDOR_KINDS); const rec = await load(t, r.path[2]); return ok({ ok: true, ...((await fn(d, t, rec, r.body, r.path, pre)) as object) }); });
   });
 
-  const data = wsRoute(h, "vendors", async (d, _r, c) => ok(await tx(d, c, async (t) => {
+  const data = wsRoute(h, "vendors", async (d, _r, c) => { const ms = await membersOf(d, c.actor); return ok(await tx(d, c, async (t) => { // ms: before the unit of work (connGuard.ts)
     await sweepApprovals(t, VENDOR_KINDS);
-    const ms = await membersOf(d, c.actor); const names = new Map(ms.map((m) => [m.id, m.name]));
+    const names = namesOf(ms);
     const pending = await pendingOf(t, VENDOR_KINDS); const today = day(t.now); const manager = !vendorManageBlock(c.actor.role);
     return {
       vendors: (await t.list<Vendor>("vendor")).map((x) => vendorView(x.data, today, pending)),
@@ -171,7 +178,7 @@ export function vendorRoutes(h: WsHelpers) {
       portalContacts: manager ? await portalContacts(t, pending) : [],
       approvals: await approvalsView(t, VENDOR_KINDS, names),
     };
-  })));
+  })); });
   const reqApprove = wsRoute(h, "vendors", async (d, r, c) => {
     refuse(vendorManageBlock(c.actor.role));
     return tx(d, c, async (t) => {
@@ -307,12 +314,11 @@ export function vendorRoutes(h: WsHelpers) {
     return { changed: true, pending: true, name: v.name, from: v.tier, to };
   });
   /** Sends the company's vendor questionnaire to the vendor's contact (a member with the Vendor role). */
-  const sendQ = manage(async (d, t, rec, b) => {
-    const v = rec.data; const ms = await membersOf(d, t.actor);
+  const sendQ = manage(async (_d, t, rec, b, _p, { ms, company }) => {
+    const v = rec.data;
     const contact = ms.find((m) => m.id === str(b.contactId, 100) && m.role === "vendor");
     if (!contact) invalid("Choose the vendor's contact. Invite them in Team & Rules with the Vendor role first.");
     if (await waitingFor(t, v.id)) invalid("A questionnaire is already waiting for this vendor's answers.");
-    const company = (await d.dir.companiesOf(t.actor.id)).find((m) => m.company.id === t.actor.tenantId)?.company.name ?? "your customer";
     const id = `VQ-${await t.next("vendor-questionnaire", 0)}`;
     await t.insert("vendor-questionnaire", id, { id, vendorId: v.id, vendor: v.name, contact: contact!.name, contactId: contact!.id, customer: company,
       questions: seed.VENDOR_Q.map((x) => ({ q: x.q, required: x.required })), answers: seed.VENDOR_Q.map(() => ""), status: "Sent", sentBy: t.actor.name, sentById: t.actor.id, at: day(t.now) } satisfies VendorQuestionnaire);
@@ -320,7 +326,7 @@ export function vendorRoutes(h: WsHelpers) {
     await t.audit("vendor.questionnaire.sent", `${v.name} to ${contact!.name} (${id})`, "Vendor");
     await t.notify(contact!.id, `${t.actor.name} sent you the security questionnaire for ${v.name}.`);
     return { name: v.name, id };
-  });
+  }, { people: true });
   /** Sends the vendor assessment to a contact's work email: they answer in the standalone vendor portal (server/vendorportal.ts). Needs email. */
   const sendQByEmail = wsRoute(h, "vendors", async (d, r, c) => {
     refuse(vendorManageBlock(c.actor.role));
@@ -328,10 +334,10 @@ export function vendorRoutes(h: WsHelpers) {
     const email = str(r.body.email, 254).toLowerCase(); if (!isEmail(email)) invalid("Enter the contact's work email.");
     const block = workEmailBlock(email); if (block) invalid(block);
     const dueIn = Math.round(Number(r.body.dueDays ?? 14)); if (!(dueIn >= 3 && dueIn <= 60)) invalid("Choose a due date 3 to 60 days ahead.");
+    const company = await companyName(d, c.actor); // read before the unit of work (connGuard.ts)
     const out = await tx(d, c, async (t) => {
       const rec = await load(t, r.path[2]); const v = rec.data;
       if (await waitingFor(t, v.id)) invalid("A questionnaire is already waiting for this vendor's answers.");
-      const company = (await d.dir.companiesOf(t.actor.id)).find((m) => m.company.id === t.actor.tenantId)?.company.name ?? "your customer";
       const id = `VQ-${await t.next("vendor-questionnaire", 0)}`; const { portal, token } = newPortal(email, day(t.now + dueIn * 86_400_000), t.now);
       const q: PortalQuestionnaire = { id, vendorId: v.id, vendor: v.name, contact: email, contactId: "", customer: company, questions: PORTAL_QUESTIONS.map((x) => ({ q: x.text, required: x.critical })),
         answers: PORTAL_QUESTIONS.map(() => ""), status: "Sent", sentBy: t.actor.name, sentById: t.actor.id, at: day(t.now), portal };

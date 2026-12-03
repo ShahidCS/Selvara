@@ -21,10 +21,11 @@ import { PREFILL_FORMS, checkValues } from "@/lib/prefill";
 import { AiUnavailable, type AiClient } from "../claude";
 import type { ApprovalRow } from "../directory";
 import type { Deps } from "../types";
-import { addAssistantSignal, ensureAssistantSystem, type AiSystem } from "./ai";
-import { approvalsView, invalid, membersOf, missing, modAllowed, ok, refuse, str, sweepApprovals, sweepDue, txt, wsRoute, type WsHelpers } from "./common";
+import { addAssistantSignal, assistantSystem, ensureAssistantSystem } from "./ai";
+import { approvalsView, invalid, membersOf, missing, modAllowed, namesOf, ok, refuse, str, sweepApprovals, sweepDue, txt, wsRoute, type Member, type WsHelpers } from "./common";
 import { pendingOf, registerFourEyes } from "./foureyes";
 import type { Actor, Rec, WsTx } from "./store";
+import type { Where } from "./fields";
 
 export const SETTINGS_KINDS = ["ai.enable", "ai.mask"];
 export const AGENT_KINDS = ["assistant.agent.enable", "assistant.agent.autonomy", "assistant.agent.recertify", "assistant.mcp.grant"];
@@ -60,8 +61,10 @@ async function saveSettings(t: WsTx, patch: Partial<AiSettings>, what: string, b
 async function aiBlock(d: Deps, t: WsTx, s: AiSettings): Promise<string | null> {
   if (!d.ai) return "AI is not set up on this deployment yet: the platform operator adds the AI provider's key on the server.";
   if (!s.enabled) return "AI is off for your company. A company admin can turn it on in AI Assistant, Settings (a second admin approves).";
-  // the AI register governs the Assistant too: archived, Blocked or confirmed Prohibited stops every request
-  const sys = (await t.list<AiSystem>("ai-system")).find((x) => x.data.builtin === "assistant")?.data;
+  // the AI register governs the Assistant too: archived, Blocked or confirmed Prohibited stops every request. Its record that is not
+  // archived governs (turning AI on again registers it anew, the archived one stays for the trail); none: it is archived. Paging: a
+  // targeted read, however many AI systems there are.
+  const sys = (await assistantSystem(t))?.data;
   if (!sys || sys.status === "Archived") return "The AI Assistant is archived in the AI register. Turn AI off and on again to register it anew.";
   if (sys.guardrail === "Blocked" || (sys.euState.state === "Confirmed" && sys.euClass === "Prohibited")) return `The AI Assistant is blocked in the AI register (${sys.id}: guardrail ${sys.guardrail}, ${sys.euClass}).`;
   return null;
@@ -96,9 +99,13 @@ function partsOf(ref: string, data: Record<string, unknown>, prefix = ""): PiiPa
   }
   return out;
 }
-/** Names of the company's people (members and contractors): a name in a request is personal data. */
-async function peopleNames(d: Deps, t: WsTx, a: Actor) {
-  return [...(await membersOf(d, a)).map((m) => m.name), ...(await t.list<{ name: string }>("contractor")).map((x) => x.data.name)];
+/** Names of the company's people (members, read before the unit of work, and contractors): a name in a request is personal data. Paging:
+ *  every contractor, a batch at a time (never the oldest 5,000 of a list); more than the scan's maximum refuses the request (WsTooLarge)
+ *  rather than send a name unchecked. */
+async function peopleNames(t: WsTx, members: readonly Member[]) {
+  const names = members.map((m) => m.name);
+  await t.scan<{ name: string }>("contractor", {}, (b) => { for (const x of b) names.push(x.data.name); }, { batch: 1000 });
+  return names;
 }
 /** A record as the model reads it: each value masked first (masking JSON text would miss a name split over lines), and "<" escaped so a
  *  record cannot close the <records> block and pose as instructions. */
@@ -172,22 +179,28 @@ async function sweepCerts(t: WsTx) {
   });
 }
 async function grantOf(t: WsTx, server: string) { return (await t.get<{ status: string }>("mcp-grant", server))?.data.status === "Granted"; }
-/** What an agent's trigger reads: its records (projected) and who would be told (owners by member id, never sent to the model). */
-async function triggerRecords(d: Deps, t: WsTx, a: Agent) {
+/** What an agent's trigger reads: its records (projected) and who would be told (owners by member id, never sent to the model). Paging:
+ *  every record of the kind (a reviewed field narrows the read where there is one), oldest first, a batch at a time until RECORDS_MAX are
+ *  taken; the weekly figures are counted over every record. Never the oldest 5,000 of a list; more than the scan's maximum is refused. */
+async function triggerRecords(t: WsTx, a: Agent, members: readonly Member[]) {
   const items: { ref: string; data: Record<string, unknown> }[] = []; const to = new Set<string>();
   const add = (ref: string, data: Record<string, unknown>, owner?: string) => { if (items.length < RECORDS_MAX) { items.push({ ref, data: project(data) }); if (owner) to.add(owner); } };
-  if (a.trigger === "Control fails") for (const x of await t.list<Record<string, string>>("control")) { if (/fail/i.test(x.data.status ?? "")) add(x.id, x.data, x.data.ownerId); }
-  if (a.trigger === "Risk updated") for (const x of await t.list<Record<string, unknown>>("risk")) { const r = x.data as { status: string; rl: number; ri: number; ownerId: string }; if (r.status !== "Closed" && r.rl * r.ri >= 12) add(x.id, x.data, r.ownerId); }
-  if (a.trigger === "Evidence overdue") for (const x of await t.list<Record<string, unknown>>("evidence")) { const e = x.data as { review?: { status: string }; updated?: string; byId: string }; if (e.review?.status === "Rejected" || (e.review?.status === "Pending review" && String(e.updated ?? "") < isoDayOf(t.now - 14 * DAY))) add(x.id, x.data, e.byId); }
-  if (a.trigger === "On new questionnaire") for (const x of await t.list<Record<string, unknown>>("questionnaire")) { const q = x.data as { status: string; ownerId?: string; byId?: string }; if (!/complete|submitted/i.test(q.status ?? "")) add(x.id, x.data, q.ownerId ?? q.byId); }
+  /** The trigger's rule decides each record, as before; the scan stops once RECORDS_MAX are taken. */
+  const take = <T,>(kind: string, where: Where, pick: (x: Rec<T>) => void) =>
+    t.scan<T>(kind, where, (b) => { for (const x of b) { if (items.length >= RECORDS_MAX) return false; pick(x); } return items.length < RECORDS_MAX; });
+  if (a.trigger === "Control fails") await take<Record<string, string>>("control", {}, (x) => { if (/fail/i.test(x.data.status ?? "")) add(x.id, x.data, x.data.ownerId); });
+  if (a.trigger === "Risk updated") await take<Record<string, unknown>>("risk", { status: { not: "Closed" } }, (x) => { const r = x.data as { status: string; rl: number; ri: number; ownerId: string }; if (r.status !== "Closed" && r.rl * r.ri >= 12) add(x.id, x.data, r.ownerId); });
+  if (a.trigger === "Evidence overdue") await take<Record<string, unknown>>("evidence", { reviewStatus: { in: ["Rejected", "Pending review"] } }, (x) => { const e = x.data as { review?: { status: string }; updated?: string; byId: string }; if (e.review?.status === "Rejected" || (e.review?.status === "Pending review" && String(e.updated ?? "") < isoDayOf(t.now - 14 * DAY))) add(x.id, x.data, e.byId); });
+  if (a.trigger === "On new questionnaire") await take<Record<string, unknown>>("questionnaire", {}, (x) => { const q = x.data as { status: string; ownerId?: string; byId?: string }; if (!/complete|submitted/i.test(q.status ?? "")) add(x.id, x.data, q.ownerId ?? q.byId); });
   if (a.trigger === "On schedule (weekly)") {
-    const count = async (kind: string, f: (x: Record<string, unknown>) => boolean) => (await t.list<Record<string, unknown>>(kind)).filter((x) => f(x.data)).length;
+    let controls = 0, controlsFailing = 0, openRisks = 0, highRisks = 0;
+    await t.scan<Record<string, unknown>>("control", {}, (b) => { for (const x of b) { controls++; if (/fail/i.test(String(x.data.status))) controlsFailing++; } }, { batch: 1000 });
+    await t.scan<Record<string, unknown>>("risk", { status: { not: "Closed" } }, (b) => { for (const x of b) { openRisks++; if (Number(x.data.rl) * Number(x.data.ri) >= 12) highRisks++; } }, { batch: 1000 });
     items.push({ ref: "Posture figures", data: {
-      controls: await count("control", () => true), controlsFailing: await count("control", (x) => /fail/i.test(String(x.status))),
-      openRisks: await count("risk", (x) => x.status !== "Closed"), highRisks: await count("risk", (x) => x.status !== "Closed" && Number(x.rl) * Number(x.ri) >= 12),
-      openIssues: await count("issue", (x) => x.status !== "Closed"), evidenceAwaitingReview: await count("evidence", (x) => (x.review as { status?: string })?.status === "Pending review"),
+      controls, controlsFailing, openRisks, highRisks,
+      openIssues: await t.count("issue", { status: { not: "Closed" } }), evidenceAwaitingReview: await t.count("evidence", { reviewStatus: "Pending review" }),
     } });
-    for (const m of await membersOf(d, t.actor)) if (m.role === "admin") to.add(m.id);
+    for (const m of members) if (m.role === "admin") to.add(m.id);
   }
   return { items, to: [...to].filter(Boolean) };
 }
@@ -242,9 +255,9 @@ export function assistantRoutes(h: WsHelpers) {
   const loadAgent = async (t: WsTx, id: unknown) => (await t.get<Agent>("agent", str(id, 20))) ?? missing("Agent");
   const runs = async (t: WsTx) => (await t.list<Run>("agent-run")).map((x) => x.data);
 
-  const data = wsRoute(h, "assistant", async (d, _r, c) => ok(await tx(d, c, async (t) => {
+  const data = wsRoute(h, "assistant", async (d, _r, c) => { const names = namesOf(await membersOf(d, c.actor)); return ok(await tx(d, c, async (t) => { // members read before the unit of work (connGuard.ts)
     await sweepApprovals(t, ALL_KINDS); await sweepCerts(t);
-    const names = new Map((await membersOf(d, c.actor)).map((m) => [m.id, m.name])); const s = await aiSettings(t); const pend = await pendingOf(t, ALL_KINDS);
+    const s = await aiSettings(t); const pend = await pendingOf(t, ALL_KINDS);
     const p = (kind: string, subject: string) => pend.find((x) => x.kind === kind && x.subject === subject)?.id;
     const allRuns = await runs(t);
     const agents = [];
@@ -260,7 +273,7 @@ export function assistantRoutes(h: WsHelpers) {
       mcp: await Promise.all(MCP_SERVERS.map(async (m) => ({ ...m, status: (await grantOf(t, m.id)) ? "Granted" : "Revoked", pendingApproval: p("assistant.mcp.grant", m.id) }))),
       approvals: await approvalsView(t, ALL_KINDS, names),
     };
-  })));
+  })); });
 
   /* settings: on needs a second admin, off is immediate; "mask then send" needs a second admin, back to blocking is immediate */
   const setAi = wsRoute(h, "assistant", async (d, r, c) => {
@@ -311,6 +324,7 @@ export function assistantRoutes(h: WsHelpers) {
     const refs = (Array.isArray(r.body.records) ? r.body.records : []).slice(0, RECORDS_MAX + 1) as { mod?: unknown; id?: unknown }[];
     if (refs.length > RECORDS_MAX) invalid(`Attach at most ${RECORDS_MAX} records.`);
     const history = (Array.isArray(r.body.history) ? r.body.history : []).slice(-HISTORY_MAX).map((x: { role?: unknown; text?: unknown }) => ({ role: x?.role === "assistant" ? "assistant" as const : "user" as const, text: txt(x?.text, 4000) })).filter((x) => x.text);
+    const members = await membersOf(d, c.actor); // names to mask, read before the unit of work (connGuard.ts)
     const prep = await tx(d, c, async (t) => {
       const s = await aiSettings(t); refuse(await aiBlock(d, t, s));
       await hourly(t, `aiq-${safeId(c.actor.id)}`, ASKS_PER_HOUR, `You can ask ${ASKS_PER_HOUR} questions an hour (blocked ones count too). Try again later.`);
@@ -321,7 +335,7 @@ export function assistantRoutes(h: WsHelpers) {
         const rec = (await t.get<Record<string, unknown>>(m.kind, id)) ?? missing(`${m.label} ${id}`);
         items.push({ ref: `${m.label} ${rec!.id}`, data: project(rec!.data) });
       }
-      const names = await peopleNames(d, t, c.actor);
+      const names = await peopleNames(t, members);
       const parts: PiiPart[] = [{ where: "your question", text: q }, ...history.map((h, i) => ({ where: `earlier ${h.role === "user" ? "question" : "answer"} ${i + 1}`, text: h.text })), ...items.flatMap((x) => partsOf(x.ref, x.data))];
       const sent = prepare(s.mode, names, parts, (m) => ({
         system: SYSTEM, refs: items.map((x) => x.ref),
@@ -360,10 +374,11 @@ export function assistantRoutes(h: WsHelpers) {
     const form = str(r.body.form, 20); const fields = PREFILL_FORMS[form as keyof typeof PREFILL_FORMS];
     if (!fields) invalid("Unknown form.");
     const text = txt(r.body.text, PREFILL_TEXT_MAX); if (!text) invalid("The document has no text.");
+    const members = await membersOf(d, c.actor); // names to mask, read before the unit of work (connGuard.ts)
     const prep = await tx(d, c, async (t) => {
       const s = await aiSettings(t); refuse(await aiBlock(d, t, s));
       await hourly(t, `aiq-${safeId(c.actor.id)}`, ASKS_PER_HOUR, `You can ask ${ASKS_PER_HOUR} questions an hour (blocked ones count too). Try again later.`);
-      const names = await peopleNames(d, t, c.actor);
+      const names = await peopleNames(t, members);
       const list = fields.map((f) => `${f.key}: ${f.label}${f.kind.type === "choice" ? ` (one of: ${f.kind.options.join(", ")})` : f.kind.type === "scale" ? " (a number 1 to 5)" : f.kind.type === "number" ? ` (a number ${f.kind.min} to ${f.kind.max})` : ""}`).join("\n");
       const sent = prepare(s.mode, names, [{ where: "the document", text }], (m) => ({
         system: PREFILL_SYSTEM, refs: [],
@@ -441,6 +456,7 @@ export function assistantRoutes(h: WsHelpers) {
   }));
   /** A run: the agent reads its trigger's records (workspace grant), the PII blocker checks them, the model drafts a note for their owners. */
   const run = wsRoute(h, "assistant", async (d, r, c) => {
+    const members = await membersOf(d, c.actor); // names to mask and the admins told, read before the unit of work (connGuard.ts)
     const prep = await tx(d, c, async (t) => {
       await sweepCerts(t);
       const s = await aiSettings(t); refuse(await aiBlock(d, t, s));
@@ -448,14 +464,14 @@ export function assistantRoutes(h: WsHelpers) {
       if (a.status !== "Active" || (await pendingOf(t, ["assistant.agent.enable"])).some((x) => x.subject === a.id)) invalid("Only an active agent can run.");
       if (!(await grantOf(t, "workspace-read"))) invalid("Grant the agents their tools first: the Selvara workspace (read) MCP grant is not in place.");
       await hourly(t, "agent-runs", RUNS_PER_HOUR, `Agents can run ${RUNS_PER_HOUR} times an hour. Try again later.`);
-      const { items, to } = await triggerRecords(d, t, a);
+      const { items, to } = await triggerRecords(t, a, members);
       const base = { agentId: a.id, agent: a.name, at: t.now, requestedBy: c.actor.name, requestedById: c.actor.id, records: items.map((x) => x.ref) };
       a.lastRunAt = t.now; await t.update("agent", rec!.id, a, rec!.version);
       if (!items.length) {
         const id = `RUN-${await t.next("agent-run", 0)}`; await t.insert("agent-run", id, { id, ...base, change: "Nothing to do: no records match the trigger", draft: "", recipients: [], decision: "No change" } satisfies Run);
         await t.audit("assistant.agent.run", `${a.name}: no records match "${a.trigger}"`, "System", false, { record: { kind: "agent", id: a.id } }); return { done: true as const, agent: a };
       }
-      const names = await peopleNames(d, t, c.actor);
+      const names = await peopleNames(t, members);
       const sent = prepare(s.mode, names, items.flatMap((x) => partsOf(x.ref, x.data)), (m) => ({
         system: SYSTEM, refs: items.map((x) => x.ref),
         messages: [{ role: "user" as const, content: `<records>\n${items.map((x) => `${x.ref}: ${recordText(x.data, m)}`).join("\n")}\n</records>\n\n${a.trigger === "On schedule (weekly)" ? "Draft a short weekly posture summary for the company admins from these figures (at most 900 characters)." : `Trigger: ${a.trigger}. Draft one short reminder (at most 600 characters) for the owners of these records: what needs attention and the next step. Refer to records by their id.`}` }],
@@ -473,6 +489,7 @@ export function assistantRoutes(h: WsHelpers) {
     let answer;
     try { answer = await (d.ai as AiClient).ask({ system: prep.sent.system, messages: prep.sent.messages, maxTokens: 2000 }); }
     catch (e) { if (!(e instanceof AiUnavailable)) throw e; await tx(d, c, (t) => t.audit("assistant.agent.run_failed", `${prep.agent.name}: ${e.message}`, "System")); return invalid(e.message); }
+    const admins = await membersOf(d, c.actor); // who is told of a proposed change, as they are once the model has answered
     return tx(d, c, async (t) => {
       const rec = await loadAgent(t, prep.agent.id); const a = rec!.data;
       // the state may have changed while the model was answering: AI turned off, the agent paused, the read grant revoked
@@ -485,7 +502,7 @@ export function assistantRoutes(h: WsHelpers) {
       await t.insert("agent-run", id, x);
       await t.audit("assistant.agent.run", `${a.name} (${id}): ${prep.sent.refs.length} records read${prep.sent.masked ? " (personal data masked)" : ""}; ${answer.model}; ${answer.inputTokens} in / ${answer.outputTokens} out tokens; ${acting ? "applied (acts, logged)" : "waiting for approval"}`, "System");
       if (acting) await applyRun(t, x, a.name, `${a.name} (acting, certified by ${a.certifiedBy ?? "—"})`);
-      else for (const m of await membersOf(d, c.actor)) if (m.role === "admin" && m.id !== c.actor.id) await t.notify(m.id, `Agent ${a.name.slice(0, 60)} proposed a change (${id}); someone other than ${c.actor.name} must approve or reject it.`);
+      else for (const m of admins) if (m.role === "admin" && m.id !== c.actor.id) await t.notify(m.id, `Agent ${a.name.slice(0, 60)} proposed a change (${id}); someone other than ${c.actor.name} must approve or reject it.`);
       return ok({ agent: a, suggest: !acting });
     });
   });

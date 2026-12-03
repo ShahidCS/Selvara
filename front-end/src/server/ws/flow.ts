@@ -5,19 +5,20 @@
    change happens only on the final approval; an MFA reset then really resets (people.ts). */
 import { approvalBlock, reasonBlock } from "@/lib/rules";
 import { ACCESS_KINDS, grantFor, sweepAccess, type AccessRequest } from "./access";
-import { approvalsView, invalid, membersOf, missing, modAllowed, ok, refuse, stepUp, str, txt, wsRoute, type WsHelpers } from "./common";
+import { approvalsView, invalid, membersOf, missing, modAllowed, namesOf, ok, refuse, stepUp, str, txt, wsRoute, type WsHelpers } from "./common";
 import { actsAs } from "./delegation";
 import { approvalRecord } from "./structured";
-import { PEOPLE_KINDS, applyMfaReset, endSessions, offboardIn, sweepPeople } from "./people";
+import { PEOPLE_KINDS, applyMfaReset, endSessions, mailMfaReset, offboardIn, sweepPeople } from "./people";
 import type { Actor } from "./store";
 
 const KINDS = [...PEOPLE_KINDS, ...ACCESS_KINDS];
 const VERB: Record<string, string> = { "mfa-reset-member": "person.mfa.reset", offboard: "person.offboard" };
 
 export function flowRoutes(h: WsHelpers) {
-  const list = wsRoute(h, "people", async (d, _r, c) => ok(await d.ws.tx(c.actor, d.now(), async (t) => {
-    await sweepPeople(t); return approvalsView(t, PEOPLE_KINDS, new Map((await membersOf(d, c.actor)).map((m) => [m.id, m.name])));
-  })));
+  const list = wsRoute(h, "people", async (d, _r, c) => {
+    const names = namesOf(await membersOf(d, c.actor)); // read before the unit of work (connGuard.ts)
+    return ok(await d.ws.tx(c.actor, d.now(), async (t) => { await sweepPeople(t); return approvalsView(t, PEOPLE_KINDS, names); }));
+  });
   const decide = wsRoute(h, null, async (d, r, c) => {
     const me: Actor = c.actor; const id = str(r.path[2], 60); const decision = r.path[3];
     if (!["approve", "reject", "withdraw"].includes(decision)) return missing("Action");
@@ -73,8 +74,11 @@ export function flowRoutes(h: WsHelpers) {
         await grantFor(t, rq.data, `request ${rq.id}`);
         await t.audit("access.request.approved", `${rq.data.user} → ${rq.data.system}; two approvers: ${me.name}, ${a.payload.firstApprover}`, "Access");
       } else if (a.kind === "mfa-reset-member") {
-        // applied before this unit of work commits: if it fails, the decision is undone too and can be made again (the reset is idempotent)
-        await applyMfaReset(d, me.tenantId, String(a.payload.personId));
+        // applied before this unit of work commits: if it fails, the decision is undone too and can be made again (the reset is idempotent);
+        // the email goes once the decision has committed (its log entry is written on another connection: connGuard.ts)
+        const personId = String(a.payload.personId);
+        await applyMfaReset(d, personId);
+        after = () => mailMfaReset(d, me.tenantId, personId).catch(() => undefined); // never fails the committed decision (sendMail logs its own failures)
         await t.audit("person.mfa.reset", `${a.payload.person}; approved by ${by}${as.onBehalfOf ? ` (${me.name} on behalf of ${as.onBehalfOf}, by delegation)` : ""}; ticket ${a.payload.ticket}; effects applied: sessions revoked, factors removed, user notified, re-enrolment forced, recovery codes invalidated`, "Access", false, behalf);
       } else if (a.kind === "offboard") {
         const p = { id: String(a.payload.personId), name: String(a.payload.person), member: a.payload.member !== false };

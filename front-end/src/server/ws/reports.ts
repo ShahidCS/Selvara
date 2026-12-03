@@ -13,7 +13,7 @@ import type { Issue } from "./issues";
 import type { AccessReview } from "./access";
 import type { Grant } from "./people";
 import type { Risk } from "./risk";
-import { approvalsView, invalid, membersOf, missing, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
+import { approvalsView, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
 import { pendingOf } from "./foureyes";
 import type { Actor, WsTx } from "./store";
 
@@ -77,11 +77,13 @@ async function generate(t: WsTx, name: string): Promise<{ fileName: string; type
 
 export function reportRoutes(h: WsHelpers) {
   const tx = <T,>(d: Deps, c: { actor: Actor }, w: (t: WsTx) => Promise<T>) => d.ws.tx(c.actor, d.now(), w);
-  const data = wsRoute(h, "reports", async (d, _r, c) => ok(await tx(d, c, async (t) => {
-    await sweepApprovals(t, REPORT_KINDS);
-    const names = new Map((await membersOf(d, c.actor)).map((m) => [m.id, m.name]));
-    return { reports: REPORT_CATALOGUE, schedules: (await t.list<Schedule>("report-schedule")).map((x) => x.data).reverse(), approvals: await approvalsView(t, REPORT_KINDS, names) };
-  })));
+  const data = wsRoute(h, "reports", async (d, _r, c) => {
+    const names = namesOf(await membersOf(d, c.actor)); // read before the unit of work (connGuard.ts)
+    return ok(await tx(d, c, async (t) => {
+      await sweepApprovals(t, REPORT_KINDS);
+      return { reports: REPORT_CATALOGUE, schedules: (await t.list<Schedule>("report-schedule")).map((x) => x.data).reverse(), approvals: await approvalsView(t, REPORT_KINDS, names) };
+    }));
+  });
   const gen = wsRoute(h, "reports", async (d, r, c) => {
     refuse(reportRoleBlock(c.actor.role));
     const name = txt(r.body.name, 120); if (!REPORT_CATALOGUE.some((x) => x.name === name)) invalid("Choose a report from the list.");

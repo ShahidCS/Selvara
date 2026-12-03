@@ -1463,7 +1463,7 @@
         },
         {
           "file": "front-end/src/server/ws/policies.ts",
-          "find": "const out = (await membersOf(d, me)).filter((m) => !acked.has(m.id));",
+          "find": "const out = everyone.filter((m) => !acked.has(m.id));",
           "what": "reminder recipients"
         },
         {

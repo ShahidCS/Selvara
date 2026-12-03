@@ -18,7 +18,7 @@ import { isoDayOf, roleBlock } from "@/lib/rulesWs";
 import type { ApprovalRow } from "../directory";
 import type { Deps } from "../types";
 import { registerFourEyes, pendingOf } from "./foureyes";
-import { approvalsView, invalid, memberRef, membersOf, missing, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
+import { approvalsView, invalid, memberIn, memberRef, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type Member, type WsHelpers } from "./common";
 import { createIssueIn } from "./issues";
 import { createRiskIn } from "./risk";
 import { WsConflict, type Actor, type Rec, type WsTx } from "./store";
@@ -101,9 +101,14 @@ export function aiOwnerChanged(a: AiSystem, to: { id: string; name: string }) {
   a.owner = to.name; a.ownerId = to.id;
 }
 
+/** The company's built-in AI Assistant in the AI register: its record that is not archived (an archived one is replaced when AI is turned on
+ *  again), or null. Paging: a targeted read, however many AI systems there are (never the oldest 5,000 of a list). */
+export async function assistantSystem(t: WsTx): Promise<Rec<AiSystem> | null> {
+  return (await t.find<AiSystem>("ai-system", { builtin: "assistant", status: { not: "Archived" } }))[0] ?? null;
+}
 /** Adds a signal to the company's built-in AI Assistant system (the PII blocker); several on one day are counted on one signal. */
 export async function addAssistantSignal(t: WsTx, s: { sev: AiSignal["sev"]; source: string; text: string; rec: string }) {
-  const rec = (await t.list<AiSystem>("ai-system")).find((x) => x.data.builtin === "assistant" && x.data.status !== "Archived"); if (!rec) return;
+  const rec = await assistantSystem(t); if (!rec) return;
   const a = rec.data; const day = isoDayOf(t.now);
   const same = a.signals.find((x) => x.status === "Open" && x.day === day && x.source === s.source && x.text === s.text);
   if (same) { same.count = (same.count ?? 1) + 1; same.at = t.now; }
@@ -113,7 +118,7 @@ export async function addAssistantSignal(t: WsTx, s: { sev: AiSignal["sev"]; sou
 }
 /** Registers the AI Assistant itself in the AI register when a company turns AI on (once): it is an AI system the company now uses. */
 export async function ensureAssistantSystem(t: WsTx, owner: { id: string; name: string }, model: string) {
-  if ((await t.list<AiSystem>("ai-system")).some((x) => x.data.builtin === "assistant" && x.data.status !== "Archived")) return; // an archived one is replaced
+  if (await assistantSystem(t)) return; // an archived one is replaced
   const id = `AI-${String(await t.next("ai-system", 0)).padStart(2, "0")}`; const today = isoDayOf(t.now);
   const a: AiSystem = {
     id, name: "Selvara AI Assistant", purpose: "Drafts answers and summaries from records a person chooses; agents suggest changes for approval.", tier: "Medium", status: "In review", owner: owner.name, ownerId: owner.id,
@@ -146,20 +151,26 @@ export function aiRoutes(h: WsHelpers) {
   const tx = <T,>(d: Deps, c: { actor: Actor }, w: (t: WsTx) => Promise<T>) => d.ws.tx(c.actor, d.now(), w);
   const load = async (t: WsTx, id: unknown) => (await t.get<AiSystem>("ai-system", str(id, 20))) ?? missing("AI system");
   /** A change to one system by someone who may manage it; archived systems are read-only. */
-  const edit = (fn: (d: Deps, t: WsTx, rec: Rec<AiSystem>, b: Record<string, unknown>, path: string[], me: Actor) => Promise<unknown>, opts: { archived?: boolean } = {}) => wsRoute(h, "ai", async (d, r, c) => tx(d, c, async (t) => {
-    const rec = await load(t, r.path[3]); refuse(manageBlock(c.actor, rec.data));
-    if (!opts.archived && rec.data.status === "Archived") invalid("This AI system is archived and read-only.");
-    const out = await fn(d, t, rec, r.body, r.path, c.actor);
-    return ok({ ok: true, ...(out as object) });
-  }));
+  /** `members`: the change picks a member, so the company's members are read before the unit of work and passed in (connGuard.ts). */
+  const edit = (fn: (d: Deps, t: WsTx, rec: Rec<AiSystem>, b: Record<string, unknown>, path: string[], me: Actor, members: Member[]) => Promise<unknown>, opts: { archived?: boolean; members?: boolean } = {}) => wsRoute(h, "ai", async (d, r, c) => {
+    const members = opts.members ? await membersOf(d, c.actor) : [];
+    return tx(d, c, async (t) => {
+      const rec = await load(t, r.path[3]); refuse(manageBlock(c.actor, rec.data));
+      if (!opts.archived && rec.data.status === "Archived") invalid("This AI system is archived and read-only.");
+      const out = await fn(d, t, rec, r.body, r.path, c.actor, members);
+      return ok({ ok: true, ...(out as object) });
+    });
+  });
   const save = (t: WsTx, rec: Rec<AiSystem>) => t.update("ai-system", rec.id, rec.data, rec.version);
 
-  const data = wsRoute(h, "ai", async (d, _r, c) => ok(await tx(d, c, async (t) => {
-    await sweepApprovals(t, AI_APPROVAL_KINDS);
-    const names = new Map((await membersOf(d, c.actor)).map((m) => [m.id, m.name]));
-    const systems = []; for (const x of await t.list<AiSystem>("ai-system")) systems.push(await view(t, x.data));
-    return { systems, shadow: (await t.list("ai-shadow")).map((x) => x.data), approvals: await approvalsView(t, AI_APPROVAL_KINDS, names) };
-  })));
+  const data = wsRoute(h, "ai", async (d, _r, c) => {
+    const names = namesOf(await membersOf(d, c.actor)); // read before the unit of work (connGuard.ts)
+    return ok(await tx(d, c, async (t) => {
+      await sweepApprovals(t, AI_APPROVAL_KINDS);
+      const systems = []; for (const x of await t.list<AiSystem>("ai-system")) systems.push(await view(t, x.data));
+      return { systems, shadow: (await t.list("ai-shadow")).map((x) => x.data), approvals: await approvalsView(t, AI_APPROVAL_KINDS, names) };
+    }));
+  });
   const register = wsRoute(h, "ai", async (d, r, c) => {
     refuse(decideBlock(c.actor, "registering an AI system"));
     const name = txt(r.body.name, 120); if (!name) invalid("Give the system a name.");
@@ -197,12 +208,12 @@ export function aiRoutes(h: WsHelpers) {
     a.name = txt(b.name, 120) || a.name; a.purpose = txt(b.purpose, 200); a.basis = txt(b.basis, 200);
     await save(t, rec); await t.audit("ai.updated", `${a.id} ${old}${old !== a.name ? ` → ${a.name}` : ""}`, CAT);
   });
-  const owner = edit(async (d, t, rec, b, _p, me) => {
-    const a = rec.data; const o = await memberRef(d, me, { id: b.ownerId, name: b.owner }, false); const from = a.owner;
+  const owner = edit(async (_d, t, rec, b, _p, me, members) => {
+    const a = rec.data; const o = memberIn(members, me, { id: b.ownerId, name: b.owner }, false); const from = a.owner;
     if (o.id === a.ownerId) invalid("That person already owns this system.");
     aiOwnerChanged(a, o); await save(t, rec); await t.audit("ai.owner.assigned", `${a.id} ${a.name}: ${from} → ${o.name}`, CAT);
     if (o.id !== me.id) await t.notify(o.id, `${me.name} made you the owner of AI system ${a.id} ${a.name.slice(0, 80)}.`);
-  });
+  }, { members: true });
   const evidence = edit(async (_d, t, rec, b) => {
     const a = rec.data; const ev = (await t.get<{ name: string }>("evidence", str(b.evidenceId, 40))) ?? invalid("Choose an evidence record from the list.");
     a.evidence = { id: ev!.id, name: ev!.data.name }; await save(t, rec); await t.audit("ai.evidence.attached", `${a.id} ${a.name}: ${ev!.id} ${ev!.data.name}`, CAT);

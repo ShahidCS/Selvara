@@ -33,6 +33,20 @@ import { useLargeText } from "@/hooks/useLargeText";
 import { useOnline } from "@/hooks/useOnline";
 import { PageBoundary } from "./PageBoundary";
 
+/** Demo: the browser checks its session (expiry, ended elsewhere) when the frame mounts and every 30 seconds. A8: the page and any open form
+ *  are read BEFORE the check, so they can be kept if the session turns out to have ended; the sign-in page then says why, and the same person
+ *  comes back to this page with the form filled in. Both checks keep why: the session can already have ended when the frame mounts (a
+ *  workspace page reloaded after the limit, or the workspace opened again from a page outside it), and that check used to sign out without
+ *  keeping it, so the sign-in page said nothing. */
+function checkDemoSession() {
+  if (!appStore.get().signedIn) { restoreSession(); return; }
+  const before = snapshot(); const cur = acct().current;
+  restoreSession();
+  if (appStore.get().signedIn) return;
+  const ss = acct().sessions.find((x) => x.id === cur);
+  keepForResume(before, ss?.revokedAt ? `revoked:${ss.revokedWhy || ""}` : ss?.expiresAt && ss.expiresAt <= Date.now() ? (ss.demo ? "demo-limit" : "limit") : "ended");
+}
+
 function Frame({ children }: { children: ReactNode }) {
   const router = useRouter(); const go = useGo(); const L = useLayer();
   const s = useApp((x) => x);
@@ -47,20 +61,10 @@ function Frame({ children }: { children: ReactNode }) {
   // the session and sent the real role and company: no redirect, no data request, no page
   const [confirmed, setConfirmed] = useState(API_MODE !== "http");
   useEffect(() => installTabKeys(), []); // arrow keys on every tab bar
-  useEffect(() => { loadPersisted(ROLES.map((r) => r.id)); if (API_MODE === "http") void confirmSession().then(setConfirmed); else { restoreSession(); loadDemoZones(); } }, []);
+  useEffect(() => { loadPersisted(ROLES.map((r) => r.id)); if (API_MODE === "http") void confirmSession().then(setConfirmed); else { checkDemoSession(); loadDemoZones(); } }, []);
   useEffect(() => {
     if (API_MODE === "http") return;
-    // A8: the page and any open form are read BEFORE the check, so they can be kept if the session turns out to have ended; the sign-in page
-    // then says why, and the same person comes back to this page with the form filled in
-    const iv = setInterval(() => {
-      if (!appStore.get().signedIn) return;
-      const before = snapshot(); const cur = acct().current;
-      restoreSession();
-      if (!appStore.get().signedIn) {
-        const ss = acct().sessions.find((x) => x.id === cur);
-        keepForResume(before, ss?.revokedAt ? `revoked:${ss.revokedWhy || ""}` : ss?.expiresAt && ss.expiresAt <= Date.now() ? (ss.demo ? "demo-limit" : "limit") : "ended");
-      }
-    }, 30_000);
+    const iv = setInterval(() => { if (appStore.get().signedIn) checkDemoSession(); }, 30_000);
     return () => clearInterval(iv);
   }, []);
   // production: a 401 from the API means the server ended the session (idle or absolute limit, or ended elsewhere)
@@ -72,7 +76,9 @@ function Frame({ children }: { children: ReactNode }) {
   // after signing in again: the kept form values go back into the same page once its form has rendered
   const path = router.asPath;
   useEffect(() => {
-    if (!s.signedIn || !confirmed) return;
+    // the store, not only this render: when the frame mounts on a session that has ended, the check above signs out and keeps why in the same
+    // commit, and this render still says signed in; reading the record here would delete what the sign-in page needs
+    if (!s.signedIn || !confirmed || !appStore.get().signedIn) return;
     const here = window.location.pathname + window.location.search;
     if (!resumeWaitsFor(here)) { if (peekResume()) clearResume(); return; }
     let tries = 0;

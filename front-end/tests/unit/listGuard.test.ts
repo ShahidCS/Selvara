@@ -18,40 +18,31 @@ const TO_MIGRATE: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   },
   "src/server/ws/access.ts": { grant: 1, "access-request": 1, "access-review": 1 }, // display: the inventory, the requests, the reviews
   "src/server/ws/ai.ts": {
-    "ai-system": 3, // check: the built-in assistant's record (signals, registration); display: the register
+    "ai-system": 1, // display: the register
     "ai-shadow": 1, // display: shadow AI
   },
   "src/server/ws/apikeys.ts": {
     "webhook-delivery": 1, // display: deliveries
     "?": 1, // display: GET /api/v1/<collection> (the company API's read of a whole collection)
   },
-  "src/server/ws/assistant.ts": {
-    "ai-system": 1, // check: the AI register governs the assistant (archived, blocked or prohibited stops it)
-    contractor: 1, // check: people's names to mask in a request
-    control: 1, risk: 1, evidence: 1, questionnaire: 1, // check: what an agent's trigger reads (at most 25 records are sent)
-    "?": 1, // check: the weekly posture figures (counts of controls, risks, issues, evidence)
-    "agent-run": 1, // display: the runs
-  },
+  "src/server/ws/assistant.ts": { "agent-run": 1 }, // display: the runs
   "src/server/ws/assurance.ts": { test: 1, control: 1 }, // display: the tests and the controls
   "src/server/ws/audits.ts": {
     "risk-snapshot": 1, // display: snapshots shared with an engagement
     "audit-package": 1, // display: evidence packages of the audit log
   },
   "src/server/ws/commitments.ts": {
-    incident: 2, // check: the active incident; display: incidents
+    incident: 1, // display: incidents
     commitment: 2, // display: commitments and their analysis
   },
   "src/server/ws/evidence.ts": { evidence: 1 }, // display: the evidence register
   "src/server/ws/evidenceRequests.ts": { "evidence-request": 1 }, // display: the requests
-  "src/server/ws/exportFlags.ts": {
-    "export-flag": 3, // check: the "allow once" sweep and lookup; display: flagged exports
-  },
+  "src/server/ws/exportFlags.ts": { "export-flag": 1 }, // display: flagged exports
   "src/server/ws/insight.ts": {
     issue: 2, risk: 2, "access-request": 1, "evidence-request": 2, evidence: 2, vendor: 1, control: 1, "export-flag": 1, // display: My Work and Overview
   },
   "src/server/ws/integrations.ts": {
-    "integration-run": 2, // check: runs pruned to the newest 200; display: runs
-    "ai-shadow": 1, "ai-system": 1, vendor: 1, // check: what discovery already knows
+    "integration-run": 1, // display: runs
     test: 1, // display: the integration's tests
   },
   "src/server/ws/issues.ts": { issue: 1 }, // display: the issues
@@ -67,7 +58,6 @@ const TO_MIGRATE: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   "src/server/ws/risk.ts": { risk: 1, "risk-snapshot": 1 }, // display: the register and its snapshots
   "src/server/ws/routes.ts": { control: 1 }, // display: the number of controls in an export's audit entry
   "src/server/ws/trust.ts": {
-    "trust-account": 1, // check: the accounts and their viewers (accountsOf)
     answer: 2, vendor: 1, control: 1, "trust-activity": 1, "trust-history": 1, // display: the page and the admin view
     "trust-request": 2, // display: requests, a member's own requests
     "trust-chat": 1, // display: questions

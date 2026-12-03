@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { DEMO_PASS, demoEmail, demoSecondStep, gotoModule, nextPush, openAs } from "./helpers";
+import { DEMO_PASS, demoEmail, demoSecondStep, gotoModule, heading, nextPush, openAs } from "./helpers";
 
 /* WS1: Account security and Delegation moved out of My Work into Settings › Your account (Profile, Security, Out of office & delegation);
    the avatar menu's "Your account" opens it; old addresses open the right section; My Work has Tasks and Policies only, with a link for
@@ -94,5 +94,47 @@ test("after a session ends, the sign-in page says why in one short sentence; the
   await p.evaluate(() => sessionStorage.setItem("selvara.resume", JSON.stringify({ path: "/ws/overview", who: "x|admin", at: Date.now(), why: "ended" })));
   await p.reload();
   await expect(p.getByRole("status").filter({ hasText: "Sign in to continue." })).toHaveText("Your session ended. Sign in to continue.");
+  await ctx.close();
+});
+
+/* The session can already have ended when the workspace frame mounts: a workspace page reloaded after the limit, or the workspace opened again
+   from a page outside it (the sign-in page, the vendor portal, the Trust Center). The frame's first check ended the session without keeping why,
+   so the sign-in page said nothing; only the 30-second check kept it. The test above jumps the clock as soon as the address changes, so it
+   failed whenever the jump came before the frame had mounted. These two put the frame's first check on an ended session every time. */
+async function signInDemo(p: import("@playwright/test").Page) {
+  await p.clock.install();
+  await p.goto("/login");
+  await p.getByLabel("Work email").fill(demoEmail("Jordan Avery"));
+  await p.getByLabel("Password", { exact: true }).fill(DEMO_PASS);
+  await p.getByRole("button", { name: "Sign in", exact: true }).click();
+  await demoSecondStep(p);
+  await p.waitForURL(/\/ws\//);
+  await expect(heading(p)).not.toHaveText("Sign in");
+}
+/** Past the demo account's 1-hour limit without running any timer: only the frame's first check can see it. */
+const pastDemoLimit = async (p: import("@playwright/test").Page) => p.clock.setSystemTime((await p.evaluate(() => Date.now())) + 61 * 60_000);
+const demoLimitWhy = "Your demo session reached its 1-hour limit. Sign in to continue.";
+
+test("a workspace page reloaded after the session's limit: the sign-in page says why", async ({ browser }, ti) => {
+  const ctx = await browser.newContext({ baseURL: ti.project.use.baseURL });
+  const p = await ctx.newPage();
+  await signInDemo(p);
+  await pastDemoLimit(p);
+  await p.reload();
+  await p.waitForURL(/\/login$/, { timeout: 30_000 });
+  await expect(p.getByRole("status").filter({ hasText: "Sign in to continue." })).toHaveText(demoLimitWhy);
+  await ctx.close();
+});
+
+test("the workspace opened again after the session ended, without a reload: the sign-in page says why", async ({ browser }, ti) => {
+  const ctx = await browser.newContext({ baseURL: ti.project.use.baseURL });
+  const p = await ctx.newPage();
+  await signInDemo(p);
+  await nextPush(p, "/trust/demo"); // a page outside the workspace (the public Trust Center): the frame and its checks are not on it
+  await expect(p.getByText("Public Trust Center")).toBeVisible();
+  await pastDemoLimit(p);
+  await nextPush(p, "/ws/overview"); // the frame mounts with the person still signed in, on a session that has ended
+  await p.waitForURL(/\/login$/, { timeout: 30_000 });
+  await expect(p.getByRole("status").filter({ hasText: "Sign in to continue." })).toHaveText(demoLimitWhy);
   await ctx.close();
 });
