@@ -811,7 +811,7 @@
       ],
       "risk": "M",
       "recommendation": "Read the delegations of the people concerned, live by their time, with a targeted read.",
-      "fixed": "Unreleased (paging phase 1b)"
+      "fixed": "v0.4.13 (#202)"
     }
   ]
 }

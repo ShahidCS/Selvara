@@ -202,4 +202,4 @@ From the [gap report](../../rbac-gap-report.md):
 
 | ID | Risk | Status | Finding |
 |---|---|---|---|
-| GAP-104 | Medium | Fixed in Unreleased (paging phase 1b) | Trust Center limits, unsubscribe links and update emails stopped at the list's limit |
+| GAP-104 | Medium | Fixed in v0.4.13 (#202) | Trust Center limits, unsubscribe links and update emails stopped at the list's limit |

@@ -1148,7 +1148,7 @@
       ],
       "risk": "H",
       "recommendation": "Read a review's whole population with a targeted read; refuse (audited) a population over the ceiling instead of freezing part of it.",
-      "fixed": "Unreleased (paging phase 1b)"
+      "fixed": "v0.4.13 (#202)"
     }
   ]
 }

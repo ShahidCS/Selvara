@@ -4,6 +4,31 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [0.4.13] - 2026-12-03
+
+A fix for the "This page didn't load" errors seen right after the v0.4.12 deploy, and paging phases 0 and 1b:
+- after a release, a tab opened before it reloads once by itself instead of showing "This page didn't load"; the expired-request sweep is bounded per request; the export-permission check no longer retries in a loop; and a new production-mode end-to-end project opens every module against the real server code (#200);
+- a log line when a list is cut at the store's limit, a measure of each module's response size, and a guard against new full-list reads (#201);
+- the remaining rules and sweeps read every record they need: Trust Center limits, unsubscribe and update emails; evidence request reminders; complete access review and risk snapshot populations; assurance status; uniqueness rules and expiry sweeps (#202; GAP-100 to GAP-108).
+
+No migration (the schema stays at 27); no new secret or setting. Deploy to staging and check `/api/system/ready` before pushing the tag.
+
+Merge this version bump before pushing the signed tag `v0.4.13`: the release workflow refuses a tag whose commit is not versioned 0.4.13.
+
+**Before approving the production release:**
+1. Nothing to run or set.
+2. **After the deploy:**
+   - `/api/system/ready` answers ready.
+   - A tab left open from before the deploy reloads once by itself when it opens a module it hadn't loaded. If it still can't, it says "Selvara has been updated", and its button reloads.
+   - The function logs may show `ws.list.capped` warnings for a company with more than 5,000 records of one kind (expected; paging phases 2 and 3 remove the cap).
+3. **Tell company admins:**
+   - **Large access reviews and risk register snapshots:** above 5,000 accounts or risks they're refused with a clear message instead of being started incomplete.
+   - **Trust Center update emails:** they now reach every subscriber, in batches. A long list can take more than one daily run until the reminder job is scheduled hourly (D9).
+4. **Recommended (owner):** turn on Vercel Skew Protection for the project, so tabs opened before a deploy keep working instead of reloading.
+5. **The findings:** GAP-100 to GAP-108 (two High) are published in the repository, as the owner decided. They're fixed by this release, so keep the window to production short.
+
+The detailed notes for each change follow.
+
 ### Fixed
 - After a release, a tab opened before it showed "This page didn't load" for every module it had not opened yet, and Retry could not help: each module is its own file named by its content, and the new deployment no longer has the earlier version's files (every workspace module changed at least one file between 0.4.11 and 0.4.12). The page now reloads itself once to get the new version and opens the module; if a module still cannot load right after that, it says "Selvara has been updated" and its button reloads. Offline, nothing reloads and Retry asks again (`src/lib/staleChunk.ts`, `features/registry.ts`).
 - Sweeping expired four-eyes requests (paging phase 1c) is bounded per request: at most 50 requests and about one second, instead of up to 500 (about 1,000 statements, from several seconds to over a minute at the database's round trip, rolled back whole on a time-out so the next request started again). Concurrent sweeps skip the requests another one is marking (`for update skip locked`) instead of waiting on them past the 8-second statement limit, and no request is marked or logged twice. Until a request is marked, every screen and decision already treats it as expired.

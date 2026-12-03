@@ -1401,7 +1401,7 @@
       ],
       "risk": "H",
       "recommendation": "Read a control's tests and evidence by containment on their controls; sweep only the records that are due.",
-      "fixed": "Unreleased (paging phase 1b)"
+      "fixed": "v0.4.13 (#202)"
     }
   ]
 }
