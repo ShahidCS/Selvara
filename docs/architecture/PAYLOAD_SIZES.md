@@ -68,3 +68,24 @@ Run of 2026-12-03 (`PAYLOAD_5000=1`):
 
 These numbers are what the screens would receive if the store's list returned everything. Today a list stops at the oldest 5,000 records of a
 kind (`WS_LIST_LIMIT`; a cut list is now logged as `ws.list.capped`), so the 5,000 column is also the most a route can send today.
+
+## Paging phase 2: one page of a list
+
+`GET /api/ws/query/<dataset>` (`front-end/src/server/ws/query.ts`) answers one page of a list (50 rows by default, 100 at most: owner
+decision 2 of phase 2) with its totals, tab counts and KPIs, so its size does not grow with the company. The same harness measures one page
+for a company admin with 5,000 records of the dataset's kind (the same synthetic shapes as above) and fails when the default page is over
+**256 KB** or the largest over 512 KB. No screen reads its list this way yet (phase 3 switches them).
+
+Run of 2026-12-03:
+
+| Route | Kind (5,000 records) | Default page (50 rows) | Largest page (100 rows) |
+|---|---|---:|---:|
+| `GET ws/query/issues` | issue | 54.1 KB | 108.0 KB |
+| `GET ws/query/evidence` | evidence | 88.4 KB | 177.0 KB |
+| `GET ws/query/risks` | risk | 83.8 KB | 167.0 KB |
+| `GET ws/query/access` | grant | 16.3 KB | 32.4 KB |
+
+Against Postgres (`front-end/tests/db/paging2.test.ts`, 50,000 issues of about 1.5 KB each in one company, with 2,000 in another and 85,000
+other records in the table): the default page of the dataset query is 78 KB and the largest 156 KB, and the query (a page and every count,
+in one read-only snapshot) answers under the 300 ms p95 budget, as the test checks on each run (run of 2026-12-03 on a shared four-core
+machine running other test suites: p95 250 ms, slowest 292 ms; most of it is one pass over the company's records of the kind for the counts).
