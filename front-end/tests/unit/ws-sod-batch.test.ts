@@ -46,6 +46,8 @@ const body = <T,>(r: Res) => r.body as T;
 const err = (r: Res) => (r.body as { error?: string }).error ?? "";
 const log = (action: string) => store.auditLog.filter((x) => x.action === action);
 const day = (n: number) => new Date(clock + n * 86400_000).toISOString().slice(0, 10);
+/** WS6: the approver opens the version (served and recorded) before deciding, and names the hash it was shown. */
+const review = async (cookie: string, id: string) => body<{ hash: string }>(await call("POST", `ws/policies/${id}/review`, {}, cookie)).hash;
 async function team() {
   const jordan = await member("jordan@acme.example", "admin", "Jordan Avery");
   const casey = await member("casey@acme.example", "admin", "Casey Morgan");
@@ -176,7 +178,7 @@ describe("Policies (GAP-016, GAP-017)", () => {
     const { jordan, casey, owen } = await team();
     const id = body<{ id: string }>(await call("POST", "ws/policies", { name: "Access policy", body: "Least privilege." }, jordan.cookie)).id;
     await call("POST", `ws/policies/${id}/submit`, { approverId: owen.id }, jordan.cookie);
-    expect((await call("POST", `ws/policies/${id}/approve`, { reason: "Reviewed against ISO 27001 A.5.15", effective: day(0) }, owen.cookie)).status).toBe(200);
+    expect((await call("POST", `ws/policies/${id}/approve`, { reason: "Reviewed against ISO 27001 A.5.15", effective: day(0), hash: await review(owen.cookie, id) }, owen.cookie)).status).toBe(200);
     expect((await call("POST", `ws/policies/${id}/owner`, { successorId: owen.id, reason: "Owen leads access management now" }, casey.cookie)).status).toBe(200);
     const p = await pol(owen.cookie, id); // the approved version named Owen as approver: it goes back to draft, so he cannot publish it
     expect(p.versions[0]).toMatchObject({ status: "Draft" }); expect(p.versions[0].approver).toBeUndefined();
@@ -188,8 +190,9 @@ describe("Policies (GAP-016, GAP-017)", () => {
     const { jordan, casey, owen } = await team();
     const id = body<{ id: string }>(await call("POST", "ws/policies", { name: "Password policy", body: "Approved text." }, jordan.cookie)).id;
     await call("POST", `ws/policies/${id}/submit`, { approverId: owen.id }, jordan.cookie);
-    await call("POST", `ws/policies/${id}/approve`, { reason: "Reviewed with the security team", effective: day(0) }, owen.cookie);
-    await call("POST", `ws/policies/${id}/publish`, {}, owen.cookie);
+    const h = await review(owen.cookie, id);
+    await call("POST", `ws/policies/${id}/approve`, { reason: "Reviewed with the security team", effective: day(0), hash: h }, owen.cookie);
+    await call("POST", `ws/policies/${id}/publish`, { hash: h }, owen.cookie);
     for (const [text, why] of [["First emergency text.", "Credential stuffing in progress, act now"], ["Second emergency text.", "Credential stuffing continues, act again"]]) {
       await call("PATCH", `ws/policies/${id}`, { name: "Password policy", body: text, note: "Emergency wording" }, jordan.cookie);
       expect((await call("POST", `ws/policies/${id}/emergency`, { reason: why }, jordan.cookie)).status).toBe(200);
@@ -204,8 +207,9 @@ describe("Policies (GAP-016, GAP-017)", () => {
     const { jordan, casey, owen } = await team();
     const id = body<{ id: string }>(await call("POST", "ws/policies", { name: "Incident policy", body: "Version one text." }, jordan.cookie)).id;
     await call("POST", `ws/policies/${id}/submit`, { approverId: owen.id }, jordan.cookie);
-    await call("POST", `ws/policies/${id}/approve`, { reason: "Reviewed with the security team", effective: day(0) }, owen.cookie);
-    expect((await call("POST", `ws/policies/${id}/publish`, {}, owen.cookie)).status).toBe(200);
+    const h = await review(owen.cookie, id);
+    await call("POST", `ws/policies/${id}/approve`, { reason: "Reviewed with the security team", effective: day(0), hash: h }, owen.cookie);
+    expect((await call("POST", `ws/policies/${id}/publish`, { hash: h }, owen.cookie)).status).toBe(200);
     await call("PATCH", `ws/policies/${id}`, { name: "Incident policy", body: "Emergency text.", note: "Contain the incident" }, jordan.cookie);
     expect((await call("POST", `ws/policies/${id}/emergency`, { reason: "Active ransomware incident, contain now" }, jordan.cookie)).status).toBe(200);
     expect((await pol(jordan.cookie, id)).body).toBe("Emergency text.");

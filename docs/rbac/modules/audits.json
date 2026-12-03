@@ -1447,7 +1447,7 @@
         },
         {
           "file": "front-end/src/server/ws/policies.ts",
-          "find": "if (what !== \"acknowledge\" && what !== \"remind\") await assertNotFrozen(d, me, \"policy\", id, `policy ${what}`);",
+          "find": "if (![\"acknowledge\", \"remind\", \"review\", \"defer\"].includes(what)) await assertNotFrozen(d, me, \"policy\", id, `policy ${what}`);",
           "what": "policies"
         },
         {

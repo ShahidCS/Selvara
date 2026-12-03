@@ -79,8 +79,9 @@ async function company() {
   // a published policy everyone must acknowledge
   const pub = body<{ id: string }>(await call("POST", "ws/policies", { name: "Clean desk", body: "Lock screens.", cycle: 12 }, jordan.cookie)).id;
   await call("POST", `ws/policies/${pub}/submit`, { approverId: owen.id }, jordan.cookie);
-  await call("POST", `ws/policies/${pub}/approve`, { reason: "Reviewed against ISO A.7.7" }, owen.cookie);
-  expect((await call("POST", `ws/policies/${pub}/publish`, {}, owen.cookie)).status).toBe(200);
+  const h = body<{ hash: string }>(await call("POST", `ws/policies/${pub}/review`, {}, owen.cookie)).hash; // WS6: opened before deciding
+  await call("POST", `ws/policies/${pub}/approve`, { reason: "Reviewed against ISO A.7.7", hash: h }, owen.cookie);
+  expect((await call("POST", `ws/policies/${pub}/publish`, { hash: h }, owen.cookie)).status).toBe(200);
   return { jordan, casey, owen, priya, ana, pol, pub, ev };
 }
 
@@ -116,7 +117,9 @@ describe("GET ws/data/actionable (WS9, D12)", () => {
   it("follows the work: a decision taken, a request submitted or a policy acknowledged leaves the list and the counts together", async () => {
     const t = await company();
     const before = await actionable(t.priya.cookie);
-    expect((await call("POST", "ws/me/acknowledgements", { policyId: t.pub }, t.priya.cookie)).status).toBe(200);
+    const read = body<{ hash: string }>(await call("POST", `ws/me/policies/${t.pub}/view`, {}, t.priya.cookie)).hash; // WS6: read first
+    expect((await actionable(t.priya.cookie)).counts.badge).toBe(before.counts.badge); // opening it is not acknowledging it
+    expect((await call("POST", "ws/me/acknowledgements", { policyId: t.pub, hash: read }, t.priya.cookie)).status).toBe(200);
     const after = await actionable(t.priya.cookie);
     expect(after.acks).toEqual([]); expect(after.counts.badge).toBe(before.counts.badge - 1);
     // Jordan decides one access request: it leaves every decider's list

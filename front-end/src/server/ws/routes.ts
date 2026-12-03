@@ -10,6 +10,7 @@ import { delegationRoutes } from "./delegation";
 import { flowRoutes } from "./flow";
 import { peopleRoutes } from "./people";
 import { policyRoutes } from "./policies";
+import { policyReadingRoutes } from "./policyReadingRoutes";
 import { riskRoutes } from "./risk";
 import { issueRoutes } from "./issues";
 import { reportRoutes } from "./reports";
@@ -57,7 +58,7 @@ export function workspaceRoutes(h: WsHelpers) {
     });
     return ok();
   });
-  return { "GET ws/members": members, "POST ws/exports": exported, ...exportRoutes(h), ...assuranceRoutes(h), ...evidenceRoutes(h), ...evidenceRequestRoutes(h), ...policyRoutes(h), ...delegationRoutes(h), ...peopleRoutes(h), ...accessRoutes(h), ...flowRoutes(h),
+  return { "GET ws/members": members, "POST ws/exports": exported, ...exportRoutes(h), ...assuranceRoutes(h), ...evidenceRoutes(h), ...evidenceRequestRoutes(h), ...policyRoutes(h), ...policyReadingRoutes(h), ...delegationRoutes(h), ...peopleRoutes(h), ...accessRoutes(h), ...flowRoutes(h),
     ...riskRoutes(h), ...issueRoutes(h), ...reportRoutes(h), ...insightRoutes(h),
     ...fourEyesRoutes(h), ...vendorRoutes(h), ...questionnaireRoutes(h), ...trustRoutes(h), ...commitmentRoutes(h), ...auditRoutes(h),
     ...aiRoutes(h), ...assistantRoutes(h), ...apiRoutes(h), ...integrationRoutes(h), ...billingWsRoutes(h), ...uploadSettingsRoutes(h), ...fileRoutes(h), ...activityRoutes(h), ...timeZoneRoutes(h) };
