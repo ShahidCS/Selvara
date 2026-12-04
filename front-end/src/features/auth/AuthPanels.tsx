@@ -144,7 +144,7 @@ export function SetPassword({ api, pfx }: { api: PanelApi; pfx: "ap" | "rp" }) {
   const sc = st.empty ? 0 : st.score;
   return (
     <>
-      {pfx === "ap" ? <Head h="Set your password" sub="Use at least 12 and up to 128 characters. A passphrase works well; spaces and any language are fine, and pasting from a password manager is welcome." /> : <Head h="Set a new password" sub="Use at least 12 and up to 128 characters. You will confirm with your authenticator before it is accepted." />}
+      {pfx === "ap" ? <Head h="Set your password" sub={`Use at least ${POLICY.minLength} and up to ${POLICY.maxLength} characters. A passphrase works well; spaces and any language are fine, and pasting from a password manager is welcome.`} /> : <Head h="Set a new password" sub={`Use at least ${POLICY.minLength} and up to ${POLICY.maxLength} characters. You will confirm with your authenticator before it is accepted.`} />}
       <form onSubmit={submit} noValidate>
         <PwField ref={r1} id={`${pfx}-pw`} label="New password" ac="new-password" value={pw} onChange={setPw} describedBy={`${pfx}-reqs`} />
         <PwField ref={r2} id={`${pfx}-pw2`} label="Confirm password" ac="new-password" value={pw2} onChange={setPw2} />

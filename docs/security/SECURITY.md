@@ -63,7 +63,7 @@ Per-module "Security notes" live in `docs/guides/checklist/<module>.md`.
 
 ## Credential policy
 Follows OWASP ASVS v4 section 2.1 and NIST SP 800-63B (contract: `docs/security/SOD_MATRIX.md` section 6; code: `src/lib/credentials.ts`, `src/services/auth.ts`, `src/data/commonPasswords.json`; sign-in gallery `/auth`; read-only policy in Team settings).
-- Length 12 to 128 characters (no truncation). No composition rules; all Unicode, spaces and passphrases allowed; NFKC normalisation. Paste and password managers allowed, show/hide toggle, no hints or security questions.
+- Length 12 to 72 characters, and at most 72 bytes in UTF-8: Supabase Auth's limit (letters with accents and other alphabets count as 2 to 4). Over-long values get an error, never a truncation. No composition rules; all Unicode, spaces and passphrases allowed; NFKC normalisation. Paste and password managers allowed, show/hide toggle, no hints or security questions.
 - Rejected: common passwords (`checkBreached`: mock = local blocklist). Breached passwords in production: **not refused yet**; Supabase leaked-password protection provides the check and is switched on before go-live (GAP-075, CONTROLS AUTH-11). The browser never sends the password or its full hash to a third party. values containing the email local part, name or company (>= 4 chars), repeated characters and simple sequences.
 - No periodic expiry and no history rule; change only on evidence of compromise. Strength feedback is advisory.
 - MFA mandatory (passkey/security key recommended, TOTP allowed; no SMS or voice); 10 single-use recovery codes shown once.

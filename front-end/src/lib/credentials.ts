@@ -1,17 +1,22 @@
 /* Credential policy (OWASP ASVS v4 2.1, NIST SP 800-63B). Contract: docs/security/SOD_MATRIX.md section 6.
- * Rules: min 12 / max 128 characters, NO composition rules, all Unicode and spaces allowed, NFKC-normalised. Rejected: common/breached
+ * Rules: min 12 / max 72 characters and at most 72 bytes in UTF-8, NO composition rules, all Unicode and spaces allowed, NFKC-normalised.
+ * 72 bytes is Supabase Auth's limit (bcrypt): it refuses a longer password, so the limit is checked here, on the value as typed (what the
+ * server sends to Supabase), and the person is told before they submit. Rejected: common/breached
  * passwords, values containing the account email local part / name / company (>= 4 chars), repeated characters and simple sequences.
  * The strength score is ADVISORY only (never a composition checklist). Pure functions: the password is never stored, logged or sent,
  * and its length is never logged. The server MUST re-enforce all of this (see docs/security/SECURITY.md "Credential policy"). */
 import common from "@/data/commonPasswords.json";
 
 export const POLICY = {
-  minLength: 12, maxLength: 128,
+  minLength: 12, maxLength: 72, maxBytes: 72,
   lockoutAttempts: 5, resetTokenMinutes: 15, recoveryCodes: 10,
   idleMinutesPrivileged: 15, idleMinutes: 30, absoluteHours: 12,
 } as const;
 export const LENGTH_COPY = `at least ${POLICY.minLength}, up to ${POLICY.maxLength} characters`;
 export const SESSION_COPY = `Sessions end after ${POLICY.idleMinutesPrivileged} minutes idle for privileged roles (${POLICY.idleMinutes} minutes otherwise) and after ${POLICY.absoluteHours} hours at most. Sensitive actions ask you to confirm again.`;
+/** A password within the character limit can still pass 72 bytes: a character outside basic Latin takes 2 to 4 bytes in UTF-8. */
+export const TOO_LONG_BYTES_MSG = `This password is too long. Letters with accents and characters from other alphabets count as 2 to 4 towards the limit of ${POLICY.maxBytes}, so use fewer characters.`;
+const utf8Len = (s: string) => new TextEncoder().encode(s).length;
 export const THROTTLED_MSG = "Too many attempts. Wait a few minutes, then try again.";
 export const RESET_ACK = "If that account exists, we have sent instructions to the email address.";
 
@@ -74,6 +79,7 @@ export function checkPassword(pw: string, ctx: PwContext = {}): PwResult {
   const n = normalisePassword(raw); const len = cpLen(n);
   if (len < POLICY.minLength) errors.push(`Use at least ${POLICY.minLength} characters.`);
   if (len > POLICY.maxLength) errors.push(`Use at most ${POLICY.maxLength} characters.`);
+  else if (utf8Len(raw) > POLICY.maxBytes) errors.push(TOO_LONG_BYTES_MSG); // measured on the value as typed: that is what Supabase Auth receives
   const common = len > 0 && isCommon(n); const trivial = len > 0 && isTrivial(n); const ctxHit = len > 0 && containsContext(n, ctx);
   if (common) errors.push("This password is on a list of common or breached passwords. Choose a different one.");
   if (trivial) errors.push("Avoid repeated characters and simple sequences.");

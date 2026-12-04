@@ -3,7 +3,7 @@
    imported only by pages/api. Schema: supabase/migrations/0001_selvara_auth.sql to 0005_team_changes.sql. */
 import { randomBytes } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { logSignInRefused, upstream } from "./errors";
+import { logSignInRefused, passwordRefusal, upstream } from "./errors";
 import type { AuthProvider, NoticeRow, PasskeyRow, Profile, RecoveryRow, SessionRow, Store, AuditRow } from "./types";
 
 const OPTS = { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } };
@@ -36,7 +36,7 @@ export class SupabaseAuth implements AuthProvider {
   async signOut(t: T) { try { await (await this.as(t)).auth.signOut({ scope: "local" }); } catch { /* already gone */ } }
   async createUser(email: string, password: string, person: string) {
     const { data, error } = await this.service().auth.admin.createUser({ email, password, email_confirm: false, user_metadata: { name: person } });
-    if (error || !data.user) throw upstream("auth.create-user", error); return data.user.id;
+    if (error || !data.user) throw passwordRefusal(error) ?? upstream("auth.create-user", error); return data.user.id; // GAP-075: a refused password is the person's to fix
   }
   async mfaEnrolled(userId: string) {
     const { data, error } = await this.service().auth.admin.mfa.listFactors({ userId }); if (error) throw upstream("auth.mfa-list", error);
@@ -77,7 +77,7 @@ export class SupabaseAuth implements AuthProvider {
     return { factorId: data.id, secret: data.totp.secret, uri: data.totp.uri, access: ses.session.access_token, refresh: ses.session.refresh_token };
   }
   async confirmUser(id: string) { const { error } = await this.service().auth.admin.updateUserById(id, { email_confirm: true }); if (error) throw upstream("auth.confirm-user", error); }
-  async setPassword(id: string, password: string) { const { error } = await this.service().auth.admin.updateUserById(id, { password }); if (error) throw upstream("auth.set-password", error); }
+  async setPassword(id: string, password: string) { const { error } = await this.service().auth.admin.updateUserById(id, { password }); if (error) throw passwordRefusal(error) ?? upstream("auth.set-password", error); }
   async sendResetEmail(email: string, redirectTo: string) { await this.anon().auth.resetPasswordForEmail(email, { redirectTo }); }
   async userOfRecovery(t: T) {
     const { data, error } = await this.anon().auth.getUser(t.access); if (error || !data.user) return null;

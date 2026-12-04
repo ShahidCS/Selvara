@@ -36,7 +36,7 @@ DEMO gallery: no backend, no session. Nothing typed here is sent, stored, logged
 
 | Topic | Old (ported from source) | New |
 |---|---|---|
-| Length | min 12, UI cap 128 by `maxLength` (silent truncation of pastes) | min 12 (hard error), max 128 accepted, no truncation: over-long values get an error. Copy: "at least 12, up to 128 characters" (V2.1.1, 2.1.2) |
+| Length | min 12, UI cap 128 by `maxLength` (silent truncation of pastes) | min 12 (hard error), max 72 characters and 72 bytes in UTF-8 accepted (Supabase Auth's limit), no truncation: over-long values get an error. Copy: "at least 12, up to 72 characters" (V2.1.1; V2.1.2 met for basic Latin, see SOD_MATRIX section 6) |
 | Composition | upper + lower + number + special required (V2.1.9 deviation) | none |
 | Characters | ASCII-only allow-list (V2.1.11 deviation) | all Unicode, spaces and passphrases; NFKC-normalised before checks |
 | Breached / common | only claimed in copy | blocklist in mock (`checkPassword`), `checkBreached` service (k-anonymity via backend in real mode) (V2.1.7) |
@@ -54,15 +54,15 @@ DEMO gallery: no backend, no session. Nothing typed here is sent, stored, logged
 **Remaining deviations from ASVS 2.1 / NIST 800-63B in the UI: none expected.** The advisory estimator is intentionally simple (not zxcvbn); the server remains authoritative.
 
 **What the real server must enforce (the UI checks are advisory UX, never the control):**
-- Re-run every rule on the received password: NFKC normalise, 12-128 length, no composition rules, blocklist, context rule using the account's real email/name/company, sequence/repeat rule.
+- Re-run every rule on the received password: NFKC normalise, 12-72 length and at most 72 bytes, no composition rules, blocklist, context rule using the account's real email/name/company, sequence/repeat rule.
 - Breach check server-side with a k-anonymity range API (hash prefix only to the third party, never the password or full hash). The client calls `GET /auth/password/breach-range/{5-hex-prefix}` on OUR backend only, which proxies and returns `{ suffixes: string[] }` (padded responses recommended).
 - Hash with Argon2id (or bcrypt / scrypt) with per-user salt, pepper in an HSM/KMS; rehash on cost upgrades. Never store, log or echo the password, its length or the previous passwords; no history table.
 - Rate limits and throttling: per account, IP and device; lockout/slow after 5 failures with identical status, body and timing for existing and unknown accounts (dummy hash for unknown emails).
 - Reset tokens: 256-bit random, stored hashed, single use, <= 15 minutes, bound to one account, older tokens voided on new request; generic "If that account exists..." response; MFA before accepting the new password; revoke all sessions after reset; notify the user (email) of the change.
 - MFA: enforce enrolment before a session is granted; no SMS/voice; TOTP secret generated and stored server-side; recovery codes generated server-side (10, hashed, single use, shown once).
 - Sessions: idle 15 min for privileged roles / 30 min otherwise, 12 h absolute, step-up for sensitive actions, cookies `__Host-` `HttpOnly; Secure; SameSite`.
-- Tenant setting `PUT /settings/credential-policy` accepts only `minLength` (integer 12-128); breach check and MFA are not configurable.
+- Tenant setting `PUT /settings/credential-policy` accepts only `minLength` (integer 12-72); breach check and MFA are not configurable.
 
 **UI-only vs API requirements:** everything here is presentation. A real implementation must: verify credentials, hash with Argon2id/bcrypt server-side, rate-limit / lock out (ASVS 2.2.1), return identical responses for existing and unknown accounts (no enumeration), issue single-use, expiring, hashed reset tokens delivered by email, enrol and verify TOTP/passkeys server-side (TOTP secret generated and stored server-side, never client-side), store recovery codes hashed, require MFA enrolment server-side before granting a session, set session cookies `HttpOnly; Secure; SameSite`, protect against CSRF, and write auth events to the audit log.
 
-**Security batch 4 (docs/rbac-gap-report.md)**: the breached-password check is not active in production yet (GAP-075, still open). The server checks the bundled common-password list only, and `GET /auth/password/breach-range/{prefix}` has no server route, so the browser's lookup fails without blocking. Owner's decision: Supabase leaked-password protection (a Pro plan feature) provides the check; it is switched on before go-live (docs/guides/SUPABASE.md section 6). CONTROLS AUTH-11 says so.
+**Security batch 4 (docs/rbac-gap-report.md)**: the breached-password check is not active in production yet (GAP-075, still open). Owner's decision: Supabase leaked-password protection (a Pro plan feature) provides the check; it is switched on before go-live (docs/guides/SUPABASE.md section 6). Supabase runs it when the server sets a password, and the server answers its refusal: a reset or a change gets a 400 that says why; a request to join or an invitation keeps its one 202 answer (codes, accounts and invitations cannot be probed with it) and the person is told by email. The browser no longer calls `GET /auth/password/breach-range/{prefix}`, a route the server never had. CONTROLS AUTH-11 says so.

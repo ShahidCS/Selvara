@@ -10,6 +10,25 @@ export class UpstreamError extends Error {
  *  with its message instead of a generic 500. */
 export class PassThrough extends Error {}
 
+/** GAP-075: Supabase Auth refused a new password under its own policy. With leaked-password protection on (docs/guides/SUPABASE.md section 6)
+ *  a password found in breach data is refused with the reason "pwned". The auth provider throws this instead of an UpstreamError, so the route
+ *  can tell the person instead of answering 500. It carries only Supabase's reasons, never the password. */
+export class PasswordRefused extends Error {
+  constructor(public readonly reasons: readonly string[]) { super("password refused"); this.name = "PasswordRefused"; }
+  get breached(): boolean { return this.reasons.includes("pwned"); }
+}
+/** Supabase Auth's weak-password refusal (supabase-js `AuthWeakPasswordError`, code "weak_password") as a PasswordRefused; null for any other error. */
+export function passwordRefusal(e: unknown): PasswordRefused | null {
+  const o = (e && typeof e === "object" ? e : {}) as { code?: unknown; name?: unknown; reasons?: unknown };
+  if (o.code !== "weak_password" && o.name !== "AuthWeakPasswordError") return null;
+  const reasons = Array.isArray(o.reasons) ? o.reasons.filter((x): x is string => typeof x === "string").slice(0, 8).map((x) => x.slice(0, 20)) : [];
+  return new PasswordRefused(reasons);
+}
+export const PASSWORD_BREACHED_MSG = "This password has appeared in a data breach, so it can't be used. Choose a different one.";
+export const PASSWORD_REFUSED_MSG = "This password wasn't accepted by the sign-in service. Choose a different one.";
+/** What the person is told: a breach is named as such; any other reason Supabase gives gets the general message. */
+export const passwordRefusedMessage = (e: PasswordRefused): string => (e.breached ? PASSWORD_BREACHED_MSG : PASSWORD_REFUSED_MSG);
+
 /** Builds an UpstreamError from a Supabase error object (Postgrest or Auth), keeping only its code, status and a redacted message. */
 export function upstream(step: string, e: unknown, status?: number): UpstreamError {
   const o = (e && typeof e === "object" ? e : {}) as { code?: unknown; status?: unknown; message?: unknown };

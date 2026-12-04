@@ -55,7 +55,7 @@
     "Per-email, per-IP and per-device limits with growing delays (see table below)",
     "Bot check from the 3rd failure; WAF bot management at the edge",
     "Detect many emails from one IP or many IPs on one email; block and alert",
-    "Breached/common-password check at sign-up and password change (min 12, up to 128 characters, no composition rules)",
+    "Breached/common-password check at sign-up and password change (min 12, up to 72 characters and 72 bytes, no composition rules)",
     "MFA required for every account, so a correct password alone is not enough",
     "MFA codes: single use, 30-second window, 5 attempts per sign-in",
     "Owner alerted by email after repeated failures or a new-device sign-in"
