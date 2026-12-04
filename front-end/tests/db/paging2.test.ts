@@ -92,7 +92,7 @@ describe.runIf(!!URL_)("paging phase 2 (Postgres, 50,000 records)", () => {
   it("0028 is safe to run again, records schema 28, and its indexes are there and valid", async () => {
     const sql = readFileSync(path.join(MIGRATIONS, MIGRATION), "utf8");
     await admin.query(sql); await admin.query(sql);
-    expect(SCHEMA_VERSION).toBe(28);
+    expect(SCHEMA_VERSION).toBeGreaterThanOrEqual(28); // later migrations raise it (0029: trusted networks)
     expect((await admin.query("select count(*)::int as n from public.schema_version where version = 28")).rows[0].n).toBe(1);
     const idx = (await admin.query<{ name: string; valid: boolean; def: string }>(`select c.relname as name, i.indisvalid as valid, pg_get_indexdef(i.indexrelid) as def from pg_index i
       join pg_class c on c.oid = i.indexrelid where i.indrelid = 'public.ws_records'::regclass and c.relname like 'ws_records_%' order by 1`)).rows;

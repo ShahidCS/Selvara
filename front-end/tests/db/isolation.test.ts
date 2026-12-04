@@ -894,6 +894,51 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
     });
   });
 
+  describe("trusted office networks (0029, GAP-064)", () => {
+    it("are stored per company, added only by another admin's approval, read at sign-in for the person's own active companies, and checked", async () => {
+      const dir = new PgDirectory(app); const at = Date.now(); const NET = "203.0.113.0/24";
+      const log = (tenantId: string, actorId: string) => (action: string, target: string): AuditRow => ({ at, actor: "Someone", actorId, tenantId, action, target, cat: "Access", space: "ws", ip: "198.51.100.7" });
+      const ines = "00000000-0000-4000-8000-0000000000f9";
+      await admin.query("insert into auth.users (id, email) values ($1, 'ines.ruiz@a.example.test')", [ines]);
+      await admin.query("insert into public.profiles (id, email, person, status, requested_ms) values ($1, 'ines.ruiz@a.example.test', 'Ines Ruiz', 'Active', $2)", [ines, at]);
+      await admin.query("insert into public.memberships (tenant_id, user_id, role, status, created_ms) values ($1, $2, 'admin', 'Active', $3)", [A, ines, at]);
+      const mig = readFileSync(path.join(MIGRATIONS, "0029_trusted_networks.sql"), "utf8"); await admin.query(mig); await admin.query(mig); // safe to run again
+      expect((await admin.query("select count(*)::int as n from public.schema_version where version = 29")).rows[0].n).toBe(1);
+      expect(await dir.trustedNets(A, alex)).toEqual([]);
+      const ask = (by: string, id: string) => dir.requestApproval(A, by, { kind: "team-network", title: `Trust office network ${NET} (Head office)`, subject: NET, payload: { id, net: NET, label: "Head office" }, needs: 1, approverRoles: ["admin"], forbid: [], ttlMs: 3600_000 },
+        at, log(A, by)("approval.team-network.requested", `Trust office network ${NET} (Head office)`));
+      const rid = await ask(alex, "TN-db1");
+      expect(await dir.decideApproval(A, { id: alex, role: "admin" }, rid, true, "Approving my own request", at, log(A, alex))).toEqual(expect.objectContaining({ ok: false, code: 403 }));
+      expect(await dir.trustedNets(A, alex)).toEqual([]); // nothing is trusted until another admin approves
+      expect(await dir.decideApproval(A, { id: ines, role: "admin" }, rid, true, "Our head office range", at, log(A, ines))).toEqual({ ok: true, status: "Approved" });
+      expect(await dir.trustedNets(A, alex)).toEqual([{ id: "TN-db1", net: NET, label: "Head office", requestedBy: "Alex Kim", approvedBy: "Ines Ruiz", at }]);
+      // at sign-in, before a company is chosen: the networks of the person's own active companies only (row level security, 0004)
+      expect(await dir.trustedNetsOf(blair)).toEqual([NET]);
+      expect(await dir.trustedNetsOf(casey)).toEqual([]);
+      expect(await dir.trustedNetsOf(drew)).toEqual([]);
+      expect(await dir.trustedNets(B, casey)).toEqual([]);
+      expect(await app.tx(ctxB(), (q) => q.query("select trusted_nets from tenant_settings where tenant_id = $1", [A]))).toEqual([]);
+      await admin.query("update public.tenants set status = 'Suspended' where id = $1", [A]); expect(await dir.trustedNetsOf(blair)).toEqual([]);
+      await admin.query("update public.tenants set status = 'Active' where id = $1", [A]);
+      // the same network approved twice: refused when applied, and the vote is rolled back with it
+      const dup = await ask(ines, "TN-db2");
+      expect(await dir.decideApproval(A, { id: alex, role: "admin" }, dup, true, "Approving the second one", at, log(A, alex))).toEqual(expect.objectContaining({ ok: false, code: 409 }));
+      expect((await dir.approvals(A, alex)).find((x) => x.id === dup)).toMatchObject({ status: "Pending", votes: [] });
+      // removing: another company's admin can't; the company's own admin can, at once, audited in the same transaction
+      expect(await dir.removeTrustedNet(B, casey, "TN-db1", at, (n) => log(B, casey)("team.network.removed", n.net))).toBeNull();
+      expect(await dir.removeTrustedNet(A, alex, "TN-db1", at, (n) => log(A, alex)("team.network.removed", `${n.net} (${n.label})`))).toMatchObject({ id: "TN-db1", net: NET });
+      expect(await dir.trustedNetsOf(blair)).toEqual([]);
+      const acts = (await admin.query("select action from public.audit_log where tenant_id = $1 and (action like 'team.network.%' or action like 'approval.team-network.%') order by chain_n", [A])).rows.map((r) => r.action);
+      expect(acts).toEqual(["approval.team-network.requested", "approval.team-network.approved", "team.network.trusted", "approval.team-network.requested", "team.network.removed"]);
+      // the database keeps the value an array of at most 20 distinct, well-formed entries
+      const many = JSON.stringify(Array.from({ length: 21 }, (_, i) => ({ id: `TN-${i}`, net: `198.51.100.${i}`, label: "Branch" })));
+      for (const bad of ['{}', '[5]', '[{"id":"x","label":"Office","net":"203.0.113.5/24"}]', '[{"id":"x","label":"Office","net":"010.0.0.1"}]', '[{"id":"x","label":"Office","net":"10.0.0.0/16"}]',
+        '[{"label":"Office","net":"10.0.0.1"}]', '[{"id":"x","label":"","net":"10.0.0.1"}]', '[{"id":"a","label":"A","net":"10.0.0.1"},{"id":"b","label":"B","net":"10.0.0.1"}]', many])
+        expect(await code(admin.query("update public.tenant_settings set trusted_nets = $2::jsonb where tenant_id = $1", [A, bad]))).toMatch(/check constraint/);
+      await admin.query("update public.memberships set status = 'Removed' where tenant_id = $1 and user_id = $2", [A, ines]);
+    });
+  });
+
   describe("general request rate limit (0019)", () => {
     it("rate_hit counts per key in a fixed window, starts again after it, refuses bad keys, and only the service role may call it", async () => {
       const hit = async (key: string, t: number) => (await admin.query<{ n: number }>("select public.rate_hit('rate', $1, 60000, $2) as n", [key, t])).rows[0].n;

@@ -8,6 +8,7 @@
 import { adminLog } from "./adminAudit";
 import { randInt } from "./security";
 import { bumpData } from "./store";
+import { netCovers } from "./trustedNets";
 
 const MIN = 60_000; const HOUR = 60 * MIN; const DAY = 24 * HOUR;
 export const IP_POLICY = {
@@ -129,12 +130,9 @@ export function trustedNets(): TrustedNet[] {
 }
 export function saveTrustedNets() { try { localStorage.setItem(NET_KEY, JSON.stringify(trustedNets())); } catch { /* memory only */ } bumpData(); }
 export function resetTrustedNets() { NETS = []; try { localStorage.removeItem(NET_KEY); } catch { /* ignore */ } }
-/** "198.51.100.7" or "198.51.100.0/24" (only exact addresses and /24 networks, to keep an entry from covering more than one office). */
-export const NET_RE = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(\/24)?$/;
-export function validNet(v: string): boolean { const m = NET_RE.exec(v.trim()); return !!m && [1, 2, 3, 4].every((i) => Number(m[i]) <= 255) && (!m[5] || m[4] === "0"); }
-export function isTrusted(ip: string): boolean {
-  return trustedNets().some((n) => n.status === "Active" && (n.net.endsWith("/24") ? ip.startsWith(n.net.slice(0, n.net.lastIndexOf(".") + 1)) : n.net === ip));
-}
+/* The address rules are shared with the server (lib/trustedNets.ts, GAP-064). */
+export { NET_RE, validNet } from "./trustedNets";
+export function isTrusted(ip: string): boolean { return trustedNets().some((n) => n.status === "Active" && netCovers(n.net, ip)); }
 /** Lifting a block (service layer checks who may). Resets the level: the next block starts again at 5 minutes. */
 export function liftBlock(ip: string, by: string): IpRecord | null {
   const r = rec(ip); if (!r || !isBlocked(r)) return null;

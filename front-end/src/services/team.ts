@@ -6,7 +6,8 @@ import roles from "@/data/userRoles.json";
 import { DATA } from "@/lib/data";
 import { BRANDS, DEFAULT_BRAND, isBrand } from "@/lib/brand";
 import { CUSTOM_BOUNDS, acct, isPreset, ruleFor, saveAcct, validCustom } from "@/lib/accountSecurity";
-import { saveTrustedNets, trustedNets, validNet, type TrustedNet } from "@/lib/ipGuard";
+import { saveTrustedNets, trustedNets, type TrustedNet } from "@/lib/ipGuard";
+import { TRUSTED_LABEL_MAX, trustedNetBlock } from "@/lib/trustedNets";
 import { registerKind, settle } from "@/lib/approvalFlow";
 import { approvals, requestApproval } from "@/lib/approvals";
 import { wsLog } from "@/lib/audit";
@@ -214,15 +215,18 @@ export interface RetentionView { id: string; label: string; months: number; floo
 export const getRetention = () => apiFetch<RetentionView[]>("/team/retention");
 export const setRetentionMonths = (id: string, months: number, reason: string) => post<{ pending: boolean }>(`/team/retention/${encodeURIComponent(id)}`, { months, reason });
 export const retentionHold = (id: string, action: "hold" | "release", reason: string) => post<{ pending: boolean }>(`/team/retention/${encodeURIComponent(id)}/${action}`, { reason });
+/** GAP-064: the company's trusted office networks, the requests a second admin has yet to approve, and the address the server sees this browser
+ *  at (company admins; GET /team/trusted-networks). Requesting and removing one use requestTrustedNet and removeTrustedNet below. */
+export interface TrustedNetView { id: string; net: string; label: string; requestedBy: string; approvedBy: string; at: number }
+export interface TrustedNetsView { networks: TrustedNetView[]; pending: { approvalId: string; net: string; label: string; requestedBy: string; expiresAt: number }[]; yourAddress: string }
+export const getTrustedNets = () => apiFetch<TrustedNetsView>("/team/trusted-networks");
 /** A trusted office network is never blocked for failed sign-ins (accounts still lock and MFA still applies). Adding one weakens a control, so a
  *  second company admin approves it; removing one is immediate. */
 export function requestTrustedNet(netIn: string, labelIn: string) {
   return viaApi<TrustedNet>(() => {
     assertRole("add a trusted office network", "admin");
-    const net = String(netIn ?? "").trim(); const label = clampText(labelIn, 60);
-    if (!validNet(net)) throw new SodError("Enter one address (203.0.113.7) or one /24 network (203.0.113.0/24).");
-    if (label.length < 3) throw new SodError("Name the office or network.");
-    if (trustedNets().some((n) => n.net === net && n.status !== "Removed")) throw new SodError("That network is already listed.");
+    const net = String(netIn ?? "").trim(); const label = clampText(labelIn, TRUSTED_LABEL_MAX);
+    const why = trustedNetBlock(net, label, trustedNets().filter((n) => n.status !== "Removed").map((n) => n.net)); if (why) throw new SodError(why);
     const me = getActor().name;
     const n: TrustedNet = { id: "TN-" + secureHex(3).toUpperCase(), net, label, requestedBy: me, status: "Pending" };
     const ap = requestApproval({ kind: "team-network", title: `Trust office network ${net} (${label})`, subject: net, needs: 1, approverRoles: ["admin"], ttlHours: 72, domain: "ws", payload: { id: n.id, net, label } });

@@ -99,6 +99,23 @@ Owner decision 13. One new capability and one document that now matches the code
 - database (real Postgres) `isolation.test.ts`: a period of the audit log returns only entries made in it, newest first, of the session's company only;
 - e2e (production screens) `e2e/api/low-batch9b.api.spec.ts` (1): a Company Admin shares a period; an Owner sees it but can't share; the auditor reads it on request and the read is recorded.
 
+### Added: trusted office networks per company, on the server (Low findings, batch 9c)
+
+Owner decision 13. **GAP-064, Team & Rules: trusted office networks now work in production, per company.** Before, CONTROLS AUTH-07 described them as server-enforced, but the server read one platform-wide key that nothing wrote, so no network was ever trusted.
+- **Request and approval:** a Company Admin lists an exact IPv4 address or one /24 network with an office name, under Team & Rules › Sign-in protection. A different company admin approves it under Requests (`team-network`, 72 hours, a reason), and only then is it trusted. With no other admin the request is refused. Removing one is immediate.
+- **Limits:** at most 20 per company; a request waiting counts toward the limit and toward duplicates, and the approval checks both again. Addresses are written without leading zeros, as a client address is.
+- **At sign-in:** an address is trusted only for the active members of an active company that lists it. Another company's people, a removed member, a suspended company and platform staff are never exempt. Trust lifts the network block and the challenge step only: the account still locks and two-step verification still applies. Reset, re-authentication and authenticator changes use the same per-person check; a request to join stays untrusted.
+- **Recorded:** `approval.team-network.requested` and its decision, `team.network.trusted` (who requested and who approved), `team.network.removed`.
+- **Migration 0029** (`tenant_settings.trusted_nets`, schema version 29) with a check on the stored list. **Run it on staging before deploying** (the server refuses an older database). The old `settings/trusted` key is no longer read, so nothing is trusted until a company approves a network.
+- The demonstration build checks its entries with the same shared rules (`lib/trustedNets.ts`).
+
+CONTROLS AUTH-07, the SoD matrix (section 12), the Supabase guide, the Team checklist and the access-control documents are updated. Low now reads 30 open and 38 closed.
+
+**Tests:**
+- unit `lowBatch9c.test.ts` (9): request and approval by a different admin; reject, withdraw and expiry; the limit checked again at approval; removal (another company gets 404); the exemption for members only, not another company, an unknown address or platform staff; the account still locks; a trusted hosting /24 skips the challenge only for members; suspension, removal from the company and removing the network each end it; the old key trusts nobody; the shared rules;
+- database (real Postgres) `isolation.test.ts`: the migration runs twice; the requester can't approve; another admin's approval applies it; a member reads only their own companies' networks; row level security hides another company's; a suspended company's networks don't count; a duplicate approval rolls back; the stored-list check refuses bad entries;
+- e2e (production screens) `e2e/api/low-batch9c.api.spec.ts` (1): one admin requests, a second approves under Requests, the network shows as trusted, and removing it is immediate.
+
 ## [0.4.16] - 2026-12-04
 
 A breached password is answered instead of failing, passwords are at most 72 bytes, and the sign-in page says why after a reload on an ended session:

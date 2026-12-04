@@ -9,6 +9,7 @@ import { bumpData, setModState, useApp, useData, useModState } from "@/lib/store
 import * as svc from "@/services/team";
 import { ApiSupportAccess } from "./ApiSupportAccess";
 import { ApiRetention } from "./ApiRetention";
+import { ApiTrustedNetworks } from "./ApiTrustedNetworks";
 import { UploadLimit } from "./UploadLimit";
 import { ExportPermissions } from "./ExportPermissions";
 import { useTableExport } from "@/components/kit/TableExport";
@@ -183,6 +184,7 @@ function SignIn() {
         </form>
       ) : null}
       <p className="field help" id="alk-err" role="alert" style={{ color: "var(--bad-ink)", display: cerr ? "block" : "none", marginTop: 6 }}>{cerr}</p>
+      <ApiTrustedNetworks />
       <JoinDomains />
     </>
   );

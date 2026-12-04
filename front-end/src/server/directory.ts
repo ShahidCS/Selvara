@@ -4,6 +4,7 @@
    MemoryDirectory is the stand-in for the server tests. */
 import { resolveRetention, retentionDef, type RetentionSettings } from "@/lib/retention";
 import { approvalBlock, INVITE_TTL_H, withdrawBlock } from "@/lib/rules";
+import { trustedNetBlock } from "@/lib/trustedNets";
 import { guardStandIn } from "./connGuard";
 import type { Db, Tx } from "./db";
 import type { AuditRow, Store } from "./types";
@@ -18,7 +19,9 @@ export type ApprovalStatus = "Pending" | "Approved" | "Rejected" | "Withdrawn" |
 export interface ApprovalVote { by: string; byName: string; at: number; reason: string }
 /** A four-eyes request in a company (approvals and approval_votes, migration 0003). `subject` is the member's id (team-role) or email (team-invite). */
 export interface ApprovalRow { id: string; kind: string; title: string; subject: string | null; payload: Record<string, unknown>; needs: number; approverRoles: string[]; forbid: string[]; requestedBy: string; requestedByName: string; status: ApprovalStatus; createdAt: number; expiresAt: number; decidedReason?: string; votes: ApprovalVote[] }
-export interface NewApproval { kind: "team-role" | "team-invite" | "team-retention" | "team-hold"; title: string; subject: string; payload: Record<string, unknown>; needs: 1 | 2; approverRoles: string[]; forbid: string[]; ttlMs: number }
+export interface NewApproval { kind: "team-role" | "team-invite" | "team-retention" | "team-hold" | "team-network"; title: string; subject: string; payload: Record<string, unknown>; needs: 1 | 2; approverRoles: string[]; forbid: string[]; ttlMs: number }
+/** GAP-064: one of a company's trusted office networks, approved by a second company admin (migration 0029; lib/trustedNets.ts). */
+export interface TrustedNetRow { id: string; net: string; label: string; requestedBy: string; approvedBy: string; at: number }
 export type InvitationStatus = "Pending" | "Accepted" | "Revoked" | "Expired";
 export interface InvitationRow { id: string; email: string; role: string; status: InvitationStatus; invitedBy: string; createdAt: number; expiresAt: number; linkAt?: number; approvalId?: string }
 /** The result of a decision: done, or refused with the HTTP status and the reason (404 for another company's request, never 403). */
@@ -56,6 +59,13 @@ export interface Directory {
   retentionOf(tenantId: string, actorId: string): Promise<RetentionSettings>;
   /** Replaces one kind's stored entry (null removes it), with its audit entry, in one transaction. */
   setRetentionEntry(tenantId: string, actorId: string, kind: string, value: RetentionSettings[string] | null, at: number, entry: AuditRow): Promise<void>;
+  /** GAP-064: the company's trusted office networks (migration 0029). A new one is added only by an approved team-network request. */
+  trustedNets(tenantId: string, actorId: string): Promise<TrustedNetRow[]>;
+  /** The trusted networks of the active companies the person is an active member of, read at sign-in before a company is chosen (the member
+   *  policy of 0004, as lockoutsOf). */
+  trustedNetsOf(userId: string): Promise<string[]>;
+  /** Removes one at once, with its audit entry (built from the entry removed), in one transaction. Null when it is not listed. */
+  removeTrustedNet(tenantId: string, actorId: string, id: string, at: number, entry: (n: TrustedNetRow) => AuditRow): Promise<TrustedNetRow | null>;
 
   /* Role changes and invitations (slice 2c, migration 0005). */
   /** Ids of the company's active admins. */
@@ -89,7 +99,7 @@ export interface Directory {
  *  taken before the vote, so the vote and the change are undone together. */
 export class ApplyConflict extends Error {}
 /** The request kinds Team & Rules decides; other modules' requests are never decided through it. */
-export const TEAM_KINDS = ["team-role", "team-invite", "team-retention", "team-hold"];
+export const TEAM_KINDS = ["team-role", "team-invite", "team-retention", "team-hold", "team-network"];
 const INVITE_MS = INVITE_TTL_H * 3600_000;
 const facts = (a: ApprovalRow) => ({ status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) });
 /** The engine's rules, shared by both directories: who may decide (rules.ts), then expiry and state. */
@@ -189,6 +199,24 @@ export class PgDirectory implements Directory {
     await this.db.tx({ tenantId, userId: actorId }, async (q) => {
       await writeRetention(q, tenantId, actorId, kind, value, at);
       await q.query(auditSql, auditArgs(entry));
+    });
+  }
+  async trustedNets(tenantId: string, actorId: string) {
+    const r = await this.db.tx({ tenantId, userId: actorId }, (q) => q.query<{ trusted_nets: TrustedNetRow[] }>("select trusted_nets from tenant_settings where tenant_id = $1", [tenantId]));
+    return r[0]?.trusted_nets ?? [];
+  }
+  async trustedNetsOf(userId: string) {
+    const r = await this.db.tx({ tenantId: null, userId }, (q) => q.query<{ net: string }>(
+      `select distinct e ->> 'net' as net from tenant_settings s join memberships m on m.tenant_id = s.tenant_id join tenants t on t.id = s.tenant_id
+        cross join lateral jsonb_array_elements(s.trusted_nets) as e where m.user_id = $1 and m.status = 'Active' and t.status = 'Active'`, [userId]));
+    return r.map((x) => x.net);
+  }
+  async removeTrustedNet(tenantId: string, actorId: string, id: string, at: number, entry: (n: TrustedNetRow) => AuditRow) {
+    return this.db.tx({ tenantId, userId: actorId }, async (q) => {
+      const cur = await lockTrustedNets(q, tenantId); const gone = cur.find((n) => n.id === id); if (!gone) return null;
+      await writeTrustedNets(q, tenantId, actorId, cur.filter((n) => n.id !== id), at);
+      await q.query(auditSql, auditArgs(entry(gone)));
+      return gone;
     });
   }
   async setJoinDomains(tenantId: string, actorId: string, domains: string[], at: number, entry: AuditRow) {
@@ -394,7 +422,26 @@ async function applyPg(q: Tx, tenantId: string, a: ApprovalRow, at: number, log:
     const r = applyRetentionApproval(a, cur, approvers);
     await writeRetention(q, tenantId, a.requestedBy, String(p.id), r.value, at);
     await q.query(auditSql, auditArgs(log(r.action, r.target)));
+  } else if (a.kind === "team-network") {
+    const n = applyNetworkApproval(a, await lockTrustedNets(q, tenantId), approvers, at);
+    await writeTrustedNets(q, tenantId, a.requestedBy, n.value, at);
+    await q.query(auditSql, auditArgs(log(n.action, n.target)));
   } else throw new ApplyConflict("Unknown request.");
+}
+/** GAP-064: the company's trusted networks, locked for the change that follows in the same transaction. */
+const lockTrustedNets = async (q: Tx, tenantId: string) =>
+  (await q.query<{ trusted_nets: TrustedNetRow[] }>("select trusted_nets from tenant_settings where tenant_id = $1 for update", [tenantId]))[0]?.trusted_nets ?? [];
+async function writeTrustedNets(q: Tx, tenantId: string, actorId: string, value: TrustedNetRow[], at: number) {
+  await q.query(`insert into tenant_settings (tenant_id, trusted_nets, updated_by, updated_ms) values ($1, $2, $3, $4)
+    on conflict (tenant_id) do update set trusted_nets = excluded.trusted_nets, updated_by = excluded.updated_by, updated_ms = excluded.updated_ms, version = tenant_settings.version + 1`,
+    [tenantId, JSON.stringify(value), actorId, at]);
+}
+/** What an approved team-network request adds, checked again against the company's current networks (they may have changed since). */
+export function applyNetworkApproval(a: ApprovalRow, cur: TrustedNetRow[], approvers: string, at: number): { value: TrustedNetRow[]; action: string; target: string } {
+  const p = a.payload; const net = String(p.net ?? ""); const label = String(p.label ?? "");
+  const why = trustedNetBlock(net, label, cur.map((n) => n.net)); if (why) throw new ApplyConflict(`${why} Reject this request.`);
+  const added: TrustedNetRow = { id: String(p.id), net, label, requestedBy: a.requestedByName, approvedBy: approvers, at };
+  return { value: [...cur, added], action: "team.network.trusted", target: `${net} (${label}); requested by ${a.requestedByName}, approved by ${approvers}` };
 }
 /** Writes one kind's entry of a company's retention settings (null removes it). */
 async function writeRetention(q: Tx, tenantId: string, actorId: string, kind: string, value: RetentionSettings[string] | null, at: number) {
@@ -468,11 +515,18 @@ export class MemoryDirectory implements Directory {
   async setLockout(tenantId: string, _actorId: string, lockout: Lockout, _at: number, entry: AuditRow) { this.lockouts.set(tenantId, lockout); await this.store.audit(entry); }
   joinDomains = new Map<string, string[]>();
   retention = new Map<string, RetentionSettings>();
+  nets = new Map<string, TrustedNetRow[]>();
   async retentionOf(tenantId: string) { return structuredClone(this.retention.get(tenantId) ?? {}); }
   async setRetentionEntry(tenantId: string, _actorId: string, kind: string, value: RetentionSettings[string] | null, _at: number, entry: AuditRow) {
     const cur = this.retention.get(tenantId) ?? {}; if (value) cur[kind] = structuredClone(value); else delete cur[kind]; this.retention.set(tenantId, cur); await this.store.audit(entry);
   }
   async joinPolicy(tenantId: string) { return { domains: [...(this.joinDomains.get(tenantId) ?? [])], company: this.companies.get(tenantId)?.name ?? "" }; }
+  async trustedNets(tenantId: string) { return structuredClone(this.nets.get(tenantId) ?? []); }
+  async trustedNetsOf(userId: string) { return [...new Set((await this.companiesOf(userId)).flatMap((c) => (this.nets.get(c.company.id) ?? []).map((n) => n.net)))]; }
+  async removeTrustedNet(tenantId: string, _actorId: string, id: string, _at: number, entry: (n: TrustedNetRow) => AuditRow) {
+    const cur = this.nets.get(tenantId) ?? []; const gone = cur.find((n) => n.id === id); if (!gone) return null;
+    this.nets.set(tenantId, cur.filter((n) => n.id !== id)); await this.store.audit(entry(gone)); return structuredClone(gone);
+  }
   async companyStatus(tenantId: string) { return this.companies.get(tenantId)?.status ?? null; }
   async setJoinDomains(tenantId: string, _actorId: string, domains: string[], _at: number, entry: AuditRow) { this.joinDomains.set(tenantId, [...domains]); await this.store.audit(entry); }
 
@@ -508,14 +562,15 @@ export class MemoryDirectory implements Directory {
     } else if (a.kind === "team-invite") {
       if (this.invites.some((x) => x.tenantId === tenantId && x.email === p.email && x.status === "Pending")) return { ok: false, code: 409, error: "An invitation for this email is already pending. Reject this request." };
     }
-    let retention: ReturnType<typeof applyRetentionApproval> | null = null;
-    if (a.kind === "team-retention" || a.kind === "team-hold") {
-      try { retention = applyRetentionApproval(a, this.retention.get(tenantId) ?? {}, names(a, who)); }
-      catch (e) { if (e instanceof ApplyConflict) return { ok: false, code: 409, error: e.message }; throw e; }
-    }
+    let retention: ReturnType<typeof applyRetentionApproval> | null = null; let network: ReturnType<typeof applyNetworkApproval> | null = null;
+    try {
+      if (a.kind === "team-retention" || a.kind === "team-hold") retention = applyRetentionApproval(a, this.retention.get(tenantId) ?? {}, names(a, who));
+      if (a.kind === "team-network") network = applyNetworkApproval(a, this.nets.get(tenantId) ?? [], names(a, who), at);
+    } catch (e) { if (e instanceof ApplyConflict) return { ok: false, code: 409, error: e.message }; throw e; }
     a.votes.push({ by: actor.id, byName: who, at, reason }); a.status = "Approved"; a.decidedReason = reason;
     await this.store.audit(log(`approval.${a.kind}.approved`, `${a.title} (${a.id}); reason: ${reason}`));
     if (a.kind === "team-role") await this.store.audit(log("member.role.changed", `${p.name}: ${p.from} → ${p.to}; requested by ${a.requestedByName}, approved by ${approvers}`));
+    else if (network) { this.nets.set(tenantId, network.value); await this.store.audit(log(network.action, network.target)); }
     else if (retention) { const cur = this.retention.get(tenantId) ?? {}; if (retention.value) cur[String(p.id)] = retention.value; else delete cur[String(p.id)]; this.retention.set(tenantId, cur); await this.store.audit(log(retention.action, retention.target)); }
     else { const iid = await this.addInvite(tenantId, a.requestedBy, { email: String(p.email), role: String(p.role), tokenHash: null, approvalId: a.id }, at); await this.store.audit(log("member.invited", `${p.email} (${p.role}); ${iid}; requested by ${a.requestedByName}, approved by ${approvers}`)); }
     return { ok: true, status: "Approved" };

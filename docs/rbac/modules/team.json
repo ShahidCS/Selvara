@@ -372,12 +372,12 @@
     },
     {
       "q": "Which Team & Rules tabs are demonstration-only?",
-      "a": "Production shows Members, Invitations, Requests, Sign-in protection (lockout and email domains), Retention and Support access. The demonstration's Review cycles & SLAs (review cycle, risk appetite, SLAs, workspace colour, AI agent track record, trusted office networks, credential policy), Approvers & baseline (procurement gate approvers), Permissions (role matrix) and Automation rules tabs have no server routes; in production the AI agent track record is set in AI Assistant."
+      "a": "Production shows Members, Invitations, Requests, Sign-in protection (lockout, trusted office networks and email domains), Retention and Support access. The demonstration's Review cycles & SLAs (review cycle, risk appetite, SLAs, workspace colour, AI agent track record, credential policy; its trusted office networks follow the same rules as production), Approvers & baseline (procurement gate approvers), Permissions (role matrix) and Automation rules tabs have no server routes; in production the AI agent track record is set in AI Assistant."
     }
   ],
   "demoDifferences": [
     "Demo tabs Review cycles & SLAs, Approvers & baseline, Permissions and Automation rules (team-rule four-eyes) exist only in the demonstration; production replaces the member table of 8 seed people with the company's real members, invitations, requests, sign-in protection, retention and support access.",
-    "Trusted office networks (team-network four-eyes) and the credential-policy minimum length are demonstration-only; the production server has no routes for them.",
+    "The credential-policy minimum length is demonstration-only; the production server has no route for it. Trusted office networks (team-network four-eyes) work in both: the demonstration lists them under Review cycles & SLAs, production under Sign-in protection, per company (migration 0029).",
     "Demo invitations create no token and send no email; production emails a single-use hashed link.",
     "The demo Data retention tab only previews what is past its period; production stores periods and holds per company and the purge job applies them.",
     "The demo member table shows an MFA chip from seed data; production shows no MFA column in Team (People shows real MFA status)."
@@ -1095,6 +1095,59 @@
       ]
     },
     {
+      "action": "Request a trusted office network",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Request only; a different Company Admin approves it under Requests, and only then is it trusted; refused when no other admin exists. An exact IPv4 address or one /24, at most 20 per company."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const netRequest = admin(",
+          "what": "admin only; checked, then a team-network request"
+        },
+        {
+          "file": "front-end/src/server/directory.ts",
+          "find": "export function applyNetworkApproval(",
+          "what": "the approval adds it, checked again"
+        }
+      ]
+    },
+    {
+      "action": "Remove a trusted office network",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {},
+      "sources": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "\"team.network.removed\"",
+          "what": "admin only, immediate, audited"
+        }
+      ]
+    },
+    {
       "action": "Change the upload size limit",
       "extra": true,
       "cells": {
@@ -1584,17 +1637,33 @@
       "evidence": [
         {
           "file": "front-end/src/server/core.ts",
-          "find": "kvGet<string[]>(\"settings\", \"trusted\")",
-          "what": "platform-wide key, no route writes it"
+          "find": "async function trustedFor(",
+          "what": "fix: only active members of an active company that lists the address; never platform staff"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "\"POST team/trusted-networks\": netRequest",
+          "what": "fix: list, request and remove per company"
+        },
+        {
+          "file": "front-end/src/server/directory.ts",
+          "find": "export function applyNetworkApproval(",
+          "what": "fix: added only when a different company admin approves"
+        },
+        {
+          "file": "supabase/migrations/0029_trusted_networks.sql",
+          "find": "add column if not exists trusted_nets",
+          "what": "fix: stored per company"
         },
         {
           "file": "docs/security/CONTROLS.md",
           "find": "| AUTH-07 | Trusted office networks",
-          "what": "documented as enforced by the server"
+          "what": "the control, now enforced by the server"
         }
       ],
       "risk": "L",
-      "recommendation": "Mark AUTH-07 as demonstration-only in CONTROLS.md, or implement per-company trusted networks with the team-network four-eyes request."
+      "recommendation": "Mark AUTH-07 as demonstration-only in CONTROLS.md, or implement per-company trusted networks with the team-network four-eyes request.",
+      "fixed": "Unreleased (Low batch 9c: per-company trusted office networks on the server)"
     },
     {
       "id": "GAP-065",
