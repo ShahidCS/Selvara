@@ -70,6 +70,35 @@ Owner decision 13. Two role changes, and four Low findings where a document said
 - updated for the new roles: `autonomy.test.ts`, `ws-group1.test.ts`, `paging2-query.test.ts`, `ws3c-exports.test.ts`, and `files.test.ts` and `ws10-evidence-versions.test.ts` (an analyst now opens evidence files, earlier versions included);
 - e2e (production screens) `e2e/api/low-batch9a.api.spec.ts` (2): an Owner's AI Assistant has no Ask tab, Ask AI or Create agent, and Pause works; a Risk Analyst accepts evidence.
 
+### Added: auditors read the period of the audit log shared with their engagement (Low findings, batch 9b)
+
+Owner decision 13. One new capability and one document that now matches the code:
+- **GAP-071, Audit Logs: an External Auditor reads a shared period of the company audit log.** A Company Admin chooses one period (first and last day) on the engagement's "Shared with the auditor" tab. The engagement's External Auditor then reads the entries made in that period, newest first, 200 at a time:
+  - deny by default: granting access shares none of the log, and only the engagement's own auditor reads it, only while their access is live (granted and not past its end);
+  - the period is the sharer's own calendar days, from the start of the first day to the end of the last, in their time zone. The first day is on or before today, and a period is at most 3 years. The last day may be in the future, so entries keep arriving until it ends;
+  - entries whose text names another engagement (another `AUD-` id) are left out;
+  - names only, never user ids; a delegated action shows the person acted for;
+  - nothing is read until the auditor asks ("Show audit log entries"), and each page read is recorded (`audit.log.read`, with the period and the number of entries);
+  - sharing, changing and stopping are recorded (`audit.log.shared`, `audit.log.unshared`) and tell the auditor in-app; a completed engagement is locked;
+  - only a Company Admin shares: they read the whole log in Audit Logs. An Owner sees the period but can't change it. Auditors get no export.
+
+  The server reads the period with a new store query (`auditPeriod`: one company, `at_ms` in the period, by entry number). No migration. The demonstration build follows the same rules on its synthetic log.
+- **GAP-074, Security Controls:** the specification's permission matrix now says who reads the company audit log as the code does: platform staff in a support session only (read-only), Company Admins, and the engagement's auditor for the period a Company Admin shares, while access is live.
+
+`roles.json` is unchanged: auditors keep the Audits module and don't get Audit Logs. The SoD matrix (section 3), CONTROLS LOG-11, DATA_RETENTION, the checklists (Audits, Audit Logs, Security Controls) and the access-control documents are updated. Low now reads 31 open and 37 closed.
+
+**Tests:**
+- unit `lowBatch9b.test.ts` (10):
+  - the auditor reads only the period, newest first, with names; entries naming another engagement are left out;
+  - deny by default: nothing shared, another auditor, ended or expired access, and every other role;
+  - completing the engagement ends the reads and locks it;
+  - only a Company Admin shares; the period is checked; stopping is recorded and tells the auditor;
+  - the period follows the sharer's time zone (Asia/Karachi);
+  - pages of 200, older pages by entry number, each page recorded;
+  - the shared period rules, the engagement-id match, the GAP-074 matrix row, and the demonstration;
+- database (real Postgres) `isolation.test.ts`: a period of the audit log returns only entries made in it, newest first, of the session's company only;
+- e2e (production screens) `e2e/api/low-batch9b.api.spec.ts` (1): a Company Admin shares a period; an Owner sees it but can't share; the auditor reads it on request and the read is recorded.
+
 ## [0.4.16] - 2026-12-04
 
 A breached password is answered instead of failing, passwords are at most 72 bytes, and the sign-in page says why after a reload on an ended session:

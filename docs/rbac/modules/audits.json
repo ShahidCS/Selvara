@@ -251,6 +251,11 @@
       "trigger": "Finding accepted into an issue, or declined",
       "recipients": "the drafting auditor",
       "channel": "in-app"
+    },
+    {
+      "trigger": "Audit log period shared, replaced or no longer shared",
+      "recipients": "the engagement's auditor, while their access is live",
+      "channel": "in-app"
     }
   ],
   "auditEvents": [
@@ -313,6 +318,21 @@
       "event": "risk.register.snapshot.downloaded",
       "when": "a shared risk snapshot downloaded from the engagement",
       "fields": "actor, time, snapshot id, SHA-256, engagement"
+    },
+    {
+      "event": "audit.log.shared",
+      "when": "a Company Admin shares a period of the audit log (or another in its place)",
+      "fields": "actor, time, target \"AUD-nn name: audit log <from> to <to> by <admin>[ (was <from> to <to>)]\", category Audit"
+    },
+    {
+      "event": "audit.log.unshared",
+      "when": "a Company Admin stops sharing it",
+      "fields": "actor, time, target \"AUD-nn name: audit log <from> to <to> by <admin>\", category Audit"
+    },
+    {
+      "event": "audit.log.read",
+      "when": "the auditor reads a page of the shared period",
+      "fields": "actor, time, target \"AUD-nn name: N entries of <from> to <to>[ before entry n] by <auditor>\", category Audit, record the engagement"
     }
   ],
   "edgeCases": [
@@ -382,7 +402,8 @@
     "Demo lets only the auditor close an information request; production also lets management close an answered one.",
     "Demo issue from a finding is owned by the internal lead (\"Due 14d\" text); production creates a real issue owned by the accepting manager with a real due date.",
     "Demo report is built in the browser and also written to the platform (admin) log; production builds it on the server and logs it in the company log only.",
-    "Risk snapshots shared with the auditor exist only in production."
+    "Risk snapshots shared with the auditor exist only in production.",
+    "GAP-071: the demonstration shares a period of its in-browser log the same way and reads it by the entries' calendar day; production compares instants from the start of the first day to the end of the last where the admin is."
   ],
   "actions": [
     {
@@ -999,6 +1020,84 @@
           "file": "front-end/src/server/ws/audits.ts",
           "find": "\"POST ws/audits/:id/snapshots\": shareSnapshot",
           "what": "share or unshare a snapshot"
+        }
+      ]
+    },
+    {
+      "action": "Share a period of the audit log with the auditor",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Company Admins only (they read the log): one period per engagement, calendar days where they are, the first day on or before today, at most 3 years; sharing another replaces it; Stop sharing removes it. Not on a completed engagement. Recorded as audit.log.shared / audit.log.unshared; the auditor is told while their access is live. GAP-071.",
+        "owner": "Refused: an Owner manages the engagement but does not read the audit log."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "\"POST ws/audits/:id/log-share\": shareLog",
+          "what": "share route"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "refuse(roleBlock(c.actor.role, LOG_SHARE, \"admin\"));",
+          "what": "Company Admins only"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export function logPeriodBlock(from: string, to: string, today: string): string | null {",
+          "what": "the period's rules (server and screens)"
+        }
+      ]
+    },
+    {
+      "action": "Read the shared audit log period",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "C",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "auditor": "The assigned auditor, while access is live, once a period is shared: newest first, 200 entries a page, on request (nothing is read by opening the tab); entries that name another engagement are left out; names, never member ids. Each page read is recorded (audit.log.read). GAP-071.",
+        "admin": "Refused here: Company Admins read the whole log in Audit Logs.",
+        "owner": "Refused (does not read the audit log)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "\"GET ws/audits/:id/log\": readLog",
+          "what": "the auditor's read route (Audits)"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "if (c.actor.role !== \"auditor\") refuse(LOG_READ_AUDITOR_ONLY);",
+          "what": "the engagement's External Auditor only"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "const p = a.logShare ?? missing(\"Shared audit log\");",
+          "what": "nothing without a shared period (deny by default)"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "const rows = read.filter((e) => !namesOtherEngagement(`${e.action} ${e.target}`, a.id));",
+          "what": "entries naming another engagement are left out"
         }
       ]
     },

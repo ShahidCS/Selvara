@@ -551,6 +551,18 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect(await ws.tx(me(alex, A), Date.now(), (t) => t.auditVerify())).toBe(2); // the tampering test above, A's own chain only
       expect(await code(ws.tx(me(blair, A, "Blair", "owner"), Date.now(), (t) => t.auditVerify()))).toBe("42501"); // owners are not admins
     });
+    it("a period of the company audit log (GAP-071): only entries made in it, newest first, of the session's company only", async () => {
+      const t0 = now - 10 * 86_400_000; const DAY = 86_400_000; const morgan = me(casey, B, "Morgan B", "auditor"); // the role is the app's; the database sees the company
+      for (const [at, target] of [[t0 - 1, "AUD-01: before the period"], [t0, "AUD-01: in the period"], [t0 + 1000, "AUD-01: also in the period"], [t0 + DAY, "AUD-01: after the period"]] as [number, string][])
+        await ws.tx(me(casey, B, "Casey B"), at, (t) => t.audit("audit.pbc.added", target, "Audit"));
+      await ws.tx(me(alex, A, "Alex Kim"), t0 + 500, (t) => t.audit("audit.pbc.added", "AUD-01: Company A, inside the same hours", "Audit"));
+      const page = await ws.tx(morgan, now, (t) => t.auditPeriod(t0, t0 + DAY, null, 50));
+      expect(page.map((e) => e.target)).toEqual(["AUD-01: also in the period", "AUD-01: in the period"]); // the end is excluded, the start included
+      expect(page[0].chainN).toBeGreaterThan(page[1].chainN); expect(page[0]).toMatchObject({ v: 3, cat: "Audit" }); expect(page[0].hash).toMatch(/^[0-9a-f]{64}$/);
+      expect((await ws.tx(morgan, now, (t) => t.auditPeriod(t0, t0 + DAY, page[0].chainN, 50))).map((e) => e.target)).toEqual(["AUD-01: in the period"]);
+      expect(await ws.tx(morgan, now, (t) => t.auditPeriod(t0, t0 + DAY, null, 1))).toHaveLength(1);
+      expect((await ws.tx(me(alex, A), now, (t) => t.auditPeriod(t0, t0 + DAY, null, 50))).map((e) => e.target)).toEqual(["AUD-01: Company A, inside the same hours"]);
+    });
     it("a request about a contractor (a non-uuid id) is stored: only member ids go into the uuid forbid list", async () => {
       const ap = await ws.tx(me(alex, A, "Alex Kim"), Date.now(), (t) => t.request({ kind: "offboard", title: "Offboard Grace Lin", subject: "Grace Lin", payload: { personId: "PP-1" }, needs: 1, approverRoles: ["admin", "owner"], forbid: ["PP-1", blair], ttlMs: 3600_000 }));
       expect(ap.forbid).toEqual([blair]);

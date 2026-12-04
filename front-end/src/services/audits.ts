@@ -8,7 +8,8 @@ import { guard, isoDay, reasonText, roleReason, samePerson } from "@/lib/grcSod"
 import { apiFetch, viaApi } from "./http";
 import { API_ON } from "@/lib/rbac";
 import { RISK_SNAPSHOTS } from "@/lib/risk";
-import { SNAPSHOT_READ, frozenBlock, frozenBy, type FrozenKind } from "@/lib/rulesWs";
+import { LOG_READ_AUDITOR_ONLY, LOG_SHARE, SNAPSHOT_READ, frozenBlock, frozenBy, logPeriodBlock, namesOtherEngagement, type FrozenKind } from "@/lib/rulesWs";
+import { WS_AUDIT } from "@/lib/audit";
 import { wsPost } from "./ws";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -338,4 +339,50 @@ export const whyCannotReadSnapshot = (): string | null => (baseRole(getActor().r
 /** Production: a risk register snapshot shared with this engagement's auditor, as JSON text for download. */
 export async function sharedSnapshot(id: string, sid: string): Promise<string> {
   return JSON.stringify(await apiFetch<unknown>(`/ws/audits/${enc(id)}/snapshots/${enc(sid)}`), null, 2);
+}
+
+/* ---------- GAP-071: one period of the company audit log, shared with an engagement's External Auditor ---------- */
+export interface LogShare { from: string; to: string; by: string; at: string }
+/** The period of the audit log shared with this engagement (null: none of it). Nothing is shared by granting access alone. */
+export const logShareOf = (a: any): LogShare | null => (a?.logShare && typeof a.logShare.from === "string" ? a.logShare : null);
+/** Why the signed-in person may not share the audit log with an engagement: Company Admins only (they read the log). The server refuses the same. */
+export const whyCannotShareLog = (): string | null => roleReason(LOG_SHARE, "admin");
+/** A Company Admin shares one period (`from` and `to`, calendar days, both included) of the company audit log with the engagement's auditor,
+ *  in place of any earlier one; `null` stops sharing it. The server checks every rule again. */
+export function setLogShare(id: string, period: { from: string; to: string } | null) {
+  return viaApi(() => {
+    const a = need(id); guard(whyCannotShareLog());
+    if (a.stage === "Complete") throw new SodError(AUDIT_LOCKED);
+    const was = logShareOf(a); const me = getActor().name;
+    if (!period) {
+      if (!was) return true;
+      delete a.logShare;
+      wsLog("audit.log.unshared", `${a.id} ${a.name}: audit log ${was.from} to ${was.to} by ${me}`, "Audit"); return true;
+    }
+    guard(logPeriodBlock(period.from, period.to, today()));
+    if (was && was.from === period.from && was.to === period.to) return true;
+    a.logShare = { from: period.from, to: period.to, by: me, at: nowStamp() };
+    wsLog("audit.log.shared", `${a.id} ${a.name}: audit log ${period.from} to ${period.to} by ${me}${was ? ` (was ${was.from} to ${was.to})` : ""}`, "Audit");
+    return true;
+  }, () => post<boolean>(`/audits/${enc(id)}/log-share`, period ? { from: period.from, to: period.to } : { on: false }));
+}
+export interface SharedLogEntry { seq: number; at: string; atMs?: number; actor: string; action: string; target: string; cat: string; hash: string; prev: string; onBehalfOf?: string }
+export interface SharedLogPage { period: { from: string; to: string }; entries: SharedLogEntry[]; next: number | null }
+/** Why the signed-in person may not read this engagement's shared audit log: only its auditor, while their access is live, once a period is shared. */
+export function whyCannotReadSharedLog(a: any): string | null {
+  if (!isAuditor()) return LOG_READ_AUDITOR_ONLY;
+  return whyCannotAuditorAct(a) || (logShareOf(a) ? null : "No part of the audit log is shared with this engagement.");
+}
+const LOG_PAGE = 200;
+/** The engagement's auditor reads the shared period, newest first, a page at a time (`before`: the `next` of the page before). Each page read
+ *  is recorded. Entries that name another engagement are left out. */
+export function readSharedLog(id: string, before: number | null = null): Promise<SharedLogPage> {
+  return viaApi(() => {
+    const a = need(id); guard(whyCannotReadSharedLog(a)); const p = logShareOf(a)!;
+    const inPeriod = WS_AUDIT.filter((e) => { const day = e.at.slice(0, 10); return day >= p.from && day <= p.to && (before == null || e.seq < before); }).reverse();
+    const read = inPeriod.slice(0, LOG_PAGE); const next = inPeriod.length > LOG_PAGE ? read[read.length - 1].seq : null;
+    const entries = read.filter((e) => !namesOtherEngagement(`${e.action} ${e.target}`, a.id)).map(({ seq, at, actor, action, target, cat, hash, prev }) => ({ seq, at, actor, action, target, cat, hash, prev }));
+    wsLog("audit.log.read", `${a.id} ${a.name}: ${entries.length} entr${entries.length === 1 ? "y" : "ies"} of ${p.from} to ${p.to}${before ? ` before entry ${before}` : ""} by ${getActor().name}`, "Audit");
+    return { period: { from: p.from, to: p.to }, entries, next };
+  }, () => apiFetch<SharedLogPage>(`/ws/audits/${enc(id)}/log${before ? `/before/${before}` : ""}`));
 }

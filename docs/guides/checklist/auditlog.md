@@ -40,3 +40,5 @@
 **Phase 3a (WS3, owner decisions D6, D8, D10)**: The audit log's own export (JSON, CSV) and the evidence package keep their chain heads and their 10-an-hour limit, and now also need the audit log's export permission and a fresh code from the authenticator app or a passkey. The RoPA register's Export JSON and Export CSV are built by the server (dataset `ropa`, same permission and step-up), recorded as `data.exported`; the browser-built RoPA file and `ropa.exported` are gone.
 
 **Phase 3c-1c**: the audit log's own exports (CSV, JSON and the evidence package) are integrity records and are not checked for secret-looking values or flagged (table exports are: Team & Rules › Export permissions › Flagged exports); they keep their permission and step-up.
+
+**Low batch 9b (GAP-071)**: an engagement's External Auditor reads part of this log through Audits, not this module: the period a Company Admin shares with their engagement, while their access is live (CONTROLS LOG-11). The retention policy's "restricted to admins and auditors" now means exactly that. Platform staff still read the newest 200 entries only in a support session on the company's grant.
