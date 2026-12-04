@@ -464,7 +464,7 @@
       ],
       "risk": "L",
       "recommendation": "Remove \"auditor\" from the board-pack roles, or offer an auditor-scoped pack deliberately.",
-      "fixed": "Unreleased (Low batch 2: exports and reads stay in scope)"
+      "fixed": "v0.4.17 (#222)"
     }
   ]
 }

@@ -1497,7 +1497,7 @@
       ],
       "risk": "L",
       "recommendation": "Apply the same admin-only rule for management on the Audits snapshot route, or document that owners may read snapshots.",
-      "fixed": "Unreleased (Low batch 2: exports and reads stay in scope)"
+      "fixed": "v0.4.17 (#222)"
     },
     {
       "id": "GAP-023",
@@ -1599,7 +1599,7 @@
       ],
       "risk": "L",
       "recommendation": "Disable management buttons when the stage is Complete, with the lock reason as the title.",
-      "fixed": "Unreleased (Low batch 1: screens match the server)"
+      "fixed": "v0.4.17 (#221)"
     }
   ]
 }

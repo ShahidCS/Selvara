@@ -1790,7 +1790,7 @@
       ],
       "risk": "L",
       "recommendation": "Align the matrix and ROLE_MODS (decide whether analysts review evidence).",
-      "fixed": "Unreleased (Low batch 9a: roles and documents match the code)"
+      "fixed": "v0.4.17 (#223)"
     },
     {
       "id": "GAP-014",

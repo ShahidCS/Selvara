@@ -1310,7 +1310,7 @@
       ],
       "risk": "L",
       "recommendation": "Disable both buttons for integration tests with the server's reason.",
-      "fixed": "Unreleased (Low batch 1: screens match the server)"
+      "fixed": "v0.4.17 (#221)"
     },
     {
       "id": "GAP-008",
@@ -1331,7 +1331,7 @@
       ],
       "risk": "L",
       "recommendation": "Apply scopeGuard / auditorScope in the export route as the read routes do.",
-      "fixed": "Unreleased (Low batch 2: exports and reads stay in scope)"
+      "fixed": "v0.4.17 (#222)"
     },
     {
       "id": "GAP-009",
@@ -1362,7 +1362,7 @@
       ],
       "risk": "L",
       "recommendation": "Link evidence to controls (and requests), or change the wording.",
-      "fixed": "Unreleased (Low batch 9a: roles and documents match the code)"
+      "fixed": "v0.4.17 (#223)"
     },
     {
       "id": "GAP-091",

@@ -255,7 +255,7 @@ From the [gap report](../../rbac-gap-report.md):
 | GAP-010 | High | Fixed in v0.4.6 (#158); kept files since phase 3b (WS10) | One admin or owner can permanently delete files of accepted evidence |
 | GAP-011 | Medium | Fixed in v0.4.6 (#158) | Evidence deletion ignored a legal hold |
 | GAP-012 | Medium | Fixed in v0.4.10 (#182) (scanner adapter built; owner's decision D2 replaced the accepted risk; scanner configuration is a go-live item) | No anti-virus scanning of uploaded evidence |
-| GAP-013 | Low | Fixed in Unreleased (Low batch 9a: roles and documents match the code) | Matrix says analysts accept evidence; code gives it to admins and owners |
+| GAP-013 | Low | Fixed in v0.4.17 (#223) | Matrix says analysts accept evidence; code gives it to admins and owners |
 | GAP-014 | Low | Fixed in phase 3a (WS3) | Register CSV exports are not recorded |
 | GAP-015 | Low | Open | Database lets a support session read workspace records |
 | GAP-090 | Low | Fixed in v0.4.9 (#170) | Approved evidence deletion does not check the retention minimum |

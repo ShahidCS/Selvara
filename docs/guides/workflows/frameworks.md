@@ -181,4 +181,4 @@ From the [gap report](../../rbac-gap-report.md):
 
 | ID | Risk | Status | Finding |
 |---|---|---|---|
-| GAP-004 | Low | Fixed in Unreleased (Low batch 2: exports and reads stay in scope) | Gap-export audit entry is written from text the browser sends |
+| GAP-004 | Low | Fixed in v0.4.17 (#222) | Gap-export audit entry is written from text the browser sends |

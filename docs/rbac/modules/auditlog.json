@@ -865,7 +865,7 @@
       ],
       "risk": "L",
       "recommendation": "Decide whether auditors get read access (scoped to an engagement) and align the documents or the code.",
-      "fixed": "Unreleased (Low batch 9b: auditors read the audit log period shared with their engagement)"
+      "fixed": "v0.4.17 (#224)"
     }
   ]
 }

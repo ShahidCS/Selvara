@@ -115,4 +115,4 @@ From the [gap report](../../rbac-gap-report.md):
 
 | ID | Risk | Status | Finding |
 |---|---|---|---|
-| GAP-001 | Low | Fixed in Unreleased (Low batch 2: exports and reads stay in scope) | Server accepts a board-pack export from auditors, whose screen has none |
+| GAP-001 | Low | Fixed in v0.4.17 (#222) | Server accepts a board-pack export from auditors, whose screen has none |

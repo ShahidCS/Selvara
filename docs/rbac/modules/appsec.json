@@ -457,7 +457,7 @@
       ],
       "risk": "L",
       "recommendation": "Mark the matrix as target state, or update it to match the implemented roles.",
-      "fixed": "Unreleased (Low batch 9b: auditors read the audit log period shared with their engagement)"
+      "fixed": "v0.4.17 (#224)"
     }
   ]
 }

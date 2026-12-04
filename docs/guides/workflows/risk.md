@@ -268,7 +268,7 @@ From the [gap report](../../rbac-gap-report.md):
 | GAP-033 | Low | Open | An expired acceptance leaves the risk 'Accepted' |
 | GAP-034 | Low | Open | Recorded accepting authority is a free label |
 | GAP-035 | Low | Open | Import assigns owners without the role check used elsewhere |
-| GAP-036 | Low | Fixed in Unreleased (Low batch 9a: roles and documents match the code) | SOD matrix names analyst/admin as importers; owners can import too |
+| GAP-036 | Low | Fixed in v0.4.17 (#223) | SOD matrix names analyst/admin as importers; owners can import too |
 | GAP-094 | High | Fixed in v0.4.12 (#197, #198) | A risk import updated risks past the first 5,000 without the second admin |
 | GAP-095 | Medium | Fixed in v0.4.12 (#197, #198) | A pending Board acceptance was cancelled when 200 newer requests existed |
 | GAP-102 | Medium | Fixed in v0.4.13 (#202) | A register snapshot sealed only the oldest 5,000 risks, and acceptances past them never expired |

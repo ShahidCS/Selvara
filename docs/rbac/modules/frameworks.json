@@ -955,7 +955,7 @@
       ],
       "risk": "L",
       "recommendation": "Send the framework id and compute the name and gap count on the server (respecting the auditor's scope).",
-      "fixed": "Unreleased (Low batch 2: exports and reads stay in scope)"
+      "fixed": "v0.4.17 (#222)"
     }
   ]
 }

@@ -1151,7 +1151,7 @@
       ],
       "risk": "L",
       "recommendation": "Either open the assistant module to owners for these decisions, or remove 'owner' from the approver roles and correct SOD_MATRIX section 11.",
-      "fixed": "Unreleased (Low batch 9a: roles and documents match the code)"
+      "fixed": "v0.4.17 (#223)"
     },
     {
       "id": "GAP-099",
