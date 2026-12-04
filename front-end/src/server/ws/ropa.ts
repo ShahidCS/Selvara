@@ -82,10 +82,10 @@ export function ropaRoutes(h: WsHelpers) {
   /** The admins who could approve, other than me and anyone `forbid` names. */
   const approversLeft = (members: Member[], me: Actor, forbid: string[]) => members.filter((m) => m.role === "admin" && m.id !== me.id && !forbid.includes(m.id));
 
-  const list = admin(async (t, _b, _id, me, members) => {
+  const list = admin(async (t, _b, _id, _me, members) => {
     const pending = await pendingOf(t, ROPA_KINDS); const today = isoDayOf(t.now);
     const activities = (await t.list<RopaActivity>(ROPA_KIND)).map((x) => activityView(x.data, pending.find((p) => p.subject === x.id), today));
-    return { activities, template: ROPA_TEMPLATE, max: ROPA_MAX, approvals: await approvalsView(t, ROPA_KINDS, namesOf(members)), me: me.id };
+    return { activities, template: ROPA_TEMPLATE, max: ROPA_MAX, approvals: await approvalsView(t, ROPA_KINDS, namesOf(members)) };
   });
   const create = admin(async (t, b, _id, me, members) => {
     const all = (await t.list<RopaActivity>(ROPA_KIND)).map((x) => x.data);

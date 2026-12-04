@@ -132,7 +132,7 @@ function EditForm({ a, close }: { a?: A; close: () => void }) {
           <label htmlFor={`ropa-${d.key}`}>{d.label}</label>
           {d.key === "name"
             ? <input className="input" id={`ropa-${d.key}`} maxLength={d.max} value={f[d.key]} onChange={(e) => { setF({ ...f, [d.key]: e.target.value }); setErr(""); }} />
-            : <textarea className="input" id={`ropa-${d.key}`} rows={d.max > 400 ? 3 : 2} maxLength={d.max} style={{ resize: "vertical" }} value={f[d.key]} onChange={(e) => { setF({ ...f, [d.key]: e.target.value }); setErr(""); }} aria-describedby={d.min === 1 ? `ropa-${d.key}-help` : undefined} />}
+            : <textarea maxLength={d.max} className="input" id={`ropa-${d.key}`} rows={d.max > 400 ? 3 : 2} style={{ resize: "vertical" }} value={f[d.key]} onChange={(e) => { setF({ ...f, [d.key]: e.target.value }); setErr(""); }} aria-describedby={d.min === 1 ? `ropa-${d.key}-help` : undefined} />}
           {d.min === 1 ? <p className="field help" id={`ropa-${d.key}-help`}>Write &quot;None&quot; if there are none.</p> : null}
         </div>
       ))}

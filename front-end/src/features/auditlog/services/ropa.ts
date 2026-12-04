@@ -15,7 +15,7 @@ export interface RopaActivityView {
   awaiting: { approvalId: string; kind: string; requestedBy: string; expiresAt: number } | null;
   retiredAt: number | null; retiredBy: string | null; createdBy: string;
 }
-export interface RopaRegisterView { activities: RopaActivityView[]; template: RopaTemplate[]; max: number; approvals: Approval[]; me: string }
+export interface RopaRegisterView { activities: RopaActivityView[]; template: RopaTemplate[]; max: number; approvals: Approval[] }
 export interface RopaVersionView { id: string; v: number; fields: RopaFields; owner: string; note: string; requestedBy: string; editors: string[]; approvedBy: string; approvedAt: number }
 
 const at = (id: string, what = "") => `/ws/ropa/${encodeURIComponent(id)}${what ? `/${what}` : ""}`;
