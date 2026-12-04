@@ -116,6 +116,23 @@ CONTROLS AUTH-07, the SoD matrix (section 12), the Supabase guide, the Team chec
 - database (real Postgres) `isolation.test.ts`: the migration runs twice; the requester can't approve; another admin's approval applies it; a member reads only their own companies' networks; row level security hides another company's; a suspended company's networks don't count; a duplicate approval rolls back; the stored-list check refuses bad entries;
 - e2e (production screens) `e2e/api/low-batch9c.api.spec.ts` (1): one admin requests, a second approves under Requests, the network shows as trusted, and removing it is immediate.
 
+### Added: each company keeps its own RoPA register, with approved versions (Low findings, batch 9d)
+
+Owner decision 13. **GAP-072, Audit Logs › RoPA register: a register the company maintains, in production.** Before, every company saw the same 17 fixed reference activities (platform-only ones included), although the screen said it could be adapted; nothing could be added, approved, versioned or owned.
+- **Drafts:** a Company Admin adds an activity, blank or as a copy of one of the reference activities PA-01 to PA-15 (each once while not retired; the platform's own PA-16 and PA-17 are left out). The nine Article 30(1) fields are checked for length and control characters, and the owner is an active member. Any Company Admin may edit a draft; each editor is recorded.
+- **Approval:** the draft is submitted with a change note (10 to 300 characters). A different Company Admin approves it under RoPA approvals (`ropa.version`, 72 hours, a reason), never the submitter and never anyone who edited that draft; with no such admin the submission is refused. The approver sees what the version changes before deciding, and the approval is refused if the draft changed after it was submitted. Withdrawing, rejecting or expiry leave the draft to edit; while a request waits, the activity can't change.
+- **Versions and review:** every approved version is kept unchanged (Version history), with its note, editors, requester and approver. Each is due for review 12 months after approval and shows as overdue after that. The owner is told when a version naming them comes into force.
+- **Retiring and discarding:** retiring an activity in force is approved the same way (`ropa.retire`); a retired activity can't change and leaves the export. A draft that was never approved is discarded at once. At most 200 activities not retired.
+- **Export and the log:** the RoPA export lists the versions in force. Every change is in the company's audit log (category RoPA). The log's RoPA column, now "RoPA activity (suggested)", names the company's own activity adopted from the reference activity an entry points to. Requests show in My Work for the admins who may decide them, and on Audit Logs while they wait.
+- No migration: activities and versions are company records under the existing row level security.
+- The demonstration build still shows the reference list, now labelled as the product's reference template.
+
+CONTROLS GOV-08 (new), the SoD matrix (four-eyes rows and section 21), the Audit Logs checklist and the access-control documents are updated. The register's wording is draft compliance content for qualified review. Low now reads 29 open and 39 closed.
+
+**Tests:**
+- unit `lowBatch9d.test.ts` (8): only Company Admins read or change it; adopting and blank drafts, the field and owner checks, a reference adopted once; the submitter and a draft editor can't approve, a third admin can, with the version kept, next review, audit text and the owner told; My Work lists the request for the eligible admin only; withdraw, reject and expiry; a second version keeps the first; discarding; retiring by a different admin and the export of versions in force only; another company sees nothing (404); the 200 limit; the shared rules;
+- e2e (production screens) `e2e/api/low-batch9d.api.spec.ts` (1): one admin adopts, edits and submits an activity; it can't be edited while waiting and the submitter can't approve; a second admin reads the change and approves it; version 1 is in force.
+
 ## [0.4.16] - 2026-12-04
 
 A breached password is answered instead of failing, passwords are at most 72 bytes, and the sign-in page says why after a reload on an ended session:

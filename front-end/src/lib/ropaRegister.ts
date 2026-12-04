@@ -1,4 +1,4 @@
-/* A company's Record of Processing Activities (GDPR Article 30), kept in the app (GAP-072, owner decision 13; CONTROLS PRIV-03; SOD_MATRIX
+/* A company's Record of Processing Activities (GDPR Article 30), kept in the app (GAP-072, owner decision 13; CONTROLS GOV-08; SOD_MATRIX
    section 21). The rules the server (server/ws/ropa.ts) and the screen share. Pure: no storage, no browser.
    - Company admins keep the register. An activity starts as a draft (blank, or copied from the reference template below); a draft becomes the
      version in force only when a different company admin approves it (four-eyes `ropa.version`): never a person who edited that draft.

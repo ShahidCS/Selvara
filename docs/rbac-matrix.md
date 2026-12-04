@@ -681,23 +681,23 @@ Roles: **Super Admin** = Platform Super Admin (`super`) · **Support** = Platfor
 | Audit Logs (workspace) | Verify chain * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: The database recomputes the whole company chain and compares the newest entry with the head (company_audit_check also checks the caller is an active admin); an exported head can be checked too; result stored and logged. |
 | Audit Logs (workspace) | Generate evidence package (SHA-256) * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Same hourly limit as exports (10 per company); newest 5,000 entries; manifest = SHA-256 of the entries JSON plus the database verification; package recorded (WEXP-nnn) and logged. |
 | Audit Logs (workspace) | Check a signed checkpoint * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: The server verifies the checkpoint's signature against AUDIT_CHECKPOINT_PUBLIC_KEYS, then only this company's line (company_audit_check, admins only); other companies' lines are never checked or returned; logged as auditlog.checkpoint.verified. |
-| Records of Processing (RoPA) | View (list) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: No RoPA tab in the production Admin Console; no workspace access. · Platform Support: As super. · Company Admin: Static data shown on the Audit Logs RoPA tab; no server read (gate = module access). |
-| Records of Processing (RoPA) | View (detail) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Each activity card shows every field. |
-| Records of Processing (RoPA) | Create | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Records of Processing (RoPA) | Edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Records of Processing (RoPA) | Edit after approval | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Records of Processing (RoPA) | Assign / reassign | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Records of Processing (RoPA) | Submit for review | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Records of Processing (RoPA) | Approve | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Records of Processing (RoPA) | Reject / return | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Records of Processing (RoPA) | View (list) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: No RoPA tab in the production Admin Console; no workspace access. · Platform Support: As super. · Company Admin: The company's register from the server (GET ws/ropa); every other role 403. |
+| Records of Processing (RoPA) | View (detail) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: The version in force, the draft beside it, and every approved version (GET ws/ropa/&lt;id&gt;/versions). |
+| Records of Processing (RoPA) | Create | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Blank, or a copy of a reference activity not already in the register; a draft; at most 200 not retired. |
+| Records of Processing (RoPA) | Edit | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Any Company Admin edits the draft; each editor is recorded and may not approve it; refused while a request waits. |
+| Records of Processing (RoPA) | Edit after approval | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Changes are a draft beside the version in force, in force only once a second Company Admin approves them. |
+| Records of Processing (RoPA) | Assign / reassign | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: The owner is part of the draft (an active member) and changes only with the version a second admin approves. |
+| Records of Processing (RoPA) | Submit for review | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: With a change note (10 to 300 characters); refused when no other eligible Company Admin exists. |
+| Records of Processing (RoPA) | Approve | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: A Company Admin other than the submitter and anyone who edited the draft (four-eyes ropa.version, 72 hours). |
+| Records of Processing (RoPA) | Reject / return | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: An eligible Company Admin rejects with a reason; the submitter may withdraw; the draft stays to edit. |
 | Records of Processing (RoPA) | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Records of Processing (RoPA) | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Records of Processing (RoPA) | Download / export | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Built by the server (dataset ropa, JSON or CSV), with the audit log's export permission and a fresh code from an authenticator app or a passkey; audited data.exported. |
-| Records of Processing (RoPA) | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Records of Processing (RoPA) | Download / export | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Built by the server from the versions in force (dataset ropa, which reads GET ws/ropa as the person), with the audit log's export permission and a fresh code from an authenticator app or a passkey; audited data.exported. |
+| Records of Processing (RoPA) | Archive | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Retire an activity in force with a reason; a different Company Admin approves (ropa.retire). |
 | Records of Processing (RoPA) | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Records of Processing (RoPA) | Soft delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Records of Processing (RoPA) | Hard delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Records of Processing (RoPA) | Change owner | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Records of Processing (RoPA) | Soft delete | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only a draft that was never approved: discarded at once (the log keeps the record). |
+| Records of Processing (RoPA) | Hard delete | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Never: an activity in force is retired, and approved versions are never changed or deleted. |
+| Records of Processing (RoPA) | Change owner | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Through a draft approved by a second Company Admin. |
 | Records of Processing (RoPA) | Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Records of Processing (RoPA) | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Security Controls | View (list) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ | Company Admin: Client-side gate only; the content ships in the application bundle. · Control, Policy & Risk Owner: As admin. · Risk Analyst: Not in ROLE_MODS: "Access restricted" (client-side). · External Auditor: As admin. |

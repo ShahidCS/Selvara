@@ -8,11 +8,34 @@
 
 ## 1. Purpose
 
-A GDPR Article 30 Record of Processing Activities shown as a tab of the workspace Audit Logs: 17 fixed reference activities (PA-01 to PA-17) with purpose, lawful basis, subjects, data, recipients, transfers, retention and security measures, each log entry tagged to one by a heuristic. It is reference data shipped with the application, not a register companies maintain. In production the Admin Console audit log has no RoPA tab.
+A GDPR Article 30 Record of Processing Activities, a tab of the workspace Audit Logs. In production (Low batch 9d, GAP-072) it is the company's own register: Company Admins add activities (blank, or a copy of one of the product's reference activities PA-01 to PA-15), edit them as drafts and submit each version; a different Company Admin approves it before it is in force. Every approved version is kept, each is due for review 12 months after approval, retiring is approved the same way, and every change is in the company's audit log (category RoPA). The demonstration build shows the 17 reference activities read-only, labelled as a reference template. In production the Admin Console audit log has no RoPA tab.
 
 ## 2. Key objects and fields
 
-**Processing activity** (owned by fixed in the code (front-end/src/data/platform.json); the DPO owns the real register outside the app)
+**Company processing activity** (owned by the company (ws_records kind ropa, row level security per company); its content is the DPO's)
+
+- id RA-n
+- template (the reference activity it was copied from, or none)
+- status (Draft, Approved, Retired)
+- ver (the version in force; 0 when never approved)
+- current (the nine Article 30(1) fields in force)
+- owner (an active member, by id and name)
+- approvedAt, approvedBy, reviewDue
+- draft (fields, owner, editors, savedAt)
+- createdBy, retiredAt, retiredBy, retireReason
+
+**Approved version** (owned by the company (ws_records kind ropa-version); written once when approved, never changed)
+
+- id RA-n.vK
+- fields
+- owner
+- note (what changed and why)
+- requestedBy
+- editors
+- approvedBy
+- approvedAt
+
+**Reference activity** (owned by fixed in the code (front-end/src/data/platform.json); a starting point a company copies, never its register)
 
 - id PA-nn
 - scope (tenant, platform, both)
@@ -30,14 +53,52 @@ A GDPR Article 30 Record of Processing Activities shown as a tab of the workspac
 
 | State | Meaning |
 |---|---|
-| Fixed reference register | No lifecycle: the activities are static data; nothing is drafted, approved, versioned or changed in the app. |
+| Draft, not in force | Added but never approved; any Company Admin may edit it (each editor is recorded) or discard it. |
+| In force (Approved) | Version ver is in force; changes are made as a draft beside it and take effect only once approved. |
+| Awaiting approval | A version or a retirement waits for a different Company Admin (72 hours); the activity cannot be changed or discarded meanwhile. |
+| Retired | No longer carried out; cannot change, leaves the export; its versions are kept and its reference activity may be adopted again. |
 
-Records here have no lifecycle of their own: nothing moves between states.
+```mermaid
+stateDiagram-v2
+    direction LR
+    state "Draft, not in force" as s0
+    state "In force (Approved)" as s1
+    state "Awaiting approval" as s2
+    state "Retired" as s3
+    state "Draft" as s4
+    state "In force" as s5
+    state "Draft (or In force with the draft kept)" as s6
+    state "Awaiting approval (retirement)" as s7
+    state "Draft (never approved)" as s8
+    state "(removed)" as s9
+    [*] --> s4 : Add an activity, blank or a copy of a reference activity no… (a Company Admin)
+    s4 --> s2 : Submit with a change note (refused when no Company Admin ot… (a Company Admin)
+    s2 --> s5 : Approve with a reason (refused if the draft changed after i… (a Company Admin other than the submitter and every editor o…)
+    s2 --> s6 : Withdraw, reject with a reason, or 72 hours pass, nothing t… (the submitter (withdraw) or an eligible Company Admin (reje…)
+    s5 --> s7 : Ask to retire it with a reason (a Company Admin)
+    s7 --> s3 : Approve with a reason, any draft is discarded (a Company Admin other than the requester)
+    s8 --> s9 : Discard, the audit log keeps the record (a Company Admin)
+```
+
+| From | To | Action | Who can do it |
+|---|---|---|---|
+| (none) | Draft | Add an activity, blank or a copy of a reference activity not already in the register (at most 200 not retired) | a Company Admin |
+| Draft | Awaiting approval | Submit with a change note (refused when no Company Admin other than the submitter and the draft's editors exists) | a Company Admin |
+| Awaiting approval | In force | Approve with a reason (refused if the draft changed after it was submitted or another version was approved meanwhile); the version is kept; next review in 12 months | a Company Admin other than the submitter and every editor of the draft |
+| Awaiting approval | Draft (or In force with the draft kept) | Withdraw, reject with a reason, or 72 hours pass; nothing takes effect | the submitter (withdraw) or an eligible Company Admin (reject) |
+| In force | Awaiting approval (retirement) | Ask to retire it with a reason | a Company Admin |
+| Awaiting approval (retirement) | Retired | Approve with a reason; any draft is discarded | a Company Admin other than the requester |
+| Draft (never approved) | (removed) | Discard; the audit log keeps the record | a Company Admin |
 
 ## 4. Step-by-step workflow
 
-1. **Company Admin** opens Audit Logs › RoPA register → the browser shows the 17 activities from the application bundle and how many loaded log entries map to each (client-side heuristic).
-2. **Company Admin** exports JSON or CSV → the server records `ropa.exported` (admin only) → the browser then builds the file from the same static data.
+1. **Company Admin** opens Audit Logs › RoPA register → the server lists the company's activities (`GET ws/ropa`, admin only).
+2. **Company Admin** adds an activity, blank or from the reference template → a draft, owned by the person chosen (an active member); audited `ropa.activity.created`.
+3. **Any Company Admin** edits the draft → audited `ropa.draft.saved` with the fields that changed; each editor is recorded on the draft.
+4. **Company Admin** submits the draft with a change note → a four-eyes request `ropa.version` (72 hours) that forbids the submitter and every editor of the draft; audited `ropa.version.requested`; eligible admins see it in My Work and under RoPA approvals.
+5. **A different Company Admin** reads what the version changes and approves with a reason → the version is kept, becomes the one in force and is due for review in 12 months; audited `approval.ropa.version.approved` and `ropa.version.approved`; the owner is told if they did not submit it.
+6. **Company Admin** asks to retire an activity in force with a reason → `ropa.retire`, approved by a different Company Admin; audited `ropa.retire.requested`, `ropa.activity.retired`.
+7. **Company Admin** exports JSON or CSV → built by the server from the versions in force (dataset `ropa`, the audit log's export permission and step-up); audited `data.exported`.
 
 ## 5. Permissions
 
@@ -45,39 +106,44 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 
 | Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Employee | Auditor | Vendor | Viewer | Notes / conditions |
 |---|---|---|---|---|---|---|---|---|---|---|
-| View (list) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: No RoPA tab in the production Admin Console; no workspace access. · Platform Support: As super. · Company Admin: Static data shown on the Audit Logs RoPA tab; no server read (gate = module access). |
-| View (detail) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Each activity card shows every field. |
-| Create | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Edit after approval | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Assign / reassign | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Submit for review | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Approve | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Reject / return | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| View (list) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: No RoPA tab in the production Admin Console; no workspace access. · Platform Support: As super. · Company Admin: The company's register from the server (GET ws/ropa); every other role 403. |
+| View (detail) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: The version in force, the draft beside it, and every approved version (GET ws/ropa/&lt;id&gt;/versions). |
+| Create | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Blank, or a copy of a reference activity not already in the register; a draft; at most 200 not retired. |
+| Edit | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Any Company Admin edits the draft; each editor is recorded and may not approve it; refused while a request waits. |
+| Edit after approval | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Changes are a draft beside the version in force, in force only once a second Company Admin approves them. |
+| Assign / reassign | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: The owner is part of the draft (an active member) and changes only with the version a second admin approves. |
+| Submit for review | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: With a change note (10 to 300 characters); refused when no other eligible Company Admin exists. |
+| Approve | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: A Company Admin other than the submitter and anyone who edited the draft (four-eyes ropa.version, 72 hours). |
+| Reject / return | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: An eligible Company Admin rejects with a reason; the submitter may withdraw; the draft stays to edit. |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Download / export | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Built by the server (dataset ropa, JSON or CSV), with the audit log's export permission and a fresh code from an authenticator app or a passkey; audited data.exported. |
-| Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Download / export | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Built by the server from the versions in force (dataset ropa, which reads GET ws/ropa as the person), with the audit log's export permission and a fresh code from an authenticator app or a passkey; audited data.exported. |
+| Archive | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Retire an activity in force with a reason; a different Company Admin approves (ropa.retire). |
 | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Soft delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Hard delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Change owner | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Soft delete | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only a draft that was never approved: discarded at once (the log keeps the record). |
+| Hard delete | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Never: an activity in force is retired, and approved versions are never changed or deleted. |
+| Change owner | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Through a draft approved by a second Company Admin. |
 | Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 
 ## 6. Approval and segregation of duties
 
-- Not applicable: there is no maintenance or approval workflow.
+- A version is in force only when a Company Admin other than its submitter and other than anyone who edited that draft approves it (`ropa.version`, 72 hours); with no such admin the submission is refused before a request is made.
+- Retiring an activity in force needs a different Company Admin (`ropa.retire`, 72 hours).
+- The approval re-checks that the draft is exactly what was submitted and that no other version was approved meanwhile.
 
 ## 7. Delete and retention
 
-- Not applicable: activities cannot be added, changed or deleted in the app (only by a code change to the data file).
+- A draft that was never approved may be discarded by a Company Admin: the activity leaves the register at once (nothing in force changes) and the audit log keeps `ropa.activity.discarded`.
+- An activity in force is retired (four-eyes), never deleted; approved versions are never changed or deleted.
 
 ## 8. Notifications
 
 | Trigger | Who receives it | Channel |
 |---|---|---|
-| None | — | none |
+| A version comes into force | the activity's owner, when they did not submit it | in-app notice |
+| A RoPA request is approved, rejected or expires | the requester (four-eyes engine) | in-app notice |
+| A RoPA request waits | Company Admins who may decide it | My Work and the approvals count |
 
 ## 9. Audit log events
 
@@ -85,43 +151,51 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 
 | Event | When | Fields captured |
 |---|---|---|
-| ropa.exported | RoPA export from the workspace Audit Logs | actor, time, target "RoPA register, CSV\|JSON", &lt;IP&gt; (written before the browser builds the file) |
+| ropa.activity.created | an activity is added | actor, time, target "RA-n name (from reference PA-nn); draft, owner &lt;name&gt;" (category RoPA) |
+| ropa.draft.saved | a draft is saved | target "RA-n name: &lt;changed fields&gt;" |
+| ropa.version.requested | a draft is submitted | target "RA-n vK name (&lt;request id&gt;; changed: …; note: …)" |
+| approval.ropa.version.approved \| rejected \| withdrawn \| expired | the request is decided or runs out | the four-eyes engine's entry with the reason |
+| ropa.version.approved | a version comes into force | target "RA-n vK name (requested by X, approved by Y; changed: …)" |
+| ropa.draft.discarded, ropa.activity.discarded | a draft is discarded | target names the activity and whether a version stays in force |
+| ropa.retire.requested, approval.ropa.retire.*, ropa.activity.retired | an activity is retired | target names the activity, the version, the reason and both people |
+| data.exported | RoPA export | dataset ropa, row count, file name |
 
 ## 10. Edge cases
 
 | Case | What happens |
 |---|---|
-| Owner leaves the company | Not applicable: activities have no owner in the app. |
-| Role downgraded mid-workflow | A Company Admin who is downgraded loses Audit Logs and the RoPA tab; the export record route refuses non-admins. |
-| Record reassigned | Not applicable. |
-| Plan limit reached | No plan limit; the RoPA export does not count toward the 10-an-hour audit-log export limit. |
+| Owner leaves the company | The activity keeps its owner's name until a Company Admin edits it and chooses an active member (the server only accepts an active member); offboarding does not move RoPA ownership (a follow-up). |
+| Role downgraded mid-workflow | A Company Admin who is downgraded loses Audit Logs and every RoPA route (403); an approval they have not given yet cannot be given (approver role re-checked). |
+| Record reassigned | The owner changes only through a draft that a second Company Admin approves. |
+| Plan limit reached | No plan limit; at most 200 activities not retired per company. |
 | File upload rejected | No uploads in this module. |
+| Only one Company Admin | Drafts can be kept but not put in force: submitting is refused with "No other company admin can approve this. Invite a second company admin first." |
 
 ## Questions this module must answer
 
 **Who maintains processing activities?**
 
-Nobody in the app: not implemented. The register is a fixed list of 17 activities in front-end/src/data/platform.json (ROPA), the same for every company and including platform-only activities; changing it needs a code release.
+Company Admins, in Audit Logs › RoPA register (production). An activity is a draft until a second Company Admin approves it. The demonstration build shows the reference template only.
 
 **Who approves processing activities?**
 
-Not implemented: there is no review, approval or versioning.
+A Company Admin other than the submitter and other than anyone who edited that draft, within 72 hours; every approved version is kept with its note, editors, requester and approver.
 
 **Who can view and export it?**
 
-Company Admins only (it is a tab of the admin-only workspace Audit Logs). Export JSON/CSV: Company Admin; the server records ropa.exported and refuses any other role, then the browser builds the file from the static data. Platform staff: no RoPA view in the production Admin Console (the demonstration has one).
+Company Admins only (it is a tab of the admin-only workspace Audit Logs; every RoPA route refuses other roles). The export lists the versions in force. Platform staff: no RoPA view in the production Admin Console (the demonstration has one).
 
 **How are log entries linked to activities?**
 
-By ropaFor, a client-side heuristic on action and category, labelled in the code as a demo mapping; it is not stored with the entry.
+By ropaFor, a heuristic on action and category (not stored with the entry). In production the column, labelled suggested, names the company's own activity adopted from the reference activity the entry points to, or nothing.
 
 ## In the demonstration build
 
 The public demonstration runs on synthetic data in the browser. Where it differs from production:
 
+- The demonstration shows the 17 reference activities read-only, labelled as the product's reference template; there is no register to add to, edit or approve.
 - The demonstration Admin Console audit log has a RoPA tab and export (posting to /admin/audit/ropa/exports, which has no server route); production's Admin Console audit log (ApiAdminLog) has none.
 - The demonstration evidence package includes the RoPA register; production packages contain only log entries.
-- Demo RoPA export is logged in the platform (admin) log; production logs ropa.exported in the company log.
 
 ## Known gaps
 
@@ -129,4 +203,4 @@ From the [gap report](../../rbac-gap-report.md):
 
 | ID | Risk | Status | Finding |
 |---|---|---|---|
-| GAP-072 | Low | Open | RoPA is a fixed reference list, not a maintained register |
+| GAP-072 | Low | Fixed in Unreleased (Low batch 9d: a per-company RoPA register with four-eyes versions) | RoPA is a fixed reference list, not a maintained register |

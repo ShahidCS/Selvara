@@ -3,10 +3,39 @@
   "name": "Records of Processing (RoPA)",
   "area": "Workspace and Admin Console",
   "routes": [],
-  "purpose": "A GDPR Article 30 Record of Processing Activities shown as a tab of the workspace Audit Logs: 17 fixed reference activities (PA-01 to PA-17) with purpose, lawful basis, subjects, data, recipients, transfers, retention and security measures, each log entry tagged to one by a heuristic. It is reference data shipped with the application, not a register companies maintain. In production the Admin Console audit log has no RoPA tab.",
+  "purpose": "A GDPR Article 30 Record of Processing Activities, a tab of the workspace Audit Logs. In production (Low batch 9d, GAP-072) it is the company's own register: Company Admins add activities (blank, or a copy of one of the product's reference activities PA-01 to PA-15), edit them as drafts and submit each version; a different Company Admin approves it before it is in force. Every approved version is kept, each is due for review 12 months after approval, retiring is approved the same way, and every change is in the company's audit log (category RoPA). The demonstration build shows the 17 reference activities read-only, labelled as a reference template. In production the Admin Console audit log has no RoPA tab.",
   "objects": [
     {
-      "name": "Processing activity",
+      "name": "Company processing activity",
+      "fields": [
+        "id RA-n",
+        "template (the reference activity it was copied from, or none)",
+        "status (Draft, Approved, Retired)",
+        "ver (the version in force; 0 when never approved)",
+        "current (the nine Article 30(1) fields in force)",
+        "owner (an active member, by id and name)",
+        "approvedAt, approvedBy, reviewDue",
+        "draft (fields, owner, editors, savedAt)",
+        "createdBy, retiredAt, retiredBy, retireReason"
+      ],
+      "ownedBy": "the company (ws_records kind ropa, row level security per company); its content is the DPO's"
+    },
+    {
+      "name": "Approved version",
+      "fields": [
+        "id RA-n.vK",
+        "fields",
+        "owner",
+        "note (what changed and why)",
+        "requestedBy",
+        "editors",
+        "approvedBy",
+        "approvedAt"
+      ],
+      "ownedBy": "the company (ws_records kind ropa-version); written once when approved, never changed"
+    },
+    {
+      "name": "Reference activity",
       "fields": [
         "id PA-nn",
         "scope (tenant, platform, both)",
@@ -20,84 +49,196 @@
         "retention",
         "tom"
       ],
-      "ownedBy": "fixed in the code (front-end/src/data/platform.json); the DPO owns the real register outside the app"
+      "ownedBy": "fixed in the code (front-end/src/data/platform.json); a starting point a company copies, never its register"
     }
   ],
   "states": [
     {
-      "name": "Fixed reference register",
-      "meaning": "No lifecycle: the activities are static data; nothing is drafted, approved, versioned or changed in the app."
+      "name": "Draft, not in force",
+      "meaning": "Added but never approved; any Company Admin may edit it (each editor is recorded) or discard it."
+    },
+    {
+      "name": "In force (Approved)",
+      "meaning": "Version ver is in force; changes are made as a draft beside it and take effect only once approved."
+    },
+    {
+      "name": "Awaiting approval",
+      "meaning": "A version or a retirement waits for a different Company Admin (72 hours); the activity cannot be changed or discarded meanwhile."
+    },
+    {
+      "name": "Retired",
+      "meaning": "No longer carried out; cannot change, leaves the export; its versions are kept and its reference activity may be adopted again."
     }
   ],
-  "transitions": [],
+  "transitions": [
+    {
+      "from": "(none)",
+      "to": "Draft",
+      "action": "Add an activity, blank or a copy of a reference activity not already in the register (at most 200 not retired)",
+      "by": "a Company Admin"
+    },
+    {
+      "from": "Draft",
+      "to": "Awaiting approval",
+      "action": "Submit with a change note (refused when no Company Admin other than the submitter and the draft's editors exists)",
+      "by": "a Company Admin"
+    },
+    {
+      "from": "Awaiting approval",
+      "to": "In force",
+      "action": "Approve with a reason (refused if the draft changed after it was submitted or another version was approved meanwhile); the version is kept; next review in 12 months",
+      "by": "a Company Admin other than the submitter and every editor of the draft"
+    },
+    {
+      "from": "Awaiting approval",
+      "to": "Draft (or In force with the draft kept)",
+      "action": "Withdraw, reject with a reason, or 72 hours pass; nothing takes effect",
+      "by": "the submitter (withdraw) or an eligible Company Admin (reject)"
+    },
+    {
+      "from": "In force",
+      "to": "Awaiting approval (retirement)",
+      "action": "Ask to retire it with a reason",
+      "by": "a Company Admin"
+    },
+    {
+      "from": "Awaiting approval (retirement)",
+      "to": "Retired",
+      "action": "Approve with a reason; any draft is discarded",
+      "by": "a Company Admin other than the requester"
+    },
+    {
+      "from": "Draft (never approved)",
+      "to": "(removed)",
+      "action": "Discard; the audit log keeps the record",
+      "by": "a Company Admin"
+    }
+  ],
   "steps": [
-    "**Company Admin** opens Audit Logs › RoPA register → the browser shows the 17 activities from the application bundle and how many loaded log entries map to each (client-side heuristic).",
-    "**Company Admin** exports JSON or CSV → the server records `ropa.exported` (admin only) → the browser then builds the file from the same static data."
+    "**Company Admin** opens Audit Logs › RoPA register → the server lists the company's activities (`GET ws/ropa`, admin only).",
+    "**Company Admin** adds an activity, blank or from the reference template → a draft, owned by the person chosen (an active member); audited `ropa.activity.created`.",
+    "**Any Company Admin** edits the draft → audited `ropa.draft.saved` with the fields that changed; each editor is recorded on the draft.",
+    "**Company Admin** submits the draft with a change note → a four-eyes request `ropa.version` (72 hours) that forbids the submitter and every editor of the draft; audited `ropa.version.requested`; eligible admins see it in My Work and under RoPA approvals.",
+    "**A different Company Admin** reads what the version changes and approves with a reason → the version is kept, becomes the one in force and is due for review in 12 months; audited `approval.ropa.version.approved` and `ropa.version.approved`; the owner is told if they did not submit it.",
+    "**Company Admin** asks to retire an activity in force with a reason → `ropa.retire`, approved by a different Company Admin; audited `ropa.retire.requested`, `ropa.activity.retired`.",
+    "**Company Admin** exports JSON or CSV → built by the server from the versions in force (dataset `ropa`, the audit log's export permission and step-up); audited `data.exported`."
   ],
   "sod": [
-    "Not applicable: there is no maintenance or approval workflow."
+    "A version is in force only when a Company Admin other than its submitter and other than anyone who edited that draft approves it (`ropa.version`, 72 hours); with no such admin the submission is refused before a request is made.",
+    "Retiring an activity in force needs a different Company Admin (`ropa.retire`, 72 hours).",
+    "The approval re-checks that the draft is exactly what was submitted and that no other version was approved meanwhile."
   ],
   "deletion": [
-    "Not applicable: activities cannot be added, changed or deleted in the app (only by a code change to the data file)."
+    "A draft that was never approved may be discarded by a Company Admin: the activity leaves the register at once (nothing in force changes) and the audit log keeps `ropa.activity.discarded`.",
+    "An activity in force is retired (four-eyes), never deleted; approved versions are never changed or deleted."
   ],
   "notifications": [
     {
-      "trigger": "None",
-      "recipients": "—",
-      "channel": "none"
+      "trigger": "A version comes into force",
+      "recipients": "the activity's owner, when they did not submit it",
+      "channel": "in-app notice"
+    },
+    {
+      "trigger": "A RoPA request is approved, rejected or expires",
+      "recipients": "the requester (four-eyes engine)",
+      "channel": "in-app notice"
+    },
+    {
+      "trigger": "A RoPA request waits",
+      "recipients": "Company Admins who may decide it",
+      "channel": "My Work and the approvals count"
     }
   ],
   "auditEvents": [
     {
-      "event": "ropa.exported",
-      "when": "RoPA export from the workspace Audit Logs",
-      "fields": "actor, time, target \"RoPA register, CSV|JSON\", <IP> (written before the browser builds the file)"
+      "event": "ropa.activity.created",
+      "when": "an activity is added",
+      "fields": "actor, time, target \"RA-n name (from reference PA-nn); draft, owner <name>\" (category RoPA)"
+    },
+    {
+      "event": "ropa.draft.saved",
+      "when": "a draft is saved",
+      "fields": "target \"RA-n name: <changed fields>\""
+    },
+    {
+      "event": "ropa.version.requested",
+      "when": "a draft is submitted",
+      "fields": "target \"RA-n vK name (<request id>; changed: …; note: …)\""
+    },
+    {
+      "event": "approval.ropa.version.approved | rejected | withdrawn | expired",
+      "when": "the request is decided or runs out",
+      "fields": "the four-eyes engine's entry with the reason"
+    },
+    {
+      "event": "ropa.version.approved",
+      "when": "a version comes into force",
+      "fields": "target \"RA-n vK name (requested by X, approved by Y; changed: …)\""
+    },
+    {
+      "event": "ropa.draft.discarded, ropa.activity.discarded",
+      "when": "a draft is discarded",
+      "fields": "target names the activity and whether a version stays in force"
+    },
+    {
+      "event": "ropa.retire.requested, approval.ropa.retire.*, ropa.activity.retired",
+      "when": "an activity is retired",
+      "fields": "target names the activity, the version, the reason and both people"
+    },
+    {
+      "event": "data.exported",
+      "when": "RoPA export",
+      "fields": "dataset ropa, row count, file name"
     }
   ],
   "edgeCases": [
     {
       "case": "Owner leaves the company",
-      "behaviour": "Not applicable: activities have no owner in the app."
+      "behaviour": "The activity keeps its owner's name until a Company Admin edits it and chooses an active member (the server only accepts an active member); offboarding does not move RoPA ownership (a follow-up)."
     },
     {
       "case": "Role downgraded mid-workflow",
-      "behaviour": "A Company Admin who is downgraded loses Audit Logs and the RoPA tab; the export record route refuses non-admins."
+      "behaviour": "A Company Admin who is downgraded loses Audit Logs and every RoPA route (403); an approval they have not given yet cannot be given (approver role re-checked)."
     },
     {
       "case": "Record reassigned",
-      "behaviour": "Not applicable."
+      "behaviour": "The owner changes only through a draft that a second Company Admin approves."
     },
     {
       "case": "Plan limit reached",
-      "behaviour": "No plan limit; the RoPA export does not count toward the 10-an-hour audit-log export limit."
+      "behaviour": "No plan limit; at most 200 activities not retired per company."
     },
     {
       "case": "File upload rejected",
       "behaviour": "No uploads in this module."
+    },
+    {
+      "case": "Only one Company Admin",
+      "behaviour": "Drafts can be kept but not put in force: submitting is refused with \"No other company admin can approve this. Invite a second company admin first.\""
     }
   ],
   "specific": [
     {
       "q": "Who maintains processing activities?",
-      "a": "Nobody in the app: not implemented. The register is a fixed list of 17 activities in front-end/src/data/platform.json (ROPA), the same for every company and including platform-only activities; changing it needs a code release."
+      "a": "Company Admins, in Audit Logs › RoPA register (production). An activity is a draft until a second Company Admin approves it. The demonstration build shows the reference template only."
     },
     {
       "q": "Who approves processing activities?",
-      "a": "Not implemented: there is no review, approval or versioning."
+      "a": "A Company Admin other than the submitter and other than anyone who edited that draft, within 72 hours; every approved version is kept with its note, editors, requester and approver."
     },
     {
       "q": "Who can view and export it?",
-      "a": "Company Admins only (it is a tab of the admin-only workspace Audit Logs). Export JSON/CSV: Company Admin; the server records ropa.exported and refuses any other role, then the browser builds the file from the static data. Platform staff: no RoPA view in the production Admin Console (the demonstration has one)."
+      "a": "Company Admins only (it is a tab of the admin-only workspace Audit Logs; every RoPA route refuses other roles). The export lists the versions in force. Platform staff: no RoPA view in the production Admin Console (the demonstration has one)."
     },
     {
       "q": "How are log entries linked to activities?",
-      "a": "By ropaFor, a client-side heuristic on action and category, labelled in the code as a demo mapping; it is not stored with the entry."
+      "a": "By ropaFor, a heuristic on action and category (not stored with the entry). In production the column, labelled suggested, names the company's own activity adopted from the reference activity the entry points to, or nothing."
     }
   ],
   "demoDifferences": [
+    "The demonstration shows the 17 reference activities read-only, labelled as the product's reference template; there is no register to add to, edit or approve.",
     "The demonstration Admin Console audit log has a RoPA tab and export (posting to /admin/audit/ropa/exports, which has no server route); production's Admin Console audit log (ApiAdminLog) has none.",
-    "The demonstration evidence package includes the RoPA register; production packages contain only log entries.",
-    "Demo RoPA export is logged in the platform (admin) log; production logs ropa.exported in the company log."
+    "The demonstration evidence package includes the RoPA register; production packages contain only log entries."
   ],
   "actions": [
     {
@@ -114,25 +255,25 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Static data shown on the Audit Logs RoPA tab; no server read (gate = module access).",
+        "admin": "The company's register from the server (GET ws/ropa); every other role 403.",
         "super": "No RoPA tab in the production Admin Console; no workspace access.",
         "support": "As super."
       },
       "sources": [
         {
-          "file": "front-end/src/features/auditlog/AuditLogModule.tsx",
-          "find": "a reference register to adapt to your company",
-          "what": "RoPA tab in the workspace Audit Logs"
+          "file": "front-end/src/server/ws/ropa.ts",
+          "find": "\"GET ws/ropa\": list",
+          "what": "the register, admin only"
         },
         {
-          "file": "front-end/src/data/platform.json",
-          "find": "\"ROPA\": [",
-          "what": "fixed register"
+          "file": "front-end/src/server/ws/ropa.ts",
+          "find": "refuse(adminOnly(c.actor.role));",
+          "what": "deny by default: Company Admins only"
         },
         {
-          "file": "front-end/src/features/adminlog/ApiAdminLog.tsx",
-          "find": "Each company's own log stays in that company's workspace.",
-          "what": "production Admin Console log has no RoPA tab"
+          "file": "front-end/src/features/auditlog/ApiRopaRegister.tsx",
+          "find": "id=\"ropa-register\" label=\"RoPA register\"",
+          "what": "the register table"
         }
       ]
     },
@@ -150,127 +291,213 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Each activity card shows every field."
+        "admin": "The version in force, the draft beside it, and every approved version (GET ws/ropa/<id>/versions)."
       },
       "sources": [
         {
-          "file": "front-end/src/lib/ropa.ts",
-          "find": "export const ropaById = (id: string) => ROPA.find((p) => p.id === id);",
-          "what": "lookup over the static register"
+          "file": "front-end/src/server/ws/ropa.ts",
+          "find": "\"GET ws/ropa/:id/versions\": versions",
+          "what": "every approved version, newest first"
+        },
+        {
+          "file": "front-end/src/features/auditlog/ApiRopaRegister.tsx",
+          "find": "function Details(",
+          "what": "the activity's view"
         }
       ]
     },
     {
       "action": "Create",
       "cells": {
-        "super": "NI",
-        "support": "NI",
-        "admin": "NI",
-        "owner": "NI",
-        "analyst": "NI",
-        "employee": "NI",
-        "auditor": "NI",
-        "vendor": "NI",
-        "viewer": "NI"
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
       },
-      "notes": {},
-      "sources": []
+      "notes": {
+        "admin": "Blank, or a copy of a reference activity not already in the register; a draft; at most 200 not retired."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/ropa.ts",
+          "find": "\"POST ws/ropa\": create",
+          "what": "add an activity"
+        },
+        {
+          "file": "front-end/src/lib/ropaRegister.ts",
+          "find": "export const ROPA_TEMPLATE",
+          "what": "the reference activities a company may copy (platform-only ones left out)"
+        }
+      ]
     },
     {
       "action": "Edit",
       "cells": {
-        "super": "NI",
-        "support": "NI",
-        "admin": "NI",
-        "owner": "NI",
-        "analyst": "NI",
-        "employee": "NI",
-        "auditor": "NI",
-        "vendor": "NI",
-        "viewer": "NI"
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
       },
-      "notes": {},
-      "sources": []
+      "notes": {
+        "admin": "Any Company Admin edits the draft; each editor is recorded and may not approve it; refused while a request waits."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/ropa.ts",
+          "find": "\"POST ws/ropa/:id/draft\": saveDraft",
+          "what": "save the draft"
+        },
+        {
+          "file": "front-end/src/server/ws/ropa.ts",
+          "find": "editorIds: [...new Set([...prev.editorIds, me.id])]",
+          "what": "each editor recorded"
+        }
+      ]
     },
     {
       "action": "Edit after approval",
       "cells": {
-        "super": "NI",
-        "support": "NI",
-        "admin": "NI",
-        "owner": "NI",
-        "analyst": "NI",
-        "employee": "NI",
-        "auditor": "NI",
-        "vendor": "NI",
-        "viewer": "NI"
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
       },
-      "notes": {},
-      "sources": []
+      "notes": {
+        "admin": "Changes are a draft beside the version in force, in force only once a second Company Admin approves them."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/ropa.ts",
+          "find": "const base = a.draft?.fields ?? a.current;",
+          "what": "a draft beside the version in force"
+        }
+      ]
     },
     {
       "action": "Assign / reassign",
       "cells": {
-        "super": "NI",
-        "support": "NI",
-        "admin": "NI",
-        "owner": "NI",
-        "analyst": "NI",
-        "employee": "NI",
-        "auditor": "NI",
-        "vendor": "NI",
-        "viewer": "NI"
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
       },
-      "notes": {},
-      "sources": []
+      "notes": {
+        "admin": "The owner is part of the draft (an active member) and changes only with the version a second admin approves."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/ropa.ts",
+          "find": "invalid(\"Choose the activity's owner from the company's active members.\")",
+          "what": "the owner is an active member"
+        }
+      ]
     },
     {
       "action": "Submit for review",
       "cells": {
-        "super": "NI",
-        "support": "NI",
-        "admin": "NI",
-        "owner": "NI",
-        "analyst": "NI",
-        "employee": "NI",
-        "auditor": "NI",
-        "vendor": "NI",
-        "viewer": "NI"
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
       },
-      "notes": {},
-      "sources": []
+      "notes": {
+        "admin": "With a change note (10 to 300 characters); refused when no other eligible Company Admin exists."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/ropa.ts",
+          "find": "\"POST ws/ropa/:id/submit\": submit",
+          "what": "submit a version"
+        },
+        {
+          "file": "front-end/src/server/ws/ropa.ts",
+          "find": "if (!approversLeft(members, me, forbid).length) invalid(ROPA_NO_SECOND);",
+          "what": "a second eligible admin must exist"
+        }
+      ]
     },
     {
       "action": "Approve",
       "cells": {
-        "super": "NI",
-        "support": "NI",
-        "admin": "NI",
-        "owner": "NI",
-        "analyst": "NI",
-        "employee": "NI",
-        "auditor": "NI",
-        "vendor": "NI",
-        "viewer": "NI"
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
       },
-      "notes": {},
-      "sources": []
+      "notes": {
+        "admin": "A Company Admin other than the submitter and anyone who edited the draft (four-eyes ropa.version, 72 hours)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/ropa.ts",
+          "find": "const forbid = [...new Set([me.id, ...a.draft!.editorIds])];",
+          "what": "the submitter and every editor are forbidden"
+        },
+        {
+          "file": "front-end/src/server/ws/ropa.ts",
+          "find": "registerFourEyes(ROPA_VERSION_KIND,",
+          "what": "applied on approval: the version is kept and put in force"
+        },
+        {
+          "file": "front-end/src/server/ws/foureyes.ts",
+          "find": "\"POST ws/four-eyes/:id/:decision\": decide",
+          "what": "the decision route"
+        }
+      ]
     },
     {
       "action": "Reject / return",
       "cells": {
-        "super": "NI",
-        "support": "NI",
-        "admin": "NI",
-        "owner": "NI",
-        "analyst": "NI",
-        "employee": "NI",
-        "auditor": "NI",
-        "vendor": "NI",
-        "viewer": "NI"
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
       },
-      "notes": {},
-      "sources": []
+      "notes": {
+        "admin": "An eligible Company Admin rejects with a reason; the submitter may withdraw; the draft stays to edit."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/foureyes.ts",
+          "find": "\"POST ws/four-eyes/:id/:decision\": decide",
+          "what": "reject or withdraw"
+        }
+      ]
     },
     {
       "action": "Comment",
@@ -318,7 +545,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Built by the server (dataset ropa, JSON or CSV), with the audit log's export permission and a fresh code from an authenticator app or a passkey; audited data.exported."
+        "admin": "Built by the server from the versions in force (dataset ropa, which reads GET ws/ropa as the person), with the audit log's export permission and a fresh code from an authenticator app or a passkey; audited data.exported."
       },
       "sources": [
         {
@@ -355,24 +582,47 @@
           "file": "front-end/src/features/auditlog/AuditLogModule.tsx",
           "find": "exportTable(\"ropa\", {}, ROPA,",
           "what": "the RoPA view's Export JSON and Export CSV"
+        },
+        {
+          "file": "front-end/src/lib/exportDatasets.ts",
+          "find": "list: \"ws/ropa\"",
+          "what": "the versions in force, read as the person exporting"
+        },
+        {
+          "file": "front-end/src/lib/ropaRegister.ts",
+          "find": "export const ropaExportRows",
+          "what": "only approved activities not retired"
         }
       ]
     },
     {
       "action": "Archive",
       "cells": {
-        "super": "NI",
-        "support": "NI",
-        "admin": "NI",
-        "owner": "NI",
-        "analyst": "NI",
-        "employee": "NI",
-        "auditor": "NI",
-        "vendor": "NI",
-        "viewer": "NI"
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
       },
-      "notes": {},
-      "sources": []
+      "notes": {
+        "admin": "Retire an activity in force with a reason; a different Company Admin approves (ropa.retire)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/ropa.ts",
+          "find": "\"POST ws/ropa/:id/retire\": retire",
+          "what": "ask to retire"
+        },
+        {
+          "file": "front-end/src/server/ws/ropa.ts",
+          "find": "registerFourEyes(ROPA_RETIRE_KIND,",
+          "what": "applied on approval"
+        }
+      ]
     },
     {
       "action": "Restore",
@@ -393,50 +643,79 @@
     {
       "action": "Soft delete",
       "cells": {
-        "super": "NI",
-        "support": "NI",
-        "admin": "NI",
-        "owner": "NI",
-        "analyst": "NI",
-        "employee": "NI",
-        "auditor": "NI",
-        "vendor": "NI",
-        "viewer": "NI"
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
       },
-      "notes": {},
-      "sources": []
+      "notes": {
+        "admin": "Only a draft that was never approved: discarded at once (the log keeps the record)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/ropa.ts",
+          "find": "\"POST ws/ropa/:id/discard\": discard",
+          "what": "discard a draft"
+        },
+        {
+          "file": "front-end/src/server/ws/ropa.ts",
+          "find": "await t.audit(\"ropa.activity.discarded\"",
+          "what": "audited"
+        }
+      ]
     },
     {
       "action": "Hard delete",
       "cells": {
-        "super": "NI",
-        "support": "NI",
-        "admin": "NI",
-        "owner": "NI",
-        "analyst": "NI",
-        "employee": "NI",
-        "auditor": "NI",
-        "vendor": "NI",
-        "viewer": "NI"
+        "super": "N",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
       },
-      "notes": {},
-      "sources": []
+      "notes": {
+        "admin": "Never: an activity in force is retired, and approved versions are never changed or deleted."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/ropa.ts",
+          "find": "Every approved version of an activity, newest first (each kept as it was approved).",
+          "what": "versions are kept"
+        }
+      ]
     },
     {
       "action": "Change owner",
       "cells": {
-        "super": "NI",
-        "support": "NI",
-        "admin": "NI",
-        "owner": "NI",
-        "analyst": "NI",
-        "employee": "NI",
-        "auditor": "NI",
-        "vendor": "NI",
-        "viewer": "NI"
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
       },
-      "notes": {},
-      "sources": []
+      "notes": {
+        "admin": "Through a draft approved by a second Company Admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/lib/ropaRegister.ts",
+          "find": "if ((ownerFrom ?? null) !== (ownerTo ?? null)) out.push(\"Owner\");",
+          "what": "an owner change is a change the approver sees"
+        }
+      ]
     },
     {
       "action": "Bulk import",
@@ -479,18 +758,39 @@
       "description": "Processing activities cannot be added, edited, approved, versioned or attributed to an owner in the app; every company sees the same 17 activities (including platform-only ones) from the application bundle, although the production screen calls it \"a reference register to adapt to your company\". The event-to-activity mapping is a client-side heuristic.",
       "evidence": [
         {
-          "file": "front-end/src/lib/ropa.ts",
-          "find": "The mapping from log entries to processing activities is a demo heuristic; the DPO owns the real register (Art. 30).",
-          "what": "fixed register and heuristic"
+          "file": "front-end/src/server/ws/ropa.ts",
+          "find": "\"POST ws/ropa/:id/submit\": submit",
+          "what": "fix: the company's own register on the server: add, edit, submit, discard, retire, versions"
+        },
+        {
+          "file": "front-end/src/server/ws/ropa.ts",
+          "find": "const forbid = [...new Set([me.id, ...a.draft!.editorIds])];",
+          "what": "fix: a different Company Admin approves each version, never an editor"
+        },
+        {
+          "file": "front-end/src/lib/ropaRegister.ts",
+          "find": "export const ROPA_TEMPLATE",
+          "what": "fix: the reference activities are a template to copy (platform-only ones left out)"
+        },
+        {
+          "file": "front-end/src/features/auditlog/ApiRopaRegister.tsx",
+          "find": "export function ApiRopaRegister(",
+          "what": "fix: the production screen"
         },
         {
           "file": "front-end/src/features/auditlog/AuditLogModule.tsx",
-          "find": "a reference register to adapt to your company",
-          "what": "screen implies it can be adapted"
+          "find": "the product's reference template, a synthetic sample",
+          "what": "fix: the demonstration labels the reference list as a template"
+        },
+        {
+          "file": "docs/security/CONTROLS.md",
+          "find": "| GOV-08 | The company's own RoPA register",
+          "what": "the control"
         }
       ],
       "risk": "L",
-      "recommendation": "Either build a per-company register (owner, review, approval, versions, audit entries) or label the tab as a read-only template to copy into the DPO's own register."
+      "recommendation": "Either build a per-company register (owner, review, approval, versions, audit entries) or label the tab as a read-only template to copy into the DPO's own register.",
+      "fixed": "Unreleased (Low batch 9d: a per-company RoPA register with four-eyes versions)"
     }
   ]
 }
