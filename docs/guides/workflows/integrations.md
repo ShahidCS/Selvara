@@ -198,4 +198,4 @@ From the [gap report](../../rbac-gap-report.md):
 
 | ID | Risk | Status | Finding |
 |---|---|---|---|
-| GAP-111 | Low | Fixed in Unreleased (paging: the remaining checks) | An integration's sync knew only the oldest 5,000 AI systems, shadow AI and vendors, and kept runs past them |
+| GAP-111 | Low | Fixed in v0.4.15 (#207) | An integration's sync knew only the oldest 5,000 AI systems, shadow AI and vendors, and kept runs past them |

@@ -903,7 +903,7 @@
       ],
       "risk": "L",
       "recommendation": "Look names up with the lower-cased name field, scan the vendors, and count the runs before pruning.",
-      "fixed": "Unreleased (paging: the remaining checks)"
+      "fixed": "v0.4.15 (#207)"
     }
   ]
 }

@@ -1076,7 +1076,7 @@
       ],
       "risk": "H",
       "recommendation": "Read every contractor's name with a scan; refuse the request when they cannot all be read.",
-      "fixed": "Unreleased (paging: the remaining checks)"
+      "fixed": "v0.4.15 (#207)"
     },
     {
       "id": "GAP-110",
@@ -1112,7 +1112,7 @@
       ],
       "risk": "M",
       "recommendation": "Look the assistant's record up by a reviewed field; read triggers with scans and count the figures.",
-      "fixed": "Unreleased (paging: the remaining checks)"
+      "fixed": "v0.4.15 (#207)"
     }
   ]
 }

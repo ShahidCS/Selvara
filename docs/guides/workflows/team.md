@@ -318,4 +318,4 @@ From the [gap report](../../rbac-gap-report.md):
 | GAP-064 | Low | Open | Trusted office networks are documented as server-enforced but exist only in the demonstration |
 | GAP-065 | Low | Open | Expiry of invitations and Team requests is not audited |
 | GAP-066 | Medium | Fixed in v0.4.9 (#170) | Member list CSV export is not audit-logged |
-| GAP-112 | Low | Fixed in Unreleased (paging: the remaining checks) | An export's "Allow once" past the first 5,000 flags was not found and did not expire |
+| GAP-112 | Low | Fixed in v0.4.15 (#207) | An export's "Allow once" past the first 5,000 flags was not found and did not expire |

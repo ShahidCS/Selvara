@@ -1450,7 +1450,7 @@
       ],
       "risk": "L",
       "recommendation": "Read every account with a scan (refused past its maximum, never cut).",
-      "fixed": "Unreleased (paging: the remaining checks)"
+      "fixed": "v0.4.15 (#207)"
     }
   ]
 }

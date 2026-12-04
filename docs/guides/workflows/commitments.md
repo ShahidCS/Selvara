@@ -178,4 +178,4 @@ From the [gap report](../../rbac-gap-report.md):
 | GAP-058 | Low | Open | Mark reviewed is offered to the importer, who the server refuses |
 | GAP-059 | Low | Open | Checklist says incidents also go to the platform log; the server writes only the company log |
 | GAP-060 | Low | Fixed in phase 3a (WS3) | Commitments export is not audit-logged |
-| GAP-114 | Low | Fixed in Unreleased (paging: the remaining checks) | The active incident past the first 5,000 incidents was not seen |
+| GAP-114 | Low | Fixed in v0.4.15 (#207) | The active incident past the first 5,000 incidents was not seen |

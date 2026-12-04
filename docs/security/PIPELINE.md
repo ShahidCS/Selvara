@@ -174,6 +174,8 @@ git push origin v1.2.3
 
 Anything a release fixes that the README still lists as **Not implemented** or as a limit is a defect in the bump.
 
+The same pull request also names the release on every finding it fixed. In `docs/rbac/modules/*.json`, each `fixed` value that starts with `Unreleased` becomes the version and the pull request that fixed it, for example `"v0.4.15 (#207)"`. Run `generate-rbac.mjs` again so that the gap report and the workflow guides follow. Once that is done, `grep -rn '"fixed": "Unreleased' docs/rbac/modules` finds nothing.
+
 `release.yml` then verifies that the tag is annotated, that GitHub reports its signature as verified, that its commit is on `main`, and that the tag equals the `package.json` version. After CI and the security gates pass, the production deployment **waits for approval** in the `production` environment. A reviewer should open the run first and check that every gate is green. After deployment the GitHub Release is created with the SBOM, the checksum and the signature.
 
 **Rollback:** promote the previous deployment from the Vercel dashboard, or tag a new patch release. Do not delete or move tags (the ruleset prevents it).
