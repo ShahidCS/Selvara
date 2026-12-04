@@ -16,7 +16,7 @@
    - Questions and answers are not stored; the audit log records who asked, which records were sent, the model and the token counts. */
 import { WsRefused, WsTooLarge } from "./store";
 import { NAMES_MAX, NamesMatcher, TooManyNames, findPii, maskPii, piiExplain, type PiiFinding, type PiiPart } from "@/lib/pii";
-import { isoDayOf } from "@/lib/rulesWs";
+import { ASSISTANT_DECIDER_ROLES, assistantDecideBlock, assistantUseBlock, isoDayOf } from "@/lib/rulesWs";
 import { PREFILL_FORMS, checkValues } from "@/lib/prefill";
 import { AiUnavailable, type AiClient } from "../claude";
 import type { ApprovalRow } from "../directory";
@@ -320,6 +320,7 @@ export function assistantRoutes(h: WsHelpers) {
 
   /** A question with the records the person chose. Blocked (and explained) when the PII blocker finds personal data, unless the company masks. */
   const ask = wsRoute(h, "assistant", async (d, r, c) => {
+    refuse(assistantUseBlock(c.actor.role, "asking the AI Assistant")); // GAP-068: an Owner opens the module for its decisions only
     const q = txt(r.body.question, ASK_MAX); if (!q) invalid("Write a question.");
     const refs = (Array.isArray(r.body.records) ? r.body.records : []).slice(0, RECORDS_MAX + 1) as { mod?: unknown; id?: unknown }[];
     if (refs.length > RECORDS_MAX) invalid(`Attach at most ${RECORDS_MAX} records.`);
@@ -371,6 +372,7 @@ export function assistantRoutes(h: WsHelpers) {
    *  question (AI on, the hourly limit, the PII blocker), then every value is checked against the form's field rules (lib/prefill.ts).
    *  The audit entry records the form, how many fields were filled and the model, never the text or the values. */
   const prefill = wsRoute(h, "assistant", async (d, r, c) => {
+    refuse(assistantUseBlock(c.actor.role, "filling a form with AI"));
     const form = str(r.body.form, 20); const fields = PREFILL_FORMS[form as keyof typeof PREFILL_FORMS];
     if (!fields) invalid("Unknown form.");
     const text = txt(r.body.text, PREFILL_TEXT_MAX); if (!text) invalid("The document has no text.");
@@ -406,6 +408,7 @@ export function assistantRoutes(h: WsHelpers) {
     return ok({ blocked: false, values, model: answer.model, masked: prep.sent.masked });
   });
   const reviewed = wsRoute(h, "assistant", async (d, r, c) => tx(d, c, async (t) => {
+    refuse(assistantUseBlock(c.actor.role, "marking an AI draft reviewed"));
     const rec = (await t.get<{ byId: string; reviewedBy?: string }>("ai-draft", str(r.path[3], 20))) ?? missing("Draft");
     if (rec!.data.reviewedBy) invalid("This draft is already marked as reviewed.");
     await t.update("ai-draft", rec!.id, { ...rec!.data, reviewedBy: c.actor.name, reviewedAt: t.now }, rec!.version);
@@ -415,6 +418,7 @@ export function assistantRoutes(h: WsHelpers) {
 
   /* agents */
   const create = wsRoute(h, "assistant", async (d, r, c) => {
+    refuse(assistantUseBlock(c.actor.role, "creating an agent"));
     const name = txt(r.body.name, 80); if (!name) invalid("Agent name is required.");
     return tx(d, c, async (t) => {
       const id = `AG-${await t.next("agent", 0)}`;
@@ -426,6 +430,8 @@ export function assistantRoutes(h: WsHelpers) {
   });
   const toggle = wsRoute(h, "assistant", async (d, r, c) => tx(d, c, async (t) => {
     const rec = await loadAgent(t, r.path[3]); const a = rec!.data;
+    // GAP-068: pausing is the safe direction, so an Owner may (as Pause all); asking to enable stays with a Company Admin
+    refuse(a.status === "Active" ? assistantDecideBlock(c.actor.role, "pausing an agent") : assistantUseBlock(c.actor.role, "asking to enable an agent"));
     if (a.status === "Active") { a.status = "Paused"; await t.update("agent", rec!.id, a, rec!.version); await t.audit("assistant.agent.paused", a.name, "System"); return ok({ agent: a, pending: false }); }
     if ((await pendingOf(t, ["assistant.agent.enable"])).some((x) => x.subject === a.id)) invalid("Enabling is already awaiting approval.");
     await t.request({ kind: "assistant.agent.enable", title: `Enable agent ${a.name} (${a.autonomy}, runs as ${a.runsAs})`, subject: a.id, payload: { id: a.id }, needs: 1, approverRoles: ["admin", "owner"], forbid: a.createdById && a.createdById !== c.actor.id ? [a.createdById] : [], ttlMs: TTL });
@@ -435,6 +441,7 @@ export function assistantRoutes(h: WsHelpers) {
   /** R33: stop every agent at once (the safe direction, so immediate), with a reason in the audit log. Pending requests to enable an agent are
    *  withdrawn, so an approval given later cannot restart one; each agent is resumed on its own through the usual enable request (a second admin). */
   const pauseAll = wsRoute(h, "assistant", async (d, r, c) => {
+    refuse(assistantDecideBlock(c.actor.role, "pausing all agents"));
     const reason = txt(r.body.reason, 300); if (reason.length < 10) invalid("Give a reason of at least 10 characters.");
     return tx(d, c, async (t) => {
       let paused = 0; let withdrawn = 0;
@@ -449,6 +456,7 @@ export function assistantRoutes(h: WsHelpers) {
   });
   /** Deleting an agent withdraws its pending requests (audited), so no approval is left behind; its runs stay in the log. */
   const remove = wsRoute(h, "assistant", async (d, r, c) => tx(d, c, async (t) => {
+    refuse(assistantUseBlock(c.actor.role, "deleting an agent"));
     const rec = await loadAgent(t, r.path[3]); const a = rec!.data;
     for (const p of (await pendingOf(t, AGENT_KINDS)).filter((x) => x.subject === a.id)) { await t.setApproval(p.id, "Withdrawn"); await t.audit(`approval.${p.kind}.withdrawn`, `${p.title} (${p.id}); the agent was deleted`, "Approval"); }
     await t.remove("agent", rec!.id, rec!.version); await t.audit("assistant.agent.deleted", `${a.name} (${a.id})`, "System");
@@ -456,6 +464,7 @@ export function assistantRoutes(h: WsHelpers) {
   }));
   /** A run: the agent reads its trigger's records (workspace grant), the PII blocker checks them, the model drafts a note for their owners. */
   const run = wsRoute(h, "assistant", async (d, r, c) => {
+    refuse(assistantUseBlock(c.actor.role, "running an agent"));
     const members = await membersOf(d, c.actor); // names to mask and the admins told, read before the unit of work (connGuard.ts)
     const prep = await tx(d, c, async (t) => {
       await sweepCerts(t);
@@ -502,11 +511,12 @@ export function assistantRoutes(h: WsHelpers) {
       await t.insert("agent-run", id, x);
       await t.audit("assistant.agent.run", `${a.name} (${id}): ${prep.sent.refs.length} records read${prep.sent.masked ? " (personal data masked)" : ""}; ${answer.model}; ${answer.inputTokens} in / ${answer.outputTokens} out tokens; ${acting ? "applied (acts, logged)" : "waiting for approval"}`, "System");
       if (acting) await applyRun(t, x, a.name, `${a.name} (acting, certified by ${a.certifiedBy ?? "—"})`);
-      else for (const m of admins) if (m.role === "admin" && m.id !== c.actor.id) await t.notify(m.id, `Agent ${a.name.slice(0, 60)} proposed a change (${id}); someone other than ${c.actor.name} must approve or reject it.`);
+      else for (const m of admins) if ((ASSISTANT_DECIDER_ROLES as readonly string[]).includes(m.role) && m.id !== c.actor.id) await t.notify(m.id, `Agent ${a.name.slice(0, 60)} proposed a change (${id}); someone other than ${c.actor.name} must approve or reject it.`);
       return ok({ agent: a, suggest: !acting });
     });
   });
   const decideRun = wsRoute(h, "assistant", async (d, r, c) => {
+    refuse(assistantDecideBlock(c.actor.role, "deciding an agent's proposed change"));
     const decision = str(r.body.decision, 30); if (decision !== "Approved & applied" && decision !== "Rejected") invalid("Choose approve or reject.");
     const reason = txt(r.body.reason, 300); if (reason.length < 10) invalid("Give a reason of at least 10 characters.");
     return tx(d, c, async (t) => {
@@ -524,6 +534,7 @@ export function assistantRoutes(h: WsHelpers) {
     });
   });
   const rejectApplied = wsRoute(h, "assistant", async (d, r, c) => {
+    refuse(assistantDecideBlock(c.actor.role, "rejecting a change an agent applied"));
     const reason = txt(r.body.reason, 300); if (reason.length < 10) invalid("Give a reason of at least 10 characters.");
     return tx(d, c, async (t) => {
       const rec = (await t.get<Run>("agent-run", str(r.path[3], 20))) ?? missing("Run"); const x = rec!.data;
@@ -540,6 +551,7 @@ export function assistantRoutes(h: WsHelpers) {
     });
   });
   const raise = wsRoute(h, "assistant", async (d, r, c) => {
+    refuse(assistantUseBlock(c.actor.role, "asking to raise an agent's autonomy"));
     const reason = txt(r.body.reason, 300); if (reason.length < 10) invalid("Give a reason of at least 10 characters.");
     return tx(d, c, async (t) => {
       await sweepCerts(t);
@@ -555,6 +567,7 @@ export function assistantRoutes(h: WsHelpers) {
     });
   });
   const lower = wsRoute(h, "assistant", async (d, r, c) => tx(d, c, async (t) => {
+    refuse(assistantDecideBlock(c.actor.role, "lowering an agent's autonomy"));
     const rec = await loadAgent(t, r.path[3]); const a = rec!.data; const i = rungOf(a.autonomy);
     if (i <= 0) invalid("Already at the lowest level.");
     const from = a.autonomy; a.autonomy = LADDER[i - 1]; if (i - 1 === 0) { delete a.certifiedUntil; delete a.certifiedBy; }
@@ -564,6 +577,7 @@ export function assistantRoutes(h: WsHelpers) {
     return ok(a);
   }));
   const recertify = wsRoute(h, "assistant", async (d, r, c) => {
+    refuse(assistantUseBlock(c.actor.role, "asking to recertify an agent"));
     const reason = txt(r.body.reason, 300); if (reason.length < 10) invalid("Give a reason of at least 10 characters.");
     return tx(d, c, async (t) => {
       await sweepCerts(t);
@@ -577,6 +591,7 @@ export function assistantRoutes(h: WsHelpers) {
     });
   });
   const mcp = wsRoute(h, "assistant", async (d, r, c) => tx(d, c, async (t) => {
+    refuse(assistantUseBlock(c.actor.role, "changing an MCP grant"));
     const s = MCP_SERVERS.find((x) => x.id === str(r.path[3], 30)) ?? missing("Server"); const rec = await t.get<{ status: string }>("mcp-grant", s!.id);
     if (rec?.data.status === "Granted") {
       await t.update("mcp-grant", s!.id, { status: "Revoked" }, rec.version); await t.audit("assistant.mcp.revoked", `${s!.server} (${s!.tools})`, "System");

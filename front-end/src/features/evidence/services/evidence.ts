@@ -12,7 +12,7 @@ import { guard, reasonText, selfReason } from "@/lib/grcSod";
 import { viaApi } from "@/services/http";
 import { wsPatch, wsPost, wsUpload } from "@/services/ws";
 import { assertNotFrozen, inAuditorScope } from "@/services/audits";
-import { EVIDENCE_DELETE_REASONS, EVIDENCE_ERROR_DAYS, EVIDENCE_HOLD_BLOCK, EVIDENCE_REMOVE_NOTE, evidenceDecideDeleteBlock, evidenceDeleteReason, evidenceFileRemoveBlock, evidenceRequestDeleteBlock, evidenceRetentionBlock, evidenceReviewBlock, evidenceWriteBlock } from "@/lib/rulesWs";
+import { EVIDENCE_DELETE_REASONS, EVIDENCE_ERROR_DAYS, EVIDENCE_HOLD_BLOCK, EVIDENCE_REMOVE_NOTE, evidenceDecideDeleteBlock, evidenceDeleteReason, evidenceFileRemoveBlock, evidenceRequestDeleteBlock, evidenceRetentionBlock, evidenceReviewBlock, evidenceReviewerRoleBlock, evidenceWriteBlock } from "@/lib/rulesWs";
 import { legalHoldOn, retentionMonthsOf } from "@/lib/legalHold";
 import { onEvidenceReviewedDemo, requestReviewBlock } from "@/services/evidenceRequests";
 
@@ -213,13 +213,13 @@ export function createVersion(id: string, note: string) {
 }
 
 /** WS3 (decision D6): the demonstration build's reviewer assignment for one evidence item (the Evidence list's bulk "Assign reviewer"), with
- *  the server's rules: a writer assigns; the reviewer is a company admin or owner and never a contributor (collector, versioner, uploader);
+ *  the server's rules: a writer assigns; the reviewer is a company admin, owner or risk analyst (GAP-013) and never a contributor (collector, versioner, uploader);
  *  accepted evidence needs no reviewer. Production runs POST ws/bulk/evidence.reviewer (each item through POST ws/evidence/<id>/reviewer). */
 export function assignReviewerDemo(id: string, reviewer: string) {
   const e = need(id); guard(whyCannotWrite());
   if (e.review?.status === "Accepted") throw new SodError("Already accepted.");
   const p = ROLES.find((r) => r.person === reviewer && r.tenant); const base = p ? p.id.replace(/2$/, "") : "";
-  if (!["admin", "owner"].includes(base)) throw new SodError(`${reviewer} cannot review evidence: only company admins and owners do.`);
+  const roleWhy = evidenceReviewerRoleBlock(reviewer, base); if (roleWhy) throw new SodError(roleWhy); // GAP-013
   if (contributors(e).some((c: string) => c === reviewer)) throw new SodError(`Segregation of duties: ${reviewer} collected, versioned or attached to this evidence, so they cannot review it. Choose someone else.`);
   if (requestReviewBlock(e, reviewer)) throw new SodError(`Segregation of duties: ${reviewer} is the assignee of an evidence request this evidence answers, so they cannot review it. Choose someone else.`);
   if (e.reviewer?.name === reviewer) return e;

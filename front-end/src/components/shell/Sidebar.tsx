@@ -5,7 +5,7 @@ import { BrandMark, Icon } from "@/components/ui";
 import { appStore, getModState, persist, setModState, useApp, useData, useModVersion } from "@/lib/store";
 import { API_ON, NAV, allowedSpaces, modAllowed, roleOf } from "@/lib/rbac";
 import { countFor } from "@/lib/counts";
-import { SUBNAV } from "@/lib/subnav";
+import { SUBNAV, subNavFor } from "@/lib/subnav";
 import { useGo, useRoute } from "@/lib/route";
 import { useAnchorWatch } from "@/hooks/useAnchorWatch";
 import { landingPath } from "@/lib/rbac";
@@ -26,7 +26,8 @@ function NavTip({ tip, onEnter, onLeave, go, hide }: { tip: { anchor: HTMLElemen
   useEffect(place, [place]);
   // the rail scrolls, or the window changes size, while it is shown: it stays beside its item
   useAnchorWatch(!!tip, () => tip?.anchor ?? null, place);
-  const sn = tip?.parent ? SUBNAV[tip.parent] : null;
+  const role = useApp((x) => x.role);
+  const sn = tip?.parent ? subNavFor(tip.parent, role) : null;
   const cur = sn ? getModState(sn.stateKey, sn.initial) : null;
   const onMod = !!tip?.parent && route.mod === tip.parent;
   return (
@@ -194,7 +195,7 @@ export function Sidebar() {
                 <button className="grp-title" onClick={() => toggleGroup(g.g, open)} aria-expanded={open}>{g.g}<Icon name="chevd" className="chev" /></button>
                 <div className="grp-items">
                   {g.items.map(([key, label, icon]) => {
-                    const active = key === route.mod; const c = API_ON ? (key === "work" ? countFor("work") : 0) : countFor(key); /* WS9: My Work's badge is the server's in production (open tasks + policies to acknowledge); the others come from the demonstration data */ const sn = SUBNAV[key];
+                    const active = key === route.mod; const c = API_ON ? (key === "work" ? countFor("work") : 0) : countFor(key); /* WS9: My Work's badge is the server's in production (open tasks + policies to acknowledge); the others come from the demonstration data */ const sn = subNavFor(key, s.role);
                     if (sn) {
                       const opened = s.navOpen === key; const subId = "subnav-" + key; const curTab = getModState(sn.stateKey, sn.initial);
                       return (

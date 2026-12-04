@@ -19,7 +19,7 @@ import {
   erInstructionsBlock, erOverdueAtOf, erOverdueAtText, erPath, erPathFor, erReassignBlock, erReminderNow, erRequestBlock, erReviewerBlock, erSameTarget, erStatusNow, erSubmitBlock,
   erTitle, erTitleBlock, erTypeBlock, erTypesOf, erUploadBlock, erWithdrawBlock, type ErOverdueAt, type ErStatus,
 } from "@/lib/evidenceRequests";
-import { localDayOf } from "@/lib/rulesWs";
+import { evidenceReviewerRoleBlock, localDayOf } from "@/lib/rulesWs";
 import { effectiveZone, validZone, zoneStore } from "@/lib/timeZone";
 import { addSharedDemo, auditorScope, auditorScopeFor, engagementLive, findAudit } from "./audits";
 import { viaApi } from "./http";
@@ -276,7 +276,7 @@ function submitDemo(id: string, noteIn: string) {
   if (x.byAuditor) { // phase 4c (independence): never the auditor; the control's owner when they may review, else a company admin assigns one
     if (!ok(ev.reviewer?.name)) {
       const owner = controlOwner(x.controlId);
-      if (owner && ["admin", "owner"].includes(personaRole(owner)) && ok(owner)) { ev.reviewer = { name: owner, at, by: who }; wsLog("evidence.reviewer.assigned", `${ev.id} v${ev.ver}: ${owner} (the owner of ${x.controlId})`, "Control"); }
+      if (owner && !evidenceReviewerRoleBlock(owner, personaRole(owner)) && ok(owner)) { ev.reviewer = { name: owner, at, by: who }; wsLog("evidence.reviewer.assigned", `${ev.id} v${ev.ver}: ${owner} (the owner of ${x.controlId})`, "Control"); }
       else if (ev.reviewer) { delete ev.reviewer; wsLog("evidence.reviewer.unassigned", `${ev.id} v${ev.ver}: the named reviewer may not review it now (a contributor or the assignee of ${id}); a company admin assigns one`, "Control"); }
     }
   } else if (!ok(ev.reviewer?.name) && ok(x.requester)) { ev.reviewer = { name: x.requester, at, by: who }; wsLog("evidence.reviewer.assigned", `${ev.id} v${ev.ver}: ${x.requester} (the requester of ${id})`, "Control"); }

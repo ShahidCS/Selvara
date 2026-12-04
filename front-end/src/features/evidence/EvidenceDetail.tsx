@@ -59,7 +59,7 @@ export function EvidenceDetail({ id }: { id: string }) {
       run={async (r) => { await svc.reviewEvidence(id, d, r); return d === "Accepted" ? "Evidence accepted" : "Evidence rejected"; }} />);
   // a reviewer for evidence nobody may review yet (phase 4c: evidence for an external auditor's request whose control owner cannot review it)
   const assignReviewer = () => openBulkAssign(L, { title: "Assign reviewer", noun: "evidence item", ids: [String(e.id)],
-    pick: { label: "Reviewer", help: "A company admin or owner who did not collect, version or attach to the evidence, and is not the assignee of a request it answers. External auditors never review.", demoPeople: demoPeople() },
+    pick: { label: "Reviewer", help: "A company admin, owner or risk analyst who did not collect, version or attach to the evidence, and is not the assignee of a request it answers. External auditors never review.", demoPeople: demoPeople() },
     run: ({ person }) => runBulk("evidence.reviewer", "Evidence: assign reviewer", [String(e.id)], { reviewerId: person!.id }, (x) => svc.assignReviewerDemo(x, person!.name)) });
   const btn = (label: string, icon: string, why: string | null, onClick: () => void, cls = "btn-ghost", size = "sm") => <button className={`btn ${cls}${size ? " " + size : ""}`} disabled={!!why} title={why || undefined} onClick={onClick}><Icon name={icon} />{label}</button>;
 

@@ -5,10 +5,11 @@ import { useId, useRef, useState } from "react";
 import { AiMark, Icon } from "@/components/ui";
 import { DOC_ACCEPT, DocError, extractText } from "@/lib/docText";
 import { PREFILL_FORMS, checkValues, prefillFromText } from "@/lib/prefill";
-import { API_ON, modAllowed } from "@/lib/rbac";
+import { API_ON } from "@/lib/rbac";
 import { useApp } from "@/lib/store";
 import { wsPost } from "@/services/ws";
 import { safeFileName } from "@/lib/security";
+import { canUseAi } from "@/lib/aiUse";
 
 type Form = keyof typeof PREFILL_FORMS;
 type AiRes = { blocked: true; message: string } | { blocked: false; values: Record<string, unknown>; model: string };
@@ -17,7 +18,7 @@ export function PrefillBanner({ form, onFill, filled }: { form: Form; onFill: (v
   const role = useApp((s) => s.role); const id = useId(); const input = useRef<HTMLInputElement>(null);
   const fields = PREFILL_FORMS[form];
   const [file, setFile] = useState(""); const [text, setText] = useState(""); const [err, setErr] = useState(""); const [note, setNote] = useState(""); const [busy, setBusy] = useState(false);
-  const aiOk = API_ON && modAllowed(role, "ws", "assistant");
+  const aiOk = API_ON && canUseAi(role);
   const pick = async (f: File | undefined) => {
     if (!f) return; setErr(""); setNote(""); setBusy(true);
     try {

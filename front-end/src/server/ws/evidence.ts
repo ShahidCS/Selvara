@@ -10,7 +10,7 @@
 import { randomUUID } from "node:crypto";
 import {
   EVIDENCE_DELETE_REASONS, EVIDENCE_DELETE_TTL_H, EVIDENCE_ERROR_DAYS, EVIDENCE_FILES_PER_ITEM, evidenceDeleteReason, evidenceRetentionBlock, EVIDENCE_HOLD_BLOCK, EVIDENCE_TYPES, evidenceDecideDeleteBlock, evidenceFileRemoveBlock, evidenceRequestDeleteBlock, evidenceReviewBlock, EVIDENCE_REMOVE_NOTE,
-  evidenceWriteBlock, isoDayOf, textBlock,
+  evidenceReviewerRoleBlock, evidenceWriteBlock, isoDayOf, textBlock,
 } from "@/lib/rulesWs";
 import { resolveRetention } from "@/lib/retention";
 import { approvalBlock, reasonBlock } from "@/lib/rules";
@@ -172,7 +172,7 @@ export function evidenceRoutes(h: WsHelpers) {
         // the review itself applies, which is checked again when they decide (evidenceReviewBlock). Also the Evidence list's bulk action.
         refuse(evidenceWriteBlock(me.role), e.review.status === "Accepted" ? "Already accepted." : null);
         const to = ms.find((m) => m.id === str(r.body.reviewerId, 100)) ?? invalid("Choose an active member of your company.");
-        if (!["admin", "owner"].includes(to.role)) refuse(`${to.name} cannot review evidence: only company admins and owners do.`);
+        refuse(evidenceReviewerRoleBlock(to.name, to.role)); // GAP-013: a company admin, owner or risk analyst
         if (contributors(e).has(to.id)) refuse(`Segregation of duties: ${to.name} collected, versioned or attached to this evidence, so they cannot review it. Choose someone else.`);
         const asked = (await requestsOfEvidence(t, e)).find((x) => x.assigneeId === to.id); // WS4: the request's assignee never reviews its evidence
         if (asked) refuse(`Segregation of duties: ${to.name} is the assignee of evidence request ${asked.id}, so they cannot review its evidence. Choose someone else.`);

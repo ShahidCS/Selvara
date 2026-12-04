@@ -3,10 +3,11 @@
    AI Assistant only). The demonstration has no model: it lists the facts that share words with the question, and says so. Answers are drafts. */
 import { useId, useState } from "react";
 import { AIPanel, AiMark, Icon } from "@/components/ui";
-import { API_ON, modAllowed } from "@/lib/rbac";
+import { API_ON } from "@/lib/rbac";
 import { useApp } from "@/lib/store";
 import { wsPost } from "@/services/ws";
 import { aiQuestion } from "./AiWording";
+import { canUseAi } from "@/lib/aiUse";
 
 const Q_MAX = 500;
 const words = (s: string) => new Set(s.toLowerCase().match(/[a-z]{4,}/g) ?? []);
@@ -20,7 +21,7 @@ type Answer = { blocked: true; message: string } | { blocked: false; text: strin
 export function AskPanel({ title, facts, suggestions }: { title: string; facts: string[]; suggestions: string[] }) {
   const role = useApp((s) => s.role); const id = useId();
   const [q, setQ] = useState(""); const [asked, setAsked] = useState(""); const [busy, setBusy] = useState(false); const [out, setOut] = useState<Answer | null>(null); const [err, setErr] = useState("");
-  if (!modAllowed(role, "ws", "assistant")) return null;
+  if (!canUseAi(role)) return null;
   const ask = async (text: string) => {
     const t = text.trim().slice(0, Q_MAX); if (!t) { setErr("Write a question."); return; }
     setBusy(true); setErr(""); setOut(null); setAsked(t);

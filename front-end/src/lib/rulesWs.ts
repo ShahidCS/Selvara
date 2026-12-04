@@ -82,6 +82,8 @@ export function setStatusBlock(role: string, isOwner: boolean, owner: string, li
  *  accepted by someone other than the control owner. Without it the owner may set Needs evidence or Fail, not Pass. */
 export const PASS_EVIDENCE_BLOCK = "Pass needs at least one evidence item linked to this control and accepted by someone other than the control owner. Link the evidence to the control (Evidence › Edit) and have it reviewed, or set Needs evidence or Fail.";
 export const passEvidenceBlock = (status: string, independent: number): string | null => (status === "Pass" && independent < 1 ? PASS_EVIDENCE_BLOCK : null);
+/** GAP-009: what a Pass without tests means, as the rule above enforces it (a test-driven Pass needs no evidence; the control page says so). */
+export const PASS_MANUAL_NOTE = "Set to Pass by hand: that needs at least one evidence item linked to this control and accepted by someone other than its owner.";
 /** The evidence that supports a manual Pass of `controlId`: linked to it and accepted, by a reviewer who is not the control's owner. */
 export function independentEvidence<T extends { controls?: unknown; review?: { status?: string } }>(items: readonly T[], controlId: string, reviewerIsOwner: (e: T) => boolean): T[] {
   return items.filter((e) => Array.isArray(e.controls) && e.controls.includes(controlId) && e.review?.status === "Accepted" && !reviewerIsOwner(e));
@@ -117,10 +119,18 @@ export const statusFromTests = (results: string[]): string | null =>
 /* ---------- evidence ---------- */
 export const EVIDENCE_TYPES = ["Screenshot", "PDF", "Report", "Record", "CSV"] as const;
 export const evidenceWriteBlock = (role: string) => roleBlock(role, "changing evidence", "admin", "owner", "analyst");
-/** Accepting or rejecting: not once accepted, a writer, and never the collector or anyone who versioned or attached to it. */
+/** Who reviews evidence (accepts or rejects it, or is named its reviewer): a Company Admin, an Owner or a Risk Analyst (GAP-013, owner decision 13:
+ *  analysts review evidence and open the Evidence module; admins keep reviewing). External auditors never review (phase 4c). */
+export const EVIDENCE_REVIEWER_ROLES = ["admin", "owner", "analyst"] as const;
+/** The people a reviewer picker offers, in words. */
+export const EVIDENCE_REVIEWERS_TEXT = "a company admin, owner or risk analyst";
+/** Why `name` (base role `role`) cannot be named an evidence reviewer, or null. */
+export const evidenceReviewerRoleBlock = (name: string, role: string): string | null =>
+  (EVIDENCE_REVIEWER_ROLES as readonly string[]).includes(role) ? null : `${name} cannot review evidence: only company admins, owners and risk analysts do.`;
+/** Accepting or rejecting: not once accepted, a reviewer role, and never the collector or anyone who versioned or attached to it. */
 export function evidenceReviewBlock(status: string, role: string, isContributor: boolean): string | null {
   if (status === "Accepted") return "Already accepted.";
-  return roleBlock(role, "reviewing evidence", "admin", "owner", "analyst") || (isContributor ? "Segregation of duties: the collector or a contributor cannot accept their own evidence." : null);
+  return roleBlock(role, "reviewing evidence", ...EVIDENCE_REVIEWER_ROLES) || (isContributor ? "Segregation of duties: the collector or a contributor cannot accept their own evidence." : null);
 }
 /** A legal hold on control evidence (Team & Rules › Data retention) stops every deletion of it, files included (SOD_MATRIX section 14). */
 export const EVIDENCE_HOLD_BLOCK = "Control evidence is under a legal hold: nothing of it can be deleted until the hold is released (Team & Rules › Data retention).";
@@ -448,6 +458,17 @@ export const DOMAIN_RE = /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)
 export const INCIDENT_NOTICE_H = 48;
 /** GAP-058: an imported commitment is reviewed by an admin or owner other than its importer (the server refuses; the screen disables). */
 export const COMMITMENT_SELF_REVIEW_BLOCK = "Segregation of duties: you imported this commitment, so a different admin or owner must review it.";
+
+/* ---------- AI Assistant (GAP-068) ---------- */
+/** Owner decision 13 (GAP-068): an Owner opens the AI Assistant for its decisions (SOD_MATRIX section 11): approving or rejecting its four-eyes
+ *  requests (enabling an agent, raising or recertifying one, an MCP grant), deciding a change an agent proposed, and the safe direction (pausing
+ *  an agent or all of them, lowering one, rejecting a change an agent applied). Asking the AI, filling a form with it, and creating, enabling,
+ *  running, raising, recertifying or deleting agents, MCP grants and the company's AI settings stay with a Company Admin. */
+export const ASSISTANT_DECIDER_ROLES = ["admin", "owner"] as const;
+/** Using the AI Assistant and changing agents, grants or settings: a Company Admin. */
+export const assistantUseBlock = (role: string, what: string): string | null => roleBlock(role, what, "admin");
+/** A decision in the AI Assistant, or stopping an agent: a Company Admin or an Owner. */
+export const assistantDecideBlock = (role: string, what: string): string | null => roleBlock(role, what, ...ASSISTANT_DECIDER_ROLES);
 
 /** Four-eyes kinds the server owns in production: the browser's engine shows them but never decides or applies them there. */
 export const SERVER_KINDS = ["control.exception", "evidence.delete", "policy.emergency", "mfa-reset-member", "offboard", "access-request", "risk.board-evidence", "risk.import", "issue.close", "report.distribution",

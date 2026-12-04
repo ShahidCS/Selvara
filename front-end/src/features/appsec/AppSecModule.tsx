@@ -13,7 +13,10 @@ const SECTIONS: [string, string][] = [["core", "Core rule"], ["responses", "Resp
 const GROUPS = spec.groups as Group[];
 const groupText = (g: Group) => [g.title, g.threat, g.refs, g.test, ...g.controls].join(" ").toLowerCase();
 
-/** Application Security Controls: read-only reference specification (no persistence, no actions). */
+/** Application Security Controls: read-only reference specification (no persistence, no actions).
+ *  GAP-073 (accepted risk, owner decision): the specification (control groups, rate limits, permission matrix) is public. It ships in the
+ *  application bundle, which anyone may fetch, and holds no company data or secret, so it has no server route; the role check below only
+ *  decides who sees the page in the menu. Keep anything company-specific or secret out of appsecSpec.json. */
 export default function AppSecModule() {
   const role = useApp((s) => s.role);
   const [q, setQ] = useState("");

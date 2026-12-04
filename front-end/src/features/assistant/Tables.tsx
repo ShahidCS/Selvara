@@ -16,8 +16,9 @@ type Agent = (typeof svc.ASST.agents)[number];
 type Run = (typeof svc.ASST.runs)[number];
 type Mcp = (typeof svc.ASST.mcp)[number];
 
-/** Prototype: "agents" view. */
-export function AgentsTab({ manage }: { manage: boolean }) {
+/** Prototype: "agents" view. `manage`: a Company Admin (run, enable, raise, recertify, delete); `decide`: also an Owner, who stops agents
+ *  (pause, pause all, lower) and decides what they ask (GAP-068). */
+export function AgentsTab({ manage, decide }: { manage: boolean; decide: boolean }) {
   const L = useLayer(); const fail = (m: string) => L.toast(m, false); const exportAgents = useTableExport("agents"); // phase 3c-1
   const run = (id: string) => attempt(L, async () => {
     const r = await svc.runAgent(id); if (!r) return fail("Agent not found");
@@ -51,11 +52,11 @@ export function AgentsTab({ manage }: { manage: boolean }) {
             <CertChip a={a} />
           </div>
           {t ? <span style={{ fontSize: ".75rem", color: "var(--muted)" }}>{t.approved} of {n} approved suggestions</span> : null}
-          {manage && !pending && a.status !== "Pending approval" ? (
+          {(manage || decide) && !pending && a.status !== "Pending approval" && (manage || !up) ? (
             <div style={{ display: "flex", flexWrap: "wrap", gap: 2 }}>{up
               ? <button className="btn btn-ghost sm" aria-label={`Raise autonomy: ${a.name}`} onClick={() => raise(a)}>Raise</button>
               : <>
-                {a.pendingRecert && getApproval(a.pendingRecert)?.status === "Pending" ? null : <button className="btn btn-ghost sm" aria-label={`Recertify: ${a.name}`} onClick={() => recert(a)}>Recertify</button>}
+                {!manage || (a.pendingRecert && getApproval(a.pendingRecert)?.status === "Pending") ? null : <button className="btn btn-ghost sm" aria-label={`Recertify: ${a.name}`} onClick={() => recert(a)}>Recertify</button>}
                 <button className="btn btn-ghost sm" aria-label={`Lower to suggests only: ${a.name}`} title="Lower to suggests only" onClick={() => lower(a)}>Lower</button>
               </>}</div>) : null}
         </div>
@@ -68,14 +69,16 @@ export function AgentsTab({ manage }: { manage: boolean }) {
         <button className="btn btn-ghost sm" disabled={a.status === "Pending approval"} title={a.status === "Pending approval" ? "Waiting for a different admin or owner to approve" : undefined} onClick={() => toggle(a.id)}>{a.status === "Active" ? "Pause" : a.status === "Pending approval" ? "Awaiting approval" : "Request enable"}</button>
         <button className="btn btn-ghost sm" title="Delete agent" aria-label={`Delete agent ${a.name}`} onClick={() => del(a)}><Icon name="trash" /></button>
       </div>
-    ) : <span style={{ color: "var(--faint)", fontSize: ".75rem" }}>View only</span>);
+    ) : decide && a.status === "Active" ? <button className="btn btn-ghost sm" aria-label={`Pause ${a.name}`} onClick={() => toggle(a.id)}><Icon name="pause" />Pause</button>
+      : <span style={{ color: "var(--faint)", fontSize: ".75rem" }}>View only</span>);
   const actionsCell = (a: Agent) => (manage ? (
       <RowActions of={a.name} actions={[
         { label: "Run now", icon: "play", name: `Run ${a.name} now`, whyNot: a.status === "Active" ? null : "Only an active agent can run", run: () => run(a.id) },
         { label: a.status === "Active" ? "Pause" : a.status === "Pending approval" ? "Awaiting approval" : "Request enable", icon: a.status === "Active" ? "pause" : "play", whyNot: a.status === "Pending approval" ? "Waiting for a different admin or owner to approve" : null, run: () => toggle(a.id) },
         { label: "Delete", icon: "trash", name: `Delete agent ${a.name}`, run: () => del(a) },
       ]} />
-    ) : <span style={{ color: "var(--faint)", fontSize: ".75rem" }}>View only</span>);
+    ) : decide && a.status === "Active" ? <RowActions of={a.name} actions={[{ label: "Pause", icon: "pause", name: `Pause ${a.name}`, run: () => toggle(a.id) }]} />
+      : <span style={{ color: "var(--faint)", fontSize: ".75rem" }}>View only</span>);
   const cols: DTColumn<Agent>[] = [
     { key: "name", header: "Agent", value: (a) => a.name, locked: true, render: (a) => <span className="strong">{a.name}</span> },
     { key: "trigger", header: "Trigger", value: (a) => a.trigger, render: (a) => a.trigger },
@@ -92,7 +95,7 @@ export function AgentsTab({ manage }: { manage: boolean }) {
         <summary style={{ cursor: "pointer", width: "fit-content" }}>How autonomy works</summary>
         <p style={{ margin: "6px 0 0" }}>Agents run on triggers with least-privilege access. Creating or resuming an agent needs approval from a different admin or owner. Every agent starts at &quot;Suggests only&quot;, where a person approves each change. It can be raised to &quot;Acts (logged)&quot; after {svc.trackSetting() ? `${svc.trackSetting()} approved suggestions and no recent rejection` : "approval (no track record is required in this workspace)"}, with approval from a different admin or owner (two for an agent that runs as a service account). Lowering is immediate, and rejecting a change an agent applied lowers it automatically. An acting agent must be recertified every {CERT.VALID_DAYS} days or it drops to &quot;Suggests only&quot; before its next run.{API_ON ? " A run reads the records its trigger names (for example failing controls), and the AI drafts a note to their owners; the note is sent once approved. Agents run when someone selects Run now: scheduled runs need the platform scheduler, which is not set up yet." : ""}</p>
       </details></div>
-      <AgentSummary manage={manage} />
+      <AgentSummary manage={decide} />
       <AgentLists />
       <div style={{ display: "flex", justifyContent: "flex-end" }}><Segmented<"cards" | "table"> label="Show agents as" value={view} onChange={(v) => setView(v)} options={[{ value: "cards", label: "Cards" }, { value: "table", label: "Table" }]} /></div>
       {view === "cards" ? <AgentCards rows={svc.ASST.agents} autonomy={autonomyCell} actions={cardActions} /> : (
@@ -227,7 +230,7 @@ function DecideRunForm({ id, decision }: { id: string; decision: "Approved & app
 }
 
 /** Prototype: "log" view. Approve / Reject are logged decisions behind a confirmation step; the approver is never the person who triggered the run. */
-export function RunLogTab({ manage }: { manage: boolean }) {
+export function RunLogTab({ decide }: { decide: boolean }) {
   const L = useLayer();
   const waiting = svc.ASST.runs.filter((r) => r.decision === "Waiting").length;
   const flag = (r: Run) => L.openModal("Reject applied change", () => <RejectAppliedForm id={r.id} />);
@@ -238,9 +241,9 @@ export function RunLogTab({ manage }: { manage: boolean }) {
     { key: "change", header: "Proposed change", value: (r) => r.change, render: (r) => r.change },
     { key: "decision", header: "Decision", value: (r) => r.decision, render: (r) => (<>{r.decision === "Waiting" ? <Chip cls="warn" icon="clock">Waiting</Chip> : r.decision === "Rejected" || r.decision === REJECTED_AFTER ? <Chip cls="bad" icon="x">{r.decision}</Chip> : r.decision === "Blocked" ? <Chip cls="bad" icon="alert">Blocked (personal data)</Chip> : r.decision === "No change" ? <Chip cls="neutral" icon="dot">No change</Chip> : <Chip cls="ok" icon="check">{r.decision}</Chip>}{r.decidedBy ? <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>by {r.decidedBy}</div> : null}</>) },
     { key: "act", header: "Actions", align: "end", locked: true, render: (r) => {
-      if (manage && r.decision === "Auto-applied") return <button className="btn btn-ghost sm" aria-label={`Reject applied change: ${r.change}`} onClick={() => flag(r)}><Icon name="x" />Reject applied change</button>;
-      const why = manage && r.decision === "Waiting" ? svc.runBlockReason(r) : null;
-      return manage && r.decision === "Waiting" ? (
+      if (decide && r.decision === "Auto-applied") return <button className="btn btn-ghost sm" aria-label={`Reject applied change: ${r.change}`} onClick={() => flag(r)}><Icon name="x" />Reject applied change</button>;
+      const why = decide && r.decision === "Waiting" ? svc.runBlockReason(r) : null;
+      return decide && r.decision === "Waiting" ? (
         <>
           <RowActions of={r.change} actions={[
             { label: "Approve", icon: "check", name: `Approve: ${r.change}`, whyNot: why, run: () => open(r.id, "Approved & applied") },

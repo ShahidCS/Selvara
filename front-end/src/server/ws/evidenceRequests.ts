@@ -18,7 +18,7 @@
      evidence (collected by the assignee, linked to the control and the request); a resubmission makes a new version of it (the files of the
      earlier submission stay in its version history, as WS10 keeps removed files). The evidence waits for review and the requester becomes its
      reviewer unless they contributed to it; the requester is told. An external auditor is never the reviewer (independence): for their
-     request the reviewer is the control's owner when that person may review evidence (a company admin or owner) and is neither a contributor
+     request the reviewer is the control's owner when that person may review evidence (a company admin, owner or risk analyst) and is neither a contributor
      nor the assignee; otherwise it stays unassigned and the company admins are told to assign one.
    - Review: on the evidence itself (POST ws/evidence/<id>/review) with the existing evidence rules (never a contributor); in addition the
      request's assignee never reviews it. Accepting closes the request (Accepted); returning it needs the reviewer's note (at least 10
@@ -58,7 +58,7 @@ import {
   erLibrary, erOutsideScope, erOverdueAt, erOverdueAtOf, erOverdueAtText, erPath, erPathFor, erReassignBlock, erReminderDays, erReminderNow, erRequestBlock, erSameTarget, erSubmitBlock, erTitle,
   erTitleBlock, erTypeBlock, erTypesOf, erUploadBlock, erWithdrawBlock, type ErCoRequester, type ErOverdueAt, type ErStatus,
 } from "@/lib/evidenceRequests";
-import { isoDayOf } from "@/lib/rulesWs";
+import { evidenceReviewerRoleBlock, isoDayOf } from "@/lib/rulesWs";
 import { reasonBlock } from "@/lib/rules";
 import { fileCan } from "@/lib/fileAccess";
 import { uploadLimitBytes } from "@/lib/uploadPolicy";
@@ -539,11 +539,11 @@ export function evidenceRequestRoutes(h: WsHelpers) {
         let reviewerSet: string | null = null; let reviewerCleared = false;
         if (x.byAuditor) {
           // phase 4c (independence): an external auditor never reviews. The control's owner does when they may review evidence (a company
-          // admin or owner, active) and are neither a contributor nor the assignee; otherwise a company admin assigns a reviewer.
+          // admin, owner or risk analyst, active) and are neither a contributor nor the assignee; otherwise a company admin assigns a reviewer.
           if (!reviewerOk(ev.reviewer?.userId)) {
             const ownerId = x.controlId ? (await t.get<Control>("control", x.controlId))?.data.ownerId ?? null : null;
             const owner = ownerId ? people!.get(ownerId) : undefined;
-            if (owner && ["admin", "owner"].includes(owner.role) && reviewerOk(owner.id)) { ev.reviewer = { userId: owner.id, name: owner.name, at, by: me.name, byId: me.id }; reviewerSet = `${owner.name} (the owner of ${x.controlId})`; }
+            if (owner && !evidenceReviewerRoleBlock(owner.name, owner.role) && reviewerOk(owner.id)) { ev.reviewer = { userId: owner.id, name: owner.name, at, by: me.name, byId: me.id }; reviewerSet = `${owner.name} (the owner of ${x.controlId})`; }
             else if (ev.reviewer) { delete ev.reviewer; reviewerCleared = true; }
           }
         } else if (!reviewerOk(ev.reviewer?.userId) && reviewerOk(x.requesterId)) { ev.reviewer = { userId: x.requesterId, name: x.requester, at, by: me.name, byId: me.id }; reviewerSet = `${x.requester} (the requester of ${id})`; }

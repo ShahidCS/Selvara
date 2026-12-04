@@ -20,6 +20,7 @@ import { NotificationsBody } from "./NotificationsPanel";
 
 import { refreshNotices, useNoticeFeed } from "@/services/notices";
 import { openShortcuts } from "./Shortcuts";
+import { canUseAi } from "@/lib/aiUse";
 
 /** Labels for the last breadcrumb segment of a form page (`/ws/policies/P-1/edit`, `/ws/controls/C-1/exception`, `/ws/controls/test/new`). */
 /** The Help centre's pages by name: Ask a question, My questions, or the article's title. */
@@ -47,7 +48,7 @@ export function Topbar() {
     const t = window.setInterval(() => { if (document.visibilityState === "visible") void refreshNotices(); }, 60_000);
     return () => window.clearInterval(t);
   }, [roleId, company?.ref]);
-  const canAsk = modAllowed(roleId, "ws", "assistant");
+  const canAsk = canUseAi(roleId);
   const [title] = TITLE[route.mod] || [route.mod];
   const homeHref = space === "admin" ? "/admin/customers" : "/ws/overview";
   // the company area is named after the company (production: the session's company; demo: the persona's seeded company)

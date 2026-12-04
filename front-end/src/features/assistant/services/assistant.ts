@@ -1,5 +1,6 @@
 /* AI Assistant stubs. Mock mode: canned, template-based drafts (no model call, no network) and in-memory agent / run / MCP state.
- * CONTRACT (docs/security/SOD_MATRIX.md section 3, Assistant): everything here is admin/owner only (assertRole, deny by default); approving an agent action needs an approver
+ * CONTRACT (docs/security/SOD_MATRIX.md sections 3 and 11, Assistant): asking and changing agents, grants and settings is a Company Admin's; an Owner
+ * decides (four-eyes requests, proposed changes) and stops agents (pause, lower, reject an applied change) (GAP-068; deny by default); approving an agent action needs an approver
  * who is not the person who triggered it, with a reason; ENABLING a custom agent (create or resume) and GRANTING MCP access are approvals by a second admin/owner
  * (approvals engine), never by the creator. Pausing an agent and revoking MCP access are immediate (safe direction). Violations throw SodError.
  * The real API MUST authorize every agent run / approval / MCP grant server-side, keep model credentials server-side, treat prompts as untrusted input
@@ -8,7 +9,8 @@ import seed from "@/features/assistant/data/assistantSeed.json";
 import { DATA } from "@/lib/data";
 import { getApproval, requestApproval } from "@/lib/approvals";
 import { payloadStr, registerApprovalHandler } from "@/lib/approvalKit";
-import { assertNotSelf, assertRole, getActor, hasRole, SodError } from "@/lib/sod";
+import { assertNotSelf, baseRole, getActor, SodError } from "@/lib/sod";
+import { assistantDecideBlock, assistantUseBlock } from "@/lib/rulesWs";
 import { wsLog } from "@/lib/audit";
 import { AUTONOMY, CERT, DAY_MS, LADDER, REJECTED_AFTER, certDate, certState, isRung, nextRung, rungOf, trackRecord } from "@/features/assistant/lib/autonomy";
 import { TEAM_SETTINGS } from "@/services/team";
@@ -46,9 +48,14 @@ const post = <T,>(path: string, body: unknown) => wsPost<T>(`/ws${path}`, body);
 const enc = encodeURIComponent;
 function uid(prefix: string, list: { id: string }[]) { let n = Date.now(); while (list.some((x) => x.id === prefix + n)) n++; return prefix + n; }
 
-/** Admin or owner (base roles). The prototype also listed `super`, who has no workspace access (SOD_MATRIX section 2). UI gate only: the services call assertRole too. */
-export const asstCanManage = (roleId: string) => hasRole(roleId, "admin", "owner");
-const gate = (what: string) => assertRole(what, "admin", "owner");
+/** GAP-068 (owner decision 13): asking the AI and changing agents, grants and settings (a Company Admin). UI gate only: the services refuse too. */
+export const asstCanManage = (roleId: string) => !assistantUseBlock(baseRole(roleId), "changing agents");
+/** Deciding what the assistant asks a person to decide, and stopping agents (a Company Admin or an Owner). */
+export const asstCanDecide = (roleId: string) => !assistantDecideBlock(baseRole(roleId), "deciding");
+const manageWhy = (what: string) => assistantUseBlock(baseRole(getActor().roleId), what);
+const decideWhy = (what: string) => assistantDecideBlock(baseRole(getActor().roleId), what);
+const gate = (what: string) => { const b = manageWhy(what); if (b) throw new SodError(b); };
+const gateDecide = (what: string) => { const b = decideWhy(what); if (b) throw new SodError(b); };
 const stillPending = (id?: string) => !!id && getApproval(id)?.status === "Pending";
 const APPROVERS = ["admin", "owner"];
 const by = (a: { approvals: { by: string }[] }) => a.approvals.map((x) => x.by).join(", ");
@@ -124,6 +131,7 @@ export function asstDraft(prompt: string): string {
 /** Prototype: asstAsk (appends the user message and the draft reply to the in-memory thread). */
 export function ask(text: string) {
   return viaApi<Msg>(() => {
+    gate("asking the AI Assistant");
     ASST.thread.push({ role: "user", text });
     const reply: Msg = { role: "assistant", text: asstDraft(text), draft: true };
     ASST.thread.push(reply); return reply;
@@ -147,9 +155,9 @@ export function runAgent(id: string) {
 /** Pause is immediate. Resume is "enabling" an agent: an approval by someone other than the requester and the agent's creator. */
 export function toggleAgent(id: string) {
   return viaApi<{ agent: Agent; pending: boolean } | null>(() => {
-    gate("changing an agent");
     const a = findAgent(id); if (!a) return null;
-    if (a.status === "Active") { a.status = "Paused"; return { agent: a, pending: false }; }
+    if (a.status === "Active") { gateDecide("pausing an agent"); a.status = "Paused"; return { agent: a, pending: false }; } // the safe direction
+    gate("asking to enable an agent");
     if (stillPending(a.pendingApproval)) throw new SodError("Enabling is already awaiting approval.");
     const ap = requestApproval({ kind: "assistant.agent.enable", title: `Enable agent ${clampText(a.name, 80)} (${a.autonomy}, runs as ${a.runsAs})`, subject: a.id, payload: { id: a.id }, needs: 1, approverRoles: APPROVERS, forbid: [a.createdBy].filter(Boolean) });
     a.pendingApproval = ap.id; return { agent: a, pending: true };
@@ -159,7 +167,7 @@ export function toggleAgent(id: string) {
  *  so nothing restarts by itself; each agent is resumed on its own through a new enable request, approved by a different admin or owner. */
 export function pauseAllAgents(reason: string) {
   return viaApi<{ paused: number; withdrawn: number }>(() => {
-    gate("pausing all agents");
+    gateDecide("pausing all agents");
     const r = clampText(reason, 300); if (r.trim().length < AUTONOMY.REASON_MIN) throw new SodError(`Give a reason of at least ${AUTONOMY.REASON_MIN} characters.`);
     let paused = 0; let withdrawn = 0;
     for (const a of ASST.agents) {
@@ -190,7 +198,7 @@ export function createAgent(input: { name: string; trigger: string; autonomy?: s
 }
 /** Why the signed-in person cannot decide this run (null = may). Shared with the UI so the buttons show the same reason. */
 export function runBlockReason(r: AgentRun): string | null {
-  if (!hasRole(getActor().roleId, "admin", "owner")) return "Only admin or owner can approve or reject agent actions.";
+  const role = decideWhy("deciding an agent's proposed change"); if (role) return role;
   const me = getActor().name; const rb = r.requestedBy;
   if (rb && rb.toLowerCase().replace(/[.,]/g, " ") === me.toLowerCase().replace(/[.,]/g, " ")) return "Segregation of duties: you triggered this run, so another admin or owner must decide it.";
   return null;
@@ -198,7 +206,7 @@ export function runBlockReason(r: AgentRun): string | null {
 /** Prototype: asstDecide. Only a run that is still "Waiting" can be decided, by someone other than whoever triggered it, with a reason (the confirmation step collects it). */
 export function decideRun(id: string, decision: "Approved & applied" | "Rejected", reason: string) {
   return viaApi<AgentRun | null>(() => {
-    gate("approving or rejecting an agent action");
+    gateDecide("deciding an agent's proposed change");
     const r = ASST.runs.find((x) => x.id === id); if (!r || r.decision !== "Waiting") return null;
     assertNotSelf("you triggered this run, so another admin or owner must decide it", r.requestedBy);
     const why = clampText(reason, 300); if (why.length < 10) throw new SodError("Give a reason of at least 10 characters.");
@@ -208,7 +216,7 @@ export function decideRun(id: string, decision: "Approved & applied" | "Rejected
 /** Revoke is immediate. Grant is an approval by a second admin/owner (not the requester). */
 export function toggleMcp(i: number) {
   return viaApi<{ grant: McpGrant; pending: boolean } | null>(() => {
-    gate("changing MCP access");
+    gate("changing an MCP grant");
     const s = ASST.mcp[i]; if (!s) return null;
     if (s.status === "Granted") { s.status = "Revoked"; return { grant: s, pending: false }; }
     if (stillPending(s.pendingApproval)) throw new SodError("This grant is already awaiting approval.");
@@ -231,7 +239,7 @@ function recordBlock(a: Agent): string | null {
 }
 /** Why the signed-in person cannot ask to raise this agent (null = may). Shared with the UI so the button shows the same reason. */
 export function raiseBlockReason(a: Agent): string | null {
-  if (!hasRole(getActor().roleId, "admin", "owner")) return "Only an admin or owner can change an agent's autonomy.";
+  const role = manageWhy("asking to raise an agent's autonomy"); if (role) return role;
   if (!isRung(a.autonomy)) return "Unknown autonomy level.";
   if (!nextRung(a.autonomy)) return "Already at the highest level.";
   if (a.status === "Pending approval") return "Enable the agent first.";
@@ -241,7 +249,7 @@ export function raiseBlockReason(a: Agent): string | null {
 /** Climb one rung. An approval by a different admin or owner, never the agent's creator; the record is checked again when it is decided. */
 export function requestRaise(id: string, reason: string) {
   return viaApi<{ agent: Agent; approvalId: string } | null>(() => {
-    gate("raising an agent's autonomy");
+    gate("asking to raise an agent's autonomy");
     const a = findAgent(id); if (!a) return null;
     const why = raiseBlockReason(a); if (why) throw new SodError(why);
     const r = clampText(reason, 300); if (r.length < AUTONOMY.REASON_MIN) throw new SodError(`Give a reason of at least ${AUTONOMY.REASON_MIN} characters.`);
@@ -255,7 +263,7 @@ export function requestRaise(id: string, reason: string) {
 /** Step down one rung at once (safe direction): any admin or owner, audited. */
 export function lowerAutonomy(id: string) {
   return viaApi<Agent | null>(() => {
-    gate("lowering an agent's autonomy");
+    gateDecide("lowering an agent's autonomy");
     const a = findAgent(id); if (!a) return null;
     const i = rungOf(a.autonomy);
     if (i <= 0) throw new SodError("Already at the lowest level.");
@@ -266,7 +274,7 @@ export function lowerAutonomy(id: string) {
 }
 /** Why the signed-in person cannot reject a change an acting agent already applied (null = may). */
 export function flagBlockReason(r: AgentRun): string | null {
-  if (!hasRole(getActor().roleId, "admin", "owner")) return "Only an admin or owner can reject an applied change.";
+  const role = decideWhy("rejecting a change an agent applied"); if (role) return role;
   if (r.decision !== "Auto-applied") return "Only a change the agent applied on its own can be rejected afterwards.";
   return null;
 }
@@ -274,7 +282,7 @@ export function flagBlockReason(r: AgentRun): string | null {
  *  The agent drops to the lowest rung at once (audited), and the rejection counts against its track record. */
 export function rejectApplied(id: string, reason: string) {
   return viaApi<{ run: AgentRun; lowered: Agent | null } | null>(() => {
-    gate("rejecting an applied agent change");
+    gateDecide("rejecting a change an agent applied");
     const r = ASST.runs.find((x) => x.id === id); if (!r) return null;
     const why = flagBlockReason(r); if (why) throw new SodError(why);
     const text = clampText(reason, 300); if (text.length < AUTONOMY.REASON_MIN) throw new SodError(`Give a reason of at least ${AUTONOMY.REASON_MIN} characters.`);
@@ -310,7 +318,7 @@ function cleanBlock(a: Agent): string | null {
 }
 /** Why the signed-in person cannot ask to recertify this agent (null = may). */
 export function recertBlockReason(a: Agent): string | null {
-  if (!hasRole(getActor().roleId, "admin", "owner")) return "Only an admin or owner can recertify an agent.";
+  const role = manageWhy("asking to recertify an agent"); if (role) return role;
   if (rungOf(a.autonomy) <= 0) return "Only an agent that acts on its own is certified.";
   if (stillPending(a.pendingRecert)) return "Recertification is already awaiting approval.";
   return cleanBlock(a);
@@ -318,7 +326,7 @@ export function recertBlockReason(a: Agent): string | null {
 /** Recertify an acting agent for another period. A four-eyes approval with the same people rules as a raise (two approvers for a service account). */
 export function requestRecertify(id: string, reason: string) {
   return viaApi<{ agent: Agent; approvalId: string } | null>(() => {
-    gate("recertifying an agent");
+    gate("asking to recertify an agent");
     sweepCertifications();
     const a = findAgent(id); if (!a) return null;
     const why = recertBlockReason(a); if (why) throw new SodError(why);

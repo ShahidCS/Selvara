@@ -177,7 +177,7 @@ describe("paging phase 2: GET ws/query/<dataset>", () => {
     for (const b of ["extreme", "high", "medium", "low"]) expect(ra.kpis[b], `some open risks are ${b}`).toBeGreaterThan(0); // the data reaches every band
   }, 60_000);
 
-  it("scope: an employee sees only their own grants and no other list; an analyst sees risks and issues, not evidence or the account inventory", async () => {
+  it("scope: an employee sees only their own grants and no other list; an analyst sees risks, issues and evidence (GAP-013), not the account inventory", async () => {
     const c = await cast(); fill(c);
     for (const ds of ["issues", "evidence", "risks"]) { const r = await ask(ds, {}, c.emp.cookie); expect(r.status, ds).toBe(403); expect(error(r)).toBe("Not permitted."); }
     const mine = await walk("access", {}, c.emp); const theirs = await browserRows("access", c.emp);
@@ -185,8 +185,8 @@ describe("paging phase 2: GET ws/query/<dataset>", () => {
     expect(mine.rows).toEqual(theirs); expect(mine.first.total).toBe(theirs.length);
     // a filter or search never widens the scope: another person's system or name finds nothing of theirs
     const other = await walk("access", { q: "Jordan" }, c.emp); expect(other.rows).toEqual([]); expect(other.first.total).toBe(theirs.length);
-    for (const ds of ["issues", "risks"]) expect((await ask(ds, {}, c.ana.cookie)).status, ds).toBe(200);
-    for (const ds of ["evidence", "access"]) expect((await ask(ds, {}, c.ana.cookie)).status, ds).toBe(403);
+    for (const ds of ["issues", "risks", "evidence"]) expect((await ask(ds, {}, c.ana.cookie)).status, ds).toBe(200);
+    for (const ds of ["access"]) expect((await ask(ds, {}, c.ana.cookie)).status, ds).toBe(403);
     expect(ids((await walk("risks", {}, c.ana)).rows)).toEqual(ids(await browserRows("risks", c.ana)));
     // signed out: no answer at all
     expect((await call("GET", "ws/query/issues", {}, undefined, "")).status).toBe(401);

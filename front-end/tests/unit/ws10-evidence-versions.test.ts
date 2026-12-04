@@ -100,10 +100,10 @@ describe("removing an evidence file makes a new version (WS10)", () => {
     expect((await call("POST", `ws/evidence/${id}/review`, { decision: "Accepted" }, casey.cookie)).status).toBe(200);
   });
 
-  it("earlier files keep the evidence's permissions: an auditor only for shared evidence, no member ids; other roles and companies get nothing", async () => {
+  it("earlier files keep the evidence's permissions: a Risk Analyst as an Owner, an auditor only for shared evidence, no member ids; other companies get nothing", async () => {
     const { jordan, ana, mo, cam } = await team(); const { id, a, b } = await seed(jordan);
     await remove(id, a, jordan.cookie, "Superseded by the annex file");
-    expect((await get(id, a, ana.cookie)).status).toBe(403); // analysts do not open Evidence
+    expect((await get(id, a, ana.cookie)).status).toBe(200); // GAP-013: a Risk Analyst opens Evidence and its earlier files, as an Owner does
     expect((await get(id, a, cam.cookie)).status).toBe(404); // another company's record does not exist for them
     expect((await get(id, a, mo.cookie)).status).toBe(404); // not shared with an engagement of theirs
     const { id: aud } = body<{ id: string }>(await call("POST", "ws/audits", { name: "ISO 27001 surveillance", fw: "ISO 27001" }, jordan.cookie));

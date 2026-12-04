@@ -20,8 +20,9 @@ export const useOf = (as: FileAs): FileUse => (as === "download" ? "download" : 
 
 /** Company roles with each right on a member surface, before the record-level checks. Deny by default: a role not listed is refused. */
 const ROLE_RULES: Record<"evidence" | "kb" | "trust" | "vendor-q" | "evidence-request", Record<FileUse, readonly string[]>> = {
-  // the Evidence module (admins, owners, and external auditors for evidence shared with their live engagement)
-  evidence: { view: ["admin", "owner", "auditor"], download: ["admin", "owner", "auditor"] },
+  // the Evidence module (admins, owners, risk analysts, and external auditors for evidence shared with their live engagement); GAP-013: a risk
+  // analyst reviews evidence, so they open its files as an owner does
+  evidence: { view: ["admin", "owner", "analyst", "auditor"], download: ["admin", "owner", "analyst", "auditor"] },
   // knowledge-base documents: the people who work on questionnaires (questionnaireWorkBlock)
   kb: { view: ["admin", "owner", "employee"], download: ["admin", "owner", "employee"] },
   // Trust Center documents: administration sees every document; Viewer and Vendor members only what the page shows them (public, or granted
@@ -46,7 +47,7 @@ export interface FileCan { view: boolean; download: boolean }
 
 /** Who may do what, in words, for the documents and the access matrix (the order of the surfaces in SOD_MATRIX.md). */
 export const FILE_MATRIX: Readonly<Record<FileSurface, { label: string; view: string; download: string }>> = {
-  evidence: { label: "Evidence attachments", view: "Company Admin, Owner; External Auditor for evidence shared with their live engagement", download: "The same people" },
+  evidence: { label: "Evidence attachments", view: "Company Admin, Owner, Risk Analyst; External Auditor for evidence shared with their live engagement", download: "The same people" },
   kb: { label: "Knowledge-base documents", view: "Company Admin, Owner, Employee", download: "The same people" },
   trust: { label: "Trust Center documents (members)", view: "Company Admin, Owner: every document. Viewer and Vendor members: public documents, and documents under NDA granted to them once they accepted the NDA", download: "The same people" },
   "vendor-q": { label: "Vendor portal evidence (company side)", view: "Company Admin, Owner", download: "The same people" },

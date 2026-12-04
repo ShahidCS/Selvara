@@ -87,7 +87,8 @@ test("evidence request returned with a reason, then submitted again and accepted
   await upload(p, "review-v1.txt", "First draft of the access review.");
   await p.getByRole("button", { name: "Submit evidence" }).click();
   await expect(p.locator("#toast")).toContainText(/Submitted as EV-\d+ v1/);
-  const ev = (await p.getByRole("main").getByText(/^EV-\d+ v1$/).first().innerText()).split(" ")[0];
+  // GAP-013: a Risk Analyst opens Evidence, so their submission is a link to the evidence, not plain text
+  const ev = (await p.getByRole("main").getByRole("button", { name: /^Open EV-\d+ v1$/ }).first().innerText()).match(/EV-\d+/)![0];
   // the requester (also the reviewer) returns it: a reason is required
   await switchTo(p, "Jordan Avery");
   await nextPush(p, `/ws/evidence/${ev}`);

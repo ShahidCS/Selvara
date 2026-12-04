@@ -370,7 +370,7 @@ Platform staff never see company data, except a **read-only support session** (m
 | [Reports](docs/guides/workflows/reports.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | [Frameworks](docs/guides/workflows/frameworks.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ |
 | [Controls & Tests](docs/guides/workflows/controls.md) | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ⚠️ | ❌ | ❌ |
-| [Evidence](docs/guides/workflows/evidence.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ |
+| [Evidence](docs/guides/workflows/evidence.md) | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ⚠️ | ❌ | ❌ |
 | [Policies](docs/guides/workflows/policies.md) | ❌ | ❌ | ✅ | ✅ | ⚠️ | ✅ | ⚠️ | ❌ | ❌ |
 | [Audits](docs/guides/workflows/audits.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ |
 | [Issues](docs/guides/workflows/issues.md) | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ |
@@ -387,7 +387,7 @@ Platform staff never see company data, except a **read-only support session** (m
 | [Team & Rules (users and company administration)](docs/guides/workflows/team.md) | ⚠️ | ⚠️ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | [Integrations](docs/guides/workflows/integrations.md) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | [API, Webhooks & Custom Tests](docs/guides/workflows/api.md) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [AI Assistant](docs/guides/workflows/assistant.md) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [AI Assistant](docs/guides/workflows/assistant.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | [Billing & Invoices](docs/guides/workflows/billingws.md) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | [Audit Logs (workspace)](docs/guides/workflows/auditlog.md) | ⚠️ | ⚠️ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | [Records of Processing (RoPA)](docs/guides/workflows/ropa.md) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |

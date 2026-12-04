@@ -4,11 +4,11 @@
 > Draft for review: this describes the code as built and requires technical, security and management review before it is relied on.
 
 **Where:** Workspace › Settings · `/ws/assistant`  
-**Who can open it:** Company Admin.
+**Who can open it:** Company Admin, Control, Policy & Risk Owner.
 
 ## 1. Purpose
 
-Company admins govern the AI Assistant and its agents: turn AI on for the company (a second admin approves), choose how personal data is handled, ask the model about records they choose, prefill forms from a document, and run custom agents that draft notes for record owners under an autonomy ladder. Every request passes a personal-data (PII) blocker first; answers are drafts for review and questions and answers are not stored.
+Company admins govern the AI Assistant and its agents: turn AI on for the company (a second admin approves), choose how personal data is handled, ask the model about records they choose, prefill forms from a document, and run custom agents that draft notes for record owners under an autonomy ladder. Owners open the module for its decisions only (GAP-068): approving its requests, deciding proposed changes and stopping agents. Every request passes a personal-data (PII) blocker first; answers are drafts for review and questions and answers are not stored.
 
 ## 2. Key objects and fields
 
@@ -92,12 +92,12 @@ stateDiagram-v2
     s7 --> s6 : Turn AI off (any Company Admin)
     s8 --> s9 : Change mode (ai.mask) (requested by a Company Admin, approved by another)
     [*] --> s10 : Create agent (a Company Admin)
-    s11 --> s12 : Approve enable request (a Company Admin other than the requester and (when someone…)
-    s12 --> s13 : Pause, or Pause all (reason) (any Company Admin)
+    s11 --> s12 : Approve enable request (a Company Admin or Owner other than the requester and (when…)
+    s12 --> s13 : Pause, or Pause all (reason) (any Company Admin or Owner)
     s14 --> s15 : Raise autonomy (track record, reason) (one approver (two for a service account) other than the req…)
-    s15 --> s14 : Lower, certification lapses, a person rejects an applied ch… (any Company Admin, or System)
-    s16 --> s17 : Decide a proposed change (reason) (a Company Admin other than the person who ran the agent)
-    s18 --> s19 : Reject an applied change (reason) (any Company Admin, including the one who ran it)
+    s15 --> s14 : Lower, certification lapses, a person rejects an applied ch… (any Company Admin or Owner, or System)
+    s16 --> s17 : Decide a proposed change (reason) (a Company Admin or Owner other than the person who ran the…)
+    s18 --> s19 : Reject an applied change (reason) (any Company Admin or Owner, including the one who ran it)
 ```
 
 | From | To | Action | Who can do it |
@@ -106,19 +106,19 @@ stateDiagram-v2
 | AI: On | AI: Off | Turn AI off | any Company Admin |
 | PII mode: Block | Mask then send | Change mode (ai.mask) | requested by a Company Admin, approved by another |
 | (none) | Agent: Pending approval | Create agent | a Company Admin |
-| Agent: Pending approval or Paused | Agent: Active | Approve enable request | a Company Admin other than the requester and (when someone else asked) the creator |
-| Agent: Active | Agent: Paused | Pause, or Pause all (reason) | any Company Admin |
+| Agent: Pending approval or Paused | Agent: Active | Approve enable request | a Company Admin or Owner other than the requester and (when someone else asked) the creator |
+| Agent: Active | Agent: Paused | Pause, or Pause all (reason) | any Company Admin or Owner |
 | Suggests only | Acts (logged) | Raise autonomy (track record, reason) | one approver (two for a service account) other than the requester and the creator |
-| Acts (logged) | Suggests only | Lower; certification lapses; a person rejects an applied change | any Company Admin, or System |
-| Run: Waiting | Approved & applied or Rejected | Decide a proposed change (reason) | a Company Admin other than the person who ran the agent |
-| Run: Auto-applied | Rejected after applying | Reject an applied change (reason) | any Company Admin, including the one who ran it |
+| Acts (logged) | Suggests only | Lower; certification lapses; a person rejects an applied change | any Company Admin or Owner, or System |
+| Run: Waiting | Approved & applied or Rejected | Decide a proposed change (reason) | a Company Admin or Owner other than the person who ran the agent |
+| Run: Auto-applied | Rejected after applying | Reject an applied change (reason) | any Company Admin or Owner, including the one who ran it |
 
 ## 4. Step-by-step workflow
 
 1. **Company Admin** asks to turn AI on → **another Company Admin** approves → AI is on and the AI Assistant is registered in the AI register.
 2. **Company Admin** asks a question and chooses records → the server reads its own copy of each record without people fields → the PII blocker checks the question, history and every field → blocked and explained (audited without the value) or sent (masked if the company chose so) → Claude drafts an answer → the audit log records who asked, which records, the model and token counts.
-3. **Company Admin** creates an agent → it waits Paused for **another Company Admin** to enable it → an admin runs it (needs the workspace-read MCP grant) → at Suggests only, **an admin other than the runner** approves or rejects the drafted note → approved notes are sent as in-app notices to the records' owners (needs the notices MCP grant).
-4. **Company Admin** asks to raise an agent to Acts (logged) after its track record → one other admin (two for a service account), not the requester or the creator, approves → it acts on its own for 90 days unless lowered, rejected or not recertified.
+3. **Company Admin** creates an agent → it waits Paused for **another Company Admin or an Owner** to enable it → an admin runs it (needs the workspace-read MCP grant) → at Suggests only, **a Company Admin or Owner other than the runner** approves or rejects the drafted note → approved notes are sent as in-app notices to the records' owners (needs the notices MCP grant).
+4. **Company Admin** asks to raise an agent to Acts (logged) after its track record → one other Company Admin or Owner (two for a service account), not the requester or the creator, approves → it acts on its own for 90 days unless lowered, rejected or not recertified.
 
 ## 5. Permissions
 
@@ -126,40 +126,40 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 
 | Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Employee | Auditor | Vendor | Viewer | Notes / conditions |
 |---|---|---|---|---|---|---|---|---|---|---|
-| View (list) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
-| View (detail) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Agents, runs (draft text is not returned in the list), MCP grants, settings history and requests from the same data route. |
-| Create | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Create an agent: it starts Paused at Suggests only with an enable request another admin must approve. |
-| Edit | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Company AI settings: turning AI on and mask-then-send need another admin; off, back to block and the track record apply at once. Agents themselves have no edit route. |
+| View (list) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Control, Policy & Risk Owner: GAP-068 (owner decision 13): an Owner opens the AI Assistant for its decisions: agents, runs, MCP grants, settings history and requests. The Ask tab is not shown to them. |
+| View (detail) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Agents, runs (draft text is not returned in the list), MCP grants, settings history and requests from the same data route. · Control, Policy & Risk Owner: Same as admin (GAP-068). |
+| Create | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Create an agent: it starts Paused at Suggests only with an enable request another admin must approve. · Control, Policy & Risk Owner: Refused (403): a Company Admin creates agents (GAP-068). |
+| Edit | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Company AI settings: turning AI on and mask-then-send need another admin; off, back to block and the track record apply at once. Agents themselves have no edit route. · Control, Policy & Risk Owner: Refused (403): the AI settings stay with Company Admins (GAP-068). |
 | Edit after approval | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Locked: an agent's name, trigger and runs-as cannot be changed after creation; delete it and create a new one. |
 | Assign / reassign | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Submit for review | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Requests created for AI on, mask mode, enabling or resuming an agent, raising or recertifying autonomy (reason of 10+ characters, track record checked) and MCP grants; a Suggests-only run waits for a decision. |
-| Approve | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not the requester; not the agent's creator when someone else asked to resume, raise or recertify; two approvers for a service-account raise or recertification; a run: not the admin who ran it; reason of 10+ characters. · Control, Policy & Risk Owner: Named as an approver in these requests, but owners cannot open the AI Assistant module, so the decision route refuses them (see gaps). |
-| Reject / return | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Same people rules as approving, with a reason. · Control, Policy & Risk Owner: Named as an approver in these requests, but owners cannot open the AI Assistant module, so the decision route refuses them (see gaps). |
+| Submit for review | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Requests created for AI on, mask mode, enabling or resuming an agent, raising or recertifying autonomy (reason of 10+ characters, track record checked) and MCP grants; a Suggests-only run waits for a decision. · Control, Policy & Risk Owner: Refused (403): asking to enable, raise or recertify an agent, asking for an MCP grant and running an agent are a Company Admin's (GAP-068); an Owner decides them. |
+| Approve | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not the requester; not the agent's creator when someone else asked to resume, raise or recertify; two approvers for a service-account raise or recertification; a run: not the admin who ran it; reason of 10+ characters. · Control, Policy & Risk Owner: GAP-068: the assistant's four-eyes requests (enable or resume an agent, raise, recertify, an MCP grant) and a Waiting run, with the same people rules as an admin: not the requester, not the agent's creator when someone else asked, two approvers for a service account, not the person who ran the run; reason of 10+ characters. Never turning AI on or masking (a Company Admin only). |
+| Reject / return | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Same people rules as approving, with a reason. · Control, Policy & Risk Owner: Same people rules as approving, with a reason (GAP-068). |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Download / export | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Export in the table toolbar (phase 3c-1): built by the server from the module's list, a fresh code from an authenticator app or a passkey first (the company's step-up setting; on by default), audited data.exported. Agents: id, agent, trigger, runs as, autonomy, last run, status, certified until. The runs and MCP tables have no export. |
+| Download / export | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Export in the table toolbar (phase 3c-1): built by the server from the module's list, a fresh code from an authenticator app or a passkey first (the company's step-up setting; on by default), audited data.exported. Agents: id, agent, trigger, runs as, autonomy, last run, status, certified until. The runs and MCP tables have no export. · Control, Policy & Risk Owner: Not by default (GAP-068): the AI Assistant's export is for Company Admins; a company may add Owners through the export permission, which a second admin approves. |
 | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Soft delete | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
+| Soft delete | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Control, Policy & Risk Owner: Refused (403): a Company Admin deletes agents (GAP-068). |
 | Hard delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Change owner | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Bulk edit | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Pause all agents at once with a reason of 10+ characters; pending enable requests are withdrawn. |
-| Ask the assistant (also Write with AI) * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: AI on and configured, the register entry not blocked, 30 per hour, at most 25 records the admin may open, PII blocker. |
-| Prefill a form from a document * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Same checks as a question; only the document text (at most 20,000 characters) is sent; values are checked against the form rules. |
-| Run an agent * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only an Active agent with the workspace-read MCP grant, AI on; 20 runs per company per hour. |
-| Lower an agent's autonomy * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
-| Reject a change an acting agent applied * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
-| Revoke an MCP grant * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
-| Mark an AI draft as reviewed * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
-| View activity * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). |
+| Bulk edit | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Pause all agents at once with a reason of 10+ characters; pending enable requests are withdrawn. · Control, Policy & Risk Owner: Pause all, as admin, with a reason of 10+ characters, and pause one agent (GAP-068: safe-direction decisions); asking to enable an agent again stays a Company Admin's. |
+| Ask the assistant (also Write with AI) * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: AI on and configured, the register entry not blocked, 30 per hour, at most 25 records the admin may open, PII blocker. · Control, Policy & Risk Owner: Refused (403) before the model is called, with nothing recorded; the Ask tab, Write with AI, fill with AI and the Assistant shortcut are not offered (GAP-068). |
+| Prefill a form from a document * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Same checks as a question; only the document text (at most 20,000 characters) is sent; values are checked against the form rules. · Control, Policy & Risk Owner: Refused (403), as asking (GAP-068). |
+| Run an agent * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only an Active agent with the workspace-read MCP grant, AI on; 20 runs per company per hour. · Control, Policy & Risk Owner: Refused (403): a Company Admin runs agents (GAP-068); an Owner decides a Waiting run. |
+| Lower an agent's autonomy * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Control, Policy & Risk Owner: Same as admin (GAP-068: safe direction). |
+| Reject a change an acting agent applied * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Control, Policy & Risk Owner: Same as admin, with a reason (GAP-068). |
+| Revoke an MCP grant * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Control, Policy & Risk Owner: Refused (403): changing a grant is a Company Admin's (GAP-068); an Owner approves or rejects a grant request. |
+| Mark an AI draft as reviewed * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Control, Policy & Risk Owner: Refused (403): a Company Admin only (GAP-068). |
+| View activity * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). · Control, Policy & Risk Owner: An agent's Activity (GAP-068). |
 
 ## 6. Approval and segregation of duties
 
 - Turning AI on, switching to 'mask then send', enabling or resuming an agent, raising or recertifying its autonomy and granting MCP access are four-eyes: the requester can never decide (approvalBlock and the database vote trigger); the agent's creator is also excluded when someone else asks to resume, raise or recertify; a service-account agent needs two approvers to be raised or recertified.
-- A Waiting run is decided by someone other than the admin who ran it; any admin, including the runner, can reject a change an acting agent applied, which lowers the agent at once.
+- A Waiting run is decided by a Company Admin or Owner other than the admin who ran it; any Company Admin or Owner, including the runner, can reject a change an acting agent applied, which lowers the agent at once.
 - Turning AI off, back to blocking, pausing, lowering and revoking MCP grants are immediate (safe direction).
-- The requests name 'admin' and 'owner' as approvers, but owners cannot open the module, so only Company Admins decide (see gaps).
+- GAP-068 (owner decision 13): a Company Admin asks for every change (creating, enabling, running, raising, recertifying or deleting an agent, an MCP grant, the AI settings, asking the AI); an Owner opens the module for decisions only (approving or rejecting the assistant's requests, deciding a run, rejecting an applied change, lowering, pausing one agent, pausing all).
 - Marking an AI draft as reviewed has no separation: the admin who asked can mark their own draft reviewed.
 
 ## 7. Delete and retention
@@ -171,7 +171,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 
 | Trigger | Who receives it | Channel |
 |---|---|---|
-| An agent run proposes a change (Suggests only) | every other Company Admin | in-app |
+| An agent run proposes a change (Suggests only) | every other Company Admin and Owner | in-app |
 | A proposed change is approved, or an acting agent applies one | the owners of the trigger's records (the admins for the weekly summary) | in-app (only with the notices MCP grant) |
 | An applied change is rejected afterwards | the same recipients (told to disregard it) | in-app |
 | A four-eyes request is approved or rejected | the requester | in-app |
@@ -194,7 +194,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 
 | Case | What happens |
 |---|---|
-| Owner leaves the company | An agent whose creator leaves keeps its state; resume, raise and recertify requests still exclude the creator. A Waiting run can be decided by any admin other than the runner. Only Company Admins can act here, so another admin must take over. |
+| Owner leaves the company | An agent whose creator leaves keeps its state; resume, raise and recertify requests still exclude the creator. A Waiting run can be decided by any Company Admin or Owner other than the runner. Only Company Admins ask for changes, so another admin must take over the agents. |
 | Role downgraded mid-workflow | A demoted admin loses the module at their next request; their pending requests remain decidable by other admins. |
 | Record reassigned | Not applicable: agents and runs cannot be reassigned; an agent's notes go to the records' current owners at run time. |
 | Plan limit reached | Not tied to the billing plan: 30 questions or prefills per person per hour (blocked ones count; 429), 20 agent runs per company per hour, 25 records and 2,000 characters per question, 20,000 characters of document text. |
@@ -212,14 +212,14 @@ Only records the admin chose are sent, read from the server's own copy without p
 
 **Who creates, approves and runs agents?**
 
-Company Admins create agents (they start Paused, enabled by another admin), run them (Active, with the workspace-read MCP grant) and decide proposed changes (not the runner). Raising to Acts (logged) needs a track record (company setting 3, 2 or Off) and one approver (two for a service account) other than the requester and the creator; certification lasts 90 days.
+Company Admins create agents (they start Paused, enabled by another admin or an Owner) and run them (Active, with the workspace-read MCP grant); a Company Admin or Owner other than the runner decides proposed changes (GAP-068). Raising to Acts (logged) needs a track record (company setting 3, 2 or Off) and one approver (two for a service account) other than the requester and the creator; certification lasts 90 days.
 
 ## In the demonstration build
 
 The public demonstration runs on synthetic data in the browser. Where it differs from production:
 
 - The demonstration has no model: answers and 'Write with AI' are template wording; production calls Claude on the server with the PII blocker and AI is off until approved.
-- The demonstration's agent services accept an admin or owner for agent decisions (asstCanManage) and its AI agent track record is set in Team & Rules; in production every assistant route needs the module, which only Company Admins open, and the track record is set here.
+- The demonstration follows the same split (asstCanManage for a Company Admin, asstCanDecide for an Owner's decisions) and its AI agent track record is set in Team & Rules; in production the track record is set here.
 
 ## Known gaps
 
@@ -227,7 +227,7 @@ From the [gap report](../../rbac-gap-report.md):
 
 | ID | Risk | Status | Finding |
 |---|---|---|---|
-| GAP-068 | Low | Open | Owners are named as approvers of assistant requests but cannot decide them |
+| GAP-068 | Low | Fixed in Unreleased (Low batch 9a: roles and documents match the code) | Owners are named as approvers of assistant requests but cannot decide them |
 | GAP-099 | Medium | Fixed in v0.4.12 (#197, #198) | An agent's autonomy was judged on the company's oldest 5,000 runs |
 | GAP-105 | Medium | Fixed in v0.4.13 (#202) | An agent past the first 5,000 kept acting on its own after its certification lapsed |
 | GAP-109 | High | Fixed in v0.4.15 (#207) | A contractor past the first 5,000 was a name the PII blocker did not know |

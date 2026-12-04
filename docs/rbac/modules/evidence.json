@@ -80,7 +80,7 @@
       "from": "Pending review",
       "to": "Accepted",
       "action": "Accept",
-      "by": "Company Admin or Owner who is not the collector, a versioner or an attacher"
+      "by": "Company Admin, Owner or Risk Analyst who is not the collector, a versioner or an attacher"
     },
     {
       "from": "Pending review",
@@ -98,7 +98,7 @@
       "from": "Accepted / Rejected",
       "to": "Pending review",
       "action": "Any edit, new version, file added or file removed",
-      "by": "Company Admin or Owner (System resets the review)"
+      "by": "Company Admin, Owner or Risk Analyst (System resets the review)"
     },
     {
       "from": "Any",
@@ -120,10 +120,10 @@
     }
   ],
   "steps": [
-    "**Company Admin or Owner** creates an evidence item (they are recorded as the collector) → Pending review → audited `evidence.created`",
-    "**Company Admin or Owner** uploads a file (at most 4 MB) → the server checks the extension against 10 allowed types, the size, that the content matches the type, and active content (macros, PDF JavaScript, embedded files, external links, CSV formulas, EICAR, image bombs) → stores it in the private bucket under the company's id with its SHA-256 → the item returns to Pending review",
-    "**Another Company Admin or Owner** (not the collector, a versioner or anyone who attached a file) accepts or rejects it (note of at least 10 characters to reject); a decision on a copy that changed since it was opened is refused",
-    "**Admin, Owner or External Auditor (shared items only)** views a file in the viewer or downloads it → both are served by Selvara's own server after the same checks, never through a storage link (WS2) → audited `file.viewed` / `file.downloaded` when served",
+    "**Company Admin, Owner or Risk Analyst** creates an evidence item (they are recorded as the collector) → Pending review → audited `evidence.created`",
+    "**Company Admin, Owner or Risk Analyst** uploads a file (at most 4 MB) → the server checks the extension against 10 allowed types, the size, that the content matches the type, and active content (macros, PDF JavaScript, embedded files, external links, CSV formulas, EICAR, image bombs) → stores it in the private bucket under the company's id with its SHA-256 → the item returns to Pending review",
+    "**Another Company Admin, Owner or Risk Analyst** (not the collector, a versioner or anyone who attached a file) accepts or rejects it (note of at least 10 characters to reject); a decision on a copy that changed since it was opened is refused",
+    "**Admin, Owner, Risk Analyst or External Auditor (shared items only)** views a file in the viewer or downloads it → both are served by Selvara's own server after the same checks, never through a storage link (WS2) → audited `file.viewed` / `file.downloaded` when served",
     "**Company Admin** requests deletion (reason) → **a different Company Admin** approves within 72 hours → tombstone kept, record marked removed, files deleted from storage",
     "WS4: **Company Admin or Owner** requests evidence for a control or a framework requirement from an eligible colleague (due date, instructions, optional expected file types) → the assignee is told in the app and by email (title, due date and link only) → audited `evidence.request.created`",
     "WS4: **the assignee** uploads files to the request (the platform's upload check, then the expected types), may discard a draft, and submits with an optional note → evidence created or versioned, Pending review, the requester as its reviewer unless they contributed → audited `evidence.request.submitted`, `evidence.created` or `evidence.version.created`",
@@ -135,8 +135,8 @@
     "Phase 4c follow-up: **External Auditor** (their live engagement) or **Company Admin or Owner** (any engagement not complete) requests evidence for the engagement itself, with a title (from the engagement page) → the assignee submits → the evidence is shared with the engagement (`audit.shared.added`) → for an auditor's request a Company Admin assigns a reviewer"
   ],
   "sod": [
-    "Review: the collector and every contributor (each person who versioned it or attached a file), compared by user id, can never accept or reject it; one reviewer suffices. The analyst role allowed by the rule cannot open the module.",
-    "Accepted evidence is not locked: any change by an admin or owner sends it back to Pending review (audited), which forces a new review.",
+    "Review: the collector and every contributor (each person who versioned it or attached a file), compared by user id, can never accept or reject it; one reviewer suffices. Company Admins, Owners and Risk Analysts review (GAP-013, owner decision 13).",
+    "Accepted evidence is not locked: any change by an admin, owner or risk analyst sends it back to Pending review (audited), which forces a new review.",
     "Deletion of an item: four-eyes between two different Company Admins (request reason of at least 15 characters, decision reason of at least 10, 72 hours), also enforced by the database trigger on approval votes. The approving admin may be the collector.",
     "A single file can be removed by one admin or owner only before the evidence is accepted (it is deleted from storage at once); accepted evidence keeps its files, since v0.4.6 (GAP-010, fixed).",
     "WS4 evidence requests: the requester is never the assignee; the evidence a request produces is reviewed by someone who neither contributed to it (the existing rule) nor is the request's assignee (also refused when assigning a reviewer); only the requester reassigns or cancels it, with a reason.",
@@ -251,7 +251,7 @@
     },
     {
       "case": "Role downgraded mid-workflow",
-      "behaviour": "Checked on every request: an admin or owner demoted to analyst or employee loses the module at once. A pending deletion request stays and only an admin can decide it."
+      "behaviour": "Checked on every request: an admin, owner or analyst demoted to employee loses the module at once (a demotion to analyst keeps it, GAP-013). A pending deletion request stays and only an admin can decide it."
     },
     {
       "case": "Record reassigned",
@@ -269,15 +269,15 @@
   "specific": [
     {
       "q": "Who can add evidence (to any control or only to controls/requests assigned to them)?",
-      "a": "A Company Admin or Owner, to the company-wide register, linked to any of the company's controls. WS4 (phase 4): an admin or owner may also request evidence from any active member whose role has My Work (admin, owner, risk analyst, employee), never themselves; only that assignee may then upload files to the request and submit them, which creates the evidence (collected by the assignee, linked to the request and its control) or a new version of it. An assignee whose role has no Evidence library (analyst, employee) sees only their own requests and their own uploads, also through the file endpoint. Phase 4c: an External Auditor may request evidence too, only for controls and requirements in their live engagement scope, naming the assignee by an opaque reference; they never review it and see only their own requests and the files submitted for them."
+      "a": "A Company Admin, Owner or Risk Analyst (GAP-013), to the company-wide register, linked to any of the company's controls. WS4 (phase 4): an admin or owner may also request evidence from any active member whose role has My Work (admin, owner, risk analyst, employee), never themselves; only that assignee may then upload files to the request and submit them, which creates the evidence (collected by the assignee, linked to the request and its control) or a new version of it. An assignee whose role has no Evidence library (analyst, employee) sees only their own requests and their own uploads, also through the file endpoint. Phase 4c: an External Auditor may request evidence too, only for controls and requirements in their live engagement scope, naming the assignee by an opaque reference; they never review it and see only their own requests and the files submitted for them."
     },
     {
       "q": "Who reviews and accepts it?",
-      "a": "Any Company Admin or Owner who is not a contributor (collector, anyone who added a version, anyone who attached a file), compared by user id. One decision; rejecting needs a note of at least 10 characters; a decision on a copy that changed since it was opened is refused. Accepted evidence cannot be re-decided (only reset by a change); rejected evidence can later be accepted without any change."
+      "a": "Any Company Admin, Owner or Risk Analyst (GAP-013) who is not a contributor (collector, anyone who added a version, anyone who attached a file), compared by user id. One decision; rejecting needs a note of at least 10 characters; a decision on a copy that changed since it was opened is refused. Accepted evidence cannot be re-decided (only reset by a change); rejected evidence can later be accepted without any change."
     },
     {
       "q": "Can accepted evidence be replaced or only versioned?",
-      "a": "Replaced in place. Admins and owners can edit its name, type and note, add files, or add a 'new version', which is only a numbered note in the history: files are one cumulative list and earlier content is not kept. A file can be removed only before the evidence is accepted; accepted evidence keeps its files (attach a corrected file instead). Every change resets the review to Pending review (audited). Deleting the whole item needs a second admin; nothing is deleted while a legal hold covers evidence."
+      "a": "Replaced in place. Admins, owners and risk analysts can edit its name, type and note, add files, or add a 'new version', which is only a numbered note in the history: files are one cumulative list and earlier content is not kept. A file can be removed only before the evidence is accepted; accepted evidence keeps its files (attach a corrected file instead). Every change resets the review to Pending review (audited). Deleting the whole item needs a second admin; nothing is deleted while a legal hold covers evidence."
     },
     {
       "q": "Expiry and re-collection?",
@@ -315,14 +315,15 @@
         "support": "N",
         "admin": "Y",
         "owner": "Y",
-        "analyst": "N",
+        "analyst": "Y",
         "employee": "N",
         "auditor": "C",
         "vendor": "N",
         "viewer": "N"
       },
       "notes": {
-        "auditor": "Only evidence shared with an engagement assigned to them while access is live; collector and reviewer names kept, member ids and storage paths removed."
+        "auditor": "Only evidence shared with an engagement assigned to them while access is live; collector and reviewer names kept, member ids and storage paths removed.",
+        "analyst": "GAP-013 (owner decision 13): Risk Analysts open Evidence and see the company register, as owners do."
       },
       "sources": [
         {
@@ -354,6 +355,11 @@
           "file": "front-end/src/server/ws/query.ts",
           "find": "if (!modAllowed(actor.role, ds.mod)) refuse(\"Not permitted.\");",
           "what": "paging phase 2: the query route refuses a role that cannot open the module (403), as the data route"
+        },
+        {
+          "file": "front-end/src/data/roles.json",
+          "find": "\"evidence\"",
+          "what": "ROLE_MODS lists evidence for the analyst (GAP-013)"
         }
       ]
     },
@@ -364,14 +370,15 @@
         "support": "N",
         "admin": "Y",
         "owner": "Y",
-        "analyst": "N",
+        "analyst": "Y",
         "employee": "N",
         "auditor": "C",
         "vendor": "N",
         "viewer": "N"
       },
       "notes": {
-        "auditor": "Only evidence shared with an engagement assigned to them while access is live; collector and reviewer names kept, member ids and storage paths removed."
+        "auditor": "Only evidence shared with an engagement assigned to them while access is live; collector and reviewer names kept, member ids and storage paths removed.",
+        "analyst": "Same as owner (GAP-013)."
       },
       "sources": [
         {
@@ -393,7 +400,7 @@
         "support": "N",
         "admin": "Y",
         "owner": "Y",
-        "analyst": "N",
+        "analyst": "Y",
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
@@ -401,7 +408,8 @@
       },
       "notes": {
         "admin": "They become the collector.",
-        "owner": "They become the collector."
+        "owner": "They become the collector.",
+        "analyst": "They become the collector (GAP-013: the rule always allowed analysts; the module now opens for them)."
       },
       "sources": [
         {
@@ -412,7 +420,7 @@
         {
           "file": "front-end/src/lib/rulesWs.ts",
           "find": "export const evidenceWriteBlock = (role: string) => roleBlock(role, \"changing evidence\", \"admin\", \"owner\", \"analyst\");",
-          "what": "write rule (analysts never reach it: no Evidence module in ROLE_MODS)"
+          "what": "write rule: Company Admin, Owner, Risk Analyst (GAP-013: analysts open Evidence)"
         }
       ]
     },
@@ -423,7 +431,7 @@
         "support": "N",
         "admin": "Y",
         "owner": "Y",
-        "analyst": "N",
+        "analyst": "Y",
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
@@ -431,7 +439,8 @@
       },
       "notes": {
         "admin": "Any item, not only their own; the collector never changes.",
-        "owner": "Same as admin."
+        "owner": "Same as admin.",
+        "analyst": "Same as admin."
       },
       "sources": [
         {
@@ -442,7 +451,7 @@
         {
           "file": "front-end/src/lib/rulesWs.ts",
           "find": "export const evidenceWriteBlock = (role: string) => roleBlock(role, \"changing evidence\", \"admin\", \"owner\", \"analyst\");",
-          "what": "write rule (analysts never reach it: no Evidence module in ROLE_MODS)"
+          "what": "write rule: Company Admin, Owner, Risk Analyst (GAP-013: analysts open Evidence)"
         },
         {
           "file": "front-end/src/server/ws/evidence.ts",
@@ -458,7 +467,7 @@
         "support": "N",
         "admin": "C",
         "owner": "C",
-        "analyst": "N",
+        "analyst": "C",
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
@@ -466,7 +475,8 @@
       },
       "notes": {
         "admin": "Allowed directly (edit, new version or add a file), but the acceptance is withdrawn and a new review is needed; earlier content is not kept. Removing a file from accepted evidence is refused.",
-        "owner": "Same as admin."
+        "owner": "Same as admin.",
+        "analyst": "Same as admin."
       },
       "sources": [
         {
@@ -477,7 +487,7 @@
         {
           "file": "front-end/src/lib/rulesWs.ts",
           "find": "export const evidenceWriteBlock = (role: string) => roleBlock(role, \"changing evidence\", \"admin\", \"owner\", \"analyst\");",
-          "what": "write rule (analysts never reach it: no Evidence module in ROLE_MODS)"
+          "what": "write rule: Company Admin, Owner, Risk Analyst (GAP-013: analysts open Evidence)"
         }
       ]
     },
@@ -532,7 +542,7 @@
         "support": "N",
         "admin": "C",
         "owner": "C",
-        "analyst": "N",
+        "analyst": "C",
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
@@ -541,7 +551,8 @@
       "notes": {
         "admin": "Accept: not a contributor (collector, versioner, attacher), not already accepted. Also approves a deletion request as a different admin than the requester. WS4: never the assignee of an evidence request the evidence answers; a decision closes (Accepted) or returns (Rejected) that request.",
         "owner": "Accept only, when not a contributor; owners cannot decide deletion requests. WS4: never the assignee of an evidence request the evidence answers; a decision closes (Accepted) or returns (Rejected) that request.",
-        "auditor": "Phase 4c: never, also for evidence their own evidence request produced (independence)."
+        "auditor": "Phase 4c: never, also for evidence their own evidence request produced (independence).",
+        "analyst": "GAP-013: as owner. Accept only, when not a contributor; never decides deletion requests; never the assignee of an evidence request the evidence answers."
       },
       "sources": [
         {
@@ -568,6 +579,11 @@
           "file": "front-end/src/server/ws/evidence.ts",
           "find": "const asked = (await requestsOfEvidence(t, e)).find((x) => x.assigneeId === me.id); refuse(asked ? erReviewerBlock(asked.id) : null); // WS4",
           "what": "WS4: the request's assignee never reviews"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const EVIDENCE_REVIEWER_ROLES = [\"admin\", \"owner\", \"analyst\"] as const;",
+          "what": "GAP-013: the reviewers are Company Admins, Owners and Risk Analysts"
         }
       ]
     },
@@ -578,7 +594,7 @@
         "support": "N",
         "admin": "C",
         "owner": "C",
-        "analyst": "N",
+        "analyst": "C",
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
@@ -587,7 +603,8 @@
       "notes": {
         "admin": "Reject with a note of at least 10 characters, when not a contributor; also rejects a deletion request (different admin). WS4: never the assignee of an evidence request the evidence answers; a decision closes (Accepted) or returns (Rejected) that request.",
         "owner": "Reject evidence only, when not a contributor. WS4: never the assignee of an evidence request the evidence answers; a decision closes (Accepted) or returns (Rejected) that request.",
-        "auditor": "Phase 4c: never, also for evidence their own evidence request produced (independence)."
+        "auditor": "Phase 4c: never, also for evidence their own evidence request produced (independence).",
+        "analyst": "Reject evidence only, when not a contributor; as owner (GAP-013)."
       },
       "sources": [
         {
@@ -604,6 +621,11 @@
           "file": "front-end/src/server/ws/evidence.ts",
           "find": "const asked = (await requestsOfEvidence(t, e)).find((x) => x.assigneeId === me.id); refuse(asked ? erReviewerBlock(asked.id) : null); // WS4",
           "what": "WS4: the request's assignee never reviews"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const EVIDENCE_REVIEWER_ROLES = [\"admin\", \"owner\", \"analyst\"] as const;",
+          "what": "GAP-013: the reviewers are Company Admins, Owners and Risk Analysts"
         }
       ]
     },
@@ -636,7 +658,7 @@
         "support": "N",
         "admin": "Y",
         "owner": "Y",
-        "analyst": "N",
+        "analyst": "Y",
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
@@ -644,7 +666,8 @@
       },
       "notes": {
         "admin": "Any item; returns it to Pending review.",
-        "owner": "Same as admin."
+        "owner": "Same as admin.",
+        "analyst": "Same as admin."
       },
       "sources": [
         {
@@ -680,7 +703,8 @@
       "notes": {
         "admin": "Export in the table toolbar: the server builds the file from the list (filters applied), audited data.exported. File downloads are served by the server and audited (file.downloaded).",
         "owner": "As Company Admin (default; a company admin may remove it at once).",
-        "auditor": "Only within a live engagement, and only what the list shows them (shared with that engagement). File downloads: only evidence shared with their live engagement."
+        "auditor": "Only within a live engagement, and only what the list shows them (shared with that engagement). File downloads: only evidence shared with their live engagement.",
+        "analyst": "Not by default (owner decision D8): the table export is for Company Admin, Owner and External Auditor unless the company adds Risk Analysts (a second admin approves). Files are opened through View and Download attachment."
       },
       "sources": [
         {
@@ -735,7 +759,7 @@
         },
         {
           "file": "front-end/src/lib/fileAccess.ts",
-          "find": "evidence: { view: [\"admin\", \"owner\", \"auditor\"], download: [\"admin\", \"owner\", \"auditor\"] },",
+          "find": "evidence: { view: [\"admin\", \"owner\", \"analyst\", \"auditor\"], download: [\"admin\", \"owner\", \"analyst\", \"auditor\"] },",
           "what": "the Download rule"
         },
         {
@@ -750,7 +774,7 @@
         },
         {
           "file": "front-end/src/lib/fileAccess.ts",
-          "find": "evidence: { view: [\"admin\", \"owner\", \"auditor\"], download: [\"admin\", \"owner\", \"auditor\"] },",
+          "find": "evidence: { view: [\"admin\", \"owner\", \"analyst\", \"auditor\"], download: [\"admin\", \"owner\", \"analyst\", \"auditor\"] },",
           "what": "the Download rule for files"
         },
         {
@@ -943,15 +967,16 @@
         "support": "N",
         "admin": "Y",
         "owner": "Y",
-        "analyst": "N",
+        "analyst": "Y",
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
         "viewer": "N"
       },
       "notes": {
-        "admin": "Assign reviewer to the selected evidence: each through POST ws/evidence/<id>/reviewer (a writer; the reviewer an admin or owner who is not a contributor), audited evidence.reviewer.assigned, the reviewer told; SoD applies again when they decide.",
-        "owner": "As Company Admin."
+        "admin": "Assign reviewer to the selected evidence: each through POST ws/evidence/<id>/reviewer (a writer; the reviewer a Company Admin, Owner or Risk Analyst who is not a contributor, GAP-013), audited evidence.reviewer.assigned, the reviewer told; SoD applies again when they decide.",
+        "owner": "As Company Admin.",
+        "analyst": "As Company Admin (GAP-013)."
       },
       "sources": [
         {
@@ -968,6 +993,11 @@
           "file": "front-end/src/components/ui/DataTable.tsx",
           "find": "const selectable = !!p.bulk?.length; // WS3: selection only where a real bulk action exists",
           "what": "no per-selection export: rows are selectable only for a bulk action"
+        },
+        {
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "refuse(evidenceReviewerRoleBlock(to.name, to.role));",
+          "what": "GAP-013: the named reviewer is a Company Admin, Owner or Risk Analyst"
         }
       ]
     },
@@ -1093,7 +1123,7 @@
         "support": "N",
         "admin": "Y",
         "owner": "Y",
-        "analyst": "N",
+        "analyst": "Y",
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
@@ -1101,7 +1131,8 @@
       },
       "notes": {
         "admin": "Adds a history entry with a note and resets the review. WS10: removing a file also makes a new version (a note of 10 to 300 characters is required); the removed file stays viewable and downloadable from the version history.",
-        "owner": "Same as admin."
+        "owner": "Same as admin.",
+        "analyst": "Same as admin."
       },
       "sources": [
         {
@@ -1112,7 +1143,7 @@
         {
           "file": "front-end/src/lib/rulesWs.ts",
           "find": "export const evidenceWriteBlock = (role: string) => roleBlock(role, \"changing evidence\", \"admin\", \"owner\", \"analyst\");",
-          "what": "write rule (analysts never reach it: no Evidence module in ROLE_MODS)"
+          "what": "write rule: Company Admin, Owner, Risk Analyst (GAP-013: analysts open Evidence)"
         },
         {
           "file": "front-end/src/server/ws/evidence.ts",
@@ -1134,7 +1165,7 @@
         "support": "N",
         "admin": "Y",
         "owner": "Y",
-        "analyst": "N",
+        "analyst": "Y",
         "employee": "N",
         "auditor": "C",
         "vendor": "N",
@@ -1143,12 +1174,13 @@
       "notes": {
         "admin": "Any file: PDF and pictures drawn in the viewer, email, CSV and TXT as text previews built on the server, Office files: no preview (download only). Audited file.viewed when served. WS10: also the files of earlier versions (kept when removed), with the same rule, audited against that version.",
         "owner": "Same as admin.",
-        "auditor": "Only files of evidence shared with their live engagement; anything else answers 404, for view and download alike."
+        "auditor": "Only files of evidence shared with their live engagement; anything else answers 404, for view and download alike.",
+        "analyst": "Same as admin (GAP-013: a reviewer opens what they review)."
       },
       "sources": [
         {
           "file": "front-end/src/lib/fileAccess.ts",
-          "find": "evidence: { view: [\"admin\", \"owner\", \"auditor\"], download: [\"admin\", \"owner\", \"auditor\"] },",
+          "find": "evidence: { view: [\"admin\", \"owner\", \"analyst\", \"auditor\"], download: [\"admin\", \"owner\", \"analyst\", \"auditor\"] },",
           "what": "the View rule (the same people as Download)"
         },
         {
@@ -1186,7 +1218,7 @@
         "support": "N",
         "admin": "Y",
         "owner": "Y",
-        "analyst": "N",
+        "analyst": "Y",
         "employee": "N",
         "auditor": "C",
         "vendor": "N",
@@ -1195,12 +1227,13 @@
       "notes": {
         "admin": "The file's bytes as an attachment from Selvara's server (no storage link). Audited file.downloaded when served. WS10: also the files of earlier versions (kept when removed), with the same rule, audited against that version.",
         "owner": "Same as admin.",
-        "auditor": "Only files of evidence shared with their live engagement (404 otherwise)."
+        "auditor": "Only files of evidence shared with their live engagement (404 otherwise).",
+        "analyst": "Same as admin (GAP-013: a reviewer opens what they review)."
       },
       "sources": [
         {
           "file": "front-end/src/lib/fileAccess.ts",
-          "find": "evidence: { view: [\"admin\", \"owner\", \"auditor\"], download: [\"admin\", \"owner\", \"auditor\"] },",
+          "find": "evidence: { view: [\"admin\", \"owner\", \"analyst\", \"auditor\"], download: [\"admin\", \"owner\", \"analyst\", \"auditor\"] },",
           "what": "the Download rule"
         },
         {
@@ -1234,7 +1267,7 @@
         "support": "N",
         "admin": "Y",
         "owner": "Y",
-        "analyst": "N",
+        "analyst": "Y",
         "employee": "N",
         "auditor": "C",
         "vendor": "N",
@@ -1243,7 +1276,8 @@
       "notes": {
         "super": "Platform staff are refused by every workspace route (no company in the session).",
         "support": "Platform staff are refused by every workspace route (no company in the session).",
-        "auditor": "Only for records shared with a live engagement of theirs (and that engagement's framework); anything else is 404."
+        "auditor": "Only for records shared with a live engagement of theirs (and that engagement's framework); anything else is 404.",
+        "analyst": "Same as owner (GAP-013)."
       },
       "sources": [
         {
@@ -1265,6 +1299,11 @@
           "file": "front-end/src/lib/activity.ts",
           "find": "  evidence: { mod: ",
           "what": "who may open evidence Activity"
+        },
+        {
+          "file": "front-end/src/lib/activity.ts",
+          "find": "evidence: { mod: \"evidence\", roles: [\"admin\", \"owner\", \"analyst\", \"auditor\"]",
+          "what": "GAP-013: Risk Analysts open evidence Activity"
         }
       ]
     },
@@ -1287,7 +1326,8 @@
         "support": "Platform staff are refused by every workspace route (no company in the session).",
         "admin": "WS4: for a control and/or a framework requirement, or (phase 4c follow-up) an audit engagement of the company that is not complete with a title, from an active member with My Work (never themselves); due date today to a year ahead; instructions required; expected types from the evidence allowlist. One open request per person and control, requirement, or engagement and title: a duplicate is refused, naming the open request.",
         "owner": "Same as admin.",
-        "auditor": "Phase 4c: only for a control shared with, or a requirement of the framework of, an engagement whose access is live for them, or (follow-up) for that engagement itself with a title (404 outside it; 403 without a live engagement); the assignee is named by an opaque reference, never a member id; never the reviewer. A duplicate of an open request someone else made joins it as a co-requester (see Join)."
+        "auditor": "Phase 4c: only for a control shared with, or a requirement of the framework of, an engagement whose access is live for them, or (follow-up) for that engagement itself with a title (404 outside it; 403 without a live engagement); the assignee is named by an opaque reference, never a member id; never the reviewer. A duplicate of an open request someone else made joins it as a co-requester (see Join).",
+        "analyst": "Never: requests are made by Company Admins, Owners and External Auditors (unchanged by GAP-013)."
       },
       "sources": [
         {
@@ -1728,23 +1768,29 @@
       "description": "SOD_MATRIX lists owner/analyst as the evidence reviewers. The server allows admin or owner: the analyst role is in the rule but has no Evidence module in ROLE_MODS, so analysts can neither add nor review evidence; admins (not in the matrix) can.",
       "evidence": [
         {
-          "file": "docs/security/SOD_MATRIX.md",
-          "find": "Mark collected evidence as accepted | owner/analyst",
-          "what": "documented"
+          "file": "front-end/src/data/roles.json",
+          "find": "\"evidence\"",
+          "what": "ROLE_MODS: the analyst opens Evidence"
         },
         {
           "file": "front-end/src/lib/rulesWs.ts",
-          "find": "export function evidenceReviewBlock(status: string, role: string, isContributor: boolean): string | null {",
-          "what": "the rule"
+          "find": "export const EVIDENCE_REVIEWER_ROLES = [\"admin\", \"owner\", \"analyst\"] as const;",
+          "what": "one list of reviewers for the review rule, the named reviewer and the request reviewer"
         },
         {
-          "file": "front-end/src/server/ws/common.ts",
-          "find": "if (mod && !modAllowed(c.a.role, mod)) return err(403, \"Not permitted.\");",
-          "what": "wsRoute: the role must list the module in ROLE_MODS (deny by default)"
+          "file": "front-end/src/server/ws/evidence.ts",
+          "find": "refuse(evidenceReviewerRoleBlock(to.name, to.role));",
+          "what": "the named reviewer follows the same list"
+        },
+        {
+          "file": "docs/security/SOD_MATRIX.md",
+          "find": "| Evidence | Mark collected evidence as accepted | admin/owner/analyst",
+          "what": "the matrix names the same roles"
         }
       ],
       "risk": "L",
-      "recommendation": "Align the matrix and ROLE_MODS (decide whether analysts review evidence)."
+      "recommendation": "Align the matrix and ROLE_MODS (decide whether analysts review evidence).",
+      "fixed": "Unreleased (Low batch 9a: roles and documents match the code)"
     },
     {
       "id": "GAP-014",

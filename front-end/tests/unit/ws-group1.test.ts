@@ -48,7 +48,7 @@ describe("workspace data is the company's own", () => {
     const sam = await member("sam@acme.example", "analyst", "Sam Lee");
     const casey = await member("casey@other.example", "admin", "Casey Morgan", OTHER);
     expect((await call("GET", "ws/data/controls", {}, priya.cookie)).status).toBe(403); // employees have no controls module
-    expect((await call("GET", "ws/data/evidence", {}, sam.cookie)).status).toBe(403); // analysts have no evidence module
+    expect((await call("GET", "ws/data/evidence", {}, sam.cookie)).status).toBe(200); // GAP-013: analysts open Evidence (they review it)
     expect((await call("GET", "ws/data/frameworks", {}, sam.cookie)).status).toBe(403);
     expect((await call("POST", "ws/controls/adopt", { ids: ["GOV-1", "IAM-1"] }, jordan.cookie)).status).toBe(200);
     expect(body<{ controls: unknown[] }>(await call("GET", "ws/data/controls", {}, casey.cookie)).controls).toEqual([]);

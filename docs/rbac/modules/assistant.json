@@ -5,7 +5,7 @@
   "routes": [
     "/ws/assistant"
   ],
-  "purpose": "Company admins govern the AI Assistant and its agents: turn AI on for the company (a second admin approves), choose how personal data is handled, ask the model about records they choose, prefill forms from a document, and run custom agents that draft notes for record owners under an autonomy ladder. Every request passes a personal-data (PII) blocker first; answers are drafts for review and questions and answers are not stored.",
+  "purpose": "Company admins govern the AI Assistant and its agents: turn AI on for the company (a second admin approves), choose how personal data is handled, ask the model about records they choose, prefill forms from a document, and run custom agents that draft notes for record owners under an autonomy ladder. Owners open the module for its decisions only (GAP-068): approving its requests, deciding proposed changes and stopping agents. Every request passes a personal-data (PII) blocker first; answers are drafts for review and questions and answers are not stored.",
   "objects": [
     {
       "name": "AI settings (company)",
@@ -120,13 +120,13 @@
       "from": "Agent: Pending approval or Paused",
       "to": "Agent: Active",
       "action": "Approve enable request",
-      "by": "a Company Admin other than the requester and (when someone else asked) the creator"
+      "by": "a Company Admin or Owner other than the requester and (when someone else asked) the creator"
     },
     {
       "from": "Agent: Active",
       "to": "Agent: Paused",
       "action": "Pause, or Pause all (reason)",
-      "by": "any Company Admin"
+      "by": "any Company Admin or Owner"
     },
     {
       "from": "Suggests only",
@@ -138,32 +138,32 @@
       "from": "Acts (logged)",
       "to": "Suggests only",
       "action": "Lower; certification lapses; a person rejects an applied change",
-      "by": "any Company Admin, or System"
+      "by": "any Company Admin or Owner, or System"
     },
     {
       "from": "Run: Waiting",
       "to": "Approved & applied or Rejected",
       "action": "Decide a proposed change (reason)",
-      "by": "a Company Admin other than the person who ran the agent"
+      "by": "a Company Admin or Owner other than the person who ran the agent"
     },
     {
       "from": "Run: Auto-applied",
       "to": "Rejected after applying",
       "action": "Reject an applied change (reason)",
-      "by": "any Company Admin, including the one who ran it"
+      "by": "any Company Admin or Owner, including the one who ran it"
     }
   ],
   "steps": [
     "**Company Admin** asks to turn AI on → **another Company Admin** approves → AI is on and the AI Assistant is registered in the AI register.",
     "**Company Admin** asks a question and chooses records → the server reads its own copy of each record without people fields → the PII blocker checks the question, history and every field → blocked and explained (audited without the value) or sent (masked if the company chose so) → Claude drafts an answer → the audit log records who asked, which records, the model and token counts.",
-    "**Company Admin** creates an agent → it waits Paused for **another Company Admin** to enable it → an admin runs it (needs the workspace-read MCP grant) → at Suggests only, **an admin other than the runner** approves or rejects the drafted note → approved notes are sent as in-app notices to the records' owners (needs the notices MCP grant).",
-    "**Company Admin** asks to raise an agent to Acts (logged) after its track record → one other admin (two for a service account), not the requester or the creator, approves → it acts on its own for 90 days unless lowered, rejected or not recertified."
+    "**Company Admin** creates an agent → it waits Paused for **another Company Admin or an Owner** to enable it → an admin runs it (needs the workspace-read MCP grant) → at Suggests only, **a Company Admin or Owner other than the runner** approves or rejects the drafted note → approved notes are sent as in-app notices to the records' owners (needs the notices MCP grant).",
+    "**Company Admin** asks to raise an agent to Acts (logged) after its track record → one other Company Admin or Owner (two for a service account), not the requester or the creator, approves → it acts on its own for 90 days unless lowered, rejected or not recertified."
   ],
   "sod": [
     "Turning AI on, switching to 'mask then send', enabling or resuming an agent, raising or recertifying its autonomy and granting MCP access are four-eyes: the requester can never decide (approvalBlock and the database vote trigger); the agent's creator is also excluded when someone else asks to resume, raise or recertify; a service-account agent needs two approvers to be raised or recertified.",
-    "A Waiting run is decided by someone other than the admin who ran it; any admin, including the runner, can reject a change an acting agent applied, which lowers the agent at once.",
+    "A Waiting run is decided by a Company Admin or Owner other than the admin who ran it; any Company Admin or Owner, including the runner, can reject a change an acting agent applied, which lowers the agent at once.",
     "Turning AI off, back to blocking, pausing, lowering and revoking MCP grants are immediate (safe direction).",
-    "The requests name 'admin' and 'owner' as approvers, but owners cannot open the module, so only Company Admins decide (see gaps).",
+    "GAP-068 (owner decision 13): a Company Admin asks for every change (creating, enabling, running, raising, recertifying or deleting an agent, an MCP grant, the AI settings, asking the AI); an Owner opens the module for decisions only (approving or rejecting the assistant's requests, deciding a run, rejecting an applied change, lowering, pausing one agent, pausing all).",
     "Marking an AI draft as reviewed has no separation: the admin who asked can mark their own draft reviewed."
   ],
   "deletion": [
@@ -173,7 +173,7 @@
   "notifications": [
     {
       "trigger": "An agent run proposes a change (Suggests only)",
-      "recipients": "every other Company Admin",
+      "recipients": "every other Company Admin and Owner",
       "channel": "in-app"
     },
     {
@@ -232,7 +232,7 @@
   "edgeCases": [
     {
       "case": "Owner leaves the company",
-      "behaviour": "An agent whose creator leaves keeps its state; resume, raise and recertify requests still exclude the creator. A Waiting run can be decided by any admin other than the runner. Only Company Admins can act here, so another admin must take over."
+      "behaviour": "An agent whose creator leaves keeps its state; resume, raise and recertify requests still exclude the creator. A Waiting run can be decided by any Company Admin or Owner other than the runner. Only Company Admins ask for changes, so another admin must take over the agents."
     },
     {
       "case": "Role downgraded mid-workflow",
@@ -262,12 +262,12 @@
     },
     {
       "q": "Who creates, approves and runs agents?",
-      "a": "Company Admins create agents (they start Paused, enabled by another admin), run them (Active, with the workspace-read MCP grant) and decide proposed changes (not the runner). Raising to Acts (logged) needs a track record (company setting 3, 2 or Off) and one approver (two for a service account) other than the requester and the creator; certification lasts 90 days."
+      "a": "Company Admins create agents (they start Paused, enabled by another admin or an Owner) and run them (Active, with the workspace-read MCP grant); a Company Admin or Owner other than the runner decides proposed changes (GAP-068). Raising to Acts (logged) needs a track record (company setting 3, 2 or Off) and one approver (two for a service account) other than the requester and the creator; certification lasts 90 days."
     }
   ],
   "demoDifferences": [
     "The demonstration has no model: answers and 'Write with AI' are template wording; production calls Claude on the server with the PII blocker and AI is off until approved.",
-    "The demonstration's agent services accept an admin or owner for agent decisions (asstCanManage) and its AI agent track record is set in Team & Rules; in production every assistant route needs the module, which only Company Admins open, and the track record is set here."
+    "The demonstration follows the same split (asstCanManage for a Company Admin, asstCanDecide for an Owner's decisions) and its AI agent track record is set in Team & Rules; in production the track record is set here."
   ],
   "actions": [
     {
@@ -276,24 +276,31 @@
         "super": "N",
         "support": "N",
         "admin": "Y",
-        "owner": "N",
+        "owner": "Y",
         "analyst": "N",
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
         "viewer": "N"
       },
-      "notes": {},
+      "notes": {
+        "owner": "GAP-068 (owner decision 13): an Owner opens the AI Assistant for its decisions: agents, runs, MCP grants, settings history and requests. The Ask tab is not shown to them."
+      },
       "sources": [
         {
           "file": "front-end/src/server/ws/assistant.ts",
           "find": "const data = wsRoute(h, \"assistant\",",
-          "what": "module gate (ROLE_MODS: only admin lists assistant)"
+          "what": "module gate (ROLE_MODS: admin and owner list assistant; GAP-068)"
         },
         {
           "file": "front-end/src/data/roles.json",
           "find": "\"ROLE_MODS\"",
           "what": "roles and the modules they open"
+        },
+        {
+          "file": "front-end/src/lib/subnav.ts",
+          "find": "only: { ask: (role) => !assistantUseBlock(baseRole(role), \"asking the AI Assistant\") }",
+          "what": "the Ask tab only for a Company Admin"
         }
       ]
     },
@@ -303,7 +310,7 @@
         "super": "N",
         "support": "N",
         "admin": "Y",
-        "owner": "N",
+        "owner": "Y",
         "analyst": "N",
         "employee": "N",
         "auditor": "N",
@@ -311,13 +318,14 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Agents, runs (draft text is not returned in the list), MCP grants, settings history and requests from the same data route."
+        "admin": "Agents, runs (draft text is not returned in the list), MCP grants, settings history and requests from the same data route.",
+        "owner": "Same as admin (GAP-068)."
       },
       "sources": [
         {
           "file": "front-end/src/server/ws/assistant.ts",
           "find": "const data = wsRoute(h, \"assistant\",",
-          "what": "module gate (ROLE_MODS: only admin lists assistant)"
+          "what": "module gate (ROLE_MODS: admin and owner list assistant; GAP-068)"
         }
       ]
     },
@@ -335,13 +343,19 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Create an agent: it starts Paused at Suggests only with an enable request another admin must approve."
+        "admin": "Create an agent: it starts Paused at Suggests only with an enable request another admin must approve.",
+        "owner": "Refused (403): a Company Admin creates agents (GAP-068)."
       },
       "sources": [
         {
           "file": "front-end/src/server/ws/assistant.ts",
           "find": "const create = wsRoute(h, \"assistant\",",
           "what": "create agent route"
+        },
+        {
+          "file": "front-end/src/server/ws/assistant.ts",
+          "find": "refuse(assistantUseBlock(c.actor.role, \"creating an agent\"));",
+          "what": "GAP-068: a Company Admin only"
         }
       ]
     },
@@ -359,7 +373,8 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Company AI settings: turning AI on and mask-then-send need another admin; off, back to block and the track record apply at once. Agents themselves have no edit route."
+        "admin": "Company AI settings: turning AI on and mask-then-send need another admin; off, back to block and the track record apply at once. Agents themselves have no edit route.",
+        "owner": "Refused (403): the AI settings stay with Company Admins (GAP-068)."
       },
       "sources": [
         {
@@ -438,7 +453,8 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Requests created for AI on, mask mode, enabling or resuming an agent, raising or recertifying autonomy (reason of 10+ characters, track record checked) and MCP grants; a Suggests-only run waits for a decision."
+        "admin": "Requests created for AI on, mask mode, enabling or resuming an agent, raising or recertifying autonomy (reason of 10+ characters, track record checked) and MCP grants; a Suggests-only run waits for a decision.",
+        "owner": "Refused (403): asking to enable, raise or recertify an agent, asking for an MCP grant and running an agent are a Company Admin's (GAP-068); an Owner decides them."
       },
       "sources": [
         {
@@ -455,6 +471,16 @@
           "file": "front-end/src/server/ws/assistant.ts",
           "find": "const toggle = wsRoute(h, \"assistant\",",
           "what": "resume becomes an enable request"
+        },
+        {
+          "file": "front-end/src/server/ws/assistant.ts",
+          "find": "refuse(assistantUseBlock(c.actor.role, \"asking to raise an agent's autonomy\"));",
+          "what": "GAP-068: a Company Admin asks"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const assistantUseBlock = (role: string, what: string): string | null => roleBlock(role, what, \"admin\");",
+          "what": "the rule: a Company Admin"
         }
       ]
     },
@@ -464,7 +490,7 @@
         "super": "N",
         "support": "N",
         "admin": "C",
-        "owner": "N",
+        "owner": "C",
         "analyst": "N",
         "employee": "N",
         "auditor": "N",
@@ -473,13 +499,13 @@
       },
       "notes": {
         "admin": "Not the requester; not the agent's creator when someone else asked to resume, raise or recertify; two approvers for a service-account raise or recertification; a run: not the admin who ran it; reason of 10+ characters.",
-        "owner": "Named as an approver in these requests, but owners cannot open the AI Assistant module, so the decision route refuses them (see gaps)."
+        "owner": "GAP-068: the assistant's four-eyes requests (enable or resume an agent, raise, recertify, an MCP grant) and a Waiting run, with the same people rules as an admin: not the requester, not the agent's creator when someone else asked, two approvers for a service account, not the person who ran the run; reason of 10+ characters. Never turning AI on or masking (a Company Admin only)."
       },
       "sources": [
         {
           "file": "front-end/src/server/ws/foureyes.ts",
           "find": "if (!modAllowed(me.role, k.mod)) refuse(\"Not permitted.\");",
-          "what": "decider must open the assistant module"
+          "what": "decider must open the assistant module (Owners do since GAP-068)"
         },
         {
           "file": "front-end/src/server/ws/assistant.ts",
@@ -500,6 +526,16 @@
           "file": "supabase/migrations/0003_tenancy_foundation.sql",
           "find": "create or replace function public.approval_vote_guard()",
           "what": "database refuses the requester"
+        },
+        {
+          "file": "front-end/src/server/ws/assistant.ts",
+          "find": "refuse(assistantDecideBlock(c.actor.role, \"deciding an agent's proposed change\"));",
+          "what": "GAP-068: a Company Admin or Owner decides a run"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const ASSISTANT_DECIDER_ROLES = [\"admin\", \"owner\"] as const;",
+          "what": "the deciders"
         }
       ]
     },
@@ -509,7 +545,7 @@
         "super": "N",
         "support": "N",
         "admin": "C",
-        "owner": "N",
+        "owner": "C",
         "analyst": "N",
         "employee": "N",
         "auditor": "N",
@@ -518,7 +554,7 @@
       },
       "notes": {
         "admin": "Same people rules as approving, with a reason.",
-        "owner": "Named as an approver in these requests, but owners cannot open the AI Assistant module, so the decision route refuses them (see gaps)."
+        "owner": "Same people rules as approving, with a reason (GAP-068)."
       },
       "sources": [
         {
@@ -530,6 +566,21 @@
           "file": "front-end/src/server/ws/foureyes.ts",
           "find": "const decide = wsRoute(h, null,",
           "what": "four-eyes reject"
+        },
+        {
+          "file": "front-end/src/server/ws/assistant.ts",
+          "find": "refuse(assistantDecideBlock(c.actor.role, \"deciding an agent's proposed change\"));",
+          "what": "GAP-068: a Company Admin or Owner decides a run"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const ASSISTANT_DECIDER_ROLES = [\"admin\", \"owner\"] as const;",
+          "what": "the deciders"
+        },
+        {
+          "file": "front-end/src/server/ws/assistant.ts",
+          "find": "approverRoles: [\"admin\", \"owner\"]",
+          "what": "the requests name admins and owners as approvers"
         }
       ]
     },
@@ -579,7 +630,8 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Export in the table toolbar (phase 3c-1): built by the server from the module's list, a fresh code from an authenticator app or a passkey first (the company's step-up setting; on by default), audited data.exported. Agents: id, agent, trigger, runs as, autonomy, last run, status, certified until. The runs and MCP tables have no export."
+        "admin": "Export in the table toolbar (phase 3c-1): built by the server from the module's list, a fresh code from an authenticator app or a passkey first (the company's step-up setting; on by default), audited data.exported. Agents: id, agent, trigger, runs as, autonomy, last run, status, certified until. The runs and MCP tables have no export.",
+        "owner": "Not by default (GAP-068): the AI Assistant's export is for Company Admins; a company may add Owners through the export permission, which a second admin approves."
       },
       "sources": [
         {
@@ -590,7 +642,7 @@
         {
           "file": "front-end/src/server/ws/exports.ts",
           "find": "if (!canExportModule(settings, me.role, ds.module))",
-          "what": "the company's export permission for the module (deny by default; 403); only company admins open this module"
+          "what": "the company's export permission for the module (deny by default; 403); by default only company admins (GAP-068: Owners open the module for decisions, not export)"
         },
         {
           "file": "front-end/src/server/ws/exports.ts",
@@ -626,6 +678,11 @@
           "file": "front-end/src/components/ui/DataTable.tsx",
           "find": "const selectable = !!p.bulk?.length; // WS3: selection only where a real bulk action exists",
           "what": "no per-selection export: rows are selectable only for a bulk action"
+        },
+        {
+          "file": "front-end/src/lib/exportPolicy.ts",
+          "find": "export const MODULE_DEFAULT_EXPORT_ROLES: Readonly<Record<string, readonly string[]>> = { assistant: [\"admin\"] };",
+          "what": "GAP-068: the AI Assistant's export defaults to Company Admins"
         }
       ]
     },
@@ -674,7 +731,9 @@
         "vendor": "N",
         "viewer": "N"
       },
-      "notes": {},
+      "notes": {
+        "owner": "Refused (403): a Company Admin deletes agents (GAP-068)."
+      },
       "sources": [
         {
           "file": "front-end/src/server/ws/assistant.ts",
@@ -685,6 +744,11 @@
           "file": "front-end/src/server/ws/assistant.ts",
           "find": "await t.remove(\"agent\", rec!.id, rec!.version);",
           "what": "soft delete"
+        },
+        {
+          "file": "front-end/src/server/ws/assistant.ts",
+          "find": "refuse(assistantUseBlock(c.actor.role, \"deleting an agent\"));",
+          "what": "GAP-068: a Company Admin only"
         }
       ]
     },
@@ -742,7 +806,7 @@
         "super": "N",
         "support": "N",
         "admin": "C",
-        "owner": "N",
+        "owner": "C",
         "analyst": "N",
         "employee": "N",
         "auditor": "N",
@@ -750,13 +814,24 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Pause all agents at once with a reason of 10+ characters; pending enable requests are withdrawn."
+        "admin": "Pause all agents at once with a reason of 10+ characters; pending enable requests are withdrawn.",
+        "owner": "Pause all, as admin, with a reason of 10+ characters, and pause one agent (GAP-068: safe-direction decisions); asking to enable an agent again stays a Company Admin's."
       },
       "sources": [
         {
           "file": "front-end/src/server/ws/assistant.ts",
           "find": "const pauseAll = wsRoute(h, \"assistant\",",
           "what": "pause all"
+        },
+        {
+          "file": "front-end/src/server/ws/assistant.ts",
+          "find": "refuse(assistantDecideBlock(c.actor.role, \"pausing all agents\"));",
+          "what": "GAP-068: a Company Admin or Owner"
+        },
+        {
+          "file": "front-end/src/server/ws/assistant.ts",
+          "find": "refuse(a.status === \"Active\" ? assistantDecideBlock(c.actor.role, \"pausing an agent\") : assistantUseBlock(c.actor.role, \"asking to enable an agent\"));",
+          "what": "GAP-068: pausing one agent is a decision (Company Admin or Owner); asking to enable it is a Company Admin's"
         }
       ]
     },
@@ -775,7 +850,8 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "AI on and configured, the register entry not blocked, 30 per hour, at most 25 records the admin may open, PII blocker."
+        "admin": "AI on and configured, the register entry not blocked, 30 per hour, at most 25 records the admin may open, PII blocker.",
+        "owner": "Refused (403) before the model is called, with nothing recorded; the Ask tab, Write with AI, fill with AI and the Assistant shortcut are not offered (GAP-068)."
       },
       "sources": [
         {
@@ -797,6 +873,16 @@
           "file": "front-end/src/server/ws/assistant.ts",
           "find": "export const ASKS_PER_HOUR = 30; export const RUNS_PER_HOUR = 20;",
           "what": "rate limits"
+        },
+        {
+          "file": "front-end/src/server/ws/assistant.ts",
+          "find": "refuse(assistantUseBlock(c.actor.role, \"asking the AI Assistant\"));",
+          "what": "GAP-068: a Company Admin only"
+        },
+        {
+          "file": "front-end/src/lib/aiUse.ts",
+          "find": "export const canUseAi = (role: string): boolean =>",
+          "what": "the screens offer AI only to a Company Admin"
         }
       ]
     },
@@ -815,13 +901,19 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Same checks as a question; only the document text (at most 20,000 characters) is sent; values are checked against the form rules."
+        "admin": "Same checks as a question; only the document text (at most 20,000 characters) is sent; values are checked against the form rules.",
+        "owner": "Refused (403), as asking (GAP-068)."
       },
       "sources": [
         {
           "file": "front-end/src/server/ws/assistant.ts",
           "find": "const prefill = wsRoute(h, \"assistant\",",
           "what": "prefill route"
+        },
+        {
+          "file": "front-end/src/server/ws/assistant.ts",
+          "find": "refuse(assistantUseBlock(c.actor.role, \"filling a form with AI\"));",
+          "what": "GAP-068: a Company Admin only"
         }
       ]
     },
@@ -840,7 +932,8 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Only an Active agent with the workspace-read MCP grant, AI on; 20 runs per company per hour."
+        "admin": "Only an Active agent with the workspace-read MCP grant, AI on; 20 runs per company per hour.",
+        "owner": "Refused (403): a Company Admin runs agents (GAP-068); an Owner decides a Waiting run."
       },
       "sources": [
         {
@@ -852,6 +945,11 @@
           "file": "front-end/src/server/ws/assistant.ts",
           "find": "if (a.status !== \"Active\" || (await pendingOf(t, [\"assistant.agent.enable\"]))",
           "what": "only active agents"
+        },
+        {
+          "file": "front-end/src/server/ws/assistant.ts",
+          "find": "refuse(assistantUseBlock(c.actor.role, \"running an agent\"));",
+          "what": "GAP-068: a Company Admin only"
         }
       ]
     },
@@ -862,19 +960,26 @@
         "super": "N",
         "support": "N",
         "admin": "Y",
-        "owner": "N",
+        "owner": "Y",
         "analyst": "N",
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
         "viewer": "N"
       },
-      "notes": {},
+      "notes": {
+        "owner": "Same as admin (GAP-068: safe direction)."
+      },
       "sources": [
         {
           "file": "front-end/src/server/ws/assistant.ts",
           "find": "const lower = wsRoute(h, \"assistant\",",
           "what": "immediate"
+        },
+        {
+          "file": "front-end/src/server/ws/assistant.ts",
+          "find": "refuse(assistantDecideBlock(c.actor.role, \"lowering an agent's autonomy\"));",
+          "what": "GAP-068: a Company Admin or Owner"
         }
       ]
     },
@@ -885,19 +990,26 @@
         "super": "N",
         "support": "N",
         "admin": "Y",
-        "owner": "N",
+        "owner": "Y",
         "analyst": "N",
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
         "viewer": "N"
       },
-      "notes": {},
+      "notes": {
+        "owner": "Same as admin, with a reason (GAP-068)."
+      },
       "sources": [
         {
           "file": "front-end/src/server/ws/assistant.ts",
           "find": "const rejectApplied = wsRoute(h, \"assistant\",",
           "what": "any admin; the agent drops to Suggests only"
+        },
+        {
+          "file": "front-end/src/server/ws/assistant.ts",
+          "find": "refuse(assistantDecideBlock(c.actor.role, \"rejecting a change an agent applied\"));",
+          "what": "GAP-068: a Company Admin or Owner"
         }
       ]
     },
@@ -915,12 +1027,19 @@
         "vendor": "N",
         "viewer": "N"
       },
-      "notes": {},
+      "notes": {
+        "owner": "Refused (403): changing a grant is a Company Admin's (GAP-068); an Owner approves or rejects a grant request."
+      },
       "sources": [
         {
           "file": "front-end/src/server/ws/assistant.ts",
           "find": "const mcp = wsRoute(h, \"assistant\",",
           "what": "revoke is immediate; granting is four-eyes"
+        },
+        {
+          "file": "front-end/src/server/ws/assistant.ts",
+          "find": "refuse(assistantUseBlock(c.actor.role, \"changing an MCP grant\"));",
+          "what": "GAP-068: a Company Admin only"
         }
       ]
     },
@@ -938,12 +1057,19 @@
         "vendor": "N",
         "viewer": "N"
       },
-      "notes": {},
+      "notes": {
+        "owner": "Refused (403): a Company Admin only (GAP-068)."
+      },
       "sources": [
         {
           "file": "front-end/src/server/ws/assistant.ts",
           "find": "const reviewed = wsRoute(h, \"assistant\",",
           "what": "any admin, including the asker"
+        },
+        {
+          "file": "front-end/src/server/ws/assistant.ts",
+          "find": "refuse(assistantUseBlock(c.actor.role, \"marking an AI draft reviewed\"));",
+          "what": "GAP-068: a Company Admin only"
         }
       ]
     },
@@ -954,7 +1080,7 @@
         "super": "N",
         "support": "N",
         "admin": "Y",
-        "owner": "N",
+        "owner": "Y",
         "analyst": "N",
         "employee": "N",
         "auditor": "N",
@@ -963,7 +1089,8 @@
       },
       "notes": {
         "super": "Platform staff are refused by every workspace route (no company in the session).",
-        "support": "Platform staff are refused by every workspace route (no company in the session)."
+        "support": "Platform staff are refused by every workspace route (no company in the session).",
+        "owner": "An agent's Activity (GAP-068)."
       },
       "sources": [
         {
@@ -997,23 +1124,34 @@
       "description": "Agent enable, autonomy, recertification and MCP grant requests list 'admin' and 'owner' as approver roles, and SOD_MATRIX section 11 says an admin or owner may approve raises, lower autonomy, pause all agents and decide runs. Owners cannot open the AI Assistant module (ROLE_MODS), and the shared decision route and every assistant route require the module, so in production only Company Admins can do any of it. The effect is stricter, but a company with one or two admins may be unable to reach the required number of approvers.",
       "evidence": [
         {
-          "file": "front-end/src/server/ws/assistant.ts",
-          "find": "approverRoles: [\"admin\", \"owner\"]",
-          "what": "owner named as approver"
+          "file": "front-end/src/data/roles.json",
+          "find": "\"assistant\"",
+          "what": "ROLE_MODS: the owner opens the AI Assistant"
         },
         {
-          "file": "front-end/src/server/ws/foureyes.ts",
-          "find": "if (!modAllowed(me.role, k.mod)) refuse(\"Not permitted.\");",
-          "what": "decider must open the assistant module"
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const assistantDecideBlock = (role: string, what: string): string | null => roleBlock(role, what, ...ASSISTANT_DECIDER_ROLES);",
+          "what": "decisions: a Company Admin or Owner"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const assistantUseBlock = (role: string, what: string): string | null => roleBlock(role, what, \"admin\");",
+          "what": "everything else: a Company Admin"
+        },
+        {
+          "file": "front-end/src/server/ws/assistant.ts",
+          "find": "refuse(assistantDecideBlock(c.actor.role, \"deciding an agent's proposed change\"));",
+          "what": "an Owner decides a run"
         },
         {
           "file": "docs/security/SOD_MATRIX.md",
-          "find": "| Lower | Immediate, by any admin or owner (safe direction).",
-          "what": "documented owner rights"
+          "find": "| Who asks, who decides (GAP-068, owner decision 13) |",
+          "what": "section 11 states the split"
         }
       ],
       "risk": "L",
-      "recommendation": "Either open the assistant module to owners for these decisions, or remove 'owner' from the approver roles and correct SOD_MATRIX section 11."
+      "recommendation": "Either open the assistant module to owners for these decisions, or remove 'owner' from the approver roles and correct SOD_MATRIX section 11.",
+      "fixed": "Unreleased (Low batch 9a: roles and documents match the code)"
     },
     {
       "id": "GAP-099",

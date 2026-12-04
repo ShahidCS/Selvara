@@ -157,14 +157,14 @@ describe("WS2: evidence files through GET files/evidence/<id>/<file>/<as>", () =
   it("refuses on view AND download: another company (404), a role without the module or the right (403), an auditor outside their scope (404); nothing is audited", async () => {
     const { jordan, ev, f, path } = await evidenceSetup();
     const priya = await member("priya@acme.example", "employee", "Priya Nair");
-    const ana = await member("ana@acme.example", "analyst", "Ana Silva");
+    // GAP-013: a Risk Analyst opens Evidence and its files, as an Owner does (lowBatch9a.test.ts), so no longer refused here
     const val = await member("val@acme.example", "viewer", "Val Ortiz");
     const gina = await member("gina@globex.example", "admin", "Gina Russo", GLOBEX);
     const mo = await member("morgan@auditfirm.example", "auditor", "Morgan Blake");
     const n0 = served().length;
     for (const as of [...BOTH, "preview"]) {
       expect((await get(`${path(f.pdf)}/${as}`, gina.c)).status, `other company ${as}`).toBe(404); // the evidence does not exist in Globex
-      for (const who of [priya, ana, val]) expect((await get(`${path(f.pdf)}/${as}`, who.c)).status, `${who.name} ${as}`).toBe(403);
+      for (const who of [priya, val]) expect((await get(`${path(f.pdf)}/${as}`, who.c)).status, `${who.name} ${as}`).toBe(403);
       expect((await get(`${path(f.pdf)}/${as}`, mo.c)).status, `auditor out of scope ${as}`).toBe(404);
       expect((await get(`${path(f.pdf)}/${as}`)).status, `no session ${as}`).toBe(401);
     }
