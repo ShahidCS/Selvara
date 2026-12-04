@@ -16,6 +16,11 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 Production screens only, client side: no server change, migration, route, setting or dependency.
 
+### Documentation: the findings fixed in 0.4.15 name their release
+
+- GAP-109 to GAP-114 were fixed in v0.4.15 (#207), but the gap report and five workflow guides still said "Fixed in Unreleased". They now say "Fixed in v0.4.15 (#207)". The 0.4.15 version bump missed this step.
+- `docs/security/PIPELINE.md` now lists the step for future version bumps, with a check that no finding is left labelled `Unreleased`.
+
 ## [0.4.15] - 2026-12-03
 
 Paging phase 2, read before acknowledging or deciding on a policy, one select everywhere, and one database connection per unit of work:

@@ -913,7 +913,7 @@
       ],
       "risk": "L",
       "recommendation": "Look the active incident up by its closing time.",
-      "fixed": "Unreleased (paging: the remaining checks)"
+      "fixed": "v0.4.15 (#207)"
     }
   ]
 }

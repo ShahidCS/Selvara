@@ -1681,7 +1681,7 @@
       ],
       "risk": "L",
       "recommendation": "Read the person's allowances by status and requester; sweep the allowances with sweepDue.",
-      "fixed": "Unreleased (paging: the remaining checks)"
+      "fixed": "v0.4.15 (#207)"
     }
   ]
 }

@@ -255,4 +255,4 @@ From the [gap report](../../rbac-gap-report.md):
 |---|---|---|---|
 | GAP-061 | Medium | Fixed in v0.4.9 (#171) | Approving one request grants everything the customer account already holds |
 | GAP-062 | Low | Open | Subscribing to updates in the workspace never sends anything |
-| GAP-113 | Low | Fixed in Unreleased (paging: the remaining checks) | A Trust Center viewer's account past the first 5,000 was not found |
+| GAP-113 | Low | Fixed in v0.4.15 (#207) | A Trust Center viewer's account past the first 5,000 was not found |
