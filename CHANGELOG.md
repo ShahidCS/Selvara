@@ -4,6 +4,16 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Documentation: owner decisions on Low findings batch 9
+
+- `docs/architecture/DECISIONS.md` records the owner's answers to the questions left open by batches 2 and 9 (2026-12-04). All five keep the code as merged in v0.4.17:
+  - GAP-071: the auditor reads entry text that can name people (names only, never ids);
+  - GAP-071: matching another engagement's `AUD-` id in an entry's text is enough to leave it out;
+  - GAP-064: from a trusted address, the different answers for members and non-members, and the timing difference, are accepted;
+  - GAP-072: only Company Admins keep the RoPA register; review is due 12 months after approval, with no reminders; an owner who leaves keeps their name on the activity; offboarding does not move RoPA ownership;
+  - GAP-022: Owners keep choosing which risk snapshots are shared with an engagement.
+- No code change.
+
 ## [0.4.17] - 2026-12-04
 
 Twenty Low findings fixed, in three batches; Low now reads 29 open and 39 closed:
