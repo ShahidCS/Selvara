@@ -4,6 +4,36 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [0.4.16] - 2026-12-04
+
+A breached password is answered instead of failing, passwords are at most 72 bytes, and the sign-in page says why after a reload on an ended session:
+- **GAP-075 groundwork** (#219). The breached-password check is Supabase Auth's leaked-password protection (owner's decision, Pro plan, switched on before go-live). Selvara now answers Supabase's refusal instead of failing with a 500:
+  - a reset or a change says why (400);
+  - a request to join or an invitation keeps its one 202 answer and the person is told by email.
+
+  GAP-075 stays open until the protection is on in production.
+- **Passwords are at most 72 bytes** (#219). Supabase Auth refuses a longer one; Selvara allowed 128 characters. The limit is now 12 to 72 characters and at most 72 bytes, with a message saying why.
+- **Production sign-in** (#216): the sign-in page says "Your session ended" when a workspace page is reloaded on a session the server ended.
+- **Docs** (#218): GAP-109 to GAP-114 name v0.4.15, and the release procedure lists that step.
+
+**No migration: the schema stays at 28.** No new secret, setting, permission, route or dependency.
+
+**Before approving the production release:**
+1. Nothing to run and nothing to set.
+2. **After the deploy:**
+   - `/api/system/ready` answers ready.
+   - Your account › change password: a password of 25 Chinese characters (75 bytes) is refused with the "too long" message, and the form says "up to 72 characters".
+   - In a signed-in tab, end the session from another browser (Your account › sign out other sessions), then reload a workspace page: the sign-in page says the session ended.
+3. **Tell company admins and owners:**
+   - Passwords are now 12 to 72 characters. Letters with accents and other alphabets count as 2 to 4 towards the 72, so in those scripts the limit is shorter.
+   - No existing password is affected: Supabase never accepted a longer one.
+   - Breached passwords are not refused yet. They will be once Supabase leaked-password protection is switched on.
+4. **Review:**
+   - The CONTROLS AUTH-11 and SOD_MATRIX section 6 text are drafts for qualified compliance review. That includes the recorded ASVS 2.1.2 deviation: in non-Latin scripts the limit is below 64 characters.
+5. **Rollback to v0.4.15:** it works on schema 28 and needs nothing finished first. It brings back the 128-character copy and the 500 on a password Supabase refuses.
+
+The detailed notes for this release follow.
+
 ### Security: a breached password is answered, not a 500 (GAP-075); passwords are at most 72 bytes
 
 **GAP-075.** The owner's decision stands: the breached-password check is Supabase Auth's leaked-password protection (Pro plan), switched on before go-live. Supabase runs it when Selvara sets a password, on the admin create-user and update-user calls (checked in Supabase Auth's source). Until now Selvara turned that refusal into a 500.
