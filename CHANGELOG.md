@@ -25,6 +25,24 @@ The refusal texts the screens show now come from one place shared with the serve
 - `admin-group8.test.ts` (+1): Support withdraws through the staff route, and the elevated route refuses it;
 - e2e (production screens) `e2e/api/low-batch1.api.spec.ts` (6), one per screen.
 
+### Fixed: exports and reads stay in scope (Low findings, batch 2)
+
+Four Low findings where the server recorded an export, or served a read, outside what the person may see, and one documented by owner decision:
+- **GAP-001, Overview:** the server no longer records a board pack export from an External Auditor. Their Overview holds no company figures and offers no pack, so the server now refuses it too (403, nothing recorded).
+- **GAP-004, Frameworks:** a gap assessment's audit entry no longer comes from text the browser sends. The screen sends the framework's id. The server records the framework's name and the number of requirements not Met, counted from its own records as the person sees them. For an External Auditor, only the controls shared with them count, and a framework outside their scope answers as a missing one.
+- **GAP-008, Controls:** the export records follow an External Auditor's scope:
+  - the Statement of Applicability and the cross-framework matrix count only the controls shared with them;
+  - a workpaper for a control outside their scope answers exactly as a missing control (404), so it no longer confirms that the control exists.
+- **GAP-022, Audits:** a risk register snapshot shared with an engagement is downloaded by a Company Admin only among management, as in Risk, with the same reason ("Not permitted: reading a register snapshot requires admin."). The engagement's auditor still downloads what is shared with them, without member ids. An Owner still chooses which snapshots to share. The Download button is disabled, with the reason, for anyone else.
+- **GAP-019, Policies (documented, no change):** by owner decision, a policy's change log and emergency exceptions stay visible to readers (employees and External Auditors with the policy shared). They are the record of how the policy came to be. A draft's text, change note and approval reason on the version itself stay hidden. The server's comment and the Policies guide now say so. The gap report lists it as an accepted risk.
+
+**Tests:**
+- unit `lowBatch2.test.ts` (6): the board pack refusal; the server's gap count, checked against the server-built requirements export for the same person (an admin and an auditor); the scoped control counts and the identical answers for a hidden and a missing control; the snapshot refusal on both routes, with nothing recorded; the screen's reason;
+- `ws-group1.test.ts` and `ws-group3.test.ts` updated for the new answers (404 for an unknown framework or control; 403 for an auditor's board pack);
+- e2e (production screens) `e2e/api/low-batch2.api.spec.ts` (2):
+  - the gap entry's count equals the rows in the file the browser downloaded;
+  - an Owner's Download is disabled with the reason, and a Company Admin downloads the snapshot.
+
 ## [0.4.16] - 2026-12-04
 
 A breached password is answered instead of failing, passwords are at most 72 bytes, and the sign-in page says why after a reload on an ended session:

@@ -83,7 +83,7 @@
     },
     {
       "q": "Who can export the board pack?",
-      "a": "Company Admin, Owner, Risk Analyst and Employee from the page. The server also accepts the export record from an External Auditor, whose Overview offers no button. The pack is built in the browser from data the server already limited for that role; the server records only that an export happened."
+      "a": "Company Admin, Owner, Risk Analyst and Employee, from the page. The server refuses the export record from anyone else, including an External Auditor, whose Overview holds no company figures and offers no pack (GAP-001). The pack is built in the browser from data the server already limited for that role; the server records only that an export happened."
     }
   ],
   "demoDifferences": [
@@ -305,14 +305,13 @@
         "owner": "Y",
         "analyst": "C",
         "employee": "C",
-        "auditor": "C",
+        "auditor": "N",
         "vendor": "N",
         "viewer": "N"
       },
       "notes": {
         "analyst": "Board pack built in the browser from what the role may see (figures only for modules it cannot open).",
-        "employee": "As analyst: figures only for every source module.",
-        "auditor": "The server accepts the export record, but the auditor's Overview has no export button and holds no company figures (see gap)."
+        "employee": "As analyst: figures only for every source module."
       },
       "sources": [
         {
@@ -322,8 +321,8 @@
         },
         {
           "file": "front-end/src/server/ws/insight.ts",
-          "find": "refuse(roleBlock(c.actor.role, \"exporting the board pack\", \"admin\", \"owner\", \"analyst\", \"auditor\", \"employee\"));",
-          "what": "roles allowed"
+          "find": "refuse(roleBlock(c.actor.role, \"exporting the board pack\", \"admin\", \"owner\", \"analyst\", \"employee\"));",
+          "what": "roles allowed (never an External Auditor, GAP-001)"
         },
         {
           "file": "front-end/src/features/overview/lib/boardPack.ts",
@@ -454,17 +453,18 @@
       "evidence": [
         {
           "file": "front-end/src/server/ws/insight.ts",
-          "find": "refuse(roleBlock(c.actor.role, \"exporting the board pack\", \"admin\", \"owner\", \"analyst\", \"auditor\", \"employee\"));",
-          "what": "auditor allowed by the server"
+          "find": "refuse(roleBlock(c.actor.role, \"exporting the board pack\", \"admin\", \"owner\", \"analyst\", \"employee\"));",
+          "what": "the export record refuses an External Auditor (403, nothing recorded)"
         },
         {
           "file": "front-end/src/features/overview/OverviewModule.tsx",
           "find": "return baseRole(role) === \"auditor\" ? <AuditorOverview /> : <PostureOverview />;",
-          "what": "auditor view has no export"
+          "what": "the auditor's Overview, which has no export"
         }
       ],
       "risk": "L",
-      "recommendation": "Remove \"auditor\" from the board-pack roles, or offer an auditor-scoped pack deliberately."
+      "recommendation": "Remove \"auditor\" from the board-pack roles, or offer an auditor-scoped pack deliberately.",
+      "fixed": "Unreleased (Low batch 2: exports and reads stay in scope)"
     }
   ]
 }

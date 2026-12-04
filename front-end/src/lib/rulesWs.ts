@@ -67,6 +67,8 @@ export const manageControlsBlock = (role: string) => roleBlock(role, "changing c
 export const isIntegrationTest = (id: string): boolean => id.startsWith("AT-");
 export const INTEGRATION_RESULT_BLOCK = "This test is recorded by its integration. Sync it in Integrations instead.";
 export const INTEGRATION_DEACTIVATE_BLOCK = "This test belongs to an integration. Disconnect the integration, or unlink the test from controls in Integrations.";
+/** GAP-022: what reading a stored risk register snapshot is called in the refusal; Company Admins only, in Risk and through Audits alike. */
+export const SNAPSHOT_READ = "reading a register snapshot";
 export const runTestsBlock = (role: string) => roleBlock(role, "running tests", "admin", "owner", "analyst");
 export const ticketBlock = (role: string) => roleBlock(role, "creating tickets", "admin", "owner", "analyst");
 export const attestBlock = (role: string, isOwner: boolean, owner: string) =>

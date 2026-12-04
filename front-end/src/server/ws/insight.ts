@@ -166,9 +166,10 @@ export function insightRoutes(h: WsHelpers) {
       return ok({ id });
     });
   });
-  /** The board pack export, recorded in the company's log (the pack is built in the browser from what the person may see). */
+  /** The board pack export, recorded in the company's log (the pack is built in the browser from what the person may see). GAP-001: not an
+   *  External Auditor, whose Overview holds no company figures and offers no pack. */
   const boardPack = wsRoute(h, "overview", async (d, _r, c) => {
-    refuse(roleBlock(c.actor.role, "exporting the board pack", "admin", "owner", "analyst", "auditor", "employee"));
+    refuse(roleBlock(c.actor.role, "exporting the board pack", "admin", "owner", "analyst", "employee"));
     await tx(d, c, (t) => t.audit("overview.boardpack.exported", "Board & executive pack", "System"));
     return ok();
   });

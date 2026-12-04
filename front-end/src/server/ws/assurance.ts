@@ -9,6 +9,7 @@ import {
   fwAdminBlock, fwIdFor, fwNaBlock, independentEvidence, INTEGRATION_DEACTIVATE_BLOCK, INTEGRATION_RESULT_BLOCK, isIntegrationTest, isoDayOf, manageControlsBlock, passEvidenceBlock, requestExceptionBlock, runTestsBlock, setStatusBlock, statusFromTests, textBlock,
 } from "@/lib/rulesWs";
 import { approvalBlock, reasonBlock } from "@/lib/rules";
+import { requirementRows } from "@/lib/exportDatasets";
 import type { Deps } from "../types";
 import { LIB_CONTROLS, LIB_FRAMEWORKS, LIB_REQS } from "./catalogue";
 import { assertNotFrozen, auditorScope, frozenIn, scopeGuard, withoutMemberIds, type AuditorScope } from "./audits";
@@ -137,6 +138,21 @@ async function frameworksData(t: WsTx) {
     state[id] = withoutMemberIds({ ...st, reqCtrl });
   }
   return { library: LIB_FRAMEWORKS.filter((f) => sees(f.id)), state, custom: (await t.list<FwCustom>("fw-custom")).filter((x) => sees(x.id)).map((x) => ({ id: x.id, ...x.data })) };
+}
+/** GAP-004: a framework's gap report as the server counts it from the lists this person reads (an External Auditor's scope applies, as in
+ *  Frameworks): its name and the requirements not Met, the rows the browser's file holds. Null when the framework does not exist for them or
+ *  has no requirement catalogue (no gap report is offered). */
+export async function gapReportOf(t: WsTx, fwId: string): Promise<{ name: string; gaps: number } | null> {
+  const scope = await auditorScope(t);
+  const controls = (await t.list<Control>("control")).map((x) => x.data).filter((x) => !scope || scope.controls.has(x.id));
+  const rows = requirementRows(await frameworksData(t), { controls }).filter((x) => x.fw === fwId);
+  return rows.length ? { name: String(rows[0].fwName), gaps: rows.filter((x) => x.status !== "Met").length } : null;
+}
+/** GAP-008: how many controls this person's export documents (Statement of Applicability, matrix) cover: the shared ones for an External
+ *  Auditor, every control for anyone else. */
+export async function controlCountFor(t: WsTx): Promise<number> {
+  const scope = await auditorScope(t);
+  return scope ? (await t.list<Control>("control")).filter((x) => scope.controls.has(x.id)).length : (await t.list("control")).length;
 }
 /** A test exists for an auditor only when it supports a control in their scope. */
 const testInScope = (s: AuditorScope | null, x: Test) => !s || x.controls.some((id) => s.controls.has(id));
