@@ -95,7 +95,9 @@ decision, 2026-11-26: this design in place of per-person encryption keys):
    can no longer be confirmed or guessed from the stored hash. Entries where someone else acted but the person is named keep that actor's
    name and address; those fields are then no longer individually verifiable, which is recorded (`redacted_ms`).
 3. **Entries written before migration 0014 (chain version 1)** hash the personal fields directly and cannot be changed. Erasure keeps them as
-   they are under Art. 17(3)(b) and (e), restricted to admins and auditors, until their retention ends; the person is told so.
+   they are under Art. 17(3)(b) and (e), restricted to admins and auditors, until their retention ends; the person is told so. "Auditors"
+   means an engagement's External Auditor, for the period of the log a Company Admin shares with that engagement and only while their
+   access is live (GAP-071); Company Admins read the whole log, and platform staff read it only in a support session on the company's grant.
 4. Deleting a whole chain at the end of its period (or contract) is allowed and audited at the platform level.
 5. **What changed, field by field (chain version 3, migration 0024, WS7):** entries may also name their record, a delegator and the fields
    that changed. People in them are user ids, never names or email addresses (an id is pseudonymous: erasure pseudonymises the profile it

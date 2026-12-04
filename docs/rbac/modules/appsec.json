@@ -441,17 +441,23 @@
       "evidence": [
         {
           "file": "front-end/src/features/appsec/data/appsecSpec.json",
-          "find": "{ \"action\": \"View company audit log\", \"cells\": [\"Platform log only\", \"Yes\", \"No\", \"No\", \"Yes\"] }",
-          "what": "spec row"
+          "find": "{ \"action\": \"View company audit log\", \"cells\": [\"In a support session only (read-only)\", \"Yes\", \"No\", \"No\", \"Period a Company Admin shares, while access is live\"] }",
+          "what": "spec row, now as the code does"
         },
         {
           "file": "front-end/src/server/ws/audits.ts",
           "find": "refuse(roleBlock(c.actor.role, \"reading the audit log\", \"admin\"));",
           "what": "code: admin only"
+        },
+        {
+          "file": "front-end/src/server/support.ts",
+          "find": "const LOG_LIMIT = 200;",
+          "what": "platform staff read the newest 200 entries in a support session"
         }
       ],
       "risk": "L",
-      "recommendation": "Mark the matrix as target state, or update it to match the implemented roles."
+      "recommendation": "Mark the matrix as target state, or update it to match the implemented roles.",
+      "fixed": "Unreleased (Low batch 9b: auditors read the audit log period shared with their engagement)"
     }
   ]
 }

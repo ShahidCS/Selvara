@@ -177,6 +177,8 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Grant auditor access * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: One active member with the Auditor role; end date a real day, not past, at most 180 days ahead; not while already granted; not on a completed engagement. · Control, Policy & Risk Owner: As admin. |
 | Share records with the auditor * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Known control, evidence or policy ids, and risk register snapshots (shared only this way, GAP-021); at most 500 per kind; not on a completed engagement. Phase 4c follow-up: evidence submitted for an engagement-level evidence request is shared with that engagement by the same path, recorded with the assignee as actor. |
+| Share a period of the audit log with the auditor * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Company Admins only (they read the log): one period per engagement, calendar days where they are, the first day on or before today, at most 3 years; sharing another replaces it; Stop sharing removes it. Not on a completed engagement. Recorded as audit.log.shared / audit.log.unshared; the auditor is told while their access is live. GAP-071. · Control, Policy & Risk Owner: Refused: an Owner manages the engagement but does not read the audit log. |
+| Read the shared audit log period * | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Company Admin: Refused here: Company Admins read the whole log in Audit Logs. · Control, Policy & Risk Owner: Refused (does not read the audit log). · External Auditor: The assigned auditor, while access is live, once a period is shared: newest first, 200 entries a page, on request (nothing is read by opening the tab); entries that name another engagement are left out; names, never member ids. Each page read is recorded (audit.log.read). GAP-071. |
 | Request evidence for the engagement (evidence request) * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Company Admin: Phase 4c follow-up: from the engagement page, for any engagement of the company that is not complete: a title ("Q3 board minutes"), the assignee, a due date, instructions and optional expected types (Evidence section 20 rules). The submitted evidence is shared with the engagement (audit.shared.added). · Control, Policy & Risk Owner: Same as admin. · External Auditor: Phase 4c follow-up: only their own engagement while access is live (another engagement: 404; none live: 403). One open request per assignee, engagement and title; a duplicate of someone else's joins it as a co-requester. No reviewer is named for it: a Company Admin assigns one. When the engagement is no longer live they lose sight of it; it stays for the assignee and the Company Admins, who may cancel it. |
 | Raise information request * | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Company Admin: Auditor-only route; management uses PBC requests instead. · External Auditor: Only the assigned auditor, access live, engagement not Complete; at least 5 characters. |
 | Respond to information request * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Open requests only; response of at least 5 characters; the auditor is notified. |
@@ -214,6 +216,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Information request raised; finding drafted | the engagement's creator only (createdById) | in-app |
 | Information request answered | the auditor who raised it | in-app |
 | Finding accepted into an issue, or declined | the drafting auditor | in-app |
+| Audit log period shared, replaced or no longer shared | the engagement's auditor, while their access is live | in-app |
 
 ## 9. Audit log events
 
@@ -233,6 +236,9 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | audit.finding.drafted / audit.finding.promoted / audit.finding.rejected | finding lifecycle (promotion also writes issue.created) | actor, time, finding id, severity, issue id, drafter, decline reason |
 | audit.report.generated | draft report downloaded | actor, time, engagement |
 | risk.register.snapshot.downloaded | a shared risk snapshot downloaded from the engagement | actor, time, snapshot id, SHA-256, engagement |
+| audit.log.shared | a Company Admin shares a period of the audit log (or another in its place) | actor, time, target "AUD-nn name: audit log &lt;from&gt; to &lt;to&gt; by &lt;admin&gt;[ (was &lt;from&gt; to &lt;to&gt;)]", category Audit |
+| audit.log.unshared | a Company Admin stops sharing it | actor, time, target "AUD-nn name: audit log &lt;from&gt; to &lt;to&gt; by &lt;admin&gt;", category Audit |
+| audit.log.read | the auditor reads a page of the shared period | actor, time, target "AUD-nn name: N entries of &lt;from&gt; to &lt;to&gt;[ before entry n] by &lt;auditor&gt;", category Audit, record the engagement |
 
 ## 10. Edge cases
 
@@ -293,6 +299,7 @@ The public demonstration runs on synthetic data in the browser. Where it differs
 - Demo issue from a finding is owned by the internal lead ("Due 14d" text); production creates a real issue owned by the accepting manager with a real due date.
 - Demo report is built in the browser and also written to the platform (admin) log; production builds it on the server and logs it in the company log only.
 - Risk snapshots shared with the auditor exist only in production.
+- GAP-071: the demonstration shares a period of its in-browser log the same way and reads it by the entries' calendar day; production compares instants from the start of the first day to the end of the last where the admin is.
 
 ## Known gaps
 

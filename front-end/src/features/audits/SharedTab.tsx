@@ -12,6 +12,9 @@ import { g4Meta } from "@/services/ws";
 import { RISK_SNAPSHOTS } from "@/lib/risk";
 import { API_ON } from "@/lib/rbac";
 import { attempt } from "./util";
+import { AuditorLogSection, LogShareSection } from "./SharedLog";
+import { useApp } from "@/lib/store";
+import { hasRole } from "@/lib/sod";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const KINDS: Record<svc.ShareKind, { label: string; one: string; path: string; name: (x: any) => string }> = {
@@ -81,12 +84,12 @@ function SnapshotShare({ L, a, editable, canManage }: { L: LayerApi; a: any; edi
 /** The "Shared with the auditor" tab: management adds and removes; the auditor reads the same lists, each item linking to its record. A shared
  *  control's status shows; one that needs evidence has a "Request evidence" shortcut for whoever may request it (phase 4c follow-up). */
 export function SharedTab({ L, a, canManage, canRequest = false }: { L: LayerApi; a: any; canManage: boolean; canRequest?: boolean }) {
-  const go = useGo();
+  const go = useGo(); const isAuditor = hasRole(useApp((s) => s.role), "auditor");
   const sh = svc.sharedOf(a); const editable = canManage && a.stage !== "Complete";
   const remove = (kind: svc.ShareKind, x: string) => attempt(L, async () => { await svc.setShared(a.id, kind, x, false); L.toast(`${x} is no longer shared`); bumpData(); });
   return (
     <>
-      <p className="field help" role="note" style={{ margin: "0 0 12px" }}>The auditor sees only this engagement&apos;s framework and the items shared here, and only while their access is live.</p>
+      <p className="field help" role="note" style={{ margin: "0 0 12px" }}>The auditor sees only this engagement&apos;s framework and the items shared here, including any period of the audit log, and only while their access is live.</p>
       {svc.SHARE_KINDS.map((kind) => {
         const k = KINDS[kind]; const ids = sh[kind];
         return (
@@ -114,6 +117,7 @@ export function SharedTab({ L, a, canManage, canRequest = false }: { L: LayerApi
         );
       })}
       <SnapshotShare L={L} a={a} editable={editable} canManage={canManage} />
+      {isAuditor ? <AuditorLogSection L={L} a={a} /> : <LogShareSection L={L} a={a} editable={editable} />}
     </>
   );
 }

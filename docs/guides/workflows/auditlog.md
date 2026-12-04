@@ -4,7 +4,7 @@
 > Draft for review: this describes the code as built and requires technical, security and management review before it is relied on.
 
 **Where:** Workspace › Settings · `/ws/auditlog`  
-**Who can open it:** Platform Super Admin, Platform Support, Company Admin (some with conditions, see the permissions).
+**Who can open it:** Platform Super Admin, Platform Support, Company Admin, External Auditor (some with conditions, see the permissions).
 
 ## 1. Purpose
 
@@ -78,8 +78,8 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 
 | Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Employee | Auditor | Vendor | Viewer | Notes / conditions |
 |---|---|---|---|---|---|---|---|---|---|---|
-| View (list) | ⚠️ | ⚠️ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Only in a read-only support session the company allowed (live support grant ≤ 8 h; session names the company, ≤ 60 min, reason and ticket), from the Admin Console: newest 200 entries, time/actor/action/target only; each view is logged in the company's log. · Platform Support: As super. · Control, Policy & Risk Owner: Audit Logs is not in ROLE_MODS for owner; the route also requires admin. · External Auditor: No access (not in ROLE_MODS; route admin-only). |
-| View (detail) | ⚠️ | ⚠️ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Support session only; time, actor, action and target (no hashes). · Platform Support: As super. · Company Admin: No separate detail view: every field of an entry (chain number, time, actor, action, target, category, hash, previous hash, version, PII hash, redacted) is in the list. |
+| View (list) | ⚠️ | ⚠️ | ✅ | ❌ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Platform Super Admin: Only in a read-only support session the company allowed (live support grant ≤ 8 h; session names the company, ≤ 60 min, reason and ticket), from the Admin Console: newest 200 entries, time/actor/action/target only; each view is logged in the company's log. · Platform Support: As super. · Control, Policy & Risk Owner: Audit Logs is not in ROLE_MODS for owner; the route also requires admin. · External Auditor: Through Audits, not this module (not in ROLE_MODS): the entries made in the period a Company Admin shares with their engagement, only while their access is live, newest first, 200 a page; never an entry that names another engagement; names, never member ids. Each page read is recorded (audit.log.read). GAP-071. |
+| View (detail) | ⚠️ | ⚠️ | ✅ | ❌ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Platform Super Admin: Support session only; time, actor, action and target (no hashes). · Platform Support: As super. · Company Admin: No separate detail view: every field of an entry (chain number, time, actor, action, target, category, hash, previous hash, version, PII hash, redacted) is in the list. · External Auditor: Through Audits, not this module (not in ROLE_MODS): the entries made in the period a Company Admin shares with their engagement, only while their access is live, newest first, 200 a page; never an entry that names another engagement; names, never member ids. Each page read is recorded (audit.log.read). GAP-071. |
 | Create | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Company Admin: Nobody writes entries by hand: the server writes them in the same transaction as each change; actor and time come from the session. |
 | Edit | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Only personal-data redaction of version 2 entries during an approved account erasure (Admin Console; requested by one elevated Super Admin, approved by a different one, completed after 14 days). The database function requires a live elevation; nothing else can change. · Platform Support: No route; the database refuses updates. · Company Admin: No route; the append-only trigger refuses every update and the application role has no UPDATE grant. |
 | Edit after approval | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
@@ -97,7 +97,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Change owner | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Filter / search * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: In the browser over the newest 500 entries loaded (category tabs, text search); no server-side filter. |
+| Filter / search * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Company Admin: In the browser over the newest 500 entries loaded (category tabs, text search); no server-side filter. · External Auditor: Searches the pages of the shared period they have read (in the browser). GAP-071. |
 | Verify chain * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: The database recomputes the whole company chain and compares the newest entry with the head (company_audit_check also checks the caller is an active admin); an exported head can be checked too; result stored and logged. |
 | Generate evidence package (SHA-256) * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Same hourly limit as exports (10 per company); newest 5,000 entries; manifest = SHA-256 of the entries JSON plus the database verification; package recorded (WEXP-nnn) and logged. |
 | Check a signed checkpoint * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: The server verifies the checkpoint's signature against AUDIT_CHECKPOINT_PUBLIC_KEYS, then only this company's line (company_audit_check, admins only); other companies' lines are never checked or returned; logged as auditlog.checkpoint.verified. |
@@ -133,6 +133,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | evidence.package.generated | evidence package built | actor, time, package id, entries, SHA-256 |
 | support.viewed | platform staff read the log in a support session | actor "&lt;name&gt; (Selvara platform)", actor id, time, target "audit", &lt;IP&gt; |
 | privacy.erasure.completed | a former member's entries were redacted | actor "Platform", pseudonym and number of records, no erased values |
+| audit.log.read | The engagement's External Auditor reads a page of the shared period (Audits) | actor, time, target "AUD-nn name: N entries of &lt;from&gt; to &lt;to&gt;[ before entry n] by &lt;auditor&gt;", category Audit, record the engagement |
 
 ## 10. Edge cases
 
@@ -148,7 +149,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 
 **Who can view and export the workspace audit log?**
 
-Only Company Admins: the module is admin-only in ROLE_MODS (via "*") and every route checks roleBlock(admin). Owners, Risk Analysts, Employees, External Auditors, Vendor Contacts and Viewers get 403. Platform Super Admin and Support can read the newest 200 entries (time, actor, action, target; no hashes, no export, no verify) only inside a read-only support session on a live grant from a company admin; each view is logged in the company's log. Export (JSON/CSV) and evidence packages: Company Admins, 10 per hour per company, newest 5,000 entries.
+Only Company Admins: the module is admin-only in ROLE_MODS (via "*") and every route checks roleBlock(admin). Owners, Risk Analysts, Employees, External Auditors, Vendor Contacts and Viewers get 403. Platform Super Admin and Support can read the newest 200 entries (time, actor, action, target; no hashes, no export, no verify) only inside a read-only support session on a live grant from a company admin; each view is logged in the company's log. Export (JSON/CSV) and evidence packages: Company Admins, 10 per hour per company, newest 5,000 entries. Since GAP-071 an engagement's External Auditor also reads part of it, through Audits: the period (calendar days, at most 3 years) a Company Admin shares with that engagement, only while their access is live, never entries that name another engagement, without export; each page read is recorded.
 
 **Can any role, including Super Admin, edit or delete entries?**
 
@@ -183,4 +184,4 @@ From the [gap report](../../rbac-gap-report.md):
 |---|---|---|---|
 | GAP-069 | Medium | Fixed in v0.4.9 (#172) | Chain verification does not detect removal of the newest entries |
 | GAP-070 | Low | Open | Redaction matches a name as plain text in every company's log |
-| GAP-071 | Low | Open | Documents say auditors may read the audit log; the code does not allow it |
+| GAP-071 | Low | Fixed in Unreleased (Low batch 9b: auditors read the audit log period shared with their engagement) | Documents say auditors may read the audit log; the code does not allow it |

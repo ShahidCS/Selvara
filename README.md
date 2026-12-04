@@ -389,7 +389,7 @@ Platform staff never see company data, except a **read-only support session** (m
 | [API, Webhooks & Custom Tests](docs/guides/workflows/api.md) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | [AI Assistant](docs/guides/workflows/assistant.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | [Billing & Invoices](docs/guides/workflows/billingws.md) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [Audit Logs (workspace)](docs/guides/workflows/auditlog.md) | ⚠️ | ⚠️ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [Audit Logs (workspace)](docs/guides/workflows/auditlog.md) | ⚠️ | ⚠️ | ✅ | ❌ | ❌ | ❌ | ⚠️ | ❌ | ❌ |
 | [Records of Processing (RoPA)](docs/guides/workflows/ropa.md) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | [Security Controls](docs/guides/workflows/appsec.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ |
 | [Your account (profile, security, out of office and delegation)](docs/guides/workflows/account.md) | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ |

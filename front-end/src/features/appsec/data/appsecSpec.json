@@ -174,7 +174,7 @@
   { "action": "Send password reset link", "cells": ["Company admins only", "Own company members", "No", "No", "No"] },
   { "action": "Reset another user’s MFA", "cells": ["Yes (two approvers)", "Own company members", "No", "No", "No"] },
   { "action": "Change company settings", "cells": ["No", "Yes", "No", "No", "No"] },
-  { "action": "View company audit log", "cells": ["Platform log only", "Yes", "No", "No", "Yes"] },
+  { "action": "View company audit log", "cells": ["In a support session only (read-only)", "Yes", "No", "No", "Period a Company Admin shares, while access is live"] },
   { "action": "Onboard / suspend customers, billing", "cells": ["Yes", "No", "No", "No", "No"] },
   { "action": "Read another company’s data", "cells": ["No (grant only)", "No", "No", "No", "No"] }
  ],

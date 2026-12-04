@@ -122,6 +122,11 @@
       "event": "privacy.erasure.completed",
       "when": "a former member's entries were redacted",
       "fields": "actor \"Platform\", pseudonym and number of records, no erased values"
+    },
+    {
+      "event": "audit.log.read",
+      "when": "The engagement's External Auditor reads a page of the shared period (Audits)",
+      "fields": "actor, time, target \"AUD-nn name: N entries of <from> to <to>[ before entry n] by <auditor>\", category Audit, record the engagement"
     }
   ],
   "edgeCases": [
@@ -149,7 +154,7 @@
   "specific": [
     {
       "q": "Who can view and export the workspace audit log?",
-      "a": "Only Company Admins: the module is admin-only in ROLE_MODS (via \"*\") and every route checks roleBlock(admin). Owners, Risk Analysts, Employees, External Auditors, Vendor Contacts and Viewers get 403. Platform Super Admin and Support can read the newest 200 entries (time, actor, action, target; no hashes, no export, no verify) only inside a read-only support session on a live grant from a company admin; each view is logged in the company's log. Export (JSON/CSV) and evidence packages: Company Admins, 10 per hour per company, newest 5,000 entries."
+      "a": "Only Company Admins: the module is admin-only in ROLE_MODS (via \"*\") and every route checks roleBlock(admin). Owners, Risk Analysts, Employees, External Auditors, Vendor Contacts and Viewers get 403. Platform Super Admin and Support can read the newest 200 entries (time, actor, action, target; no hashes, no export, no verify) only inside a read-only support session on a live grant from a company admin; each view is logged in the company's log. Export (JSON/CSV) and evidence packages: Company Admins, 10 per hour per company, newest 5,000 entries. Since GAP-071 an engagement's External Auditor also reads part of it, through Audits: the period (calendar days, at most 3 years) a Company Admin shares with that engagement, only while their access is live, never entries that name another engagement, without export; each page read is recorded."
     },
     {
       "q": "Can any role, including Super Admin, edit or delete entries?",
@@ -184,7 +189,7 @@
         "owner": "N",
         "analyst": "N",
         "employee": "N",
-        "auditor": "N",
+        "auditor": "C",
         "vendor": "N",
         "viewer": "N"
       },
@@ -192,7 +197,7 @@
         "super": "Only in a read-only support session the company allowed (live support grant ≤ 8 h; session names the company, ≤ 60 min, reason and ticket), from the Admin Console: newest 200 entries, time/actor/action/target only; each view is logged in the company's log.",
         "support": "As super.",
         "owner": "Audit Logs is not in ROLE_MODS for owner; the route also requires admin.",
-        "auditor": "No access (not in ROLE_MODS; route admin-only)."
+        "auditor": "Through Audits, not this module (not in ROLE_MODS): the entries made in the period a Company Admin shares with their engagement, only while their access is live, newest first, 200 a page; never an entry that names another engagement; names, never member ids. Each page read is recorded (audit.log.read). GAP-071."
       },
       "sources": [
         {
@@ -219,6 +224,26 @@
           "file": "front-end/src/server/support.ts",
           "find": "const LOG_LIMIT = 200;",
           "what": "newest 200 entries"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "\"GET ws/audits/:id/log\": readLog",
+          "what": "the auditor's read route (Audits)"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "if (c.actor.role !== \"auditor\") refuse(LOG_READ_AUDITOR_ONLY);",
+          "what": "the engagement's External Auditor only"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "const p = a.logShare ?? missing(\"Shared audit log\");",
+          "what": "nothing without a shared period (deny by default)"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "const rows = read.filter((e) => !namesOtherEngagement(`${e.action} ${e.target}`, a.id));",
+          "what": "entries naming another engagement are left out"
         }
       ]
     },
@@ -231,14 +256,15 @@
         "owner": "N",
         "analyst": "N",
         "employee": "N",
-        "auditor": "N",
+        "auditor": "C",
         "vendor": "N",
         "viewer": "N"
       },
       "notes": {
         "admin": "No separate detail view: every field of an entry (chain number, time, actor, action, target, category, hash, previous hash, version, PII hash, redacted) is in the list.",
         "super": "Support session only; time, actor, action and target (no hashes).",
-        "support": "As super."
+        "support": "As super.",
+        "auditor": "Through Audits, not this module (not in ROLE_MODS): the entries made in the period a Company Admin shares with their engagement, only while their access is live, newest first, 200 a page; never an entry that names another engagement; names, never member ids. Each page read is recorded (audit.log.read). GAP-071."
       },
       "sources": [
         {
@@ -250,6 +276,26 @@
           "file": "front-end/src/server/support.ts",
           "find": "select at_ms, actor, action, target from audit_log where tenant_id = $1 order by seq desc limit",
           "what": "fields returned to platform staff"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "\"GET ws/audits/:id/log\": readLog",
+          "what": "the auditor's read route (Audits)"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "if (c.actor.role !== \"auditor\") refuse(LOG_READ_AUDITOR_ONLY);",
+          "what": "the engagement's External Auditor only"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "const p = a.logShare ?? missing(\"Shared audit log\");",
+          "what": "nothing without a shared period (deny by default)"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "const rows = read.filter((e) => !namesOtherEngagement(`${e.action} ${e.target}`, a.id));",
+          "what": "entries naming another engagement are left out"
         }
       ]
     },
@@ -611,12 +657,13 @@
         "owner": "N",
         "analyst": "N",
         "employee": "N",
-        "auditor": "N",
+        "auditor": "C",
         "vendor": "N",
         "viewer": "N"
       },
       "notes": {
-        "admin": "In the browser over the newest 500 entries loaded (category tabs, text search); no server-side filter."
+        "admin": "In the browser over the newest 500 entries loaded (category tabs, text search); no server-side filter.",
+        "auditor": "Searches the pages of the shared period they have read (in the browser). GAP-071."
       },
       "sources": [
         {
@@ -628,6 +675,11 @@
           "file": "front-end/src/features/auditlog/AuditLogModule.tsx",
           "find": "tabs={svc.AUDIT_CATS.filter((c) => c !== \"All\")",
           "what": "category tabs in the browser"
+        },
+        {
+          "file": "front-end/src/features/audits/SharedLog.tsx",
+          "find": "searchText={(l) => `${l.actor} ${l.onBehalfOf ?? \"\"} ${l.action} ${l.target} ${l.cat}`}",
+          "what": "search over the pages read"
         }
       ]
     },
@@ -799,10 +851,21 @@
           "file": "front-end/src/server/ws/audits.ts",
           "find": "refuse(roleBlock(c.actor.role, \"reading the audit log\", \"admin\"));",
           "what": "admin only in code"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "\"POST ws/audits/:id/log-share\": shareLog",
+          "what": "fix: a Company Admin shares one period with an engagement"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "if (c.actor.role !== \"auditor\") refuse(LOG_READ_AUDITOR_ONLY);",
+          "what": "fix: the engagement's auditor reads it while access is live"
         }
       ],
       "risk": "L",
-      "recommendation": "Decide whether auditors get read access (scoped to an engagement) and align the documents or the code."
+      "recommendation": "Decide whether auditors get read access (scoped to an engagement) and align the documents or the code.",
+      "fixed": "Unreleased (Low batch 9b: auditors read the audit log period shared with their engagement)"
     }
   ]
 }

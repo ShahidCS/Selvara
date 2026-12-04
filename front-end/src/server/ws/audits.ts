@@ -16,6 +16,10 @@
      back to verify, it says whether the log still contains it, which a rewrite inside the database cannot fake up to that head.
    - A signed audit checkpoint (LOG-05, migration 0023) can be checked too: the server verifies its signature, then checks only this
      company's line with company_audit_check; other companies' lines are never checked here and never sent back.
+   - GAP-071: a Company Admin may share one period of the company audit log with an engagement (calendar days, at most 3 years); its
+     assigned External Auditor then reads the entries made in that period, newest first, only while their access is live. Nothing of the log
+     is shared by time alone or by granting access. An entry that names another engagement is left out (an auditor never sees another
+     engagement), and the auditor receives names, never member ids. Sharing, stopping and every page read are recorded.
    - Ids are unique per company. The report is a draft and is recorded in the company's own log only. People are compared by user id.
    - What an auditor may see outside this module is what management shares with the engagement (its framework, and the controls, evidence and
      policies listed in `shared`), only while their access is live: `auditorScope` is the one place that works it out, and the Frameworks,
@@ -24,11 +28,11 @@
      policies it shares cannot be changed or deleted (`assertNotFrozen`, used by those modules' routes; a refused attempt is recorded as
      `audit.populations.change_refused`). Completing the engagement releases it; there is no unfreeze. */
 import { createHash } from "node:crypto";
-import { SNAPSHOT_READ, endOfLocalDay, frozenBlock, frozenBy, isoDayOf, localDayOf, roleBlock, type FrozenKind } from "@/lib/rulesWs";
+import { LOG_READ_AUDITOR_ONLY, LOG_SHARE, SNAPSHOT_READ, endOfLocalDay, frozenBlock, frozenBy, isoDayOf, localDayOf, logPeriodBlock, namesOtherEngagement, roleBlock, type FrozenKind } from "@/lib/rulesWs";
 import fwShort from "@/data/fwShort.json";
 import type { Deps } from "../types";
 import { LIB_FRAMEWORKS } from "./catalogue";
-import { invalid, membersOf, missing, ok, refuse, str, txt, wsRoute, type Member, type WsHelpers } from "./common";
+import { err, invalid, membersOf, missing, ok, refuse, str, txt, wsRoute, type Member, type WsHelpers } from "./common";
 import { createIssueIn } from "./issues";
 import type { RiskSnapshot } from "./risk";
 import { WsRefused, type Actor, type CompanyAuditEntry, type Rec, type WsTx } from "./store";
@@ -52,12 +56,16 @@ type Shared = Record<ShareKind, string[]>;
 interface Pbc { id: string; item: string; owner: string; ownerId?: string; status: "Requested" | "Outstanding" | "Received" }
 interface Finding { id: string; title: string; sev: string; status: "Draft" | "Open" | "Rejected" | "Closed"; rec: string; issue: string; draftedBy?: string; draftedById?: string; acceptedBy?: string; acceptedAt?: string; rejectedReason?: string; rejectedBy?: string }
 interface Ir { id: string; item: string; by: string; byId: string; at: string; status: "Open" | "Answered" | "Closed"; response: string; answeredBy?: string; closedBy?: string }
+/** GAP-071: the period of the company audit log a Company Admin shared with the engagement: calendar days where they were, and the instants
+ *  they cover (from the start of `from` to the end of `to`). */
+interface LogShare { from: string; to: string; fromAt: number; toAt: number; by: string; at: string }
 interface Access { status: "none" | "granted" | "ended"; auditorId?: string; auditor?: string; from?: string; fromAt?: string; until?: string; /** EDGE-16: the UTC instant the last day ends where it was chosen */ untilAt?: number; grantedBy?: string; endedBy?: string; endedAt?: string; endedAtStamp?: string }
 export interface Audit {
   id: string; name: string; fw: string; auditor: string; lead: string; stage: string; scope: string; period: string; progress: number; opened: string;
   pbc: Pbc[]; tests: unknown[]; findings: Finding[]; irs: Ir[]; access: Access; populationsFrozen: boolean; frozenAt?: string; frozenBy?: string; createdBy: string; createdById: string; closeReason?: string;
   /** Shared with the auditor (missing on older records: nothing shared). */ shared?: Partial<Shared>;
   /** GAP-021: the risk register snapshots management shared with this engagement (missing: none). */ sharedSnapshots?: string[];
+  /** GAP-071: the period of the company audit log shared with this engagement's auditor (missing: none of it). */ logShare?: LogShare;
   /** The latest stage move short of Complete, so its Undo can put it back (who made it, by user id). Cleared by the undo. */ lastAdvance?: { from: string; to: string; byId: string };
 }
 const manageBlock = (role: string) => roleBlock(role, "managing an audit", "admin", "owner");
@@ -412,6 +420,55 @@ export function auditRoutes(h: WsHelpers) {
     return ok(c.actor.role === "auditor" ? withoutMemberIds(s.data) : s.data); // the external auditor: names, never member ids
   }));
 
+  /** GAP-071: a Company Admin shares one period of the company audit log with this engagement's auditor (`from` and `to`: calendar days
+   *  where they are), shares another in its place, or stops sharing it (`on: false`). Only a Company Admin, who reads the log: an Owner
+   *  manages the engagement but does not read the log. A completed engagement is locked. */
+  const shareLog = wsRoute(h, "audits", async (d, r, c) => {
+    refuse(roleBlock(c.actor.role, LOG_SHARE, "admin"));
+    return tx(d, c, async (t) => {
+      await sweepAudits(t); const rec = await load(t, r.path[2]); const a = rec.data; const was = a.logShare;
+      if (a.stage === "Complete") invalid("This engagement is complete and locked.");
+      const tell = async (text: string) => { if (a.access.auditorId && live(a, isoDayOf(t.now), t.now)) await t.notify(a.access.auditorId, text); };
+      if (r.body.on === false) {
+        if (!was) return ok({ ok: true, logShare: null });
+        delete a.logShare; await save(t, rec);
+        await t.audit("audit.log.unshared", `${a.id} ${a.name}: audit log ${was.from} to ${was.to} by ${t.actor.name}`, "Audit");
+        await tell(`${t.actor.name} stopped sharing the audit log with you on ${a.name}.`);
+        return ok({ ok: true, logShare: null });
+      }
+      const from = txt(r.body.from, 10); const to = txt(r.body.to, 10); const tz = t.actor.tz;
+      const why = logPeriodBlock(from, to, localDayOf(t.now, tz)); if (why) invalid(why);
+      if (was && was.from === from && was.to === to) return ok({ ok: true, logShare: was });
+      const dayBefore = isoDayOf(Date.parse(from + "T00:00:00Z") - 86_400_000);
+      a.logShare = { from, to, fromAt: endOfLocalDay(dayBefore, tz), toAt: endOfLocalDay(to, tz), by: t.actor.name, at: stamp(t.now) }; await save(t, rec);
+      await t.audit("audit.log.shared", `${a.id} ${a.name}: audit log ${from} to ${to} by ${t.actor.name}${was ? ` (was ${was.from} to ${was.to})` : ""}`, "Audit");
+      await tell(`${t.actor.name} shared the audit log from ${from} to ${to} with you on ${a.name}.`);
+      return ok({ ok: true, logShare: a.logShare });
+    });
+  });
+  const LOG_PAGE = 200;
+  /** GAP-071: the period of the company audit log shared with this engagement, for its assigned External Auditor while access is live:
+   *  newest first, LOG_PAGE entries read at a time (`before/<entry number>` for older ones; `next` names it). Another auditor's engagement, or
+   *  one whose access is not live, does not exist for them; with no period shared there is nothing to read. Entries that name another
+   *  engagement are left out. Names only, never member ids. Every page read is recorded (audit.log.read). */
+  const readLog = wsRoute(h, "audits", async (d, r, c) => {
+    if (c.actor.role !== "auditor") refuse(LOG_READ_AUDITOR_ONLY);
+    const before = r.path[4] === "before" ? Number(r.path[5]) : null;
+    if (before !== null && (!Number.isSafeInteger(before) || before < 1)) return err(400, "Not a valid page.");
+    // the delegator's name for "X on behalf of Y", as Audit Logs shows it; read before the unit of work (connGuard.ts)
+    const names = new Map((await d.dir.members(c.actor.tenantId, c.actor.id)).map((m) => [m.userId, m.person]));
+    return tx(d, c, async (t) => {
+      const rec = await load(t, r.path[2]); const a = rec.data;
+      if (a.access.auditorId !== c.actor.id || !live(a, isoDayOf(t.now), t.now)) missing("Audit");
+      const p = a.logShare ?? missing("Shared audit log");
+      const page = await t.auditPeriod(p.fromAt, p.toAt, before, LOG_PAGE + 1);
+      const read = page.slice(0, LOG_PAGE); const next = page.length > LOG_PAGE ? read[read.length - 1].chainN : null;
+      const rows = read.filter((e) => !namesOtherEngagement(`${e.action} ${e.target}`, a.id));
+      await t.audit("audit.log.read", `${a.id} ${a.name}: ${rows.length} entr${rows.length === 1 ? "y" : "ies"} of ${p.from} to ${p.to}${before ? ` before entry ${before}` : ""} by ${c.actor.name}`, "Audit", false, { record: { kind: "audit", id: a.id } });
+      return ok({ period: { from: p.from, to: p.to }, entries: rows.map((e) => shape(e, (id) => names.get(id) ?? "Former member")), next });
+    });
+  });
+
   /* ----- the company audit log (company admins) ----- */
   const logRoute = (fn: (d: Deps, t: WsTx, b: Record<string, unknown>, q: Record<string, unknown>) => Promise<unknown>, exporting = false) => wsRoute(h, "auditlog", async (d, r, c) => {
     refuse(roleBlock(c.actor.role, "reading the audit log", "admin"));
@@ -503,6 +560,7 @@ export function auditRoutes(h: WsHelpers) {
     "POST ws/audits/:id/findings": draft, "POST ws/audits/:id/findings/:fid/issue": promote, "POST ws/audits/:id/findings/:fid/reject": reject,
     "POST ws/audits/:id/information-requests": raiseIr, "POST ws/audits/:id/information-requests/:rid/respond": respond, "POST ws/audits/:id/information-requests/:rid/close": closeIr,
     "POST ws/audits/:id/report": report, "GET ws/audits/:id/snapshots/:sid": snapshot,
+    "POST ws/audits/:id/log-share": shareLog, "GET ws/audits/:id/log": readLog, "GET ws/audits/:id/log/before/:n": readLog,
     "GET ws/data/auditlog": logData, "POST ws/auditlog/verify": verify, "POST ws/auditlog/checkpoint": checkpoint, "POST ws/auditlog/exports": exportLog, "POST ws/auditlog/packages": pack,
   };
 }

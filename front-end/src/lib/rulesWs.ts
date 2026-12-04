@@ -69,6 +69,26 @@ export const INTEGRATION_RESULT_BLOCK = "This test is recorded by its integratio
 export const INTEGRATION_DEACTIVATE_BLOCK = "This test belongs to an integration. Disconnect the integration, or unlink the test from controls in Integrations.";
 /** GAP-022: what reading a stored risk register snapshot is called in the refusal; Company Admins only, in Risk and through Audits alike. */
 export const SNAPSHOT_READ = "reading a register snapshot";
+/* GAP-071: a Company Admin shares one period of the company audit log with an engagement; its External Auditor reads the entries made in it,
+   only while their access is live. The server checks every rule again. */
+/** What sharing the log is called in the refusal: Company Admins only (they read the log; an Owner manages engagements but does not). */
+export const LOG_SHARE = "sharing the audit log with an engagement";
+/** Why anyone but the engagement's auditor is refused the engagement's shared log (Company Admins read the whole log in Audit Logs). */
+export const LOG_READ_AUDITOR_ONLY = "Only the engagement's External Auditor reads the audit log shared with it. Company Admins read the whole log in Audit Logs.";
+/** The longest period one engagement may be given, in calendar days (3 years). */
+export const LOG_PERIOD_MAX_DAYS = 1096;
+const realDay = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d) && isoDayOf(Date.parse(d + "T00:00:00Z")) === d;
+/** Why a period of the log cannot be shared (`today`: the sharer's own calendar day), or null. Days are "YYYY-MM-DD", both included. */
+export function logPeriodBlock(from: string, to: string, today: string): string | null {
+  if (!realDay(from) || !realDay(to)) return "Choose the first and last day of the period.";
+  if (from > to) return "The period's first day must be on or before its last day.";
+  if (from > today) return "The period must start on or before today.";
+  if ((Date.parse(to + "T00:00:00Z") - Date.parse(from + "T00:00:00Z")) / 86_400_000 + 1 > LOG_PERIOD_MAX_DAYS) return "Choose a period of at most 3 years.";
+  return null;
+}
+/** Whether an audit log entry names an engagement other than `id` (an External Auditor never sees another engagement, so such entries are
+ *  left out of what they read). Engagement ids are "AUD-" and a number. */
+export const namesOtherEngagement = (text: string, id: string): boolean => (text.match(/\bAUD-\d+\b/g) ?? []).some((x) => x !== id);
 export const runTestsBlock = (role: string) => roleBlock(role, "running tests", "admin", "owner", "analyst");
 export const ticketBlock = (role: string) => roleBlock(role, "creating tickets", "admin", "owner", "analyst");
 export const attestBlock = (role: string, isOwner: boolean, owner: string) =>
