@@ -17,7 +17,7 @@ Every signed-in person, including platform staff, manages their own sign-in and 
 - email
 - person (name, NFC, no markup)
 - status (Pending, Active, Rejected, Erased)
-- password (held by Supabase Auth; 12-128 characters, common, trivial and personal values refused)
+- password (held by Supabase Auth; 12-72 characters and at most 72 bytes, common, trivial and personal values refused)
 
 **Authenticator app (TOTP factor)** (owned by the person (at most 2))
 

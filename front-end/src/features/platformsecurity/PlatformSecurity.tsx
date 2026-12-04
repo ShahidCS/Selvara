@@ -2,14 +2,17 @@ import { Icon } from "@/components/ui";
 import { useApp } from "@/lib/store";
 import { modAllowed } from "@/lib/rbac";
 import { useGo } from "@/lib/route";
+import { POLICY } from "@/lib/credentials";
 
 /* What each line says is checked against the code (owner review, 2026-11-24): "In place" is enforced today; "Planned" is designed for back-end v2
    and not enforced yet, so the page never claims a control that does not exist. */
 type Rule = { text: string; planned?: boolean };
 export const PWD_RULES: Rule[] = [
-  { text: "At least 12 and up to 128 characters (companies may require more); never truncated" },
+  { text: `At least ${POLICY.minLength} and up to ${POLICY.maxLength} characters (companies may require more), and at most ${POLICY.maxBytes} bytes, Supabase Auth's limit: letters with accents and other alphabets count as 2 to 4; never truncated` },
   { text: "No composition rules: spaces, passphrases and any language are accepted; pasting from a password manager is allowed" },
-  { text: "Checked against breached-password data (k-anonymity range lookup: only a hash prefix is sent) and a common-password list" },
+  { text: "Checked against a common-password list" },
+  // GAP-075: Supabase Auth's leaked-password protection (Pro plan) is the breached-password check; it is not on until the operator switches it on
+  { text: "Checked against breached-password data by Supabase Auth's leaked-password protection, switched on before go-live (GAP-075)", planned: true },
   { text: "Refused if it contains the person's name, email or company name, or is a repeated character or simple sequence" },
   { text: "Unicode normalised (NFKC) before checking; strength feedback is advice only" },
   { text: "No scheduled expiry and no password-history rule: a change is required only on evidence of compromise" },

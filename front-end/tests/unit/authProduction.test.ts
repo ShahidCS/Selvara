@@ -133,3 +133,11 @@ describe("production workspace loading", () => {
     expect(ws.wsMeta.get().error).toMatch(/Could not load .*Risk Register/);
   });
 });
+
+describe("GAP-075: no breached-password lookup from the browser in production", () => {
+  it("checks nothing and sends nothing: the server sets the password and Supabase Auth runs the check", async () => {
+    const svc = await import("@/services/auth"); const before = calls.length;
+    expect(await svc.checkBreached("Harbour-lantern-Plum-93")).toEqual({ breached: false, checked: false });
+    expect(calls.length).toBe(before); // no request to the old /auth/password/breach-range route, which the server never had
+  });
+});

@@ -28,7 +28,7 @@ import { helpRoutes } from "./helpdesk";
 import { workspaceRoutes } from "./ws/routes";
 import { v1Routes } from "./ws/apikeys";
 import { admin8Routes, stripeWebhook } from "./admin8";
-import { logFailure, logSecurityEvent, logSignInRefused } from "./errors";
+import { logFailure, logSecurityEvent, logSignInRefused, PasswordRefused, passwordRefusedMessage } from "./errors";
 import { createHmac } from "node:crypto";
 import { guardBody, ResponseLeak } from "./responseGuard";
 import { CSP_PER_HOUR, rawReports, reduceReport } from "./cspReport";
@@ -361,11 +361,16 @@ const join: H = async (d, r) => {
   const existing = await d.store.profileByEmail(email);
   let userId = existing?.id;
   if (!existing || existing.status === "Rejected") {
-    if (existing) { await d.auth.setPassword(existing.id, password); await d.store.updateProfile(existing.id, { status: "Pending", requestedAt: d.now(), person: name }); }
+    if (existing) {
+      try { await d.auth.setPassword(existing.id, password); }
+      catch (e) { if (!(e instanceof PasswordRefused)) throw e; await joinPasswordRefused(d, r, e, email, tenantId, policy.company, "join"); return { status: 202 }; }
+      await d.store.updateProfile(existing.id, { status: "Pending", requestedAt: d.now(), person: name });
+    }
     else {
       // EDGE-2: a second, simultaneous request for the same new email (a double tap) finds the account the first one just made, and answers the same
       try { userId = await d.auth.createUser(email, password, name); await d.store.insertProfile({ id: userId, email, person: name, status: "Pending", requestedAt: d.now() }); }
       catch (e) {
+        if (e instanceof PasswordRefused) { await joinPasswordRefused(d, r, e, email, tenantId, policy.company, "join"); return { status: 202 }; } // GAP-075: nothing was created
         const now = await d.store.profileByEmail(email);
         // the account exists but its profile is still being written by the other request (or an earlier attempt left an auth user without a
         // profile, which the operator sees in the log): the person gets the same answer as always
@@ -388,13 +393,31 @@ async function joinByInvite(d: Deps, r: Req, i: { name: string; email: string; p
   const existing = await d.store.profileByEmail(i.email);
   if (existing && (await d.dir.platformRole(existing.id))) return;
   let userId: string; let who = i.name;
-  if (existing?.status === "Active") {
-    const t = await d.auth.signInWithPassword(i.email, i.password); if (!t || t.userId !== existing.id) return;
-    await d.auth.signOut(t); userId = existing.id; who = existing.person;
-  } else if (existing) { userId = existing.id; await d.auth.setPassword(userId, i.password); await d.store.updateProfile(userId, { person: i.name }); }
-  else { userId = await d.auth.createUser(i.email, i.password, i.name); await d.store.insertProfile({ id: userId, email: i.email, person: i.name, status: "Pending", requestedAt: d.now() }); }
+  try {
+    if (existing?.status === "Active") {
+      const t = await d.auth.signInWithPassword(i.email, i.password); if (!t || t.userId !== existing.id) return;
+      await d.auth.signOut(t); userId = existing.id; who = existing.person;
+    } else if (existing) { userId = existing.id; await d.auth.setPassword(userId, i.password); await d.store.updateProfile(userId, { person: i.name }); }
+    else { userId = await d.auth.createUser(i.email, i.password, i.name); await d.store.insertProfile({ id: userId, email: i.email, person: i.name, status: "Pending", requestedAt: d.now() }); }
+  } catch (e) {
+    // GAP-075: the password was refused before anything changed; the invitation stays open
+    if (!(e instanceof PasswordRefused)) throw e;
+    await joinPasswordRefused(d, r, e, i.email, inv.tenantId, (await d.dir.joinPolicy(inv.tenantId)).company, "invite"); return;
+  }
   const done = await d.dir.acceptInvitation(inv.tenantId, userId, inv.id, d.now(), entry(d, r, { name: `${who} (not signed in)`, id: userId, tenantId: inv.tenantId }, "member.invitation.accepted", `${who} <${i.email}> as ${inv.role}`));
   if (done && existing?.status !== "Active") { await d.auth.confirmUser(userId); await d.store.updateProfile(userId, { status: "Active", decidedBy: "Invitation", reason: "Accepted an invitation" }); }
+}
+/** GAP-075: Supabase Auth refused the password chosen on a request to join or an invitation (with leaked-password protection on: found in breach
+ *  data). The answer stays the same 202, so company codes, accounts and invitations cannot be probed with it; the person is told by email,
+ *  which only the address's owner reads, and asks again with another password. Nothing was created or changed. */
+async function joinPasswordRefused(d: Deps, r: Req, e: PasswordRefused, email: string, tenantId: string, company: string, via: "join" | "invite"): Promise<void> {
+  logSecurityEvent({ event: e.breached ? "auth.password.breached" : "auth.password.refused", route: "POST auth/join-requests", ip: r.ip, status: 202, subject: subjectOf(d, email) }, d.now());
+  await sendMail(d, email, { t: "password-refused", via, company: company || "This company", breached: e.breached }, { tenantId, actor: via === "join" ? "Selvara (request to join)" : "Selvara (invitation)", ip: r.ip });
+}
+/** GAP-075: the same refusal on a reset or a change, where the person has already proved who they are: they are told at once (400). */
+function passwordRefusedAnswer(d: Deps, r: Req, e: PasswordRefused, route: string, userId: string): Res {
+  logSecurityEvent({ event: e.breached ? "auth.password.breached" : "auth.password.refused", route, ip: r.ip, status: 400, userId }, d.now());
+  return err(400, passwordRefusedMessage(e));
 }
 const resetRequest: H = async (d, r) => {
   const email = norm(r.body.email); if (!isEmail(email)) return err(400, "Enter a valid work email address.");
@@ -432,7 +455,9 @@ const resetDo: H = async (d, r) => {
   const second = (/^\d{6}$/.test(code) && (await d.auth.verifyTotp(rec.t, factor, code))) || (await redeemRecovery(d, rec.userId, code)) >= 0;
   if (!second) { await d.store.kvSet("resetTries", rec.used, tries + 1, RESET.TTL_MS * 4); return err(400, tries + 1 >= RESET.CODE_TRIES ? "Too many wrong codes. Ask for a new link." : "That code is not correct."); }
   const pw = checkPassword(s(r.body.password, 1024), { email: p.email, name: p.person }); if (!pw.ok) return err(400, pw.errors[0] || "Choose a stronger password.");
-  await d.auth.setPassword(p.id, s(r.body.password, 1024)); await d.store.kvSet("resetUsed", rec.used, 1, 24 * 60 * MIN); await d.store.kvDel("resetReq", p.id);
+  try { await d.auth.setPassword(p.id, s(r.body.password, 1024)); }
+  catch (e) { if (e instanceof PasswordRefused) return passwordRefusedAnswer(d, r, e, "POST auth/password/reset", p.id); throw e; } // the link stays usable
+  await d.store.kvSet("resetUsed", rec.used, 1, 24 * 60 * MIN); await d.store.kvDel("resetReq", p.id);
   await d.auth.signOut(rec.t);
   let ended = 0; for (const x of await d.store.sessionsOf(p.id)) if (!x.revokedAt) { ended++; await d.store.updateSession(x.idHash, { revokedAt: d.now(), revokedWhy: "Password reset" }); }
   await d.store.kvDel("lock", p.email);
@@ -503,7 +528,9 @@ const changePassword = signed(async (d, r, { s: me, p, a }) => {
   await d.auth.signOut(res);
   const next = s(r.body.next, 1024); const pw = checkPassword(next, { email: p.email, name: p.person }); if (!pw.ok) return err(400, pw.errors[0] || "Choose a stronger password.");
   if (next === s(r.body.current, 1024)) return err(400, "Choose a password you are not using now.");
-  await d.auth.setPassword(p.id, next); await d.store.kvSet("reauth", me.idHash, d.now(), REAUTH_MS); await d.store.kvDel("resetReq", p.id); // SEC-17: outstanding reset links die
+  try { await d.auth.setPassword(p.id, next); }
+  catch (e) { if (e instanceof PasswordRefused) return passwordRefusedAnswer(d, r, e, "POST me/password", p.id); throw e; } // nothing changed
+  await d.store.kvSet("reauth", me.idHash, d.now(), REAUTH_MS); await d.store.kvDel("resetReq", p.id); // SEC-17: outstanding reset links die
   let ended = 0; for (const x of await d.store.sessionsOf(p.id)) if (!x.revokedAt && x.idHash !== me.idHash) { ended++; await d.store.updateSession(x.idHash, { revokedAt: d.now(), revokedWhy: "Password changed" }); }
   await notify(d, p.id, `Your password was changed${ended ? ` and ${ended} other session${ended === 1 ? " was" : "s were"} signed out` : ""}. If this was not you, reset it now.`);
   await audit(d, r, actorOf(p, a), "auth.password.changed", "Password changed after re-entering the current one"); return ok();

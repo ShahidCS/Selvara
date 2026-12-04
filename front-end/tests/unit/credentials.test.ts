@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { POLICY, checkPassword, containsContext, isCommon, isTrivial } from "@/lib/credentials";
+import { POLICY, TOO_LONG_BYTES_MSG, checkPassword, containsContext, isCommon, isTrivial } from "@/lib/credentials";
 
 const ctx = { email: "jordan.avery@acme-widgets.example", name: "Jordan Avery", company: "Acme Widgets" };
 
@@ -9,15 +9,36 @@ describe("checkPassword length", () => {
     expect(checkPassword("Xq7!mR2vLp4").errors.join(" ")).toMatch(/at least 12/);
     expect(checkPassword("Xq7!mR2vLp4z").ok).toBe(true);
   });
-  it("accepts 128 and rejects 129 characters", () => {
+  it("accepts 72 and rejects 73 characters", () => {
     const base = "plum-orbit-violet-anchor ";
-    let pw = ""; while (pw.length < 129) pw += base;
+    let pw = ""; while (pw.length < 73) pw += base;
     const exact = pw.slice(0, POLICY.maxLength);
-    expect(Array.from(exact).length).toBe(128);
-    expect(checkPassword(exact).errors.join(" ")).not.toMatch(/at most/);
+    expect(Array.from(exact).length).toBe(72);
+    expect(checkPassword(exact).errors.join(" ")).not.toMatch(/at most|too long/);
     const over = exact + "x";
     expect(checkPassword(over).ok).toBe(false);
-    expect(checkPassword(over).errors.join(" ")).toMatch(/at most 128/);
+    expect(checkPassword(over).errors.join(" ")).toMatch(/at most 72/);
+  });
+  // GAP-075 follow-up: Supabase Auth refuses a password over 72 bytes (bcrypt), measured on the value as typed
+  it("refuses more than 72 bytes in UTF-8 even within 72 characters, and says why", () => {
+    expect(POLICY.maxBytes).toBe(72);
+    const cjk = "雪山湖森林風鳥花月星海雲雨光影竹松梅桜川谷岩峰道"; // 24 characters of 3 bytes each: 72 bytes exactly
+    expect(new TextEncoder().encode(cjk).length).toBe(72);
+    expect(checkPassword(cjk).errors).toEqual([]);
+    const cjkOver = cjk + "灯"; // 25 characters, 75 bytes
+    expect(checkPassword(cjkOver).ok).toBe(false);
+    expect(checkPassword(cjkOver).errors).toEqual([TOO_LONG_BYTES_MSG]);
+    const arabic = "سلام نور بحر قمر شمس ورد نجم غيم مطر جبل"; // 31 letters of 2 bytes and 9 spaces: 71 bytes
+    const bytes = new TextEncoder().encode(arabic).length;
+    expect(bytes).toBeLessThanOrEqual(72);
+    expect(checkPassword(arabic).errors).not.toContain(TOO_LONG_BYTES_MSG);
+    expect(checkPassword(arabic + " بيت دار وقت").errors).toContain(TOO_LONG_BYTES_MSG);
+    const emoji = "🦊🌵🚲🍋🎻🧭🪁🍄🛶🔭🎲🥁🐙🌻🍉🎈🪀🦉"; // 18 emoji of 4 bytes: 72 bytes
+    expect(new TextEncoder().encode(emoji).length).toBe(72);
+    expect(checkPassword(emoji).errors).not.toContain(TOO_LONG_BYTES_MSG);
+    expect(checkPassword(emoji + "🐝").errors).toContain(TOO_LONG_BYTES_MSG);
+    // more than 72 characters gets the character message only, not both
+    expect(checkPassword("é".repeat(73)).errors.filter((e) => /at most|too long/.test(e))).toEqual(["Use at most 72 characters."]);
   });
   it("short-circuits absurdly long input", () => {
     expect(checkPassword("a".repeat(5000)).ok).toBe(false);

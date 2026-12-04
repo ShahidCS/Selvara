@@ -37,12 +37,12 @@ test.describe("password policy on /auth", () => {
     });
   }
 
-  test("policy copy states 12 to 128 characters and the field does not truncate silently", async ({ browser }, ti) => {
+  test("policy copy states 12 to 72 characters and the field does not truncate silently", async ({ browser }, ti) => {
     const { s, pw } = await setup(browser, ti);
     await expect(s.page.locator("main")).toContainText(/12/);
-    await expect(s.page.locator("main")).toContainText(/128/);
+    await expect(s.page.locator("main")).toContainText(/72/);
     const max = await pw.getAttribute("maxlength");
-    expect(max === null || Number(max) >= 128).toBe(true);
+    expect(max === null || Number(max) > 72).toBe(true); // over-long values get an error, never a silent cut
     await s.close();
   });
 });

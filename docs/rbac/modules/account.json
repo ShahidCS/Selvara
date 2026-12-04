@@ -18,7 +18,7 @@
         "email",
         "person (name, NFC, no markup)",
         "status (Pending, Active, Rejected, Erased)",
-        "password (held by Supabase Auth; 12-128 characters, common, trivial and personal values refused)"
+        "password (held by Supabase Auth; 12-72 characters and at most 72 bytes, common, trivial and personal values refused)"
       ],
       "ownedBy": "the person"
     },
@@ -1119,22 +1119,32 @@
       "id": "GAP-075",
       "title": "The breached-password check is not implemented on the server",
       "category": "Not implemented",
-      "description": "CONTROLS AUTH-11 said production refuses breached passwords through a k-anonymity range lookup run by the server. The production browser calls GET /auth/password/breach-range/<prefix>, which no server route answers, so the call fails and the screen does not block; the server only checks the bundled common-password list. SUPABASE.md notes Supabase's own leaked-password protection is a paid-plan feature not yet in use. Owner's decision (security batch 4): the check will be provided by Supabase leaked-password protection (a Pro plan feature), switched on before go-live; until then CONTROLS AUTH-11 says the breached-password check is not active, and the go-live list in SUPABASE.md section 6 carries the item.",
+      "description": "CONTROLS AUTH-11 said production refuses breached passwords through a k-anonymity range lookup run by the server. The production browser called GET /auth/password/breach-range/<prefix>, which no server route answers, so the call failed and the screen did not block; the server only checks the bundled common-password list. Owner's decision (security batch 4): the check is Supabase leaked-password protection (a Pro plan feature), switched on before go-live. Supabase runs it when the server sets a password, on the admin calls Selvara uses for join, invitation, reset and change. Since this finding was recorded, the server answers that refusal instead of failing with a 500: a reset or a change gets a 400 that says the password has appeared in a data breach, and a request to join or an invitation keeps its one 202 answer and the person is told by email. The browser no longer calls the missing route. Still open: until the protection is switched on in the production project, breached passwords are not refused.",
       "evidence": [
         {
-          "file": "front-end/src/services/auth.ts",
-          "find": "/auth/password/breach-range/${prefix}",
-          "what": "browser calls a route the server does not have"
+          "file": "front-end/src/server/supabase.ts",
+          "find": "throw passwordRefusal(error) ?? upstream(\"auth.set-password\", error)",
+          "what": "Supabase's weak-password refusal becomes a PasswordRefused"
         },
         {
           "file": "front-end/src/server/core.ts",
-          "find": "\"GET auth/password/reset/:token\": resetCheck",
-          "what": "the server's auth/password routes (no breach-range route)"
+          "find": "async function joinPasswordRefused(",
+          "what": "join and invitation: the same 202, the person told by email"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "function passwordRefusedAnswer(",
+          "what": "reset and change: a 400 that says why"
+        },
+        {
+          "file": "front-end/src/services/auth.ts",
+          "find": "async () => ({ breached: false, checked: false })",
+          "what": "no lookup from the browser"
         },
         {
           "file": "docs/security/CONTROLS.md",
           "find": "**The breached-password check is not active in production yet** (GAP-075)",
-          "what": "documented control, corrected: not active until Supabase leaked-password protection is on"
+          "what": "documented control: not active until Supabase leaked-password protection is on"
         },
         {
           "file": "docs/guides/SUPABASE.md",
@@ -1143,7 +1153,7 @@
         }
       ],
       "risk": "M",
-      "recommendation": "Decided: enable Supabase leaked-password protection in the production project before go-live (SUPABASE.md section 6), then mark this fixed; AUTH-11 is corrected to say the check is not active until then."
+      "recommendation": "Decided: switch on Supabase leaked-password protection in the production project before go-live (SUPABASE.md section 6), test it on staging, then mark this fixed. The code that answers its refusal is in place."
     },
     {
       "id": "GAP-076",

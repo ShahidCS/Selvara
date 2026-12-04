@@ -15,7 +15,7 @@ export function emailState(raw: string, force: boolean): EmailState {
 }
 export const emailMessage = (raw: string) => (raw.trim().indexOf("@") < 0 ? "Enter your work email address." : "Enter a valid email address (e.g. name@company.example).");
 
-import { POLICY, checkPassword, normalisePassword, type PwContext } from "@/lib/credentials";
+import { POLICY, TOO_LONG_BYTES_MSG, checkPassword, normalisePassword, type PwContext } from "@/lib/credentials";
 
 /** Credential rules shown to the user (ASVS 2.1 / NIST 800-63B): length, not breached/common, not containing your details. No composition rules. */
 export type RuleKey = "len" | "common" | "ctx";
@@ -24,7 +24,7 @@ export interface PwState { rules: PwRule[]; match: boolean; score: 0 | 1 | 2 | 3
 /** `breached` is the async service result (advisory in mock mode: the local blocklist is already part of checkPassword). */
 export function pwState(v: string, c: string, ctx: PwContext, breached: boolean): PwState {
   const r = checkPassword(v, ctx); const n = Array.from(normalisePassword(v)).length; const empty = !v;
-  const lenOk = n >= POLICY.minLength && n <= POLICY.maxLength;
+  const lenOk = n >= POLICY.minLength && n <= POLICY.maxLength && !r.errors.includes(TOO_LONG_BYTES_MSG);
   const hasCommon = r.errors.some((e) => e.startsWith("This password is on") || e.startsWith("Avoid repeated"));
   const hasCtx = r.errors.some((e) => e.startsWith("Do not include"));
   const rules: PwRule[] = [

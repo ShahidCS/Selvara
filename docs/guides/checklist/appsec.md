@@ -21,7 +21,7 @@ The board is stricter than the portal in the places below. Portal behaviour was 
 
 | # | Topic | Board value | Portal value | Source |
 |---|---|---|---|---|
-| 1 | Password policy / breach check | Breached-password check at sign-up and change (group 3) | Resolved: min 12, up to 128, no composition rules, Unicode allowed, blocklist plus `checkBreached` service (mock local; real k-anonymity via backend) | `checklist/auth.md` |
+| 1 | Password policy / breach check | Breached-password check at sign-up and change (group 3) | Resolved: min 12, up to 72 characters and 72 bytes, no composition rules, Unicode allowed, blocklist. Breached passwords: Supabase leaked-password protection, switched on before go-live; its refusal is answered on every path that sets a password (GAP-075) | `checklist/auth.md` |
 | 2 | Sign-in lockout | 5 failures per 15 min then 15-min pause; bot check from the 3rd; IP 20/min, >50 distinct emails/hour blocks IP | No lockout, no counter, no bot check (demo gallery) | `checklist/auth.md` |
 | 3 | MFA verification | Single use, 30-second window, 5 attempts per pending sign-in, 30/min per IP; pending sign-in cancelled | Not enforced; OTP field is a demo | `checklist/auth.md` |
 | 4 | MFA reset approval | Identity check plus second approver, audited | Four-eyes in the admin console, name-based comparison; requester may Reject own request; Team console has no second approver for company admins (board-internal inconsistency too) | `checklist/mfa.md`, `checklist/team.md` |

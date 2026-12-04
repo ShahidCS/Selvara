@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { anchorCheck, headCheck, type ChainCheck, type ExpectedHead } from "@/lib/auditHead";
 import { randomId, sha256Hex } from "./crypto";
 import { chainFree } from "./connGuard";
+import { PasswordRefused } from "./errors";
 import type { AuthProvider, NoticeRow, PasskeyRow, Profile, RecoveryRow, SessionRow, Store, AuditRow } from "./types";
 
 const ZERO = "0".repeat(64);
@@ -20,6 +21,13 @@ type MFactor = { id: string; secret: string; verified: boolean; lastStep: number
 interface MUser { id: string; email: string; salt: string; hash: string; confirmed: boolean; factors: MFactor[]; banned?: boolean; name?: string }
 export class MemoryAuth implements AuthProvider {
   constructor(private now: () => number = Date.now) {}
+  /** GAP-075: Supabase Auth's password checks when a password is set, as the real service runs them: longer than 72 bytes is refused (bcrypt), and
+   *  with leaked-password protection on, a password in breach data is refused as "pwned". Tests put the breached passwords here. */
+  breached = new Set<string>();
+  private passwordCheck(password: string) {
+    if (new TextEncoder().encode(password).length > 72) throw new Error("Password cannot be longer than 72 characters"); // as Supabase Auth
+    if (this.breached.has(password)) throw new PasswordRefused(["pwned"]);
+  }
   users = new Map<string, MUser>(); tokens = new Map<string, { userId: string; recovery: boolean; aal2?: boolean }>(); outbox: { email: string; token: string }[] = [];
   private byEmail(e: string) { return [...this.users.values()].find((u) => u.email === e); }
   private tok(userId: string, recovery = false) { const access = randomId(16), refresh = randomId(16); this.tokens.set(access, { userId, recovery }); return { access, refresh }; }
@@ -54,9 +62,9 @@ export class MemoryAuth implements AuthProvider {
   async listTotp(userId: string) { return (this.users.get(userId)?.factors ?? []).filter((f) => f.verified).map((f) => ({ id: f.id, label: f.label, createdAt: f.createdAt })); }
   async removeTotp(userId: string, factorId: string) { const u = this.users.get(userId); if (u) u.factors = u.factors.filter((f) => f.id !== factorId); }
   async signOut(t: { access: string }) { this.tokens.delete(t.access); }
-  async createUser(email: string, password: string, _person?: string) { void _person; if (this.byEmail(email)) throw new Error("A user with this email address has already been registered"); /* as Supabase Auth */ const id = crypto.randomUUID(); /* a uuid, as Supabase Auth issues */ const salt = randomId(8); const u: MUser = { id, email, salt, hash: "", confirmed: false, factors: [] }; this.users.set(id, u); /* reserved before any await: the email is unique at once, as in Supabase */ u.hash = await sha256Hex(salt + password); return id; }
+  async createUser(email: string, password: string, _person?: string) { void _person; this.passwordCheck(password); if (this.byEmail(email)) throw new Error("A user with this email address has already been registered"); /* as Supabase Auth */ const id = crypto.randomUUID(); /* a uuid, as Supabase Auth issues */ const salt = randomId(8); const u: MUser = { id, email, salt, hash: "", confirmed: false, factors: [] }; this.users.set(id, u); /* reserved before any await: the email is unique at once, as in Supabase */ u.hash = await sha256Hex(salt + password); return id; }
   async confirmUser(id: string) { const u = this.users.get(id); if (u) u.confirmed = true; }
-  async setPassword(id: string, password: string) { const u = this.users.get(id); if (u) u.hash = await sha256Hex(u.salt + password); }
+  async setPassword(id: string, password: string) { this.passwordCheck(password); const u = this.users.get(id); if (u) u.hash = await sha256Hex(u.salt + password); }
   async sendResetEmail(email: string) { const u = this.byEmail(email); if (u) { const t = this.tok(u.id, true); this.outbox.push({ email, token: Buffer.from(JSON.stringify(t)).toString("base64url") }); } }
   async userOfRecovery(t: { access: string }) { const x = this.tokens.get(t.access); return x?.recovery ? x.userId : null; }
   async mfaEnrolled(userId: string) { return !!this.users.get(userId)?.factors.some((f) => f.verified); }

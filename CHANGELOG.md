@@ -4,6 +4,37 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Security: a breached password is answered, not a 500 (GAP-075); passwords are at most 72 bytes
+
+**GAP-075.** The owner's decision stands: the breached-password check is Supabase Auth's leaked-password protection (Pro plan), switched on before go-live. Supabase runs it when Selvara sets a password, on the admin create-user and update-user calls (checked in Supabase Auth's source). Until now Selvara turned that refusal into a 500.
+- **Now:**
+  - the Supabase adapter turns Supabase's `weak_password` refusal into a typed refusal (`server/errors.ts` `PasswordRefused`, `server/supabase.ts`);
+  - **reset and change** answer 400 with "This password has appeared in a data breach, so it can't be used. Choose a different one." Nothing changes: the reset link stays usable, sessions stay open, and there's no audit entry or notice;
+  - **a request to join or an invitation** keeps its one 202 answer, so company codes, accounts and invitations can't be probed with a breached password. Nothing is created, an invitation stays open, and the person is told by email (new template `password-refused`; the email is in the audit log as always);
+  - each refusal writes a security event (`auth.password.breached`), never with the password or the email address;
+  - the browser no longer calls `GET /auth/password/breach-range/<prefix>`, a route the server never had;
+  - Platform Security lists the breached-password check as planned, not in place.
+- **Still open:** breached passwords are refused only once the protection is switched on in the production project (`docs/guides/SUPABASE.md` section 6). GAP-075 is marked fixed then.
+
+**Passwords are at most 72 bytes (owner approval for `lib/credentials.ts`).** Supabase Auth refuses a password over 72 bytes (bcrypt), but Selvara allowed 128 characters, so a long passphrase failed with a generic error at join, reset or change. That is from Supabase Auth's source; it was not tested against a Supabase project.
+- **Now:** passwords are 12 to 72 characters and at most 72 bytes in UTF-8, measured on the value as typed.
+  - A password within 72 characters but over 72 bytes is refused before it is sent, with a message that letters with accents and other alphabets count as 2 to 4.
+  - The screens say "up to 72 characters".
+- **ASVS 2.1.2** (accept at least 64 characters) is met for basic Latin text. In other scripts the limit is 18 to 36 characters; this deviation is recorded in SOD_MATRIX section 6 for review.
+
+**Tests:**
+- unit `passwordRefused.test.ts`:
+  - join, invitation, reset and change with a breached password;
+  - the same 202 for a wrong company code;
+  - the email never holds the password;
+  - a password over 72 bytes is refused before it reaches Supabase;
+- unit `supabasePasswordRefusal.test.ts`: the adapter, with supabase-js stubbed and its real error classes;
+- `credentials.test.ts`: the 72-character and 72-byte limits, in Chinese, Arabic and emoji;
+- `authProduction.test.ts`: no breach request from the browser;
+- e2e `password.spec.ts`: the copy says 72.
+
+No migration, route, setting or dependency.
+
 ### Fixed: the sign-in page says why when a workspace page is reloaded on a session the server ended (production)
 
 - **Before:** when a page loads, the frame's first check is `GET /api/auth/session`. Its 401 doesn't go through the session-ended handler, because answers under `/auth/` are left out of it on purpose (a wrong password is a 401 too). So that check signed the tab out without keeping why. The sign-in page said why only when another early request (the top bar's notices or the tour preferences, `GET /api/me/...`) got its 401 handled first. On a real network that depends on which answer comes first.
