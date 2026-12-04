@@ -143,16 +143,18 @@ async function frameworksData(t: WsTx) {
  *  Frameworks): its name and the requirements not Met, the rows the browser's file holds. Null when the framework does not exist for them or
  *  has no requirement catalogue (no gap report is offered). */
 export async function gapReportOf(t: WsTx, fwId: string): Promise<{ name: string; gaps: number } | null> {
-  const scope = await auditorScope(t);
-  const controls = (await t.list<Control>("control")).map((x) => x.data).filter((x) => !scope || scope.controls.has(x.id));
-  const rows = requirementRows(await frameworksData(t), { controls }).filter((x) => x.fw === fwId);
+  const fws = await frameworksData(t); // an auditor: their frameworks, with mappings that name only the controls shared with them
+  // only the controls this framework's requirements map to, read by id (paging: never a list of every control)
+  const ids = [...new Set(Object.values(fws.state[fwId]?.reqCtrl ?? {}).flat())];
+  const controls = (await t.getMany<Control>("control", ids)).map((x) => x.data);
+  const rows = requirementRows(fws, { controls }).filter((x) => x.fw === fwId);
   return rows.length ? { name: String(rows[0].fwName), gaps: rows.filter((x) => x.status !== "Met").length } : null;
 }
-/** GAP-008: how many controls this person's export documents (Statement of Applicability, matrix) cover: the shared ones for an External
- *  Auditor, every control for anyone else. */
+/** GAP-008: how many controls this person's export documents (Statement of Applicability, matrix) cover: the shared ones that exist for an
+ *  External Auditor, every control for anyone else (counted, never listed). */
 export async function controlCountFor(t: WsTx): Promise<number> {
   const scope = await auditorScope(t);
-  return scope ? (await t.list<Control>("control")).filter((x) => scope.controls.has(x.id)).length : (await t.list("control")).length;
+  return scope ? (await t.getMany("control", [...scope.controls])).length : t.count("control");
 }
 /** A test exists for an auditor only when it supports a control in their scope. */
 const testInScope = (s: AuditorScope | null, x: Test) => !s || x.controls.some((id) => s.controls.has(id));

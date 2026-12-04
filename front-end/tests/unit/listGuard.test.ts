@@ -56,7 +56,6 @@ const TO_MIGRATE: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   },
   "src/server/ws/reports.ts": { risk: 1, control: 1, "access-review": 1, grant: 1, vendor: 1, issue: 1 }, // display: generated report figures
   "src/server/ws/risk.ts": { risk: 1, "risk-snapshot": 1 }, // display: the register and its snapshots
-  "src/server/ws/routes.ts": { control: 1 }, // display: the number of controls in an export's audit entry
   "src/server/ws/trust.ts": {
     answer: 2, vendor: 1, control: 1, "trust-activity": 1, "trust-history": 1, // display: the page and the admin view
     "trust-request": 2, // display: requests, a member's own requests
@@ -132,7 +131,7 @@ describe("paging phase 0: the static guard on the store's list", () => {
     expect(violations(add({ kind: "kb-doc" }))).toEqual([]); // a small kind is fine
   });
   it("fails when an allowlisted call is gone, so the list always says what is left", () => {
-    expect(violations(calls.filter((c) => !(c.file === "src/server/ws/routes.ts" && c.kind === "control")))).toEqual(["src/server/ws/routes.ts: 0 list(s) of \"control\" left, 1 listed — lower or remove the allowlist entry"]);
+    expect(violations(calls.filter((c) => !(c.file === "src/server/ws/issues.ts" && c.kind === "issue")))).toEqual(["src/server/ws/issues.ts: 0 list(s) of \"issue\" left, 1 listed — lower or remove the allowlist entry"]);
     expect(violations(calls, { ...TO_MIGRATE, "src/server/ws/x.ts": { fw: 1 } })).toContain("src/server/ws/x.ts: \"fw\" is a small kind and needs no allowlist entry");
   });
   it("every small kind says why it stays small", () => {

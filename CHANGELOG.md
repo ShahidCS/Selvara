@@ -39,6 +39,7 @@ Four Low findings where the server recorded an export, or served a read, outside
 **Tests:**
 - unit `lowBatch2.test.ts` (6): the board pack refusal; the server's gap count, checked against the server-built requirements export for the same person (an admin and an auditor); the scoped control counts and the identical answers for a hidden and a missing control; the snapshot refusal on both routes, with nothing recorded; the screen's reason;
 - `ws-group1.test.ts` and `ws-group3.test.ts` updated for the new answers (404 for an unknown framework or control; 403 for an auditor's board pack);
+- `listGuard.test.ts`: the export entries read controls by id or count them, never list them all, so the `routes.ts` allowlist entry for controls is removed (the guard's own example moves to Issues);
 - e2e (production screens) `e2e/api/low-batch2.api.spec.ts` (2):
   - the gap entry's count equals the rows in the file the browser downloaded;
   - an Owner's Download is disabled with the reason, and a Company Admin downloads the snapshot.
