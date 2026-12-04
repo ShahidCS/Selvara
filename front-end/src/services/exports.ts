@@ -15,7 +15,7 @@ import {
 } from "@/lib/exportDatasets";
 import {
   EXPORT_MAX_BYTES, EXPORT_MAX_ROWS, EXPORT_MODULES, EXPORT_MODULE_IDS, EXPORT_TOO_LARGE, EXPORT_UNBLOCK_KIND, exportTooManyBytesMsg, exportTooManyRowsMsg, STEP_UP_FAILED_MSG, STEP_UP_NEEDED_MSG, STEP_UP_REQUIRED, STEP_UP_TTL_MS, baseRoleOf, canExportModule, exportChange, exportFileName, exportPurpose,
-  exportRoleChoices, exportRolesInput, exportRolesOf, rolesText, DEFAULT_EXPORT_ROLES, type ExportSettings,
+  exportRoleChoices, exportRolesInput, exportRolesOf, rolesText, defaultExportRoles, type ExportSettings,
 } from "@/lib/exportPolicy";
 import { REASON_MIN } from "@/lib/rules";
 import { getActor, isSamePerson, SodError } from "@/lib/sod";
@@ -253,7 +253,7 @@ export interface StepUpRow { id: string; label: string; module: string; moduleLa
 export interface ExportSettingsView { modules: ExportModuleRow[]; stepUp: StepUpRow[]; requests: ExportRequestRow[]; /** phase 3c-1c */ flags: FlagRow[]; blocks: FlagBlocksView }
 const me = () => getActor();
 const demoView = (): ExportSettingsView => ({
-  modules: EXPORT_MODULES.map((m) => ({ id: m.id, label: m.label, roles: exportRolesOf(demoSettings, m.id), choices: exportRoleChoices(m.id), defaults: exportRolesOf({ [m.id]: [...DEFAULT_EXPORT_ROLES] }, m.id) })),
+  modules: EXPORT_MODULES.map((m) => ({ id: m.id, label: m.label, roles: exportRolesOf(demoSettings, m.id), choices: exportRoleChoices(m.id), defaults: exportRolesOf({ [m.id]: [...defaultExportRoles(m.id)] }, m.id) })),
   stepUp: STEP_UP_ITEMS.map((x) => ({ id: x.id, label: x.label, module: x.module, moduleLabel: EXPORT_MODULES.find((m) => m.id === x.module)?.label ?? x.module, on: needsStepUp(demoStepUp, x.id), byDefault: x.byDefault })),
   requests: demoRequests.slice().reverse().map((x) => ({ id: x.id, kind: x.kind, title: x.kind === "unblock" ? unblockTitle(x.scope, x.person) : x.kind === "relax" ? `No step-up for ${stepUpLabels(x.removed ?? [])}` : `Let ${rolesText(x.added)} export ${EXPORT_MODULES.find((m) => m.id === x.module)?.label}`, requestedBy: x.requestedBy, status: x.status, createdAt: x.at, module: x.module,
     mine: x.requestedBy === me().name, block: x.requestedBy === me().name ? "You asked for this: another company admin decides." : me().base !== "admin" ? "Only a company admin decides." : x.kind === "unblock" && isSamePerson(x.person, me().name) ? "This block is on your own exports: another company admin decides." : null })),

@@ -32,6 +32,7 @@ import { loadTourPrefs, resetTourPrefs, shouldAutoStart, useTourPrefs } from "@/
 import { useLargeText } from "@/hooks/useLargeText";
 import { useOnline } from "@/hooks/useOnline";
 import { PageBoundary } from "./PageBoundary";
+import { canUseAi } from "@/lib/aiUse";
 
 /** Demo: the browser checks its session (expiry, ended elsewhere) when the frame mounts and every 30 seconds. A8: the page and any open form
  *  are read BEFORE the check, so they can be kept if the session turns out to have ended; the sign-in page then says why, and the same person
@@ -171,7 +172,7 @@ function Frame({ children }: { children: ReactNode }) {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); L.openPalette(); }
       else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "b") { e.preventDefault(); appStore.set((x) => ({ collapsed: !x.collapsed })); persist(); }
-      else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") { if (modAllowed(appStore.get().role, "ws", "assistant")) { e.preventDefault(); setModState("assistant.from", window.location.pathname); go("/ws/assistant"); } }
+      else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") { if (canUseAi(appStore.get().role)) { e.preventDefault(); setModState("assistant.from", window.location.pathname); go("/ws/assistant"); } }
       else if ((e.metaKey || e.ctrlKey) && e.key === "/") { e.preventDefault(); openShortcuts(L); }
       else if (e.key === "Escape" && appStore.get().mobOpen) appStore.set({ mobOpen: false });
     };

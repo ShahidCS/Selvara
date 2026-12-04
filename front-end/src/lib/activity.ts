@@ -10,7 +10,7 @@ const MANAGERS = ["admin", "owner"] as const;
 export const ACTIVITY_KINDS: Record<string, ActivityKind> = {
   control: { mod: "controls", roles: ["admin", "owner", "analyst", "auditor"], legacy: ["control.", "approval.control."] },
   test: { mod: "controls", roles: ["admin", "owner", "analyst", "auditor"], legacy: ["test."] },
-  evidence: { mod: "evidence", roles: ["admin", "owner", "auditor"], legacy: ["evidence.", "approval.evidence."] },
+  evidence: { mod: "evidence", roles: ["admin", "owner", "analyst", "auditor"], legacy: ["evidence.", "approval.evidence."] }, // GAP-013: analysts open Evidence
   /* WS4: a request's page is under My Work; its assignee (any role with My Work) sees it, the server checks the record (activity.ts). Phase 4c:
      an external auditor's own requests are under Evidence (they have no My Work), only while the request is in their live scope */
   "evidence-request": { mod: "work", alsoMod: "evidence", roles: ["admin", "owner", "analyst", "employee", "auditor"], legacy: [] },
@@ -34,7 +34,7 @@ export const ACTIVITY_KINDS: Record<string, ActivityKind> = {
   "access-review": { mod: "access", roles: MANAGERS, legacy: [] },
   commitment: { mod: "commitments", roles: MANAGERS, legacy: [] },
   incident: { mod: "commitments", roles: MANAGERS, legacy: [] },
-  agent: { mod: "assistant", roles: ["admin"], legacy: [] },
+  agent: { mod: "assistant", roles: MANAGERS, legacy: [] }, // GAP-068: an Owner decides on agents
   "api-key": { mod: "api", roles: ["admin"], legacy: [] },
   webhook: { mod: "api", roles: ["admin"], legacy: [] },
   integration: { mod: "integrations", roles: ["admin"], legacy: [] },

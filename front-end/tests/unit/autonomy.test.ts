@@ -9,7 +9,8 @@ import { ASST, createAgent, decideRun, findAgent, lowerAutonomy, raiseBlockReaso
 import { CERT, DAY_MS, certState } from "@/features/assistant/lib/autonomy";
 import { setAgentTrackRecord, TEAM_SETTINGS } from "@/services/team";
 
-/* Autonomy ladder. Personas: admin = Jordan Avery, admin2 = Casey Morgan, owner = Owen Hart, owner2 = Taylor Reed, employee = Priya Nair. No DOM. */
+/* Autonomy ladder. Personas: admin = Jordan Avery, admin2 = Casey Morgan, owner = Owen Hart, owner2 = Taylor Reed, employee = Priya Nair. No DOM.
+   GAP-068 (owner decision 13): a Company Admin asks to raise or recertify an agent; an Owner decides, lowers and rejects applied changes. */
 const as = (role: string) => appStore.set({ role });
 const reason = "Its suggestions have been accurate for weeks";
 const snapshot = JSON.parse(JSON.stringify({ agents: ASST.agents, runs: ASST.runs }));
@@ -45,31 +46,33 @@ describe("autonomy ladder", () => {
   });
   it("raises one rung with a second person's approval, never the creator's or the requester's", async () => {
     const a = await seasoned(AUTONOMY.TRACK_DEFAULT);
-    as("owner"); const r = await requestRaise(a.id, reason);
+    as("owner"); await expect(requestRaise(a.id, reason)).rejects.toThrow(/asking to raise an agent's autonomy requires admin/); // GAP-068
+    as("admin2"); const r = await requestRaise(a.id, reason);
     expect(r!.agent.autonomy).toBe("Suggests only");
-    await expect(decide(r!.approvalId, "owner")).rejects.toBeInstanceOf(SodError); // requester
+    await expect(decide(r!.approvalId, "admin2")).rejects.toBeInstanceOf(SodError); // requester
     await expect(decide(r!.approvalId, "admin")).rejects.toBeInstanceOf(SodError); // creator
     await expect(decide(r!.approvalId, "employee")).rejects.toBeInstanceOf(SodError); // role
-    await decide(r!.approvalId, "admin2");
+    await decide(r!.approvalId, "owner"); // GAP-068: an Owner decides
     expect(findAgent(a.id)!.autonomy).toBe("Acts (logged)");
     expect(getApproval(r!.approvalId)!.status).toBe("Approved");
-    expect(WS_AUDIT.some((e) => e.action === "assistant.agent.autonomy_raised" && e.target.includes("Casey Morgan"))).toBe(true);
+    expect(WS_AUDIT.some((e) => e.action === "assistant.agent.autonomy_raised" && e.target.includes("Owen Hart"))).toBe(true);
     // an agent that acts applies its changes at once
-    as("owner"); const run = await runAgent(a.id); expect(run!.suggest).toBe(false);
+    as("owner"); await expect(runAgent(a.id)).rejects.toThrow(/running an agent requires admin/);
+    as("admin2"); const run = await runAgent(a.id); expect(run!.suggest).toBe(false);
     expect(ASST.runs[0].decision).toBe("Auto-applied");
   });
   it("needs a reason and refuses a second request while one is pending", async () => {
     const a = await seasoned(AUTONOMY.TRACK_DEFAULT);
-    as("owner"); await expect(requestRaise(a.id, "short")).rejects.toBeInstanceOf(SodError);
+    as("admin2"); await expect(requestRaise(a.id, "short")).rejects.toBeInstanceOf(SodError);
     await requestRaise(a.id, reason);
     await expect(requestRaise(a.id, reason)).rejects.toThrow(/already awaiting/);
   });
   it("re-checks the record when the approval is decided", async () => {
     const a = await seasoned(AUTONOMY.TRACK_DEFAULT);
-    as("owner"); const r = await requestRaise(a.id, reason);
+    as("admin2"); const r = await requestRaise(a.id, reason);
     // a rejection lands before the approver decides
     as("admin"); await runAgent(a.id); as("owner"); await decideRun(ASST.runs[0].id, "Rejected", "Wrong owner was emailed");
-    await expect(decide(r!.approvalId, "admin2")).rejects.toThrow(/rejected/);
+    await expect(decide(r!.approvalId, "owner2")).rejects.toThrow(/rejected/);
     expect(findAgent(a.id)!.autonomy).toBe("Suggests only");
   });
   it("lowers at once, audited, and only admins or owners may", async () => {
@@ -78,7 +81,8 @@ describe("autonomy ladder", () => {
     expect(a!.autonomy).toBe("Suggests only");
     expect(WS_AUDIT.some((e) => e.action === "assistant.agent.autonomy_lowered" && e.target.includes("Owen Hart"))).toBe(true);
     await expect(lowerAutonomy("AG1")).rejects.toThrow(/lowest/);
-    as("owner"); expect(raiseBlockReason(findAgent("AG1")!)).not.toBeNull(); // climbing back needs the record again
+    as("admin"); expect(raiseBlockReason(findAgent("AG1")!)).not.toBeNull(); // climbing back needs the record again
+    as("owner"); expect(raiseBlockReason(findAgent("AG1")!)).toMatch(/requires admin/); // GAP-068: an Owner decides, a Company Admin asks
   });
 });
 
@@ -100,10 +104,10 @@ describe("track record setting", () => {
     const a = await seasoned(0);
     as("admin"); await setAgentTrackRecord(0);
     expect(raiseBlockReason(a)).toBeNull();
-    as("owner"); const r = await requestRaise(a.id, reason);
-    await expect(decide(r!.approvalId, "owner")).rejects.toBeInstanceOf(SodError);
+    as("admin2"); const r = await requestRaise(a.id, reason);
+    await expect(decide(r!.approvalId, "admin2")).rejects.toBeInstanceOf(SodError);
     await expect(decide(r!.approvalId, "admin")).rejects.toBeInstanceOf(SodError);
-    await decide(r!.approvalId, "admin2");
+    await decide(r!.approvalId, "owner");
     expect(findAgent(a.id)!.autonomy).toBe("Acts (logged)");
   });
 });
@@ -111,11 +115,11 @@ describe("track record setting", () => {
 describe("service-account agents", () => {
   it("need two different approvers to be raised", async () => {
     const a = await seasoned(AUTONOMY.TRACK_DEFAULT, false, "Service account");
-    as("owner"); const r = await requestRaise(a.id, reason);
+    as("admin2"); const r = await requestRaise(a.id, reason);
     expect(getApproval(r!.approvalId)!.needs).toBe(2);
-    await decide(r!.approvalId, "admin2");
+    await decide(r!.approvalId, "owner");
     expect(findAgent(a.id)!.autonomy).toBe("Suggests only");
-    await expect(decide(r!.approvalId, "admin2")).rejects.toBeInstanceOf(SodError); // same person twice
+    await expect(decide(r!.approvalId, "owner")).rejects.toBeInstanceOf(SodError); // same person twice
     await decide(r!.approvalId, "owner2");
     expect(findAgent(a.id)!.autonomy).toBe("Acts (logged)");
   });
@@ -156,20 +160,21 @@ describe("certification of acting agents", () => {
   });
   it("certifies a raised agent for the renewal period", async () => {
     const a = await seasoned(AUTONOMY.TRACK_DEFAULT);
-    as("owner"); const r = await requestRaise(a.id, reason); await decide(r!.approvalId, "admin2");
+    as("admin2"); const r = await requestRaise(a.id, reason); await decide(r!.approvalId, "owner");
     expect(certState(a)).toBe("valid");
     expect(Math.round((a.certifiedUntil! - Date.now()) / DAY_MS)).toBe(CERT.VALID_DAYS);
-    expect(a.certifiedBy).toBe("Casey Morgan");
+    expect(a.certifiedBy).toBe("Owen Hart");
   });
   it("recertifies with two different approvers for a service account, never the requester", async () => {
     const a = findAgent("AG1")!; // service account, in transition
-    as("owner"); await expect(requestRecertify("AG1", "short")).rejects.toBeInstanceOf(SodError);
+    as("owner"); await expect(requestRecertify("AG1", "Reviewed its last month of changes")).rejects.toThrow(/asking to recertify an agent requires admin/); // GAP-068
+    as("admin"); await expect(requestRecertify("AG1", "short")).rejects.toBeInstanceOf(SodError);
     const r = await requestRecertify("AG1", "Reviewed its last month of changes");
     await expect(requestRecertify("AG1", "Reviewed its last month of changes")).rejects.toThrow(/already awaiting/);
-    await expect(decide(r!.approvalId, "owner")).rejects.toBeInstanceOf(SodError);
-    await decide(r!.approvalId, "admin");
+    await expect(decide(r!.approvalId, "admin")).rejects.toBeInstanceOf(SodError);
+    await decide(r!.approvalId, "owner");
     expect(certState(a)).toBe("transition"); // one of two
-    await decide(r!.approvalId, "admin2");
+    await decide(r!.approvalId, "owner2");
     expect(certState(a)).toBe("valid"); expect(a.transition).toBe(false);
     expect(Math.round((a.certifiedUntil! - Date.now()) / DAY_MS)).toBe(CERT.VALID_DAYS);
     expect(WS_AUDIT.some((e) => e.action === "assistant.agent.recertified" && e.target.includes("Evidence chaser"))).toBe(true);
@@ -181,7 +186,8 @@ describe("certification of acting agents", () => {
     const a = findAgent("AG2")!; a.autonomy = "Acts (logged)"; a.certifiedUntil = Date.now() + DAY_MS;
     expect(recertBlockReason(a)).toMatch(/rejected/);
     expect(recertBlockReason(findAgent("AG3")!)).toMatch(/Only an agent that acts/);
-    as("employee"); expect(recertBlockReason(findAgent("AG1")!)).toMatch(/Only an admin or owner/);
+    as("employee"); expect(recertBlockReason(findAgent("AG1")!)).toMatch(/asking to recertify an agent requires admin/);
+    as("owner"); expect(recertBlockReason(findAgent("AG1")!)).toMatch(/asking to recertify an agent requires admin/); // GAP-068
   });
   it("clears the certification when the agent is lowered", async () => {
     as("owner"); const a = await lowerAutonomy("AG1");

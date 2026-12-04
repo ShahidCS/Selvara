@@ -29,6 +29,11 @@ export const EXPORT_MODULES: readonly ExportModule[] = [
 export const EXPORT_MODULE_IDS = EXPORT_MODULES.map((m) => m.id);
 /** Who may export by default (decision D8). */
 export const DEFAULT_EXPORT_ROLES: readonly string[] = ["admin", "owner", "auditor"];
+/** A module whose default is narrower than D8's. GAP-068 (owner decision 13): an Owner opens the AI Assistant for its decisions, so exporting
+ *  its agents stays with a Company Admin until a company widens it (a second company admin approves, as for any widening). */
+export const MODULE_DEFAULT_EXPORT_ROLES: Readonly<Record<string, readonly string[]>> = { assistant: ["admin"] };
+/** The default export roles of one module. */
+export const defaultExportRoles = (mod: string): readonly string[] => MODULE_DEFAULT_EXPORT_ROLES[mod] ?? DEFAULT_EXPORT_ROLES;
 /** The roles a company admin may give the export permission to (vendors and Trust Center viewers never export). */
 export const EXPORT_ROLES: readonly string[] = ["admin", "owner", "auditor", "analyst", "employee"];
 export const EXPORT_ROLE_LABEL: Record<string, string> = { admin: "Company Admin", owner: "Control, Policy and Risk Owner", auditor: "External Auditor", analyst: "Risk Analyst", employee: "Employee" };
@@ -67,7 +72,7 @@ export const exportRoleChoices = (mod: string) => EXPORT_ROLES.filter((r) => rol
 
 /** The roles that may export a module now, from the company's settings (default when absent); always includes the company admin. */
 export function exportRolesOf(s: ExportSettings | null | undefined, mod: string): string[] {
-  const set = Array.isArray(s?.[mod]) ? s![mod] : DEFAULT_EXPORT_ROLES;
+  const set = Array.isArray(s?.[mod]) ? s![mod] : defaultExportRoles(mod);
   const choices = exportRoleChoices(mod);
   return EXPORT_ROLES.filter((r) => r === "admin" || (set.includes(r) && choices.includes(r)));
 }

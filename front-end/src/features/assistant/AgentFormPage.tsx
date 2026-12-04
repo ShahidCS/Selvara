@@ -19,7 +19,7 @@ export function AgentFormPage() {
   const { allowLeave } = useUnsavedGuard(dirty, L);
   const ref = useRef<HTMLInputElement>(null); useEffect(() => { ref.current?.focus(); }, []);
   const back = { href: "/ws/assistant", label: "AI Assistant" };
-  if (!svc.asstCanManage(role)) return <Page title="Create agent" back={back}><Empty icon="assistant" title="You cannot do this">Only an admin or owner can create agents.</Empty></Page>;
+  if (!svc.asstCanManage(role)) return <Page title="Create agent" back={back}><Empty icon="assistant" title="You cannot do this">Only a company admin can create agents.</Empty></Page>;
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const n = clampText(name, 80);

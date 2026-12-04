@@ -154,6 +154,7 @@
     "access",
     "risk",
     "ai",
+    "assistant",
     "vendors",
     "trust",
     "questionnaires",
@@ -200,7 +201,8 @@
     "work",
     "risk",
     "issues",
-    "controls"
+    "controls",
+    "evidence"
    ]
   },
   "super2": {
@@ -225,6 +227,7 @@
     "access",
     "risk",
     "ai",
+    "assistant",
     "vendors",
     "trust",
     "questionnaires",

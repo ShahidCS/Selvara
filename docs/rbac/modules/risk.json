@@ -1498,8 +1498,8 @@
       "evidence": [
         {
           "file": "docs/security/SOD_MATRIX.md",
-          "find": "Import that updates existing ids | analyst/admin",
-          "what": "documented initiators"
+          "find": "| Risk | Import that updates existing ids | admin/owner/analyst (the roles that edit risks; GAP-036) |",
+          "what": "the matrix names the roles the server allows"
         },
         {
           "file": "front-end/src/server/ws/risk.ts",
@@ -1508,7 +1508,8 @@
         }
       ],
       "risk": "L",
-      "recommendation": "Update the matrix (or restrict the route) so they agree."
+      "recommendation": "Update the matrix (or restrict the route) so they agree.",
+      "fixed": "Unreleased (Low batch 9a: roles and documents match the code)"
     },
     {
       "id": "GAP-094",

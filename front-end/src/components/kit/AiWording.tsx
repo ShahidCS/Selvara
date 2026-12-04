@@ -4,9 +4,10 @@
    The demonstration has no model: it words the same facts with a template and says so. Either way the result is a draft for review. */
 import { useState } from "react";
 import { AIPanel, AiMark, Icon } from "@/components/ui";
-import { API_ON, modAllowed } from "@/lib/rbac";
+import { API_ON } from "@/lib/rbac";
 import { useApp } from "@/lib/store";
 import { wsPost } from "@/services/ws";
+import { canUseAi } from "@/lib/aiUse";
 
 export interface AiRecordRef { mod: string; id: string }
 type Answer = { blocked: true; message: string } | { blocked: false; text: string; model: string; records: string[] };
@@ -27,7 +28,7 @@ export function AiWording({ ask, facts, records = [], label = "Write with AI", s
   const role = useApp((s) => s.role);
   const [busy, setBusy] = useState(false); const [out, setOut] = useState<Answer | null>(null); const [err, setErr] = useState("");
   // only roles that can open the AI Assistant can ask (in production the server refuses others too)
-  if (!modAllowed(role, "ws", "assistant")) return null;
+  if (!canUseAi(role)) return null;
   const run = async () => {
     setBusy(true); setErr("");
     try {

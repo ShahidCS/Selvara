@@ -420,17 +420,18 @@
       "evidence": [
         {
           "file": "front-end/src/features/appsec/AppSecModule.tsx",
-          "find": "if (!modAllowed(role, \"ws\", \"appsec\")) {",
-          "what": "browser-only gate"
+          "find": "GAP-073 (accepted risk, owner decision): the specification (control groups, rate limits, permission matrix) is public.",
+          "what": "documented where the page is built"
         },
         {
           "file": "front-end/src/features/appsec/AppSecModule.tsx",
           "find": "import spec from \"@/features/appsec/data/appsecSpec.json\";",
-          "what": "bundled content"
+          "what": "bundled content, no company data"
         }
       ],
       "risk": "L",
-      "recommendation": "Accept and document that the specification is public, or serve it from a server route with the module gate."
+      "recommendation": "Accept and document that the specification is public, or serve it from a server route with the module gate.",
+      "fixed": "Accepted risk: documented (Low batch 9a). The Security Controls specification is public reference content shipped in the application bundle; it holds no company data or secret, so it has no server route. The role check only decides who sees the page."
     },
     {
       "id": "GAP-074",

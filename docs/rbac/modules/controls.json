@@ -1341,17 +1341,28 @@
       "evidence": [
         {
           "file": "front-end/src/features/controls/ControlDetail.tsx",
-          "find": "All mapped tests pass and current evidence is attached.",
-          "what": "the claim"
+          "find": "tests.length ? \"Every mapped test passes.\" : PASS_MANUAL_NOTE",
+          "what": "the page states the rule as built"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const PASS_MANUAL_NOTE = \"Set to Pass by hand: that needs at least one evidence item linked to this control and accepted by someone other than its owner.\";",
+          "what": "the wording, shared with the rule"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const passEvidenceBlock = (status: string, independent: number): string | null =>",
+          "what": "a manual Pass needs linked evidence accepted by someone other than the owner (GAP-091)"
         },
         {
           "file": "front-end/src/server/ws/evidence.ts",
-          "find": "export interface Evidence {",
-          "what": "no control field on evidence"
+          "find": "controls?: string[];",
+          "what": "evidence carries its control links"
         }
       ],
       "risk": "L",
-      "recommendation": "Link evidence to controls (and requests), or change the wording."
+      "recommendation": "Link evidence to controls (and requests), or change the wording.",
+      "fixed": "Unreleased (Low batch 9a: roles and documents match the code)"
     },
     {
       "id": "GAP-091",

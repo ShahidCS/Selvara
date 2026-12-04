@@ -51,3 +51,5 @@ The board is stricter than the portal in the places below. Portal behaviour was 
 * Release-gate ticks are in-memory component state, not persisted, not logged to `wsLog`, not exported, and the page says they are not evidence.
 * Search input is capped (80 chars) and only used for case-insensitive substring matching on static strings.
 * Every stricter-than-portal requirement is a backend build item; tracking them as front-end gaps would be misleading (see SPEC_BOARDS 9.3).
+
+**Low batch 9a (GAP-073, accepted risk)**: the specification is public reference content. It ships in the application bundle, which anyone can fetch, and holds no company data or secret, so it has no server route; the role check only decides who sees the page in the menu. Keep anything company-specific or secret out of `appsecSpec.json`.

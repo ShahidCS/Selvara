@@ -36,7 +36,7 @@ import { csvCell } from "@/lib/format";
 import { EXPORT_DATASETS, applyExportFilter, exportDataset, filterBlock, filterNames, filterText, type ExportFilter } from "@/lib/exportDatasets";
 import {
   EXPORT_MAX_BYTES, EXPORT_MAX_ROWS, EXPORT_MODULES, EXPORT_MODULE_IDS, EXPORT_STEPUP_RELAX_KIND, EXPORT_TOO_LARGE, EXPORT_UNBLOCK_KIND, EXPORT_WIDEN_KIND, EXPORT_WIDEN_TTL_H, canExportModule,
-  exportChange, exportFileName, exportListTooLongMsg, exportRoleChoices, exportRolesInput, exportRolesOf, exportTooManyBytesMsg, exportTooManyRowsMsg, rolesText, DEFAULT_EXPORT_ROLES,
+  exportChange, exportFileName, exportListTooLongMsg, exportRoleChoices, exportRolesInput, exportRolesOf, exportTooManyBytesMsg, exportTooManyRowsMsg, rolesText, defaultExportRoles,
 } from "@/lib/exportPolicy";
 import { STEP_UP_ITEMS, STEP_UP_IDS, needsStepUp, stepUpChange, stepUpInput, stepUpLabels, stepUpListOf } from "@/lib/exportDatasets";
 import { FILTER_SECRET_MSG, exportFilterKey, filterLooksSecret, findSecretCells, type ExportFlag } from "@/lib/exportFlags";
@@ -221,7 +221,7 @@ export function exportRoutes(h: WsHelpers) {
       await sweepApprovals(t, KINDS);
       const s = await exportSettingsOf(t); const su = await stepUpSettingsOf(t);
       return {
-        modules: EXPORT_MODULES.map((m) => ({ id: m.id, label: m.label, roles: exportRolesOf(s, m.id), choices: exportRoleChoices(m.id), defaults: exportRolesOf({ [m.id]: [...DEFAULT_EXPORT_ROLES] }, m.id) })),
+        modules: EXPORT_MODULES.map((m) => ({ id: m.id, label: m.label, roles: exportRolesOf(s, m.id), choices: exportRoleChoices(m.id), defaults: exportRolesOf({ [m.id]: [...defaultExportRoles(m.id)] }, m.id) })),
         stepUp: STEP_UP_ITEMS.map((x) => ({ id: x.id, label: x.label, module: x.module, moduleLabel: labelOf(x.module), on: needsStepUp(su, x.id), byDefault: x.byDefault })),
         requests: (await approvalsView(t, KINDS, names)).reverse(),
         ...(await flagsView(t, c.actor)), // phase 3c-1c: flagged exports and the blocks

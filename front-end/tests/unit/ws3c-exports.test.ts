@@ -290,9 +290,12 @@ describe("group B exports (phase 3c-1): integrations, API keys, webhooks, Assist
     const { jordan, casey, owen, mo } = await seed();
     for (const id of GROUP_B) { expect((await exp(id, owen)).status, id).toBe(403); expect((await exp(id, mo)).status, id).toBe(403); }
     for (const m of ["integrations", "api", "assistant", "billingws", "approvals"]) { expect(canExportModule({}, "admin", m)).toBe(true); expect(canExportModule({}, "owner", m)).toBe(false); }
-    // narrowing to "admin" is all there is; a company admin always keeps it
-    expect(body<{ modules: { id: string; roles: string[]; choices: string[] }[] }>(await call("GET", "ws/export-settings", {}, jordan.cookie)).modules.filter((m) => ["integrations", "api", "assistant", "billingws", "approvals"].includes(m.id)).map((m) => m.choices))
-      .toEqual([["admin"], ["admin"], ["admin"], ["admin"], ["admin"]]);
+    // narrowing to "admin" is all there is; a company admin always keeps it. GAP-068: an Owner opens the AI Assistant for its decisions, so
+    // a company may widen its export to Owners (a second admin approves); by default it is a Company Admin's alone
+    const mods = body<{ modules: { id: string; roles: string[]; choices: string[]; defaults: string[] }[] }>(await call("GET", "ws/export-settings", {}, jordan.cookie)).modules.filter((m) => ["integrations", "api", "assistant", "billingws", "approvals"].includes(m.id));
+    expect(mods.map((m) => m.choices)).toEqual([["admin"], ["admin"], ["admin", "owner"], ["admin"], ["admin"]]);
+    expect(mods.map((m) => m.roles)).toEqual([["admin"], ["admin"], ["admin"], ["admin"], ["admin"]]);
+    expect(mods.find((m) => m.id === "assistant")!.defaults).toEqual(["admin"]);
     const r = await setStepUp(jordan, STEP_UP_DEFAULT.filter((x) => x !== "invoices"), "Finance downloads invoices monthly");
     expect(r.status).toBe(202);
     expect(body<{ code: string }>(await exp("invoices", jordan)).code).toBe(STEP_UP_REQUIRED);

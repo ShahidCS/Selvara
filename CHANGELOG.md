@@ -44,6 +44,32 @@ Four Low findings where the server recorded an export, or served a read, outside
   - the gap entry's count equals the rows in the file the browser downloaded;
   - an Owner's Download is disabled with the reason, and a Company Admin downloads the snapshot.
 
+### Changed: roles and documents match the code (Low findings, batch 9a)
+
+Owner decision 13. Two role changes, and four Low findings where a document said something the code doesn't do:
+- **GAP-013, Evidence: Risk Analysts review evidence.** Analysts now open Evidence in production. They add, edit and version evidence, open and download its files, and see its Activity. They accept or reject evidence under the same rules as an Owner: never a contributor, never the assignee of a request the evidence answers, never a deletion decision. They can be named as a reviewer. One list of reviewers (`EVIDENCE_REVIEWER_ROLES` in `lib/rulesWs.ts`) is used by the review, the named reviewer and the reviewer of an evidence request. Company Admins keep reviewing. Analysts don't get Evidence › Requests (their requests reach them in My Work), and they don't export the table unless a company adds them (decision D8 unchanged).
+- **GAP-068, AI Assistant: Owners decide, Company Admins ask.** Owners open the AI Assistant for its decisions only:
+  - approving or rejecting its four-eyes requests (enabling an agent, raising, recertifying, an MCP grant);
+  - deciding a change an agent proposed, and rejecting a change an agent applied;
+  - lowering an agent, pausing one agent, pausing all.
+
+  A Company Admin still asks for every change and is the only role that uses the AI: Ask, Write with AI, fill with AI, the Assistant shortcut and running an agent. For an Owner the server refuses these (403), before the model is called and with nothing recorded. The Ask tab and the AI buttons aren't shown to them. A run waiting for a decision is announced to the other admins and owners. The AI Assistant's table export stays with Company Admins by default; a company can add Owners with a second admin's approval. The demonstration build follows the same split.
+- **GAP-009, Controls:** a control's Pass text no longer says evidence is attached. A Pass set by hand now reads: "Set to Pass by hand: that needs at least one evidence item linked to this control and accepted by someone other than its owner." That is the rule the server applies (GAP-091).
+- **GAP-036, Risk:** the SoD matrix now names the roles that import risk updates as the server allows: Company Admin, Owner and Risk Analyst.
+- **GAP-059, Commitments:** the checklist no longer says incidents go to the platform's log. In production the server writes them only to the company's own log.
+- **GAP-073, Security Controls (accepted risk):** the specification is public reference content in the application bundle, with no company data or secret, so it has no server route. The module's code and checklist now say so, and the gap report lists it as an accepted risk.
+
+`roles.json` changes by owner approval: the analyst gets the Evidence module, and the Owner gets the AI Assistant. The SoD matrix (sections 3, 11, 17, 18 and 20), CONTROLS ACC-22 and ACC-30, the checklists and the access-control documents are updated. Low now reads 33 open and 35 closed.
+
+**Tests:**
+- unit `lowBatch9a.test.ts` (7):
+  - an analyst reads, accepts and is named reviewer; their own evidence is refused; an employee is refused; an admin still reviews;
+  - an analyst opens evidence files (view and download, audited); an employee is refused;
+  - an Owner is refused every AI and change route, with no model call and no audit entry, and makes every decision;
+  - the screens and the demonstration follow the same split;
+- updated for the new roles: `autonomy.test.ts`, `ws-group1.test.ts`, `paging2-query.test.ts`, `ws3c-exports.test.ts`, and `files.test.ts` and `ws10-evidence-versions.test.ts` (an analyst now opens evidence files, earlier versions included);
+- e2e (production screens) `e2e/api/low-batch9a.api.spec.ts` (2): an Owner's AI Assistant has no Ask tab, Ask AI or Create agent, and Pause works; a Risk Analyst accepts evidence.
+
 ## [0.4.16] - 2026-12-04
 
 A breached password is answered instead of failing, passwords are at most 72 bytes, and the sign-in page says why after a reload on an ended session:
