@@ -26,7 +26,7 @@ import { clearNotices, refreshNotices } from "./notices";
 import { erMeta } from "./evidenceRequests";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-export interface WsMember { id: string; name: string; role: string }
+export interface WsMember { id: string; name: string; role: string; /** the signed-in person (GET ws/members) */ self?: boolean }
 /** The company's active members (owner and assignee pickers), and what the server says about optional services. */
 /** Group 4 data the screens read beside DATA: the vendor's contacts and questionnaires, what was sent to a Vendor-role member, the Trust
  *  Center's public page and the incident history. */

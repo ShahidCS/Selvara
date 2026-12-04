@@ -110,6 +110,6 @@ function RequestForm({ d, a, close }: { d: Data; a: Admin; close: () => void }) 
 
 function MfaRequests() {
   const load = useCallback(async () => (await platform.listPlatformRequests()).filter((a) => a.kind === "mfa-reset-admin"), []);
-  return <RequestsTable id="mfa-requests-api" load={load} decide={platform.decidePlatformRequest}
+  return <RequestsTable id="mfa-requests-api" load={load} decide={platform.decideMfaRequest}
     note="Only the named platform super admin decides a reset, in an elevated session; the requester may withdraw it. A request expires after 24 hours." />;
 }

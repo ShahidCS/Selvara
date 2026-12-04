@@ -749,7 +749,7 @@
         },
         {
           "file": "front-end/src/features/mfa/ApiMfa.tsx",
-          "find": "return <RequestsTable id=\"mfa-requests-api\" load={load} decide={platform.decidePlatformRequest}",
+          "find": "return <RequestsTable id=\"mfa-requests-api\" load={load} decide={platform.decideMfaRequest}",
           "what": "screen uses the generic platform decision route"
         },
         {
@@ -804,28 +804,24 @@
       "description": "The server has a staff route to withdraw an MFA reset without elevation (meant for support), but the production MFA screen sends Withdraw to the generic platform decision route, which only an elevated super admin may call. A support requester sees a Withdraw button that is always refused, so a mistaken request stays pending until the named approver rejects it or it expires.",
       "evidence": [
         {
-          "file": "front-end/src/features/mfa/ApiMfa.tsx",
-          "find": "return <RequestsTable id=\"mfa-requests-api\" load={load} decide={platform.decidePlatformRequest}",
-          "what": "MFA screen uses the platform route"
-        },
-        {
           "file": "front-end/src/services/platform.ts",
-          "find": "export const decidePlatformRequest =",
-          "what": "POST admin/approvals/:id/withdraw"
+          "find": "decision === \"withdraw\" ? post<{ status: string }>(`/admin/mfa/requests/${encodeURIComponent(id)}/withdraw`, {})",
+          "what": "Withdraw goes to the staff route"
         },
         {
-          "file": "front-end/src/server/admin.ts",
-          "find": "if (c.a.role !== \"super\") return err(403, \"Not permitted.\");",
-          "what": "changes: platform super admin only (support refused)"
+          "file": "front-end/src/features/mfa/ApiMfa.tsx",
+          "find": "decide={platform.decideMfaRequest}",
+          "what": "the MFA requests table uses it"
         },
         {
           "file": "front-end/src/server/admin8.ts",
-          "find": "const mfaWithdraw = staff(async (d, r, c) => {",
-          "what": "unused staff withdraw route"
+          "find": "\"POST admin/mfa/requests/:id/withdraw\": mfaWithdraw",
+          "what": "staff route, no elevation"
         }
       ],
       "risk": "L",
-      "recommendation": "Have the MFA screen call POST admin/mfa/requests/:id/withdraw for withdrawals (keep the elevated route for approve and reject)."
+      "recommendation": "Have the MFA screen call POST admin/mfa/requests/:id/withdraw for withdrawals (keep the elevated route for approve and reject).",
+      "fixed": "Unreleased (Low batch 1: screens match the server)"
     },
     {
       "id": "GAP-081",

@@ -6,6 +6,7 @@ import { API_ON } from "@/lib/rbac";
 import { useApp } from "@/lib/store";
 import { canActOnAccess, recertifyDemo } from "@/services/access";
 import { useTableExport } from "@/components/kit/TableExport";
+import { useMyMemberId } from "@/components/kit/MemberSelect";
 import { openBulkAssign } from "@/components/kit/BulkAssign";
 import { runBulk } from "@/services/bulk";
 import { RevokeGrantForm } from "./GrantForms";
@@ -28,10 +29,11 @@ const COLS: DTColumn<Grant>[] = [
 
 /** Grants register shared by Access > Account inventory and People > Access grants. */
 export function GrantsTable() {
-  const L = useLayer(); const role = useApp((s) => s.role); const act = API_ON && canActOnAccess(role); const history = useCanSeeActivity("grant");
+  const L = useLayer(); const role = useApp((s) => s.role); const act = API_ON && canActOnAccess(role); const history = useCanSeeActivity("grant"); const meId = useMyMemberId();
   const cols: DTColumn<Grant>[] = act || history ? [...COLS, { key: "act", header: "Actions", render: (a) => <span className="btngrp" style={{ flexWrap: "nowrap" }}>
     {history && a.id ? <button className="btn btn-ghost sm" aria-label={`Activity of ${a.user} → ${a.system}`} onClick={() => openActivity(L, "grant", String(a.id), `${a.user} → ${a.system}`)}><Icon name="log" />Activity</button> : null}
-    {act ? <button className="btn btn-ghost sm" aria-label={`Revoke ${a.user} → ${a.system}`} onClick={() => L.openModal("Revoke access", (close) => <RevokeGrantForm grant={a} close={close} />)}><Icon name="x" />Revoke</button> : null}
+    {/* GAP-042: the server refuses deciding on one's own access, so Revoke is not offered on the viewer's own grants (or before they are known) */}
+    {act && meId && a.userId !== meId ? <button className="btn btn-ghost sm" aria-label={`Revoke ${a.user} → ${a.system}`} onClick={() => L.openModal("Revoke access", (close) => <RevokeGrantForm grant={a} close={close} />)}><Icon name="x" />Revoke</button> : null}
   </span> }] : COLS;
   const systems = Array.from(new Set<string>(DATA.access.map((a: Grant) => String(a.system)))).sort();
   const statuses = Array.from(new Set<string>(DATA.access.map((a: Grant) => String(a.status)))).sort();

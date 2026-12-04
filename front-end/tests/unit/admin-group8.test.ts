@@ -204,6 +204,16 @@ describe("Admin Console MFA resets and sign-in blocks", () => {
     expect((await call("GET", "auth/session", {}, { cookie: t.jordan.cookie })).status).toBe(401); // every session ended
     expect(log("mfa.reset.approved").some((x) => x.tenantId === ACME)).toBe(true);
   });
+  it("GAP-080: support withdraws its own reset through the staff route, which the MFA screen now calls; the elevated decision route refuses it", async () => {
+    const t = await team();
+    const asked = await call("POST", "admin/mfa/requests", { userId: t.jordan.id, tenantId: ACME, checks: ["call-back", "sponsor", "id"], reason: "Lost or replaced phone", details: "Called back on the number on file", ticket: "SEC-78", named: t.ravi.id }, { cookie: t.sam.cookie });
+    expect(asked.status).toBe(202);
+    const ap = (await approvals(t.sam.cookie)).find((a) => a.kind === "mfa-reset-admin")!;
+    expect((await decide(t.sam.cookie, ap.id, "withdraw")).status).toBe(403); // what the screen used to send: elevated super admins only
+    expect((await call("POST", `admin/mfa/requests/${ap.id}/withdraw`, {}, { cookie: t.sam.cookie })).status).toBe(200);
+    expect((await approvals(t.dana.cookie)).find((a) => a.id === ap.id)!.status).toBe("Withdrawn");
+    expect(await auth.mfaEnrolled(t.jordan.id)).toBe(true); // nothing was reset
+  });
   it("lists sign-in blocks for staff and lets an elevated super admin lift one with a reason", async () => {
     const t = await team();
     const solve = async () => { // the sign-in challenge (proof of work) a browser solves after a few failures

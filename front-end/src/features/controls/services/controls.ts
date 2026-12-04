@@ -10,7 +10,7 @@ import { viaApi } from "@/services/http";
 import { demoExportGate } from "@/services/exports";
 import { wsPost } from "@/services/ws";
 import { assertNotFrozen, scoped } from "@/services/audits";
-import { attestBlock, decideExceptionBlock, exceptionStateOf, independentEvidence, manageControlsBlock, passEvidenceBlock, requestExceptionBlock, runTestsBlock, setStatusBlock, statusFromTests, ticketBlock } from "@/lib/rulesWs";
+import { attestBlock, INTEGRATION_DEACTIVATE_BLOCK, isIntegrationTest, decideExceptionBlock, exceptionStateOf, independentEvidence, manageControlsBlock, passEvidenceBlock, requestExceptionBlock, runTestsBlock, setStatusBlock, statusFromTests, ticketBlock } from "@/lib/rulesWs";
 import { API_ON } from "@/lib/rbac";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -151,7 +151,7 @@ export function runTest(id: string) {
   }, () => post<any>(`/tests/${encodeURIComponent(id)}/run`, {}));
 }
 export function deactivateTest(id: string) {
-  return viaApi(() => { guard(whyCannotManage()); DATA.tests = DATA.tests.filter((x) => x.id !== id); return true; }, () => post<boolean>(`/tests/${encodeURIComponent(id)}/deactivate`, {}));
+  return viaApi(() => { guard(whyCannotManage(), isIntegrationTest(id) ? INTEGRATION_DEACTIVATE_BLOCK : null); DATA.tests = DATA.tests.filter((x) => x.id !== id); return true; }, () => post<boolean>(`/tests/${encodeURIComponent(id)}/deactivate`, {}));
 }
 export function syncAllTests() {
   return viaApi(() => {

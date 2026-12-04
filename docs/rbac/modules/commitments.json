@@ -392,7 +392,7 @@
         },
         {
           "file": "front-end/src/server/ws/commitments.ts",
-          "find": "refuse(\"Segregation of duties: you imported this commitment, so a different admin or owner must review it.\")",
+          "find": "refuse(COMMITMENT_SELF_REVIEW_BLOCK)",
           "what": "not the importer"
         }
       ]
@@ -846,17 +846,18 @@
       "evidence": [
         {
           "file": "front-end/src/features/commitments/CommitmentsModule.tsx",
-          "find": "c.status === \"Review\" && can ?",
-          "what": "button shown without an importer check"
+          "find": "const selfReview = (c: Commitment): string | undefined =>",
+          "what": "disabled for the importer, with the reason"
         },
         {
           "file": "front-end/src/server/ws/commitments.ts",
-          "find": "if (x.byId === c.actor.id) refuse(",
-          "what": "server refusal"
+          "find": "if (x.byId === c.actor.id) refuse(COMMITMENT_SELF_REVIEW_BLOCK);",
+          "what": "the same reason from the server"
         }
       ],
       "risk": "L",
-      "recommendation": "Disable the button for the importer with the same reason text."
+      "recommendation": "Disable the button for the importer with the same reason text.",
+      "fixed": "Unreleased (Low batch 1: screens match the server)"
     },
     {
       "id": "GAP-059",

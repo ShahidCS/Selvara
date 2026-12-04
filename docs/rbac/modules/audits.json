@@ -1473,22 +1473,23 @@
       "evidence": [
         {
           "file": "front-end/src/features/audits/AuditDetail.tsx",
-          "find": "{!a.populationsFrozen ? <button className=\"btn btn-secondary sm\" onClick={freeze}>",
-          "what": "freeze button not gated on stage"
+          "find": "const manageWhy = svc.whyCannotManage() || svc.whyLocked(a);",
+          "what": "every management button is disabled with the lock reason"
         },
         {
-          "file": "front-end/src/features/audits/AuditDetail.tsx",
-          "find": "<button className=\"btn btn-secondary sm\" style={{ marginLeft: \"auto\" }} {...dis(manageWhy)} onClick={addPbc}>",
-          "what": "add request gated on role only"
+          "file": "front-end/src/services/audits.ts",
+          "find": "export const whyLocked = (a: any): string | null => (a.stage === \"Complete\" ? AUDIT_LOCKED : null);",
+          "what": "the lock reason"
         },
         {
           "file": "front-end/src/server/ws/audits.ts",
           "find": "if (rec.data.stage === \"Complete\" && !opts.whenComplete) invalid(\"This engagement is complete and locked.\");",
-          "what": "server refuses"
+          "what": "server lock"
         }
       ],
       "risk": "L",
-      "recommendation": "Disable management buttons when the stage is Complete, with the lock reason as the title."
+      "recommendation": "Disable management buttons when the stage is Complete, with the lock reason as the title.",
+      "fixed": "Unreleased (Low batch 1: screens match the server)"
     }
   ]
 }

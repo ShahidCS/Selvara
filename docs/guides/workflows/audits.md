@@ -305,4 +305,4 @@ From the [gap report](../../rbac-gap-report.md):
 | GAP-023 | Low | Open | Findings never reach Closed when remediation is done |
 | GAP-024 | Low | Open | Auditor access cannot be ended without completing the engagement |
 | GAP-025 | Medium | Fixed in v0.4.9 (#171) | Frozen populations are a label, not a lock |
-| GAP-026 | Low | Open | Management buttons stay enabled on a completed engagement |
+| GAP-026 | Low | Fixed in Unreleased (Low batch 1: screens match the server) | Management buttons stay enabled on a completed engagement |

@@ -50,7 +50,7 @@ export function AuditDetail({ id }: { id: string }) {
   if (!a || (!API_ON && role === "auditor" && !/External/.test(a.lead))) return <AuditNotFound />; // auditors only see external engagements (the API must scope per engagement)
   svc.auditInit(a);
   const canManage = auditCanManage(role);
-  const manageWhy = svc.whyCannotManage();
+  const manageWhy = svc.whyCannotManage() || svc.whyLocked(a); // GAP-026: the lock reason once complete
   const audWhy = svc.whyCannotAuditorAct(a);
   const completeWhy = svc.whyCannotComplete(a);
   const dis = (why: string | null) => ({ disabled: !!why, title: why || undefined });
@@ -129,7 +129,7 @@ export function AuditDetail({ id }: { id: string }) {
             <>
               <div className="btngrp">
                 {a.auditorAccess === "none" && (!API_ON || a.stage !== "Complete") ? <button className="btn btn-secondary sm" onClick={grant}><Icon name="ext" />Send to auditor</button> : null}
-                {!a.populationsFrozen ? <button className="btn btn-secondary sm" onClick={freeze}><Icon name="check" />Freeze populations now</button> : null}
+                {!a.populationsFrozen ? <button className="btn btn-secondary sm" {...dis(manageWhy)} onClick={freeze}><Icon name="check" />Freeze populations now</button> : null}
                 {a.auditorAccess === "granted" && a.stage !== "Complete" ? <button className="btn btn-secondary sm" {...dis(completeWhy)} onClick={end}><Icon name="check" />Complete &amp; end auditor access</button> : null}
                 {a.auditorAccess === "ended" && a.populationsFrozen ? <span className="field help" style={{ margin: 0, alignSelf: "center" }}>Engagement closed and locked.</span> : null}
               </div>
@@ -173,7 +173,7 @@ export function AuditDetail({ id }: { id: string }) {
                 <td><IrChip s={r.status} /></td><td>{r.response || "—"}</td>
                 <td className="r"><div className="btngrp" style={{ justifyContent: "flex-end" }}>
                   {r.status === "Open" ? <button className="btn btn-ghost sm" {...dis(manageWhy)} onClick={() => openRespondIr(L, id, r.id)}><Icon name="check" />Respond</button> : null}
-                  {r.status !== "Closed" ? <button className="btn btn-ghost sm" {...dis(API_ON && canManage && r.status === "Answered" ? null : audWhy)} onClick={() => attempt(L, async () => { await svc.closeInformationRequest(id, r.id); L.toast("Request closed"); bumpData(); })}><Icon name="x" />Close</button> : null}
+                  {r.status !== "Closed" ? <button className="btn btn-ghost sm" {...dis(svc.whyLocked(a) || (API_ON && canManage && r.status === "Answered" ? null : audWhy))} onClick={() => attempt(L, async () => { await svc.closeInformationRequest(id, r.id); L.toast("Request closed"); bumpData(); })}><Icon name="x" />Close</button> : null}
                 </div></td></tr>
             ))}
           </Table>

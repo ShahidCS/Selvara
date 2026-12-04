@@ -1070,22 +1070,28 @@
       "evidence": [
         {
           "file": "front-end/src/features/access/GrantForms.tsx",
-          "find": "const userId = who || myMemberId(ms);",
-          "what": "defaults to self"
+          "find": "const userId = who || ms.find((m) => m.id !== meId)?.id || \"\";",
+          "what": "the signed-in person is not offered, nor the default"
         },
         {
           "file": "front-end/src/features/access/GrantsTable.tsx",
-          "find": "Revoke ${a.user} → ${a.system}",
-          "what": "revoke on every row"
+          "find": "{act && meId && a.userId !== meId ?",
+          "what": "no Revoke on the viewer's own grants"
+        },
+        {
+          "file": "front-end/src/server/ws/routes.ts",
+          "find": "m.id === c.actor.id ? { ...m, self: true } : m",
+          "what": "the member list marks the signed-in person"
         },
         {
           "file": "front-end/src/server/ws/access.ts",
           "find": "if (who.id === me.id) refuse(\"Segregation of duties: you cannot record access for yourself.\");",
-          "what": "server refuses self"
+          "what": "the server still refuses self"
         }
       ],
       "risk": "L",
-      "recommendation": "Exclude the viewer from the person picker and hide Revoke on their own grants."
+      "recommendation": "Exclude the viewer from the person picker and hide Revoke on their own grants.",
+      "fixed": "Unreleased (Low batch 1: screens match the server)"
     },
     {
       "id": "GAP-089",

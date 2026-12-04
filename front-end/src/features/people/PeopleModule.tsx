@@ -1,7 +1,7 @@
 import { Chip, DataTable, Icon, KpiStrip, KpiTile, Page, type DTColumn, Avatar } from "@/components/ui";
 import { DATA } from "@/lib/data";
 import { useApp, useData, useModState } from "@/lib/store";
-import { canManagePeople } from "@/services/people";
+import { canManagePeople, whyCannotRequestMfaReset } from "@/services/people";
 import { GrantsTable } from "@/features/access";
 import { useGo, useRoute } from "@/lib/route";
 import { ContractorFormPage } from "./ContractorFormPage";
@@ -26,6 +26,7 @@ export default function PeopleModule() {
 function PeopleList() {
   useData();
   const go = useGo(); const resetMfa = useResetMfa();
+  const resetWhy = whyCannotRequestMfaReset(); // GAP-039: Company Admins only
   const canAct = canManagePeople(useApp((s) => s.role)); const exportPeople = useTableExport("people");
   const [v, setV] = useModState<string>("people.view", "People");
   const view = v === "Access" ? "Access" : "People";
@@ -38,7 +39,7 @@ function PeopleList() {
     { key: "device", header: "Device", value: (p) => p.device, render: (p) => p.device === "Not connected" ? <span style={{ color: "var(--muted)", fontSize: ".75rem" }}>Not connected</span> : <DeviceChip d={p.device} /> },
     { key: "mfa", header: "MFA", value: (p) => (p.mfa ? "Enrolled" : "Not enrolled"), render: (p) => (p.mfa ? <Chip cls="ok" icon="check">Enrolled</Chip> : <Chip cls="neutral" icon="dot">Not enrolled</Chip>) },
     { key: "act", header: "Actions", align: "end", locked: true, render: (p) => (canAct ? (
-      <button className="btn btn-ghost sm" data-tour="people-reset-mfa" disabled={!p.mfa || !!sodReason("self-service MFA reset is not allowed, ask another admin", p.name)} title={sodReason("self-service MFA reset is not allowed, ask another admin", p.name) || (p.mfa ? undefined : "Not enrolled in MFA, so there is nothing to reset.")} aria-label={`Reset MFA for ${p.name}`} onClick={() => resetMfa(p.id)}><Icon name="refresh" />Reset MFA</button>
+      <button className="btn btn-ghost sm" data-tour="people-reset-mfa" disabled={!!resetWhy || !p.mfa || !!sodReason("self-service MFA reset is not allowed, ask another admin", p.name)} title={resetWhy || sodReason("self-service MFA reset is not allowed, ask another admin", p.name) || (p.mfa ? undefined : "Not enrolled in MFA, so there is nothing to reset.")} aria-label={`Reset MFA for ${p.name}`} onClick={() => resetMfa(p.id)}><Icon name="refresh" />Reset MFA</button>
     ) : null) },
   ];
   const noDevices = DATA.people.every((p) => p.device === "Not connected"); // production before a device integration: nothing to score

@@ -1308,23 +1308,19 @@
       "description": "The vendor page's empty state says continuous monitoring is enabled for Critical-tier vendors and the tier cadence reads \"Annual review + continuous monitoring\", but the server never records monitoring signals (nothing is fabricated in production).",
       "evidence": [
         {
-          "file": "front-end/src/features/vendors/VendorDetail.tsx",
-          "find": "Continuous monitoring is enabled for Critical-tier vendors.",
-          "what": "claim on the vendor page"
-        },
-        {
           "file": "front-end/src/features/vendors/lib/vendors.ts",
-          "find": "Critical: \"Annual review + continuous monitoring\"",
-          "what": "cadence text"
+          "find": "export const MONITORING_ON = !API_ON;",
+          "what": "production says annual review only"
         },
         {
-          "file": "front-end/src/server/ws/vendors.ts",
-          "find": "nothing is fabricated (a vendor starts with no",
-          "what": "server starts every vendor with no monitoring signals"
+          "file": "front-end/src/features/vendors/VendorDetail.tsx",
+          "find": "Selvara does not collect monitoring signals for vendors yet.",
+          "what": "the empty state says monitoring is not available"
         }
       ],
       "risk": "L",
-      "recommendation": "Change the text to say monitoring is not available yet, or implement it."
+      "recommendation": "Change the text to say monitoring is not available yet, or implement it.",
+      "fixed": "Unreleased (Low batch 1: screens match the server)"
     },
     {
       "id": "GAP-049",

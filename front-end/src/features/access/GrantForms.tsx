@@ -1,6 +1,6 @@
 import { SelectList } from "@/components/ui";
 import { useState } from "react";
-import { MemberSelect, myMemberId, useMembers } from "@/components/kit/MemberSelect";
+import { MemberSelect, useMembers, useMyMemberId } from "@/components/kit/MemberSelect";
 import { useLayer } from "@/hooks/useLayer";
 import { uiMessage } from "@/lib/grcSod";
 import { ACCESS_LEVELS } from "@/lib/rulesWs";
@@ -12,11 +12,12 @@ function Foot({ close, busy, label, onClick }: { close: () => void; busy: boolea
   return <div className="btngrp" style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" disabled={busy} onClick={onClick}>{label}</button></div>;
 }
 export function RecordGrantForm({ close }: { close: () => void }) {
-  const L = useLayer(); const ms = useMembers();
+  const L = useLayer(); const ms = useMembers(); const meId = useMyMemberId();
   const [who, setWho] = useState(""); const [system, setSystem] = useState(""); const [level, setLevel] = useState("Read"); const [reason, setReason] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
-  const userId = who || myMemberId(ms);
+  // GAP-042: the server refuses recording access for oneself, so the signed-in person is not offered (and never the default)
+  const userId = who || ms.find((m) => m.id !== meId)?.id || "";
   const save = async () => {
-    if (busy) return; setBusy(true);
+    if (busy) return; if (!userId) { setErr("Choose the person who has this access."); return; } setBusy(true);
     try {
       const r = await wsPost<{ pending?: boolean } | undefined>("/ws/access/grants", { userId, system, level, reason }); close();
       L.toast(r?.pending ? "Privileged access: sent to a second admin or owner to approve (Requests)" : "Access recorded");
@@ -24,7 +25,7 @@ export function RecordGrantForm({ close }: { close: () => void }) {
   };
   return (
     <>
-      <MemberSelect id="rg-user" label="Person" value={userId} onChange={setWho} />
+      <MemberSelect id="rg-user" label="Person" value={userId} onChange={setWho} exclude={meId} help="You cannot record access for yourself: another admin or owner records it." />
       <div className="field"><label htmlFor="rg-sys">System</label><input className="input" id="rg-sys" maxLength={100} value={system} onChange={(e) => { setSystem(e.target.value); setErr(""); }} /></div>
       <div className="field"><label htmlFor="rg-lvl">Level</label><SelectList className="select" id="rg-lvl" value={level} onChange={(e) => setLevel(e.target.value)}>{ACCESS_LEVELS.map((x) => <option key={x}>{x}</option>)}</SelectList></div>
       <div className="field"><label htmlFor="rg-why">Where you found it (at least 10 characters)</label><textarea className="input" id="rg-why" rows={2} maxLength={300} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby="rg-err" /></div>

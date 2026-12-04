@@ -10,7 +10,7 @@ import { bumpData, useApp, useData } from "@/lib/store";
 import { useGo } from "@/lib/route";
 import { getApproval } from "@/lib/approvals";
 import { sodReason } from "@/lib/sod";
-import { TIER_CADENCE, personOnly, vFind, vInit, vInitAll, vendorCanManage } from "@/features/vendors/lib/vendors";
+import { MONITORING_ON, TIER_CADENCE, personOnly, vFind, vInit, vInitAll, vendorCanManage } from "@/features/vendors/lib/vendors";
 import * as svc from "@/features/vendors/services/vendors";
 import { WhyNot, attempt } from "@/components/kit/sodKit";
 import { openAddCert, openAddFinding, openChangeTier } from "./VendorModals";
@@ -141,7 +141,8 @@ export function VendorDetail({ id }: { id: string }) {
             <div className="card">{head("Continuous monitoring")}<div className="c-body">
               {v.monitoring.length ? v.monitoring.map((a: any, i: number) => (
                 <div key={i} className="feed-item"><span className="dot" style={{ marginTop: 5, background: a.level === "Review" ? "var(--warn-ink)" : "var(--accent)" }} /><div className="fi"><div className="ft">{a.signal}</div><div className="fm">{a.at}</div></div>{a.level === "Review" ? <Chip cls="warn" icon="alert">Review</Chip> : <Chip cls="neutral" icon="dot">Info</Chip>}</div>
-              )) : <Empty compact icon="vendors" title="No monitoring signals">Continuous monitoring is enabled for Critical-tier vendors.</Empty>}
+              )) : (MONITORING_ON ? <Empty compact icon="vendors" title="No monitoring signals">Continuous monitoring is enabled for Critical-tier vendors.</Empty>
+                : <Empty compact icon="vendors" title="Not available yet">Selvara does not collect monitoring signals for vendors yet. Review Critical-tier vendors at least once a year.</Empty>)}
             </div></div>
             <div className="card">{head("Discovered applications")}<div className="c-body flush" style={{ padding: 0 }}>
               {!v.apps.length ? <Empty compact icon="vendors" title="No applications discovered yet">Discovery arrives with the integrations.</Empty> : null}

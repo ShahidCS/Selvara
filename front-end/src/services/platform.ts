@@ -33,6 +33,10 @@ export const adminLink = (ref: string) => post<{ emailed?: boolean; mail?: strin
 
 export const listPlatformRequests = () => apiFetch<ApprovalItem[]>("/admin/approvals");
 export const decidePlatformRequest = (id: string, decision: "approve" | "reject" | "withdraw", reason = "") => post<{ status: string }>(`/admin/approvals/${encodeURIComponent(id)}/${decision}`, { reason });
+/** GAP-080: an MFA reset's requester withdraws it through the staff route, which needs no elevation (Platform Support may withdraw its own);
+ *  approving and rejecting stay on the elevated decision route. */
+export const decideMfaRequest = (id: string, decision: "approve" | "reject" | "withdraw", reason = "") =>
+  decision === "withdraw" ? post<{ status: string }>(`/admin/mfa/requests/${encodeURIComponent(id)}/withdraw`, {}) : decidePlatformRequest(id, decision, reason);
 
 export interface PlatformAuditEntry { seq: number; at: number; actor: string; action: string; target: string; ip: string; chainN: number | null; hash: string | null }
 export const platformAudit = () => apiFetch<{ entries: PlatformAuditEntry[]; verified: boolean; firstBad: number | null }>("/admin/audit");
