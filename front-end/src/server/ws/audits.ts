@@ -32,7 +32,9 @@ import { LOG_READ_AUDITOR_ONLY, LOG_SHARE, SNAPSHOT_READ, endOfLocalDay, frozenB
 import fwShort from "@/data/fwShort.json";
 import type { Deps } from "../types";
 import { LIB_FRAMEWORKS } from "./catalogue";
-import { err, invalid, membersOf, missing, ok, refuse, str, txt, wsRoute, type Member, type WsHelpers } from "./common";
+import { approvalsView, err, invalid, membersOf, missing, ok, refuse, str, txt, wsRoute, type Member, type WsHelpers } from "./common";
+import { ROPA_KINDS } from "@/lib/ropaRegister";
+import { ROPA_KIND, type RopaActivity } from "./ropa";
 import { createIssueIn } from "./issues";
 import type { RiskSnapshot } from "./risk";
 import { WsRefused, type Actor, type CompanyAuditEntry, type Rec, type WsTx } from "./store";
@@ -488,6 +490,10 @@ export function auditRoutes(h: WsHelpers) {
       return ok({
         entries: page.map((e) => shape(e, (id) => names.get(id) ?? "Former member")), verification: (await t.get<{ at: string; by: string; firstBad: number | null; entries: number }>("audit-verify", "last"))?.data ?? null,
         packages: (await t.list<{ id: string; at: string; by: string; entries: number; sha: string }>("audit-package")).map((x) => x.data).reverse(),
+        // GAP-072: the RoPA register's requests (ropa.ts), so an approver arriving from My Work sees them on any Audit Logs view
+        ropaApprovals: await approvalsView(t, ROPA_KINDS, names),
+        // and the register's activities by the reference each was adopted from (the log's suggested "RoPA activity" column)
+        ropa: (await t.list<RopaActivity>(ROPA_KIND)).map((x) => ({ id: x.data.id, template: x.data.template, status: x.data.status })),
       });
     });
   });

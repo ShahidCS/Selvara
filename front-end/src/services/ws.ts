@@ -18,6 +18,7 @@ import { sectionsOf } from "@/lib/trustSections";
 import { ANSWER_LIB, INCIDENT, KB_DOCS, SCHED_PACKS, STANDARD_TERMS, TRUST, TRUST_FAQ, TRUST_SUBPROC, TRUST_UPDATES } from "@/lib/trustData";
 import { API_ON, TITLE, allowedSpaces, modAllowed } from "@/lib/rbac";
 import { SERVER_KINDS } from "@/lib/rulesWs";
+import { ROPA_KINDS } from "@/lib/ropaRegister";
 import { appStore, bumpData, createStore } from "@/lib/store";
 import { clearG6, G6, g6Settings } from "@/lib/g6";
 import { clearG7, g7 } from "@/lib/g7";
@@ -40,7 +41,8 @@ export interface WsTrustPublic { company: string; chatbot: boolean; faq?: { q: s
   controls?: [string, string][]; documents?: { id: string; name: string; access: string; file: boolean; open: boolean }[]; ndaCount?: number;
   account: { company: string; nda: string; access: string[] } | null; myRequests: { resource: string; status: string; at: string }[]; subscribed: boolean }
 /** Group 5: auditors who can be given access, and the company audit log's verification and evidence packages. */
-export interface WsAuditLog { firstBad: number | null; verifiedAt: string | null; verifiedBy?: string; packages: { id: string; at: string; by: string; entries: number; sha: string }[] }
+export interface WsAuditLog { firstBad: number | null; verifiedAt: string | null; verifiedBy?: string; packages: { id: string; at: string; by: string; entries: number; sha: string }[];
+  /** GAP-072: the company's RoPA activities by the reference activity each was adopted from (the log's suggested "RoPA activity" column) */ ropa?: { id: string; template: string | null; status: string }[] }
 /** A vendor portal contact as admins and owners see them: the vendors they answer for, whether an authenticator app is set up, a pending reset. */
 export interface WsPortalContact { email: string; vendors: string[]; mfa: boolean; resetPending: string | null }
 export const g4Meta = createStore<{ contacts: { id: string; name: string }[]; vendorQs: WsVendorQ[]; /** email is set up (the vendor portal can be used) */ mail?: boolean;
@@ -126,7 +128,8 @@ const LOADERS: Record<string, (b: any) => void> = {
   auditlog(b) {
     fill(WS_AUDIT, (b.entries as any[]).slice().reverse());
     const v = b.verification; // the last verification (verifying recomputes the whole chain, so it runs only when asked)
-    g4Meta.set({ auditlog: { firstBad: v?.firstBad ?? null, verifiedAt: v?.at ?? null, verifiedBy: v?.by, packages: b.packages ?? [] } });
+    g4Meta.set({ auditlog: { firstBad: v?.firstBad ?? null, verifiedAt: v?.at ?? null, verifiedBy: v?.by, packages: b.packages ?? [], ropa: b.ropa ?? [] } });
+    setApprovals(ROPA_KINDS, b.ropaApprovals ?? []); // GAP-072: the RoPA register's requests (Audit Logs › RoPA approvals)
   },
   /** AI governance: the register (systems carry their derived lifecycle, obligations and pending markers) and discovered AI. */
   ai(b) { DATA.ai = b.systems; fill(G6.shadow, b.shadow); setApprovals(["ai.guardrail", "ai.archive"], b.approvals); },
