@@ -24,6 +24,7 @@ export const SMALL_KINDS: Readonly<Record<string, SmallKind>> = {
   "custom-test": { bound: "design", why: "custom tests an admin defines for the company API (apikeys.ts)" },
   "trust-resource": { bound: "design", why: "Trust Center documents an admin publishes, a public one only after a second admin approves (trust.ts)" },
   audit: { bound: "design", why: "audit engagements an admin or owner opens (audits.ts): a few a year" },
+  ropa: { bound: "design", why: "RoPA activities an admin adds one at a time: at most 200 not retired (ropa.ts, ROPA_MAX); a retired or discarded one stays as a record (design)" },
   "risk-party": { bound: "design", why: "interested parties of the risk register (ISO/IEC 27001 clause 4.2) an editor adds one at a time (risk.ts)" },
 };
 

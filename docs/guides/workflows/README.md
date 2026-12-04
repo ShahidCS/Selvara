@@ -70,7 +70,7 @@ Each page stands on its own and follows the same template: purpose, key objects,
 
 | Module | Route | What it is for |
 |---|---|---|
-| [Records of Processing (RoPA)](ropa.md) | — | A GDPR Article 30 Record of Processing Activities shown as a tab of the workspace Audit Logs: 17 fixed reference activities (PA-01 to PA-17) with purpose, lawful basis, subjects, data, recipients, transfers, retention a… |
+| [Records of Processing (RoPA)](ropa.md) | — | A GDPR Article 30 Record of Processing Activities, a tab of the workspace Audit Logs. |
 
 ## Every signed-in person
 
