@@ -66,8 +66,8 @@ export function makeApplicable(fwId: string, reqId: string) {
   return viaApi(() => { need(); if (clearReqNA(fwId, reqId)) { wsLog("framework.req.applicable", fwId + " " + reqId, "Control"); touchFw(); } },
     () => wsPost<void>(`/ws/frameworks/${enc(fwId)}/requirements/${enc(reqId)}/na`, { on: false }));
 }
-/** Records a gap-assessment export in the audit log (the file is built in the browser from data the person can already see). */
-export function logGapExport(name: string, gaps: number) {
-  const target = name + ", " + gaps + " gaps";
-  return viaApi(() => { wsLog("framework.gap.exported", target, "Control"); }, () => wsPost<void>("/ws/exports", { action: "framework.gap.exported", target }));
+/** Records a gap-assessment export in the audit log (the file is built in the browser from data the person can already see). Production sends
+ *  only the framework's id: the server records the name and gap count from its own records, within the person's scope (GAP-004). */
+export function logGapExport(fwId: string, name: string, gaps: number) {
+  return viaApi(() => { wsLog("framework.gap.exported", name + ", " + gaps + " gaps", "Control"); }, () => wsPost<void>("/ws/exports", { action: "framework.gap.exported", fw: fwId }));
 }

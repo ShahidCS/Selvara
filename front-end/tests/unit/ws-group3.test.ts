@@ -397,7 +397,8 @@ describe("my work and overview", () => {
     expect((await call("POST", "ws/vendor-requests", { name: "", reason: "x" }, priya.cookie)).status).toBe(400);
     expect((await call("POST", "ws/vendor-requests", { name: "Northstar Analytics", reason: "Marketing attribution", crit: "Critical" }, priya.cookie)).body).toEqual({ id: "VR-01" });
     expect((await call("POST", "ws/vendor-requests", { name: "northstar analytics", reason: "Again" }, ana.cookie)).status).toBe(400);
-    expect((await call("POST", "ws/overview/board-pack", {}, aud.cookie)).status).toBe(204);
+    expect((await call("POST", "ws/overview/board-pack", {}, aud.cookie)).status).toBe(403); // GAP-001: an auditor's Overview offers no pack
+    expect((await call("POST", "ws/overview/board-pack", {}, priya.cookie)).status).toBe(204);
     expect(log("overview.boardpack.exported")[0].cat).toBe("System");
     // the employee's figures carry no N/A reasons, names or custom requirement text
     await call("POST", "ws/frameworks/iso27001/scope", { on: true }, jordan.cookie);

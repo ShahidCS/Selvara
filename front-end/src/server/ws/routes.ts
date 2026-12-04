@@ -1,6 +1,6 @@
 /* Server-only. The workspace modules' routes (production programme), registered into core.ts's table. Each group adds its module here. */
-import { assuranceRoutes } from "./assurance";
-import { invalid, modAllowed, ok, membersOf, refuse, txt, wsRoute, type WsHelpers } from "./common";
+import { assuranceRoutes, controlCountFor, gapReportOf } from "./assurance";
+import { invalid, missing, modAllowed, ok, membersOf, refuse, txt, wsRoute, type WsHelpers } from "./common";
 import { exportRoutes } from "./exports";
 import { exportGate } from "./exportSettings";
 import { evidenceRoutes } from "./evidence";
@@ -20,7 +20,7 @@ import { vendorRoutes } from "./vendors";
 import { questionnaireRoutes } from "./questionnaires";
 import { trustRoutes } from "./trust";
 import { commitmentRoutes } from "./commitments";
-import { auditRoutes } from "./audits";
+import { auditRoutes, scopeGuard } from "./audits";
 import { aiRoutes } from "./ai";
 import { assistantRoutes } from "./assistant";
 import { apiRoutes } from "./apikeys";
@@ -53,11 +53,15 @@ export function workspaceRoutes(h: WsHelpers) {
     if (!modAllowed(c.actor.role, mod)) refuse("Not permitted.");
     if (mod === "controls") { const gate = await exportGate(d, r, c, "controls", null); if (gate) return gate; }
     await d.ws.tx(c.actor, d.now(), async (t) => {
-      // the entry's details come from the server's own records, not from the browser
+      // the entry's details come from the server's own records, read within the person's scope (GAP-008: an External Auditor's documents
+      // count the shared controls only, and a control outside their scope answers as a missing one), never from the browser
       let target: string;
-      if (action === "controls.soa.exported" || action === "controls.matrix.exported") target = `${(await t.list("control")).length} controls`;
-      else if (action === "control.workpaper.exported") { const id = txt(r.body.target, 40); if (!(await t.get("control", id))) invalid("Control not found."); target = id; }
-      else { const m = /^(.{1,160}), (\d{1,5}) gaps$/.exec(txt(r.body.target, 200)); if (!m) invalid("Unknown export."); target = `${m![1]}, ${m![2]} gaps`; }
+      if (action === "controls.soa.exported" || action === "controls.matrix.exported") target = `${await controlCountFor(t)} controls`;
+      else if (action === "control.workpaper.exported") {
+        const id = txt(r.body.target, 40); await scopeGuard(t, "controls", id, "Control"); if (!(await t.get("control", id))) missing("Control"); target = id;
+      } else { // GAP-004: the framework by id; its name and gap count are the server's
+        const g = await gapReportOf(t, txt(r.body.fw, 60)); if (!g) missing("Framework"); target = `${g!.name}, ${g!.gaps} gaps`;
+      }
       await t.audit(action, target);
     });
     return ok();

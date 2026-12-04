@@ -51,7 +51,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Reject / return | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Download / export | ❌ | ❌ | ✅ | ✅ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | Risk Analyst: Board pack built in the browser from what the role may see (figures only for modules it cannot open). · Employee: As analyst: figures only for every source module. · External Auditor: The server accepts the export record, but the auditor's Overview has no export button and holds no company figures (see gap). |
+| Download / export | ❌ | ❌ | ✅ | ✅ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | Risk Analyst: Board pack built in the browser from what the role may see (figures only for modules it cannot open). · Employee: As analyst: figures only for every source module. |
 | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Soft delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
@@ -100,7 +100,7 @@ Company Admin and Owner: full posture (all six source modules are theirs). Risk 
 
 **Who can export the board pack?**
 
-Company Admin, Owner, Risk Analyst and Employee from the page. The server also accepts the export record from an External Auditor, whose Overview offers no button. The pack is built in the browser from data the server already limited for that role; the server records only that an export happened.
+Company Admin, Owner, Risk Analyst and Employee, from the page. The server refuses the export record from anyone else, including an External Auditor, whose Overview holds no company figures and offers no pack (GAP-001). The pack is built in the browser from data the server already limited for that role; the server records only that an export happened.
 
 ## In the demonstration build
 
@@ -115,4 +115,4 @@ From the [gap report](../../rbac-gap-report.md):
 
 | ID | Risk | Status | Finding |
 |---|---|---|---|
-| GAP-001 | Low | Open | Server accepts a board-pack export from auditors, whose screen has none |
+| GAP-001 | Low | Fixed in Unreleased (Low batch 2: exports and reads stay in scope) | Server accepts a board-pack export from auditors, whose screen has none |

@@ -728,7 +728,7 @@
       },
       "notes": {
         "admin": "Export in the table toolbar (phase 3c-1): the server builds the file from the module's list (filters applied), audited data.exported; no step-up by default (a company admin may add one at once). Draft engagement report (text) and the risk register snapshots management shared with the engagement (GAP-021).",
-        "owner": "As admin (including risk snapshots, which the Risk module itself limits to admins; see gap).",
+        "owner": "As admin, except a risk register snapshot shared with an engagement: a Company Admin only, as in Risk (GAP-022); the screen disables Download with the reason.",
         "auditor": "Only their own engagements while access is live: the Audits table export (the list's own scope), the draft report and the risk snapshots management shared with that engagement (member ids removed). Otherwise 404."
       },
       "sources": [
@@ -801,6 +801,16 @@
           "file": "front-end/src/components/ui/DataTable.tsx",
           "find": "const selectable = !!p.bulk?.length; // WS3: selection only where a real bulk action exists",
           "what": "no per-selection export: rows are selectable only for a bulk action"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "if (c.actor.role !== \"auditor\") refuse(roleBlock(c.actor.role, SNAPSHOT_READ, \"admin\"));",
+          "what": "a shared snapshot: Company Admin only among management (GAP-022)"
+        },
+        {
+          "file": "front-end/src/features/audits/AuditDetail.tsx",
+          "find": "{...dis(svc.whyCannotReadSnapshot())}",
+          "what": "Download disabled with the reason for anyone else"
         }
       ]
     },
@@ -1376,18 +1386,19 @@
       "description": "The Risk module lets only Company Admins read a stored register snapshot, but the Audits snapshot route lets any manager (Admin or Owner) download any snapshot shared with an engagement (before GAP-021: any inside its access window), including the stored content and the taker's user id.",
       "evidence": [
         {
-          "file": "front-end/src/server/ws/risk.ts",
-          "find": "refuse(roleBlock(c.actor.role, \"reading a register snapshot\", \"admin\"));",
-          "what": "Risk: admin only"
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "if (c.actor.role !== \"auditor\") refuse(roleBlock(c.actor.role, SNAPSHOT_READ, \"admin\"));",
+          "what": "Audits: Company Admin only among management, as in Risk"
         },
         {
-          "file": "front-end/src/server/ws/audits.ts",
-          "find": "\"GET ws/audits/:id/snapshots/:sid\": snapshot",
-          "what": "Audits: admin or owner (manageBlock)"
+          "file": "front-end/src/server/ws/risk.ts",
+          "find": "refuse(roleBlock(c.actor.role, SNAPSHOT_READ, \"admin\"));",
+          "what": "Risk: the same rule and words"
         }
       ],
       "risk": "L",
-      "recommendation": "Apply the same admin-only rule for management on the Audits snapshot route, or document that owners may read snapshots."
+      "recommendation": "Apply the same admin-only rule for management on the Audits snapshot route, or document that owners may read snapshots.",
+      "fixed": "Unreleased (Low batch 2: exports and reads stay in scope)"
     },
     {
       "id": "GAP-023",

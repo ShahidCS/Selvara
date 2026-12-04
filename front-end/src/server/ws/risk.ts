@@ -12,7 +12,7 @@ import { validateAcceptExpiry, validateBoardEvidence } from "@/lib/riskBoard";
 import {
   RISK_BOARD_TTL_H, RISK_CATEGORIES, RISK_CAT_TEAM, RISK_IMPORT_MAX_ROWS, RISK_IMPORT_TTL_H, RISK_SCORES, RISK_TREATMENTS, isoDayOf,
   riskAcceptRoleBlock, riskAcceptSodBlock, riskBand, riskCloseBlock, riskCloseRoleBlock, riskClosedBlock, riskDecideBlock, riskEditBlock, riskLadderBlock, riskOwnerRoleBlock, riskReviewResetNote, riskReviewResets, RISK_OWNER_SELF,
-  riskScore, riskSubmitBlock, roleBlock,
+  riskScore, riskSubmitBlock, roleBlock, SNAPSHOT_READ,
 } from "@/lib/rulesWs";
 import type { Deps } from "../types";
 import { liveEngagements, sharedSnapshotsOf, type Audit } from "./audits";
@@ -536,7 +536,7 @@ export function riskRoutes(h: WsHelpers) {
   });
   /** A stored snapshot's frozen content, for download (admins). */
   const snapshotGet = wsRoute(h, "risk", async (d, r, c) => {
-    refuse(roleBlock(c.actor.role, "reading a register snapshot", "admin"));
+    refuse(roleBlock(c.actor.role, SNAPSHOT_READ, "admin"));
     return tx(d, c, async (t) => {
       const s = (await t.get<RiskSnapshot>("risk-snapshot", str(r.path[3], 20))) ?? missing("Snapshot");
       await t.audit("risk.register.snapshot.downloaded", `${s.id} (SHA-256 ${s.data.sha256})`, "Risk");

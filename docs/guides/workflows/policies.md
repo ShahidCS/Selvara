@@ -269,6 +269,10 @@ Every version is kept inside the policy record with author, editors, approver, a
 
 The required count is every active member of the company, whatever their role, including external auditors, vendor contacts and viewers who cannot acknowledge (gap). Acknowledgement is open to admins, owners and employees (Policies) and risk analysts (My Work); auditors are refused. Status: everyone who can open Policies (admin, owner, employee, and auditors for shared policies) sees only the count acknowledged/required for the live version; each person sees their own acknowledgements. No screen or API lists who has or has not acknowledged; admins can find policy.acknowledged entries in the company audit log, and reminders go to those who have not.
 
+**What does a reader (an employee or an External Auditor) see of a policy's history?**
+
+The text of the published and superseded versions, never a draft's text, change note or approval reason on the version itself. The policy's change log (who approved, returned or made an emergency change, with their reasons, and draft change notes, by name) and its emergency exceptions stay visible to readers as the record of how the policy came to be (owner decision, GAP-019). An External Auditor sees only the policies shared with their engagement, with member ids removed.
+
 ## In the demonstration build
 
 The public demonstration runs on synthetic data in the browser. Where it differs from production:
@@ -287,6 +291,6 @@ From the [gap report](../../rbac-gap-report.md):
 | GAP-016 | Medium | Fixed in v0.4.7 (#162) | Offboarding can make the named approver the policy owner |
 | GAP-017 | Medium | Fixed in v0.4.7 (#162) | Emergency publication stays live when retrospective approval is rejected or never given |
 | GAP-018 | Low | Open | Acknowledgement count and reminders include people who cannot acknowledge |
-| GAP-019 | Low | Open | Readers receive approval and draft details through the change log |
+| GAP-019 | Low | Accepted risk: documented by owner decision (Low batch 2). Readers see the change log and emergency exceptions; drafts' text, change notes and approval reasons on versions stay hidden. | Readers receive approval and draft details through the change log |
 | GAP-020 | Low | Open | An approved but unpublished version can block the policy |
 | GAP-108 | Low | Fixed in v0.4.13 (#202) | An emergency change on a policy past the first 5,000 did not lapse, and reminders went to people who had acknowledged |

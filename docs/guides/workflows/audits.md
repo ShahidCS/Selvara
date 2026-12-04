@@ -167,7 +167,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Reject / return | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Decline a drafted finding with a reason of at least 10 characters; the auditor is notified. |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Download / export | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Company Admin: Export in the table toolbar (phase 3c-1): the server builds the file from the module's list (filters applied), audited data.exported; no step-up by default (a company admin may add one at once). Draft engagement report (text) and the risk register snapshots management shared with the engagement (GAP-021). · Control, Policy & Risk Owner: As admin (including risk snapshots, which the Risk module itself limits to admins; see gap). · External Auditor: Only their own engagements while access is live: the Audits table export (the list's own scope), the draft report and the risk snapshots management shared with that engagement (member ids removed). Otherwise 404. |
+| Download / export | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Company Admin: Export in the table toolbar (phase 3c-1): the server builds the file from the module's list (filters applied), audited data.exported; no step-up by default (a company admin may add one at once). Draft engagement report (text) and the risk register snapshots management shared with the engagement (GAP-021). · Control, Policy & Risk Owner: As admin, except a risk register snapshot shared with an engagement: a Company Admin only, as in Risk (GAP-022); the screen disables Download with the reason. · External Auditor: Only their own engagements while access is live: the Audits table export (the list's own scope), the draft report and the risk snapshots management shared with that engagement (member ids removed). Otherwise 404. |
 | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Soft delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
@@ -301,7 +301,7 @@ From the [gap report](../../rbac-gap-report.md):
 | ID | Risk | Status | Finding |
 |---|---|---|---|
 | GAP-021 | Medium | Fixed in v0.4.9 (#171) | Risk register snapshots go to every auditor with live access |
-| GAP-022 | Low | Open | Owners download risk snapshots through Audits though Risk limits them to admins |
+| GAP-022 | Low | Fixed in Unreleased (Low batch 2: exports and reads stay in scope) | Owners download risk snapshots through Audits though Risk limits them to admins |
 | GAP-023 | Low | Open | Findings never reach Closed when remediation is done |
 | GAP-024 | Low | Open | Auditor access cannot be ended without completing the engagement |
 | GAP-025 | Medium | Fixed in v0.4.9 (#171) | Frozen populations are a label, not a lock |

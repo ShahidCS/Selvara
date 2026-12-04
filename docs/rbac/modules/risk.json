@@ -1234,8 +1234,8 @@
         },
         {
           "file": "front-end/src/server/ws/risk.ts",
-          "find": "refuse(roleBlock(c.actor.role, \"reading a register snapshot\", \"admin\"));",
-          "what": "download: admin"
+          "find": "refuse(roleBlock(c.actor.role, SNAPSHOT_READ, \"admin\"));",
+          "what": "download: admin (the same rule for a snapshot shared with an engagement, GAP-022)"
         }
       ],
       "extra": true

@@ -166,7 +166,10 @@ export async function lapseEmergencies(t: WsTx) {
     syncTop(p); await t.update("policy", rec.id, p, rec.version);
   } });
 }
-/** What a reader (not an admin or owner) receives: published text only, no draft or approval details. */
+/** What a reader (not an admin or owner) receives: the text of published and superseded versions only, never a draft's text, change note or
+ *  approval reason on the version itself. GAP-019 (owner decision: documented, not filtered): the policy's change log (approval, return and
+ *  emergency reasons, draft change notes, by name) and its emergency exceptions stay visible to readers, as the record of how the policy
+ *  came to be; member ids are removed for an External Auditor as for any record shared with them. */
 function forReader(p: Policy) {
   return { ...p, versions: p.versions.map((v) => (v.status === "Published" || v.status === "Superseded" ? v : { ...v, body: "", note: "", approvalReason: undefined })), lastRemindedAt: undefined };
 }

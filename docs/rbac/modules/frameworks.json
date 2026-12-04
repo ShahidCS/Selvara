@@ -499,9 +499,9 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Export in the table toolbar (phase 3c-1): the server builds the file from the module's list (filters applied), audited data.exported; no step-up by default (a company admin may add one at once). The Frameworks table and, on a framework, Export requirements (status, search and group as shown). The gap assessment CSV is still built in the browser and recorded.",
+        "admin": "Export in the table toolbar (phase 3c-1): the server builds the file from the module's list (filters applied), audited data.exported; no step-up by default (a company admin may add one at once). The Frameworks table and, on a framework, Export requirements (status, search and group as shown). The gap assessment CSV is still built in the browser and recorded; the entry's framework name and gap count are the server's, from its own records (GAP-004).",
         "owner": "As Company Admin (default; a company admin may remove it at once).",
-        "auditor": "Only within a live engagement: the engagement's frameworks, and requirement mappings that name only the controls shared with them; the gap CSV lists only controls shared with them."
+        "auditor": "Only within a live engagement: the engagement's frameworks, and requirement mappings that name only the controls shared with them; the gap CSV lists only controls shared with them. The recorded gap count uses only the controls shared with them; a framework outside their scope answers as a missing one."
       },
       "sources": [
         {
@@ -571,8 +571,8 @@
         },
         {
           "file": "front-end/src/features/frameworks/FwDetail.tsx",
-          "find": "void fw.logGapExport(f.name, body.length)",
-          "what": "the gap CSV is built in the browser, then recorded"
+          "find": "void fw.logGapExport(f.id, f.name, body.length)",
+          "what": "the gap CSV is built in the browser, then recorded by framework id (the server counts the gaps, GAP-004)"
         },
         {
           "file": "front-end/src/components/ui/DataTable.tsx",
@@ -944,17 +944,18 @@
       "evidence": [
         {
           "file": "front-end/src/server/ws/routes.ts",
-          "find": "// the entry's details come from the server's own records, not from the browser",
-          "what": "the stated intent"
+          "find": "const g = await gapReportOf(t, txt(r.body.fw, 60)); if (!g) missing(\"Framework\");",
+          "what": "the browser sends only the framework id"
         },
         {
-          "file": "front-end/src/server/ws/routes.ts",
-          "find": "const m = /^(.{1,160}), (\\d{1,5}) gaps$/.exec(txt(r.body.target, 200));",
-          "what": "the target is taken from the request body"
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "export async function gapReportOf(t: WsTx, fwId: string)",
+          "what": "name and gap count from the server's lists, within an auditor's scope"
         }
       ],
       "risk": "L",
-      "recommendation": "Send the framework id and compute the name and gap count on the server (respecting the auditor's scope)."
+      "recommendation": "Send the framework id and compute the name and gap count on the server (respecting the auditor's scope).",
+      "fixed": "Unreleased (Low batch 2: exports and reads stay in scope)"
     }
   ]
 }

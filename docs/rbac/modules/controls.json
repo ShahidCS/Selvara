@@ -606,7 +606,7 @@
         "admin": "Export in the table toolbar: the server builds the file from the list (filters applied), audited data.exported. The Statement of Applicability, the cross-framework matrix and a control's workpaper (built in the browser, recorded first) use the same Controls export permission. Phase 3c-1: the Tests table and the cross-framework matrix have the toolbar Export too (the test's evidence items, employees' accounts, are never in the file).",
         "owner": "As Company Admin (default; a company admin may remove it at once).",
         "analyst": "Not by default: a company admin may add the role (a second company admin approves; Team & Rules › Export permissions).",
-        "auditor": "Only within a live engagement, and only what the list shows them (shared with that engagement)."
+        "auditor": "Only within a live engagement, and only what the list shows them (shared with that engagement). The Statement of Applicability, matrix and workpaper records count or name only the controls shared with them; a workpaper for any other control answers as a missing one (GAP-008)."
       },
       "sources": [
         {
@@ -1320,17 +1320,18 @@
       "evidence": [
         {
           "file": "front-end/src/server/ws/routes.ts",
-          "find": "if (!(await t.get(\"control\", id))) invalid(\"Control not found.\");",
-          "what": "existence check without scopeGuard"
+          "find": "const id = txt(r.body.target, 40); await scopeGuard(t, \"controls\", id, \"Control\");",
+          "what": "a workpaper outside an auditor's scope answers as a missing control (404)"
         },
         {
-          "file": "front-end/src/server/ws/routes.ts",
-          "find": "`${(await t.list(\"control\")).length} controls`",
-          "what": "count of all controls"
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "export async function controlCountFor(t: WsTx)",
+          "what": "the documents count the shared controls for an auditor"
         }
       ],
       "risk": "L",
-      "recommendation": "Apply scopeGuard / auditorScope in the export route as the read routes do."
+      "recommendation": "Apply scopeGuard / auditorScope in the export route as the read routes do.",
+      "fixed": "Unreleased (Low batch 2: exports and reads stay in scope)"
     },
     {
       "id": "GAP-009",

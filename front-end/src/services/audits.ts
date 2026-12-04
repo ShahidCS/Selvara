@@ -8,7 +8,7 @@ import { guard, isoDay, reasonText, roleReason, samePerson } from "@/lib/grcSod"
 import { apiFetch, viaApi } from "./http";
 import { API_ON } from "@/lib/rbac";
 import { RISK_SNAPSHOTS } from "@/lib/risk";
-import { frozenBlock, frozenBy, type FrozenKind } from "@/lib/rulesWs";
+import { SNAPSHOT_READ, frozenBlock, frozenBy, type FrozenKind } from "@/lib/rulesWs";
 import { wsPost } from "./ws";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -332,6 +332,9 @@ export function setSnapshotShared(id: string, snapshotId: string, on: boolean) {
     return true;
   }, () => post<boolean>(`/audits/${enc(id)}/snapshots`, { snapshotId, on }));
 }
+/** GAP-022: why the signed-in person may not download a shared snapshot here: as in Risk, only a Company Admin among management (the
+ *  engagement's own auditor downloads what is shared with them). The server refuses the same. */
+export const whyCannotReadSnapshot = (): string | null => (baseRole(getActor().roleId) === "auditor" ? null : roleReason(SNAPSHOT_READ, "admin"));
 /** Production: a risk register snapshot shared with this engagement's auditor, as JSON text for download. */
 export async function sharedSnapshot(id: string, sid: string): Promise<string> {
   return JSON.stringify(await apiFetch<unknown>(`/ws/audits/${enc(id)}/snapshots/${enc(sid)}`), null, 2);

@@ -24,7 +24,7 @@
      policies it shares cannot be changed or deleted (`assertNotFrozen`, used by those modules' routes; a refused attempt is recorded as
      `audit.populations.change_refused`). Completing the engagement releases it; there is no unfreeze. */
 import { createHash } from "node:crypto";
-import { endOfLocalDay, frozenBlock, frozenBy, isoDayOf, localDayOf, roleBlock, type FrozenKind } from "@/lib/rulesWs";
+import { SNAPSHOT_READ, endOfLocalDay, frozenBlock, frozenBy, isoDayOf, localDayOf, roleBlock, type FrozenKind } from "@/lib/rulesWs";
 import fwShort from "@/data/fwShort.json";
 import type { Deps } from "../types";
 import { LIB_FRAMEWORKS } from "./catalogue";
@@ -400,10 +400,12 @@ export function auditRoutes(h: WsHelpers) {
     await t.audit("audit.report.generated", `${a.id} ${a.name}; chain head ${head.n}`, "Audit");
     return ok({ fileName: `${a.id}-report.txt`, content: lines.join("\n") + "\n" });
   }));
-  /** A risk register snapshot management shared with this engagement (GAP-021), for management and the assigned auditor while access is live. */
+  /** A risk register snapshot management shared with this engagement (GAP-021), for the assigned auditor while access is live and, as in Risk,
+   *  for Company Admins only among management (GAP-022: an Owner reads neither the stored content nor the taker's id here). */
   const snapshot = wsRoute(h, "audits", async (d, r, c) => tx(d, c, async (t) => {
+    if (c.actor.role !== "auditor") refuse(roleBlock(c.actor.role, SNAPSHOT_READ, "admin"));
     const rec = await load(t, r.path[2]); const a = rec.data;
-    if (c.actor.role === "auditor" ? a.access.auditorId !== c.actor.id || !live(a, isoDayOf(t.now), t.now) : !!manageBlock(c.actor.role)) missing("Audit");
+    if (c.actor.role === "auditor" && (a.access.auditorId !== c.actor.id || !live(a, isoDayOf(t.now), t.now))) missing("Audit");
     const s = (await t.get<RiskSnapshot>("risk-snapshot", str(r.path[4], 20))) ?? missing("Snapshot");
     if (!sharedSnapshotsOf(a).includes(s.id)) missing("Snapshot");
     await t.audit("risk.register.snapshot.downloaded", `${s.id} (SHA-256 ${s.data.sha256}) for ${a.id} by ${c.actor.name}`, "Risk");

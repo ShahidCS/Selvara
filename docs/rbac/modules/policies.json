@@ -362,6 +362,10 @@
     {
       "q": "Who must acknowledge and who can see acknowledgement status?",
       "a": "The required count is every active member of the company, whatever their role, including external auditors, vendor contacts and viewers who cannot acknowledge (gap). Acknowledgement is open to admins, owners and employees (Policies) and risk analysts (My Work); auditors are refused. Status: everyone who can open Policies (admin, owner, employee, and auditors for shared policies) sees only the count acknowledged/required for the live version; each person sees their own acknowledgements. No screen or API lists who has or has not acknowledged; admins can find policy.acknowledged entries in the company audit log, and reminders go to those who have not."
+    },
+    {
+      "q": "What does a reader (an employee or an External Auditor) see of a policy's history?",
+      "a": "The text of the published and superseded versions, never a draft's text, change note or approval reason on the version itself. The policy's change log (who approved, returned or made an emergency change, with their reasons, and draft change notes, by name) and its emergency exceptions stay visible to readers as the record of how the policy came to be (owner decision, GAP-019). An External Auditor sees only the policies shared with their engagement, with member ids removed."
     }
   ],
   "demoDifferences": [
@@ -1498,8 +1502,8 @@
       "evidence": [
         {
           "file": "front-end/src/server/ws/policies.ts",
-          "find": "/** What a reader (not an admin or owner) receives: published text only, no draft or approval details. */",
-          "what": "stated intent"
+          "find": "GAP-019 (owner decision: documented, not filtered): the policy's change log (approval, return and",
+          "what": "documented: what readers receive"
         },
         {
           "file": "front-end/src/server/ws/policies.ts",
@@ -1508,7 +1512,8 @@
         }
       ],
       "risk": "L",
-      "recommendation": "Filter the change log and exceptions for readers, or document that they are visible."
+      "recommendation": "Filter the change log and exceptions for readers, or document that they are visible.",
+      "fixed": "Accepted risk: documented by owner decision (Low batch 2). Readers see the change log and emergency exceptions; drafts' text, change notes and approval reasons on versions stay hidden."
     },
     {
       "id": "GAP-020",

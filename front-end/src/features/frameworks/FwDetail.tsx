@@ -51,7 +51,7 @@ export function FwDetail({ fwId }: { fwId: string }) {
     });
     const csv = [head].concat(body).map((r) => r.map(csvCell).join(",")).join("\r\n");
     if (!downloadText("gap-assessment-" + f.id + ".csv", csv, "text/csv;charset=utf-8")) { L.toast("Download not available in this view", false); return; }
-    void fw.logGapExport(f.name, body.length).catch((e) => L.toast(uiMessage(e), false));
+    void fw.logGapExport(f.id, f.name, body.length).catch((e) => L.toast(uiMessage(e), false));
     L.toast("Gap assessment exported (" + body.length + " row" + (body.length !== 1 ? "s" : "") + ")");
   };
   const reqRows = () => (cat ? cat.r.map((r) => {
