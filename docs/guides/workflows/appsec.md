@@ -111,4 +111,4 @@ From the [gap report](../../rbac-gap-report.md):
 | ID | Risk | Status | Finding |
 |---|---|---|---|
 | GAP-073 | Low | Accepted risk: documented (Low batch 9a). The Security Controls specification is public reference content shipped in the application bundle; it holds no company data or secret, so it has no server route. The role check only decides who sees the page. | Security Controls is gated only in the browser |
-| GAP-074 | Low | Fixed in Unreleased (Low batch 9b: auditors read the audit log period shared with their engagement) | The specification's permission matrix disagrees with the code |
+| GAP-074 | Low | Fixed in v0.4.17 (#224) | The specification's permission matrix disagrees with the code |

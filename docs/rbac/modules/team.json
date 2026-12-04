@@ -1663,7 +1663,7 @@
       ],
       "risk": "L",
       "recommendation": "Mark AUTH-07 as demonstration-only in CONTROLS.md, or implement per-company trusted networks with the team-network four-eyes request.",
-      "fixed": "Unreleased (Low batch 9c: per-company trusted office networks on the server)"
+      "fixed": "v0.4.17 (#225)"
     },
     {
       "id": "GAP-065",

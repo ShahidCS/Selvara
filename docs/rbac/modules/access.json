@@ -1091,7 +1091,7 @@
       ],
       "risk": "L",
       "recommendation": "Exclude the viewer from the person picker and hide Revoke on their own grants.",
-      "fixed": "Unreleased (Low batch 1: screens match the server)"
+      "fixed": "v0.4.17 (#221)"
     },
     {
       "id": "GAP-089",

@@ -4,6 +4,63 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [0.4.17] - 2026-12-04
+
+Twenty Low findings fixed, in three batches; Low now reads 29 open and 39 closed:
+- **Batch 1** (#221): production screens offer only what the server allows (GAP-007, 026, 039, 042, 048, 058, 080). Platform Support can withdraw its own MFA reset request.
+- **Batch 2** (#222): exports and reads stay in scope (GAP-001, 004, 008, 022):
+  - an External Auditor's board pack, gap assessment and control exports follow their scope;
+  - a risk register snapshot shared with an audit is downloaded by a Company Admin only among management.
+
+  GAP-019 is documented as an accepted risk.
+- **Batch 9** (owner decision 13):
+  - **9a** (#223): Risk Analysts review evidence, and Owners decide AI Assistant requests while only Company Admins use the AI; documents match the code (GAP-009, 013, 036, 059, 068; GAP-073 accepted).
+  - **9b** (#224): a Company Admin shares one period of the audit log with an engagement's External Auditor (GAP-071, 074).
+  - **9c** (#225): trusted office networks work in production, per company, each approved by a second company admin (GAP-064).
+  - **9d** (#226): each company keeps its own RoPA register; every version is approved by a second company admin (GAP-072).
+
+**Migration 0029 (the schema moves from 28 to 29).** No new secret, setting or dependency. Two role changes in `roles.json`, by owner approval:
+- the Risk Analyst gets Evidence;
+- the Owner gets the AI Assistant, for its decisions only.
+
+New routes:
+- `POST /api/ws/audits/:id/log-share`, `GET /api/ws/audits/:id/log` and `GET /api/ws/audits/:id/log/before/:n`;
+- `GET` and `POST /api/team/trusted-networks`, `DELETE /api/team/trusted-networks/:id`;
+- `GET` and `POST /api/ws/ropa`;
+- `POST /api/ws/ropa/:id/draft`, `.../submit`, `.../discard` and `.../retire`;
+- `GET /api/ws/ropa/:id/versions`.
+
+Run 0029 on the staging project, deploy staging and check `/api/system/ready` before pushing the tag.
+
+Merge this version bump before pushing the signed tag `v0.4.17`: the release workflow refuses a tag whose commit is not versioned 0.4.17.
+
+**Before approving the production release:**
+1. **Run `supabase/migrations/0029_trusted_networks.sql` on the production database before approving the deploy.**
+   - The server needs schema 29 and answers 503 (`SCHEMA_OUTDATED`) on an older one, so the deploy's readiness check fails until it is applied.
+   - It adds one column with a default and its check, is safe to run twice, and v0.4.16 keeps working on it.
+2. Nothing to set.
+3. **After the deploy:**
+   - `/api/system/ready` answers ready.
+   - Team & Rules › Sign-in protection lists trusted office networks (none yet) and offers to request one.
+   - Audit Logs › RoPA register says "No activities yet." and offers "Add from the reference template".
+   - An audit engagement's "Shared with the auditor" tab offers a period of the audit log.
+4. **Tell company admins and owners:**
+   - **Trusted office networks:** none is trusted until a Company Admin requests one and a different Company Admin approves it. A company with one admin can't add one. Trust skips the network block and the challenge step only: accounts still lock and two-step verification still applies.
+   - **RoPA register:** each company now keeps its own. Start from the reference activities or a blank one. Each version, and retiring an activity, needs a second Company Admin, and each version is due for review 12 months after approval. The register's wording is draft compliance content: review it with your DPO.
+   - **Audit log for auditors:** a Company Admin can share one period of the audit log with an engagement's External Auditor. Nothing is shared until they do, and every page the auditor reads is recorded.
+   - **Roles:**
+     - Risk Analysts now open Evidence and accept or reject evidence they didn't contribute;
+     - Owners now open the AI Assistant to decide its requests, but no longer use the AI itself;
+     - only Company Admins download risk register snapshots shared with an audit.
+5. **Review:**
+   - CONTROLS GOV-08 (new), AUTH-07, LOG-11, ACC-22 and ACC-30, the SOD_MATRIX text (sections 3, 11, 12, 17, 18, 20 and 21), DATA_RETENTION and the RoPA register's wording are drafts for qualified compliance review.
+6. **Rollback to v0.4.16:**
+   - It works on schema 29: v0.4.16 needs 28 or later and never reads the new column.
+   - Decide or withdraw any waiting trusted-network or RoPA request first.
+   - Without v0.4.17, no office network is trusted, the RoPA register goes back to the fixed reference list, auditors stop reading the shared period, and the roles go back. What was approved stays in the database for when v0.4.17 returns.
+
+The detailed notes for this release follow.
+
 ### Fixed: production screens offer only what the server allows (Low findings, batch 1)
 
 Seven Low findings where a production screen offered an action the server refuses, or said something untrue. The server's rules don't change, except that GET `ws/members` now marks the signed-in person's own entry.

@@ -184,4 +184,4 @@ From the [gap report](../../rbac-gap-report.md):
 |---|---|---|---|
 | GAP-069 | Medium | Fixed in v0.4.9 (#172) | Chain verification does not detect removal of the newest entries |
 | GAP-070 | Low | Open | Redaction matches a name as plain text in every company's log |
-| GAP-071 | Low | Fixed in Unreleased (Low batch 9b: auditors read the audit log period shared with their engagement) | Documents say auditors may read the audit log; the code does not allow it |
+| GAP-071 | Low | Fixed in v0.4.17 (#224) | Documents say auditors may read the audit log; the code does not allow it |

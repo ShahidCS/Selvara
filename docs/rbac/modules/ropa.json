@@ -790,7 +790,7 @@
       ],
       "risk": "L",
       "recommendation": "Either build a per-company register (owner, review, approval, versions, audit entries) or label the tab as a read-only template to copy into the DPO's own register.",
-      "fixed": "Unreleased (Low batch 9d: a per-company RoPA register with four-eyes versions)"
+      "fixed": "v0.4.17 (#226)"
     }
   ]
 }

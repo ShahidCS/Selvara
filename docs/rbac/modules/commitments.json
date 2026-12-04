@@ -857,7 +857,7 @@
       ],
       "risk": "L",
       "recommendation": "Disable the button for the importer with the same reason text.",
-      "fixed": "Unreleased (Low batch 1: screens match the server)"
+      "fixed": "v0.4.17 (#221)"
     },
     {
       "id": "GAP-059",
@@ -878,7 +878,7 @@
       ],
       "risk": "L",
       "recommendation": "Update the checklist (or SOD_MATRIX) to the decision as built.",
-      "fixed": "Unreleased (Low batch 9a: roles and documents match the code)"
+      "fixed": "v0.4.17 (#223)"
     },
     {
       "id": "GAP-060",

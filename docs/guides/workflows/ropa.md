@@ -203,4 +203,4 @@ From the [gap report](../../rbac-gap-report.md):
 
 | ID | Risk | Status | Finding |
 |---|---|---|---|
-| GAP-072 | Low | Fixed in Unreleased (Low batch 9d: a per-company RoPA register with four-eyes versions) | RoPA is a fixed reference list, not a maintained register |
+| GAP-072 | Low | Fixed in v0.4.17 (#226) | RoPA is a fixed reference list, not a maintained register |

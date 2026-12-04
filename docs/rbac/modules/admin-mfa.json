@@ -821,7 +821,7 @@
       ],
       "risk": "L",
       "recommendation": "Have the MFA screen call POST admin/mfa/requests/:id/withdraw for withdrawals (keep the elevated route for approve and reject).",
-      "fixed": "Unreleased (Low batch 1: screens match the server)"
+      "fixed": "v0.4.17 (#221)"
     },
     {
       "id": "GAP-081",

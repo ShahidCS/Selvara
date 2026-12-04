@@ -227,8 +227,8 @@ From the [gap report](../../rbac-gap-report.md):
 |---|---|---|---|
 | GAP-005 | Medium | Fixed in v0.4.7 (#162) | One person can take ownership of a control and declare it Pass |
 | GAP-006 | Low | Open | 'Run now' and 'Sync all tests' make tests look freshly run |
-| GAP-007 | Low | Fixed in Unreleased (Low batch 1: screens match the server) | Record result and Deactivate are offered on integration tests |
-| GAP-008 | Low | Fixed in Unreleased (Low batch 2: exports and reads stay in scope) | Export records ignore an auditor's scope |
-| GAP-009 | Low | Fixed in Unreleased (Low batch 9a: roles and documents match the code) | Control page says evidence is attached, but controls and evidence are not linked |
+| GAP-007 | Low | Fixed in v0.4.17 (#221) | Record result and Deactivate are offered on integration tests |
+| GAP-008 | Low | Fixed in v0.4.17 (#222) | Export records ignore an auditor's scope |
+| GAP-009 | Low | Fixed in v0.4.17 (#223) | Control page says evidence is attached, but controls and evidence are not linked |
 | GAP-091 | Low | Fixed in v0.4.9 (#170) | A control's creator can name themselves owner and declare it Pass alone |
 | GAP-101 | High | Fixed in v0.4.13 (#202) | A control's status could be set by hand although a test past the first 5,000 covers it |

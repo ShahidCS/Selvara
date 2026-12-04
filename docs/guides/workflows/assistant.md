@@ -227,7 +227,7 @@ From the [gap report](../../rbac-gap-report.md):
 
 | ID | Risk | Status | Finding |
 |---|---|---|---|
-| GAP-068 | Low | Fixed in Unreleased (Low batch 9a: roles and documents match the code) | Owners are named as approvers of assistant requests but cannot decide them |
+| GAP-068 | Low | Fixed in v0.4.17 (#223) | Owners are named as approvers of assistant requests but cannot decide them |
 | GAP-099 | Medium | Fixed in v0.4.12 (#197, #198) | An agent's autonomy was judged on the company's oldest 5,000 runs |
 | GAP-105 | Medium | Fixed in v0.4.13 (#202) | An agent past the first 5,000 kept acting on its own after its certification lapsed |
 | GAP-109 | High | Fixed in v0.4.15 (#207) | A contractor past the first 5,000 was a name the PII blocker did not know |
