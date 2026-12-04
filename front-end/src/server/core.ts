@@ -12,6 +12,7 @@ import { trustPublicRoutes } from "./trustpublic";
 import { appLabel, CHALLENGE, CUSTOM_BOUNDS, LOCKOUT, MFA, REAUTH_MS, RESET, type LockoutRule } from "@/lib/accountSecurity";
 import { checkPassword, POLICY } from "@/lib/credentials";
 import { IP_POLICY, LEVEL_LABEL, REPUTATION } from "@/lib/ipGuard";
+import { netCovers, trustedNetBlock, TRUSTED_NETS_MAX } from "@/lib/trustedNets";
 import { generateRecoveryCodes } from "@/lib/me";
 import { approvalBlock, normaliseName, INVITE_TTL_H, isAssignableRole, isPrivilegedRole, nameBlock, reasonBlock, ROLE_REQUEST_TTL_H, roleChangeBlock, secondAdminBlock } from "@/lib/rules";
 import { isEmail } from "@/lib/security";
@@ -109,17 +110,21 @@ const notify = (d: Deps, userId: string, text: string) => d.store.insertNotice({
 /* ---------- network guard ---------- */
 interface IpRec { fails: number[]; level: number; until: number; lastBlockAt: number; blocks: number; acts: Record<string, number[]> }
 const ipRec = async (d: Deps, ip: string): Promise<IpRec> => (await d.store.kvGet<IpRec>("ip", ip)) || { fails: [], level: 0, until: 0, lastBlockAt: 0, blocks: 0, acts: {} };
-async function trusted(d: Deps, ip: string) {
-  const nets = (await d.store.kvGet<string[]>("settings", "trusted")) || [];
-  return nets.some((n) => (n.endsWith("/24") ? ip.startsWith(n.slice(0, n.lastIndexOf(".") + 1)) : n === ip));
+/** GAP-064 (AUTH-07): true when an active company the person is an active member of trusts this address (migration 0029; a second company
+ *  admin approved it). A trusted network only lifts the network block and the challenge step for that company's own members: accounts still
+ *  lock and MFA still applies. Never for an unknown person, and never for platform staff, whose sign-in protection no company can relax. */
+async function trustedFor(d: Deps, ip: string, userId: string | null | undefined): Promise<boolean> {
+  if (!userId || (await d.dir.platformRole(userId))) return false;
+  return (await d.dir.trustedNetsOf(userId)).some((n) => netCovers(n, ip));
 }
 const reputable = (ip: string) => !REPUTATION.some((r) => ip.startsWith(r.prefix));
-async function blocked(d: Deps, ip: string): Promise<boolean> { if (await trusted(d, ip)) return false; return (await ipRec(d, ip)).until > d.now(); }
-async function ipFail(d: Deps, r: Req) {
+/** `trust`: trustedFor the person this request is for (false when nobody is known yet). */
+async function blocked(d: Deps, ip: string, trust = false): Promise<boolean> { if (trust) return false; return (await ipRec(d, ip)).until > d.now(); }
+async function ipFail(d: Deps, r: Req, trust = false) {
   const rec = await ipRec(d, r.ip); const now = d.now();
   rec.fails = rec.fails.filter((t) => now - t < IP_POLICY.WINDOW_MS); rec.fails.push(now);
   const threshold = reputable(r.ip) ? IP_POLICY.THRESHOLD : Math.ceil(IP_POLICY.THRESHOLD / 2);
-  if (rec.fails.length >= threshold && !(await trusted(d, r.ip))) {
+  if (rec.fails.length >= threshold && !trust) {
     const next = rec.lastBlockAt && now - rec.lastBlockAt < IP_POLICY.RESET_MS ? Math.min(rec.level + 1, IP_POLICY.LADDER.length) : 1;
     rec.level = next; rec.until = now + IP_POLICY.LADDER[next - 1]; rec.lastBlockAt = now; rec.blocks += 1; rec.fails = [];
     await d.store.audit({ at: now, actor: "Sign-in protection", action: "auth.ip.blocked", target: `${r.ip}: ${LEVEL_LABEL[next - 1]}`, cat: "Security", space: "admin", ip: r.ip });
@@ -158,8 +163,8 @@ async function accountFail(d: Deps, r: Req, email: string, p: Profile | null) {
 const lockCount = async (d: Deps, email: string) => (await d.store.kvGet<{ n: number }>("lock", email))?.n || 0;
 
 /* ---------- challenge ---------- */
-async function challengeNeeded(d: Deps, r: Req, email: string) {
-  if (await trusted(d, r.ip)) return false;
+async function challengeNeeded(d: Deps, r: Req, email: string, trust = false) {
+  if (trust) return false;
   const rec = await ipRec(d, r.ip); const recent = rec.fails.filter((t) => d.now() - t < IP_POLICY.WINDOW_MS).length;
   return !reputable(r.ip) || recent >= CHALLENGE.AFTER_FAILS || (await lockCount(d, email)) >= CHALLENGE.AFTER_FAILS;
 }
@@ -218,15 +223,15 @@ const challenge: H = async (d) => { const seed = randomId(16); await d.store.kvS
 
 const signIn: H = async (d, r) => {
   const email = norm(r.body.email); const password = s(r.body.password, 1024);
-  if (await blocked(d, r.ip)) return err(403, BLOCKED_MSG);
-  if (await locked(d, email)) { await ipFail(d, r); return err(423, THROTTLED); }
-  if ((await challengeNeeded(d, r, email)) && !(await challengeOk(d, r.body.challenge))) return err(428, "Challenge required.");
-  const p = isEmail(email) ? await d.store.profileByEmail(email) : null;
+  const p = isEmail(email) ? await d.store.profileByEmail(email) : null; const trust = await trustedFor(d, r.ip, p?.id);
+  if (await blocked(d, r.ip, trust)) return err(403, BLOCKED_MSG);
+  if (await locked(d, email)) { await ipFail(d, r, trust); return err(423, THROTTLED); }
+  if ((await challengeNeeded(d, r, email, trust)) && !(await challengeOk(d, r.body.challenge))) return err(428, "Challenge required.");
   if (!p && isEmail(email)) logSignInRefused("no-profile"); // an auth user without a Selvara profile (SUPABASE.md section 5)
   const res = p && p.status !== "Rejected" ? await d.auth.signInWithPassword(email, password) : null;
   if (!p || !res) {
     logSecurityEvent({ event: "auth.sign-in.failed", route: "POST auth/sign-in", ip: r.ip, ...(p ? { userId: p.id } : { subject: subjectOf(d, email) }) }, d.now());
-    await ipFail(d, r); await accountFail(d, r, email, p); return (await blocked(d, r.ip)) ? err(403, BLOCKED_MSG) : err(401, SIGNIN_FAILED); }
+    await ipFail(d, r, trust); await accountFail(d, r, email, p); return (await blocked(d, r.ip, trust)) ? err(403, BLOCKED_MSG) : err(401, SIGNIN_FAILED); }
   if (p.status === "Pending") { await d.auth.signOut(res); return err(409, "Your request to join is waiting for a company admin to approve it."); }
   if (p.status === "Rejected") { await d.auth.signOut(res); return err(409, "Your request to join was not approved. Ask a company admin."); }
   const acc = await accessAtSignIn(d, p.id); if (!acc) { await d.auth.signOut(res); return err(409, NO_COMPANY); }
@@ -243,16 +248,17 @@ const signIn: H = async (d, r) => {
 };
 async function wrongSecond(d: Deps, r: Req, tid: string, t: Ticket): Promise<Res> {
   t.tries += 1; logSecurityEvent({ event: "auth.second-step.failed", ip: r.ip, userId: t.userId }, d.now());
-  await ipFail(d, r); const p = await d.store.profileById(t.userId); await accountFail(d, r, t.email, p);
+  const trust = await trustedFor(d, r.ip, t.userId);
+  await ipFail(d, r, trust); const p = await d.store.profileById(t.userId); await accountFail(d, r, t.email, p);
   if (!t.alerted && t.method !== "enroll" && p) { t.alerted = true; await notify(d, p.id, "Someone entered your correct password but then failed the second step. If this was not you, change your password now."); }
   if (await locked(d, t.email)) { await d.store.kvDel("ticket", tid); return err(423, THROTTLED); }
   if (t.tries >= MFA.TRIES) { await d.store.kvDel("ticket", tid); return err(400, "Too many wrong codes. Start again."); }
   await saveTicket(d, tid, t);
-  return (await blocked(d, r.ip)) ? err(403, BLOCKED_MSG) : err(400, "That code is not correct.");
+  return (await blocked(d, r.ip, trust)) ? err(403, BLOCKED_MSG) : err(400, "That code is not correct.");
 }
 const verify: H = async (d, r) => {
   const tid = s(r.body.ticket, 100); const t = await loadTicket(d, tid); if (!t || t.method === "passkey") return err(400, "This sign-in has expired. Start again.");
-  if (await blocked(d, r.ip)) return err(403, BLOCKED_MSG);
+  if (await blocked(d, r.ip, await trustedFor(d, r.ip, t.userId))) return err(403, BLOCKED_MSG);
   const code = s(r.body.code, 20).trim();
   // an empty code is not an attempt: no try is used, nothing is counted against the account or the address, no alert is sent
   if (!code) return err(400, r.body.recovery === true ? "Enter a recovery code." : "Enter the 6-digit code.");
@@ -282,7 +288,7 @@ async function redeemRecovery(d: Deps, userId: string, code: string): Promise<nu
 }
 const passkeyStep: H = async (d, r) => {
   const tid = s(r.body.ticket, 100); const t = await loadTicket(d, tid); if (!t || t.method !== "passkey" || !t.challenge) return err(400, "This sign-in has expired. Start again.");
-  if (await blocked(d, r.ip)) return err(403, BLOCKED_MSG);
+  if (await blocked(d, r.ip, await trustedFor(d, r.ip, t.userId))) return err(403, BLOCKED_MSG);
   const reg = r.body.register as { id: string; publicKey: string; clientDataJSON: string } | undefined;
   const as = r.body.assertion as { id: string; authenticatorData: string; clientDataJSON: string; signature: string } | undefined;
   const p = await d.store.profileById(t.userId) as Profile;
@@ -421,9 +427,9 @@ function passwordRefusedAnswer(d: Deps, r: Req, e: PasswordRefused, route: strin
 }
 const resetRequest: H = async (d, r) => {
   const email = norm(r.body.email); if (!isEmail(email)) return err(400, "Enter a valid work email address.");
-  if (await blocked(d, r.ip)) return err(403, BLOCKED_MSG);
-  if (!(await allow(d, r.ip, "reset", RESET.MAX_PER_HOUR, 60 * MIN))) return err(429, "Too many reset requests from your network. Try again in an hour.");
   const p = await d.store.profileByEmail(email);
+  if (await blocked(d, r.ip, await trustedFor(d, r.ip, p?.id))) return err(403, BLOCKED_MSG);
+  if (!(await allow(d, r.ip, "reset", RESET.MAX_PER_HOUR, 60 * MIN))) return err(429, "Too many reset requests from your network. Try again in an hour.");
   if (p && p.status === "Active" && (await allow(d, "acct:" + p.id, "reset", RESET.MAX_PER_HOUR, 60 * MIN))) {
     await d.store.kvSet("resetReq", p.id, d.now(), RESET.LINK_MS); // SEC-17: the server's own record of the request
     await d.auth.sendResetEmail(email, `${d.site.origin}/login`);
@@ -517,14 +523,14 @@ const putTours = signed(async (d, r, { p }) => {
   await d.store.kvSet("tours", p.id, cur); return ok(cur);
 });
 const reauth = signed(async (d, r, { s: me, p }) => {
-  if (await blocked(d, r.ip)) return err(403, BLOCKED_MSG);
+  const trust = await trustedFor(d, r.ip, p.id); if (await blocked(d, r.ip, trust)) return err(403, BLOCKED_MSG);
   const res = await d.auth.signInWithPassword(p.email, s(r.body.password, 1024));
-  if (!res) { logSecurityEvent({ event: "auth.reauth.failed", ip: r.ip, userId: p.id }, d.now()); await ipFail(d, r); await accountFail(d, r, p.email, p); return err(400, "That password is not correct."); }
+  if (!res) { logSecurityEvent({ event: "auth.reauth.failed", ip: r.ip, userId: p.id }, d.now()); await ipFail(d, r, trust); await accountFail(d, r, p.email, p); return err(400, "That password is not correct."); }
   await d.auth.signOut(res); await d.store.kvSet("reauth", me.idHash, d.now(), REAUTH_MS); return ok();
 });
 const changePassword = signed(async (d, r, { s: me, p, a }) => {
   const res = await d.auth.signInWithPassword(p.email, s(r.body.current, 1024));
-  if (!res) { logSecurityEvent({ event: "auth.reauth.failed", ip: r.ip, userId: p.id }, d.now()); await ipFail(d, r); await accountFail(d, r, p.email, p); return err(400, "That password is not correct."); }
+  if (!res) { logSecurityEvent({ event: "auth.reauth.failed", ip: r.ip, userId: p.id }, d.now()); await ipFail(d, r, await trustedFor(d, r.ip, p.id)); await accountFail(d, r, p.email, p); return err(400, "That password is not correct."); }
   await d.auth.signOut(res);
   const next = s(r.body.next, 1024); const pw = checkPassword(next, { email: p.email, name: p.person }); if (!pw.ok) return err(400, pw.errors[0] || "Choose a stronger password.");
   if (next === s(r.body.current, 1024)) return err(400, "Choose a password you are not using now.");
@@ -546,9 +552,9 @@ const newCodes = signed(async (d, r, { s: me, p, a }) => {
    already uses; a lost app is replaced with a recovery code instead, which removes every app first. At most MFA.MAX_APPS apps. The set-up
    key and URI are returned once (responseGuard.ts ALLOWED); the session tokens wait sealed until the first code from the new app confirms it. */
 type AppSetup = { factorId: string; access: string; refresh: string; label: string; replaces?: string; tries: number; expires: number };
-const failAuth = async (d: Deps, r: Req, p: Profile) => { logSecurityEvent({ event: "auth.reauth.failed", ip: r.ip, userId: p.id }, d.now()); await ipFail(d, r); await accountFail(d, r, p.email, p); };
+const failAuth = async (d: Deps, r: Req, p: Profile) => { logSecurityEvent({ event: "auth.reauth.failed", ip: r.ip, userId: p.id }, d.now()); await ipFail(d, r, await trustedFor(d, r.ip, p.id)); await accountFail(d, r, p.email, p); };
 const appAdd = signed(async (d, r, { s: me, p, a }) => {
-  if (await blocked(d, r.ip)) return err(403, BLOCKED_MSG);
+  if (await blocked(d, r.ip, await trustedFor(d, r.ip, p.id))) return err(403, BLOCKED_MSG);
   const prev = await d.store.kvGet<string>("appadd", me.idHash); // a set-up left unfinished ends here
   if (prev) { const o = await unseal<AppSetup>(d.secret, prev); await d.store.kvDel("appadd", me.idHash); if (o) await d.auth.signOut(o); }
   const res = await d.auth.signInWithPassword(p.email, s(r.body.password, 1024));
@@ -579,7 +585,7 @@ const appVerify = signed(async (d, r, { s: me, p, a }) => {
   if (!t || t.expires <= d.now()) return err(400, "This set-up has expired. Start again.");
   const code = s(r.body.code, 20).trim();
   if (!/^\d{6}$/.test(code) || !(await d.auth.verifyTotp(t, t.factorId, code))) {
-    t.tries += 1; await ipFail(d, r);
+    t.tries += 1; await ipFail(d, r, await trustedFor(d, r.ip, p.id));
     if (t.tries >= MFA.TRIES) { await d.store.kvDel("appadd", me.idHash); await d.auth.signOut(t); return err(400, "Too many wrong codes. Start again."); }
     await d.store.kvSet("appadd", me.idHash, await seal(d.secret, t), Math.max(1000, t.expires - d.now())); return err(400, "That code is not correct.");
   }
@@ -594,7 +600,7 @@ const appVerify = signed(async (d, r, { s: me, p, a }) => {
   return ok(codes ? { recoveryCodes: codes } : {});
 });
 const appRemove = signed(async (d, r, { p, a }) => {
-  if (await blocked(d, r.ip)) return err(403, BLOCKED_MSG);
+  if (await blocked(d, r.ip, await trustedFor(d, r.ip, p.id))) return err(403, BLOCKED_MSG);
   const id = s(r.path[2], 100); const apps = await d.auth.listTotp(p.id);
   if (!apps.some((x) => x.id === id)) return err(404, "Authenticator app not found.");
   if (apps.length <= 1 && !isSuper(a)) return err(400, "Your account needs an authenticator app. Add another one first, or use Replace.");
@@ -747,6 +753,34 @@ const retentionHold = admin(async (d, r, { p: me, a, company }) => {
   return { status: 202, body: { pending: true, id: ap } };
 });
 
+/* ---------- trusted office networks (GAP-064, migration 0029; lib/trustedNets.ts; CONTROLS AUTH-07; SOD_MATRIX section 12) ---------- */
+const NET_KIND = "team-network";
+const pendingNets = async (d: Deps, tenantId: string, me: string) => {
+  const now = d.now(); return (await d.dir.approvals(tenantId, me)).filter((x) => x.kind === NET_KIND && x.status === "Pending" && x.expiresAt > now);
+};
+/** The company's trusted networks, the requests waiting for a second admin, and the address this request came from (to help the admin). */
+const netList = admin(async (d, r, { p: me, company }) => ok({
+  networks: await d.dir.trustedNets(company.id, me.id),
+  pending: (await pendingNets(d, company.id, me.id)).map((x) => ({ approvalId: x.id, net: String(x.payload.net), label: String(x.payload.label), requestedBy: x.requestedByName, expiresAt: x.expiresAt })),
+  yourAddress: r.ip,
+}));
+/** Trusting a network weakens a control, so a different company admin approves it (Team, Requests); nothing is trusted until then. */
+const netRequest = admin(async (d, r, { p: me, a, company }) => {
+  const net = s(r.body.net, 40).trim(); const label = s(r.body.label, 200).trim();
+  const listed = [...(await d.dir.trustedNets(company.id, me.id)).map((n) => n.net), ...(await pendingNets(d, company.id, me.id)).map((x) => String(x.payload.net))];
+  const why = trustedNetBlock(net, label, listed); if (why) return err(listed.includes(net) || listed.length >= TRUSTED_NETS_MAX ? 409 : 400, why);
+  if (!(await secondAdmin(d, company.id, me.id))) return err(409, "No other company admin can approve this. Add a second admin first.");
+  const id = "TN-" + randomId(6); const title = `Trust office network ${net} (${label})`;
+  const ap = await d.dir.requestApproval(company.id, me.id, { kind: NET_KIND, title, subject: net, payload: { id, net, label }, needs: 1, approverRoles: ["admin"], forbid: [], ttlMs: 72 * HOUR },
+    d.now(), entry(d, r, actorOf(me, a), "approval.team-network.requested", title));
+  return { status: 202, body: { id, net, label, requestedBy: me.person, status: "Pending", approvalId: ap } };
+});
+/** Removing one tightens the control, so it applies at once (audited). */
+const netRemove = admin(async (d, r, { p: me, a, company }) => {
+  const gone = await d.dir.removeTrustedNet(company.id, me.id, s(r.path[2], 40), d.now(), (n) => entry(d, r, actorOf(me, a), "team.network.removed", `${n.net} (${n.label})`));
+  return gone ? ok({ ...gone, status: "Removed" }) : err(404, "Network not found.");
+});
+
 /* ---------- role changes, invitations and the four-eyes requests behind them (slice 2c) ---------- */
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HOUR = 3600_000;
@@ -867,6 +901,7 @@ export const ROUTES: Record<string, H> = {
   "POST me/sessions/revoke-others": revokeOthers, "POST me/authenticators": appAdd, "POST me/authenticators/verify": appVerify, "POST me/authenticators/:id/remove": appRemove, "POST me/passkeys/options": passkeyOptions, "POST me/passkeys": passkeyAdd, "DELETE me/passkeys/:id": passkeyDelete,
   "GET team/join-requests": joinList, "POST team/join-requests/:id/:decision": joinDecide, "POST team/settings": lockoutSet, "GET team/settings": lockoutGet,
   "GET team/retention": retentionGet, "POST team/retention/:id": retentionSet, "POST team/retention/:id/:action": retentionHold,
+  "GET team/trusted-networks": netList, "POST team/trusted-networks": netRequest, "DELETE team/trusted-networks/:id": netRemove,
   "POST team/members/:id/role": roleChange, "GET team/approvals": approvalList, "POST team/approvals/:id/:decision": approvalDecide,
   "GET team/invitations": inviteList, "POST team/invitations": inviteCreate, "POST team/invitations/:id/:action": inviteAction,
   "POST csp-report": cspIn, "GET admin/security/csp-reports": cspList,

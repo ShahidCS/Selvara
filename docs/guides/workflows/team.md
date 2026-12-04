@@ -172,6 +172,8 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Withdraw own Team request * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the requester, while the request is pending. |
 | Change the account lockout preset * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
 | Change email domains for requests to join * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
+| Request a trusted office network * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Request only; a different Company Admin approves it under Requests, and only then is it trusted; refused when no other admin exists. An exact IPv4 address or one /24, at most 20 per company. |
+| Remove a trusted office network * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
 | Change the upload size limit * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Lower (or raise back) the company's upload limit, 1 to 4 MB in whole megabytes, never above 4 MB (owner's decision D3, WS5); applies to every upload surface of the company; audited with before and after. |
 | Change a retention period * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Reason of 10+ characters; longer at once; shorter through a team-retention request approved by a different admin; never below the minimum or above 240 months. |
 | Place a legal hold * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
@@ -296,14 +298,14 @@ A signed-out person asks to join with the company code; disposable addresses are
 
 **Which Team & Rules tabs are demonstration-only?**
 
-Production shows Members, Invitations, Requests, Sign-in protection (lockout and email domains), Retention and Support access. The demonstration's Review cycles & SLAs (review cycle, risk appetite, SLAs, workspace colour, AI agent track record, trusted office networks, credential policy), Approvers & baseline (procurement gate approvers), Permissions (role matrix) and Automation rules tabs have no server routes; in production the AI agent track record is set in AI Assistant.
+Production shows Members, Invitations, Requests, Sign-in protection (lockout, trusted office networks and email domains), Retention and Support access. The demonstration's Review cycles & SLAs (review cycle, risk appetite, SLAs, workspace colour, AI agent track record, credential policy; its trusted office networks follow the same rules as production), Approvers & baseline (procurement gate approvers), Permissions (role matrix) and Automation rules tabs have no server routes; in production the AI agent track record is set in AI Assistant.
 
 ## In the demonstration build
 
 The public demonstration runs on synthetic data in the browser. Where it differs from production:
 
 - Demo tabs Review cycles & SLAs, Approvers & baseline, Permissions and Automation rules (team-rule four-eyes) exist only in the demonstration; production replaces the member table of 8 seed people with the company's real members, invitations, requests, sign-in protection, retention and support access.
-- Trusted office networks (team-network four-eyes) and the credential-policy minimum length are demonstration-only; the production server has no routes for them.
+- The credential-policy minimum length is demonstration-only; the production server has no route for it. Trusted office networks (team-network four-eyes) work in both: the demonstration lists them under Review cycles & SLAs, production under Sign-in protection, per company (migration 0029).
 - Demo invitations create no token and send no email; production emails a single-use hashed link.
 - The demo Data retention tab only previews what is past its period; production stores periods and holds per company and the purge job applies them.
 - The demo member table shows an MFA chip from seed data; production shows no MFA column in Team (People shows real MFA status).
@@ -315,7 +317,7 @@ From the [gap report](../../rbac-gap-report.md):
 | ID | Risk | Status | Finding |
 |---|---|---|---|
 | GAP-063 | High | Fixed in v0.4.6 (#158) | One admin can demote, then offboard, another admin or owner without a second person |
-| GAP-064 | Low | Open | Trusted office networks are documented as server-enforced but exist only in the demonstration |
+| GAP-064 | Low | Fixed in Unreleased (Low batch 9c: per-company trusted office networks on the server) | Trusted office networks are documented as server-enforced but exist only in the demonstration |
 | GAP-065 | Low | Open | Expiry of invitations and Team requests is not audited |
 | GAP-066 | Medium | Fixed in v0.4.9 (#170) | Member list CSV export is not audit-logged |
 | GAP-112 | Low | Fixed in v0.4.15 (#207) | An export's "Allow once" past the first 5,000 flags was not found and did not expire |

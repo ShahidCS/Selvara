@@ -540,6 +540,8 @@ Roles: **Super Admin** = Platform Super Admin (`super`) · **Support** = Platfor
 | Team & Rules (users and company administration) | Withdraw own Team request * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the requester, while the request is pending. |
 | Team & Rules (users and company administration) | Change the account lockout preset * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
 | Team & Rules (users and company administration) | Change email domains for requests to join * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
+| Team & Rules (users and company administration) | Request a trusted office network * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Request only; a different Company Admin approves it under Requests, and only then is it trusted; refused when no other admin exists. An exact IPv4 address or one /24, at most 20 per company. |
+| Team & Rules (users and company administration) | Remove a trusted office network * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
 | Team & Rules (users and company administration) | Change the upload size limit * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Lower (or raise back) the company's upload limit, 1 to 4 MB in whole megabytes, never above 4 MB (owner's decision D3, WS5); applies to every upload surface of the company; audited with before and after. |
 | Team & Rules (users and company administration) | Change a retention period * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Reason of 10+ characters; longer at once; shorter through a team-retention request approved by a different admin; never below the minimum or above 240 months. |
 | Team & Rules (users and company administration) | Place a legal hold * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
