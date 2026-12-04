@@ -6,7 +6,7 @@
    scope, only one exception request may be pending per control and its requester may withdraw it, custom control ids never take a library id. */
 import {
   endOfLocalDay, CONTROL_STATUSES, EXCEPTION_TTL_H, FW_KINDS, FW_MAX_LINES, TEST_RESULTS, attestBlock, decideExceptionBlock, exceptionInputBlock, exceptionStateOf, fwAddBlock,
-  fwAdminBlock, fwIdFor, fwNaBlock, independentEvidence, isoDayOf, manageControlsBlock, passEvidenceBlock, requestExceptionBlock, runTestsBlock, setStatusBlock, statusFromTests, textBlock,
+  fwAdminBlock, fwIdFor, fwNaBlock, independentEvidence, INTEGRATION_DEACTIVATE_BLOCK, INTEGRATION_RESULT_BLOCK, isIntegrationTest, isoDayOf, manageControlsBlock, passEvidenceBlock, requestExceptionBlock, runTestsBlock, setStatusBlock, statusFromTests, textBlock,
 } from "@/lib/rulesWs";
 import { approvalBlock, reasonBlock } from "@/lib/rules";
 import type { Deps } from "../types";
@@ -21,7 +21,7 @@ export interface Exception { id: string; requestedBy: string; requestedById: str
 export interface Control { id: string; title: string; domain: string; owner: string; ownerId: string; status: string; map: Record<string, string[]>; custom?: boolean; library?: boolean; attestation?: { by: string; byId: string; at: string; note: string }; exceptions?: Exception[] }
 export interface Test { id: string; name: string; source: string; controls: string[]; logic: string; result: string; cadence: string; last: string; items: { item: string; result: string }[]; note?: string; /** Automated (integration) tests: when the provider last answered. */ syncedAt?: number }
 /** An integration's automated test (server/ws/integrations.ts): recorded only by its sync, never by hand. */
-export const isAutomated = (id: string) => id.startsWith("AT-");
+export const isAutomated = isIntegrationTest;
 const AUTOMATED_STALE = 3 * 86_400_000;
 export interface FwState { scope?: boolean; snooze?: boolean; na: Record<string, { reason: string; by: string; byId: string; date: string }>; mod: Record<string, { by: string; date: string }>; reqCtrl: Record<string, string[]>; audit?: string }
 export interface FwCustom { name: string; short: string; kind: string; region: string; version: string; reqs: string[][] }
@@ -371,7 +371,7 @@ export function assuranceRoutes(h: WsHelpers) {
       const ownedBy = async () => { const out: string[] = []; for (const cid of rec.data.controls) { const cr = await t.get<Control>("control", cid); if (cr?.data.ownerId === c.actor.id) out.push(cid); } return out; };
       if (action === "result") { // a manual test: a person records what they found
         refuse(runTestsBlock(c.actor.role));
-        if (isAutomated(id)) refuse("This test is recorded by its integration. Sync it in Integrations instead.");
+        if (isAutomated(id)) refuse(INTEGRATION_RESULT_BLOCK);
         const result = str(r.body.result, 20); if (!(TEST_RESULTS as readonly string[]).includes(result)) invalid("Choose Pass, Fail or Needs data.");
         const note = txt(r.body.note, 500); const bad = textBlock(note, 10, "A note on what was checked"); if (bad) invalid(bad);
         // The result moves the status of the controls it covers: the owner of any of them does not test their own control.
@@ -383,7 +383,7 @@ export function assuranceRoutes(h: WsHelpers) {
       }
       if (action === "deactivate") {
         refuse(manageControlsBlock(c.actor.role));
-        if (isAutomated(id)) refuse("This test belongs to an integration. Disconnect the integration, or unlink the test from controls in Integrations.");
+        if (isAutomated(id)) refuse(INTEGRATION_DEACTIVATE_BLOCK);
         const owned = await ownedBy(); // without its tests, the owner would set the control's status alone
         if (owned.length) refuse(`Segregation of duties: you own ${owned.join(", ")}, which this test covers, so someone else must deactivate it.`);
         await t.remove("test", id, rec.version); await t.audit("test.deactivated", id);

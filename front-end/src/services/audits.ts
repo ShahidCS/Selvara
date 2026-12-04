@@ -44,6 +44,9 @@ export function nextId(prefix: string, base: number, list: { id: string }[]): st
 const need = (id: string) => { const a = findAudit(id); if (!a) throw new SodError("Audit not found."); return auditInit(a); };
 /** Management (admin/owner) owns the organisation's audit records. Auditors (and every other role) are read-only on them. */
 export const whyCannotManage = (): string | null => roleReason("managing an audit", "admin", "owner");
+/** GAP-026: a complete engagement is locked: the server refuses every management change and every request close, so the screen says so. */
+export const AUDIT_LOCKED = "This engagement is complete and locked.";
+export const whyLocked = (a: any): string | null => (a.stage === "Complete" ? AUDIT_LOCKED : null);
 const leadName = (a: any) => String(a.lead).replace(/^[^,]+,\s*/, "");
 /** Auditor actions (raise information requests, draft findings) need the auditor role, an engagement assigned to them and shared access. */
 const AUDITOR_ONLY = "Only the engagement's external auditor raises information requests and drafts findings.";
@@ -124,7 +127,7 @@ export function advanceStage(id: string, reason = "") {
 export function revertStage(id: string, from: string) {
   return viaApi(() => {
     const a = need(id); guard(whyCannotManage());
-    if (a.stage === "Complete") throw new SodError("This engagement is complete and locked.");
+    if (a.stage === "Complete") throw new SodError(AUDIT_LOCKED);
     const last = a.lastAdvance as { from: string; to: string; by: string } | undefined;
     if (!last || last.to !== a.stage || a.stage !== from) throw new SodError("Only the latest stage move can be undone, while the engagement is still at that stage.");
     if (!samePerson(getActor().name, last.by)) throw new SodError("Only the person who moved the stage can undo it.");
@@ -226,7 +229,7 @@ export const sharedOf = (a: any): Record<ShareKind, string[]> => ({ controls: a?
 export function setShared(id: string, kind: ShareKind, itemId: string, on: boolean) {
   return viaApi(() => {
     const a = need(id); guard(whyCannotManage());
-    if (a.stage === "Complete") throw new SodError("This engagement is complete and locked.");
+    if (a.stage === "Complete") throw new SodError(AUDIT_LOCKED);
     if (!SHARE_KINDS.includes(kind)) throw new SodError("Choose controls, evidence or policies.");
     const sh = sharedOf(a); const has = sh[kind].includes(itemId);
     if (on) {
@@ -314,7 +317,7 @@ export const sharedSnapshotsOf = (a: any): string[] => (Array.isArray(a?.sharedS
 export function setSnapshotShared(id: string, snapshotId: string, on: boolean) {
   return viaApi(() => {
     const a = need(id); guard(whyCannotManage());
-    if (a.stage === "Complete") throw new SodError("This engagement is complete and locked.");
+    if (a.stage === "Complete") throw new SodError(AUDIT_LOCKED);
     const ids = sharedSnapshotsOf(a); const has = ids.includes(snapshotId);
     if (on) {
       if (has) return true;

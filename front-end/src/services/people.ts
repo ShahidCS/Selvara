@@ -8,6 +8,7 @@ import { wsLog } from "@/lib/audit";
 import { modAllowed } from "@/lib/rbac";
 import { ACCESS_REQUESTS } from "@/lib/requests";
 import { riskLog, riskResetReview } from "@/lib/risk";
+import { roleReason } from "@/lib/grcSod";
 import { clampText } from "@/lib/security";
 import { assertNotSelf, assertRole, isSamePerson, SodError, SOD } from "@/lib/sod";
 import { appStore, bumpData } from "@/lib/store";
@@ -25,6 +26,9 @@ const post = <T,>(path: string, body: unknown) => wsPost<T>(`/ws${path}`, body);
 
 /** UI gate only. The prototype had no per-action gate beyond module access (people: super, admin, owner); deny by default otherwise. */
 export const canManagePeople = (roleId: string) => modAllowed(roleId, "ws", "people");
+/** GAP-039: only a Company Admin requests a member MFA reset (the server refuses an Owner, who also opens People); the screens disable
+ *  Reset MFA with this reason. */
+export const whyCannotRequestMfaReset = (): string | null => roleReason("request a member MFA reset", "admin");
 
 export const findPerson = (id: string): any | undefined => DATA.people.find((x) => x.id === id);
 

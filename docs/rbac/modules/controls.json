@@ -765,7 +765,7 @@
         },
         {
           "file": "front-end/src/server/ws/assurance.ts",
-          "find": "refuse(\"This test belongs to an integration. Disconnect the integration, or unlink the test from controls in Integrations.\");",
+          "find": "if (isAutomated(id)) refuse(INTEGRATION_DEACTIVATE_BLOCK);",
           "what": "integration tests refused"
         },
         {
@@ -1137,7 +1137,7 @@
         },
         {
           "file": "front-end/src/server/ws/assurance.ts",
-          "find": "refuse(\"This test is recorded by its integration. Sync it in Integrations instead.\");",
+          "find": "if (isAutomated(id)) refuse(INTEGRATION_RESULT_BLOCK);",
           "what": "integration tests refused"
         },
         {
@@ -1294,17 +1294,23 @@
       "evidence": [
         {
           "file": "front-end/src/features/controls/TestDetail.tsx",
-          "find": "{API_ON ? <button className=\"btn btn-primary\" {...dis(runWhy)} onClick={() => L.openModal(\"Record a result\"",
-          "what": "role check only"
+          "find": "{...dis(runWhy || (at ? INTEGRATION_RESULT_BLOCK : null))}",
+          "what": "Record result disabled on integration tests"
+        },
+        {
+          "file": "front-end/src/features/controls/TestDetail.tsx",
+          "find": "{...dis(manageWhy || (at ? INTEGRATION_DEACTIVATE_BLOCK : null))}",
+          "what": "Deactivate disabled on integration tests"
         },
         {
           "file": "front-end/src/server/ws/assurance.ts",
-          "find": "refuse(\"This test is recorded by its integration. Sync it in Integrations instead.\");",
-          "what": "server refusal"
+          "find": "if (isAutomated(id)) refuse(INTEGRATION_RESULT_BLOCK);",
+          "what": "the server's reason, shared"
         }
       ],
       "risk": "L",
-      "recommendation": "Disable both buttons for integration tests with the server's reason."
+      "recommendation": "Disable both buttons for integration tests with the server's reason.",
+      "fixed": "Unreleased (Low batch 1: screens match the server)"
     },
     {
       "id": "GAP-008",

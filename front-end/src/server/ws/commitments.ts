@@ -10,7 +10,7 @@
    - Everything is written to the company's own audit log, not to the platform's log.
    Standard terms are the shared reference catalogue (read-only). */
 import seed from "@/data/trustSeed.json";
-import { INCIDENT_NOTICE_H, isoDayOf, roleBlock } from "@/lib/rulesWs";
+import { COMMITMENT_SELF_REVIEW_BLOCK, INCIDENT_NOTICE_H, isoDayOf, roleBlock } from "@/lib/rulesWs";
 import type { Deps } from "../types";
 import { invalid, missing, ok, refuse, str, txt, wsRoute, type WsHelpers } from "./common";
 import type { Actor, WsTx } from "./store";
@@ -75,7 +75,7 @@ export function commitmentRoutes(h: WsHelpers) {
     return tx(d, c, async (t) => {
       const rec = (await t.get<Commitment>("commitment", str(r.path[2], 20))) ?? missing("Commitment"); const x = rec.data;
       if (x.status === "OK") invalid("This commitment is already reviewed.");
-      if (x.byId === c.actor.id) refuse("Segregation of duties: you imported this commitment, so a different admin or owner must review it.");
+      if (x.byId === c.actor.id) refuse(COMMITMENT_SELF_REVIEW_BLOCK);
       x.status = "OK"; x.reviewedBy = c.actor.name; x.reviewNote = note; await t.update("commitment", rec.id, x, rec.version);
       await t.audit("contract.reviewed", `${x.name}: ${note}`, "Policy");
       return ok(x);

@@ -962,22 +962,28 @@
       "evidence": [
         {
           "file": "front-end/src/services/people.ts",
-          "find": "export const canManagePeople = (roleId: string) => modAllowed(roleId, \"ws\", \"people\");",
-          "what": "UI gate is module access"
+          "find": "export const whyCannotRequestMfaReset = (): string | null =>",
+          "what": "Company Admins only, with the reason"
         },
         {
           "file": "front-end/src/features/people/PersonDetail.tsx",
-          "find": "<Icon name=\"refresh\" />Reset MFA</button>",
-          "what": "button shown when canAct"
+          "find": "disabled={!!roleWhy || !p.mfa || !!self}",
+          "what": "person page"
+        },
+        {
+          "file": "front-end/src/features/people/PeopleModule.tsx",
+          "find": "disabled={!!resetWhy || !p.mfa",
+          "what": "people list"
         },
         {
           "file": "front-end/src/server/ws/people.ts",
           "find": "refuse(roleBlock(me.role, \"request a member MFA reset\", \"admin\"));",
-          "what": "server: admin only"
+          "what": "server rule"
         }
       ],
       "risk": "L",
-      "recommendation": "Show Reset MFA only to Company Admins (or explain why it is disabled)."
+      "recommendation": "Show Reset MFA only to Company Admins (or explain why it is disabled).",
+      "fixed": "Unreleased (Low batch 1: screens match the server)"
     },
     {
       "id": "GAP-097",

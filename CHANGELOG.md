@@ -4,6 +4,27 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Fixed: production screens offer only what the server allows (Low findings, batch 1)
+
+Seven Low findings where a production screen offered an action the server refuses, or said something untrue. The server's rules don't change, except that GET `ws/members` now marks the signed-in person's own entry.
+- **GAP-080: Platform Support can withdraw its own MFA reset request.** The MFA screen sent Withdraw to the elevated decision route, which only an elevated super admin may call, so Support's Withdraw was always refused. It now goes to the staff route `POST admin/mfa/requests/:id/withdraw`, which needs no elevation. Approve and reject are unchanged.
+- **GAP-042, Access:**
+  - Record existing access no longer offers, or defaults to, the signed-in person.
+  - Revoke isn't shown on the viewer's own grants.
+  - To tell whose grant is whose, the screens use the member list, where the server now marks the signed-in person (`self`) instead of the screen matching a name.
+- **GAP-058, Commitments:** Mark reviewed is disabled for the person who imported the commitment, with the server's reason as its title.
+- **GAP-026, Audits:** on a complete engagement, every management button (freeze populations, add or move a request, respond, close a request, create or decline a finding) is disabled with "This engagement is complete and locked."
+- **GAP-007, Controls:** on an integration's test (`AT-`), Record result and Deactivate are disabled with the server's reasons. The demonstration build refuses Deactivate on them too.
+- **GAP-039, People:** Reset MFA is disabled for Owners, with "Not permitted: request a member MFA reset requires admin." Only a Company Admin may ask.
+- **GAP-048, Vendors:** production no longer says continuous monitoring is enabled for Critical-tier vendors. It says monitoring isn't available yet, and the Critical cadence reads "Annual review". The demonstration build, which shows synthetic signals, keeps its wording.
+
+The refusal texts the screens show now come from one place shared with the server (`lib/rulesWs.ts`), so the screen and the server say the same thing.
+
+**Tests:**
+- unit `lowBatch1.test.ts` (6): the MFA screen's routes, the `self` mark with two members of the same name, the server's self-refusals, and the shared reasons;
+- `admin-group8.test.ts` (+1): Support withdraws through the staff route, and the elevated route refuses it;
+- e2e (production screens) `e2e/api/low-batch1.api.spec.ts` (6), one per screen.
+
 ## [0.4.16] - 2026-12-04
 
 A breached password is answered instead of failing, passwords are at most 72 bytes, and the sign-in page says why after a reload on an ended session:

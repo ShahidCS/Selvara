@@ -13,6 +13,8 @@ import { INCIDENT, STANDARD_TERMS } from "@/lib/trustData";
 import * as svc from "@/features/commitments/services/commitments";
 import { ImportContractForm, StartIncidentForm, openAnalysis } from "./CommitmentLayers";
 import { useTableExport } from "@/components/kit/TableExport";
+import { useMyMemberId } from "@/components/kit/MemberSelect";
+import { COMMITMENT_SELF_REVIEW_BLOCK } from "@/lib/rulesWs";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Commitment = any;
@@ -29,11 +31,14 @@ export default function CommitmentsModule() {
   const can = hasRole(useApp((s) => s.role), "admin", "owner");
   const why = can ? undefined : "Only admin or owner can start or close an incident.";
   const exportCm = useTableExport("commitments"); // phase 3c-1
+  const meId = useMyMemberId();
+  /** GAP-058: the importer may not review their own import; until the signed-in person is known, nobody is assumed to be them (the server decides). */
+  const selfReview = (c: Commitment): string | undefined => (meId && c.byId === meId ? COMMITMENT_SELF_REVIEW_BLOCK : undefined);
   const cols: DTColumn<Commitment>[] = [
     { key: "name", header: "Commitment", value: (c) => c.name, locked: true, render: (c) => <span className="strong">{c.name}</span> },
     { key: "detail", header: "Detail", value: (c) => c.detail, render: (c) => c.detail },
     { key: "status", header: "Status", value: (c) => c.status, render: (c) => <StatusChip s={c.status} /> },
-    ...(API_ON ? [{ key: "act", header: "", value: () => "", render: (c: Commitment) => (c.status === "Review" && can ? <button className="btn btn-ghost sm" aria-label={"Mark " + c.name + " reviewed"} onClick={() => askReason(L, { title: "Review commitment", intro: <><strong>{c.name}</strong> needs review.</>, label: "What did you check?", confirm: "Mark reviewed",
+    ...(API_ON ? [{ key: "act", header: "", value: () => "", render: (c: Commitment) => (c.status === "Review" && can ? <button className="btn btn-ghost sm" aria-label={"Mark " + c.name + " reviewed"} disabled={!!selfReview(c)} title={selfReview(c)} onClick={() => askReason(L, { title: "Review commitment", intro: <><strong>{c.name}</strong> needs review.</>, label: "What did you check?", confirm: "Mark reviewed",
       run: async (note) => { await svc.reviewCommitment(c.id, note); return c.name + " reviewed"; } })}>Mark reviewed</button> : c.reviewedBy ? <span className="sub">by {c.reviewedBy}</span> : null) }] as DTColumn<Commitment>[] : []),
   ];
   const closeIncident = () => API_ON ? askReason(L, { title: "Close incident", label: "Outcome", max: 500, confirm: "Close incident", intro: "Record what happened and whether customers were notified.",

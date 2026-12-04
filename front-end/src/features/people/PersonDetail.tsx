@@ -23,12 +23,13 @@ export function PersonDetail({ id }: { id: string }) {
   if (!found) return <Page title="Person not found" back={back}><Empty icon="people" title="No such person">This person is not in the workforce list. They may have been offboarded, or the link may be wrong.</Empty></Page>;
   const p = svc.initPerson(found); const pz = p.posture;
   const noMfa = "Not enrolled in MFA, so there is nothing to reset.";
+  const roleWhy = svc.whyCannotRequestMfaReset(); // GAP-039
   const self = sodReason("self-service MFA reset is not allowed, ask another admin", p.name); const selfOff = sodReason("you cannot offboard yourself", p.name);
   return (
     <Page title={p.name} sub={`${p.role}, ${p.dept}`} back={back} acts={<>
       {p.mfa ? <Chip cls="ok" icon="check">MFA enrolled</Chip> : <Chip cls="neutral" icon="dot">No MFA</Chip>}<Chip cls="neutral" icon="user">{p.employment}</Chip>
       {canAct ? <>
-        <button className="btn btn-ghost" disabled={!p.mfa || !!self} title={self || (p.mfa ? undefined : noMfa)} onClick={() => resetMfa(id)}><Icon name="refresh" />Reset MFA</button>
+        <button className="btn btn-ghost" disabled={!!roleWhy || !p.mfa || !!self} title={roleWhy || self || (p.mfa ? undefined : noMfa)} onClick={() => resetMfa(id)}><Icon name="refresh" />Reset MFA</button>
         <button className="btn btn-secondary" disabled={!!selfOff} title={selfOff || undefined} onClick={() => L.openModal("Offboard " + p.name, (close) => <OffboardForm id={id} close={close} />)}><Icon name="x" />Offboard</button>
       </> : null}
     </>}>
@@ -55,8 +56,8 @@ export function PersonDetail({ id }: { id: string }) {
           <aside className="rec-side">
             <div className="card"><div className="c-head"><h2>Details</h2></div><div className="c-body">
               <dl className="meta-grid"><dt>Role</dt><dd>{p.role}</dd><dt>Department</dt><dd>{p.dept}</dd><dt>Employment</dt><dd>{p.employment}</dd><dt>MFA</dt><dd>{p.mfa ? "Enrolled" : "Not enrolled"}</dd><dt>Device</dt><dd>{p.device}</dd></dl>
-              {canAct ? (self || selfOff || !p.mfa ? <ul className="field help" role="note" style={{ margin: "8px 0 0", paddingLeft: 18 }}>
-                {self || !p.mfa ? <li>Reset MFA: {self || noMfa}</li> : null}
+              {canAct ? (roleWhy || self || selfOff || !p.mfa ? <ul className="field help" role="note" style={{ margin: "8px 0 0", paddingLeft: 18 }}>
+                {roleWhy || self || !p.mfa ? <li>Reset MFA: {roleWhy || self || noMfa}</li> : null}
                 {selfOff ? <li>Offboard: {selfOff}</li> : null}
               </ul> : null) : <p className="field help" role="note">Read-only for your role. Admins and owners reset MFA and offboard people.</p>}
             </div></div>

@@ -3,7 +3,7 @@ import { useState } from "react";
 import { DATA } from "@/lib/data";
 import { API_ON } from "@/lib/rbac";
 import { Segmented } from "@/components/ui";
-import { TEST_RESULTS } from "@/lib/rulesWs";
+import { INTEGRATION_DEACTIVATE_BLOCK, INTEGRATION_RESULT_BLOCK, isIntegrationTest, TEST_RESULTS } from "@/lib/rulesWs";
 import { bumpData, useApp, useData } from "@/lib/store";
 import { wsLog } from "@/lib/audit";
 import { uiMessage } from "@/lib/grcSod";
@@ -24,15 +24,16 @@ export function TestDetail({ id }: { id: string }) {
   const t = scopedTests(DATA.tests).find((x) => x.id === id); // an auditor: only tests supporting a control in their scope
   if (!t) return <Page title="Test not found" back={back}><Empty icon="controls" title="No such test">There is no test with the ID &ldquo;{id}&rdquo;. It may have been deactivated, or the link may be wrong.</Empty></Page>;
   const runWhy = svc.whyCannotRunTests(), manageWhy = svc.whyCannotManage();
+  const at = isIntegrationTest(t.id); // GAP-007: an integration test is recorded and removed only through its integration
   const dis = (why: string | null) => ({ disabled: !!why, title: why || undefined });
   const run = async () => { try { await svc.runTest(id); wsLog("test.run", t.name, "Control"); L.toast(API_ON ? "Re-evaluated " + t.id + " from its latest result" : "Ran " + t.id + " (demo)"); bumpData(); } catch (e) { L.toast(uiMessage(e), false); } };
   const off = async () => { try { await svc.deactivateTest(id); wsLog("test.deactivated", id, "Control"); L.toast("Test deactivated"); go("/ws/controls"); bumpData(); } catch (e) { L.toast(uiMessage(e), false); } };
 
   return (
     <Page title={t.name} sub={`${t.id}, ${t.source}`} back={back} acts={<>
-      {API_ON ? <button className="btn btn-primary" {...dis(runWhy)} onClick={() => L.openModal("Record a result", (close) => <ResultForm id={t.id} close={close} />)}><Icon name="check" />Record result</button> : null}
+      {API_ON ? <button className="btn btn-primary" {...dis(runWhy || (at ? INTEGRATION_RESULT_BLOCK : null))} onClick={() => L.openModal("Record a result", (close) => <ResultForm id={t.id} close={close} />)}><Icon name="check" />Record result</button> : null}
       <button className="btn btn-secondary" {...dis(runWhy)} onClick={run}><Icon name="refresh" />Run now</button>
-      <button className="btn btn-ghost" {...dis(manageWhy)} onClick={off}><Icon name="x" />Deactivate</button>
+      <button className="btn btn-ghost" {...dis(manageWhy || (at ? INTEGRATION_DEACTIVATE_BLOCK : null))} onClick={off}><Icon name="x" />Deactivate</button>
     </>}>
       <RecordTabs kind="test" id={t.id} stamps={stampsOf("test", t, API_ON)}>
       <div className="scroll rec-scroll">

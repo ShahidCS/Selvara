@@ -2,10 +2,14 @@
 import { DATA } from "@/lib/data";
 import { appStore } from "@/lib/store";
 import { hasRole } from "@/lib/sod";
+import { API_ON } from "@/lib/rbac";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const VENDOR_TIERS = ["Critical", "Medium", "Low"];
-export const TIER_CADENCE: Record<string, string> = { Critical: "Annual review + continuous monitoring", Medium: "Reassessment every 2 years", Low: "Reassessment every 3 years or on material change" };
+/** GAP-048: production collects no monitoring signals for any vendor, so its Critical cadence says annual review only; the demonstration
+ *  shows synthetic signals and keeps the longer wording. */
+export const MONITORING_ON = !API_ON;
+export const TIER_CADENCE: Record<string, string> = { Critical: MONITORING_ON ? "Annual review + continuous monitoring" : "Annual review", Medium: "Reassessment every 2 years", Low: "Reassessment every 3 years or on material change" };
 export const TIER_WINDOW: Record<string, string> = { Critical: "Due in 12 months", Medium: "Due in 24 months", Low: "Due in 36 months" };
 export const TIER_TONE: Record<string, string> = { Critical: "bad", Medium: "warn", Low: "good" };
 export const REASSESS_OUTCOMES = ["Approved, continue", "Approved with conditions", "Escalate, remediation required"];

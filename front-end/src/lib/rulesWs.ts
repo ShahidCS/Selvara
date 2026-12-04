@@ -62,6 +62,11 @@ export function fwAddBlock(f: { short: string; exists: boolean; lines: string[] 
 export const CONTROL_STATUSES = ["Pass", "Needs evidence", "Fail"] as const;
 export const TEST_RESULTS = ["Pass", "Fail", "Needs data"] as const;
 export const manageControlsBlock = (role: string) => roleBlock(role, "changing controls", "admin", "owner");
+/** GAP-007: an integration's automated test (id AT-...) is recorded only by its sync and leaves only with its integration: the server refuses
+ *  recording a result or deactivating it by hand, and the test page disables both with the same words. */
+export const isIntegrationTest = (id: string): boolean => id.startsWith("AT-");
+export const INTEGRATION_RESULT_BLOCK = "This test is recorded by its integration. Sync it in Integrations instead.";
+export const INTEGRATION_DEACTIVATE_BLOCK = "This test belongs to an integration. Disconnect the integration, or unlink the test from controls in Integrations.";
 export const runTestsBlock = (role: string) => roleBlock(role, "running tests", "admin", "owner", "analyst");
 export const ticketBlock = (role: string) => roleBlock(role, "creating tickets", "admin", "owner", "analyst");
 export const attestBlock = (role: string, isOwner: boolean, owner: string) =>
@@ -439,6 +444,8 @@ export const trustManageBlock = (role: string) => roleBlock(role, "Trust Center 
 export const domainBlocked = (email: string, blocked: string[]) => { const d = String(email).trim().toLowerCase().split("@").pop() || ""; return blocked.some((b) => !!b && (d === b || d.endsWith("." + b))); };
 export const DOMAIN_RE = /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 export const INCIDENT_NOTICE_H = 48;
+/** GAP-058: an imported commitment is reviewed by an admin or owner other than its importer (the server refuses; the screen disables). */
+export const COMMITMENT_SELF_REVIEW_BLOCK = "Segregation of duties: you imported this commitment, so a different admin or owner must review it.";
 
 /** Four-eyes kinds the server owns in production: the browser's engine shows them but never decides or applies them there. */
 export const SERVER_KINDS = ["control.exception", "evidence.delete", "policy.emergency", "mfa-reset-member", "offboard", "access-request", "risk.board-evidence", "risk.import", "issue.close", "report.distribution",
