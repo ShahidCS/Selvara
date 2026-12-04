@@ -9,6 +9,7 @@
    and the audit log's own exports). Every column is chosen: names rather than emails unless the list shows them, and never a secret, key,
    token, key prefix or webhook URL path (tests/unit/ws3c-exports.test.ts runs every dataset through the response guard's secret patterns). */
 import { ROPA } from "./platform";
+import { ropaExportRows } from "./ropaRegister";
 import FW_REQS_JSON from "@/data/frameworkReqs.json";
 import { rband, riskNormRows, sCur, sInh, sRes } from "./riskData";
 import { norm } from "./dataTable";
@@ -207,9 +208,13 @@ export const EXPORT_DATASETS: Record<string, ExportDataset> = {
       { header: "Invited by", value: (i) => i.invitedBy }, { header: "Expires", value: (i) => utc(i.expiresAt) }],
     search: (i) => `${i.email} ${roleLabel[i.role] ?? i.role} ${i.status}`,
   },
+  /* GAP-072: production exports the company's own register (server/ws/ropa.ts, the versions in force, never a draft); the demonstration
+     build exports the reference template it shows. */
   ropa: {
-    id: "ropa", label: "RoPA register", module: "auditlog", stepUpDefault: true, list: null, rows: () => ROPA as Row[],
-    columns: (["id", "scope", "name", "purpose", "basis", "subjects", "data", "recipients", "transfers", "retention", "tom"] as const).map((k) => ({ header: k, value: (p: Row) => p[k] })),
+    id: "ropa", label: "RoPA register", module: "auditlog", stepUpDefault: true, list: "ws/ropa",
+    rows: (b) => (Array.isArray(b?.activities) ? ropaExportRows(b.activities) : (ROPA as Row[])),
+    columns: (["id", "name", "purpose", "basis", "subjects", "data", "recipients", "transfers", "retention", "tom", "owner", "version", "approvedBy", "approved", "reviewDue"] as const)
+      .map((k) => ({ header: k, value: (p: Row) => p[k] ?? "" })),
   },
 
   /* ---------- phase 3c-1, group B (step-up by default: the workspace's own configuration; company admins only open these modules) ----------
