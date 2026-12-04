@@ -23,10 +23,10 @@ test("settings: one sidebar entry, a left menu across the settings pages, and ol
 });
 
 test("settings: a role sees only the settings it can open; review settings read first and Edit opens the fields", async ({ browser }, ti) => {
-  const o = await openAs(browser, ti, "owner"); // an owner opens Security Controls only
+  const o = await openAs(browser, ti, "owner"); // an owner opens the AI Assistant (its decisions, GAP-068) and Security Controls
   await gotoModule(o.page, "/ws/appsec");
   const menu = o.page.getByRole("navigation", { name: "Settings" });
-  await expect(menu.getByRole("link")).toHaveText(["Security Controls", "Profile", "Security", "Out of office & delegation", "Sign-in previews"]); // WS1: Your account in its sections (the previews in the demonstration only)
+  await expect(menu.getByRole("link")).toHaveText(["AI Assistant", "Security Controls", "Profile", "Security", "Out of office & delegation", "Sign-in previews"]); // WS1: Your account in its sections (the previews in the demonstration only)
   await o.close();
   const s = await openAs(browser, ti, "admin"); const p = s.page;
   await gotoModule(p, "/ws/team");
