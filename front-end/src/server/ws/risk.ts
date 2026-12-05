@@ -192,18 +192,28 @@ export async function createRiskIn(t: WsTx, f: { title: string; desc: string; ca
   return risk;
 }
 
+/** Why an imported owner was not set (GAP-035): shown in the import's entry and by the screen. */
+export const NO_OWNER_WHY = "not one member of that name whose role can work on risks";
 /** Applies an import's rows (re-validated on the server) as `editor`. Existing ids update, others are new; an import never sets a status.
  *  `updates` false (an import applied at once, without the `risk.import` approval): a row whose risk exists by now refuses the whole import,
  *  so an update is never applied without its second admin (paging phase 1a; deny by default). */
-async function applyRows(t: WsTx, rows: ImportRow[], fileName: string, editor: { id: string; name: string }, members: { id: string; name: string }[], updates: boolean) {
-  let nNew = 0, nUpd = 0, nClosed = 0; const today = isoDayOf(t.now); const added = new Set<string>(); // risks this import created (a later row may repeat one)
-  const ownerOf = (name: string) => { const hits = members.filter((m) => m.name.toLowerCase() === name.toLowerCase()); return hits.length === 1 ? hits[0] : null; };
+async function applyRows(t: WsTx, rows: ImportRow[], fileName: string, editor: { id: string; name: string }, members: readonly Member[], updates: boolean) {
+  let nNew = 0, nUpd = 0, nClosed = 0, nNoOwner = 0; const today = isoDayOf(t.now); const added = new Set<string>(); // risks this import created (a later row may repeat one)
+  // GAP-035: an owner named in the file must be the only member of that name, and their role must open Risk or My Work (workOwnerIn's rule,
+  // as when a risk is created). Otherwise the owner is not set: a new risk is Unassigned, an updated one keeps its owner, and the row counts.
+  const ownerOf = (name: string) => {
+    if (name.toLowerCase() === "unassigned") return null; // the file names nobody
+    const hits = members.filter((m) => m.name.toLowerCase() === name.toLowerCase()); const m = hits.length === 1 ? hits[0] : null;
+    if (m && (modAllowed(m.role, "risk") || modAllowed(m.role, "work"))) return { id: m.id, name: m.name };
+    nNoOwner++; return null;
+  };
   for (const a of rows) {
     const rec = a.id ? await t.get<Risk>("risk", a.id) : null;
     if (rec && !updates && !added.has(rec.id)) throw new WsConflict("The register changed while the file was imported. Import it again.");
     if (rec) {
-      const r = rec.data; const o = a.owner ? ownerOf(a.owner) : null;
+      const r = rec.data;
       if (riskClosedBlock(r.status)) { nClosed++; continue; } // GAP-030: a closed risk is final, an import leaves it as it is
+      const o = a.owner ? ownerOf(a.owner) : null;
       r.title = a.title; r.cat = a.cat; r.l = a.l; r.i = a.i; r.rl = a.rl; r.ri = a.ri; r.cl = Math.max(a.rl, a.l - 1); r.ci = Math.max(a.ri, a.i - 1);
       if (o) { r.owner = o.name; r.ownerId = o.id; }
       if (r.status !== "Accepted") r.treat = a.treat;
@@ -226,8 +236,8 @@ async function applyRows(t: WsTx, rows: ImportRow[], fileName: string, editor: {
       await t.insert("risk", id, r); added.add(id); nNew++;
     }
   }
-  await t.audit("risk.register.imported", `${nNew} new, ${nUpd} updated (${fileName})${nClosed ? `; ${nClosed} closed risk${nClosed === 1 ? "" : "s"} left unchanged` : ""}`, "Risk");
-  return { nNew, nUpd, ...(nClosed ? { nClosed } : {}) };
+  await t.audit("risk.register.imported", `${nNew} new, ${nUpd} updated (${fileName})${nClosed ? `; ${nClosed} closed risk${nClosed === 1 ? "" : "s"} left unchanged` : ""}${nNoOwner ? `; ${nNoOwner} owner${nNoOwner === 1 ? "" : "s"} not set (${NO_OWNER_WHY})` : ""}`, "Risk");
+  return { nNew, nUpd, ...(nClosed ? { nClosed } : {}), ...(nNoOwner ? { nNoOwner } : {}) };
 }
 /** One imported row, checked again: lengths, enums, 1..5 scores, a real date, a valid id. */
 function cleanRow(x: Record<string, unknown>): ImportRow | null {
@@ -552,7 +562,7 @@ export function riskRoutes(h: WsHelpers) {
     if (!raw.length) invalid("There are no rows to import.");
     if (raw.length > RISK_IMPORT_MAX_ROWS) invalid(`At most ${RISK_IMPORT_MAX_ROWS} rows can be imported at once.`);
     const rows = raw.map((x) => (x && typeof x === "object" ? cleanRow(x) : null)).filter((x): x is ImportRow => !!x);
-    const ms = (await membersOf(d, c.actor)).map((m) => ({ id: m.id, name: m.name }));
+    const ms = await membersOf(d, c.actor); // with their roles (GAP-035), read before the unit of work (connGuard.ts)
     return tx(d, c, async (t) => {
       // paging phase 1a: the rows' own ids are looked up (every risk of the company, not the first 5,000 of a list), so an update to any
       // existing risk is counted and waits for the second admin
@@ -572,7 +582,7 @@ export function riskRoutes(h: WsHelpers) {
   const impDecide = wsRoute(h, "risk", async (d, r, c) => {
     const me = c.actor; const decision = str(r.path[3], 10);
     if (!["approve", "reject", "withdraw"].includes(decision)) missing("Action");
-    const ms = (await membersOf(d, me)).map((m) => ({ id: m.id, name: m.name }));
+    const ms = await membersOf(d, me); // the roles as they are when the rows are applied (GAP-035)
     return tx(d, c, async (t) => {
       await sweepRisk(t);
       const a = (await t.approval(str(r.path[2], 60), ["risk.import"])) ?? missing("Request");

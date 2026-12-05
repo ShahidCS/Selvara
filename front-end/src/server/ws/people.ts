@@ -22,6 +22,7 @@ import type { Issue } from "./issues";
 import { policyOwnerChanged, type Policy } from "./policies";
 import { riskOwnerChanged, type Risk } from "./risk";
 import { WsConflict, type Actor, type Rec, type WsTx } from "./store";
+import { removePasskeysOnReset } from "../mfaReset";
 
 export interface Contractor { id: string; name: string; role: string; dept: string; contractor: true; addedBy: string; addedAt: number }
 export interface Grant { id: string; userId: string | null; user: string; system: string; level: string; status: string; granted: string; source?: string }
@@ -149,12 +150,13 @@ export async function offboardRecords(t: WsTx, p: { id: string; name: string }, 
 export async function endSessions(d: Deps, userId: string, tenantId: string | null, why: string) {
   for (const s of await d.store.sessionsOf(userId)) if (!s.revokedAt && (tenantId === null || (s.tenantId ?? null) === tenantId)) await d.store.updateSession(s.idHash, { revokedAt: d.now(), revokedWhy: why });
 }
-/** The member's MFA reset, once approved: authenticators and recovery codes removed, sessions here ended, the member told (in the app here;
+/** The member's MFA reset, once approved: authenticators, passkeys (GAP-076, mfaReset.ts) and recovery codes removed, sessions here ended, the member told (in the app here;
  *  by email with mailMfaReset once the decision has committed). */
 /** The authenticator belongs to the account, not to one company: the reset is account-wide, so every session ends (in every company), as a
  *  password reset does, and the account shows no authenticator until the person enrols again. */
-export async function applyMfaReset(d: Deps, userId: string) {
-  await d.auth.resetMfa(userId); await d.store.replaceRecovery(userId, []); await d.store.kvDel("mfa", userId); await endSessions(d, userId, null, "MFA reset");
+export async function applyMfaReset(d: Deps, userId: string, keepPasskeys: boolean) {
+  await d.auth.resetMfa(userId); await removePasskeysOnReset(d, userId, keepPasskeys); await d.store.replaceRecovery(userId, []); await d.store.kvDel("mfa", userId);
+  await endSessions(d, userId, null, "MFA reset");
   await d.store.insertNotice({ id: crypto.randomUUID().slice(0, 12), userId, at: d.now(), text: "Your two-step verification was reset by your company admins. Set up your authenticator again at your next sign-in." });
 }
 /** The person cannot read the notice before enrolling again, so they are also told by email when email is set up. Sent after the decision's

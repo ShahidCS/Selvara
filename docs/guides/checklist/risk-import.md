@@ -77,3 +77,5 @@ Limits chosen (`parse.ts` `LIMITS`, `convert.ts`):
 * **Not covered:** an approver sees the file name and ids only, not a field-level diff of the update; consider adding one before production.
 
 Tests (throwaway, not in repo): CSV with BOM/quotes/embedded newline, hand-made xlsx (shared strings with rich runs and entities, inline strings, sparse columns, empty rows, formula cell), 30 MB zip-bomb part (rejected, `limit-size`), column 100+ (rejected), garbage zip (generic error).
+
+**Low batch 4a (GAP-035)**: an import sets a row's owner only when exactly one active member has that name and their role opens Risk or My Work (Company Admin, Owner, Risk Analyst, Employee), the same rule as Add risk. A Vendor contact, an External Auditor, a Viewer, an unknown name or a name two members share leaves the owner unset ("Unassigned" is not counted). The rule is checked again when a second admin approves a staged import, with the roles as they are then. The audit entry `risk.register.imported` and the result count the owners not set ("; 2 owners not set (not one member of that name whose role can work on risks)"), and the toast says so.
