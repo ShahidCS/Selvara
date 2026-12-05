@@ -40,6 +40,10 @@ export interface Platform {
   /** GAP-086: closes the person's own platform elevations that ran out (at their end time), each with the entry built from it, in one
    *  transaction. Row level security lets a person close only their own (0003), so this runs on their next request and at sign-out. */
   closeRanOut(userId: string, at: number, entry: (e: ElevationRow) => AuditRow): Promise<number>;
+  /** GAP-086 follow-up (migration 0030): the daily job closes the platform elevations of any holder that ran out (a holder who never came back),
+   *  at most `limit` (1 to 50), oldest first, each with the entry built from it, in one transaction. In Postgres the database's own clock decides
+   *  what ran out (close_ran_out_elevations, the scheduled jobs' context only); rows a holder's request is closing are skipped. */
+  closeAllRanOut(at: number, entry: (e: RanOutRow) => AuditRow, limit?: number): Promise<number>;
   /** GAP-081: marks pending platform requests past their expiry Expired, oldest first and at most `limit`, each with approval.<kind>.expired,
    *  in one transaction. Rows another request is deciding or sweeping are skipped (SKIP LOCKED). `actorId` null: the daily job. */
   sweepApprovals(actorId: string | null, at: number, log: Log, limit?: number): Promise<number>;
@@ -100,6 +104,12 @@ const CONFLICT: Record<string, string> = {
 /** A rule's refusal while applying (the group 8 kinds raise the workspace store's refusals): the request stays pending, with the reason. */
 const refusal = (e: unknown): string | null => (e instanceof WsRefused || e instanceof WsConflict ? e.message : null);
 const elev = (r: Record<string, unknown>): ElevationRow => ({ id: String(r.id), reason: String(r.reason), ticket: String(r.ticket), startedAt: Number(r.started_ms), expiresAt: Number(r.expires_ms) });
+/** An elevation the daily job closed (0030): whose it was, by name (the name 0030 falls back to when the profile has none). */
+export interface RanOutRow extends ElevationRow { userId: string; person: string }
+const NO_NAME = "A platform super admin";
+const ranOut = (r: Record<string, unknown>): RanOutRow => ({ ...elev(r), userId: String(r.user_id), person: typeof r.person === "string" && r.person ? r.person : NO_NAME });
+const byEnd = (a: { expiresAt: number; id: string }, b: { expiresAt: number; id: string }) => a.expiresAt - b.expiresAt || a.id.localeCompare(b.id);
+const sweepLimit = (limit: number) => Math.max(1, Math.min(SWEEP_MAX, Math.floor(limit)));
 
 export class PgPlatform implements Platform {
   constructor(private db: Db) {}
@@ -129,6 +139,13 @@ export class PgPlatform implements Platform {
     return this.tx(userId, async (q) => {
       const r = await q.query("update elevations set ended_ms = expires_ms where user_id = $1 and tenant_id is null and ended_ms is null and expires_ms <= $2 returning *", [userId, at]);
       for (const x of r.map(elev).sort((a, b) => a.expiresAt - b.expiresAt)) await q.query(auditSql, auditArgs(entry(x)));
+      return r.length;
+    });
+  }
+  async closeAllRanOut(_at: number, entry: (e: RanOutRow) => AuditRow, limit = SWEEP_MAX) {
+    return this.db.tx({ tenantId: null, userId: null, platform: true, system: "retention-purge" }, async (q) => {
+      const r = await q.query("select * from public.close_ran_out_elevations($1)", [sweepLimit(limit)]);
+      for (const x of r.map(ranOut).sort(byEnd)) await q.query(auditSql, auditArgs(entry(x)));
       return r.length;
     });
   }
@@ -327,6 +344,15 @@ export class MemoryPlatform implements Platform {
   async closeRanOut(userId: string, at: number, entry: (e: ElevationRow) => AuditRow) {
     const due = this.elevations.filter((e) => e.userId === userId && !e.tenantId && !e.endedAt && e.expiresAt <= at).sort((a, b) => a.expiresAt - b.expiresAt);
     for (const e of due) { e.endedAt = e.expiresAt; await this.store.audit(entry({ id: e.id, reason: e.reason, ticket: e.ticket, startedAt: e.startedAt, expiresAt: e.expiresAt })); }
+    return due.length;
+  }
+  async closeAllRanOut(at: number, entry: (e: RanOutRow) => AuditRow, limit = SWEEP_MAX) {
+    const due = this.elevations.filter((e) => !e.tenantId && !e.endedAt && e.expiresAt <= at).sort(byEnd).slice(0, sweepLimit(limit));
+    for (const e of due) {
+      e.endedAt = e.expiresAt;
+      const person = (await this.store.profileById(e.userId))?.person ?? NO_NAME;
+      await this.store.audit(entry({ id: e.id, reason: e.reason, ticket: e.ticket, startedAt: e.startedAt, expiresAt: e.expiresAt, userId: e.userId, person }));
+    }
     return due.length;
   }
   async sweepApprovals(_actorId: string | null, at: number, log: Log, limit = SWEEP_MAX) {

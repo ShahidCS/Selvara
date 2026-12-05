@@ -42,7 +42,7 @@ import { acceptUpload, uploadLimitMb, type ScanRecord } from "./upload";
 import { uploadLimitBytes } from "@/lib/uploadPolicy";
 import type { VendorQuestionnaire } from "./ws/vendors";
 import { WsConflict, WsRefused, type Actor, type Rec, type WsTx } from "./ws/store";
-import { checkCode, dropVisitor, endVisitor, sendCode, upgradeVisitor, visitorOf, workEmailBlock } from "./visitor";
+import { checkCode, dropVisitor, endVisitor, sendCode, upgradeVisitor, visitorOf, workEmailBlock, type WrongCode } from "./visitor";
 import { seal, sha256Hex, unseal, same, randomId } from "./crypto";
 import { logSecurityEvent } from "./errors";
 import { newSecret, otpauthUri, verifyTotp } from "@/lib/totp";
@@ -147,12 +147,21 @@ const verifyCode = guard(async (d, r) => {
   let now = { gen: 0, enrolled: false };
   const res = await checkCode(d, r, { tenantId: k.tenantId, purpose: "vendor-portal", subject: k.qid, email }, s(r.body.code, 12),
     async () => { now = await d.ws.tx(visitorActor(k.tenantId, email, r.ip), d.now(), (t) => mfaNow(t, email)); return { mfaGen: now.gen }; });
-  if (res.ok === false) return err(400, res.error);
+  if (res.ok === false) { if (res.wrong) await wrongCode(d, r, k, email, res.wrong); return err(400, res.error); }
   // GAP-055: the code opens nothing yet; the authenticator app comes next (added now when the contact has none)
   const enrolled = now.enrolled;
   await withQ(d, k.tenantId, k.qid, visitorActor(k.tenantId, email, r.ip), (t, rec) => t.audit("vendor.portal.code_verified", `${rec.data.vendor} (${rec.id}): emailed code accepted; ${enrolled ? "authenticator code" : "authenticator app set-up"} next`, "Vendor"));
   return ok({ ok: true, mfa: enrolled ? "challenge" : "enroll" }, [res.cookie]);
 });
+
+/** GAP-056 follow-up (owner's answer of 2026-12-05): a wrong emailed code tried against the live code of the invited address is recorded in the
+ *  company's log (vendor.portal.code_failed) and the security log. A code goes only to the invited address, works for 5 tries and at most 5 are
+ *  sent an hour (visitor.ts), so this writes at most 25 entries an hour for one contact; tries without a live code write nothing. */
+async function wrongCode(d: Deps, r: Req, k: { tenantId: string; qid: string }, email: string, w: WrongCode) {
+  logSecurityEvent({ event: "vendor-portal.code.failed", route: "POST vendor-portal/verify-code", ip: r.ip, subject: h(`log-subject|${email}`).slice(0, 16) }, d.now());
+  await withQ(d, k.tenantId, k.qid, visitorActor(k.tenantId, email, r.ip), (t, rec) => t.audit("vendor.portal.code_failed",
+    `${rec.data.vendor} (${rec.id}): emailed code not accepted (attempt ${w.attempt} of 5)${w.ended ? "; that code no longer works, a new one is needed" : ""}`, "Vendor"));
+}
 
 /* ---------------- the second step (GAP-055): an authenticator app, as for company members ---------------- */
 type V = NonNullable<Awaited<ReturnType<typeof visitorOf>>>;

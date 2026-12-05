@@ -92,7 +92,7 @@
     },
     {
       "event": "platform.elevation.expired",
-      "when": "an elevation past its end time, closed at that time on its holder's next Admin Console request or at sign-out (once; production)",
+      "when": "an elevation past its end time, closed at that time on its holder's next Admin Console request or at sign-out, or by the daily job when the holder never comes back (once; production)",
       "fields": "actor System (no actor id, address system), person, ran out at, started at, ticket"
     }
   ],
@@ -761,6 +761,16 @@
           "file": "docs/security/SOD_MATRIX.md",
           "find": "audited start/end/expiry",
           "what": "documented rule"
+        },
+        {
+          "file": "front-end/src/server/expiry.ts",
+          "find": "export async function recordAllRanOut(d: Deps): Promise<number> {",
+          "what": "the daily job (cron/purge) records the elevations of holders who never came back (3a follow-up)"
+        },
+        {
+          "file": "supabase/migrations/0030_elevation_expiry_job.sql",
+          "find": "create or replace function public.close_ran_out_elevations(p_limit integer)",
+          "what": "closes ran-out platform elevations by the database's clock; the scheduled jobs only"
         }
       ],
       "risk": "L",

@@ -33,10 +33,13 @@ export async function sendCode(d: Deps, r: Req, v: Omit<Visitor, "created" | "la
   await sendMail(d, v.email, { t: "code", code, purpose: purposeText }, { tenantId: v.tenantId, actor: "Visitor", ip: r.ip });
   return true;
 }
+/** A wrong code tried against a live code: which of its 5 tries it was, and whether it ended the code. */
+export interface WrongCode { attempt: number; ended: boolean }
 /** Checks a code; on success the visitor's session cookie. Every try is counted first, atomically, in the company's own counter (one
  *  per code, `insert … on conflict … returning` in the database), so tries sent in parallel cannot exceed 5; the fifth ends the code. At most
- *  60 checks an hour from one network address. */
-export async function checkCode(d: Deps, r: Req, v: Omit<Visitor, "created" | "last">, code: string, extra?: () => Promise<Pick<Visitor, "mfaGen">>): Promise<{ ok: true; cookie: string } | { ok: false; error: string }> {
+ *  60 checks an hour from one network address. A wrong code against a live code says which try it was (`wrong`), so the caller can record it;
+ *  the hourly limit, an expired or missing code and tries past the fifth do not (no live code was tried), so at most 5 a code are reported. */
+export async function checkCode(d: Deps, r: Req, v: Omit<Visitor, "created" | "last">, code: string, extra?: () => Promise<Pick<Visitor, "mfaGen">>): Promise<{ ok: true; cookie: string } | { ok: false; error: string; wrong?: WrongCode }> {
   if (!(await under(d, "vcheck-ip", h(r.ip).slice(0, 32), 60))) return { ok: false, error: "Too many attempts. Wait an hour, then try again." };
   const k = codeKey(v); const rec = await d.store.kvGet<{ hash: string; exp: number }>("vcode", k);
   if (!rec || rec.exp < d.now()) return { ok: false, error: "That code has expired. Ask for a new one." };
@@ -45,7 +48,7 @@ export async function checkCode(d: Deps, r: Req, v: Omit<Visitor, "created" | "l
   const a = Buffer.from(h(String(code).replace(/\D/g, "").slice(0, 6))); const b = Buffer.from(rec.hash);
   if (!timingSafeEqual(a, b)) {
     if (n >= 5) await d.store.kvDel("vcode", k);
-    return { ok: false, error: n >= 5 ? "Too many wrong codes. Ask for a new one." : "That code did not work." };
+    return { ok: false, error: n >= 5 ? "Too many wrong codes. Ask for a new one." : "That code did not work.", wrong: { attempt: n, ended: n >= 5 } };
   }
   await d.store.kvDel("vcode", k);
   const token = randomBytes(32).toString("base64url"); const now = d.now();
