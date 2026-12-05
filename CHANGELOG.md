@@ -14,7 +14,7 @@ One Low finding fixed (GAP-083). No migration, no new setting, no dependency cha
 - All three are reads for Platform Super Admins and Platform Support (no elevation); company roles are refused.
 - **Code:** `src/server/adminlog.ts` and `src/lib/evidencePackage.ts` (new; the package entry's one format, written by the server and read back by the packages list); `admin.ts` (the list, the register, the package; the export shares the range and paging helpers); `platform.ts` (`auditPage` takes an exact action); `ApiAdminLog.tsx` and `ApiAdminViews.tsx` (new: tabs Platform log, RoPA register, Evidence package); `RopaRegister.tsx` and `lib/ropa.ts` (`ropaFile`) take the server's register.
 - **Docs:** CONTROLS LOG-13 (new); SOD_MATRIX section 2; the Admin Console audit log checklist now says what production has; GAP-083 marked fixed.
-- **Tests:** unit `lowBatch3b.test.ts` (10); db "the platform log a page at a time (Low batch 3b ...)" (1, against Postgres); API end-to-end `e2e/api/low-batch3b.api.spec.ts` (Platform Support pages through the log, narrows it to a day, exports the register and makes a package in the production screens).
+- **Tests:** unit `lowBatch3b.test.ts` (11, including the 50,000-entry limit for the package and the CSV export); db "the platform log a page at a time (Low batch 3b ...)" (1, against Postgres); API end-to-end `e2e/api/low-batch3b.api.spec.ts` (Platform Support pages through the log, narrows it to a day, exports the register and makes a package in the production screens).
 
 ### Security: Low findings batch 3a, what runs out is recorded, and vendor views and drafts are audited
 

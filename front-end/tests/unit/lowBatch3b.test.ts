@@ -222,4 +222,15 @@ describe("GAP-083: the evidence package", () => {
     expect(log("evidence.package.generated")).toEqual([]);
     expect((await call("POST", "admin/audit/packages", { from: isoDay(clock), to: isoDay(clock) }, sam)).status).toBe(200); // support may make one
   });
+
+  it("refuses a range of more than 50,000 entries, for the package and the CSV export alike, and writes nothing then", async () => {
+    const sam = await member("sam@platform.example", "support", "Sam Hayes");
+    const day0 = Date.parse(`${isoDay(clock - 5 * DAY)}T00:00:00Z`);
+    for (let i = 0; i <= 50_000; i++) await store.audit(entry(day0 + i, "platform.test.entry", `#${i}`)); // 50,001 in one day
+    const before = store.auditLog.length; const day = isoDay(day0);
+    const tooMany = [413, "More than 50,000 entries in this range. Choose a shorter range."];
+    expect(err(await call("POST", "admin/audit/packages", { from: day, to: day }, sam))).toEqual(tooMany);
+    expect(err(await call("POST", "admin/audit/export", { from: day, to: day }, sam))).toEqual(tooMany);
+    expect(store.auditLog.length).toBe(before); // neither is recorded: no file left
+  }, 60_000);
 });
