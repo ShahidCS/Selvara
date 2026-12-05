@@ -4,6 +4,18 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Security: Low findings batch 3a follow-up, wrong emailed codes are recorded, and the daily job records elevations whose holder never came back
+
+Your answers to the two questions in the batch 3a pull request (2026-12-05). They complete GAP-056 and GAP-086, both already counted as fixed in batch 3a; Low still reads 23 open and 45 closed. **Migration 0030 (schema 30).** No new setting, no dependency change.
+
+- **Wrong emailed codes in the vendor portal are recorded (GAP-056).** A wrong code tried against the live code is written to the company's audit log as `vendor.portal.code_failed`, "attempt n of 5"; the fifth adds that the code no longer works. The code typed is never written. A `vendor-portal.code.failed` line also goes to the security log, with a keyed hash instead of the address, as wrong second steps already do. A code goes only to the invited address, works for 5 tries, and at most 5 are sent an hour, so one contact produces at most 25 entries an hour. Tries without a live code (another address, an expired or ended code, the hourly limit) write nothing.
+- **Elevations whose holder never came back are recorded (GAP-086).** Since batch 3a an elevation that ran out was recorded on its holder's next Admin Console request or at sign-out. Row level security lets only the holder close it, so one whose holder stayed away stayed open in the table, unrecorded. It still stopped working at its end time. The daily job (`cron/purge`) now closes these at their end time and writes the same `platform.elevation.expired` entry, by "System". It goes through `close_ran_out_elevations` (migration 0030), which only the scheduled jobs may call. The function decides what ran out by the database's own clock, so it can never end a live elevation. It takes 50 a call and skips a row the holder's own request is closing at that moment, so nothing is recorded twice. The job's answer gains `elevationsExpired` (up to 1,000 a run). A support session's elevation still ends with its grant (0007) and is not touched.
+- **Code:** `src/server/visitor.ts` (`checkCode` says which counted try failed), `vendorportal.ts` (`wrongCode`), `expiry.ts` (`recordAllRanOut`), `platform.ts` (`closeAllRanOut`, Postgres and the in-memory stand-in), `purge.ts`, `db.ts` (`SCHEMA_VERSION` 30).
+- **Docs:** CONTROLS LOG-12 and ACC-25; SOD_MATRIX section 2; the elevation and vendor portal checklists; docs/guides/SUPABASE.md (0030); the GAP-056 and GAP-086 evidence and audit events.
+- **Tests:** unit `lowBatch3a.test.ts` (3 new: the daily job with a holder who never came back and a live elevation, 57 holders in two rounds with a support session left alone, and five wrong codes then a new code); db "GAP-086 follow-up (0030)" (only the scheduled jobs may call it, only the app role may execute it, the caller's clock is ignored, the limit, oldest first, a locked row skipped, safe to run twice).
+
+**Deploy notes (3a follow-up):** run migration `0030_elevation_expiry_job.sql` in each project, staging first, **before** deploying this release: the server needs schema 30 and answers 503 (`SCHEMA_OUTDATED`) on an older database. It adds one function, which the release before it never calls, so that release keeps working on it. The first daily run after the deploy records every platform elevation that ran out without its holder coming back (up to 1,000), each with the time it ran out.
+
 ### Security: Low findings batch 3b, the platform log, RoPA register and evidence package from the server
 
 One Low finding fixed (GAP-083). No migration, no new setting, no dependency change. Low now reads 23 open and 45 closed.

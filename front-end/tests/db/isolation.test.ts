@@ -1761,6 +1761,54 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       // a member of another company sweeping company K's rows changes nothing
       expect(await pdir.sweepTeam(K, alex, Date.now(), sys(K)).catch(() => ({ requests: 0, invitations: 0 }))).toEqual({ requests: 0, invitations: 0 });
     });
+
+    it("GAP-086 follow-up (0030): the daily job closes ran-out elevations of holders who never came back, by the database's clock, each with one entry", async () => {
+      const mig = readFileSync(path.join(MIGRATIONS, "0030_elevation_expiry_job.sql"), "utf8"); await admin.query(mig); await admin.query(mig); // safe to run again
+      const may = async (role: string) => (await admin.query("select has_function_privilege($1, 'public.close_ran_out_elevations(integer)', 'execute') as ok", [role])).rows[0].ok;
+      expect([await may("selvara_app"), await may("anon"), await may("authenticated"), await may("service_role")]).toEqual([true, false, false, false]);
+      const ren = randomUUID(); const sol = randomUUID(); const minute = 60_000; const t = Date.now();
+      for (const [id, email, name] of [[ren, "ren@platform.example.test", "Ren Ito"], [sol, "sol@platform.example.test", "Sol Vega"]]) {
+        await admin.query("insert into auth.users (id, email) values ($1, $2)", [id, email]);
+        await admin.query("insert into public.profiles (id, email, person, status, requested_ms) values ($1, $2, $3, 'Active', $4)", [id, email, name, now]);
+      }
+      const elevation = async (user: string, ticket: string, start: number, end: number, tenant: string | null = null, grant: string | null = null) =>
+        String((await admin.query("insert into public.elevations (user_id, tenant_id, grant_id, reason, ticket, started_ms, expires_ms) values ($1, $2, $3, 'Customer onboarding for a new contract', $4, $5, $6) returning id",
+          [user, tenant, grant, ticket, start, end])).rows[0].id);
+      const ended = async (id: string) => (await admin.query("select ended_ms from public.elevations where id = $1", [id])).rows[0].ended_ms;
+      const lou1 = await elevation(lou, "OPS-401", t - 50 * minute, t - 20 * minute); // the oldest
+      const kai1 = await elevation(kai, "OPS-402", t - 40 * minute, t - 10 * minute);
+      const live = await elevation(ren, "OPS-403", t - 10 * minute, t + 20 * minute); // still running
+      const grant = String((await admin.query("insert into public.support_grants (tenant_id, reason, granted_by, created_ms, expires_ms) values ($1, 'Help with an import question', $2, $3, $4) returning id", [K, mo, t - 60 * minute, t + 60 * minute])).rows[0].id);
+      const support = await elevation(sol, "SUP-404", t - 50 * minute, t - 20 * minute, K, grant); // a support session: ends with its grant (0007)
+
+      // the scheduled jobs only: a platform super admin, a company admin and a request without the platform flag are refused
+      for (const ctx of [{ tenantId: null, userId: lou, platform: true }, { tenantId: K, userId: mo }, { tenantId: null, userId: null, system: "retention-purge" as const }])
+        expect(await code(app.tx(ctx, (q) => q.query("select * from public.close_ran_out_elevations(50)")))).toBe("42501");
+      expect([await ended(lou1), await ended(kai1)]).toEqual([null, null]);
+
+      // the database's clock decides: a caller's time far in the future closes nothing that is still running
+      const entry = (x: { person: string; ticket: string }) => sys(null)("platform.elevation.expired", `${x.person}: ran out (ticket ${x.ticket})`);
+      expect(await plat.closeAllRanOut(t + 24 * 3600_000, entry, 50)).toBe(2);
+      expect([Number(await ended(lou1)), Number(await ended(kai1))]).toEqual([t - 20 * minute, t - 10 * minute]); // at their end times
+      expect([await ended(live), await ended(support)]).toEqual([null, null]);
+      expect((await entries("platform.elevation.expired")).filter((x) => /OPS-40/.test(x.target))).toEqual([
+        { actor: "System", actor_id: null, tenant_id: null, target: "Lou Park: ran out (ticket OPS-401)" },
+        { actor: "System", actor_id: null, tenant_id: null, target: "Kai Rowe: ran out (ticket OPS-402)" }]);
+      expect(await plat.closeAllRanOut(Date.now(), entry, 50)).toBe(0); // once
+      expect(await plat.closeRanOut(kai, Date.now(), (x) => sys(null)("platform.elevation.expired", `Kai Rowe: ran out (ticket ${x.ticket})`))).toBe(0); // nothing left for the holder to record when they come back
+
+      // at most the limit, oldest first; a row the holder's own request is closing at that moment is skipped, never recorded twice
+      const lou2 = await elevation(lou, "OPS-405", t - 30 * minute, t - 5 * minute); const kai2 = await elevation(kai, "OPS-406", t - 28 * minute, t - 3 * minute);
+      expect((await app.tx({ tenantId: null, userId: null, platform: true, system: "retention-purge" }, (q) => q.query("select ticket from public.close_ran_out_elevations(1)"))).map((r) => r.ticket)).toEqual(["OPS-405"]);
+      await admin.query("begin"); // stands in for the holder's own request, mid-way through closing that row
+      try {
+        await admin.query("select 1 from public.elevations where id = $1 for update", [kai2]);
+        expect(await plat.closeAllRanOut(Date.now(), entry, 50)).toBe(0);
+      } finally { await admin.query("rollback"); }
+      expect(await plat.closeAllRanOut(Date.now(), entry, 50)).toBe(1);
+      expect([Number(await ended(lou2)), Number(await ended(kai2))]).toEqual([t - 5 * minute, t - 3 * minute]);
+      expect((await entries("platform.elevation.expired")).filter((x) => /OPS-406/.test(x.target))).toHaveLength(1);
+    });
   });
 
   describe("the platform log a page at a time (Low batch 3b: GAP-083; no migration)", () => {

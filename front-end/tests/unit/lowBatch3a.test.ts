@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { COOKIE, handle, type Req, type Res } from "@/server/core";
 import { MemoryAuth, MemoryStore } from "@/server/memory";
 import { MemoryDirectory } from "@/server/directory";
@@ -25,6 +25,8 @@ import { expiryReloadIn } from "@/components/kit/admin/ServerElevation";
    - GAP-065: a company's Team requests and invitations that ran out are marked Expired and recorded when Team & Rules reads them;
    - GAP-087: lifting a sign-in block records the elevation's ticket;
    - GAP-056 (owner's decision): vendor portal and member draft saves (question ids only) and questionnaire views are recorded.
+   Follow-up (owner's answers of 2026-12-05): the daily job records elevations whose holder never came back (migration 0030), and a wrong
+   emailed code in the vendor portal is recorded.
    Synthetic people, companies and addresses only; the passkeys are WebCrypto keys made for the test. */
 const ORIGIN = "https://app.example.test"; const RP = "app.example.test"; const PW = "Lantern-orbit-Quince-71"; const CRON = "c".repeat(40);
 const MIN = 60_000; const HOUR = 60 * MIN; const IP = "198.51.100.7";
@@ -134,6 +136,50 @@ describe("GAP-086: an elevation that ran out is recorded when its holder next us
     expect(plat.elevations[0].endedAt).toBeUndefined();
     await call("GET", "admin/elevation", {}, await dana.again());
     expect(log("platform.elevation.expired")).toHaveLength(1);
+  });
+});
+
+describe("GAP-086 follow-up: the daily job records elevations whose holder never came back (0030)", () => {
+  const PURGE = { authorization: `Bearer ${CRON}` };
+  it("closes a ran-out elevation at its end time and records it once, by System, with the holder's name; a live one is left alone", async () => {
+    const dana = await superAdmin("dana@platform.example", "Dana Test"); const erin = await superAdmin("erin@platform.example", "Erin Test");
+    const e = await elevate(dana, 15, "OPS-7"); clock += 10 * MIN;
+    const live = await plat.startElevation(erin.id, { reason: "Customer onboarding for a new contract", ticket: "OPS-8", minutes: 30 }, clock, by(erin.id, "Erin Test", "platform.elevation.started", "OPS-8"));
+    clock = e.expiresAt + 5 * MIN; // Dana never came back; Erin's (until 40 minutes in) is still running
+    expect((await call("GET", "cron/purge", {})).status).toBe(403); // the job needs its secret
+    const res = await call("GET", "cron/purge", {}, {}, PURGE);
+    expect(res.status).toBe(200); expect(body<{ elevationsExpired: number }>(res).elevationsExpired).toBe(1);
+    expect(log("platform.elevation.expired")).toEqual([expect.objectContaining({ ...SYSTEM, tenantId: null, space: "admin", cat: "Access", at: clock,
+      target: `Dana Test: elevation ran out at ${iso(e.expiresAt)} (started ${iso(e.startedAt)}; ticket OPS-7)` })]);
+    expect(plat.elevations.find((x) => x.id === e.id)!.endedAt).toBe(e.expiresAt); // closed at its end time, not at the job's
+    expect(plat.elevations.find((x) => x.id === live!.id)!.endedAt).toBeUndefined();
+    expect(await plat.elevation(erin.id, clock)).not.toBeNull();
+
+    expect(body<{ elevationsExpired: number }>(await call("GET", "cron/purge", {}, {}, PURGE)).elevationsExpired).toBe(0); // once
+    await call("GET", "admin/elevation", {}, await dana.again()); // Dana comes back later: nothing left to record
+    expect(log("platform.elevation.expired")).toHaveLength(1);
+  });
+
+  it("works through them all, 50 a round, oldest first; a live elevation and a support session are not touched", async () => {
+    // one open elevation per person, as the database allows (0006 elevations_one_live): 57 holders who never came back, put in place directly
+    const holders: string[] = [];
+    for (let i = 0; i < SWEEP_MAX + 7; i++) {
+      const id = `00000000-0000-4000-8000-${String(900 + i).padStart(12, "0")}`; holders.push(id);
+      await store.insertProfile({ id, email: `holder${i}@platform.example`, person: `Holder ${i}`, status: "Active", requestedAt: clock });
+      plat.elevations.push({ id: `h${i}`, userId: id, reason: "Customer onboarding for a new contract", ticket: `OPS-${200 + i}`, startedAt: clock - 120 * MIN + i, expiresAt: clock - 90 * MIN + i });
+    }
+    const erin = await superAdmin("erin@platform.example", "Erin Test"); const live = await elevate(erin, 30, "OPS-LIVE");
+    const sam = await member("sam@platform.example", "support", "Sam Reyes");
+    plat.elevations.push({ id: "s1", userId: sam.id, reason: "Support for a company question", ticket: "SUP-1", startedAt: clock - 30 * MIN, expiresAt: clock - 10 * MIN, tenantId: ACME, grantId: "g1" });
+    const res = await call("GET", "cron/purge", {}, {}, PURGE);
+    expect(body<{ elevationsExpired: number }>(res).elevationsExpired).toBe(SWEEP_MAX + 7);
+    const out = log("platform.elevation.expired");
+    expect(out.map((x) => x.target.slice(0, x.target.indexOf(":")))).toEqual(holders.map((_, i) => `Holder ${i}`)); // oldest first, by name
+    expect(out.every((x) => x.actor === "System" && x.actorId === null && x.tenantId === null)).toBe(true);
+    expect(plat.elevations.filter((x) => x.id.startsWith("h")).every((x) => x.endedAt === x.expiresAt)).toBe(true);
+    expect(plat.elevations.find((x) => x.id === live.id)!.endedAt).toBeUndefined();
+    expect(plat.elevations.find((x) => x.id === "s1")!.endedAt).toBeUndefined(); // a support session ends with its grant (0007)
+    expect(body<{ elevationsExpired: number }>(await call("GET", "cron/purge", {}, {}, PURGE)).elevationsExpired).toBe(0);
   });
 });
 
@@ -293,6 +339,41 @@ describe("GAP-056: vendor draft saves and questionnaire views are recorded (ques
     expect((await call("GET", "vendor-portal/questionnaire", {})).status).toBe(401);
     expect((await call("POST", "vendor-portal/draft", { items: {} })).status).toBe(401);
     expect(store.auditLog.length).toBe(before);
+  });
+
+  it("follow-up: each wrong emailed code against the live code is recorded (attempt n of 5), never the code typed; the fifth ends the code", async () => {
+    const jordan = await member("jordan@acme.example", "admin", "Jordan Avery");
+    await call("POST", "ws/vendors", { name: "Example Vendor Ltd", cat: "Cloud", tier: "High" }, jordan.c);
+    const vendorId = body<{ vendors: { id: string }[] }>(await call("GET", "ws/data/vendors", {}, jordan.c)).vendors[0].id;
+    const qid = body<{ id: string }>(await call("POST", `ws/vendors/${vendorId}/questionnaire/email`, { email: EMAIL }, jordan.c)).id;
+    const token = tokenOf(lastMail());
+    // no code was sent to this address (not the invited one): a try writes nothing
+    expect((await call("POST", "vendor-portal/verify-code", { token, email: "someone@vendor.example", code: "123456" })).status).toBe(400);
+    expect(log("vendor.portal.code_failed")).toHaveLength(0);
+
+    await call("POST", "vendor-portal/verify-email", { token, email: EMAIL }); const good = codeOf(lastMail());
+    const wrong = String((Number(good) + 1) % 1_000_000).padStart(6, "0");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      for (let i = 1; i <= 4; i++) expect(body<{ error: string }>(await call("POST", "vendor-portal/verify-code", { token, email: EMAIL, code: wrong })).error).toBe("That code did not work.");
+      expect(body<{ error: string }>(await call("POST", "vendor-portal/verify-code", { token, email: EMAIL, code: wrong })).error).toBe("Too many wrong codes. Ask for a new one.");
+      expect(body<{ error: string }>(await call("POST", "vendor-portal/verify-code", { token, email: EMAIL, code: good })).error).toBe("That code has expired. Ask for a new one."); // the fifth ended it: nothing to try
+      const lines = warn.mock.calls.map((c) => String(c[0])).filter((x) => x.includes("vendor-portal.code.failed"));
+      expect(lines).toHaveLength(5);
+      expect(lines.every((x) => !x.includes(EMAIL) && !x.includes(wrong) && JSON.parse(x).subject.length === 16)).toBe(true); // a keyed hash, never the address
+    } finally { warn.mockRestore(); }
+    const failed = log("vendor.portal.code_failed");
+    expect(failed.map((x) => x.target)).toEqual([1, 2, 3, 4].map((n) => `Example Vendor Ltd (${qid}): emailed code not accepted (attempt ${n} of 5)`)
+      .concat(`Example Vendor Ltd (${qid}): emailed code not accepted (attempt 5 of 5); that code no longer works, a new one is needed`));
+    expect(failed.every((x) => x.tenantId === ACME && x.actorId === null && /^Vendor contact c\S+@vendor\.example$/.test(x.actor) && x.ip === IP)).toBe(true);
+    expect(store.auditLog.some((x) => x.target.includes(wrong) || x.target.includes(good))).toBe(false); // neither code is ever written
+
+    // a new code: one wrong try, then the right one
+    clock += MIN; await call("POST", "vendor-portal/verify-email", { token, email: EMAIL }); const next = codeOf(lastMail());
+    await call("POST", "vendor-portal/verify-code", { token, email: EMAIL, code: String((Number(next) + 1) % 1_000_000).padStart(6, "0") });
+    expect((await call("POST", "vendor-portal/verify-code", { token, email: EMAIL, code: next })).status).toBe(200);
+    expect(log("vendor.portal.code_failed").map((x) => x.target.slice(-16))).toEqual(["(attempt 1 of 5)", "(attempt 2 of 5)", "(attempt 3 of 5)", "(attempt 4 of 5)", "ew one is needed", "(attempt 1 of 5)"]);
+    expect(log("vendor.portal.code_verified")).toHaveLength(1);
   });
 
   it("a member vendor contact: opening Questionnaires is recorded with the questionnaire, and a draft save with the question numbers only", async () => {

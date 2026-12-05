@@ -12,6 +12,8 @@
    - WS4 (decision D9): it also runs the evidence request reminders and overdue notices (ws/evidenceRequests.ts runReminders), the same
      function as GET /api/cron/reminders, until the owner schedules that route hourly. Each stage is sent once, so running both is safe.
    - Batch 3a (GAP-081): it also marks pending platform requests past their expiry Expired, with approval.<kind>.expired (expiry.ts).
+   - Batch 3a follow-up (GAP-086): it also closes the platform elevations whose holder never came back, with platform.elevation.expired
+     (expiry.ts recordAllRanOut; migration 0030).
    - Paging phase 1b: it also continues the Trust Center update emails a company still has to send (trustpublic.ts runTrustUpdates, at most
      20 seconds), as GET /api/cron/reminders does. A run's progress is saved after each batch, so running both is safe. */
 import { createHash, timingSafeEqual } from "node:crypto";
@@ -24,7 +26,7 @@ import { WsRefused } from "./ws/store";
 import { runCheckpoint } from "./checkpoint";
 import { runReminders } from "./ws/evidenceRequests";
 import { logFailure } from "./errors";
-import { sweepPlatformAll } from "./expiry";
+import { recordAllRanOut, sweepPlatformAll } from "./expiry";
 
 export const PURGE_KIND = "platform-purge-delete";
 export const REPORT_ONLY_DAYS = 30;
@@ -61,7 +63,9 @@ export async function cronPurge(d: Deps, r: { headers: Record<string, string | u
   const trustUpdates = await (await import("./trustpublic")).runTrustUpdates(d, 20_000).catch((e) => { logFailure("cron/purge (trust updates)", e); return null; });
   // GAP-081 (batch 3a): pending platform requests past their expiry are marked Expired and recorded, even when no one opens the Admin Console
   const requestsExpired = await sweepPlatformAll(d);
-  return { status: 200, body: { id: x.id, ...(reminders ? { reminders } : {}), requestsExpired, ...(trustUpdates ? { trustUpdates } : {}), mode: x.mode, due: x.due, deleted: x.deleted, files: x.files, filesFailed: x.filesFailed, ...(x.refused ? { refused: x.refused } : {}),
+  // GAP-086 (batch 3a follow-up): elevations whose holder never came back are closed and recorded at their end time
+  const elevationsExpired = await recordAllRanOut(d);
+  return { status: 200, body: { id: x.id, ...(reminders ? { reminders } : {}), requestsExpired, elevationsExpired, ...(trustUpdates ? { trustUpdates } : {}), mode: x.mode, due: x.due, deleted: x.deleted, files: x.files, filesFailed: x.filesFailed, ...(x.refused ? { refused: x.refused } : {}),
     companiesDeleted: x.closures?.companies ?? 0, ...(x.closures?.refused.length ? { closuresRefused: x.closures.refused } : {}), checkpoint } };
 }
 

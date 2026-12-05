@@ -107,7 +107,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | platform.elevation.started | start | actor, minutes, ticket, reason, 'passkey confirmed with user verification (passkey label, time)', IP &lt;IP&gt; |
 | platform.elevation.refused | a start whose passkey step-up is not accepted (no live challenge for this session, not the person's passkey, or the assertion does not verify) | actor, reason it was not accepted, ticket, IP &lt;IP&gt; |
 | platform.elevation.ended | ended early or at sign-out while live | actor, 'ended early' or 'signed out' |
-| platform.elevation.expired | an elevation past its end time, closed at that time on its holder's next Admin Console request or at sign-out (once; production) | actor System (no actor id, address system), person, ran out at, started at, ticket |
+| platform.elevation.expired | an elevation past its end time, closed at that time on its holder's next Admin Console request or at sign-out, or by the daily job when the holder never comes back (once; production) | actor System (no actor id, address system), person, ran out at, started at, ticket |
 
 ## 10. Edge cases
 
