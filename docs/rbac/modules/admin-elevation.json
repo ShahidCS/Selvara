@@ -89,6 +89,11 @@
       "event": "platform.elevation.ended",
       "when": "ended early or at sign-out while live",
       "fields": "actor, 'ended early' or 'signed out'"
+    },
+    {
+      "event": "platform.elevation.expired",
+      "when": "an elevation past its end time, closed at that time on its holder's next Admin Console request or at sign-out (once; production)",
+      "fields": "actor System (no actor id, address system), person, ran out at, started at, ticket"
     }
   ],
   "edgeCases": [
@@ -197,7 +202,7 @@
         },
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? fn(d, r, c) : err(403, \"Not permitted.\")));",
+          "find": "if (!c.a.platform) return err(403, \"Not permitted.\");",
           "what": "Admin Console routes (admin.ts): platform staff only, 403 for any company session"
         }
       ]
@@ -241,7 +246,7 @@
         },
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? fn(d, r, c) : err(403, \"Not permitted.\")));",
+          "find": "if (!c.a.platform) return err(403, \"Not permitted.\");",
           "what": "Admin Console routes (admin.ts): platform staff only, 403 for any company session"
         }
       ]
@@ -627,7 +632,7 @@
         },
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? fn(d, r, c) : err(403, \"Not permitted.\")));",
+          "find": "if (!c.a.platform) return err(403, \"Not permitted.\");",
           "what": "Admin Console routes (admin.ts): platform staff only, 403 for any company session"
         }
       ],
@@ -672,7 +677,7 @@
         },
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? fn(d, r, c) : err(403, \"Not permitted.\")));",
+          "find": "if (!c.a.platform) return err(403, \"Not permitted.\");",
           "what": "Admin Console routes (admin.ts): platform staff only, 403 for any company session"
         }
       ],
@@ -759,7 +764,8 @@
         }
       ],
       "risk": "L",
-      "recommendation": "Write platform.elevation.expired when an elevation passes its end time (on the next request or by a sweep)."
+      "recommendation": "Write platform.elevation.expired when an elevation passes its end time (on the next request or by a sweep).",
+      "fixed": "Unreleased (Low batch 3a: what runs out is recorded, and vendor views and drafts are audited)"
     }
   ]
 }

@@ -9,6 +9,12 @@ import { getElevation, type ServerElevation } from "@/services/platform";
 
 export const ELEVATE_TEXT = "Elevate to make changes";
 
+/** GAP-086: how long until the screen asks the server again after the elevation ends (a second after its end time, so the server records the
+ *  expiry while the tab is open); null when it ended already or is too far off for a browser timer. */
+export const expiryReloadIn = (expiresAt: number, now: number): number | null => {
+  const wait = expiresAt - now + 1_000; return wait < 0 || wait > 2_147_000_000 ? null : wait;
+};
+
 export interface ElevationState { el: ServerElevation | null; canElevate: boolean; loaded: boolean; locked: boolean; reload: () => void }
 export function useServerElevation(): ElevationState {
   const v = useData();
@@ -17,6 +23,13 @@ export function useServerElevation(): ElevationState {
   const reload = useCallback(() => { getElevation().then((r) => setSt({ el: r.elevation, canElevate: r.canElevate, loaded: true }), () => setSt({ el: null, canElevate: false, loaded: true })); }, []);
   useEffect(() => { reload(); }, [v, reload]);
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 15_000); return () => clearInterval(t); }, []);
+  // GAP-086: ask the server again just after the elevation's end time, so it records the expiry while the tab is open.
+  const ends = st.el?.expiresAt;
+  useEffect(() => {
+    const wait = ends === undefined ? null : expiryReloadIn(ends, Date.now()); if (wait === null) return;
+    const t = setTimeout(() => { setNow(Date.now()); reload(); }, wait);
+    return () => clearTimeout(t);
+  }, [ends, reload]);
   const live = !!st.el && st.el.expiresAt > now;
   return { el: live ? st.el : null, canElevate: st.canElevate, loaded: st.loaded, locked: !live, reload };
 }

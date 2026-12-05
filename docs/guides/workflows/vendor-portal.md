@@ -169,6 +169,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | vendor.questionnaire.submitted / vendor.questionnaire.clarified | a submission (portal or member) | actor (masked address or member name), time, vendor, version, IP &lt;IP&gt; |
 | file.viewed / file.downloaded (surface Vendor questionnaire or Vendor portal) | an Admin or Owner, or the vendor contact in the portal, views or downloads evidence (WS2; replaces vendor.portal.file_opened) | actor (name and user id, or the masked visitor or vendor contact), server time, target '&lt;surface&gt; &lt;record id&gt; (record version &lt;n&gt;): &lt;file name&gt; [file &lt;id&gt;, sha256 &lt;hash&gt;]' and '(preview)' for a preview, IP &lt;IP&gt; |
 | vendor.portal.mfa.reset_requested / reset_approved / reset_rejected / reset_withdrawn / vendor.portal.mfa.reset; approval.vendor.portal.mfa-reset.* | a reset of a contact's authenticator app is asked, decided, withdrawn and applied | actor, time, "Vendor contact &lt;masked address&gt;", vendors, reason, requester and approver, request id, IP &lt;IP&gt; |
+| vendor.portal.viewed / vendor.portal.draft_saved; vendor.questionnaire.viewed / vendor.questionnaire.draft_saved | the contact opens the questionnaire, or saves a draft that changed an answer or comment (portal); a member vendor contact opens Questionnaires or saves answers (GAP-056) | actor (masked address in the portal, the member's name otherwise), vendor, questionnaire id and version, the question ids or numbers saved; never the answers or comments |
 
 ## 10. Edge cases
 
@@ -226,6 +227,6 @@ From the [gap report](../../rbac-gap-report.md):
 |---|---|---|---|
 | GAP-054 | Low | Open | A clarification link can never start a sign-in |
 | GAP-055 | Medium | Fixed in v0.4.9 (#173) (authenticator app built); v0.4.10 (#182) (malware scanning through the owner's scanner; configuring it is a go-live item) | Vendor portal has no MFA and no malware signature scan, which its checklist requires |
-| GAP-056 | Low | Open | Draft answers and views in the portal are not audit-logged |
+| GAP-056 | Low | Fixed in Unreleased (Low batch 3a: what runs out is recorded, and vendor views and drafts are audited) | Draft answers and views in the portal are not audit-logged |
 | GAP-057 | Low | Open | Answer rights follow the user id, not the Vendor role |
 | GAP-093 | Low | Fixed in v0.4.10 (#181) | An ordinary suspension leaves the vendor portal open |

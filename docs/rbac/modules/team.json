@@ -266,7 +266,7 @@
     },
     {
       "event": "approval.team-role|team-invite|team-retention|team-hold.requested|approval.recorded|approved|rejected|withdrawn|expired",
-      "when": "each step of a Team request (expired only when someone tries to decide it late)",
+      "when": "each step of a Team request (expired also when Team & Rules reads the requests or invitations after the expiry, by System)",
       "fields": "actor, title, request id, reason, IP <IP>"
     },
     {
@@ -293,6 +293,11 @@
       "event": "uploads.limit.changed",
       "when": "a company admin changes the company's upload size limit (Team & Rules > Uploads)",
       "fields": "actor, time, the limit before and after (for example 4 MB to 2 MB), category Security"
+    },
+    {
+      "event": "member.invitation.expired",
+      "when": "an invitation past its 72 hours, when Team & Rules reads the requests or invitations (production)",
+      "fields": "actor System (no actor id, address system), email, role, invitation id"
     }
   ],
   "edgeCases": [
@@ -1683,7 +1688,8 @@
         }
       ],
       "risk": "L",
-      "recommendation": "Sweep expired invitations and Team requests (as the workspace modules do with sweepApprovals) and write member.invitation.expired and approval.team-*.expired entries."
+      "recommendation": "Sweep expired invitations and Team requests (as the workspace modules do with sweepApprovals) and write member.invitation.expired and approval.team-*.expired entries.",
+      "fixed": "Unreleased (Low batch 3a: what runs out is recorded, and vendor views and drafts are audited)"
     },
     {
       "id": "GAP-066",

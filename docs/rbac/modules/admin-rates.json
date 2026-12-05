@@ -186,7 +186,7 @@
         },
         {
           "file": "front-end/src/server/admin8.ts",
-          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
+          "find": "if (!c.a.platform) return err(403, \"Not permitted.\");",
           "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
         }
       ]
@@ -213,7 +213,7 @@
         },
         {
           "file": "front-end/src/server/admin8.ts",
-          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
+          "find": "if (!c.a.platform) return err(403, \"Not permitted.\");",
           "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
         }
       ]
@@ -274,7 +274,7 @@
         },
         {
           "file": "front-end/src/server/admin8.ts",
-          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
+          "find": "if (!c.a.platform) return err(403, \"Not permitted.\");",
           "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
         }
       ]
@@ -303,7 +303,7 @@
         },
         {
           "file": "front-end/src/server/admin8.ts",
-          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
+          "find": "if (!c.a.platform) return err(403, \"Not permitted.\");",
           "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
         }
       ]
@@ -359,7 +359,7 @@
         },
         {
           "file": "front-end/src/server/admin8.ts",
-          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
+          "find": "if (!c.a.platform) return err(403, \"Not permitted.\");",
           "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
         }
       ]
@@ -408,7 +408,7 @@
         },
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? fn(d, r, c) : err(403, \"Not permitted.\")));",
+          "find": "if (!c.a.platform) return err(403, \"Not permitted.\");",
           "what": "Admin Console routes (admin.ts): platform staff only, 403 for any company session"
         }
       ]
@@ -447,7 +447,7 @@
         },
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? fn(d, r, c) : err(403, \"Not permitted.\")));",
+          "find": "if (!c.a.platform) return err(403, \"Not permitted.\");",
           "what": "Admin Console routes (admin.ts): platform staff only, 403 for any company session"
         }
       ]
@@ -513,7 +513,7 @@
       "sources": [
         {
           "file": "front-end/src/server/admin8.ts",
-          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
+          "find": "if (!c.a.platform) return err(403, \"Not permitted.\");",
           "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
         },
         {
@@ -706,7 +706,7 @@
         },
         {
           "file": "front-end/src/server/admin8.ts",
-          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
+          "find": "if (!c.a.platform) return err(403, \"Not permitted.\");",
           "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
         }
       ],
@@ -736,7 +736,7 @@
         },
         {
           "file": "front-end/src/server/admin8.ts",
-          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
+          "find": "if (!c.a.platform) return err(403, \"Not permitted.\");",
           "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
         }
       ],
@@ -766,7 +766,7 @@
         },
         {
           "file": "front-end/src/server/admin8.ts",
-          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
+          "find": "if (!c.a.platform) return err(403, \"Not permitted.\");",
           "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
         }
       ],

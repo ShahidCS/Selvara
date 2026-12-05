@@ -159,7 +159,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 
 | Event | When | Fields captured |
 |---|---|---|
-| auth.ip.blocked / auth.ip.unblocked | block by Sign-in protection; lift by a super admin | address &lt;IP&gt;, level, reason (no ticket in the unblock entry) |
+| auth.ip.blocked / auth.ip.unblocked | block by Sign-in protection; lift by a super admin | address &lt;IP&gt;, level, reason, the live elevation's ticket (unblock) |
 | approval.platform-account-erase.*; privacy.erasure.scheduled / cancelled / completed | erasure steps | pseudonym, masked email, ticket, requester and approver, result counts; companies get privacy.erasure.completed with the pseudonym only |
 | approval.platform-purge-delete.*; retention.purge.deletion_on / deletion_off; retention.purge.run (platform); retention.purged (company, with ids) | purge settings and runs | ticket, reason, requester and approver; per-company counts and ids |
 
@@ -203,5 +203,5 @@ From the [gap report](../../rbac-gap-report.md):
 
 | ID | Risk | Status | Finding |
 |---|---|---|---|
-| GAP-087 | Low | Open | Lifting a sign-in block is logged without the elevation ticket |
+| GAP-087 | Low | Fixed in Unreleased (Low batch 3a: what runs out is recorded, and vendor views and drafts are audited) | Lifting a sign-in block is logged without the elevation ticket |
 | GAP-088 | Low | Fixed in v0.4.8 (#167) | The database does not check four-eyes before erasing a person |

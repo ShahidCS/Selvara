@@ -4,6 +4,22 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Security: Low findings batch 3a, what runs out is recorded, and vendor views and drafts are audited
+
+Five Low findings fixed (GAP-086, 081, 065, 087, 056). No migration, no new setting, no dependency change.
+
+- **GAP-086, an elevation that ran out is recorded.** It stops working at its end time, as before. In production it is then closed at that time and written as `platform.elevation.expired`, by "System", with when it started and ended and its ticket. This happens on the holder's next Admin Console request or when they sign out, once. An open Admin Console asks the server again a second after the end time, so a tab left open records it then. Row level security lets only the holder close their own elevation, so nothing is recorded while they stay away.
+- **GAP-081, platform requests that ran out are recorded.** A pending platform request past its 24 hours (MFA reset, company, billing, rates, erasure, purge) is marked Expired with `approval.<kind>.expired`, by "System", without anyone having to try to decide it:
+  - by any platform staff request, at most once a minute on each server instance, 50 a sweep, oldest first;
+  - always before Platform approvals is listed;
+  - by the daily job (`cron/purge`, up to 1,000 a run; its answer gains `requestsExpired`).
+- **GAP-065, Team requests and invitations that ran out are recorded.** In production they were only shown as Expired. They are now marked Expired in the database and written as `approval.team-*.expired` and `member.invitation.expired`, by "System", in the company's own log, whenever Team & Rules reads its requests or invitations (50 of each a read).
+- **GAP-087:** lifting a sign-in block names the live elevation's ticket in `auth.ip.unblocked`, as CONTROLS AUTH-04 already said.
+- **GAP-056 (owner's decision), vendor views and drafts are audited.** In the vendor portal, each opening of the questionnaire (`vendor.portal.viewed`) and each draft save that changed an answer or comment (`vendor.portal.draft_saved`) is recorded. For member vendor contacts, `vendor.questionnaire.viewed` and `vendor.questionnaire.draft_saved` are recorded. Entries carry the question ids or numbers only, never the answers or comments. A wrong emailed code stays counted (5 tries a code), not audited.
+- **Code:** `src/server/expiry.ts` (new); `platform.ts` (`closeRanOut`, `sweepApprovals`); `directory.ts` (`sweepTeam`); `admin.ts`, `admin8.ts` (staff requests, the unblock entry); `core.ts` (Team reads, sign-out); `purge.ts` (the daily job); `vendorportal.ts`, `ws/vendors.ts`, `ws/questionnaires.ts`; `ServerElevation.tsx` (`expiryReloadIn`). A sweep that fails is logged and the request goes on: what ran out cannot be used either way.
+- **Docs:** CONTROLS LOG-12 (new), AUTH-04 and ACC-25; SOD_MATRIX sections 1 and 2; the elevation, MFA, Team and vendor portal checklists; the five findings marked fixed (Low now reads 24 open and 44 closed).
+- **Tests:** unit `lowBatch3a.test.ts` (13); db "what ran out is recorded (Low batch 3a ...)" (3, against Postgres).
+
 ### Documentation: owner decisions on Low findings batch 9
 
 - `docs/architecture/DECISIONS.md` records the owner's answers to the questions left open by batches 2 and 9 (2026-12-04). All five keep the code as merged in v0.4.17:

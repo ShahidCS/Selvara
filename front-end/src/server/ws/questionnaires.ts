@@ -24,6 +24,7 @@ import { WsRefused, type Actor, type Rec, type WsTx } from "./store";
 import { fileCan } from "@/lib/fileAccess";
 import type { FileSurfaceDef } from "../files/routes";
 import type { VendorQuestionnaire } from "./vendors";
+import { idList } from "../vendorportal";
 
 /** GAP-051: where an answer came from: a library answer (its id, the version of the library record copied and whether it was verified then),
  *  typed by a person, or nothing found yet. */
@@ -75,6 +76,9 @@ export function questionnaireRoutes(h: WsHelpers) {
     const names = namesOf(questionnaireWorkBlock(c.actor.role) ? [] : await membersOf(d, c.actor)); // before the unit of work (connGuard.ts)
     return ok(await tx(d, c, async (t) => {
     const assigned = (await t.list<VendorQuestionnaire>("vendor-questionnaire")).map((x) => x.data).filter((x) => x.contactId === c.actor.id).reverse();
+    // GAP-056 (owner's decision): a vendor contact opening the questionnaires sent to them is recorded (which ones, never the answers)
+    if (assigned.length) await t.audit("vendor.questionnaire.viewed", `${idList(assigned.map((x) => `${x.vendor} (${x.id})`))} by ${c.actor.name}`, "Vendor", false,
+      { record: assigned.length === 1 ? { kind: "vendor-questionnaire", id: assigned[0].id } : null });
     if (questionnaireWorkBlock(c.actor.role)) return { questionnaires: [], answers: [], docs: [], approvals: [], assigned, filesConfigured: false }; // the Vendor role: only what was sent to them
     await sweepApprovals(t, Q_KINDS);
     const pending = await pendingOf(t, Q_KINDS);

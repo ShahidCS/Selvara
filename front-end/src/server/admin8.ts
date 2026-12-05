@@ -24,6 +24,7 @@ import { WsConflict, WsRefused } from "./ws/store";
 import { applyPurgeDeletion, cronSecretOf, enableBlock, PURGE_KIND, purgeState, runSummary, switchOff, type PurgeReport } from "./purge";
 import { applyErasure, blockForErasure, cancelErasure, completeErasure, ERASE_KIND, eraseBlock, erasureRecords, listErasures, pseudonymOf, requestErasure } from "./erasure";
 import { applyCancelClose, applyClose, CANCEL_CLOSE_KIND, CLOSE_KIND, EXPORT_WINDOW_MS, listClosures, openClosure, pstoreOf as closurePstore } from "./closure";
+import { recordRanOut, sweepPlatform } from "./expiry";
 
 type H = (d: Deps, r: Req) => Promise<Res>;
 export interface Admin8Helpers { signed: (h: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => H; entry: (d: Deps, r: Req, p: Ctx["p"], a: Ctx["a"], action: string, target: string) => AuditRow }
@@ -132,7 +133,12 @@ async function providerRefund(d: Deps, t: PTx, inv: Invoice, amount: number, ide
 }
 
 export function admin8Routes(h: Admin8Helpers): Record<string, H> {
-  const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, "Not permitted.")));
+  /** Platform staff. Batch 3a: what ran out is recorded first (expiry.ts: the person's own elevation, GAP-086; platform requests, GAP-081). */
+  const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => {
+    if (!c.a.platform) return err(403, "Not permitted.");
+    await recordRanOut(d, c.p, c.a.role); await sweepPlatform(d, c.p.id);
+    return answer(() => fn(d, r, c));
+  });
   const elevated = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => staff(async (d, r, c) => {
     if (c.a.role !== "super") return err(403, "Not permitted.");
     return (await d.plat.elevation(c.p.id, d.now())) ? fn(d, r, c) : err(403, ELEVATE);
@@ -395,7 +401,8 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
     const ip = s(r.path[3], 64); const why = s(r.body.reason); if (why.length < MIN_REASON) return err(400, `Give a reason of at least ${MIN_REASON} characters (who asked, how you verified them, the ticket).`);
     const rec = await d.store.kvGet<{ level: number; until: number; fails: number[] }>("ip", ip); if (!rec || rec.until <= d.now()) return err(404, "That address is not blocked.");
     const was = rec.level; rec.until = 0; rec.level = 0; rec.fails = []; await d.store.kvSet("ip", ip, rec, 30 * DAY);
-    await d.store.audit(h.entry(d, r, c.p, c.a, "auth.ip.unblocked", `${ip}: level ${was} lifted; reason: ${why}`));
+    const ticket = (await d.plat.elevation(c.p.id, d.now()))?.ticket ?? "none"; // GAP-087: the live elevation's ticket, as CONTROLS AUTH-04 says
+    await d.store.audit(h.entry(d, r, c.p, c.a, "auth.ip.unblocked", `${ip}: level ${was} lifted; reason: ${why}; ticket ${ticket}`));
     return ok({ ip });
   });
   /* ---------- account erasure (EDGE-19, erasure.ts): elevated super admins; a second one approves ---------- */

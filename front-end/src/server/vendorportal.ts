@@ -28,7 +28,10 @@
      phase 1b, server/files/serve.ts): to the company's admins and owners (GET files/vendor-q/...), and to the vendor contact themselves,
      signed in with the second step, for the files now attached to their own questionnaire while its link is live (GET
      vendor-portal/files/<question>/<as>, at most 120 an hour), each view and download audited, attributed to the contact.
-   - Everything the vendor does is written to the company's audit log, attributed to the vendor contact (masked address). */
+   - Everything the vendor does is written to the company's audit log, attributed to the vendor contact (masked address). GAP-056 (owner's
+     decision): that includes each opening of the questionnaire (vendor.portal.viewed) and each draft save that changed an answer or comment
+     (vendor.portal.draft_saved), recorded with the question ids only, never the answers or comments. A wrong emailed code is counted
+     (server/visitor.ts, 5 tries a code), not recorded. */
 import { scalarText } from "@/server/text";
 import { createHash, randomBytes } from "node:crypto";
 import questions from "@/data/vendorQuestions.json";
@@ -276,8 +279,14 @@ const view = (rec: Rec<PortalQuestionnaire>, p: Portal) => ({
   id: rec.id, customer: rec.data.customer, vendor: rec.data.vendor, due: p.due, status: rec.data.status, version: p.version, clarify: p.clarify, clarifyNote: rec.data.status === "Reopened" ? p.clarifyNote ?? rec.data.note ?? "" : "",
   questions: PORTAL_QUESTIONS, items: Object.fromEntries(Object.entries(p.items).map(([k, i]) => [k, { answer: i.answer, comment: i.comment, file: i.file ? { name: i.file.name } : null }])), readiness: portalReadiness(p),
 });
+/** GAP-056: a list of question ids for an audit entry (never the answers or comments), at most 20 named. */
+export const idList = (ids: string[]) => (ids.length > 20 ? `${ids.slice(0, 20).join(", ")} and ${ids.length - 20} more` : ids.join(", "));
 const get = signedIn(async (d, r, v) => {
-  const out = await withQ(d, v.tenantId, v.subject, visitorActor(v.tenantId, v.email, r.ip), async (t, rec, p) => (live(p, d.now()) && p.email === v.email ? { ...view(rec, p), uploadMax: uploadLimitBytes(await uploadLimitMb(t)) } : null));
+  const out = await withQ(d, v.tenantId, v.subject, visitorActor(v.tenantId, v.email, r.ip), async (t, rec, p) => {
+    if (!live(p, d.now()) || p.email !== v.email) return null;
+    await t.audit("vendor.portal.viewed", `${rec.data.vendor} (${rec.id}) version ${p.version}, ${rec.data.status}`, "Vendor"); // GAP-056
+    return { ...view(rec, p), uploadMax: uploadLimitBytes(await uploadLimitMb(t)) };
+  });
   return out ? ok(out) : err(404, DEAD);
 });
 /** What the vendor may change now: everything before the first submission, only the questions reopened for clarification afterwards. */
@@ -287,8 +296,16 @@ const draft = signedIn(async (d, r, v) => {
   const out = await withQ(d, v.tenantId, v.subject, visitorActor(v.tenantId, v.email, r.ip), async (t, rec, p) => {
     if (!live(p, t.now) || p.email !== v.email) return null;
     const can = editable(rec, p); if (!can.length) throw new WsRefused("These answers were submitted. Your contact can ask for a clarification if they need more.", 409);
-    for (const id of can) { const x = items[id]; if (!x) continue; const a = String(x.answer ?? "") as PortalAnswer; p.items[id] = { ...p.items[id], answer: ANSWERS.includes(a) ? a : "", comment: s(x.comment, 2000) }; }
+    const changed: string[] = [];
+    for (const id of can) {
+      const x = items[id]; if (!x) continue; const a = String(x.answer ?? "") as PortalAnswer; const was = p.items[id];
+      const next = { ...was, answer: ANSWERS.includes(a) ? a : "", comment: s(x.comment, 2000) } as PortalItem;
+      if (next.answer !== was?.answer || next.comment !== was?.comment) changed.push(id);
+      p.items[id] = next;
+    }
     await t.update("vendor-questionnaire", rec.id, rec.data, rec.version);
+    // GAP-056 (owner's decision): each save that changed something is recorded with the question ids only, never the answers or comments
+    if (changed.length) await t.audit("vendor.portal.draft_saved", `${rec.data.vendor} (${rec.id}) version ${p.version}: ${idList(changed)}`, "Vendor");
     return view(rec, p);
   });
   return out ? ok(out) : err(404, DEAD);

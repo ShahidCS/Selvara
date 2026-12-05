@@ -15,6 +15,7 @@ import { NOT_ON, PURGE_SYSTEM, purgeState, type PurgeReport } from "./purge";
 import type { MemoryStore } from "./memory";
 import { CANCEL_CLOSE_KIND, CLOSE_SYSTEM, CLOSURE_REC, EXPORT_WINDOW_MS, memoryApprovedAt, memoryDeleteCompany } from "./closure";
 import { chainCheckOf, isoUtc } from "./ws/store";
+import { SWEEP_MAX } from "./expiry";
 import type { ChainCheck, ChainHead, ExpectedHead } from "@/lib/auditHead";
 import { lineReason, type CheckpointHead, type CheckpointLineResult, type CheckpointReason } from "@/lib/auditCheckpoint";
 
@@ -35,6 +36,12 @@ export interface Platform {
   /** Starts an elevation. Null when one is already live. */
   startElevation(userId: string, e: { reason: string; ticket: string; minutes: number }, at: number, entry: AuditRow): Promise<ElevationRow | null>;
   endElevation(userId: string, at: number, entry: AuditRow): Promise<boolean>;
+  /** GAP-086: closes the person's own platform elevations that ran out (at their end time), each with the entry built from it, in one
+   *  transaction. Row level security lets a person close only their own (0003), so this runs on their next request and at sign-out. */
+  closeRanOut(userId: string, at: number, entry: (e: ElevationRow) => AuditRow): Promise<number>;
+  /** GAP-081: marks pending platform requests past their expiry Expired, oldest first and at most `limit`, each with approval.<kind>.expired,
+   *  in one transaction. Rows another request is deciding or sweeping are skipped (SKIP LOCKED). `actorId` null: the daily job. */
+  sweepApprovals(actorId: string | null, at: number, log: Log, limit?: number): Promise<number>;
   companies(userId: string): Promise<PlatformCompany[]>;
   pendingApproval(userId: string, kind: PlatformKind, subject: string, at: number): Promise<boolean>;
   /** Platform requests are decided by another platform super admin (one vote). */
@@ -115,6 +122,22 @@ export class PgPlatform implements Platform {
       const r = await q.query("update elevations set ended_ms = least($2, expires_ms) where user_id = $1 and tenant_id is null and ended_ms is null returning id, expires_ms", [userId, at]);
       if (r.some((x) => Number(x.expires_ms) > at)) await q.query(auditSql, auditArgs(entry)); // only a live one is worth an entry
       return r.length > 0;
+    });
+  }
+  async closeRanOut(userId: string, at: number, entry: (e: ElevationRow) => AuditRow) {
+    return this.tx(userId, async (q) => {
+      const r = await q.query("update elevations set ended_ms = expires_ms where user_id = $1 and tenant_id is null and ended_ms is null and expires_ms <= $2 returning *", [userId, at]);
+      for (const x of r.map(elev).sort((a, b) => a.expiresAt - b.expiresAt)) await q.query(auditSql, auditArgs(entry(x)));
+      return r.length;
+    });
+  }
+  async sweepApprovals(actorId: string | null, at: number, log: Log, limit = SWEEP_MAX) {
+    return this.db.tx({ tenantId: null, userId: actorId, platform: true, ...(actorId ? {} : { system: "retention-purge" as const }) }, async (q) => {
+      const r = await q.query<{ id: string; kind: string; title: string; created_ms: string }>(`update approvals a set status = 'Expired' from (
+          select id from approvals where tenant_id is null and domain = 'admin' and status = 'Pending' and expires_ms <= $1 order by created_ms, id limit $2 for update skip locked
+        ) x where a.id = x.id returning a.id, a.kind, a.title, a.created_ms`, [at, Math.max(1, Math.min(SWEEP_MAX, Math.floor(limit)))]);
+      for (const a of r.sort((x, y) => Number(x.created_ms) - Number(y.created_ms) || x.id.localeCompare(y.id))) await q.query(auditSql, auditArgs(log(`approval.${a.kind}.expired`, `${a.title} (${a.id})`)));
+      return r.length;
     });
   }
   async companies(userId: string) {
@@ -300,6 +323,16 @@ export class MemoryPlatform implements Platform {
     this.elevations.push(row); await this.store.audit(entry); return this.elevation(userId, at);
   }
   async endElevation(userId: string, at: number, entry: AuditRow) { const e = this.live(userId, at); if (!e) return false; e.endedAt = at; await this.store.audit(entry); return true; }
+  async closeRanOut(userId: string, at: number, entry: (e: ElevationRow) => AuditRow) {
+    const due = this.elevations.filter((e) => e.userId === userId && !e.tenantId && !e.endedAt && e.expiresAt <= at).sort((a, b) => a.expiresAt - b.expiresAt);
+    for (const e of due) { e.endedAt = e.expiresAt; await this.store.audit(entry({ id: e.id, reason: e.reason, ticket: e.ticket, startedAt: e.startedAt, expiresAt: e.expiresAt })); }
+    return due.length;
+  }
+  async sweepApprovals(_actorId: string | null, at: number, log: Log, limit = SWEEP_MAX) {
+    const due = this.requests.filter((a) => a.status === "Pending" && a.expiresAt <= at).sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)).slice(0, Math.max(1, Math.min(SWEEP_MAX, Math.floor(limit))));
+    for (const a of due) { a.status = "Expired"; await this.store.audit(log(`approval.${a.kind}.expired`, `${a.title} (${a.id})`)); }
+    return due.length;
+  }
   async companies() {
     return [...this.dir.companies.values()].map((c) => {
       const ms = this.dir.memberships.filter((m) => m.tenantId === c.id && m.status === "Active");

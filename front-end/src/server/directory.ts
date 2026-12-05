@@ -81,6 +81,9 @@ export interface Directory {
   decideApproval(tenantId: string, actor: { id: string; role: string }, id: string, approve: boolean, reason: string, at: number, log: Log): Promise<Outcome>;
   withdrawApproval(tenantId: string, actor: { id: string; role: string }, id: string, at: number, log: Log): Promise<Outcome>;
   invitations(tenantId: string, actorId: string): Promise<InvitationRow[]>;
+  /** GAP-065: marks the company's pending Team requests and invitations past their expiry Expired, oldest first and at most 50 of each, each
+   *  with its entry (approval.<kind>.expired, member.invitation.expired), in one transaction. Rows another request holds are skipped. */
+  sweepTeam(tenantId: string, actorId: string, at: number, log: Log): Promise<{ requests: number; invitations: number }>;
   /** A new pending invitation (72 hours). Null when one is already pending for the email. */
   createInvitation(tenantId: string, actorId: string, inv: { email: string; role: string; tokenHash: string | null; approvalId?: string }, at: number, entry: AuditRow): Promise<string | null>;
   /** Replaces the invitation's link (the old one stops working). Null when it is not pending or has expired. */
@@ -100,6 +103,8 @@ export interface Directory {
 export class ApplyConflict extends Error {}
 /** The request kinds Team & Rules decides; other modules' requests are never decided through it. */
 export const TEAM_KINDS = ["team-role", "team-invite", "team-retention", "team-hold", "team-network"];
+/** GAP-065: the most requests, and the most invitations, one Team sweep marks; the rest wait for the next read. */
+export const TEAM_SWEEP_MAX = 50;
 const INVITE_MS = INVITE_TTL_H * 3600_000;
 const facts = (a: ApprovalRow) => ({ status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) });
 /** The engine's rules, shared by both directories: who may decide (rules.ts), then expiry and state. */
@@ -288,6 +293,17 @@ export class PgDirectory implements Directory {
     const r = await this.db.tx({ tenantId, userId: actorId }, (q) => q.query(`select i.id, i.email, i.role, i.status, coalesce(p.person, '') as person, i.created_ms, i.expires_ms, i.link_ms, i.approval_id
       from invitations i left join profiles p on p.id = i.invited_by where i.tenant_id = $1 order by i.created_ms desc limit ${LIMIT}`, [tenantId]));
     return r.map(inv);
+  }
+  async sweepTeam(tenantId: string, actorId: string, at: number, log: Log) {
+    return this.db.tx({ tenantId, userId: actorId }, async (q) => {
+      const reqs = await loadWsPendingApprovals(q, tenantId, TEAM_KINDS, true, at, TEAM_SWEEP_MAX);
+      for (const a of reqs) { await q.query("update approvals set status = 'Expired' where id = $1", [a.id]); await q.query(auditSql, auditArgs(log(`approval.${a.kind}.expired`, `${a.title} (${a.id})`))); }
+      const inv = await q.query<{ id: string; email: string; role: string; created_ms: string }>(`update invitations i set status = 'Expired', decided_ms = i.expires_ms from (
+          select id from invitations where tenant_id = $1 and status = 'Pending' and expires_ms <= $2 order by created_ms, id limit $3 for update skip locked
+        ) x where i.id = x.id returning i.id, i.email, i.role, i.created_ms`, [tenantId, at, TEAM_SWEEP_MAX]);
+      for (const x of inv.sort((a, b) => Number(a.created_ms) - Number(b.created_ms) || a.id.localeCompare(b.id))) await q.query(auditSql, auditArgs(log("member.invitation.expired", `${x.email} (${x.role}); ${x.id}`)));
+      return { requests: reqs.length, invitations: inv.length };
+    });
   }
   async createInvitation(tenantId: string, actorId: string, i: { email: string; role: string; tokenHash: string | null; approvalId?: string }, at: number, entry: AuditRow) {
     return this.db.tx({ tenantId, userId: actorId }, async (q) => { const id = await insertInvitation(q, tenantId, actorId, i, at); if (id) await q.query(auditSql, auditArgs({ ...entry, target: `${entry.target}; ${id}` })); return id; });
@@ -588,6 +604,14 @@ export class MemoryDirectory implements Directory {
   }
   private view(x: (typeof this.invites)[number]): InvitationRow { const { tenantId: _t, tokenHash: _h, invitedById: _i, ...v } = x; void _t; void _h; void _i; return { ...v }; }
   async invitations(tenantId: string) { return this.invites.filter((x) => x.tenantId === tenantId).map((x) => this.view(x)); }
+  async sweepTeam(tenantId: string, _actorId: string, at: number, log: Log) {
+    const oldest = <T extends { createdAt: number; id: string }>(a: T, b: T) => a.createdAt - b.createdAt || a.id.localeCompare(b.id);
+    const reqs = this.requests.filter((a) => a.tenantId === tenantId && a.status === "Pending" && a.expiresAt <= at && TEAM_KINDS.includes(a.kind)).sort(oldest).slice(0, TEAM_SWEEP_MAX);
+    for (const a of reqs) { a.status = "Expired"; await this.store.audit(log(`approval.${a.kind}.expired`, `${a.title} (${a.id})`)); }
+    const inv = this.invites.filter((x) => x.tenantId === tenantId && x.status === "Pending" && x.expiresAt <= at).sort(oldest).slice(0, TEAM_SWEEP_MAX);
+    for (const x of inv) { x.status = "Expired"; await this.store.audit(log("member.invitation.expired", `${x.email} (${x.role}); ${x.id}`)); }
+    return { requests: reqs.length, invitations: inv.length };
+  }
   async createInvitation(tenantId: string, actorId: string, i: { email: string; role: string; tokenHash: string | null; approvalId?: string }, at: number, entry: AuditRow) {
     const id = await this.addInvite(tenantId, actorId, i, at); if (id) await this.store.audit({ ...entry, target: `${entry.target}; ${id}` }); return id;
   }

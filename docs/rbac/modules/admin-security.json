@@ -157,7 +157,7 @@
     {
       "event": "auth.ip.blocked / auth.ip.unblocked",
       "when": "block by Sign-in protection; lift by a super admin",
-      "fields": "address <IP>, level, reason (no ticket in the unblock entry)"
+      "fields": "address <IP>, level, reason, the live elevation's ticket (unblock)"
     },
     {
       "event": "approval.platform-account-erase.*; privacy.erasure.scheduled / cancelled / completed",
@@ -266,7 +266,7 @@
         },
         {
           "file": "front-end/src/server/admin8.ts",
-          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
+          "find": "if (!c.a.platform) return err(403, \"Not permitted.\");",
           "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
         }
       ]
@@ -293,7 +293,7 @@
         },
         {
           "file": "front-end/src/server/admin8.ts",
-          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
+          "find": "if (!c.a.platform) return err(403, \"Not permitted.\");",
           "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
         }
       ]
@@ -342,7 +342,7 @@
         },
         {
           "file": "front-end/src/server/admin8.ts",
-          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
+          "find": "if (!c.a.platform) return err(403, \"Not permitted.\");",
           "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
         }
       ]
@@ -442,7 +442,7 @@
         },
         {
           "file": "front-end/src/server/admin8.ts",
-          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
+          "find": "if (!c.a.platform) return err(403, \"Not permitted.\");",
           "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
         }
       ]
@@ -496,7 +496,7 @@
         },
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? fn(d, r, c) : err(403, \"Not permitted.\")));",
+          "find": "if (!c.a.platform) return err(403, \"Not permitted.\");",
           "what": "Admin Console routes (admin.ts): platform staff only, 403 for any company session"
         }
       ]
@@ -535,7 +535,7 @@
         },
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? fn(d, r, c) : err(403, \"Not permitted.\")));",
+          "find": "if (!c.a.platform) return err(403, \"Not permitted.\");",
           "what": "Admin Console routes (admin.ts): platform staff only, 403 for any company session"
         }
       ]
@@ -716,7 +716,7 @@
         },
         {
           "file": "front-end/src/server/admin8.ts",
-          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
+          "find": "if (!c.a.platform) return err(403, \"Not permitted.\");",
           "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
         }
       ]
@@ -816,7 +816,7 @@
         },
         {
           "file": "front-end/src/server/admin8.ts",
-          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
+          "find": "if (!c.a.platform) return err(403, \"Not permitted.\");",
           "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
         }
       ],
@@ -856,7 +856,7 @@
         },
         {
           "file": "front-end/src/server/admin8.ts",
-          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
+          "find": "if (!c.a.platform) return err(403, \"Not permitted.\");",
           "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
         }
       ],
@@ -896,7 +896,7 @@
         },
         {
           "file": "front-end/src/server/admin8.ts",
-          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
+          "find": "if (!c.a.platform) return err(403, \"Not permitted.\");",
           "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
         }
       ],
@@ -926,7 +926,7 @@
         },
         {
           "file": "front-end/src/server/admin8.ts",
-          "find": "const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? answer(() => fn(d, r, c)) : err(403, \"Not permitted.\")));",
+          "find": "if (!c.a.platform) return err(403, \"Not permitted.\");",
           "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
         }
       ],
@@ -985,7 +985,8 @@
         }
       ],
       "risk": "L",
-      "recommendation": "Include the live elevation's ticket in the auth.ip.unblocked entry."
+      "recommendation": "Include the live elevation's ticket in the auth.ip.unblocked entry.",
+      "fixed": "Unreleased (Low batch 3a: what runs out is recorded, and vendor views and drafts are audited)"
     },
     {
       "id": "GAP-088",
