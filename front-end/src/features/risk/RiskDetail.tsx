@@ -18,30 +18,32 @@ import {
 import { askReason } from "@/components/kit/ReasonDialog";
 import { useUnsavedGuard } from "@/hooks/useUnsavedGuard";
 import { bumpData, setModState, useApp, useData } from "@/lib/store";
-import { SOD, hasRole, isMe, sodReason } from "@/lib/sod";
+import { SOD, getActor, hasRole, isMe, sodReason } from "@/lib/sod";
+import { ROLE_LABEL } from "@/lib/rules";
+import { RISK_EXPIRED_SUBMIT } from "@/lib/rulesWs";
 import { BOARD_BODIES, riskNeedsBoard } from "@/lib/riskBoard";
 import { safeFileName } from "@/lib/security";
 import { useOpenControl } from "@/features/controls";
 import { attemptR } from "./util";
 import * as svc from "@/features/risk/services/risks";
 import { riskOpenActions } from "@/lib/risk";
-import { BandPill, Req } from "./RiskBits";
+import { BandPill, Req, RiskStatusChip } from "./RiskBits";
 import { AddActionForm, CancelActionForm, ChangeOwnerForm, REVIEW_RESET_TOAST } from "./RiskForms";
 import { K_SEL } from "./nav";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const box: React.CSSProperties = { border: "1px solid var(--line)", borderRadius: 12, padding: 14, display: "flex", flexDirection: "column", gap: 8 };
-/* the Board / CEO rung is not selectable: at or below the Board threshold the ladder applies, above it Board approval evidence replaces the choice */
-const AUTHS = Object.keys(ACCEPT_AUTH).map((k) => ACCEPT_AUTH[k]).filter((v, i, a) => a.indexOf(v) === i && v !== "Board / CEO");
+/** GAP-034: who an acceptance at residual 15 or less names: the person recording it and their app role (the server derives the same). */
+const recorderLabel = () => { const a = getActor(); return `${a.name}, ${ROLE_LABEL[a.base] ?? a.roleName}`; };
 
 const errStyle: React.CSSProperties = { color: "var(--bad-ink)", fontSize: ".75rem", fontWeight: 600 };
 function AcceptForm({ id, needAuth, scRes, block, onDone }: { id: string; needAuth: string; scRes: number; block: string | null; onDone: () => void }) {
   const L = useLayer();
   const board = riskNeedsBoard(scRes);
-  const [by, setBy] = useState(needAuth); const [until, setUntil] = useState(() => isoInDays(180)); const [why, setWhy] = useState(""); const [comp, setComp] = useState(""); const [err, setErr] = useState("");
+  const [until, setUntil] = useState(() => isoInDays(180)); const [why, setWhy] = useState(""); const [comp, setComp] = useState(""); const [err, setErr] = useState("");
   const [ref, setRef] = useState(""); const [date, setDate] = useState(""); const [body, setBody] = useState<string>(BOARD_BODIES[0]); const [minutes, setMinutes] = useState(""); const [file, setFile] = useState<{ name: string; size: number } | null>(null);
   const submit = () => attemptR(L, async () => {
-    const res = await svc.acceptRisk(id, { by: board ? "Board / CEO" : by, why, until, comp, board: board ? { ref, date, body, minutes, file } : undefined });
+    const res = await svc.acceptRisk(id, { why, until, comp, board: board ? { ref, date, body, minutes, file } : undefined });
     if (!res.ok) { setErr(res.msg || ""); return; }
     setErr("");
     L.toast(res.pending ? "Board evidence recorded. Awaiting evidence verification by a second person (" + res.approvalId + ")." : "Risk " + id + " accepted"); onDone();
@@ -64,9 +66,10 @@ function AcceptForm({ id, needAuth, scRes, block, onDone }: { id: string; needAu
           <p className="field help" style={{ margin: 0 }}>Only the file name is kept. The file itself is not read or stored here.</p>
         </>
       ) : (
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <label className="field" style={{ flex: "1 1 160px", margin: 0 }}><span className="flab">Accepting authority</span><Select id="rk-acc-auth" disabled={off} value={by} onChange={(e) => setBy(e.target.value)}>{AUTHS.map((a) => <option key={a}>{a}</option>)}</Select></label>
-        </div>
+        <dl id="rk-acc-auth" style={{ margin: 0, display: "grid", gridTemplateColumns: "max-content 1fr", gap: "2px 12px", fontSize: ".8125rem" }}>
+          <dt style={{ color: "var(--muted)" }}>Accepted by</dt><dd style={{ margin: 0 }} className="strong">{recorderLabel()}</dd>
+          <dt style={{ color: "var(--muted)" }}>This rating requires</dt><dd style={{ margin: 0 }}>{needAuth}</dd>
+        </dl>
       )}
       <label className="field" style={{ flex: "0 0 auto", margin: 0, maxWidth: 220 }}><span className="flab">Valid until (max 12 months)</span><input className="input" type="date" id="rk-acc-until" disabled={off} value={until} onChange={(e) => setUntil(e.target.value)} /></label>
       <label className="field" style={{ margin: 0 }}><span className="flab">{board ? <>Reason (at least 20 characters) <Req /></> : <>Rationale <Req /></>}</span><textarea className="input" id="rk-acc-why" rows={2} maxLength={1000} disabled={off} style={{ resize: "vertical" }} value={why} onChange={(e) => setWhy(e.target.value)} /></label>
@@ -240,17 +243,21 @@ export default function RiskDetail({ id }: { id: string }) {
     || (riskNeedsBoard(scRes) && !hasRole(role, "admin") ? "Only a company admin can record Board-approved acceptance." : null) || svc.acceptRoleBlock(r);
   let acceptBlock: React.ReactNode = null;
   if (r.acceptance) {
-    const exp: string | undefined = r.acceptance.until; const soon = expiresSoon(exp); const bd = r.acceptance.board;
+    const exp: string | undefined = r.acceptance.until; const expired = r.status === "Expired"; const soon = !expired && expiresSoon(exp); const bd = r.acceptance.board;
     acceptBlock = (
       <>
-        <div style={{ background: "var(--accent-weak)", borderRadius: 12, padding: 12, fontSize: ".8125rem" }}>
-          <div className="strong">Accepted by {r.acceptance.by}{bd ? <> <Chip cls="ok" icon="check">Board approved · {bd.ref} · {bd.date}</Chip></> : null}</div>
+        {expired ? <div role="status" data-testid="risk-acceptance-expired" style={{ display: "flex", gap: 6, alignItems: "flex-start", color: "var(--warn-ink)", fontSize: ".8125rem", fontWeight: 600 }}><Icon name="alert" />This acceptance expired on {exp}. The risk counts as open again: accept it again or reopen it.</div> : null}
+        <div style={{ background: expired ? "var(--surface-2)" : "var(--accent-weak)", borderRadius: 12, padding: 12, fontSize: ".8125rem" }}>
+          <div className="strong">{expired ? "Was accepted by " : "Accepted by "}{r.acceptance.by}{bd ? <> <Chip cls="ok" icon="check">Board approved · {bd.ref} · {bd.date}</Chip></> : null}</div>
+          {r.acceptance.required && !bd ? <div>The rating required: {r.acceptance.required}</div> : null}
           {bd ? <div>{bd.body} · minutes: {bd.minutes}{bd.verifiedBy ? " · evidence verified by " + bd.verifiedBy : ""}</div> : null}
           <div>Rationale: {r.acceptance.note}</div>
           {r.acceptance.comp ? <div>Compensating controls: {r.acceptance.comp}</div> : null}
-          <div style={{ fontSize: ".75rem", color: "var(--muted)", marginTop: 4 }}>Recorded <When at={r.acceptance.at} />{r.acceptance.recordedBy ? " by " + r.acceptance.recordedBy : ""}{exp ? " · valid until " + exp : ""}{soon ? <> <span style={{ color: "var(--bad-ink)", fontWeight: 600 }}>(expires within 60 days)</span></> : null}</div>
+          <div style={{ fontSize: ".75rem", color: "var(--muted)", marginTop: 4 }}>Recorded <When at={r.acceptance.at} />{r.acceptance.recordedBy ? " by " + r.acceptance.recordedBy + (r.acceptance.recordedRole ? ", " + r.acceptance.recordedRole : "") : ""}{exp ? (expired ? " · expired on " : " · valid until ") + exp : ""}{soon ? <> <span style={{ color: "var(--bad-ink)", fontWeight: 600 }}>(expires within 60 days)</span></> : null}</div>
           {riskNeedsBoard(scRes) && !bd ? <div role="alert" style={{ ...errStyle, marginTop: 4 }}>Residual {scRes} is above {SOD.RISK_BOARD_THRESHOLD} and this acceptance has no Board approval evidence.</div> : null}
         </div>
+        {expired && r.pendingAcceptance ? <VerifyBox r={r} /> : null}
+        {expired && !r.pendingAcceptance && canEdit ? <AcceptForm key={id + ":again:" + needAuth + ":" + riskNeedsBoard(scRes)} id={r.id} needAuth={needAuth} scRes={scRes} block={accBlock} onDone={bumpData} /> : null}
         {canEdit ? <button className="btn btn-secondary sm" style={{ alignSelf: "flex-start" }} onClick={reopen}><Icon name="back" />Reopen risk</button> : null}
       </>
     );
@@ -272,7 +279,9 @@ export default function RiskDetail({ id }: { id: string }) {
 
   let wf: React.ReactNode = null;
   if (closed) wf = null;
-  else if (r.review === "Draft" || r.review === "Changes requested") {
+  else if (r.status === "Expired" && (r.review === "Draft" || r.review === "Changes requested")) {
+    wf = <p className="field help" style={{ margin: 0 }}>{RISK_EXPIRED_SUBMIT}</p>; // GAP-033
+  } else if (r.review === "Draft" || r.review === "Changes requested") {
     wf = canEdit ? <button className="btn btn-primary sm" onClick={submit}>Submit for approval</button> : <p className="field help" style={{ margin: 0 }}>Read-only: your role cannot submit risks for approval.</p>;
   } else if (r.review === "Submitted") {
     wf = canApprove ? (
@@ -291,7 +300,7 @@ export default function RiskDetail({ id }: { id: string }) {
           <div style={{ fontSize: ".8125rem", color: "var(--muted)" }}>{r.id} · {r.cat} · {r.register}{r.parent ? " · " + r.parent.id + " " + r.parent.title : ""}</div>
           <h2 style={{ margin: "2px 0 8px", fontSize: "1.375rem", fontWeight: 600 }}>{r.title}</h2>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-            <Chip cls={reviewTone}>{r.review}</Chip><StatusChip s={r.status} />{acState === "Effective" && r.acceptance?.board ? <Chip cls="ok" icon="check">Board approved · {r.acceptance.board.ref} · {r.acceptance.board.date}</Chip> : null}{acState === "Awaiting evidence verification" ? <Chip cls="warn" icon="clock">Awaiting evidence verification</Chip> : null}<BandPill score={scInh} label="Inherent" /><BandPill score={scCur} label="Current" /><BandPill score={scRes} label="Residual" /><span className="tag">Priority {riskPriority(r)}</span>
+            <Chip cls={reviewTone}>{r.review}</Chip><RiskStatusChip s={r.status} />{acState === "Effective" && r.acceptance?.board ? <Chip cls="ok" icon="check">Board approved · {r.acceptance.board.ref} · {r.acceptance.board.date}</Chip> : null}{acState === "Awaiting evidence verification" ? <Chip cls="warn" icon="clock">Awaiting evidence verification</Chip> : null}<BandPill score={scInh} label="Inherent" /><BandPill score={scCur} label="Current" /><BandPill score={scRes} label="Residual" /><span className="tag">Priority {riskPriority(r)}</span>
           </div>
         </div>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>

@@ -1,6 +1,6 @@
 /* Risk register tab (source renderRiskReg, lines 2559-2603). */
 import { riskNextStep } from "@/lib/insights";
-import { DataTable, StatusChip, type DTColumn, Select } from "@/components/ui";
+import { DataTable, type DTColumn, Select } from "@/components/ui";
 import { DATA } from "@/lib/data";
 import { Ib, Lb, RBANDS, RISK_STATUSES, riskOpen, riskPriority, riskRatingOf, sCur, sInh, sRes } from "@/lib/risk";
 import { useModState } from "@/lib/store";
@@ -8,7 +8,7 @@ import { myMemberId } from "@/components/kit/MemberSelect";
 import { wsMeta } from "@/services/ws";
 import { API_ON } from "@/lib/rbac";
 import { K_RF, K_SEL, RF_INIT, RiskFilter, riskClearFilters, riskOpenDetail } from "./nav";
-import { ScoreBars } from "./RiskBits";
+import { RiskStatusChip, ScoreBars } from "./RiskBits";
 import PendingImports from "./PendingImports";
 import RiskDetail from "./RiskDetail";
 import { norm } from "@/lib/dataTable";
@@ -41,7 +41,7 @@ const COLS: DTColumn<Risk>[] = [
   { key: "res", header: "Residual", width: 110, value: (r) => sRes(r), render: (r) => <ScoreBars score={sRes(r)} /> },
   { key: "prio", header: "Priority", width: 90, value: (r) => riskPriority(r), render: (r) => <span className="tag">{riskPriority(r)}</span> },
   { key: "treat", header: "Treatment", width: 110, value: (r) => r.treat, render: (r) => r.treat },
-  { key: "status", header: "Status", value: (r) => r.status, render: (r) => <StatusChip s={r.status} /> },
+  { key: "status", header: "Status", value: (r) => r.status, render: (r) => <RiskStatusChip s={r.status} /> },
   // A3: shown from the Columns menu, so Status stays in view at 1280px
   { key: "next", header: "Suggested next step", width: 200, defaultHidden: true, value: (r) => riskNextStep(r) || "", render: (r) => riskNextStep(r) || <span style={{ color: "var(--faint)" }}>None</span> },
 ];

@@ -12,7 +12,7 @@ import { safeFileName } from "@/lib/security";
 import { attemptR as attempt } from "./util";
 import * as svc from "@/features/risk/services/risks";
 import { riskOpenDetail } from "./nav";
-import { ScoreChip } from "./RiskBits";
+import { RiskStatusChip, ScoreChip } from "./RiskBits";
 
 const row: React.CSSProperties = { font: "inherit", textAlign: "left", display: "flex", flexDirection: "column", gap: 3, padding: "10px 0", borderTop: "1px solid var(--line)", background: "none", borderLeft: 0, borderRight: 0, borderBottom: 0, cursor: "pointer", color: "var(--ink)", width: "100%" };
 
@@ -73,11 +73,11 @@ export default function RiskGov() {
           )) : <Empty compact icon="risk" title="No snapshots taken yet" />}
         </div></section>
         <section className="card"><div className="c-body"><h3 style={{ margin: "0 0 2px" }}>Risk acceptances</h3>
-          <div style={{ fontSize: ".75rem", color: "var(--muted)", marginBottom: 6 }}>Acceptance lasts at most 12 months and names an authority at or above the level the rating requires. Those ending within 60 days are highlighted.</div>
+          <div style={{ fontSize: ".75rem", color: "var(--muted)", marginBottom: 6 }}>Acceptance lasts at most 12 months and names the person who recorded it and their role; the residual rating sets the authority it requires. Those ending within 60 days are highlighted; an acceptance that ran out makes the risk Expired.</div>
           {accs.length ? accs.map((r) => (
             <button key={r.id} className="linkbtn" onClick={() => riskOpenDetail(r.id)} style={row}>
-              <span style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}><span className="strong">{r.id} {r.title}</span>{expiresSoon(r.acceptance.until) ? <Chip cls="warn" icon="clock">Expires &lt;60d</Chip> : <Chip cls="ok" icon="check">Valid</Chip>}</span>
-              <span style={{ fontSize: ".75rem", color: "var(--muted)" }}>By {r.acceptance.by}{r.acceptance.board ? " (Board approved " + r.acceptance.board.ref + ", " + r.acceptance.board.date + ")" : ""} · residual {sRes(r)} · valid until {r.acceptance.until || "—"}</span>
+              <span style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}><span className="strong">{r.id} {r.title}</span>{r.status === "Expired" ? <RiskStatusChip s="Expired" /> : expiresSoon(r.acceptance.until) ? <Chip cls="warn" icon="clock">Expires &lt;60d</Chip> : <Chip cls="ok" icon="check">Valid</Chip>}</span>
+              <span style={{ fontSize: ".75rem", color: "var(--muted)" }}>By {r.acceptance.by}{r.acceptance.board ? " (Board approved " + r.acceptance.board.ref + ", " + r.acceptance.board.date + ")" : ""}{r.acceptance.required && !r.acceptance.board ? " · the rating requires " + r.acceptance.required : ""} · residual {sRes(r)} · {r.status === "Expired" ? "expired on" : "valid until"} {r.acceptance.until || "—"}</span>
             </button>
           )) : <Empty compact icon="risk" title="No accepted risks" />}
         </div></section>

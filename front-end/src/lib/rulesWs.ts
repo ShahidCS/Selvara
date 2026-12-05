@@ -356,13 +356,23 @@ export function riskDecideBlock(p: { role: string; review: string; isEditorOrSub
   if (p.review !== "Submitted") return "Only a risk awaiting approval can be decided.";
   return riskApproveRoleBlock(p.role) || (p.approve && p.isEditorOrSubmitter ? "Segregation of duties: you edited or submitted this risk, so a different person must approve it." : null);
 }
-/** Ladder acceptance (residual at most 15): the chosen authority must rank at least the residual band's authority; Board / CEO is never chosen here. */
-export function riskLadderBlock(by: string, residual: number): string | null {
-  if (!(by in RISK_ACCEPT_RANK)) return "Choose an accepting authority.";
-  if (by === "Board / CEO") return `Board / CEO acceptance applies only above ${RISK_BOARD_THRESHOLD} and needs Board approval evidence.`;
-  const need = RISK_ACCEPT_AUTH[riskBand(residual)];
-  return RISK_ACCEPT_RANK[by] < RISK_ACCEPT_RANK[need] ? `Residual rating needs at least ${need} to accept.` : null;
-}
+/** GAP-034 (owner decision, Low batch 5a): at residual 15 or less the acceptance names the person who recorded it and their app role ("Jane Doe,
+ *  Company Admin"), never a ladder title they chose; riskAcceptRoleBlock keeps the limits (an analyst up to Medium, an owner or admin up to
+ *  High). The ladder title is kept only as what the band requires (`required`). `roleLabel` is the role's display name (lib/rules ROLE_LABEL). */
+export const riskAcceptedBy = (name: string, roleLabel: string) => `${name}, ${roleLabel}`;
+/** The ladder title a residual band requires (Risk owner, Department head, CISO; Board / CEO above 15). */
+export const riskRequiredAuthority = (residual: number) => RISK_ACCEPT_AUTH[riskBand(residual)];
+/** GAP-031 (Low batch 5a): treatment Accept is set only by the acceptance workflow, never when a risk is created or imported. */
+export const RISK_ACCEPT_VIA_WORKFLOW = "Accept is recorded through the acceptance workflow: add the risk with another treatment, then record its acceptance.";
+export const riskCreateTreatBlock = (treat: unknown): string | null => (String(treat ?? "") === "Accept" ? RISK_ACCEPT_VIA_WORKFLOW : null);
+/** GAP-033 (owner decision, Low batch 5a): an acceptance past its date makes the risk Expired, a status of its own shown everywhere a status is
+ *  shown. An expired risk counts as open; it is accepted again or reopened, never submitted or closed as it stands. */
+export const RISK_EXPIRED = "Expired";
+export const RISK_EXPIRED_SUBMIT = "The acceptance of this risk expired. Accept it again or reopen it first.";
+export const RISK_EXPIRED_CLOSE = "The acceptance of this risk expired. Reopen it before closing it.";
+/** The status as it stands on `today` (YYYY-MM-DD): Accepted with an acceptance past its date reads Expired, for a read that has not swept yet. */
+export const riskStatusNow = (r: { status: string; acceptance?: { until?: string } | null }, today: string): string =>
+  r.status === "Accepted" && !!r.acceptance?.until && r.acceptance.until < today ? RISK_EXPIRED : r.status;
 /** The highest residual band a role may record an acceptance for (SOD_MATRIX: role rank at least the band's authority): analysts up to
  *  Medium, owners and admins up to High. Above 15 only an admin records, with Board evidence. */
 export const RISK_ROLE_RANK: Record<string, number> = { analyst: 1, owner: 2, admin: 2 };

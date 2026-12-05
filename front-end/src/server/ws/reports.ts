@@ -6,7 +6,7 @@
    frequency are checked; replacing or removing a schedule that sends outside the company needs a reason and is audited; schedules have ids;
    public mail providers never count as the company's domain. Delivery is off until email is configured (programme group 8): "Next" says so. */
 import { approvalBlock, reasonBlock } from "@/lib/rules";
-import { REPORT_CATALOGUE, REPORT_DIST_TTL_H, REPORT_FREQS, externalRecipientsOf, isoDayOf, issueDueText, recipientsBlock, reportRoleBlock } from "@/lib/rulesWs";
+import { REPORT_CATALOGUE, REPORT_DIST_TTL_H, REPORT_FREQS, externalRecipientsOf, isoDayOf, issueDueText, recipientsBlock, reportRoleBlock, riskStatusNow } from "@/lib/rulesWs";
 import type { Deps } from "../types";
 import type { Control } from "./assurance";
 import type { Issue } from "./issues";
@@ -39,7 +39,7 @@ async function generate(t: WsTx, name: string): Promise<{ fileName: string; type
   const risks = async () => (await t.list<Risk>("risk")).map((x) => x.data);
   const controls = async () => (await t.list<Control>("control")).map((x) => x.data);
   if (name === "Risk register export") {
-    const rows = (await risks()).map((r) => [r.id, r.title, r.cat, r.owner, r.l * r.i, (r.cl || r.l) * (r.ci || r.i), r.rl * r.ri, r.treat, r.status, r.review, r.acceptance?.by ?? "", r.acceptance?.until ?? "", r.reviewed]);
+    const rows = (await risks()).map((r) => [r.id, r.title, r.cat, r.owner, r.l * r.i, (r.cl || r.l) * (r.ci || r.i), r.rl * r.ri, r.treat, riskStatusNow(r, today), r.review, r.acceptance?.by ?? "", r.acceptance?.until ?? "", r.reviewed]);
     return { fileName: "risk-register-export.csv", type: "text/csv", content: csv(["Risk ID", "Title", "Category", "Owner", "Inherent", "Current", "Residual", "Treatment", "Status", "Review", "Accepted by", "Accepted until", "Reviewed"], rows) };
   }
   if (name === "ISO 27001 Statement of Applicability") {
@@ -60,14 +60,15 @@ async function generate(t: WsTx, name: string): Promise<{ fileName: string; type
       vendors.map((v) => [v.name, v.tier, v.score, v.status, v.gate, v.nextReview, (v.findings ?? []).filter((f) => f.status !== "Closed").length])) };
   }
   // Executive security posture
-  const cs = await controls(); const rs = await risks(); const is = (await t.list<Issue>("issue")).map((x) => x.data);
+  const cs = await controls(); const is = (await t.list<Issue>("issue")).map((x) => x.data);
+  const rs = (await risks()).map((r) => ({ ...r, status: riskStatusNow(r, today) as Risk["status"] })); // GAP-033: an acceptance past its date reads Expired
   const open = rs.filter((r) => r.status !== "Accepted" && r.status !== "Closed");
   const above = open.filter((r) => (r.cl || r.l) * (r.ci || r.i) >= 11);
   const openIs = is.filter((i) => i.status !== "Closed");
   const overdue = openIs.filter((i) => /Overdue/.test(issueDueText(i.dueDate, today)));
   const lines = [
     head, "Controls", `  ${cs.length} adopted: ${cs.filter((c) => c.status === "Pass").length} passing, ${cs.filter((c) => c.status === "Fail").length} failing, ${cs.filter((c) => c.status === "Needs evidence").length} need evidence.`,
-    "Risks", `  ${open.length} open, ${above.length} above appetite (current score 11 or more), ${rs.filter((r) => r.status === "Accepted").length} accepted, ${rs.filter((r) => r.review === "Submitted").length} awaiting approval.`,
+    "Risks", `  ${open.length} open, ${above.length} above appetite (current score 11 or more), ${rs.filter((r) => r.status === "Accepted").length} accepted, ${rs.filter((r) => r.status === "Expired").length} with an expired acceptance, ${rs.filter((r) => r.review === "Submitted").length} awaiting approval.`,
     ...above.slice(0, 10).map((r) => `  - ${r.id} ${r.title} (current ${(r.cl || r.l) * (r.ci || r.i)}, owner ${r.owner}, ${r.treat})`),
     "Issues", `  ${openIs.length} open, ${overdue.length} overdue, ${openIs.filter((i) => i.sev === "High" || i.sev === "Critical").length} high or critical.`,
     ...overdue.slice(0, 10).map((i) => `  - ${i.id} ${i.title} (${i.sev}, owner ${i.owner}, due ${i.dueDate})`),

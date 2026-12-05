@@ -4,19 +4,25 @@ import { DATA } from "@/lib/data";
 import { appStore } from "@/lib/store";
 import { getMe, hashStr, wsLog } from "@/lib/audit";
 import { approve as approveReq, getApproval, reject as rejectReq, requestApproval, sweepExpired, withdraw as withdrawReq, whyCannotApprove } from "@/lib/approvals";
-import { SOD, SodError, assertNotSelf, assertRole, getActor, isMe, isSamePerson } from "@/lib/sod";
+import { SodError, assertNotSelf, assertRole, getActor, isMe, isSamePerson } from "@/lib/sod";
 import { type BoardEvidence, type BoardEvidenceInput, riskNeedsBoard, validateAcceptExpiry, validateBoardEvidence } from "@/lib/riskBoard";
 import { nowStamp } from "@/lib/format";
 import { clampText, isIsoDate } from "@/lib/security";
 import {
-  ACCEPT_AUTH, ACCEPT_RANK, RISK_CATS, RISK_PARTIES, RISK_SCORE_FIELDS, RISK_SNAPSHOTS, RISK_TREATS,
+  RISK_CATS, RISK_PARTIES, RISK_SCORE_FIELDS, RISK_SNAPSHOTS, RISK_TREATS,
   isoInDays, rband, riskCancelPending, riskCanApprove, riskCanEdit, riskCtrl, riskFindR, riskLog, riskNorm, riskOpen, riskOpenActions,
   riskResetReview, riskRevalidateAcceptance, riskScoresOf, sCur, sInh, sRes, todayIso, type RiskScores,
 } from "@/lib/risk";
 import { API_ON } from "@/lib/rbac";
-import { RISK_OWNER_SELF, riskAcceptRoleBlock, riskCloseRoleBlock, riskClosedBlock, riskOwnerRoleBlock } from "@/lib/rulesWs";
-/** Production only: the role and state rules the server adds for recording an acceptance (shown on the disabled form). */
-export const acceptRoleBlock = (r: { review?: string; l: number; i: number; rl: number; ri: number }): string | null => (!API_ON ? null : r.review === "Submitted" ? "The risk is awaiting approval. Decide the review first." : riskAcceptRoleBlock(appStore.get().role.replace(/2$/, ""), sRes(r)));
+import {
+  RISK_EXPIRED_CLOSE, RISK_EXPIRED_SUBMIT, RISK_OWNER_SELF, riskAcceptRoleBlock, riskAcceptedBy, riskCloseRoleBlock, riskClosedBlock, riskCreateTreatBlock, riskOwnerRoleBlock,
+  riskRequiredAuthority,
+} from "@/lib/rulesWs";
+import { ROLE_LABEL } from "@/lib/rules";
+/** The role and state rules for recording an acceptance (shown on the disabled form): the role's limit (an analyst up to Medium, an owner or
+ *  admin up to High; GAP-034 keeps it in the demonstration too) and, in production, no acceptance while the review is awaiting a decision. */
+export const acceptRoleBlock = (r: { review?: string; l: number; i: number; rl: number; ri: number }): string | null =>
+  (API_ON && r.review === "Submitted" ? "The risk is awaiting approval. Decide the review first." : null) || riskAcceptRoleBlock(appStore.get().role.replace(/2$/, ""), sRes(r));
 import { apiFetch, viaApi } from "@/services/http";
 import { wsPost } from "@/services/ws";
 
@@ -37,6 +43,14 @@ const BOARD = "Board / CEO";
 const score = (v: unknown) => Math.max(1, Math.min(5, Math.trunc(Number(v)) || 1)); // 1..5 int (source: parseInt || 1)
 /** GAP-030: a closed risk is final; every change to it is refused (SodError, as the server refuses it). */
 const notClosed = (r: any) => { const why = riskClosedBlock(r.status); if (why) throw new SodError(why); };
+/** GAP-034: the person recording an acceptance and their app role ("Jane Doe, Company Admin"), as the server records it. */
+const recorder = () => { const a = getActor(); const label = ROLE_LABEL[a.base] ?? a.roleName; return { name: a.name, label, by: riskAcceptedBy(a.name, label) }; };
+/** GAP-033: an expired acceptance that a new acceptance or a reopen replaces is kept as `invalidatedAcceptance`, with why it ended. */
+function retireExpired(r: any, then: string) {
+  if (r.status !== "Expired" || !r.acceptance) return;
+  r.invalidatedAcceptance = { ...r.acceptance, invalidatedAt: todayIso(), invalidatedReason: "expired on " + r.acceptance.until + "; " + then };
+  delete r.acceptance;
+}
 
 export interface RiskInput { title: string; desc: string; cat: string; owner: string; ownerId?: string; l: number; i: number; rl: number; ri: number; treat: string }
 
@@ -44,6 +58,7 @@ export function createRisk(f: RiskInput): Promise<Res<{ id: string }>> {
   return viaApi<Res<{ id: string }>>(() => {
     if (!edit()) return DENIED;
     const title = clampText(f.title, 200); if (!title) return { ok: false, msg: "Risk title is required." };
+    const treatBad = riskCreateTreatBlock(f.treat); if (treatBad) return { ok: false, msg: treatBad }; // GAP-031
     const l = score(f.l), i = score(f.i), rl = score(f.rl), ri = score(f.ri);
     let n = DATA.risks.length + 1, id = "RK-" + String(n).padStart(2, "0");
     while (DATA.risks.some((x) => x.id === id)) { n++; id = "RK-" + String(n).padStart(2, "0"); } // source could collide after imports
@@ -127,6 +142,7 @@ export function submitRisk(id: string): Promise<Res> {
   return viaApi<Res>(() => {
     if (!edit()) return DENIED;
     const r = riskFindR(id); if (!r) return NOT_FOUND; notClosed(r);
+    if (r.status === "Expired") throw new SodError(RISK_EXPIRED_SUBMIT); // GAP-033: accept it again or reopen it
     if (!(r.linked && r.linked.length)) return { ok: false, msg: "Map at least one control before submitting" };
     r.review = "Submitted"; r.status = r.status === "Open" ? "In review" : r.status; r.submittedBy = getActor().name; touch(r); riskLog(r, "Submitted for approval");
     return { ok: true };
@@ -151,8 +167,9 @@ export function requestChanges(id: string, noteIn: string): Promise<Res> {
     return { ok: true };
   }, () => post<Res>(`/risks/${enc(id)}/request-changes`, { note: noteIn }));
 }
-export interface AcceptInput { by: string; why: string; until: string; comp: string; board?: BoardEvidenceInput }
-/** Accept a risk. Residual <= 15: authority ladder (the Board / CEO rung is not available), effective at once.
+/** `by` is not sent: at residual 15 or less the acceptance names the recorder and their role (GAP-034); above 15 the Board / CEO, with evidence. */
+export interface AcceptInput { why: string; until: string; comp: string; board?: BoardEvidenceInput }
+/** Accept a risk (also an Expired one, GAP-033). Residual <= 15: named as the recorder and their role, within their role's limit, effective at once.
  *  Residual > 15: Board approval evidence is mandatory; it is recorded here and becomes effective only after a SECOND person verifies it
  *  (approvals engine, kind "risk.board-evidence"). Throws SodError for segregation-of-duties / role failures. */
 export function acceptRisk(id: string, f: AcceptInput): Promise<Res<{ pending: boolean; approvalId: string }>> {
@@ -163,7 +180,7 @@ export function acceptRisk(id: string, f: AcceptInput): Promise<Res<{ pending: b
     if (r.pendingAcceptance) return { ok: false, msg: "An acceptance is already awaiting evidence verification." };
     assertNotSelf("you own, edited or submitted this risk, so a different person must record its acceptance", r.owner, r.lastEditedBy, r.submittedBy);
     const why = clampText(f.why, 1000), comp = clampText(f.comp, 500), until = f.until;
-    const sc = sRes(r); const me = getActor().name; const maxUntil = isoInDays(365);
+    const sc = sRes(r); const rec = recorder(); const me = rec.name; const maxUntil = isoInDays(365);
     if (!why) return { ok: false, msg: "A rationale is required." };
     if (riskNeedsBoard(sc)) {
       assertRole("recording a Board-approved acceptance", "admin");
@@ -176,20 +193,19 @@ export function acceptRisk(id: string, f: AcceptInput): Promise<Res<{ pending: b
         forbid: [r.owner, r.lastEditedBy, r.submittedBy].filter(Boolean), ttlHours: 72,
         payload: { riskId: r.id, ref: e.ref, date: e.date, body: e.body, minutes: e.minutes, residual: sc },
       });
-      r.pendingAcceptance = { by: BOARD, at: todayIso(), until, note: why, comp, recordedBy: me, score: sc, board: e, approvalId: ap.id };
+      r.pendingAcceptance = { by: BOARD, at: todayIso(), until, note: why, comp, recordedBy: me, recordedRole: rec.label, required: BOARD, score: sc, board: e, approvalId: ap.id };
       riskLog(r, "Board evidence " + e.ref + " recorded for acceptance; awaiting verification (" + ap.id + ")");
       wsLog("risk.board-evidence.recorded", r.id + " — Board ref " + e.ref + " (" + e.date + ", " + e.body + "), approval " + ap.id, "Risk");
       return { ok: true, pending: true, approvalId: ap.id };
     }
-    if (!(f.by in ACCEPT_RANK)) return { ok: false, msg: "Choose an accepting authority." };
-    if (f.by === BOARD) return { ok: false, msg: "Board / CEO acceptance applies only above " + SOD.RISK_BOARD_THRESHOLD + " and needs Board approval evidence." };
-    const need = ACCEPT_AUTH[rband(sc).name];
-    if (ACCEPT_RANK[f.by] < ACCEPT_RANK[need]) return { ok: false, msg: "Residual rating needs at least " + need + " to accept." };
+    const required = riskRequiredAuthority(sc);
+    const roleBad = riskAcceptRoleBlock(getActor().base, sc); if (roleBad) throw new SodError(roleBad); // GAP-034: the role's limit, as the server
     if (until) { const bad = validateAcceptExpiry(until); if (bad) return { ok: false, msg: bad }; }
+    retireExpired(r, "accepted again");
     r.status = "Accepted"; r.treat = "Accept";
-    r.acceptance = { by: f.by, at: todayIso(), until: until || maxUntil, note: why, comp, recordedBy: me, score: sc };
-    riskLog(r, "Risk accepted by " + f.by);
-    wsLog("risk.accepted", r.id + " — " + f.by + " (residual " + sc + ", recorded by " + me + ")", "Risk");
+    r.acceptance = { by: rec.by, at: todayIso(), until: until || maxUntil, note: why, comp, recordedBy: me, recordedRole: rec.label, required, score: sc };
+    riskLog(r, "Risk accepted by " + rec.by + " (the " + rband(sc).name + " residual requires " + required + ")");
+    wsLog("risk.accepted", r.id + " — " + rec.by + " (residual " + sc + ", band requires " + required + ")", "Risk");
     return { ok: true, pending: false };
   }, () => post<Res<{ pending: boolean; approvalId: string }>>(`/risks/${enc(id)}/accept`, f));
 }
@@ -199,6 +215,7 @@ function finalizeBoardAcceptance(r: any): void {
   const ap = getApproval(p.approvalId);
   if (sRes(r) !== p.score) { riskCancelPending(r, "residual score changed before the evidence was verified"); return; }
   const v = ap && ap.approvals[ap.approvals.length - 1];
+  retireExpired(r, "accepted again with Board evidence");
   r.status = "Accepted"; r.treat = "Accept";
   r.acceptance = { ...p, board: { ...p.board, verifiedBy: v?.by || "", verifiedAt: v?.at ? v.at.slice(0, 10) : todayIso(), approvalId: p.approvalId } };
   delete r.pendingAcceptance;
@@ -261,6 +278,7 @@ export function reopenRisk(id: string, reason = ""): Promise<Res> {
   return viaApi<Res>(() => {
     if (!edit()) return DENIED;
     const r = riskFindR(id); if (!r) return NOT_FOUND; notClosed(r);
+    if (r.status === "Expired") { retireExpired(r, "reopened by " + getActor().name); if (r.pendingAcceptance) riskCancelPending(r, "risk reopened"); } // GAP-033
     r.status = "Open"; r.treat = "Mitigate"; delete r.acceptance; touch(r); riskLog(r, "Risk reopened");
     return { ok: true };
   }, () => post<Res>(`/risks/${enc(id)}/reopen`, { reason }));
@@ -298,6 +316,7 @@ export function cancelAction(id: string, ai: number, whyIn: string): Promise<Res
 /** Why the current person cannot close this risk (null = may close). Used by the UI and re-checked in closeRisk. */
 export function closeBlock(r: any): string | null {
   if (API_ON) { const why = riskCloseRoleBlock(role().replace(/2$/, "")) || (r.review === "Submitted" ? "The risk is awaiting approval. Decide the review first." : null); if (why) return why; }
+  if (r.status === "Expired") return RISK_EXPIRED_CLOSE; // GAP-033
   const open = riskOpenActions(r);
   if (open.length) return "Close or cancel the open actions first.";
   if (r.lastEditedBy && isMe(r.lastEditedBy)) return "Segregation of duties: you last edited this risk, so a different person must close it.";
@@ -309,6 +328,7 @@ export function closeRisk(id: string, whyIn: string): Promise<Res> {
     if (!edit()) return DENIED;
     const r = riskFindR(id); if (!r) return NOT_FOUND;
     if (r.status === "Closed") return { ok: false, msg: "This risk is already closed." };
+    if (r.status === "Expired") return { ok: false, msg: RISK_EXPIRED_CLOSE }; // GAP-033
     if (riskOpenActions(r).length) throw new SodError("Close or cancel the open actions first.");
     assertNotSelf("you last edited this risk, so a different person must close it", r.lastEditedBy);
     if ((r.actions || []).length) assertNotSelf("you own this risk and it has treatment actions, so a different person must close it", r.owner);

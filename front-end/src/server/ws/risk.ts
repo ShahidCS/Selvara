@@ -5,14 +5,14 @@
    demonstration, decided for production: approve and request changes only on a submitted risk, and requesting changes returns the risk to Open;
    submit only from a draft; close only an open risk; reopen only an accepted one; an import never sets a status (the workflow does) and never
    creates a closed or accepted risk; a snapshot keeps the frozen register and a SHA-256 seal; parties have ids, link only existing risks and
-   are not duplicated; an acceptance that runs out is recorded once and its owner told. */
+   are not duplicated; an acceptance that runs out is recorded once, its owner told and the risk becomes Expired (GAP-033). */
 import { createHash } from "node:crypto";
-import { approvalBlock, reasonBlock } from "@/lib/rules";
+import { ROLE_LABEL, approvalBlock, reasonBlock } from "@/lib/rules";
 import { validateAcceptExpiry, validateBoardEvidence } from "@/lib/riskBoard";
 import {
   RISK_BOARD_TTL_H, RISK_CATEGORIES, RISK_CAT_TEAM, RISK_IMPORT_MAX_ROWS, RISK_IMPORT_TTL_H, RISK_SCORES, RISK_TREATMENTS, isoDayOf,
-  riskAcceptRoleBlock, riskAcceptSodBlock, riskBand, riskCloseBlock, riskCloseRoleBlock, riskClosedBlock, riskDecideBlock, riskEditBlock, riskLadderBlock, riskOwnerRoleBlock, riskReviewResetNote, riskReviewResets, RISK_OWNER_SELF,
-  riskScore, riskSubmitBlock, roleBlock, SNAPSHOT_READ,
+  riskAcceptRoleBlock, riskAcceptSodBlock, riskBand, riskCloseBlock, riskCloseRoleBlock, riskClosedBlock, riskDecideBlock, riskEditBlock, riskOwnerRoleBlock, riskReviewResetNote, riskReviewResets, RISK_OWNER_SELF,
+  RISK_EXPIRED_CLOSE, RISK_EXPIRED_SUBMIT, riskAcceptedBy, riskCreateTreatBlock, riskRequiredAuthority, riskScore, riskSubmitBlock, roleBlock, SNAPSHOT_READ,
 } from "@/lib/rulesWs";
 import type { Deps } from "../types";
 import { liveEngagements, sharedSnapshotsOf, type Audit } from "./audits";
@@ -32,14 +32,16 @@ export function workOwnerIn(ms: readonly Member[], a: Actor, v: { id?: unknown; 
 }
 
 export interface RiskAction { text: string; owner: string; ownerId?: string; due: string; done: boolean; cancelled?: boolean; cancelReason?: string; at?: string }
+/** `by`: who accepted: at residual 15 or less the recorder's name and app role ("Jane Doe, Company Admin", GAP-034), above 15 "Board / CEO"
+ *  with verified evidence. `recordedRole`: the recorder's app role. `required`: the ladder title the residual band requires (shown, not chosen). */
 export interface Acceptance {
-  by: string; at: string; until: string; note: string; comp: string; recordedBy: string; recordedById: string; score: number;
+  by: string; at: string; until: string; note: string; comp: string; recordedBy: string; recordedById: string; score: number; recordedRole?: string; required?: string;
   board?: { ref: string; date: string; body: string; minutes: string; verifiedBy?: string; verifiedById?: string; verifiedAt?: string; approvalId?: string };
   approvalId?: string; expiredLogged?: boolean; invalidatedAt?: string; invalidatedReason?: string;
 }
 export interface Risk {
   id: string; title: string; desc: string; cat: string; team: string; jur: string; register: string; owner: string; ownerId: string;
-  l: number; i: number; cl: number; ci: number; rl: number; ri: number; status: "Open" | "In review" | "Accepted" | "Closed"; treat: string;
+  l: number; i: number; cl: number; ci: number; rl: number; ri: number; status: "Open" | "In review" | "Accepted" | "Expired" | "Closed"; treat: string;
   review: "Draft" | "Submitted" | "Approved" | "Changes requested"; linked: string[]; identified: string; reviewed: string;
   history: { ts: string; by: string; a: string }[]; actions: RiskAction[]; planned?: string;
   acceptance?: Acceptance; pendingAcceptance?: Acceptance; invalidatedAcceptance?: Acceptance;
@@ -60,7 +62,15 @@ const RISK_SCAN_MAX = 100_000;
 export const snapshotTooLarge = (n: number | null) => `The register holds ${n === null ? `more than ${SNAPSHOT_MAX.toLocaleString("en-GB")} risks in this scope` : `${n.toLocaleString("en-GB")} risks`}, more than the ${SNAPSHOT_MAX.toLocaleString("en-GB")} one snapshot can hold, so no snapshot was taken. Contact your Selvara administrator.`;
 const BOARD = "Board / CEO";
 const sRes = (r: Risk) => r.rl * r.ri;
+/** Open for counts and lists: not Accepted or Closed (an Expired risk is open again: its acceptance ran out, GAP-033). */
 const isOpen = (r: Risk) => r.status !== "Accepted" && r.status !== "Closed";
+const roleLabel = (role: string) => ROLE_LABEL[role] ?? role;
+/** GAP-033: an expired acceptance that a new acceptance or a reopen replaces is kept as `invalidatedAcceptance`, with why it ended. */
+function retireExpired(t: WsTx, r: Risk, then: string) {
+  if (r.status !== "Expired" || !r.acceptance) return;
+  r.invalidatedAcceptance = { ...r.acceptance, invalidatedAt: isoDayOf(t.now), invalidatedReason: `expired on ${r.acceptance.until}; ${then}` };
+  delete r.acceptance;
+}
 const openActions = (r: Risk) => (r.actions ?? []).filter((a) => !a.done && !a.cancelled);
 const BANDS = ["Low", "Medium", "High", "Extreme"];
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;
@@ -113,6 +123,7 @@ async function cancelPending(t: WsTx, r: Risk, why: string) {
 }
 function finalize(t: WsTx, r: Risk, by: { id: string; name: string }) {
   const p = r.pendingAcceptance!;
+  retireExpired(t, r, "accepted again with Board evidence");
   r.status = "Accepted"; r.treat = "Accept";
   r.acceptance = { ...p, board: { ...p.board!, verifiedBy: by.name, verifiedById: by.id, verifiedAt: isoDayOf(t.now), approvalId: p.approvalId } };
   delete r.pendingAcceptance;
@@ -140,13 +151,21 @@ export async function sweepRisk(t: WsTx) {
       await save(t, rec);
     }
   });
-  await sweepDue<Risk>(t, "risk", { status: "Accepted", acceptanceLogged: false, acceptanceUntil: { lt: today } }, async (rec) => {
-    const r = rec.data;
-    if (!(r.status === "Accepted" && r.acceptance && !r.acceptance.expiredLogged && r.acceptance.until < today)) return false;
-    r.acceptance.expiredLogged = true;
-    log(t, r, `Acceptance expired on ${r.acceptance.until}; review the risk and accept it again or reopen it`, true);
-    await t.audit("risk.acceptance.expired", `${r.id}: accepted by ${r.acceptance.by} until ${r.acceptance.until}`, "Risk", true);
-    if (r.ownerId) await t.notify(r.ownerId, `The acceptance of risk ${r.id} ${r.title.slice(0, 80)} expired on ${r.acceptance.until}. Review it.`);
+  /* GAP-033: an accepted risk whose acceptance is past its date becomes Expired, once, with its audit entry and the owner told. A risk whose
+     expiry was recorded before Expired existed (expiredLogged) only changes status, with its own history line and audit entry. */
+  await sweepDue<Risk>(t, "risk", { status: "Accepted", acceptanceUntil: { lt: today } }, async (rec) => {
+    const r = rec.data; const acc = r.acceptance;
+    if (!(r.status === "Accepted" && acc && acc.until < today)) return false;
+    r.status = "Expired";
+    if (!acc.expiredLogged) {
+      acc.expiredLogged = true;
+      log(t, r, `Acceptance expired on ${acc.until}; the risk is Expired: accept it again or reopen it`, true);
+      await t.audit("risk.acceptance.expired", `${r.id}: accepted by ${acc.by} until ${acc.until}; status Expired`, "Risk", true);
+      if (r.ownerId) await t.notify(r.ownerId, `The acceptance of risk ${r.id} ${r.title.slice(0, 80)} expired on ${acc.until}. Accept it again or reopen it.`);
+    } else {
+      log(t, r, `Status set to Expired: the acceptance expired on ${acc.until}`, true);
+      await t.audit("risk.acceptance.expired", `${r.id}: status Expired (the expiry on ${acc.until} was recorded earlier)`, "Risk", true);
+    }
     await save(t, rec); return true;
   });
   await t.scan<StagedImport>("risk-import", { applied: false }, async (batch) => {
@@ -206,7 +225,8 @@ async function applyRows(t: WsTx, rows: ImportRow[], fileName: string, editor: {
       if (riskClosedBlock(r.status)) { nClosed++; continue; } // GAP-030: a closed risk is final, an import leaves it as it is
       r.title = a.title; r.cat = a.cat; r.l = a.l; r.i = a.i; r.rl = a.rl; r.ri = a.ri; r.cl = Math.max(a.rl, a.l - 1); r.ci = Math.max(a.ri, a.i - 1);
       if (o) { r.owner = o.name; r.ownerId = o.id; }
-      if (r.status !== "Accepted") r.treat = a.treat;
+      // GAP-031: an import never sets Accept (the acceptance workflow does), and an accepted or expired risk keeps its treatment
+      if (r.status !== "Accepted" && r.status !== "Expired") { if (a.treat === "Accept") { if (r.treat !== "Accept") log(t, r, "Import asked for treatment Accept; treatment kept (record an acceptance through the workflow)"); } else r.treat = a.treat; }
       if (a.status && a.status !== r.status) log(t, r, `Import asked for status ${a.status}; status kept (use the workflow to change it)`);
       r.lastEditedBy = editor.name; r.lastEditedById = editor.id;
       if (a.due) r.planned = a.due;
@@ -265,6 +285,7 @@ export function riskRoutes(h: WsHelpers) {
   const create = wsRoute(h, "risk", async (d, r, c) => {
     refuse(riskEditBlock(c.actor.role));
     const title = txt(r.body.title, 200); if (!title) invalid("Risk title is required.");
+    const treatBad = riskCreateTreatBlock(r.body.treat); if (treatBad) invalid(treatBad); // GAP-031
     const owner = await workOwner(d, c.actor, { id: r.body.ownerId, name: r.body.owner }, "risk");
     return tx(d, c, async (t) => {
       const id = await nextRiskId(t);
@@ -358,7 +379,8 @@ export function riskRoutes(h: WsHelpers) {
     return { text: a.text, reviewReset: reset };
   });
   const submit = edit(async (_d, t, rec) => {
-    const r = rec.data; const bad = riskSubmitBlock(r.review, (r.linked ?? []).length); if (bad) invalid(bad);
+    const r = rec.data; if (r.status === "Expired") invalid(RISK_EXPIRED_SUBMIT); // GAP-033: accept it again or reopen it
+    const bad = riskSubmitBlock(r.review, (r.linked ?? []).length); if (bad) invalid(bad);
     if (!isOpen(r)) invalid("Only an open risk can be submitted.");
     r.review = "Submitted"; r.status = "In review"; r.submittedBy = t.actor.name; r.submittedById = t.actor.id; touch(t, r); log(t, r, "Submitted for approval");
     await save(t, rec); await t.audit("risk.submitted", r.id, "Risk");
@@ -398,17 +420,19 @@ export function riskRoutes(h: WsHelpers) {
         forbid: [r.ownerId, r.lastEditedById, r.submittedById].filter((x): x is string => !!x), ttlMs: RISK_BOARD_TTL_H * 3600_000,
         payload: { riskId: r.id, ref: e.ref, date: e.date, body: e.body, minutes: e.minutes, residual: sc },
       });
-      r.pendingAcceptance = { by: BOARD, at: isoDayOf(t.now), until, note: why, comp, recordedBy: me.name, recordedById: me.id, score: sc, board: e, approvalId: ap.id };
+      r.pendingAcceptance = { by: BOARD, at: isoDayOf(t.now), until, note: why, comp, recordedBy: me.name, recordedById: me.id, recordedRole: roleLabel(me.role), required: BOARD, score: sc, board: e, approvalId: ap.id };
       log(t, r, `Board evidence ${e.ref} recorded for acceptance; awaiting verification (${ap.id})`); await save(t, rec);
       await t.audit("risk.board-evidence.recorded", `${r.id} — Board ref ${e.ref} (${e.date}, ${e.body}), approval ${ap.id}`, "Risk");
       return { pending: true, approvalId: ap.id };
     }
-    const by = str(b.by, 40); const bad = riskLadderBlock(by, sc); if (bad) invalid(bad);
+    /* GAP-034: the acceptance names the person recording it and their app role; the ladder title is only what the band requires */
+    const role = roleLabel(me.role); const by = riskAcceptedBy(me.name, role); const required = riskRequiredAuthority(sc);
     if (until) { const e = validateAcceptExpiry(until, now); if (e) invalid(e); }
+    retireExpired(t, r, "accepted again");
     r.status = "Accepted"; r.treat = "Accept";
-    r.acceptance = { by, at: isoDayOf(t.now), until: until || isoDayOf(t.now + 365 * 86400_000), note: why, comp, recordedBy: me.name, recordedById: me.id, score: sc };
-    log(t, r, "Risk accepted by " + by); await save(t, rec);
-    await t.audit("risk.accepted", `${r.id} — ${by} (residual ${sc}, recorded by ${me.name})`, "Risk");
+    r.acceptance = { by, at: isoDayOf(t.now), until: until || isoDayOf(t.now + 365 * 86400_000), note: why, comp, recordedBy: me.name, recordedById: me.id, recordedRole: role, required, score: sc };
+    log(t, r, `Risk accepted by ${by} (the ${riskBand(sc)} residual requires ${required})`); await save(t, rec);
+    await t.audit("risk.accepted", `${r.id} — ${by} (residual ${sc}, band requires ${required})`, "Risk");
     return { pending: false };
   });
   const boardDecide = wsRoute(h, "risk", async (d, r, c) => {
@@ -463,15 +487,17 @@ export function riskRoutes(h: WsHelpers) {
     return { owner: to.name, reviewReset: reset };
   }, { members: true });
   const reopen = edit(async (_d, t, rec, b) => {
-    const r = rec.data; if (r.status !== "Accepted" || !r.acceptance) invalid("Only an accepted risk can be reopened.");
-    const why = txt(b.reason, 300);
-    r.invalidatedAcceptance = { ...r.acceptance!, invalidatedAt: isoDayOf(t.now), invalidatedReason: why ? `reopened: ${why}` : `reopened by ${t.actor.name}` };
+    const r = rec.data; if ((r.status !== "Accepted" && r.status !== "Expired") || !r.acceptance) invalid("Only an accepted or expired risk can be reopened.");
+    const why = txt(b.reason, 300); const then = why ? `reopened: ${why}` : `reopened by ${t.actor.name}`;
+    if (r.status === "Expired") { retireExpired(t, r, then); if (r.pendingAcceptance) await cancelPending(t, r, "risk reopened"); }
+    else r.invalidatedAcceptance = { ...r.acceptance!, invalidatedAt: isoDayOf(t.now), invalidatedReason: then };
     r.status = "Open"; r.treat = "Mitigate"; delete r.acceptance; touch(t, r); log(t, r, "Risk reopened" + (why ? ": " + why : "")); await save(t, rec);
     await t.audit("risk.reopened", r.id + (why ? ` — ${why.slice(0, 80)}` : ""), "Risk");
   });
   const close = edit(async (_d, t, rec, b) => {
     const r = rec.data; const me = t.actor;
     if (!isOpen(r)) invalid(r.status === "Closed" ? "This risk is already closed." : "Reopen the accepted risk before closing it.");
+    if (r.status === "Expired") invalid(RISK_EXPIRED_CLOSE); // GAP-033
     refuse(riskCloseRoleBlock(me.role));
     if (r.review === "Submitted") invalid("The risk is awaiting approval. Decide the review first.");
     refuse(riskCloseBlock({ openActions: openActions(r).length, isLastEditor: r.lastEditedById === me.id, isOwner: r.ownerId === me.id, hasActions: (r.actions ?? []).length > 0 }));
