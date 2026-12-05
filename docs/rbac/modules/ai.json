@@ -75,8 +75,8 @@
     {
       "from": "Approved",
       "to": "In review",
-      "action": "Start review (reason)",
-      "by": "Company Admin or Owner"
+      "action": "Start review (reason), or automatically when a confirmed EU AI Act class asks more of the system (GAP-044)",
+      "by": "Company Admin or Owner; the confirmation by an admin or owner other than the drafter and the system owner"
     },
     {
       "from": "In review or Approved",
@@ -163,7 +163,7 @@
     {
       "event": "ai.euact.drafted / confirmed",
       "when": "classification",
-      "fields": "actor, time, from and to class, tier, guardrail tightened"
+      "fields": "actor, time, from and to class, tier, guardrail tightened; a class that asks more of an Approved system adds ai.review.started with why (GAP-044)"
     },
     {
       "event": "ai.impact_assessment.recorded / submitted / approved / returned",
@@ -1002,21 +1002,37 @@
       "id": "GAP-044",
       "title": "Reclassification after approval keeps the system Approved",
       "category": "Missing server check",
-      "description": "Confirming a new class (High-risk or Prohibited) on an Approved system tightens the guardrail but leaves status Approved, even without an approved impact assessment, which review completion would have required.",
+      "description": "Before this fix: Confirming a new class (High-risk or Prohibited) on an Approved system tightens the guardrail but leaves status Approved, even without an approved impact assessment, which review completion would have required.",
       "evidence": [
         {
           "file": "front-end/src/server/ws/ai.ts",
-          "find": "const euConfirm = edit(async (_d, t, rec, b, _p, me) => {",
-          "what": "confirm does not touch status"
+          "find": "const again = a.status === \"Approved\" && aiObligationsRaised({ cls: fromConfirmed, tier: a.tier }, { cls: r.cls, tier: r.tier });",
+          "what": "confirming a class that asks more of an Approved system"
         },
         {
           "file": "front-end/src/server/ws/ai.ts",
-          "find": "if ((a.euClass === \"High-risk\" || a.tier === \"High\") && a.fria.review !== \"Approved\") invalid(",
-          "what": "gate applies only when completing a review"
+          "find": "if (again) { a.status = \"In review\"; delete a.formerOwnerIds; }",
+          "what": "sends it back to In review, so completing the review checks the new obligations (an approved impact assessment for high-risk; never for prohibited)"
+        },
+        {
+          "file": "front-end/src/server/ws/ai.ts",
+          "find": "await t.audit(\"ai.review.started\", `${a.id} ${a.name}: ${why}`, CAT);",
+          "what": "audited as ai.review.started with why, and the owner is told"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export function aiObligationsRaised(from: { cls?: string; tier?: string }, to: { cls: string; tier: string }): boolean {",
+          "what": "asks more: a heavier class (Minimal, Limited, High-risk, Prohibited) or a High tier it did not have; an unknown earlier class counts as lighter"
+        },
+        {
+          "file": "front-end/src/features/ai/services/ai.ts",
+          "find": "const again = a.status === \"Approved\" && !!a.euDraft && aiObligationsRaised(",
+          "what": "the demonstration does the same"
         }
       ],
       "risk": "L",
-      "recommendation": "Return the system to In review when a confirmed class raises its obligations."
+      "recommendation": "Done (batch 5b, as recommended): a confirmed class that asks more of an Approved system (a heavier class, or a High tier it did not have) sends it back to In review, audited as ai.review.started and the owner told. A lighter class keeps it Approved; the guardrail is still only ever tightened.",
+      "fixed": "Unreleased (Low batch 5b: test result times, AI reclassification, policy acknowledgement counts)"
     },
     {
       "id": "GAP-045",

@@ -72,6 +72,10 @@ async function adminOrOwner(d: Deps, a: Actor, v: { id?: unknown; name?: unknown
   return hits[0];
 }
 
+/** GAP-018: the roles that acknowledge policies: those that open My Account, where an acknowledgement is made (admin, owner, analyst and
+ *  employee). External auditors, vendor contacts and viewers cannot acknowledge, so they are neither counted nor reminded. */
+export const acknowledgesPolicies = (role: string) => modAllowed(role, "me");
+
 /** WS6: the signed-in person acknowledges the live version they were shown (served to them by the viewer, named by its content hash): once
  *  per person and version, never overwritten, with the server's time. Without that version served to them it is refused (policyReading.ts). */
 async function acknowledge(t: WsTx, p: Policy, ver: unknown, hash: unknown) {
@@ -183,7 +187,8 @@ export function policyRoutes(h: WsHelpers) {
   const data = wsRoute(h, "policies", async (d, _r, c) => { const members = await membersOf(d, c.actor); return ok(await tx(d, c, async (t) => { // members: before the unit of work (connGuard.ts)
     await lapseEmergencies(t); await sweepApprovals(t, EMG); await sweepDelegations(t);
     const names = namesOf(members);
-    const manager = ["admin", "owner"].includes(c.actor.role); const memberIds = new Set(members.map((m) => m.id));
+    const manager = ["admin", "owner"].includes(c.actor.role);
+    const ackers = new Set(members.filter((m) => acknowledgesPolicies(m.role)).map((m) => m.id)); // GAP-018: only the people who acknowledge
     const scope = await auditorScope(t); // an auditor: only what is shared with them
     const recs = (await t.list<Policy>("policy")).filter((x) => !scope || scope.policies.has(x.id));
     // WS6: acknowledgements by targeted reads (the person's own; each live version's), never a list of every acknowledgement
@@ -193,9 +198,9 @@ export function policyRoutes(h: WsHelpers) {
     const policies: unknown[] = [];
     for (const x of recs) {
       const l = live(x.data); const h = l ? await contentHash(l) : "";
-      const done = l ? [...(await ackersOf(t, x.id, l.ver, h))].filter((u) => memberIds.has(u)).length : 0;
+      const done = l ? [...(await ackersOf(t, x.id, l.ver, h))].filter((u) => ackers.has(u)).length : 0;
       const a = l ? myAcks.find((y) => y.policyId === x.id && ackCounts(y, l.ver, h)) : undefined; if (a) mine[x.id] = { at: a.at, ver: a.ver };
-      const p = { ...(manager ? x.data : forReader(x.data)), acceptance: { required: l ? members.length : 0, done },
+      const p = { ...(manager ? x.data : forReader(x.data)), acceptance: { required: l ? ackers.size : 0, done },
         ...(x.data.ownerId === c.actor.id ? { feedback: fb.filter((f) => f.policyId === x.id).map((f) => feedbackView(f, x.data.ownerId, c.actor.id)) } : {}) };
       // an external auditor: mapped controls name only those shared with them, and no member ids
       policies.push(scope ? withoutMemberIds({ ...p, mappedControls: p.mappedControls.filter((id) => scope.controls.has(id)) }) : p);
@@ -239,7 +244,7 @@ export function policyRoutes(h: WsHelpers) {
     const id = str(r.path[2], 20); const what = r.path[3]; const me = c.actor;
     await hide(d, c, id);
     // an external auditor reviews policies; acknowledging them is for the company's own people
-    if (what === "acknowledge" && me.role === "auditor") refuse("Auditors do not acknowledge policies: acknowledgement is for the company's own members.");
+    if (what === "acknowledge" && !acknowledgesPolicies(me.role)) refuse(me.role === "auditor" ? "Auditors do not acknowledge policies: acknowledgement is for the company's own members." : "Your role does not acknowledge policies.");
     // GAP-025: a frozen policy does not change; people still acknowledge the published version and are reminded to. WS6: opening a version for
     // a decision and saving private draft remarks change nothing on the policy either
     if (!["acknowledge", "remind", "review", "defer"].includes(what)) await assertNotFrozen(d, me, "policy", id, `policy ${what}`);
@@ -403,7 +408,7 @@ export function policyRoutes(h: WsHelpers) {
         // paging phase 1b: this version's acknowledgements, every one (read by policy and version), never the oldest 5,000 of a list; WS6: of
         // this content (an acknowledgement names the content hash it was given for)
         const acked = await ackersOf(t, p.id, l!.ver, await contentHash(l!));
-        const out = everyone.filter((m) => !acked.has(m.id));
+        const out = everyone.filter((m) => acknowledgesPolicies(m.role) && !acked.has(m.id)); // GAP-018: never people who cannot acknowledge
         for (const m of out) await t.notify(m.id, `Please read and acknowledge policy ${p.id} ${p.name} v${l!.ver}.`);
         p.lastRemindedAt = t.now; await save(t, rec);
         await t.audit("policy.acceptance.reminded", `${p.id} v${l!.ver}, ${out.length} outstanding`, "Policy");

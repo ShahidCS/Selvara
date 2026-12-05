@@ -1120,8 +1120,8 @@
         },
         {
           "file": "front-end/src/server/ws/policies.ts",
-          "find": "if (what === \"acknowledge\" && me.role === \"auditor\") refuse(",
-          "what": "auditors refused"
+          "find": "if (what === \"acknowledge\" && !acknowledgesPolicies(me.role)) refuse(",
+          "what": "roles that cannot acknowledge (external auditors among them) refused"
         },
         {
           "file": "front-end/src/server/ws/policies.ts",
@@ -1150,7 +1150,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Counts only (acknowledged / active members); no list of who has or has not.",
+        "admin": "Counts only (acknowledged / active members whose role acknowledges: admin, owner, analyst, employee, GAP-018); no list of who has or has not.",
         "owner": "Counts only.",
         "employee": "Counts and their own acknowledgements.",
         "auditor": "Counts for shared policies.",
@@ -1159,8 +1159,8 @@
       "sources": [
         {
           "file": "front-end/src/server/ws/policies.ts",
-          "find": "acceptance: { required: l ? members.length : 0, done }",
-          "what": "counts only"
+          "find": "acceptance: { required: l ? ackers.size : 0, done },",
+          "what": "counts only, of the members who acknowledge (GAP-018)"
         },
         {
           "file": "front-end/src/server/ws/policies.ts",
@@ -1314,7 +1314,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Published policy only, at most once per 24 hours per policy.",
+        "admin": "Published policy only, at most once per 24 hours per policy; only to members whose role acknowledges (GAP-018).",
         "owner": "Same as admin."
       },
       "sources": [
@@ -1473,26 +1473,32 @@
       "id": "GAP-018",
       "title": "Acknowledgement count and reminders include people who cannot acknowledge",
       "category": "Missing server check",
-      "description": "The required count and the reminder recipients are all active members of every role. External auditors are refused acknowledgement and vendor contacts and viewers cannot reach it, so the count never reaches 100% when they exist, and reminders send them in-app notices naming internal policies.",
+      "description": "Before this fix: The required count and the reminder recipients are all active members of every role. External auditors are refused acknowledgement and vendor contacts and viewers cannot reach it, so the count never reaches 100% when they exist, and reminders send them in-app notices naming internal policies.",
       "evidence": [
         {
           "file": "front-end/src/server/ws/policies.ts",
-          "find": "acceptance: { required: l ? members.length : 0, done }",
-          "what": "denominator"
+          "find": "export const acknowledgesPolicies = (role: string) => modAllowed(role, \"me\");",
+          "what": "the roles that acknowledge: those that open My Account, where acknowledging is done (admin, owner, analyst, employee)"
         },
         {
           "file": "front-end/src/server/ws/policies.ts",
-          "find": "const out = everyone.filter((m) => !acked.has(m.id));",
-          "what": "reminder recipients"
+          "find": "acceptance: { required: l ? ackers.size : 0, done },",
+          "what": "the required count, and the done count, cover only them"
         },
         {
           "file": "front-end/src/server/ws/policies.ts",
-          "find": "if (what === \"acknowledge\" && me.role === \"auditor\") refuse(",
-          "what": "auditors refused"
+          "find": "const out = everyone.filter((m) => acknowledgesPolicies(m.role) && !acked.has(m.id));",
+          "what": "reminders go only to them"
+        },
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "if (what === \"acknowledge\" && !acknowledgesPolicies(me.role)) refuse(",
+          "what": "anyone else is refused acknowledging, as auditors were"
         }
       ],
       "risk": "L",
-      "recommendation": "Count and remind only roles that acknowledge (admin, owner, analyst, employee)."
+      "recommendation": "Done (batch 5b, as recommended): the count and the reminders cover only the roles that acknowledge (admin, owner, analyst, employee: the roles that open My Account). External auditors, vendor contacts and viewers are neither counted nor reminded.",
+      "fixed": "Unreleased (Low batch 5b: test result times, AI reclassification, policy acknowledgement counts)"
     },
     {
       "id": "GAP-019",

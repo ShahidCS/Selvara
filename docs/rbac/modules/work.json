@@ -570,8 +570,8 @@
         },
         {
           "file": "front-end/src/server/ws/policies.ts",
-          "find": "if (what === \"acknowledge\" && me.role === \"auditor\") refuse(",
-          "what": "auditors refused"
+          "find": "if (what === \"acknowledge\" && !acknowledgesPolicies(me.role)) refuse(",
+          "what": "roles that cannot acknowledge refused"
         }
       ]
     },

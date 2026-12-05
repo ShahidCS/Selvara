@@ -133,7 +133,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Request exception * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: One pending request per control; reason, compensating control and expiry up to 12 months. · Control, Policy & Risk Owner: Same as admin. |
 | Withdraw exception request * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the requester, while pending. · Control, Policy & Risk Owner: Only the requester, while pending. |
 | Map control to a framework requirement * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
-| Run test / Sync all tests * | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | Company Admin: Re-stamps the last-run time and re-derives status; no test is executed. · Control, Policy & Risk Owner: Same as admin. · Risk Analyst: Same as admin. |
+| Run test / Sync all tests * | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | Company Admin: Re-evaluates the controls' status from the recorded results and stamps when (GAP-006); never changes when a result was recorded; no test is executed. · Control, Policy & Risk Owner: Same as admin. · Risk Analyst: Same as admin. |
 | Record manual test result * | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: Manual tests only; note of at least 10 characters; not by the owner of a control the test covers. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
 | Request evidence (evidence request) * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Company Admin: WS4: an evidence request for this control to an eligible colleague (never themselves), with a due date and instructions; also the bulk action, one request per selected control. · Control, Policy & Risk Owner: Same as admin. · Risk Analyst: Before phase 4b analysts could send the owner a notice; requesting evidence now needs a company admin or owner. · External Auditor: Phase 4c: only for a control shared with their live engagement (404 otherwise, also per control through the bulk action, which their screens do not offer). Follow-up: a duplicate of an open request someone else made joins it as a co-requester (the bulk outcome says joined ER-n); also from the Request evidence shortcut beside a shared control that needs evidence on the engagement page. |
 | View activity * | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ⚠️ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). · External Auditor: Only for records shared with a live engagement of theirs (and that engagement's framework); anything else is 404. |
@@ -174,7 +174,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | control.mapping.added | Mapping added from the control | actor, time, target '&lt;id&gt; → &lt;framework&gt; &lt;ref&gt;', IP &lt;IP&gt; |
 | control.owner.changed | Owner changed | actor, time, target '&lt;id&gt;: &lt;from&gt; → &lt;to&gt;', IP &lt;IP&gt; |
 | control.evidence.requested | Evidence requested from the owner | actor, time, target '&lt;id&gt; from &lt;owner&gt; by &lt;name&gt;', IP &lt;IP&gt; |
-| test.created / test.run / test.result.recorded / test.deactivated / tests.synced | Test lifecycle | actor (System for a stale automated test), time, target (test id/name, result and note for a result), IP &lt;IP&gt; |
+| test.created / test.run / test.result.recorded / test.deactivated / tests.synced | Test lifecycle | actor (System for a stale automated test), time, target (test id/name, result and note for a result), IP &lt;IP&gt;; test.run names the result and when it was recorded (GAP-006) |
 | controls.soa.exported / controls.matrix.exported / control.workpaper.exported | An export built in the browser is recorded | actor, time, target computed by the server (control count or control id), IP &lt;IP&gt; |
 
 ## 10. Edge cases
@@ -226,7 +226,7 @@ From the [gap report](../../rbac-gap-report.md):
 | ID | Risk | Status | Finding |
 |---|---|---|---|
 | GAP-005 | Medium | Fixed in v0.4.7 (#162) | One person can take ownership of a control and declare it Pass |
-| GAP-006 | Low | Open | 'Run now' and 'Sync all tests' make tests look freshly run |
+| GAP-006 | Low | Fixed in Unreleased (Low batch 5b: test result times, AI reclassification, policy acknowledgement counts) | 'Run now' and 'Sync all tests' make tests look freshly run |
 | GAP-007 | Low | Fixed in v0.4.17 (#221) | Record result and Deactivate are offered on integration tests |
 | GAP-008 | Low | Fixed in v0.4.17 (#222) | Export records ignore an auditor's scope |
 | GAP-009 | Low | Fixed in v0.4.17 (#223) | Control page says evidence is attached, but controls and evidence are not linked |

@@ -188,7 +188,7 @@ describe("group A exports (phase 3c-1): frameworks, requirements, tests, matrix,
       expect((await exp(id, jordan, { filter: { filters: { nope: "x" } } })).status, id).toBe(400);
     }
     // a few shapes, spelled out
-    expect(lines(await exp("control-tests", jordan))[0]).toBe('"Test","Name","Source","Supports controls","Cadence","Last run","Result"');
+    expect(lines(await exp("control-tests", jordan))[0]).toBe('"Test","Name","Source","Supports controls","Cadence","Result recorded","Last evaluated","Result"');
     expect(csv(await exp("control-tests", jordan))).toContain(`"'=cmd|' /C calc'!A0"`); // neutralised
     expect(csv(await exp("answers", jordan))).toContain(`"'+Yes, with AES-256"`); expect(csv(await exp("commitments", jordan))).toContain(`"'@SUM(1)"`);
     const fw = await exp("frameworks", jordan, { filter: { q: "27001" } });

@@ -117,3 +117,5 @@ Open questions (WS6):
 1. Resolved (owner decision): the retrospective approval or rejection of an emergency change is gated by the served record like every other decision (row above).
 2. Reject returns the version to Draft (no new status "Rejected"); the change log and the audit say "Rejected".
 3. In the demonstration, served records, remarks and concerns and decision drafts live in browser memory and compare people by name.
+
+**Low batch 5b (GAP-018)**: in production the acknowledgement count (`done / required`) and **Remind outstanding** cover only the members whose role acknowledges: admin, owner, analyst and employee (the roles that open My Account, where acknowledging is done). External auditors, vendor contacts and viewers are neither counted nor reminded, so the count can reach 100%. The demonstration's numbers are still invented (item 8 above).

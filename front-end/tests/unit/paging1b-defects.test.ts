@@ -229,9 +229,9 @@ describe("paging phase 1b: control status and its rules read every linked test a
     const { jordan, owen, ctl } = await setup();
     fill("test", WS_LIST_LIMIT + 1, oldTest, "T-OLD");
     newest("test", "T-LAST", { name: "Restore drill", source: "Manual", controls: [ctl], logic: "x", result: "Fail", cadence: "Quarterly", last: "2027-01-01", items: [] });
-    await call("POST", "ws/tests/sync", {}, jordan.cookie); // re-stamps every manual test and re-derives their controls
+    await call("POST", "ws/tests/sync", {}, jordan.cookie); // re-evaluates every manual test and re-derives their controls
     expect(dataOf<{ status: string }>("control", ctl).status).toBe("Fail");
-    expect(dataOf<{ last: string }>("test", "T-LAST").last).toMatch(/UTC$/); // the sync reached it
+    expect(dataOf<{ last: string; evaluated: string }>("test", "T-LAST")).toMatchObject({ last: "2027-01-01", evaluated: expect.stringMatching(/UTC$/) }); // the sync reached it; GAP-006: the result's time stays
     const r = await call("POST", `ws/controls/${ctl}/status`, { status: "Pass", reason: "Checked by hand this quarter" }, owen.cookie);
     expect(r.status).toBe(403); expect(body<{ error: string }>(r).error).toMatch(/Status follows 1 automated test/);
   });

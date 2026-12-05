@@ -65,7 +65,7 @@ stateDiagram-v2
     state "Approved or Changes requested" as s14
     [*] --> s5 : Register (Company Admin or Owner (or System for the AI Assistant))
     s5 --> s6 : Complete review (Company Admin or Owner who neither registered nor owns it)
-    s6 --> s5 : Start review (reason) (Company Admin or Owner)
+    s6 --> s5 : Start review (reason), or automatically when a confirmed EU… (Company Admin or Owner, the confirmation by an admin or own…)
     s7 --> s8 : Archive (four-eyes) (requested by an admin or owner, approved by a different adm…)
     s9 --> s10 : Draft classification (Company Admin or Owner)
     s10 --> s11 : Confirm (Company Admin or Owner other than the drafter and the syste…)
@@ -77,7 +77,7 @@ stateDiagram-v2
 |---|---|---|---|
 | (none) | In review | Register | Company Admin or Owner (or System for the AI Assistant) |
 | In review | Approved | Complete review | Company Admin or Owner who neither registered nor owns it |
-| Approved | In review | Start review (reason) | Company Admin or Owner |
+| Approved | In review | Start review (reason), or automatically when a confirmed EU AI Act class asks more of the system (GAP-044) | Company Admin or Owner; the confirmation by an admin or owner other than the drafter and the system owner |
 | In review or Approved | Archived | Archive (four-eyes) | requested by an admin or owner; approved by a different admin or owner who is not the system owner |
 | Not classified or Confirmed | Draft | Draft classification | Company Admin or Owner |
 | Draft | Confirmed | Confirm | Company Admin or Owner other than the drafter and the system owner |
@@ -154,7 +154,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | Event | When | Fields captured |
 |---|---|---|
 | ai.registered, ai.updated, ai.owner.assigned, ai.evidence.attached | register and edit | actor, time, system id and name, from and to owner, IP &lt;IP&gt;; category AI governance |
-| ai.euact.drafted / confirmed | classification | actor, time, from and to class, tier, guardrail tightened |
+| ai.euact.drafted / confirmed | classification | actor, time, from and to class, tier, guardrail tightened; a class that asks more of an Approved system adds ai.review.started with why (GAP-044) |
 | ai.impact_assessment.recorded / submitted / approved / returned | assessment | actor, time, version, status, reason |
 | ai.guardrail.change_requested / approved, ai.archive.requested / approved, approval.ai.*, ai.guardrail.applied, ai.archive.applied | four-eyes | actor, time, from and to, approvers, requester, reason |
 | ai.review.started / completed, ai.bias_test.logged, ai.oversight.updated, ai.signal.risk_raised / issue_raised / dismissed, ai.shadow.registered / dismissed | lifecycle and triage | actor, time, system, reason or reference |
@@ -198,6 +198,6 @@ From the [gap report](../../rbac-gap-report.md):
 | ID | Risk | Status | Finding |
 |---|---|---|---|
 | GAP-043 | Medium | Fixed in v0.4.7 (#162) | System-owner exclusion can be removed by reassigning ownership |
-| GAP-044 | Low | Open | Reclassification after approval keeps the system Approved |
+| GAP-044 | Low | Fixed in Unreleased (Low batch 5b: test result times, AI reclassification, policy acknowledgement counts) | Reclassification after approval keeps the system Approved |
 | GAP-045 | Low | Open | System-owner rule is unreachable and owners need not hold a usable role |
 | GAP-046 | Low | Fixed in phase 3a (WS3) | AI inventory export is not audit-logged |

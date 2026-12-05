@@ -203,7 +203,7 @@
     {
       "event": "test.created / test.run / test.result.recorded / test.deactivated / tests.synced",
       "when": "Test lifecycle",
-      "fields": "actor (System for a stale automated test), time, target (test id/name, result and note for a result), IP <IP>"
+      "fields": "actor (System for a stale automated test), time, target (test id/name, result and note for a result), IP <IP>; test.run names the result and when it was recorded (GAP-006)"
     },
     {
       "event": "controls.soa.exported / controls.matrix.exported / control.workpaper.exported",
@@ -1088,7 +1088,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Re-stamps the last-run time and re-derives status; no test is executed.",
+        "admin": "Re-evaluates the controls' status from the recorded results and stamps when (GAP-006); never changes when a result was recorded; no test is executed.",
         "owner": "Same as admin.",
         "analyst": "Same as admin."
       },
@@ -1270,21 +1270,32 @@
       "id": "GAP-006",
       "title": "'Run now' and 'Sync all tests' make tests look freshly run",
       "category": "Missing server check",
-      "description": "Running one test re-stamps its 'Last run' time to now without any new result, for manual and integration tests alike (the bulk sync deliberately skips integration tests, the single run does not). An analyst can make every manual test show today's date although its result was recorded long ago; only the audit log shows the truth.",
+      "description": "Before this fix: Running one test re-stamps its 'Last run' time to now without any new result, for manual and integration tests alike (the bulk sync deliberately skips integration tests, the single run does not). An analyst can make every manual test show today's date although its result was recorded long ago; only the audit log shows the truth.",
       "evidence": [
         {
           "file": "front-end/src/server/ws/assurance.ts",
-          "find": "rec.data.last = stamp(t.now); await t.update(\"test\", id, rec.data, rec.version); await t.audit(\"test.run\", rec.data.name);",
-          "what": "single run re-stamps"
+          "find": "rec.data.evaluated = stamp(t.now); await t.update(\"test\", id, rec.data, rec.version);",
+          "what": "Run now stamps only when the test was last evaluated; the result's time (last) stays, for manual and integration tests alike"
         },
         {
           "file": "front-end/src/server/ws/assurance.ts",
-          "find": "// an automated test's time is its last sync, never re-stamped",
-          "what": "the rule the single run does not follow"
+          "find": "for (const x of b) if (!isAutomated(x.id)) { x.data.evaluated = stamp(t.now);",
+          "what": "Sync all re-evaluates manual tests the same way and still skips integration tests"
+        },
+        {
+          "file": "front-end/src/server/ws/assurance.ts",
+          "find": "await t.audit(\"test.run\", `${id} ${rec.data.name}: re-evaluated from its result ${rec.data.result} (recorded ${rec.data.last})`);",
+          "what": "the audit entry names the result and when it was recorded"
+        },
+        {
+          "file": "front-end/src/features/controls/TestDetail.tsx",
+          "find": "<dt>Result recorded</dt><dd><When at={t.last} /></dd><dt>Last evaluated</dt>",
+          "what": "the test's page shows both; the list and the export say Result recorded (the export adds Last evaluated)"
         }
       ],
       "risk": "L",
-      "recommendation": "Keep 'last result recorded' separate from 'last evaluated', and never re-stamp an integration test outside its sync."
+      "recommendation": "Done (batch 5b, as recommended): a test keeps when its result was recorded (a person's result, or the integration's sync) apart from when Run now or Sync all last re-evaluated the controls from it (evaluated). Neither re-stamps a result's time, and an integration's test is recorded only by its sync.",
+      "fixed": "Unreleased (Low batch 5b: test result times, AI reclassification, policy acknowledgement counts)"
     },
     {
       "id": "GAP-007",
