@@ -39,7 +39,25 @@ export const decideMfaRequest = (id: string, decision: "approve" | "reject" | "w
   decision === "withdraw" ? post<{ status: string }>(`/admin/mfa/requests/${encodeURIComponent(id)}/withdraw`, {}) : decidePlatformRequest(id, decision, reason);
 
 export interface PlatformAuditEntry { seq: number; at: number; actor: string; action: string; target: string; ip: string; chainN: number | null; hash: string | null }
-export const platformAudit = () => apiFetch<{ entries: PlatformAuditEntry[]; verified: boolean; firstBad: number | null }>("/admin/audit");
+/** GAP-083: the list's filters: whole UTC days (YYYY-MM-DD, either or both), the entry a page continues from, and one exact action. */
+export interface PlatformAuditQuery { from?: string; to?: string; before?: number; action?: string }
+/** The query string for GET /admin/audit: only the filters that are set, each once. */
+export const platformAuditPath = (q: PlatformAuditQuery = {}) => {
+  const p = new URLSearchParams();
+  for (const k of ["from", "to", "before", "action"] as const) { const v = q[k]; if (v !== undefined && v !== "") p.set(k, String(v)); }
+  const qs = p.toString(); return qs ? `/admin/audit?${qs}` : "/admin/audit";
+};
+/** One page (300 entries, newest first; `next` continues it). The first page (no `before`) also carries the chain's verification. */
+export const platformAudit = (q: PlatformAuditQuery = {}) =>
+  apiFetch<{ entries: PlatformAuditEntry[]; next: number | null; verified?: boolean; firstBad?: number | null }>(platformAuditPath(q));
+/** GAP-083: the platform's RoPA register (read-only), and the same as a file: the server records ropa.exported first. */
+export interface RopaActivity { id: string; scope: string; name: string; purpose: string; basis: string; subjects: string; data: string; recipients: string; transfers: string; retention: string; tom: string }
+export const platformRopa = () => apiFetch<{ activities: RopaActivity[]; note: string }>("/admin/audit/ropa");
+export const exportPlatformRopa = (format: "json" | "csv") => post<{ activities: RopaActivity[] }>("/admin/audit/ropa/export", { format });
+/** GAP-083: an evidence package of whole UTC days (the log, the RoPA register, SHA-256 digests, the chain's state and head), recorded as
+ *  evidence.package.generated first. */
+export const platformPackage = (from: string, to: string) =>
+  post<{ id: string; fileName: string; content: string; entries: number; entriesSha256: string; chainHead: ChainHead }>("/admin/audit/packages", { from, to });
 /** GAP-082: every platform entry recorded from the first to the last day (UTC, YYYY-MM-DD), not only the newest the screen shows; the server
  *  records the export (adminlog.exported, with the range and the row count) before it answers. */
 export const exportPlatformAudit = (from: string, to: string) => post<{ entries: PlatformAuditEntry[]; chainHead: ChainHead }>("/admin/audit/export", { from, to });

@@ -18,6 +18,9 @@ import { EXPECTED_HEAD_FORMAT, anchorText, chainText, parseExpectedHead } from "
 import { ISO_DAY, REFUSAL_TEXT, checkpointLineText } from "@/lib/auditCheckpoint";
 import { checkpointSetup, listCheckpoints, readCheckpoint, verifyHere } from "./checkpoint";
 import { recordRanOut, sweepPlatform } from "./expiry";
+import { randomBytes } from "node:crypto";
+import { LIST_PAGE, PLATFORM_ROPA, ROPA_NOTE, buildPackage, dayRange, listQuery, packageId } from "./adminlog";
+import { packageEntryText } from "@/lib/evidencePackage";
 
 type H = (d: Deps, r: Req) => Promise<Res>;
 export interface AdminHelpers {
@@ -172,29 +175,59 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
   });
 
   /* ---------- platform audit log ---------- */
-  const auditList = staff(async (d, _r, c) => {
+  /** GAP-083: one page of the platform's own entries, newest first (LIST_PAGE a page; `next` continues it), optionally for a range of whole UTC
+   *  days and one exact action (adminlog.ts listQuery). The first page also verifies the whole chain. A read: any platform staff, not audited. */
+  const auditList = staff(async (d, r, c) => {
+    const q = listQuery(r.query); if (typeof q === "string") return err(400, q);
+    const page = await d.plat.auditPage(c.p.id, { ...q, limit: LIST_PAGE + 1 });
+    const entries = page.slice(0, LIST_PAGE); const next = page.length > LIST_PAGE ? entries[entries.length - 1].seq : null;
+    if (q.before !== null) return ok({ entries, next });
     const bad = await d.plat.verifyAudit(c.p.id);
-    return ok({ entries: await d.plat.auditLog(c.p.id, 300), verified: bad === null, firstBad: bad });
+    return ok({ entries, next, verified: bad === null, firstBad: bad });
   });
-  /** GAP-082: the platform log for a range of whole UTC days, every entry (paged through, not only the newest the screen shows), recorded as
-   *  adminlog.exported with the range and the row count before the rows go back. A read: no elevation, any platform staff who may see the log. */
-  const auditExport = staff(async (d, r, c) => {
-    const from = s(r.body.from, 10); const to = s(r.body.to, 10);
-    const day = (v: string) => (/^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) ? Date.parse(`${v}T00:00:00Z`) : NaN);
-    const start = day(from); const end = day(to) + 86400_000;
-    if (Number.isNaN(start) || Number.isNaN(end)) return err(400, "Choose the first and last day to export.");
-    if (start >= end) return err(400, "The first day must be on or before the last day.");
+  /** Every platform entry of [start, end), newest first, paged through (GAP-082); null past AUDIT_EXPORT_MAX. */
+  const rangeRows = async (d: Deps, c: Ctx, start: number, end: number): Promise<PlatformAuditRow[] | null> => {
     const rows: PlatformAuditRow[] = []; let before: number | null = null;
     for (;;) {
       const page = await d.plat.auditPage(c.p.id, { from: start, to: end, before, limit: AUDIT_PAGE });
       rows.push(...page);
-      if (rows.length > AUDIT_EXPORT_MAX) return err(413, `More than ${AUDIT_EXPORT_MAX.toLocaleString("en-GB")} entries in this range. Export a shorter range.`);
-      if (page.length < AUDIT_PAGE) break;
+      if (rows.length > AUDIT_EXPORT_MAX) return null;
+      if (page.length < AUDIT_PAGE) return rows;
       before = page[page.length - 1].seq;
     }
+  };
+  const TOO_MANY = `More than ${AUDIT_EXPORT_MAX.toLocaleString("en-GB")} entries in this range. Choose a shorter range.`;
+  /** GAP-082: the platform log for a range of whole UTC days, every entry (paged through, not only the newest the screen shows), recorded as
+   *  adminlog.exported with the range and the row count before the rows go back. A read: no elevation, any platform staff who may see the log. */
+  const auditExport = staff(async (d, r, c) => {
+    const from = s(r.body.from, 10); const to = s(r.body.to, 10);
+    const range = dayRange(from, to); if (typeof range === "string") return err(400, range);
+    const rows = await rangeRows(d, c, range.start, range.end); if (!rows) return err(413, TOO_MANY);
     const chainHead = await d.plat.auditHead(c.p.id, d.now()); // GAP-069: the head goes out with the file, to check the log against later
     await d.store.audit(h.entry(d, r, c.p, c.a, "adminlog.exported", `${rows.length} entries, ${from} to ${to} (UTC), CSV; chain head ${chainHead.n} ${chainHead.hash.slice(0, 16)}`));
     return ok({ entries: rows, chainHead });
+  });
+  /** GAP-083: the platform's RoPA register (adminlog.ts PLATFORM_ROPA), read-only. A read: any platform staff, not audited. */
+  const ropaGet = staff(async () => ok({ activities: PLATFORM_ROPA, note: ROPA_NOTE }));
+  /** GAP-083: the register as a file (the browser writes JSON or CSV from it), recorded as ropa.exported with the format first. */
+  const ropaExport = staff(async (d, r, c) => {
+    const format = s(r.body.format, 4); if (format !== "json" && format !== "csv") return err(400, "Choose JSON or CSV.");
+    await d.store.audit(h.entry(d, r, c.p, c.a, "ropa.exported", `${PLATFORM_ROPA.length} activities, ${format.toUpperCase()}`));
+    return ok({ activities: PLATFORM_ROPA });
+  });
+  /** GAP-083: an evidence package of a range of whole UTC days (every entry, as the export) with the RoPA register, SHA-256 digests of both,
+   *  the chain's verification and its head. Recorded first as evidence.package.generated with the reference, the range, the count and both
+   *  digests in full, so the hash-chained log itself says what each package held. A read: any platform staff, no elevation. */
+  const packageCreate = staff(async (d, r, c) => {
+    const from = s(r.body.from, 10); const to = s(r.body.to, 10);
+    const range = dayRange(from, to); if (typeof range === "string") return err(400, range);
+    const rows = await rangeRows(d, c, range.start, range.end); if (!rows) return err(413, TOO_MANY);
+    const firstBad = await d.plat.verifyAudit(c.p.id); const chainHead = await d.plat.auditHead(c.p.id, d.now());
+    const at = d.now(); const id = packageId(at, randomBytes(3).toString("hex"));
+    const p = buildPackage({ id, at, by: c.p.person, from, to, rows, chainHead, firstBad });
+    await d.store.audit(h.entry(d, r, c.p, c.a, "evidence.package.generated", packageEntryText({ id, entries: p.entries, from, to, ropaActivities: p.ropaActivities, entriesSha256: p.entriesSha256, ropaSha256: p.ropaSha256,
+      chain: `${firstBad === null ? "verified" : `broken at entry ${firstBad}`}, head ${chainHead.n} ${chainHead.hash.slice(0, 16)}` })));
+    return ok({ id, fileName: `${id}.json`, content: p.content, entries: p.entries, entriesSha256: p.entriesSha256, chainHead });
   });
   /** GAP-069: verifies the platform chain (every entry, then the newest against the head) and, when given, whether the head recorded in an
    *  earlier export is still in it. Any platform staff who may see the log; recorded as adminlog.chain.verified. */
@@ -235,5 +268,6 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     "GET admin/elevation": elevationGet, "POST admin/elevation/challenge": elevationChallenge, "POST admin/elevation": elevationStart, "POST admin/elevation/end": elevationEnd,
     "GET admin/companies": companyList, "POST admin/companies": companyCreate, "POST admin/companies/:ref/:action": companyAction,
     "GET admin/approvals": approvalList, "POST admin/approvals/:id/:decision": approvalDecide, "GET admin/audit": auditList, "POST admin/audit/export": auditExport, "POST admin/audit/verify": auditVerify,
+    "GET admin/audit/ropa": ropaGet, "POST admin/audit/ropa/export": ropaExport, "POST admin/audit/packages": packageCreate,
   };
 }

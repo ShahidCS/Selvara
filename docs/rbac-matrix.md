@@ -866,7 +866,7 @@ Roles: **Super Admin** = Platform Super Admin (`super`) · **Support** = Platfor
 | MFA Resets | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | MFA Resets | Withdraw own request * | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Requester only, while pending; the production screen calls the platform route, which needs a live elevation. · Platform Support: Requester only, while pending; the server's MFA withdraw route allows it without elevation, but the production screen calls the elevated platform route instead, so support is refused there (see gaps). |
 | MFA Resets | Apply the reset (effects on approval) * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Happens only inside the named approver's approval: authenticators and recovery codes removed, all sessions ended, person and company log told. |
-| Audit Logs (platform) | View (list) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Newest 300 platform entries. · Platform Support: Same. |
+| Audit Logs (platform) | View (list) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: 300 platform entries a page, newest first; older pages and a range of whole UTC days on request. · Platform Support: Same. |
 | Audit Logs (platform) | View (detail) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
 | Audit Logs (platform) | Create | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Audit Logs (platform) | Edit | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Never a free edit. Only an approved account erasure (two elevated super admins) redacts an erased person's name, email and address in version-2 entries through audit_redact_person; every other column is checked unchanged and the chain still verifies. |
@@ -877,7 +877,7 @@ Roles: **Super Admin** = Platform Super Admin (`super`) · **Support** = Platfor
 | Audit Logs (platform) | Reject / return | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Audit Logs (platform) | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Audit Logs (platform) | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Audit Logs (platform) | Download / export | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Server export of every platform entry of a range of days (paged, not only the newest 300), recorded as adminlog.exported with the range and row count; no elevation. · Platform Support: Same. |
+| Audit Logs (platform) | Download / export | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Server export of every platform entry of a range of days (paged, not only the newest page), recorded as adminlog.exported with the range and row count; the evidence package (the same range rules, with the RoPA register and SHA-256 digests) is recorded as evidence.package.generated; the RoPA register export as ropa.exported. No elevation. · Platform Support: Same. |
 | Audit Logs (platform) | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Audit Logs (platform) | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Audit Logs (platform) | Soft delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
@@ -885,8 +885,9 @@ Roles: **Super Admin** = Platform Super Admin (`super`) · **Support** = Platfor
 | Audit Logs (platform) | Change owner | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Audit Logs (platform) | Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Audit Logs (platform) | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Audit Logs (platform) | Verify the platform chain * | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Runs on every load (result shown, not logged); 'Check an export' checks an exported head and is logged as adminlog.chain.verified. · Platform Support: Same. |
-| Audit Logs (platform) | RoPA register (tab) * | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Audit Logs (platform) | Verify the platform chain * | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Runs when the list's first page loads (result shown, not logged); 'Check an export' checks an exported head and is logged as adminlog.chain.verified. · Platform Support: Same. |
+| Audit Logs (platform) | RoPA register (tab) * | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Read-only: the platform's register as the server keeps it (no route changes it). JSON and CSV exports are recorded as ropa.exported first. No elevation. · Platform Support: Same. |
+| Audit Logs (platform) | Evidence package * | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: A range of whole UTC days with the RoPA register, SHA-256 digests, the chain's state and head; recorded as evidence.package.generated (reference, range, count, both digests) before the file goes back. Not stored or signed: the log entry is its register. No elevation. · Platform Support: Same. |
 | Audit Logs (platform) | Signed checkpoints (list, download, verify) * | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Lists and downloads the stored checkpoints (download logged) and verifies one: signature first, then every scope's head; logged as adminlog.checkpoint.verified. Made only by the daily job; no route makes, replaces or deletes one. · Platform Support: Same. |
 | Elevated Access | View (list) | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Elevated Access | View (detail) | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Own live elevation only. · Platform Support: Elevated Access is not one of Platform Support's modules; the server answers "no elevation" and support never elevates. |

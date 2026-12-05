@@ -8,7 +8,7 @@
 
 ## 1. Purpose
 
-The platform's own audit log (entries with no company): sign-ins of platform staff, elevations, platform requests and decisions, billing, rates, MFA resets, erasures and purge runs. It is append-only and SHA-256 hash-chained in the database, and the chain is verified on every load. Each company's own log stays in that company's workspace. Once a day the purge job signs the head of every audit chain (platform and companies) with a key outside the database and stores the signed checkpoint outside the database (CONTROLS LOG-05); staff list, download and verify those checkpoints here.
+The platform's own audit log (entries with no company): sign-ins of platform staff, elevations, platform requests and decisions, billing, rates, MFA resets, erasures and purge runs. It is append-only and SHA-256 hash-chained in the database, and the chain is verified each time the list's first page loads. Production serves the whole log a page at a time (optionally for a range of days), the platform's RoPA register and evidence packages from the server (GAP-083). Each company's own log stays in that company's workspace. Once a day the purge job signs the head of every audit chain (platform and companies) with a key outside the database and stores the signed checkpoint outside the database (CONTROLS LOG-05); staff list, download and verify those checkpoints here.
 
 ## 2. Key objects and fields
 
@@ -34,6 +34,29 @@ The platform's own audit log (entries with no company): sign-ins of platform sta
 - kid (the signing key's id)
 - Ed25519 signature (base64url) over the canonical JSON
 
+**Evidence package** (owned by nobody: built by the server on request and not stored; the evidence.package.generated entry (reference, range, count, both digests in full) is its register)
+
+- reference (PEXP-&lt;UTC minute&gt;-&lt;6 hex&gt;)
+- generated at and by
+- range of whole UTC days
+- entries (oldest first, with chain position and hash)
+- the RoPA register
+- manifest: SHA-256 of the entries and of the register, chain verified or first bad entry, chain head
+
+**Platform RoPA activity** (owned by the data protection officer, through a reviewed release: kept with the code (src/data/platform.json ROPA); no route changes it)
+
+- id (PA-nn)
+- scope
+- name
+- purpose
+- lawful basis
+- data subjects
+- data categories
+- recipients
+- transfers
+- retention
+- security measures
+
 ## 3. Lifecycle states
 
 | State | Meaning |
@@ -55,12 +78,14 @@ stateDiagram-v2
 
 ## 4. Step-by-step workflow
 
-1. **Platform Support or Super Admin** opens Audit Logs → the server verifies the whole platform chain in the database and returns the newest 300 entries → the page shows 'Chain verified' or the first entry that does not verify
+1. **Platform Support or Super Admin** opens Audit Logs → the server verifies the whole platform chain in the database and returns the newest 300 entries, with older pages on request (Load older entries) and, if chosen, only a range of whole UTC days (GAP-083) → the page shows 'Chain verified' or the first entry that does not verify
 2. **Platform Support or Super Admin** chooses Export and a range of days → the server pages through every platform entry of those days, records adminlog.exported (range, row count and the chain's head), and the browser saves the CSV, whose last line is the platform chain's head (GAP-069)
 3. **Platform Support or Super Admin** chooses Check an export and enters the head an earlier export recorded → the server verifies the platform chain (the newest entry against the head included) and whether it still contains that entry with that hash, and records adminlog.chain.verified
-4. **Vercel Cron (purge job, no person)** runs daily → after the purge the server reads every chain's head (audit_checkpoint_heads, the job only), signs them with AUDIT_CHECKPOINT_SIGNING_KEY, stores platform/audit-checkpoints/&lt;day&gt;.json (refused if that day's exists), emails a copy to AUDIT_CHECKPOINT_EMAIL and records platform.audit.checkpoint; without the key it skips with one warning (LOG-05)
-5. **Platform Support or Super Admin** opens Checkpoints → the server lists the stored checkpoints and the key ids; Download returns one checkpoint's JSON, read by the server (no signed link) and recorded as adminlog.checkpoint.downloaded
-6. **Platform Support or Super Admin** chooses Verify a checkpoint and gives the JSON → the server checks the signature against AUDIT_CHECKPOINT_PUBLIC_KEYS (unknown key, bad signature, other environment or malformed: refused, nothing else read), then every head in the database (platform_audit_checkpoint_check) → intact, missing, differs, beyond head, broken or deleted per scope; recorded as adminlog.checkpoint.verified
+4. **Platform Support or Super Admin** opens RoPA register → the server returns the platform's register, read-only (kept with the code; a draft for the data protection officer's review); JSON or CSV records ropa.exported with the format before the register goes back (GAP-083)
+5. **Platform Support or Super Admin** opens Evidence package and chooses a range of days → the server pages through every platform entry of those days (at most 50,000), adds the RoPA register, the SHA-256 of each, the chain's verification and its head, records evidence.package.generated (reference, range, count and both digests in full), and the browser saves the JSON; the packages made so far are listed from those entries (GAP-083)
+6. **Vercel Cron (purge job, no person)** runs daily → after the purge the server reads every chain's head (audit_checkpoint_heads, the job only), signs them with AUDIT_CHECKPOINT_SIGNING_KEY, stores platform/audit-checkpoints/&lt;day&gt;.json (refused if that day's exists), emails a copy to AUDIT_CHECKPOINT_EMAIL and records platform.audit.checkpoint; without the key it skips with one warning (LOG-05)
+7. **Platform Support or Super Admin** opens Checkpoints → the server lists the stored checkpoints and the key ids; Download returns one checkpoint's JSON, read by the server (no signed link) and recorded as adminlog.checkpoint.downloaded
+8. **Platform Support or Super Admin** chooses Verify a checkpoint and gives the JSON → the server checks the signature against AUDIT_CHECKPOINT_PUBLIC_KEYS (unknown key, bad signature, other environment or malformed: refused, nothing else read), then every head in the database (platform_audit_checkpoint_check) → intact, missing, differs, beyond head, broken or deleted per scope; recorded as adminlog.checkpoint.verified
 
 ## 5. Permissions
 
@@ -68,7 +93,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 
 | Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Employee | Auditor | Vendor | Viewer | Notes / conditions |
 |---|---|---|---|---|---|---|---|---|---|---|
-| View (list) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Newest 300 platform entries. · Platform Support: Same. |
+| View (list) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: 300 platform entries a page, newest first; older pages and a range of whole UTC days on request. · Platform Support: Same. |
 | View (detail) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
 | Create | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Edit | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Never a free edit. Only an approved account erasure (two elevated super admins) redacts an erased person's name, email and address in version-2 entries through audit_redact_person; every other column is checked unchanged and the chain still verifies. |
@@ -79,7 +104,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Reject / return | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Download / export | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Server export of every platform entry of a range of days (paged, not only the newest 300), recorded as adminlog.exported with the range and row count; no elevation. · Platform Support: Same. |
+| Download / export | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Server export of every platform entry of a range of days (paged, not only the newest page), recorded as adminlog.exported with the range and row count; the evidence package (the same range rules, with the RoPA register and SHA-256 digests) is recorded as evidence.package.generated; the RoPA register export as ropa.exported. No elevation. · Platform Support: Same. |
 | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Soft delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
@@ -87,8 +112,9 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Change owner | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Verify the platform chain * | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Runs on every load (result shown, not logged); 'Check an export' checks an exported head and is logged as adminlog.chain.verified. · Platform Support: Same. |
-| RoPA register (tab) * | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Verify the platform chain * | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Runs when the list's first page loads (result shown, not logged); 'Check an export' checks an exported head and is logged as adminlog.chain.verified. · Platform Support: Same. |
+| RoPA register (tab) * | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Read-only: the platform's register as the server keeps it (no route changes it). JSON and CSV exports are recorded as ropa.exported first. No elevation. · Platform Support: Same. |
+| Evidence package * | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: A range of whole UTC days with the RoPA register, SHA-256 digests, the chain's state and head; recorded as evidence.package.generated (reference, range, count, both digests) before the file goes back. Not stored or signed: the log entry is its register. No elevation. · Platform Support: Same. |
 | Signed checkpoints (list, download, verify) * | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Lists and downloads the stored checkpoints (download logged) and verifies one: signature first, then every scope's head; logged as adminlog.checkpoint.verified. Made only by the daily job; no route makes, replaces or deletes one. · Platform Support: Same. |
 
 ## 6. Approval and segregation of duties
@@ -118,7 +144,9 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | platform.audit.checkpoint | The daily purge job made a checkpoint | actor System, day, number of scopes, key id, storage path, email result (masked address); covered by the next day's checkpoint |
 | adminlog.checkpoint.downloaded | Download a stored checkpoint | actor, day |
 | adminlog.checkpoint.verified | Verify a checkpoint (POST admin/audit/checkpoints/verify) | actor, day and key id, and either the refusal reason or the number of scopes intact and the codes of those that are not |
-| (none) | Viewing the log and the verification on every load | n/a |
+| ropa.exported | RoPA register, JSON or CSV (POST admin/audit/ropa/export) | actor, number of activities, format |
+| evidence.package.generated | Evidence package (POST admin/audit/packages) | actor, reference, number of entries, range, number of RoPA activities, SHA-256 of the entries and of the register (in full), chain verified or broken, chain head |
+| (none) | Viewing the log (any page), the RoPA register and the packages list, and the chain verification on the list's first page | n/a |
 
 ## 10. Edge cases
 
@@ -127,14 +155,14 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | Owner leaves the company | Entries keep the actor's name and id; if the person is later erased, version-2 entries show a pseudonym and no address (the chain still verifies); version-1 entries are unchanged. |
 | Role downgraded mid-workflow | A person who stops being platform staff loses access at their next request; platform_audit_verify and the row policy require the platform flag. |
 | Record reassigned | Not applicable. |
-| Plan limit reached | Only the newest 300 entries are listed; there is no paging or date filter on the screen. The export (a range of days) returns every entry of the range, at most 50,000, and is audited. |
+| Plan limit reached | The list shows 300 entries a page, newest first, with older pages on request and an optional range of whole UTC days (GAP-083). The export and the evidence package return every entry of a range of days, at most 50,000, and are audited. |
 | File upload rejected | No uploads in this module. |
 
 ## Questions this module must answer
 
 **Who views and exports the platform audit log?**
 
-Platform Super Admins and Platform Support, without elevation. The server returns the newest 300 platform entries; export is a server export of a range of days (every entry, paged) recorded as adminlog.exported with the range and row count. Company roles cannot open it (the route refuses company sessions); they see their own company's log in the workspace, which also receives platform entries about them (tenant.*, billing, support access).
+Platform Super Admins and Platform Support, without elevation. The server returns the platform log 300 entries a page (newest first, older pages on request, optionally for a range of whole UTC days); export is a server export of a range of days (every entry, paged) recorded as adminlog.exported with the range and row count. Company roles cannot open it (the route refuses company sessions); they see their own company's log in the workspace, which also receives platform entries about them (tenant.*, billing, support access).
 
 **Can anyone, including a Super Admin, edit or delete entries?**
 
@@ -142,11 +170,11 @@ No. There is no route; the database trigger refuses UPDATE and DELETE on audit_l
 
 **How is the platform chain verified?**
 
-On every load the server calls platform_audit_verify (platform staff only), which runs audit_verify over the 'platform' scope: it recomputes each entry's SHA-256 hash in chain order (version-2 entries via the salted personal-field hash), then compares the newest entry with the chain's head in audit_chain (migration 0020), and returns the first position that does not verify; the page shows 'Chain verified' or 'Chain broken at entry N'. That load is not logged. Each export ends with the chain's head; 'Check an export' (POST admin/audit/verify, platform_audit_check) says whether the chain still contains that head, and is logged as adminlog.chain.verified (GAP-069).
+Each time the list's first page loads the server calls platform_audit_verify (platform staff only), which runs audit_verify over the 'platform' scope: it recomputes each entry's SHA-256 hash in chain order (version-2 entries via the salted personal-field hash), then compares the newest entry with the chain's head in audit_chain (migration 0020), and returns the first position that does not verify; the page shows 'Chain verified' or 'Chain broken at entry N'. That load is not logged. Each export ends with the chain's head; 'Check an export' (POST admin/audit/verify, platform_audit_check) says whether the chain still contains that head, and is logged as adminlog.chain.verified (GAP-069).
 
 **Is there a RoPA tab?**
 
-Only in the demonstration build. Production has no RoPA register, evidence package or chain-integrity tab in this module.
+Yes, in both builds. In production (GAP-083) the server serves the platform's RoPA register read-only: it is kept with the code (src/data/platform.json, ROPA) and changes only by a reviewed release, and it is a draft for the data protection officer's review. JSON and CSV exports are recorded as ropa.exported. An Evidence package tab builds a package of a range of days on the server. Production has no separate chain-integrity tab: the chain chip, Check an export, Checkpoints and Verify a checkpoint cover it.
 
 **What protects the audit logs against someone who controls the database (LOG-05)?**
 
@@ -157,7 +185,7 @@ A signed checkpoint, once a day. The purge job signs every chain's head (number 
 The public demonstration runs on synthetic data in the browser. Where it differs from production:
 
 - The demo has tabs for the log, chain integrity (Verify writes an entry), RoPA register and evidence export packages, plus tenant and lawful-basis filters; exports and verification are audited; the chain is a 32-bit FNV-1a demonstration and 'Reset demo data' needs elevation.
-- Production shows only the platform log (newest 300) with the database's SHA-256 chain status, a server export that carries the chain's head, and a check of an exported head.
+- Production shows the platform log 300 entries a page (older pages on request, optionally a range of whole UTC days) with the database's SHA-256 chain status, a server export that carries the chain's head, a check of an exported head, the platform's RoPA register (read-only, from the server) and server-built evidence packages (SHA-256 digests and the chain head; not signed). It has no chain-integrity tab, no tenant or lawful-basis filters and no RoPA activity per entry (GAP-083).
 - Signed checkpoints exist only in production: the demonstration build has no server and no signing key, and says so under Chain integrity instead of imitating one.
 
 ## Known gaps
@@ -167,4 +195,4 @@ From the [gap report](../../rbac-gap-report.md):
 | ID | Risk | Status | Finding |
 |---|---|---|---|
 | GAP-082 | Medium | Fixed in v0.4.9 (#170) | Exporting the platform audit log is not audited and covers only the newest 300 entries |
-| GAP-083 | Low | Open | Production has no RoPA register, evidence package or full-history view of the platform log |
+| GAP-083 | Low | Fixed in Unreleased (Low batch 3b: the platform log, RoPA register and evidence package from the server) | Production has no RoPA register, evidence package or full-history view of the platform log |

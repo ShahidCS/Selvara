@@ -23,6 +23,7 @@ export interface ElevationRow { id: string; reason: string; ticket: string; star
 export type CompanyStatus = "Active" | "Suspended" | "Closed";
 export interface PlatformCompany { id: string; ref: string; name: string; status: CompanyStatus; createdAt: number; members: number; admins: number; pendingInvites: number }
 export interface PlatformAuditRow { seq: number; at: number; actor: string; action: string; target: string; ip: string; chainN: number | null; hash: string | null }
+export interface AuditPageQuery { from: number; to: number; before: number | null; limit: number; /** GAP-083: one exact action, or every action. */ action?: string | null }
 export type PlatformKind = "platform-company-create" | "platform-company-suspend" | "platform-company-reactivate" | (string & {});
 /** `forbid`: people who may never approve (the requester always excluded); a payload's `named` approver is enforced by the admin routes. */
 export interface NewPlatformApproval { kind: PlatformKind; title: string; subject: string; payload: Record<string, unknown>; ttlMs: number; forbid?: string[] }
@@ -57,8 +58,8 @@ export interface Platform {
   /** The platform's own audit entries (no company), newest first. */
   auditLog(userId: string, limit: number): Promise<PlatformAuditRow[]>;
   /** GAP-082: one page of the platform's own entries recorded in [from, to) (ms), newest first, older than the position `before` (exclusive;
-   *  null for the newest). The export route pages through the whole range with it. */
-  auditPage(userId: string, q: { from: number; to: number; before: number | null; limit: number }): Promise<PlatformAuditRow[]>;
+   *  null for the newest). The export route pages through the whole range with it; GAP-083: the list too, and `action` keeps one exact action. */
+  auditPage(userId: string, q: AuditPageQuery): Promise<PlatformAuditRow[]>;
   /** Active platform super admins (to know whether a second one can approve). */
   superAdmins(userId: string): Promise<string[]>;
   /** The first chain position that does not verify, or null when the whole platform chain verifies. */
@@ -205,9 +206,9 @@ export class PgPlatform implements Platform {
     const r = await this.tx(userId, (q) => q.query(`select seq, at_ms, actor, action, target, ip, chain_n, hash from audit_log where tenant_id is null order by seq desc limit ${Math.min(Math.max(1, limit | 0), 500)}`));
     return r.map((x) => ({ seq: Number(x.seq), at: Number(x.at_ms), actor: String(x.actor), action: String(x.action), target: String(x.target), ip: String(x.ip), chainN: x.chain_n == null ? null : Number(x.chain_n), hash: (x.hash as string | null) ?? null }));
   }
-  async auditPage(userId: string, q: { from: number; to: number; before: number | null; limit: number }) {
-    const r = await this.tx(userId, (x) => x.query(`select seq, at_ms, actor, action, target, ip, chain_n, hash from audit_log where tenant_id is null and at_ms >= $1 and at_ms < $2 and ($3::bigint is null or seq < $3::bigint) order by seq desc limit $4`,
-      [q.from, q.to, q.before, Math.min(Math.max(1, q.limit | 0), 1000)]));
+  async auditPage(userId: string, q: AuditPageQuery) {
+    const r = await this.tx(userId, (x) => x.query(`select seq, at_ms, actor, action, target, ip, chain_n, hash from audit_log where tenant_id is null and at_ms >= $1 and at_ms < $2 and ($3::bigint is null or seq < $3::bigint) and ($5::text is null or action = $5::text) order by seq desc limit $4`,
+      [q.from, q.to, q.before, Math.min(Math.max(1, q.limit | 0), 1000), q.action ?? null]));
     return r.map((x) => ({ seq: Number(x.seq), at: Number(x.at_ms), actor: String(x.actor), action: String(x.action), target: String(x.target), ip: String(x.ip), chainN: x.chain_n == null ? null : Number(x.chain_n), hash: (x.hash as string | null) ?? null }));
   }
   async superAdmins(userId: string) {
@@ -402,8 +403,8 @@ export class MemoryPlatform implements Platform {
     return (this.store as unknown as { auditLog: AuditRow[] }).auditLog.map((x, i) => ({ x, i })).filter(({ x }) => !x.tenantId).reverse().slice(0, limit)
       .map(({ x, i }) => ({ seq: i + 1, at: x.at, actor: x.actor, action: x.action, target: x.target, ip: x.ip, ...this.sealOf(x) }));
   }
-  async auditPage(_userId: string, q: { from: number; to: number; before: number | null; limit: number }) {
-    return (this.store as unknown as { auditLog: AuditRow[] }).auditLog.map((x, i) => ({ x, seq: i + 1 })).filter(({ x, seq }) => !x.tenantId && x.at >= q.from && x.at < q.to && (q.before === null || seq < q.before))
+  async auditPage(_userId: string, q: AuditPageQuery) {
+    return (this.store as unknown as { auditLog: AuditRow[] }).auditLog.map((x, i) => ({ x, seq: i + 1 })).filter(({ x, seq }) => !x.tenantId && x.at >= q.from && x.at < q.to && (q.before === null || seq < q.before) && (!q.action || x.action === q.action))
       .reverse().slice(0, q.limit).map(({ x, seq }) => ({ seq, at: x.at, actor: x.actor, action: x.action, target: x.target, ip: x.ip, ...this.sealOf(x) }));
   }
   async superAdmins() { return [...this.dir.staff.entries()].filter(([, r]) => r === "super").map(([id]) => id); }
