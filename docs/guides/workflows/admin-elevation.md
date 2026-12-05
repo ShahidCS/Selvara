@@ -107,6 +107,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | platform.elevation.started | start | actor, minutes, ticket, reason, 'passkey confirmed with user verification (passkey label, time)', IP &lt;IP&gt; |
 | platform.elevation.refused | a start whose passkey step-up is not accepted (no live challenge for this session, not the person's passkey, or the assertion does not verify) | actor, reason it was not accepted, ticket, IP &lt;IP&gt; |
 | platform.elevation.ended | ended early or at sign-out while live | actor, 'ended early' or 'signed out' |
+| platform.elevation.expired | an elevation past its end time, closed at that time on its holder's next Admin Console request or at sign-out (once; production) | actor System (no actor id, address system), person, ran out at, started at, ticket |
 
 ## 10. Edge cases
 
@@ -155,4 +156,4 @@ From the [gap report](../../rbac-gap-report.md):
 |---|---|---|---|
 | GAP-084 | Medium | Fixed in v0.4.9 (#172) | Starting an elevation asks for no passkey or other step-up |
 | GAP-085 | Medium | Open | Deputy alert and combined-role controls are not implemented |
-| GAP-086 | Low | Open | An elevation that runs out is not recorded as expired |
+| GAP-086 | Low | Fixed in Unreleased (Low batch 3a: what runs out is recorded, and vendor views and drafts are audited) | An elevation that runs out is not recorded as expired |

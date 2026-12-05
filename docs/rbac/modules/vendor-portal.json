@@ -205,6 +205,11 @@
       "event": "vendor.portal.mfa.reset_requested / reset_approved / reset_rejected / reset_withdrawn / vendor.portal.mfa.reset; approval.vendor.portal.mfa-reset.*",
       "when": "a reset of a contact's authenticator app is asked, decided, withdrawn and applied",
       "fields": "actor, time, \"Vendor contact <masked address>\", vendors, reason, requester and approver, request id, IP <IP>"
+    },
+    {
+      "event": "vendor.portal.viewed / vendor.portal.draft_saved; vendor.questionnaire.viewed / vendor.questionnaire.draft_saved",
+      "when": "the contact opens the questionnaire, or saves a draft that changed an answer or comment (portal); a member vendor contact opens Questionnaires or saves answers (GAP-056)",
+      "fields": "actor (masked address in the portal, the member's name otherwise), vendor, questionnaire id and version, the question ids or numbers saved; never the answers or comments"
     }
   ],
   "edgeCases": [
@@ -299,7 +304,7 @@
         },
         {
           "file": "front-end/src/server/vendorportal.ts",
-          "find": "const out = await withQ(d, v.tenantId, v.subject, visitorActor(v.tenantId, v.email, r.ip), async (t, rec, p) => (live(p, d.now()) && p.email === v.email ? { ...view(rec, p), uploadMax: uploadLimitBytes(await uploadLimitMb(t)) } : null));",
+          "find": "if (!live(p, d.now()) || p.email !== v.email) return null;",
           "what": "a portal session opens only its own questionnaire, for the invited address"
         }
       ]
@@ -330,7 +335,7 @@
         },
         {
           "file": "front-end/src/server/vendorportal.ts",
-          "find": "const out = await withQ(d, v.tenantId, v.subject, visitorActor(v.tenantId, v.email, r.ip), async (t, rec, p) => (live(p, d.now()) && p.email === v.email ? { ...view(rec, p), uploadMax: uploadLimitBytes(await uploadLimitMb(t)) } : null));",
+          "find": "if (!live(p, d.now()) || p.email !== v.email) return null;",
           "what": "a portal session opens only its own questionnaire, for the invited address"
         },
         {
@@ -1147,7 +1152,8 @@
         }
       ],
       "risk": "L",
-      "recommendation": "Audit draft saves (question ids only) and questionnaire views, or record the decision not to."
+      "recommendation": "Audit draft saves (question ids only) and questionnaire views, or record the decision not to.",
+      "fixed": "Unreleased (Low batch 3a: what runs out is recorded, and vendor views and drafts are audited)"
     },
     {
       "id": "GAP-057",

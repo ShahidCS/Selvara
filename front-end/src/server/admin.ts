@@ -17,6 +17,7 @@ import { verifyAssertion } from "@/lib/webauthn";
 import { EXPECTED_HEAD_FORMAT, anchorText, chainText, parseExpectedHead } from "@/lib/auditHead";
 import { ISO_DAY, REFUSAL_TEXT, checkpointLineText } from "@/lib/auditCheckpoint";
 import { checkpointSetup, listCheckpoints, readCheckpoint, verifyHere } from "./checkpoint";
+import { recordRanOut, sweepPlatform } from "./expiry";
 
 type H = (d: Deps, r: Req) => Promise<Res>;
 export interface AdminHelpers {
@@ -43,7 +44,12 @@ const summary = (p: Record<string, unknown>) => Object.fromEntries(Object.entrie
 const outcome = (o: Outcome): Res => ("error" in o ? err(o.code, o.error) : ok({ status: o.status }));
 
 export function adminRoutes(h: AdminHelpers): Record<string, H> {
-  const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => (c.a.platform ? fn(d, r, c) : err(403, "Not permitted.")));
+  /** Platform staff. Batch 3a: first, what ran out is recorded: the person's own elevation (GAP-086) and the platform requests (GAP-081). */
+  const staff = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => h.signed(async (d, r, c) => {
+    if (!c.a.platform) return err(403, "Not permitted.");
+    await recordRanOut(d, c.p, c.a.role); await sweepPlatform(d, c.p.id);
+    return fn(d, r, c);
+  });
   /** Changes: a platform super admin with a live elevation. Support never changes anything. */
   const elevated = (fn: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => staff(async (d, r, c) => {
     if (c.a.role !== "super") return err(403, "Not permitted.");
@@ -138,6 +144,7 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
 
   /* ---------- platform requests (four-eyes) ---------- */
   const approvalList = staff(async (d, _r, c) => {
+    await sweepPlatform(d, c.p.id, true); // GAP-081: every request that ran out is marked before the list is read
     const now = d.now(); const live = c.a.role === "super" && !!(await d.plat.elevation(c.p.id, now));
     return ok((await d.plat.approvals(c.p.id)).map((x) => {
       const status = x.status === "Pending" && x.expiresAt <= now ? "Expired" : x.status;

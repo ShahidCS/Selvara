@@ -225,12 +225,13 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | member.invited | an invitation is created (directly, or when a team-invite request is approved) | actor, email, role, invitation id, requester and approvers, IP &lt;IP&gt; |
 | member.invitation.link_created / member.invitation.revoked / member.invitation.accepted | a link is sent again, an invitation is revoked or used | actor, email, role, invitation id, IP &lt;IP&gt; |
 | member.role.changed | a role change applies | actor, member, before → after, requester and approvers for four-eyes changes, IP &lt;IP&gt; |
-| approval.team-role\|team-invite\|team-retention\|team-hold.requested\|approval.recorded\|approved\|rejected\|withdrawn\|expired | each step of a Team request (expired only when someone tries to decide it late) | actor, title, request id, reason, IP &lt;IP&gt; |
+| approval.team-role\|team-invite\|team-retention\|team-hold.requested\|approval.recorded\|approved\|rejected\|withdrawn\|expired | each step of a Team request (expired also when Team & Rules reads the requests or invitations after the expiry, by System) | actor, title, request id, reason, IP &lt;IP&gt; |
 | team.lockout.changed / team.join_domains.changed | a company admin changes sign-in protection | actor, preset or custom values; domains before → after, IP &lt;IP&gt; |
 | team.retention.changed / team.retention.hold_placed / team.retention.hold_released | a retention period or legal hold changes | actor, record kind, months before → after, reason, requester and approvers, IP &lt;IP&gt; |
 | support.grant.created / support.grant.revoked / support.access.started / support.viewed / support.access.ended | support access is given, used or ended (company log; start and end also in the platform log) | actor (staff shown as '(Selvara platform)'), hours, reason, ticket, what was viewed, IP &lt;IP&gt; |
 | member.removed | a member is offboarded in People | actor, member, IP &lt;IP&gt; |
 | uploads.limit.changed | a company admin changes the company's upload size limit (Team & Rules &gt; Uploads) | actor, time, the limit before and after (for example 4 MB to 2 MB), category Security |
+| member.invitation.expired | an invitation past its 72 hours, when Team & Rules reads the requests or invitations (production) | actor System (no actor id, address system), email, role, invitation id |
 
 ## 10. Edge cases
 
@@ -318,6 +319,6 @@ From the [gap report](../../rbac-gap-report.md):
 |---|---|---|---|
 | GAP-063 | High | Fixed in v0.4.6 (#158) | One admin can demote, then offboard, another admin or owner without a second person |
 | GAP-064 | Low | Fixed in v0.4.17 (#225) | Trusted office networks are documented as server-enforced but exist only in the demonstration |
-| GAP-065 | Low | Open | Expiry of invitations and Team requests is not audited |
+| GAP-065 | Low | Fixed in Unreleased (Low batch 3a: what runs out is recorded, and vendor views and drafts are audited) | Expiry of invitations and Team requests is not audited |
 | GAP-066 | Medium | Fixed in v0.4.9 (#170) | Member list CSV export is not audit-logged |
 | GAP-112 | Low | Fixed in v0.4.15 (#207) | An export's "Allow once" past the first 5,000 flags was not found and did not expire |

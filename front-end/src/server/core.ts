@@ -36,6 +36,7 @@ import { CSP_PER_HOUR, rawReports, reduceReport } from "./cspReport";
 import type { Company, Lockout, Log, Outcome } from "./directory";
 import type { Deps, Profile, SessionRow } from "./types";
 import { cronPurge } from "./purge";
+import { recordRanOut, sweepTeam } from "./expiry";
 import { noticeRoutes } from "./notices";
 import { cronReminders } from "./ws/evidenceRequests";
 import { companyZone, userZone, zoneOf } from "./ws/timezone";
@@ -334,6 +335,7 @@ const signOut: H = async (d, r) => {
     await d.store.updateSession(c.s.idHash, { revokedAt: d.now(), revokedWhy: "Signed out" }); await audit(d, r, actorOf(c.p, c.a), "auth.signed_out", `Session ended · ${device(r)}`);
     if (c.a.platform) { // signing out ends an elevation or a support session (the company's log records the end of a support session)
       await d.sup.close(c.p.id, "signed out", r.ip, d.now(), entry(d, r, actorOf(c.p, c.a), "platform.support.ended", "signed out"));
+      await recordRanOut(d, c.p, c.a.role); // GAP-086: one that ran out is recorded as expired, not as ended
       await d.plat.endElevation(c.p.id, d.now(), entry(d, r, actorOf(c.p, c.a), "platform.elevation.ended", "signed out"));
     }
   }
@@ -819,6 +821,7 @@ const roleChange = admin(async (d, r, c) => {
 });
 /** The company's four-eyes requests, with what the viewer may do on each (the shared rule explains a refusal before it happens). */
 const approvalList = admin(async (d, _r, { p: me, a, company }) => {
+  await sweepTeam(d, company.id, me.id); // GAP-065: what ran out is recorded before it is listed
   const now = d.now();
   return ok((await d.dir.approvals(company.id, me.id)).filter((x) => x.kind.startsWith("team-")).map((x) => {
     const status = x.status === "Pending" && x.expiresAt <= now ? "Expired" : x.status;
@@ -838,6 +841,7 @@ const approvalDecide = admin(async (d, r, c) => {
   return outcome(o);
 });
 const inviteList = admin(async (d, _r, { p: me, company }) => {
+  await sweepTeam(d, company.id, me.id); // GAP-065
   const now = d.now();
   return ok((await d.dir.invitations(company.id, me.id)).map((i) => ({ ...i, status: i.status === "Pending" && i.expiresAt <= now ? "Expired" : i.status })));
 });

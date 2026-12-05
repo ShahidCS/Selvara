@@ -51,3 +51,5 @@ History table now shows Withdrawn / Expired and the ticket reference.
 1. `elevation.ts` only lets the `super` role elevate, so `support` can never satisfy `assertElevated`: in practice only super can raise or decide admin MFA resets. Matrix says requester "support or super (elevated)". Should support get a limited elevation?
 2. The one seeded pending request (MR-108) gets a real approval record on first load with a fresh 24 h expiry, ticket `SUP-1042`, named approver Jordan Avery (demo only).
 3. With two platform super admins only, the named approver list has one entry for a super requester.
+
+**Low batch 3a (GAP-081; CONTROLS LOG-12)**: pending platform requests (MFA resets, company, billing, rates, erasure and purge requests) past their 24 hours are marked Expired and written as `approval.<kind>.expired` by "System" without anyone trying to decide them: by any platform staff request (at most once a minute on each server instance, 50 a sweep, oldest first), always before Platform approvals is listed, and by the daily job (`cron/purge`, which reports `requestsExpired`). Tests: `lowBatch3a.test.ts`, db "what ran out is recorded".

@@ -118,6 +118,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | approval.mfa-reset-admin.requested | request | requester, subject, company, ticket, named approver, identity checks, IP &lt;IP&gt; |
 | approval.mfa-reset-admin.approved / rejected / withdrawn / expired | decision steps | actor, request, reason |
 | mfa.reset.approved | applied (platform and company logs) | person, company, ticket, identity checks, requester and approver, effects |
+| approval.&lt;kind&gt;.expired (every platform request kind) | a platform request past its 24 hours, without anyone trying to decide it: any staff request (at most once a minute per server instance, 50 a sweep), before the requests are listed, and the daily job (production) | actor System (no actor id, address system), title, request id |
 
 ## 10. Edge cases
 
@@ -165,5 +166,5 @@ From the [gap report](../../rbac-gap-report.md):
 | ID | Risk | Status | Finding |
 |---|---|---|---|
 | GAP-080 | Low | Fixed in v0.4.17 (#221) | Platform Support cannot withdraw its own MFA reset request from the production screen |
-| GAP-081 | Low | Open | Expiry of platform requests is audited only if someone later tries to decide them |
+| GAP-081 | Low | Fixed in Unreleased (Low batch 3a: what runs out is recorded, and vendor views and drafts are audited) | Expiry of platform requests is audited only if someone later tries to decide them |
 | GAP-098 | High | Fixed in v0.4.12 (#197, #198) | The named super admin of an older admin MFA reset was not enforced |

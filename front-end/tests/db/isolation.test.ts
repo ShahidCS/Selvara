@@ -1691,6 +1691,78 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
     });
   });
 
+  describe("what ran out is recorded (Low batch 3a: GAP-086, GAP-081, GAP-065; no migration)", () => {
+    const K = randomUUID(); let kai = ""; let lou = ""; let mo = ""; let plat: PgPlatform; let pdir: PgDirectory;
+    const job = { tenantId: null, userId: null, platform: true, system: "retention-purge" as const };
+    const sys = (tenantId: string | null) => (action: string, target: string): AuditRow => ({ at: Date.now(), actor: "System", actorId: null, tenantId, action, target, cat: "Access", space: tenantId ? "ws" : "admin", ip: "system" });
+    const entries = async (like: string) => (await admin.query<{ actor: string; actor_id: string | null; tenant_id: string | null; target: string }>(
+      "select actor, actor_id, tenant_id, target from public.audit_log where action like $1 order by seq", [like])).rows;
+    beforeAll(async () => {
+      plat = new PgPlatform(app); pdir = new PgDirectory(app); kai = randomUUID(); lou = randomUUID(); mo = randomUUID();
+      for (const [id, email, name] of [[kai, "kai@platform.example.test", "Kai Rowe"], [lou, "lou@platform.example.test", "Lou Park"], [mo, "mo@k.example.test", "Mo Diaz"]]) {
+        await admin.query("insert into auth.users (id, email) values ($1, $2)", [id, email]);
+        await admin.query("insert into public.profiles (id, email, person, status, requested_ms) values ($1, $2, $3, 'Active', $4)", [id, email, name, now]);
+      }
+      await admin.query("insert into public.platform_staff (user_id, role, created_ms) values ($1, 'super', $3), ($2, 'super', $3)", [kai, lou, now]);
+      await admin.query("insert into public.tenants (id, ref, name, created_ms) values ($1, 'cust-k', 'Company K', $2)", [K, now]);
+      await admin.query("insert into public.memberships (tenant_id, user_id, role, status, created_ms) values ($1, $2, 'admin', 'Active', $3)", [K, mo, now]);
+    });
+
+    it("GAP-086: the holder closes their own elevation that ran out, with one entry; nobody else can close it", async () => {
+      const t0 = Date.now() - 40 * 60_000;
+      const e = await plat.startElevation(kai, { reason: "Customer onboarding for a new contract", ticket: "OPS-301", minutes: 30 }, t0, sys(null)("platform.elevation.started", "kai"));
+      expect(e).toBeTruthy(); expect(await plat.elevation(kai, Date.now())).toBeNull(); // past its end
+      // row level security: another super admin (and a company admin) cannot close it
+      expect(await code(app.tx({ tenantId: null, userId: lou, platform: true }, (q) => q.query("update elevations set ended_ms = expires_ms where user_id = $1 and ended_ms is null", [kai])))).toBe("42501"); // the new row must still be the person's own (0003)
+      expect(await plat.closeRanOut(lou, Date.now(), (x) => sys(null)("platform.elevation.expired", `lou ${x.ticket}`))).toBe(0);
+      expect((await admin.query("select ended_ms from public.elevations where id = $1", [e!.id])).rows[0].ended_ms).toBeNull();
+      const n = await plat.closeRanOut(kai, Date.now(), (x) => sys(null)("platform.elevation.expired", `Kai Rowe: elevation ran out (ticket ${x.ticket})`));
+      expect(n).toBe(1);
+      expect(Number((await admin.query("select ended_ms from public.elevations where id = $1", [e!.id])).rows[0].ended_ms)).toBe(e!.expiresAt); // at its end time
+      expect(await plat.closeRanOut(kai, Date.now(), (x) => sys(null)("platform.elevation.expired", `again ${x.ticket}`))).toBe(0); // once
+      expect(await entries("platform.elevation.expired")).toEqual([{ actor: "System", actor_id: null, tenant_id: null, target: "Kai Rowe: elevation ran out (ticket OPS-301)" }]);
+    });
+
+    it("GAP-081: platform requests past their expiry are marked Expired by a staff request and by the daily job (no person), 50 at most a sweep, oldest first", async () => {
+      const t0 = Date.now() - 25 * 3600_000;
+      const ask = (n: number, at: number) => plat.requestApproval(kai, { kind: "platform-company-suspend", title: `Suspend cust-k (${n})`, subject: `${K}-${n}`, payload: { companyId: K, ref: "cust-k", reason: "Testing the expiry sweep" }, ttlMs: 24 * 3600_000 }, at, sys(null)("approval.platform-company-suspend.requested", `${n}`));
+      const old: string[] = []; for (let i = 0; i < 53; i++) old.push(await ask(i, t0 + i));
+      const fresh = await ask(999, Date.now());
+      const status = async (id: string) => (await admin.query("select status from public.approvals where id = $1", [id])).rows[0].status;
+      expect(await plat.sweepApprovals(lou, Date.now(), sys(null), 2)).toBe(2); // a staff request's sweep (here 2 at most)
+      expect([await status(old[0]), await status(old[1]), await status(old[2])]).toEqual(["Expired", "Expired", "Pending"]);
+      expect(await plat.sweepApprovals(null, Date.now(), sys(null))).toBe(50); // the daily job: no person, the job's own context
+      expect(await plat.sweepApprovals(null, Date.now(), sys(null))).toBe(1);
+      expect(await plat.sweepApprovals(null, Date.now(), sys(null))).toBe(0);
+      expect(await status(fresh)).toBe("Pending");
+      const out = await entries("approval.platform-company-suspend.expired");
+      expect(out.map((x) => x.target)).toEqual(old.map((id, i) => `Suspend cust-k (${i}) (${id})`));
+      expect(out.every((x) => x.actor === "System" && x.actor_id === null && x.tenant_id === null)).toBe(true);
+      // a company's own requests are never swept by the platform's sweep, and a company admin cannot sweep the platform's
+      expect(await code(app.tx({ tenantId: K, userId: mo }, (q) => q.query("update approvals set status = 'Expired' where id = $1 returning id", [fresh]).then((r) => { if (r.length) throw new Error("changed"); })))).toBe("ok");
+      expect(await status(fresh)).toBe("Pending");
+      expect(await code(app.tx(job, (q) => q.query("select 1")))).toBe("ok");
+    });
+
+    it("GAP-065: a company's Team requests and invitations that ran out are marked Expired in that company only, with System entries", async () => {
+      const t0 = Date.now() - 80 * 3600_000; const hash = (n: number) => `${"a".repeat(63)}${n}`;
+      const req = await pdir.requestApproval(K, mo, { kind: "team-invite", title: "Invite ned@k.example.test as admin", subject: "ned@k.example.test", payload: { email: "ned@k.example.test", role: "admin" }, needs: 1, approverRoles: ["admin"], forbid: [], ttlMs: 72 * 3600_000 }, t0, sys(K)("approval.team-invite.requested", "ned"));
+      const inv = (await pdir.createInvitation(K, mo, { email: "ola@k.example.test", role: "employee", tokenHash: hash(7) }, t0, sys(K)("member.invited", "ola")))!;
+      const live = (await pdir.createInvitation(K, mo, { email: "pia@k.example.test", role: "employee", tokenHash: hash(8) }, Date.now(), sys(K)("member.invited", "pia")))!;
+      const other = (await pdir.createInvitation(A, alex, { email: "quin@a.example.test", role: "employee", tokenHash: hash(9) }, t0, sys(A)("member.invited", "quin")))!;
+      const out = await pdir.sweepTeam(K, mo, Date.now(), sys(K));
+      expect(out).toEqual({ requests: 1, invitations: 1 });
+      const st = async (table: string, id: string) => (await admin.query(`select status from public.${table} where id = $1`, [id])).rows[0].status;
+      expect([await st("approvals", req), await st("invitations", inv), await st("invitations", live), await st("invitations", other)]).toEqual(["Expired", "Expired", "Pending", "Pending"]);
+      expect(Number((await admin.query("select decided_ms from public.invitations where id = $1", [inv])).rows[0].decided_ms)).toBe(t0 + 72 * 3600_000);
+      expect(await pdir.sweepTeam(K, mo, Date.now(), sys(K))).toEqual({ requests: 0, invitations: 0 }); // once
+      expect(await entries("approval.team-invite.expired")).toEqual([{ actor: "System", actor_id: null, tenant_id: K, target: `Invite ned@k.example.test as admin (${req})` }]);
+      expect(await entries("member.invitation.expired")).toEqual([{ actor: "System", actor_id: null, tenant_id: K, target: `ola@k.example.test (employee); ${inv}` }]);
+      // a member of another company sweeping company K's rows changes nothing
+      expect(await pdir.sweepTeam(K, alex, Date.now(), sys(K)).catch(() => ({ requests: 0, invitations: 0 }))).toEqual({ requests: 0, invitations: 0 });
+    });
+  });
+
   describe("schema check and request context", () => {
     it("works at the current schema and fails closed when the database is older than the code", async () => {
       expect(await app.schemaVersion()).toBe(SCHEMA_VERSION);

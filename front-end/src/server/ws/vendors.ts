@@ -28,7 +28,7 @@ import type { Actor, Rec, WsTx } from "./store";
 import { isEmail } from "@/lib/security";
 import { mailConfigured, maskEmail, sendMail } from "../mail";
 import { workEmailBlock } from "../visitor";
-import { mailPortal, mfaId, mfaNow, newPortal, PORTAL_QUESTIONS, portalReadiness, resetContactMfa, type PortalQuestionnaire } from "../vendorportal";
+import { idList, mailPortal, mfaId, mfaNow, newPortal, PORTAL_QUESTIONS, portalReadiness, resetContactMfa, type PortalQuestionnaire } from "../vendorportal";
 import { fileCan } from "@/lib/fileAccess";
 import type { FileSurfaceDef } from "../files/routes";
 
@@ -422,7 +422,9 @@ export function vendorRoutes(h: WsHelpers) {
     return tx(d, c, async (t) => {
       const rec = await mine(t, r.path[2], c.actor.id); const q = rec.data;
       if (q.status === "Submitted") invalid("This questionnaire was submitted. Your customer can reopen it if they need more.");
+      const before = q.answers ?? [];
       q.answers = q.questions.map((_, i) => txt(raw![i], 4000));
+      const changed = q.questions.map((_, i) => i).filter((i) => (before[i] ?? "") !== q.answers[i]).map((i) => `Q${i + 1}`);
       const missingN = q.questions.filter((x, i) => x.required && !q.answers[i]).length;
       if (submit) {
         if (missingN) invalid(`${missingN} required question${missingN === 1 ? "" : "s"} still need${missingN === 1 ? "s" : ""} answers`);
@@ -430,6 +432,8 @@ export function vendorRoutes(h: WsHelpers) {
       }
       await t.update("vendor-questionnaire", rec.id, q, rec.version);
       if (submit) { await t.audit("vendor.questionnaire.submitted", `${q.vendor} (${q.id}) by ${c.actor.name}`, "Vendor"); await t.notify(q.sentById, `${c.actor.name} submitted the security questionnaire for ${q.vendor}.`); }
+      // GAP-056 (owner's decision): a draft save that changed answers is recorded with the question numbers only, never the answers
+      else if (changed.length) await t.audit("vendor.questionnaire.draft_saved", `${q.vendor} (${q.id}) by ${c.actor.name}: ${idList(changed)}`, "Vendor");
       return ok(missingN);
     });
   });

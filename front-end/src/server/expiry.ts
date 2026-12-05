@@ -1,0 +1,60 @@
+/* Server-only. Low findings batch 3a: what runs out is recorded when it runs out, not only when someone later tries to act on it
+   (SOD_MATRIX sections 1 and 2; CONTROLS LOG-12).
+   - GAP-086: a platform elevation that ran out is closed and recorded (platform.elevation.expired) on its holder's next Admin Console
+     request and when they sign out. Row level security lets a person close only their own elevation (0003), so nobody else can record it;
+     the Admin Console asks again when the elevation's time is up, so an open tab records it then. It stops working at its end time either way.
+   - GAP-081: pending platform requests past their 24 hours are marked Expired with approval.<kind>.expired: by any platform staff request
+     (at most once a minute on each server instance, at most 50 per sweep) and by the daily job (cron/purge).
+   - GAP-065: a company's Team requests and invitations past their expiry are marked Expired, with approval.team-*.expired and
+     member.invitation.expired, when Team & Rules reads them (the workspace modules' sweeps do the same for their requests).
+   The entries are written by "System" (no person did it), as the workspace's sweeps write theirs. */
+import type { ElevationRow, Platform } from "./platform";
+import type { Log } from "./directory";
+import type { AuditRow, Deps } from "./types";
+import { isoUtc } from "./ws/store";
+import { logFailure } from "./errors";
+
+/** GAP-081: the most platform requests one sweep marks; the rest wait for the next one. */
+export const SWEEP_MAX = 50;
+/** An entry for something that ran out: no one did it. */
+export const systemEntry = (at: number, action: string, target: string, cat: string, tenantId: string | null = null): AuditRow =>
+  ({ at, actor: "System", actorId: null, tenantId, action, target: target.slice(0, 1000), cat, space: tenantId ? "ws" : "admin", ip: "system" });
+export const systemLog = (at: number, cat: string, tenantId: string | null = null): Log => (action, target) => systemEntry(at, action, target, cat, tenantId);
+
+/** GAP-086: what the expired entry says (the person, when it ran out, when it started and its ticket; the reason is in the started entry). */
+export const ranOutText = (person: string, e: ElevationRow) => `${person}: elevation ran out at ${isoUtc(e.expiresAt)} (started ${isoUtc(e.startedAt)}; ticket ${e.ticket})`;
+
+/** GAP-086: closes and records the person's own elevations that ran out. Platform super admins only (support never elevates). Best effort:
+ *  a failure is logged and the request goes on (an elevation past its end time is refused either way). */
+export async function recordRanOut(d: Deps, p: { id: string; person: string }, role: string): Promise<number> {
+  if (role !== "super") return 0;
+  const at = d.now();
+  try { return await d.plat.closeRanOut(p.id, at, (e) => systemEntry(at, "platform.elevation.expired", ranOutText(p.person, e), "Access")); }
+  catch (e) { logFailure("expiry (elevation)", e); return 0; }
+}
+
+/** GAP-081: one minute between sweeps from staff requests, per platform store (a server instance keeps one). */
+export const SWEEP_EVERY_MS = 60_000;
+const lastSweep = new WeakMap<Platform, number>();
+/** Marks the platform requests that ran out, at most once a minute from staff requests; the list of requests and the daily job pass `force`.
+ *  Best effort: a failure is logged and the request goes on (a request past its expiry cannot be decided either way). */
+export async function sweepPlatform(d: Deps, actorId: string | null, force = false): Promise<number> {
+  const at = d.now(); const last = lastSweep.get(d.plat);
+  if (!force && last !== undefined && at - last < SWEEP_EVERY_MS && at >= last) return 0;
+  lastSweep.set(d.plat, at);
+  try { return await d.plat.sweepApprovals(actorId, at, systemLog(at, "Approval")); }
+  catch (e) { logFailure("expiry (platform requests)", e); return 0; }
+}
+/** The daily job: sweeps until none is left, at most 20 rounds (1,000 requests); the rest wait for the next run or a staff request. */
+export async function sweepPlatformAll(d: Deps): Promise<number> {
+  let n = 0;
+  for (let i = 0; i < 20; i++) { const k = await sweepPlatform(d, null, true); n += k; if (k < SWEEP_MAX) break; }
+  return n;
+}
+
+/** GAP-065: the company's Team requests and invitations that ran out. Best effort, as above (neither can be used once it has run out). */
+export async function sweepTeam(d: Deps, tenantId: string, actorId: string) {
+  const at = d.now();
+  try { return await d.dir.sweepTeam(tenantId, actorId, at, systemLog(at, "Access", tenantId)); }
+  catch (e) { logFailure("expiry (team)", e); return { requests: 0, invitations: 0 }; }
+}
