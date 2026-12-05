@@ -1,8 +1,10 @@
 /* Server-only. Low findings batch 3a: what runs out is recorded when it runs out, not only when someone later tries to act on it
    (SOD_MATRIX sections 1 and 2; CONTROLS LOG-12).
    - GAP-086: a platform elevation that ran out is closed and recorded (platform.elevation.expired) on its holder's next Admin Console
-     request and when they sign out. Row level security lets a person close only their own elevation (0003), so nobody else can record it;
-     the Admin Console asks again when the elevation's time is up, so an open tab records it then. It stops working at its end time either way.
+     request and when they sign out. Row level security lets a person close only their own elevation (0003); the Admin Console asks again
+     when the elevation's time is up, so an open tab records it then. An elevation whose holder never comes back is closed and recorded by the
+     daily job (cron/purge, recordAllRanOut), through the database function only that job may call (0030; owner's answer of 2026-12-05).
+     It stops working at its end time either way.
    - GAP-081: pending platform requests past their 24 hours are marked Expired with approval.<kind>.expired: by any platform staff request
      (at most once a minute on each server instance, at most 50 per sweep) and by the daily job (cron/purge).
    - GAP-065: a company's Team requests and invitations past their expiry are marked Expired, with approval.team-*.expired and
@@ -31,6 +33,20 @@ export async function recordRanOut(d: Deps, p: { id: string; person: string }, r
   const at = d.now();
   try { return await d.plat.closeRanOut(p.id, at, (e) => systemEntry(at, "platform.elevation.expired", ranOutText(p.person, e), "Access")); }
   catch (e) { logFailure("expiry (elevation)", e); return 0; }
+}
+
+/** GAP-086 follow-up: the daily job closes and records the elevations of holders who never came back, 50 a round and at most 20 rounds (1,000);
+ *  the rest wait for the next run or their holder. The entry is the one the holder's own request writes. Best effort, as above. */
+export async function recordAllRanOut(d: Deps): Promise<number> {
+  let n = 0;
+  try {
+    for (let i = 0; i < 20; i++) {
+      const at = d.now();
+      const k = await d.plat.closeAllRanOut(at, (e) => systemEntry(at, "platform.elevation.expired", ranOutText(e.person, e), "Access"), SWEEP_MAX);
+      n += k; if (k < SWEEP_MAX) break;
+    }
+  } catch (e) { logFailure("expiry (elevations, daily job)", e); }
+  return n;
 }
 
 /** GAP-081: one minute between sweeps from staff requests, per platform store (a server instance keeps one). */

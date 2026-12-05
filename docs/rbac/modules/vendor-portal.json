@@ -177,8 +177,8 @@
       "fields": "actor \"Vendor contact\" (no address), time, vendor, attempt n of 3, IP <IP>"
     },
     {
-      "event": "vendor.portal.code_verified / vendor.portal.mfa.enrolled / vendor.portal.mfa.failed / vendor.portal.mfa.locked / vendor.portal.mfa.recovery_used",
-      "when": "the emailed code is accepted; an authenticator app is added; a wrong authenticator or recovery code (the fifth in 15 minutes ends the session); a recovery code is used",
+      "event": "vendor.portal.code_verified / vendor.portal.code_failed / vendor.portal.mfa.enrolled / vendor.portal.mfa.failed / vendor.portal.mfa.locked / vendor.portal.mfa.recovery_used",
+      "when": "the emailed code is accepted; a wrong emailed code is tried against the live code (attempt n of 5; the fifth ends the code; at most 25 an hour per contact); an authenticator app is added; a wrong authenticator or recovery code (the fifth in 15 minutes ends the session); a recovery code is used",
       "fields": "actor \"Vendor contact <masked address>\", time, vendor or attempt n of 5 or codes left, IP <IP>"
     },
     {
@@ -1140,7 +1140,7 @@
       "id": "GAP-056",
       "title": "Draft answers and views in the portal are not audit-logged",
       "category": "Not audit-logged",
-      "description": "Saving draft answers (portal and member), opening the questionnaire, and wrong one-time codes write nothing to the audit log. Wrong codes are only counted in visitor.ts checkCode. Only sign-in, wrong addresses, files, submission and company-side actions are audited. This contradicts the checklist ('Audit every view, answer, upload, submission and failed attempt') and vendorportal.ts's own header comment, which says everything the vendor does is audited.",
+      "description": "Before this fix: Saving draft answers (portal and member), opening the questionnaire, and wrong one-time codes write nothing to the audit log. Wrong codes are only counted in visitor.ts checkCode. Only sign-in, wrong addresses, files, submission and company-side actions are audited. This contradicts the checklist ('Audit every view, answer, upload, submission and failed attempt') and vendorportal.ts's own header comment, which says everything the vendor does is audited.",
       "evidence": [
         {
           "file": "front-end/src/server/vendorportal.ts",
@@ -1148,7 +1148,13 @@
         },
         {
           "file": "front-end/src/server/visitor.ts",
-          "find": "return { ok: false, error: n >= 5 ? \"Too many wrong codes. Ask for a new one.\" : \"That code did not work.\" };"
+          "find": "return { ok: false, error: n >= 5 ? \"Too many wrong codes. Ask for a new one.\" : \"That code did not work.\", wrong: { attempt: n, ended: n >= 5 } };",
+          "what": "a wrong code against a live code says which try it was"
+        },
+        {
+          "file": "front-end/src/server/vendorportal.ts",
+          "find": "await withQ(d, k.tenantId, k.qid, visitorActor(k.tenantId, email, r.ip), (t, rec) => t.audit(\"vendor.portal.code_failed\",",
+          "what": "recorded in the company's log (3a follow-up, owner's answer of 2026-12-05)"
         }
       ],
       "risk": "L",
