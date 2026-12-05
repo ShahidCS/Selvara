@@ -33,6 +33,15 @@ Lists, counts and exports read a page at a time from the server instead of the f
 | 5 | The shared Select's dark mode, forced colours and right-to-left (WS8) were checked through the CSS rules only, not by eye: accepted | Recorded |
 | 6 | An approved admin-level MFA reset emails the person once the decision has committed, not inside it (a change to option B as first described, which kept every effect in the decision): inside, the email's `email.sent` entry for the company, written on another connection, waited for the company's audit chain lock that the decision holds after its own `mfa.reset.approved` entry, until a time-out | ShahidCS/Selvara#215: `src/server/admin8.ts` `applyGroup8` returns the email as a step run after commit by `admin.ts`, as a company's own member MFA reset already does (`ws/flow.ts`); `connGuard.ts` models the chain lock for the unit tests; `tests/db/connections.test.ts` shows the wait on Postgres |
 
+## Low findings batch 9 (owner decisions, 2026-12-04)
+| # | Decision | Implementation |
+|---|---|---|
+| 1 | GAP-071 (batch 9b): the auditor reads each entry of the shared period as it was written, and that text can name people (a member, an approver, the person acted for). Accepted: names only, never user ids | ShahidCS/Selvara#224, as merged: `src/server/ws/audits.ts` `readLog`; SOD_MATRIX section 3, CONTROLS LOG-11 |
+| 2 | GAP-071 (batch 9b): an entry is left out of the auditor's read when its text names another engagement's `AUD-` id. That text match is enough | ShahidCS/Selvara#224, as merged: `src/lib/rulesWs.ts` `namesOtherEngagement` |
+| 3 | GAP-064 (batch 9c): from an address a company trusts, a member and a non-member can get different answers at sign-in (the member skips the network block and the challenge step), and the per-person check can take a different time. Both accepted | ShahidCS/Selvara#225, as merged: `src/server/core.ts` `trustedFor`; SOD_MATRIX section 12, CONTROLS AUTH-07 |
+| 4 | GAP-072 (batch 9d): the defaults stand. Only Company Admins keep the RoPA register; a version is due for review 12 months after approval, with no reminders; an owner who leaves keeps their name on the activity; offboarding does not move RoPA ownership | ShahidCS/Selvara#226, as merged: `src/lib/ropaRegister.ts` (`ROPA_REVIEW_MONTHS`), `src/server/ws/ropa.ts`; SOD_MATRIX section 21, CONTROLS GOV-08 |
+| 5 | GAP-022 (batch 2): an Owner keeps choosing which risk register snapshots are shared with an engagement; downloading one stays with Company Admins among management, and with the engagement's auditor | ShahidCS/Selvara#222, as merged: `src/lib/rulesWs.ts` `SNAPSHOT_READ` |
+
 ## Still open (need an owner answer)
 * **Risk appetite** stays 11 (display/watch threshold) while the acceptance threshold is 15. Should appetite move to 15?
 * **Critical vendor onboarding** takes three people (initiator + two approvers) because the engine forbids the requester approving. Should the initiator count as the first approver?
