@@ -4,6 +4,18 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Security: Low findings batch 3b, the platform log, RoPA register and evidence package from the server
+
+One Low finding fixed (GAP-083). No migration, no new setting, no dependency change. Low now reads 23 open and 45 closed.
+
+- **The whole platform log.** Audit Logs in the Admin Console listed only the newest 300 entries. It now lists 300 a page, newest first, with "Load older entries" and an optional range of whole UTC days (`GET /api/admin/audit` with `from`, `to`, `before` and `action`). An unknown, repeated or malformed filter is refused. The first page still verifies the whole chain.
+- **The RoPA register, from the server.** The platform's Record of Processing Activities is served read-only (`GET /api/admin/audit/ropa`). It is kept with the code and changes only by a reviewed release. Its JSON or CSV export is recorded as `ropa.exported` before the register goes back. The register is a draft for the data protection officer's review.
+- **Evidence packages, from the server.** `POST /api/admin/audit/packages` builds one JSON file for a range of whole UTC days. It holds every platform entry of those days (at most 50,000, oldest first), the RoPA register, the SHA-256 of each, and the chain's verification and head. It is recorded first as `evidence.package.generated`, with its reference, the range, the count and both digests in full. The Evidence package tab lists those entries; opening one shows both digests in full, to compare with a package an auditor holds. A package is neither stored nor signed: its chain head can be checked later, and the daily signed checkpoint covers it from the next day.
+- All three are reads for Platform Super Admins and Platform Support (no elevation); company roles are refused.
+- **Code:** `src/server/adminlog.ts` and `src/lib/evidencePackage.ts` (new; the package entry's one format, written by the server and read back by the packages list); `admin.ts` (the list, the register, the package; the export shares the range and paging helpers); `platform.ts` (`auditPage` takes an exact action); `ApiAdminLog.tsx` and `ApiAdminViews.tsx` (new: tabs Platform log, RoPA register, Evidence package); `RopaRegister.tsx` and `lib/ropa.ts` (`ropaFile`) take the server's register.
+- **Docs:** CONTROLS LOG-13 (new); SOD_MATRIX section 2; the Admin Console audit log checklist now says what production has; GAP-083 marked fixed.
+- **Tests:** unit `lowBatch3b.test.ts` (11, including the 50,000-entry limit for the package and the CSV export); db "the platform log a page at a time (Low batch 3b ...)" (1, against Postgres); API end-to-end `e2e/api/low-batch3b.api.spec.ts` (Platform Support pages through the log, narrows it to a day, exports the register and makes a package in the production screens).
+
 ### Security: Low findings batch 3a, what runs out is recorded, and vendor views and drafts are audited
 
 Five Low findings fixed (GAP-086, 081, 065, 087, 056). No migration, no new setting, no dependency change.

@@ -81,7 +81,7 @@ describe("the platform audit log export (GAP-082)", () => {
     for (let i = 0; i < 1_234; i++) await store.audit({ at: start + i * 60_000, actor: "Platform job", action: "platform.test.entry", target: `#${i}`, cat: "System", space: "admin", ip: "system" });
     await store.audit({ at: start - day, actor: "Platform job", action: "platform.test.entry", target: "before the range", cat: "System", space: "admin", ip: "system" });
     await store.audit({ at: start + 1_000, actor: "Jordan Avery", action: "company.entry", target: "a company's own entry", cat: "System", space: "ws", ip: "system", tenantId: ACME });
-    expect(body<{ entries: unknown[] }>(await call("GET", "admin/audit", {}, sam.cookie)).entries).toHaveLength(300); // the screen: newest 300
+    expect(body<{ entries: unknown[] }>(await call("GET", "admin/audit", {}, sam.cookie)).entries).toHaveLength(300); // the screen: the newest page of 300 (GAP-083: older pages on request)
     const from = isoDay(start); const to = isoDay(start + 2 * day);
     const res = await call("POST", "admin/audit/export", { from, to }, sam.cookie);
     expect(res.status).toBe(200);

@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Client } from "pg";
 import { Db, SCHEMA_VERSION, dbFromEnv } from "@/server/db";
 import { UpstreamError } from "@/server/errors";
-import { PgDirectory } from "@/server/directory";
+import { PgDirectory, auditArgs, auditSql } from "@/server/directory";
 import { PgPlatform } from "@/server/platform";
 import { PgSupport } from "@/server/support";
 import { PgHelpDesk } from "@/server/helpdesk";
@@ -1760,6 +1760,42 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect(await entries("member.invitation.expired")).toEqual([{ actor: "System", actor_id: null, tenant_id: K, target: `ola@k.example.test (employee); ${inv}` }]);
       // a member of another company sweeping company K's rows changes nothing
       expect(await pdir.sweepTeam(K, alex, Date.now(), sys(K)).catch(() => ({ requests: 0, invitations: 0 }))).toEqual({ requests: 0, invitations: 0 });
+    });
+  });
+
+  describe("the platform log a page at a time (Low batch 3b: GAP-083; no migration)", () => {
+    let plat: PgPlatform; let nia = ""; let mo2 = ""; const K2 = randomUUID();
+    const row = (at: number, action: string, target: string, tenantId: string | null = null): AuditRow => ({ at, actor: "Platform job", actorId: null, tenantId, action, target, cat: "System", space: tenantId ? "ws" : "admin", ip: "system" });
+    beforeAll(async () => {
+      plat = new PgPlatform(app); nia = randomUUID(); mo2 = randomUUID();
+      for (const [id, email, name] of [[nia, "nia@platform.example.test", "Nia Holt"], [mo2, "mo2@k2.example.test", "Mo Reyes"]]) {
+        await admin.query("insert into auth.users (id, email) values ($1, $2)", [id, email]);
+        await admin.query("insert into public.profiles (id, email, person, status, requested_ms) values ($1, $2, $3, 'Active', $4)", [id, email, name, now]);
+      }
+      await admin.query("insert into public.platform_staff (user_id, role, created_ms) values ($1, 'support', $2)", [nia, now]);
+      await admin.query("insert into public.tenants (id, ref, name, created_ms) values ($1, 'cust-k2', 'Company K2', $2)", [K2, now]);
+      await admin.query("insert into public.memberships (tenant_id, user_id, role, status, created_ms) values ($1, $2, 'admin', 'Active', $3)", [K2, mo2, now]);
+    });
+
+    it("pages by entry number within a range of days, keeps one exact action, and never returns a company's entries", async () => {
+      const day0 = Date.UTC(2031, 0, 10); const D = 86_400_000; // days of their own, after every other test's entries
+      await app.tx({ tenantId: null, userId: nia, platform: true }, async (q) => {
+        for (let k = 0; k < 4; k++) {
+          await q.query(auditSql, auditArgs(row(day0 + k * D, "platform.test.a", `a${k}`)));
+          await q.query(auditSql, auditArgs(row(day0 + k * D + D - 1, "platform.test.b", `b${k}`)));
+        }
+      });
+      await app.tx(ctxB(casey), (q) => q.query(auditSql, auditArgs(row(day0 + D + 5, "platform.test.a", "company B's own", B))));
+      const range = { from: day0 + D, to: day0 + 3 * D };
+      const p1 = await plat.auditPage(nia, { ...range, before: null, limit: 3 });
+      expect(p1.map((e) => e.target)).toEqual(["b2", "a2", "b1"]);
+      const p2 = await plat.auditPage(nia, { ...range, before: p1[2].seq, limit: 3 });
+      expect(p2.map((e) => e.target)).toEqual(["a1"]); // the range's last entry; company B's entry of that day is not the platform's
+      expect((await plat.auditPage(nia, { ...range, before: null, limit: 10, action: "platform.test.a" })).map((e) => e.target)).toEqual(["a2", "a1"]);
+      expect(await plat.auditPage(nia, { ...range, before: null, limit: 10, action: "platform.test" })).toEqual([]); // exact, not a prefix
+      expect((await plat.auditPage(nia, { from: 0, to: Number.MAX_SAFE_INTEGER, before: null, limit: 1, action: "platform.test.b" })).map((e) => e.target)).toEqual(["b3"]);
+      // a company admin reads none of the platform's entries this way (the platform flag is the server's, never the company's)
+      expect(await code(app.tx({ tenantId: K2, userId: mo2 }, (q) => q.query("select count(*)::int as n from audit_log where tenant_id is null and action like 'platform.test.%'").then((r) => { if (Number(r[0].n) !== 0) throw new Error("read the platform's entries"); })))).toBe("ok");
     });
   });
 

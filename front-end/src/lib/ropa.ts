@@ -26,8 +26,13 @@ export function ropaFor(l: RopaLike): string {
 export const ropaById = (id: string) => ROPA.find((p) => p.id === id);
 export const RopaCols = ["id", "scope", "name", "purpose", "basis", "subjects", "data", "recipients", "transfers", "retention", "tom"] as const;
 
-/** Download the RoPA register (JSON, or CSV through csvCell). Returns false when the browser blocks the download. */
-export function downloadRopa(fmt: "json" | "csv"): boolean {
-  if (fmt === "json") return downloadText(safeFileName("RoPA-register.json"), JSON.stringify(ROPA, null, 2));
-  return downloadText(safeFileName("RoPA-register.csv"), [RopaCols.join(",")].concat(ROPA.map((p) => RopaCols.map((c) => csvCell(p[c])).join(","))).join("\n"));
+type RopaRow = Partial<Record<(typeof RopaCols)[number], unknown>>;
+/** The register as a file's text: JSON, or CSV with every cell through csvCell (the formula guard). GAP-083: the production register too. */
+export function ropaFile(rows: readonly RopaRow[], fmt: "json" | "csv"): string {
+  if (fmt === "json") return JSON.stringify(rows, null, 2);
+  return [RopaCols.join(",")].concat(rows.map((p) => RopaCols.map((c) => csvCell(p[c] ?? "")).join(","))).join("\n");
+}
+/** Download a RoPA register (the demonstration's by default; JSON, or CSV through csvCell). Returns false when the browser blocks the download. */
+export function downloadRopa(fmt: "json" | "csv", rows: readonly RopaRow[] = ROPA): boolean {
+  return downloadText(safeFileName(`RoPA-register.${fmt}`), ropaFile(rows, fmt), fmt === "csv" ? "text/csv;charset=utf-8" : undefined);
 }

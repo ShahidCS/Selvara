@@ -1,5 +1,7 @@
 # Audit Logs (Admin Console) (Phase 4)
 
+> The table below is the port of the prototype into the **demonstration build** (Phase 4): "Done" means done there. What production (`NEXT_PUBLIC_API_MODE=http`) has is under [Production (API mode)](#production-api-mode) at the end: since Low batch 3b (GAP-083), the whole platform log, the RoPA register and the evidence package, from the server.
+
 | Source feature | Source lines | React file | Status | Notes |
 |---|---|---|---|---|
 | Tabs log / chain / ropa / exp (`ALOG.view`) | 4116-4118 | `AdminLogModule.tsx` | Done | `useModState("adminlog.view")` |
@@ -49,3 +51,18 @@
 **Security batch 3 (docs/rbac-gap-report.md)**: the platform chain's head (GAP-069, migration 0020). The list's verification now also compares the newest entry with the head. The export response carries `chainHead`, written as the CSV's last line (`# chain head`); "Check an export" (`POST admin/audit/verify` with `expectedHead`, platform staff, no elevation) says whether the chain still contains it and is recorded as `adminlog.chain.verified`.
 
 **Signed audit checkpoint (CONTROLS LOG-05, migration 0023)**: the daily purge job signs every chain's head with an Ed25519 key kept in the hosting environment and stores the checkpoint at `platform/audit-checkpoints/<day>.json` (never overwritten) and by email; `platform.audit.checkpoint` records it. "Checkpoints" (`GET admin/audit/checkpoints`, `GET admin/audit/checkpoints/<day>`, download recorded as `adminlog.checkpoint.downloaded`) and "Verify a checkpoint" (`POST admin/audit/checkpoints/verify`: the signature first, then every head through `platform_audit_checkpoint_check`; recorded as `adminlog.checkpoint.verified`), platform staff, no elevation. The demonstration build shows that checkpoints need the production build.
+
+## Production (API mode)
+
+Low batch 3b (GAP-083, docs/rbac-gap-report.md; CONTROLS LOG-13). Platform Super Admins and Platform Support, no elevation; company roles are refused (403). Production files: `ApiAdminLog.tsx`, `ApiAdminViews.tsx`; server `src/server/admin.ts`, `src/server/adminlog.ts`.
+
+| Feature | Production | Server | Notes |
+|---|---|---|---|
+| Platform log | Done | `GET /api/admin/audit` (`from`, `to`, `before`, `action`) | 300 entries a page, newest first; "Load older entries"; an optional range of whole UTC days. Search and the Action filter apply to the entries loaded. An unknown, repeated or malformed filter is refused. Viewing is not audited |
+| Chain status | Done | the first page of `GET /api/admin/audit` | "Chain verified" or "Chain broken at entry N" chip; "Check an export", "Checkpoints" and "Verify a checkpoint" (LOG-05). No separate chain-integrity tab |
+| Export (CSV, a range of days) | Done | `POST /api/admin/audit/export` | GAP-082: every entry of the range, at most 50,000, recorded as `adminlog.exported`; the last line is the chain head (GAP-069) |
+| RoPA register | Done | `GET /api/admin/audit/ropa`; `POST /api/admin/audit/ropa/export` | Read-only: kept with the code (`src/data/platform.json`, `ROPA`), changed only by a reviewed release; a draft for the data protection officer's review. JSON and CSV exports are recorded as `ropa.exported` first; the CSV cells go through `csvCell` |
+| Evidence package | Done | `POST /api/admin/audit/packages` | A range of whole UTC days (at most 50,000 entries, oldest first), the RoPA register, the SHA-256 of each, the chain's verification and head, as one JSON file. Recorded first as `evidence.package.generated` with the reference (`PEXP-<UTC minute>-<6 hex>`), the range, the count and both digests. Neither stored nor signed; the packages list is those entries (`GET /api/admin/audit?action=evidence.package.generated`, newest 300) |
+| Tenant and lawful-basis filters, RoPA activity per entry | Demonstration only | none | Platform entries carry no tenant, lawful basis or data categories in production |
+| Reset demo data | Demonstration only | none | |
+
