@@ -81,6 +81,20 @@ export function IssueDetail({ id }: { id: string }) {
                 {writeWhy ? <p className="field help" style={{ margin: "8px 0 0" }} role="note">{writeWhy}</p> : null}
               </div></div>
 
+            {/* GAP-028: the owner's progress notes from My Work (production; their role cannot open Issues), newest first */}
+            {Array.isArray(i.notes) && i.notes.length ? (
+              <div className="card" data-testid="issue-progress-notes"><div className="c-head"><h2>Progress notes</h2><span className="sub">From the owner, in My Work</span></div><div className="c-body">
+                <ol aria-label="Progress notes, newest first" style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 8 }}>
+                  {i.notes.slice().reverse().map((n: { at: number; by: string; text: string }, k: number) => (
+                    <li key={`${n.at}-${k}`} style={{ borderLeft: "2px solid var(--line)", paddingLeft: 10 }}>
+                      <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{n.by}, <When at={n.at} /></div>
+                      <div style={{ fontSize: ".8125rem", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{n.text}</div>
+                    </li>
+                  ))}
+                </ol>
+              </div></div>
+            ) : null}
+
             <div className="card"><div className="c-head"><h2>Root cause &amp; corrective action</h2></div><div className="c-body">
               <div className="field"><label htmlFor={`rc-${id}`}>Root cause</label><textarea className="input" id={`rc-${id}`} rows={3} maxLength={2000} style={{ resize: "vertical" }} placeholder="Why did this happen?" value={rc} onChange={(e) => setRc(e.target.value)} /></div>
               <div className="field"><label htmlFor={`ca-${id}`}>Corrective action</label><textarea className="input" id={`ca-${id}`} rows={3} maxLength={2000} style={{ resize: "vertical" }} placeholder="What will prevent recurrence?" value={ca} onChange={(e) => setCa(e.target.value)} /></div>

@@ -134,6 +134,24 @@ describe("production workspace loading", () => {
   });
 });
 
+describe("a change's reload never reuses a load that began before the change (Low batch 4b)", () => {
+  it("waits for the load already under way and loads again, so the screens show the change", async () => {
+    const ws = await import("@/services/ws");
+    store.appStore.set({ role: "employee", signedIn: true, company: { ref: "acme-eu", name: "Acme" } }); calls.length = 0;
+    let open: () => void = () => undefined; const gate = new Promise<void>((r) => { open = r; }); let held = true;
+    reply = async (url) => { if (held && url.endsWith("/ws/data/actionable")) await gate; return { status: 200, json: {} }; };
+    const first = ws.loadWorkspace(); // e.g. the reload after the previous change, still reading My Work's list
+    await vi.waitFor(() => expect(calls.some((c) => c.url.endsWith("/ws/data/actionable"))).toBe(true));
+    const change = ws.wsPost("/ws/work/owned/actions/RK-01/0/done"); // the next change, made while that load is under way
+    await vi.waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
+    held = false; open(); await first; await change;
+    const asked = calls.map((c) => `${c.method} ${c.url.replace("https://api.example.test", "")}`);
+    const post = asked.indexOf("POST /ws/work/owned/actions/RK-01/0/done");
+    expect(post).toBeGreaterThan(asked.indexOf("GET /ws/data/actionable"));
+    expect(asked.lastIndexOf("GET /ws/data/actionable")).toBeGreaterThan(post); // read again after the change
+  });
+});
+
 describe("GAP-075: no breached-password lookup from the browser in production", () => {
   it("checks nothing and sends nothing: the server sets the password and Supabase Auth runs the check", async () => {
     const svc = await import("@/services/auth"); const before = calls.length;

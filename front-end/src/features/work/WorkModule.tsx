@@ -12,6 +12,7 @@ import { hasRole } from "@/lib/sod";
 import { SECURITY_PATH, accountPathForWorkTab } from "@/lib/accountSections";
 import MyRemarks from "./MyRemarks";
 import MyTasks, { useActionable } from "./MyTasks";
+import { YourAiSystems } from "./OwnedDialogs";
 import PublishedPolicies from "./PublishedPolicies";
 import { workSummary } from "@/lib/actionable";
 import { EvidenceRequestPage } from "./EvidenceRequestPage";
@@ -72,6 +73,7 @@ function WorkHome() {
         <WorkSummary />
         <div style={{ display: "flex", flexWrap: "wrap", gap: 14, alignItems: "stretch" }}>
           <MyTasks role={role} />
+          <YourAiSystems />
           {personal ? <MyRemarks /> : null}
         </div>
       </>;
