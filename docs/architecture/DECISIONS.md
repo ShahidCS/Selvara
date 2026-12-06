@@ -66,24 +66,37 @@ The questions that were listed under "Still open". The SoD answers are drafts fo
 | # | Decision | Implementation |
 |---|---|---|
 | 1 | Risk appetite stays 11 and the Board threshold stays 15: they are different ideas (the watch level, and the most that can be accepted without Board approval). Rename their labels so they cannot be confused | Pending (labels only; `RISK_APPETITE`, `SOD.RISK_BOARD_THRESHOLD` unchanged) |
-| 2 | Critical vendor onboarding: how many people it takes is configurable by the Company Admin. The default stays three (the initiator and two other approvers) | Pending. Proposed: lowering it (the initiator counts as the first approver) is a control change that a second Company Admin approves, and is audited |
+| 2 | Critical vendor onboarding: how many people it takes is configurable by the Company Admin. The default stays three (the initiator and two other approvers) | Pending. Lowering it (the initiator counts as the first approver) is a control change that a second Company Admin approves, and is audited (confirmed, evening answer 7) |
 | 3 | Ladder semantics: "Risk owner" is an authority level, not the risk's own owner, who can never accept their own risk. The ladder says so | Pending (wording) |
 | 4 | Board evidence is verified by a Company Admin or company owner, never the risk owner or the person who recorded the evidence | As implemented; recorded |
 | 5 | Staged risk imports show the approver a field-level diff: before and after for each updated risk, every value for a new one | Pending (own pull request) |
-| 6 | Finance: Void has the same dual control as a write-off (a second approver and a reason). A tenant role change made by platform staff needs a second elevated super admin. A new role, **Billing admin**, manages the company's billing | Pending. The Billing admin role's scope and how it is granted are to be confirmed before `roles.json` and `rbac.ts` change |
+| 6 | Finance: Void has the same dual control as a write-off (a second approver and a reason). A tenant role change made by platform staff needs a second elevated super admin. A new role, **Billing admin**, manages the company's billing | Void and the tenant role change: pending. The Billing admin role's scope and grant are decided (evening answer 3) |
 | 7 | Policy approvals go through the approvals queue (one inbox, the same expiry and SoD checks); the version record keeps the outcome | Pending (own pull request) |
 | 8 | External auditors: any auditor assigned to the engagement can view, comment and request evidence, not any auditor of the firm. Sign-off and closing stay with the engagement lead | Pending |
 | 9 | Trust request-access: the current wording stays, "Too many requests. Please wait an hour before trying again." | As implemented (`features/trust/services/trust.ts`); recorded |
-| 10 | Questionnaires are sent only when every question is answered or marked N/A with a note; the screen shows what is missing and there is no override. A question can be marked mandatory | Pending. Proposed reading: a mandatory question needs a real answer (N/A is not enough) |
-| 11 | zxcvbn: the owner asked for a recommendation before deciding | Open (see below) |
+| 10 | Questionnaires are sent only when every question is answered or marked N/A with a note; the screen shows what is missing and there is no override. A question can be marked mandatory | Pending. A mandatory question needs a real answer, N/A is not enough (confirmed, evening answer 6) |
+| 11 | zxcvbn: the owner asked for a recommendation before deciding | Decided: option A, no new dependency (evening answer 5) |
 | 12 | Product items from the spec boards (`SPEC_BOARDS.md`): compliance status bands 85/75/65/50 (Compliant, Largely, Partially, Non-compliant, Critically non-compliant); keep the role ids and show the `employee` role as "Member"; a Member lands on My Work; `.xls` leaves the import picker (the parser already refuses it); vendor tiers (four, with High), reassessment cadence (6/12/24/36 months by tier, configurable) and policy status names follow the spec boards, unless customers already rely on the current ones (checked before each change). The CAIQ/SIG mapping is deferred until the SIG licence terms are checked | Pending |
 | 13 | The demonstration build gets the My Work owner path (option A): the same dialogs, with a demo store that applies the same rules | Pending |
 | 14 | Deploy tooling: the seven accepted High advisories keep their acceptance, with a reason per advisory (GHSA-2m5v is a certificate-validation bypass, not denial of service, and is not reachable from the CLI), and GHSA-2m5v is reviewed again by 2027-01-09 | `.github/vercel-cli/audit-baseline.json` |
 
+## Evening answers (owner decisions, 2026-12-06)
+Answers to the three questions that were still open, the two proposed readings and the customer check. The SoD answers are drafts for qualified compliance review, like the rest of `SOD_MATRIX.md`.
+| # | Decision | Implementation |
+|---|---|---|
+| 1 | Policy approval requests lapse after a window the Company Admin sets (Team & Rules), not a fixed 24 hours. 24 hours stays the default | Pending (own pull request) |
+| 2 | The front-end lockfile may be refreshed to pick up the patched `minimatch` (a development tooling advisory); only `front-end/package-lock.json` changes | Pending (own pull request, after the open dependency updates merge) |
+| 3 | **Billing admin** (role id `billing`): sees Billing, My Work, Help and their own account, and nothing else. MFA is required. It is granted under Team, and a second Company Admin approves the grant. The owner approved the changes to `roles.json` and `rbac.ts` and a migration | Pending (own pull request, migration 0033) |
+| 4 | Vendor question sets: 41 questions for Critical and High vendors, 12 for Medium and Low. Both are presets every company has. A company can add its own questions on top as a paid add-on | Pending. The add-on's billing is designed with the Billing work |
+| 5 | Password strength (zxcvbn): option A, no new dependency. The current password check and Supabase's breached-password refusal stay as they are | As implemented; recorded (no code change) |
+| 6 | Questionnaires: a mandatory question needs a real answer; N/A is not enough (the proposed reading of 10 above) | Pending (own pull request) |
+| 7 | Critical vendor onboarding: lowering the approver count below three is a control change that a second Company Admin approves, and it is written to the audit log (the proposed reading of 2 above) | Pending (own pull request) |
+| 8 | No customer relies yet on the current vendor tiers, reassessment cadence or policy status names, so 12 above goes ahead without waiting | Pending (with the vendor and policy pull requests) |
+| 9 | The full vendor question set has **40** questions in 10 domains, as the TPRM board's questions are written (`SPEC_BOARDS.md` said 41 in 11; no 41st question is added) | Pending (with the vendor pull request) |
+| 10 | Custom vendor questions (the paid add-on of 4): a price on the rate card (changing prices already needs a second super admin); an elevated super admin turns it on for a company in the Admin Console, audited; then a Company Admin adds, edits or retires the company's own questions, audited, and they are added to every questionnaire sent from then on. Turning it off keeps the questions but stops adding them; questionnaires already sent keep theirs. Without it, adding questions is refused (deny by default) | Pending (own pull request, after the Billing admin role) |
+
 ## Still open (need an owner answer)
-* **zxcvbn:** a recommendation was asked for (2026-12-06) before deciding whether to add a password strength estimator.
-* **Billing admin:** what the role can see and do, and how it is granted.
-* **Vendor question set:** the spec boards disagree (41 weighted questions in the TPRM board, 12 shown in the vendor portal board). Which set does the vendor answer?
+Nothing at the moment.
 
 ## Backend (cannot be solved in the front-end)
 Design for the server foundation (tenants, isolation, server-side rules, approvals, audit), with the decisions it needs: [BACKEND_FOUNDATION.md](BACKEND_FOUNDATION.md) (design accepted by the owner on 2026-11-18, all six decisions as recommended; security and compliance review pending).
