@@ -834,7 +834,7 @@
       "evidence": [
         {
           "file": "supabase/migrations/0031_reinvite_support_redaction.sql",
-          "find": "create or replace function public.audit_term_re(term text, json boolean) returns text language sql immutable set search_path = public, pg_temp as $$",
+          "find": "create or replace function public.audit_term_re(term text, escaped boolean) returns text language sql immutable set search_path = public, pg_temp as $$",
           "what": "whole-word matches only (a letter, digit, underscore, or a '.', '+' or '-' joined to one, is part of the word)"
         },
         {

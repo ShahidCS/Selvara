@@ -95,10 +95,13 @@ end $$;
 -- GAP-070
 -- A term as a whole word, case ignored: no letter, digit or underscore just before or after it, and no ".", "+" or "-" that joins it to one
 -- (so "ivo.bell@a.example.test" is not found inside "ivo.bell@a.example.test.uk" or "x.ivo.bell@a.example.test", nor "Ivo Bell" inside
--- "Ivo Bell-Smith"). `json`: the JSON-escaped form, for `changes`, where an escape such as \n just before the term also counts as a boundary.
-create or replace function public.audit_term_re(term text, json boolean) returns text language sql immutable set search_path = public, pg_temp as $$
-  select case when json then '(?:(?<=\\[nrtbf])|(?<![[:alnum:]_])(?<![[:alnum:]_][.+-]))' else '(?<![[:alnum:]_])(?<![[:alnum:]_][.+-])' end
-    || regexp_replace(case when json then substr(to_json(term)::text, 2, length(to_json(term)::text) - 2) else term end, '([.^$*+?()\[\]{}|\\-])', '\\\1', 'g')
+-- "Ivo Bell-Smith"). `escaped`: the JSON-escaped form, for `changes`, where an escape such as \n just before the term also counts as a boundary.
+-- Dropped first: an earlier draft named the second parameter `json`, which Postgres 17 refuses (JSON is a keyword there), and
+-- create or replace cannot rename a parameter. Nothing depends on it but audit_redact_person, which calls it by position.
+drop function if exists public.audit_term_re(text, boolean);
+create or replace function public.audit_term_re(term text, escaped boolean) returns text language sql immutable set search_path = public, pg_temp as $$
+  select case when escaped then '(?:(?<=\\[nrtbf])|(?<![[:alnum:]_])(?<![[:alnum:]_][.+-]))' else '(?<![[:alnum:]_])(?<![[:alnum:]_][.+-])' end
+    || regexp_replace(case when escaped then substr(to_json(term)::text, 2, length(to_json(term)::text) - 2) else term end, '([.^$*+?()\[\]{}|\\-])', '\\\1', 'g')
     || '(?![[:alnum:]_])(?![.+-][[:alnum:]_])'
 $$;
 
