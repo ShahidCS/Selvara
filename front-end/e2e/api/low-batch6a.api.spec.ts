@@ -28,7 +28,7 @@ test("GAP-047: an admin gives an open questionnaire another contact, then cancel
   const jordan = await api.member("jordan@northwind.example", "admin", "Jordan Avery");
   const vee = await api.member("vee@vendor.example", "vendor", "Vee Marsh");
   await api.member("val@vendor.example", "vendor", "Val Ortiz"); // the only other Vendor-role member
-  expect((await api.call("POST", "ws/vendors", { name: "Example Vendor Ltd", cat: "Cloud", tier: "High" }, jordan.cookie)).status).toBeLessThan(300);
+  expect((await api.call("POST", "ws/vendors", { name: "Example Vendor Ltd", cat: "Cloud", tier: "High", data: false }, jordan.cookie)).status).toBeLessThan(300);
   const vid = (await api.call("GET", "ws/data/vendors", {}, jordan.cookie)).body as { vendors: { id: string }[] };
   const id = vid.vendors[0].id;
   expect((await api.call("POST", `ws/vendors/${id}/questionnaire`, { contactId: vee.id }, jordan.cookie)).status).toBe(200);
