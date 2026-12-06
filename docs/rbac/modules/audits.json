@@ -107,7 +107,7 @@
     },
     {
       "name": "Complete",
-      "meaning": "Closed and locked: every management route refuses changes; live auditor access is ended; answered information requests are closed with it."
+      "meaning": "Closed and locked: every management route refuses changes; live auditor access is ended; answered information requests are closed with it; a finding still closes or reopens with its issue (GAP-023)."
     },
     {
       "name": "Auditor access: none / granted / ended",
@@ -115,7 +115,7 @@
     },
     {
       "name": "Finding: Draft / Open / Rejected / Closed",
-      "meaning": "Draft = auditor's proposal; Open = accepted into an issue; Rejected = declined with a reason. Closed exists in the data model but no route sets it."
+      "meaning": "Draft = auditor's proposal; Open = accepted into an issue; Rejected = declined with a reason; Closed = its issue was closed (moved to Closed, or verified for High and Critical), Open again when the issue is reopened (GAP-023)."
     },
     {
       "name": "Information request: Open / Answered / Closed",
@@ -170,6 +170,18 @@
       "to": "Rejected",
       "action": "Decline (reason of 10+ characters)",
       "by": "Company Admin or Owner"
+    },
+    {
+      "from": "Finding Open",
+      "to": "Closed",
+      "action": "Its issue is closed (moved to Closed for Low or Medium, verified by a different person for High or Critical)",
+      "by": "Whoever closes or verifies the issue (GAP-023); also on a completed engagement"
+    },
+    {
+      "from": "Finding Closed",
+      "to": "Open",
+      "action": "Its issue is reopened",
+      "by": "Company Admin or Owner (reopening an issue) (GAP-023)"
     },
     {
       "from": "IR Open",
@@ -310,6 +322,11 @@
       "fields": "actor, time, finding id, severity, issue id, drafter, decline reason"
     },
     {
+      "event": "audit.finding.closed / audit.finding.reopened",
+      "when": "the finding's issue is closed or reopened (GAP-023)",
+      "fields": "actor, time, engagement and finding ids, issue id and how it was closed, <IP>"
+    },
+    {
       "event": "audit.report.generated",
       "when": "draft report downloaded",
       "fields": "actor, time, engagement"
@@ -403,7 +420,8 @@
     "Demo issue from a finding is owned by the internal lead (\"Due 14d\" text); production creates a real issue owned by the accepting manager with a real due date.",
     "Demo report is built in the browser and also written to the platform (admin) log; production builds it on the server and logs it in the company log only.",
     "Risk snapshots shared with the auditor exist only in production.",
-    "GAP-071: the demonstration shares a period of its in-browser log the same way and reads it by the entries' calendar day; production compares instants from the start of the first day to the end of the last where the admin is."
+    "GAP-071: the demonstration shares a period of its in-browser log the same way and reads it by the entries' calendar day; production compares instants from the start of the first day to the end of the last where the admin is.",
+    "The demonstration finds the finding by the issue it links to; production by the issue's source (AUD-nn/F-n) and the finding's issue id."
   ],
   "actions": [
     {
@@ -1503,21 +1521,32 @@
       "id": "GAP-023",
       "title": "Findings never reach Closed when remediation is done",
       "category": "Not implemented",
-      "description": "No route sets a finding to Closed, and closing the linked issue does not update the finding. Accepted findings therefore stay \"open\" forever, keep counting as open findings, and force a \"closing with open findings\" reason on every completion.",
+      "description": "Before this fix: No route sets a finding to Closed, and closing the linked issue does not update the finding. Accepted findings therefore stay \"open\" forever, keep counting as open findings, and force a \"closing with open findings\" reason on every completion.",
       "evidence": [
         {
-          "file": "front-end/src/server/ws/audits.ts",
-          "find": "status: \"Draft\" | \"Open\" | \"Rejected\" | \"Closed\"",
-          "what": "Closed exists in the model"
+          "file": "front-end/src/server/ws/issues.ts",
+          "find": "async function followFinding(t: WsTx, x: Issue, closed: boolean, how: string) {",
+          "what": "the finding the issue came from (source AUD-nn/F-n) follows it"
         },
         {
-          "file": "front-end/src/server/ws/audits.ts",
-          "find": "const isOpenFinding = (f: Finding) => f.status !== \"Closed\" && f.status !== \"Draft\" && f.status !== \"Rejected\";",
-          "what": "Open findings count until Closed, which is never set"
+          "file": "front-end/src/server/ws/issues.ts",
+          "find": "if (to === \"Closed\") await followFinding(t, x, true, \"closed\");",
+          "what": "closed with a direct move (Low, Medium); open again when the issue is reopened"
+        },
+        {
+          "file": "front-end/src/server/ws/issues.ts",
+          "find": "await followFinding(t, x, true, \"closed after the fix was verified\");",
+          "what": "closed when a different person verifies the fix (High, Critical)"
+        },
+        {
+          "file": "front-end/src/server/ws/issues.ts",
+          "find": "await t.audit(closed ? \"audit.finding.closed\" : \"audit.finding.reopened\",",
+          "what": "audited on the engagement"
         }
       ],
       "risk": "L",
-      "recommendation": "Close the finding (or mark it remediated) when its linked issue is closed through verification, and audit the change."
+      "recommendation": "Done: a finding accepted as an issue is Closed when its issue is closed (moved to Closed, or verified for High and Critical) and Open again when the issue is reopened, audited; the Findings tab shows when, how and by whom. A completed engagement's finding follows too.",
+      "fixed": "Unreleased (Low batch 7a: members told of Trust Center updates in the app, findings follow their issue, library answers edited on screen)"
     },
     {
       "id": "GAP-024",

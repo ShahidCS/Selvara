@@ -13,7 +13,7 @@ import { UploadHint, uploadAccept, uploadProblem, useUploadLimit } from "@/compo
 import type { Approval } from "@/lib/approvals";
 import { QuestionnaireAnswers } from "./QuestionnaireAnswers";
 import { useGo, useRoute } from "@/lib/route";
-import { AddAnswerPage, ImportFormPage } from "./QuestionnaireForms";
+import { AddAnswerPage, EditAnswerForm, ImportFormPage } from "./QuestionnaireForms";
 import { QuestionnaireDetail } from "./QuestionnaireDetail";
 import VendorPortal from "./VendorPortal";
 import { API_ON } from "@/lib/rbac";
@@ -73,7 +73,7 @@ function QuestionnairesList() {
   const reviewSend = (ap: Approval) => { const q = DATA.questionnaires.find((x: Quest) => svc.qidOf(x) === ap.payload.qid); return q ? <QuestionnaireAnswers q={q} /> : null; };
   /** A library answer opens in full; Verify is there, under the text, and asks first because it publishes the answer to the public chatbot (D2-28). */
   const openAnswer = (a: Answer) => {
-    const i = ANSWER_LIB.indexOf(a); const why = a.verified ? null : svc.verifyBlockReason(a);
+    const i = ANSWER_LIB.indexOf(a); const why = a.verified ? null : svc.verifyBlockReason(a); const editWhy = svc.editAnswerBlock();
     L.openDrawer("Library answer", a.verified ? <Chip cls="ok" icon="check">Verified{a.verifiedBy ? ` by ${a.verifiedBy}` : ""}</Chip> : <Chip cls="warn" icon="clock">Unverified</Chip>, (
       <div>
         <div className="sectitle" style={{ marginTop: 0 }}>Question</div>
@@ -84,7 +84,11 @@ function QuestionnairesList() {
         {a.verified ? null : <p className="field help" style={{ margin: "14px 0 0" }}>Verifying publishes this answer to your public Trust Center chatbot.</p>}
         <WhyNot id="vf-why" text={why} />
       </div>
-    ), a.verified ? undefined : <button className="btn btn-primary" disabled={!!why} aria-describedby={why ? "vf-why" : undefined} onClick={() => verify(i)}><Icon name="check" />Verify and publish to chatbot</button>);
+    ), <>
+      {/* GAP-052: the answer can be corrected here; a verified one is unpublished until verified again */}
+      {editWhy ? null : <button className="btn btn-secondary" onClick={() => L.openModal("Edit library answer", <EditAnswerForm i={i} L={L} />)}><Icon name="edit" />Edit</button>}
+      {a.verified ? null : <button className="btn btn-primary" disabled={!!why} aria-describedby={why ? "vf-why" : undefined} onClick={() => verify(i)}><Icon name="check" />Verify and publish to chatbot</button>}
+    </>);
   };
   const verify = (i: number) => { const a = ANSWER_LIB[i]; if (!a) return; askReason(L, { title: "Verify and publish this answer?", label: "", confirm: "Verify and publish",
     intro: <><p style={{ margin: "0 0 8px" }}>Visitors to your public Trust Center can get this answer from its chatbot, word for word:</p><blockquote style={{ margin: 0, padding: "8px 12px", borderLeft: "3px solid var(--line)", whiteSpace: "pre-wrap" }}>{a.a}</blockquote></>,

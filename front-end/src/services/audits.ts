@@ -167,6 +167,19 @@ export function promoteFinding(id: string, fid: string) {
     return { iid, title: f.title as string };
   }, async () => { const r = await post<{ issue: string }>(`/audits/${enc(id)}/findings/${enc(fid)}/issue`, {}); return { iid: r.issue, title: "" }; });
 }
+/** GAP-023 (demonstration; the server does the same in server/ws/issues.ts): the finding accepted as an issue follows it, Closed when the
+ *  issue is closed and Open again when it is reopened, audited. */
+export function followFindingDemo(issueId: string, closed: boolean, how: string) {
+  for (const a of DATA.audits) {
+    const f = (a.findings as any[]).find((y) => y.issue === issueId); if (!f) continue;
+    if (closed ? f.status !== "Open" : f.status !== "Closed") return;
+    const me = getActor().name;
+    if (closed) Object.assign(f, { status: "Closed", closedBy: me, closedAt: today(), closedHow: `issue ${issueId} ${how}` });
+    else { f.status = "Open"; delete f.closedBy; delete f.closedAt; delete f.closedHow; }
+    wsLog(closed ? "audit.finding.closed" : "audit.finding.reopened", `${a.id} ${f.id}: issue ${issueId} ${how} by ${me}`, "Audit");
+    return;
+  }
+}
 export function rejectFinding(id: string, fid: string, reason: string) {
   return viaApi(() => {
     const a = need(id); guard(whyCannotManage()); const f = a.findings.find((x: any) => x.id === fid);

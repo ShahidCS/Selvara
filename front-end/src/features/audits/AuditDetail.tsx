@@ -79,7 +79,7 @@ export function AuditDetail({ id }: { id: string }) {
     L.toast(`${a.name} moved back to ${r?.stage ?? to}`); bumpData();
   });
   const advance = () => nextIsComplete ? askReason(L, { title: `Complete ${a.name}?`, label: svc.needsCloseReason(a) ? "Reason for closing with open findings or outstanding requests" : "Closing note (optional)", min: svc.needsCloseReason(a) ? 10 : 0, max: 500, confirm: "Complete engagement",
-    intro: "Completing locks the engagement: its requests, findings and shared records can no longer change. This cannot be undone.", run: async (why) => { await svc.advanceStage(id, why); return a.name + " completed"; } }) : attempt(L, async () => {
+    intro: "Completing locks the engagement: its requests, findings and shared records can no longer change, except that a finding still closes or reopens with its linked issue. This cannot be undone.", run: async (why) => { await svc.advanceStage(id, why); return a.name + " completed"; } }) : attempt(L, async () => {
     const from = a.stage; const r = await svc.advanceStage(id);
     if (r) { L.toast(`${a.name} moved to ${r.stage}`, "ok", { action: { label: "Undo", run: () => undo(r.stage, from) } }); bumpData(); }
   });
@@ -211,7 +211,7 @@ export function AuditDetail({ id }: { id: string }) {
               <tr key={f.id}>
                 <td className="strong num">{f.id}</td>
                 <td><div>{f.title}</div><div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{f.rec}</div></td>
-                <td><SeverityBars level={f.sev} /></td><td><StatusChip s={f.status} />{f.status === "Draft" ? <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>by {f.draftedBy}</div> : null}{f.status === "Rejected" ? <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{f.rejectedReason}</div> : null}</td>
+                <td><SeverityBars level={f.sev} /></td><td><StatusChip s={f.status} />{f.status === "Draft" ? <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>by {f.draftedBy}</div> : null}{f.status === "Rejected" ? <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{f.rejectedReason}</div> : null}{f.status === "Closed" && f.closedHow ? <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{f.closedAt}: {f.closedHow} by {f.closedBy}</div> : null}</td>
                 <td className="num">{f.issue ? <Link href={`/ws/issues/${encodeURIComponent(f.issue)}`} onClick={(e) => { e.preventDefault(); go(`/ws/issues/${encodeURIComponent(f.issue)}`); }}>{f.issue}</Link> : <span style={{ color: "var(--muted)" }}>—</span>}</td>
                 <td className="r">{f.issue || f.status === "Closed" || f.status === "Rejected" ? null : (
                   <div className="btngrp" style={{ justifyContent: "flex-end" }}>

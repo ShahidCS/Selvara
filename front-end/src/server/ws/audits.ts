@@ -56,7 +56,8 @@ export type ShareKind = keyof typeof SHARE_KINDS;
 export const SHARE_MAX = 500;
 type Shared = Record<ShareKind, string[]>;
 interface Pbc { id: string; item: string; owner: string; ownerId?: string; status: "Requested" | "Outstanding" | "Received" }
-interface Finding { id: string; title: string; sev: string; status: "Draft" | "Open" | "Rejected" | "Closed"; rec: string; issue: string; draftedBy?: string; draftedById?: string; acceptedBy?: string; acceptedAt?: string; rejectedReason?: string; rejectedBy?: string }
+interface Finding { id: string; title: string; sev: string; status: "Draft" | "Open" | "Rejected" | "Closed"; rec: string; issue: string; draftedBy?: string; draftedById?: string; acceptedBy?: string; acceptedAt?: string; rejectedReason?: string; rejectedBy?: string;
+  /** GAP-023: set when its issue is closed (by whom, the day, and how: "issue R-61 closed"); cleared when the issue is reopened. */ closedBy?: string; closedAt?: string; closedHow?: string }
 interface Ir { id: string; item: string; by: string; byId: string; at: string; status: "Open" | "Answered" | "Closed"; response: string; answeredBy?: string; closedBy?: string }
 /** GAP-071: the period of the company audit log a Company Admin shared with the engagement: calendar days where they were, and the instants
  *  they cover (from the start of `from` to the end of `to`). */
