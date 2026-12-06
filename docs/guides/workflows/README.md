@@ -83,7 +83,7 @@ Each page stands on its own and follows the same template: purpose, key objects,
 
 | Module | Route | What it is for |
 |---|---|---|
-| [Customers & Usage](admin-customers.md) | `/admin/customers` | Platform staff see the companies (tenants) on the platform with member, admin and open-invitation counts only, never member names. |
+| [Customers & Usage](admin-customers.md) | `/admin/customers` | Platform staff see the companies (tenants) on the platform with member, admin, open admin-invitation and open-invitation counts only, never member names. |
 | [Billing (platform)](admin-billing.md) | `/admin/billing`, `/admin/billing/[tenantId]` | The platform's billing ledger: each company's billing account, invoices issued with the exchange rate and tax locked in, and every payment, credit, refund, write-off and void as a ledger entry with a reason and ticket. |
 | [Exchange Rates & Tax](admin-rates.md) | `/admin/rates` | The exchange rates (per USD) and the tax rules per country that invoices lock in when they are issued. |
 | [MFA Resets](admin-mfa.md) | `/admin/mfa` | Resets multi-factor authentication for a company admin or owner who lost their authenticator. |
