@@ -8,7 +8,7 @@
 
 ## 1. Purpose
 
-Runs internal and external audit engagements: management (Company Admin or Owner) opens an engagement, lists prepared-by-client (PBC) requests, shares chosen controls, evidence and policies, moves it through its stages and closes it. A named External Auditor, while a time-boxed grant is live, raises information requests and drafts findings; management answers the requests and accepts findings into real issues (remediation) or declines them. A completed engagement is locked.
+Runs internal and external audit engagements: management (Company Admin or Owner) opens an engagement, lists prepared-by-client (PBC) requests, shares chosen controls, evidence and policies, moves it through its stages and closes it. A named External Auditor leads the engagement while a time-boxed grant is live, and management may assign more members with the Auditor role to it (owner decision 2026-12-06, item 8): any assigned auditor raises information requests, requests evidence and drafts findings; closing information requests and generating the engagement report stay with the lead. Management answers the requests and accepts findings into real issues (remediation) or declines them. A completed engagement is locked.
 
 ## 2. Key objects and fields
 
@@ -29,16 +29,18 @@ Runs internal and external audit engagements: management (Company Admin or Owner
 - closeReason
 - lastAdvance {from, to, byId}
 
-**Auditor access grant (engagement.access)** (owned by the granting Company Admin or Owner)
+**Auditor access grant (engagement.access)** (owned by the granting Company Admin or Owner; assigned auditors are added and removed by any Company Admin or Owner)
 
 - status none | granted | ended
 - auditorId (a member with the Auditor role)
+- auditorId / auditor are the engagement's lead auditor
 - auditor (name)
 - from / fromAt
 - until (date, at most 180 days ahead)
 - untilAt (end of that day in the granter's time zone)
 - grantedBy
 - endedBy / endedAt
+- team[] (owner decision 2026-12-06, item 8): the auditors assigned besides the lead, each auditorId, auditor, at, by and, once ended, endedAt, endedBy, ended (removed | access) and the removal reason; at most 20 at a time
 
 **Shared records** (owned by management)
 
@@ -53,7 +55,7 @@ Runs internal and external audit engagements: management (Company Admin or Owner
 - owner / ownerId (a member, or free text)
 - status Requested | Outstanding | Received
 
-**Information request (IR)** (owned by the raising auditor (byId))
+**Information request (IR)** (owned by the raising auditor (byId): the lead or another assigned auditor)
 
 - id IR-n
 - item (at least 5 characters, 500)
@@ -64,7 +66,7 @@ Runs internal and external audit engagements: management (Company Admin or Owner
 - answeredBy
 - closedBy
 
-**Finding** (owned by drafted by the auditor; decided by management)
+**Finding** (owned by drafted by an assigned auditor (the lead or another); decided by management)
 
 - id F-n
 - title (at least 10 characters, 500)
@@ -84,9 +86,9 @@ Runs internal and external audit engagements: management (Company Admin or Owner
 | Fieldwork | Work under way. Granting auditor access on a Planned engagement moves it here. |
 | Reporting | Reporting stage. |
 | Complete | Closed and locked: every management route refuses changes; live auditor access is ended; answered information requests are closed with it; a finding still closes or reopens with its issue (GAP-023). |
-| Auditor access: none / granted / ended | Separate access state. Granted until the end of the chosen day; ends by itself (System) or when management completes the engagement. |
+| Auditor access: none / granted / ended | Separate access state. Granted until the end of the chosen day; ends by itself (System), when management revokes it (GAP-024) or when management completes the engagement. The auditors assigned besides the lead (owner decision 2026-12-06, item 8) share this window: whichever way it ends, it ends for all of them; management can remove one assigned auditor alone, with a reason. A new grant starts with no assigned auditors. |
 | Finding: Draft / Open / Rejected / Closed | Draft = auditor's proposal; Open = accepted into an issue; Rejected = declined with a reason; Closed = its issue was closed (moved to Closed, or verified for High and Critical), Open again when the issue is reopened (GAP-023). |
-| Information request: Open / Answered / Closed | Raised by the auditor, answered by management, closed by the auditor (any) or by management (answered only). |
+| Information request: Open / Answered / Closed | Raised by an assigned auditor (the lead or another), answered by management, closed by the lead auditor (any) or by management (answered only). |
 
 ```mermaid
 stateDiagram-v2
@@ -105,18 +107,23 @@ stateDiagram-v2
     state "Access ended" as s11
     state "Access granted (any stage before Complete)" as s12
     state "Access ended (revoked), the engagement keeps its stage" as s13
-    state "Finding Draft" as s14
-    state "Open (issue created)" as s15
-    state "Rejected" as s16
-    state "Finding Open" as s17
-    state "Closed" as s18
-    state "Finding Closed" as s19
-    state "Open" as s20
-    state "IR Open" as s21
-    state "Answered" as s22
-    state "IR Open or Answered" as s23
-    state "PBC Requested" as s24
-    state "Outstanding → Received → Requested" as s25
+    state "Auditor member not assigned" as s14
+    state "Assigned to the engagement" as s15
+    state "Assigned" as s16
+    state "Removed (only their access ends)" as s17
+    state "Ended with the engagement's access" as s18
+    state "Finding Draft" as s19
+    state "Open (issue created)" as s20
+    state "Rejected" as s21
+    state "Finding Open" as s22
+    state "Closed" as s23
+    state "Finding Closed" as s24
+    state "Open" as s25
+    state "IR Open" as s26
+    state "Answered" as s27
+    state "IR Open or Answered" as s28
+    state "PBC Requested" as s29
+    state "Outstanding → Received → Requested" as s30
     s0 --> s1 : Advance stage, or Grant auditor access (Company Admin or Owner)
     s1 --> s2 : Advance stage (Company Admin or Owner)
     s1 --> s7 : Undo stage move (latest move only) (the Company Admin or Owner who made that move, never back t…)
@@ -125,13 +132,16 @@ stateDiagram-v2
     s9 --> s3 : Complete & end auditor access (Company Admin or Owner, same completion rules)
     s10 --> s11 : Expiry at the end of the last day (System (swept on the next audits request))
     s12 --> s13 : Revoke auditor access (reason of 10+ characters) (Company Admin or Owner (GAP-024))
-    s14 --> s15 : Accept into issue (Company Admin or Owner)
-    s14 --> s16 : Decline (reason of 10+ characters) (Company Admin or Owner)
-    s17 --> s18 : Its issue is closed (moved to Closed for Low or Medium, ver… (Whoever closes or verifies the issue (GAP-023), also on a c…)
-    s19 --> s20 : Its issue is reopened (Company Admin or Owner (reopening an issue) (GAP-023))
-    s21 --> s22 : Respond (5+ characters) (Company Admin or Owner)
-    s23 --> s18 : Close (the assigned auditor (any non-closed IR) or Company Admin/O…)
-    s24 --> s25 : Advance PBC status (cycles) (Company Admin or Owner)
+    s14 --> s15 : Assign auditor (while access is live, at most 20 besides th… (Company Admin or Owner (owner decision 2026-12-06, item 8))
+    s16 --> s17 : Remove auditor (reason of 10+ characters, never the lead) (Company Admin or Owner)
+    s16 --> s18 : Expiry, revocation or completion (System, or the Company Admin or Owner who revokes or comple…)
+    s19 --> s20 : Accept into issue (Company Admin or Owner)
+    s19 --> s21 : Decline (reason of 10+ characters) (Company Admin or Owner)
+    s22 --> s23 : Its issue is closed (moved to Closed for Low or Medium, ver… (Whoever closes or verifies the issue (GAP-023), also on a c…)
+    s24 --> s25 : Its issue is reopened (Company Admin or Owner (reopening an issue) (GAP-023))
+    s26 --> s27 : Respond (5+ characters) (Company Admin or Owner)
+    s28 --> s23 : Close (the engagement's lead auditor (any non-closed IR) or Compan…)
+    s29 --> s30 : Advance PBC status (cycles) (Company Admin or Owner)
 ```
 
 | From | To | Action | Who can do it |
@@ -143,23 +153,28 @@ stateDiagram-v2
 | Any stage with live access | Complete | Complete & end auditor access | Company Admin or Owner; same completion rules |
 | Access granted | Access ended | Expiry at the end of the last day | System (swept on the next audits request) |
 | Access granted (any stage before Complete) | Access ended (revoked); the engagement keeps its stage | Revoke auditor access (reason of 10+ characters) | Company Admin or Owner (GAP-024) |
+| Auditor member not assigned | Assigned to the engagement | Assign auditor (while access is live; at most 20 besides the lead) | Company Admin or Owner (owner decision 2026-12-06, item 8) |
+| Assigned | Removed (only their access ends) | Remove auditor (reason of 10+ characters; never the lead) | Company Admin or Owner |
+| Assigned | Ended with the engagement's access | Expiry, revocation or completion | System, or the Company Admin or Owner who revokes or completes |
 | Finding Draft | Open (issue created) | Accept into issue | Company Admin or Owner |
 | Finding Draft | Rejected | Decline (reason of 10+ characters) | Company Admin or Owner |
 | Finding Open | Closed | Its issue is closed (moved to Closed for Low or Medium, verified by a different person for High or Critical) | Whoever closes or verifies the issue (GAP-023); also on a completed engagement |
 | Finding Closed | Open | Its issue is reopened | Company Admin or Owner (reopening an issue) (GAP-023) |
 | IR Open | Answered | Respond (5+ characters) | Company Admin or Owner |
-| IR Open or Answered | Closed | Close | the assigned auditor (any non-closed IR) or Company Admin/Owner (Answered only) |
+| IR Open or Answered | Closed | Close | the engagement's lead auditor (any non-closed IR) or Company Admin/Owner (Answered only); another assigned auditor is refused (owner decision 2026-12-06, item 8) |
 | PBC Requested | Outstanding → Received → Requested | Advance PBC status (cycles) | Company Admin or Owner |
 
 ## 4. Step-by-step workflow
 
 1. **Company Admin or Owner** creates an engagement (name, framework, auditor text, scope) → the server gives it the next AUD-nn id, stage Planned, writes `audit.created`.
-2. **Company Admin or Owner** grants access to one member with the Auditor role until a date at most 180 days ahead → access is live until the end of that day in the granter's time zone, Planned becomes Fieldwork, `audit.auditor.access.granted` is logged and the auditor gets an in-app notice.
-3. **Company Admin or Owner** shares controls, evidence items and policies with the engagement → the auditor can open only those records (plus the engagement's framework) in Controls, Evidence, Policies and Frameworks; anything else answers 404.
-4. **External Auditor** raises an information request → the engagement's creator is notified → **Company Admin or Owner** responds → the auditor (or management, once answered) closes it.
-5. **External Auditor** drafts a finding (title, severity, recommendation) → the creator is notified → **Company Admin or Owner** accepts it (a real issue is created, owned by the accepting manager, due in 14 days, linked to the finding) or declines it with a reason → the auditor is notified.
-6. **Company Admin or Owner** completes the engagement ("Complete & end auditor access" while access is live) → refused while drafts await a decision or IRs are open; a reason is required if findings or PBC items are still open → access ends, answered IRs close, the engagement is locked.
-7. Phase 4c follow-up: **External Auditor** (live access) or **Company Admin or Owner** chooses Request evidence on the engagement page (or Request evidence beside a shared control that needs evidence) → an evidence request (Evidence section 20) → the assignee submits → the evidence is shared with the engagement
+2. **Company Admin or Owner** grants access to one member with the Auditor role, the engagement's lead, until a date at most 180 days ahead → access is live until the end of that day in the granter's time zone, Planned becomes Fieldwork, `audit.auditor.access.granted` is logged and the auditor gets an in-app notice.
+3. **Company Admin or Owner** may assign more members with the Auditor role while access is live (owner decision 2026-12-06, item 8; at most 20 besides the lead) → they share the lead's access window and scope, `audit.auditor.assigned` is logged and each is told. Removing one needs a reason of 10+ characters, ends only their access and writes `audit.auditor.removed`.
+4. **Company Admin or Owner** shares controls, evidence items and policies with the engagement → its assigned auditors can open only those records (plus the engagement's framework) in Controls, Evidence, Policies and Frameworks; anything else answers 404.
+5. **External Auditor** (the lead or another assigned auditor) raises an information request → the engagement's creator is notified → **Company Admin or Owner** responds → the lead auditor (or management, once answered) closes it; another assigned auditor is refused with the lead's name.
+6. **External Auditor** (the lead or another assigned auditor) drafts a finding (title, severity, recommendation) → the creator is notified → **Company Admin or Owner** accepts it (a real issue is created, owned by the accepting manager, due in 14 days, linked to the finding) or declines it with a reason → the auditor is notified.
+7. **Lead auditor** or **Company Admin or Owner** generates the draft engagement report → `audit.report.generated`; another assigned auditor is refused with the lead's name.
+8. **Company Admin or Owner** completes the engagement ("Complete & end auditor access" while access is live) → refused while drafts await a decision or IRs are open; a reason is required if findings or PBC items are still open → access ends for the lead and every assigned auditor, answered IRs close, the engagement is locked.
+9. Phase 4c follow-up: **External Auditor** assigned to the engagement (live access) or **Company Admin or Owner** chooses Request evidence on the engagement page (or Request evidence beside a shared control that needs evidence) → an evidence request (Evidence section 20) → the assignee submits → the evidence is shared with the engagement
 
 ## 5. Permissions
 
@@ -167,18 +182,18 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 
 | Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Employee | Auditor | Vendor | Viewer | Notes / conditions |
 |---|---|---|---|---|---|---|---|---|---|---|
-| View (list) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Platform Super Admin: Platform staff never use workspace modules; no support-session read of audits. · Risk Analyst: Audits is not in ROLE_MODS for this role (403); Overview shows audits as stage and progress figures only. · Employee: Audits is not in ROLE_MODS for this role (403); Overview shows audits as stage and progress figures only. · External Auditor: Only engagements whose grant names them (by user id) and is live today; member ids are removed (names kept). Other engagements are not returned. |
-| View (detail) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ | External Auditor: Same data as the list: only their live engagements, without internal user ids (createdById, ownerId, byId, draftedById removed). Any other id answers 404 on auditor routes. |
+| View (list) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Platform Super Admin: Platform staff never use workspace modules; no support-session read of audits. · Risk Analyst: Audits is not in ROLE_MODS for this role (403); Overview shows audits as stage and progress figures only. · Employee: Audits is not in ROLE_MODS for this role (403); Overview shows audits as stage and progress figures only. · External Auditor: Only engagements they are assigned to while the grant is live today: as the lead named by the grant or as an auditor management assigned besides the lead (owner decision 2026-12-06, item 8), compared by user id. Member ids are removed (names kept). Other engagements, including other engagements of their own firm, are not returned. |
+| View (detail) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ | External Auditor: Same data as the list: only engagements they are assigned to while live, without internal user ids (createdById, ownerId, byId, draftedById removed); the lead and the assigned auditors by name, and whether they are the lead. Any other id answers 404 on auditor routes. |
 | Create | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | External Auditor: Refused by manageBlock (admin or owner only). |
 | Edit | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Changes happen through the engagement's actions (share, PBC requests, populations, stages). Name, framework, scope and auditor text cannot be edited after creation (no route). Refused once the engagement is Complete. · Control, Policy & Risk Owner: As admin. · External Auditor: Auditor routes cover only information requests and drafting findings; management routes refuse the auditor. |
 | Edit after approval | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: A completed engagement is locked for every management route; an accepted finding (linked issue) cannot be declined or re-linked. · Control, Policy & Risk Owner: As admin. |
-| Assign / reassign | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Assigning = naming the external auditor (Grant auditor access) or a PBC request owner when the request is added. Neither can be reassigned later (no route); a live grant cannot move to another auditor; after expiry it can be granted again. · Control, Policy & Risk Owner: As admin. |
-| Submit for review | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Company Admin: Auditor-only route refuses management ("Only the engagement's external auditor raises information requests and drafts findings."). · Control, Policy & Risk Owner: As admin. · External Auditor: Drafting a finding submits it for management's decision: only the assigned auditor, while access is live and the engagement is not Complete. |
+| Assign / reassign | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Assigning = naming the lead external auditor (Grant auditor access), assigning more auditors besides the lead while access is live (owner decision 2026-12-06, item 8: see "Assign an auditor besides the lead"), or a PBC request owner when the request is added. The lead and PBC owners cannot be reassigned later (no route); a live grant cannot move to another auditor; after expiry or revocation it can be granted again. · Control, Policy & Risk Owner: As admin. |
+| Submit for review | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Company Admin: Auditor-only route refuses management ("Only an external auditor assigned to the engagement raises information requests and drafts findings."). · Control, Policy & Risk Owner: As admin. · External Auditor: Drafting a finding submits it for management's decision: any auditor assigned to the engagement (the lead or another), while access is live and the engagement is not Complete. |
 | Approve | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Accept a drafted (or open, unlinked) finding into a real issue; not on a completed engagement. · External Auditor: Management route; refused. |
 | Reject / return | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Decline a drafted finding with a reason of at least 10 characters; the auditor is notified. |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Download / export | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Company Admin: Export in the table toolbar (phase 3c-1): the server builds the file from the module's list (filters applied), audited data.exported; no step-up by default (a company admin may add one at once). Draft engagement report (text) and the risk register snapshots management shared with the engagement (GAP-021). · Control, Policy & Risk Owner: As admin, except a risk register snapshot shared with an engagement: a Company Admin only, as in Risk (GAP-022); the screen disables Download with the reason. · External Auditor: Only their own engagements while access is live: the Audits table export (the list's own scope), the draft report and the risk snapshots management shared with that engagement (member ids removed). Otherwise 404. |
+| Download / export | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Company Admin: Export in the table toolbar (phase 3c-1): the server builds the file from the module's list (filters applied), audited data.exported; no step-up by default (a company admin may add one at once). Draft engagement report (text) and the risk register snapshots management shared with the engagement (GAP-021). · Control, Policy & Risk Owner: As admin, except a risk register snapshot shared with an engagement: a Company Admin only, as in Risk (GAP-022); the screen disables Download with the reason. · External Auditor: Only engagements they are assigned to while access is live: the Audits table export (the list's own scope) and the risk snapshots management shared with that engagement (member ids removed). The draft report only for the lead auditor: another assigned auditor is refused with the lead's name (owner decision 2026-12-06, item 8). Otherwise 404. |
 | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Soft delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
@@ -187,28 +202,31 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Grant auditor access * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: One active member with the Auditor role; end date a real day, not past, at most 180 days ahead; not while already granted (again after a revocation or expiry); not on a completed engagement. · Control, Policy & Risk Owner: As admin. |
-| Revoke auditor access * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: While access is granted and the engagement is not complete, with a reason of 10+ characters. Access ends at once; the engagement keeps its stage and is not completed; drafted findings and open information requests stay for management; access can be granted again (GAP-024). · Control, Policy & Risk Owner: As admin. |
+| Revoke auditor access * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: While access is granted and the engagement is not complete, with a reason of 10+ characters. Access ends at once for the lead and every assigned auditor; the engagement keeps its stage and is not completed; drafted findings and open information requests stay for management; access can be granted again, and the new grant starts with no assigned auditors (GAP-024, owner decision 2026-12-06, item 8). · Control, Policy & Risk Owner: As admin. |
+| Assign an auditor besides the lead * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Owner decision 2026-12-06 (item 8): an active member with the Auditor role, while the engagement's access is live (they share the lead's window and have no date of their own); not the lead, not already assigned, at most 20 besides the lead; not on a completed engagement. Recorded as audit.auditor.assigned; they are told. · Control, Policy & Risk Owner: As admin. · External Auditor: Refused (management route): an auditor cannot add a colleague, even from the same firm. |
+| Remove an assigned auditor * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: One assigned auditor, never the lead (revoking access ends everyone's), with a reason of 10+ characters. Only their access ends: the lead and the other assigned auditors keep theirs. Recorded as audit.auditor.removed with the reason; they are told that it ended, not why. · Control, Policy & Risk Owner: As admin. · External Auditor: Refused (management route). |
 | Share records with the auditor * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Known control, evidence or policy ids, and risk register snapshots (shared only this way, GAP-021); at most 500 per kind; not on a completed engagement. Phase 4c follow-up: evidence submitted for an engagement-level evidence request is shared with that engagement by the same path, recorded with the assignee as actor. |
 | Share a period of the audit log with the auditor * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Company Admins only (they read the log): one period per engagement, calendar days where they are, the first day on or before today, at most 3 years; sharing another replaces it; Stop sharing removes it. Not on a completed engagement. Recorded as audit.log.shared / audit.log.unshared; the auditor is told while their access is live. GAP-071. · Control, Policy & Risk Owner: Refused: an Owner manages the engagement but does not read the audit log. |
-| Read the shared audit log period * | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Company Admin: Refused here: Company Admins read the whole log in Audit Logs. · Control, Policy & Risk Owner: Refused (does not read the audit log). · External Auditor: The assigned auditor, while access is live, once a period is shared: newest first, 200 entries a page, on request (nothing is read by opening the tab); entries that name another engagement are left out; names, never member ids. Each page read is recorded (audit.log.read). GAP-071. |
-| Request evidence for the engagement (evidence request) * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Company Admin: Phase 4c follow-up: from the engagement page, for any engagement of the company that is not complete: a title ("Q3 board minutes"), the assignee, a due date, instructions and optional expected types (Evidence section 20 rules). The submitted evidence is shared with the engagement (audit.shared.added). · Control, Policy & Risk Owner: Same as admin. · External Auditor: Phase 4c follow-up: only their own engagement while access is live (another engagement: 404; none live: 403). One open request per assignee, engagement and title; a duplicate of someone else's joins it as a co-requester. No reviewer is named for it: a Company Admin assigns one. When the engagement is no longer live they lose sight of it; it stays for the assignee and the Company Admins, who may cancel it. |
-| Raise information request * | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Company Admin: Auditor-only route; management uses PBC requests instead. · External Auditor: Only the assigned auditor, access live, engagement not Complete; at least 5 characters. |
+| Read the shared audit log period * | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Company Admin: Refused here: Company Admins read the whole log in Audit Logs. · Control, Policy & Risk Owner: Refused (does not read the audit log). · External Auditor: Any auditor assigned to the engagement (the lead or another), while access is live, once a period is shared: newest first, 200 entries a page, on request (nothing is read by opening the tab); entries that name another engagement are left out; names, never member ids. Each page read is recorded (audit.log.read). GAP-071. |
+| Request evidence for the engagement (evidence request) * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Company Admin: Phase 4c follow-up: from the engagement page, for any engagement of the company that is not complete: a title ("Q3 board minutes"), the assignee, a due date, instructions and optional expected types (Evidence section 20 rules). The submitted evidence is shared with the engagement (audit.shared.added). · Control, Policy & Risk Owner: Same as admin. · External Auditor: Phase 4c follow-up: only an engagement they are assigned to (as the lead or another assigned auditor) while access is live (another engagement: 404; none live: 403). One open request per assignee, engagement and title; a duplicate of someone else's joins it as a co-requester. No reviewer is named for it: a Company Admin assigns one. When the engagement is no longer live they lose sight of it; it stays for the assignee and the Company Admins, who may cancel it. |
+| Raise information request * | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Company Admin: Auditor-only route; management uses PBC requests instead. · External Auditor: Any auditor assigned to the engagement (the lead or another), access live, engagement not Complete; at least 5 characters. |
 | Respond to information request * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Open requests only; response of at least 5 characters; the auditor is notified. |
-| Close information request * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Company Admin: Only an Answered request (so an unanswered one cannot be closed by management). · Control, Policy & Risk Owner: As admin. · External Auditor: Any non-closed request on their own engagement while access is live; another engagement answers 404. |
+| Close information request * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Company Admin: Only an Answered request (so an unanswered one cannot be closed by management). · Control, Policy & Risk Owner: As admin. · External Auditor: Only the engagement's lead auditor, any non-closed request while access is live (owner decision 2026-12-06, item 8). Another assigned auditor is refused ("Only the engagement's lead auditor (&lt;name&gt;) closes information requests."); an engagement they are not assigned to answers 404. |
 | Add or advance a PBC request * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Status cycles Requested → Outstanding → Received → Requested; not on a completed engagement. |
 | Freeze populations * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Locks the controls, evidence and policies shared with the engagement until it is complete: changes and deletions are refused (409, naming the engagement) and each refusal is recorded as audit.populations.change_refused (GAP-025). No unfreeze; completing releases it. |
 | Advance stage (short of Complete) * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Planned → Fieldwork → Reporting; the move is remembered for Undo. |
 | Undo stage move * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the latest move, only by the person who made it, only while the engagement is still at that stage, never back to Planned while access is live; a completed engagement stays locked. · Control, Policy & Risk Owner: As admin. |
-| Complete engagement (ends auditor access) * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Refused while a drafted finding awaits a decision or an information request is Open; reason of 10+ characters when findings are open or PBC items not Received; with live access it must be "Complete & end auditor access". · Control, Policy & Risk Owner: As admin. |
-| View activity * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). · External Auditor: Only their own engagement while their access is live; any other is 404. |
+| Complete engagement (ends auditor access) * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Refused while a drafted finding awaits a decision or an information request is Open; reason of 10+ characters when findings are open or PBC items not Received; with live access it must be "Complete & end auditor access". Ends the lead's and every assigned auditor's access. · Control, Policy & Risk Owner: As admin. · External Auditor: Management route: neither the lead nor another assigned auditor completes an engagement. |
+| View activity * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). · External Auditor: Only an engagement they are assigned to (the lead or another) while access is live; any other is 404. |
 
 ## 6. Approval and segregation of duties
 
-- Role separation by design: only the External Auditor drafts findings and raises information requests (auditor-only routes refuse every other role); only management (Company Admin or Owner) accepts or declines findings, answers requests, moves stages, grants and ends access. An auditor cannot create issues, advance stages, freeze populations or change PBC status.
+- Role separation by design: only an External Auditor assigned to the engagement (its lead or another assigned auditor) drafts findings and raises information requests (auditor-only routes refuse every other role); closing information requests and generating the engagement report stay with the lead auditor (owner decision 2026-12-06, item 8). Only management (Company Admin or Owner) accepts or declines findings, answers requests, moves stages, grants, revokes and ends access, and assigns or removes auditors. An auditor cannot create issues, advance stages, freeze populations, change PBC status or add a colleague.
 - One management decision is enough to accept or decline a finding (no second approver). Accepting creates the issue in the same unit of work; a declined finding needs a reason of at least 10 characters.
 - Undo of a stage move is limited to the person who made the move (compared by user id).
 - Completed engagements lock: every management route answers "This engagement is complete and locked." Accepted findings cannot be declined or re-linked.
 - Granting auditor access is a single-person decision (no four-eyes) by a Company Admin or Owner; it names one person by user id and expires by itself.
+- Firm membership alone grants nothing: an Auditor member who is not assigned to the engagement, even from the lead's firm, gets 404 on every auditor route and sees nothing of it. Assigning or removing an auditor is a single management decision, compared by user id, and recorded.
 
 ## 7. Delete and retention
 
@@ -221,15 +239,17 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Trigger | Who receives it | Channel |
 |---|---|---|
 | Auditor access granted | the named auditor | in-app |
-| Auditor access expired (System) | the auditor | in-app |
-| Engagement completed while access was live | the auditor | in-app |
-| Auditor access revoked | the auditor (that it ended, not why) | in-app |
-| Record shared or unshared while access is live | the auditor | in-app |
+| Auditor assigned to the engagement (owner decision 2026-12-06, item 8) | that auditor (with the lead's name and the end date) | in-app |
+| Assigned auditor removed | that auditor (that it ended, not why) | in-app |
+| Auditor access expired (System) | the lead and every assigned auditor | in-app |
+| Engagement completed while access was live | the lead and every assigned auditor | in-app |
+| Auditor access revoked | the lead and every assigned auditor (that it ended, not why) | in-app |
+| Record shared or unshared while access is live | the lead and every assigned auditor | in-app |
 | PBC request added with a member as owner (not the actor) | that member | in-app |
 | Information request raised; finding drafted | the engagement's creator only (createdById) | in-app |
 | Information request answered | the auditor who raised it | in-app |
 | Finding accepted into an issue, or declined | the drafting auditor | in-app |
-| Audit log period shared, replaced or no longer shared | the engagement's auditor, while their access is live | in-app |
+| Audit log period shared, replaced or no longer shared | the engagement's lead and assigned auditors, while their access is live | in-app |
 
 ## 9. Audit log events
 
@@ -239,9 +259,11 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 |---|---|---|
 | audit.created | engagement created | actor, actor id, time, target "AUD-nn name", category Audit, client address &lt;IP&gt;, chain number and hashes |
 | audit.auditor.access.granted | access granted | actor, time, target "AUD-nn name → auditor until date", &lt;IP&gt; |
-| audit.auditor.access.expired | access ran out (swept on the next request) | actor "System", address "system", target with auditor and end date |
-| audit.auditor.access.ended | completed while access was live | actor, time, target with reason and how |
-| audit.auditor.access.revoked | access revoked without completing the engagement (GAP-024) | actor, time, target with auditor, granted-until date, the stage it stays at and the reason, &lt;IP&gt; |
+| audit.auditor.access.expired | access ran out (swept on the next request) | actor "System", address "system", target with auditor and end date, and the assigned auditors whose access ended too |
+| audit.auditor.access.ended | completed while access was live | actor, time, target with reason and how, and the assigned auditors whose access ended too |
+| audit.auditor.access.revoked | access revoked without completing the engagement (GAP-024) | actor, time, target with auditor, granted-until date, the stage it stays at, the assigned auditors whose access ended too and the reason, &lt;IP&gt; |
+| audit.auditor.assigned | management assigns an auditor besides the lead (owner decision 2026-12-06, item 8) | actor, time, target "AUD-nn name: &lt;auditor&gt; assigned by &lt;manager&gt;, lead &lt;lead&gt;, access until &lt;date&gt;", category Audit, &lt;IP&gt;; Activity shows the engagement's assigned auditors |
+| audit.auditor.removed | management removes one assigned auditor | actor, time, target "AUD-nn name: &lt;auditor&gt; removed by &lt;manager&gt;; the lead and the other assigned auditors keep their access; reason: &lt;reason&gt;", category Audit, &lt;IP&gt; |
 | audit.shared.added / audit.shared.removed | a control, evidence item or policy shared or unshared | actor, time, kind and record id |
 | audit.populations.frozen | populations frozen | actor, time, engagement |
 | audit.stage.advanced / audit.stage.reverted | stage moved, completed or undone | actor, time, from → to, reason on completion |
@@ -259,10 +281,10 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 
 | Case | What happens |
 |---|---|
-| Owner leaves the company | Any other Company Admin or Owner keeps managing the engagement (no per-engagement owner check). Notices for new information requests and drafted findings go only to the engagement's creator, so they stop reaching anyone; the items still show on the page. Only the person who moved a stage can undo that move. If the external auditor's membership ends, they lose all access at their next request (membership is checked on every request). |
-| Role downgraded mid-workflow | The role is read from the membership on every request: a Company Admin or Owner downgraded to Risk Analyst or Employee loses the Audits module (403) at once. An auditor whose role changes loses the auditor-only routes and the auditor scope (auditorScope applies only to the Auditor role); their engagements stay assigned to their user id until the grant ends. |
-| Record reassigned | No route reassigns an engagement, its lead or a PBC owner. A live grant cannot move to another auditor ("Auditor access is already granted"). Management revokes it with a reason without completing the engagement (GAP-024) and then grants it to another auditor; after access expires or is revoked (engagement not complete) it can be granted again, to the same or another auditor. |
-| Plan limit reached | No plan limit applies. Fixed limits: access at most 180 days ahead; at most 500 shared records per kind per engagement; text fields clamped (name 120, scope 500, finding 500). |
+| Owner leaves the company | Any other Company Admin or Owner keeps managing the engagement (no per-engagement owner check). Notices for new information requests and drafted findings go only to the engagement's creator, so they stop reaching anyone; the items still show on the page. Only the person who moved a stage can undo that move. If an assigned auditor's membership ends (the lead's or another's), they lose all access at their next request (membership is checked on every request). |
+| Role downgraded mid-workflow | The role is read from the membership on every request: a Company Admin or Owner downgraded to Risk Analyst or Employee loses the Audits module (403) at once. An auditor whose role changes loses the auditor-only routes and the auditor scope (auditorScope applies only to the Auditor role); their engagements stay assigned to their user id until the grant ends or management removes them. |
+| Record reassigned | No route reassigns an engagement, its lead auditor or a PBC owner. A live grant cannot move to another auditor ("Auditor access is already granted"). While access is live management can assign more auditors and remove an assigned auditor (never the lead) with a reason (owner decision 2026-12-06, item 8). To change the lead, management revokes access with a reason without completing the engagement (GAP-024), which ends it for everyone, and then grants it to another auditor; a new grant starts with no assigned auditors. After access expires or is revoked (engagement not complete) it can be granted again, to the same or another auditor. |
+| Plan limit reached | No plan limit applies. Fixed limits: access at most 180 days ahead; at most 20 assigned auditors besides the lead; at most 500 shared records per kind per engagement; text fields clamped (name 120, scope 500, finding 500). |
 | File upload rejected | No uploads in this module (PBC and information requests are text; evidence files are uploaded in Evidence). |
 
 ## Questions this module must answer
@@ -273,19 +295,19 @@ A Company Admin or an Owner (POST ws/audits, manageBlock). Name is required; the
 
 **Who grants auditor access, with what scope and expiry?**
 
-A Company Admin or Owner (single decision, audited, no four-eyes). The grant names one active member who holds the Auditor role (by user id) and an end date that is a real calendar day, not in the past and at most 180 days ahead; access ends at the end of that day in the granter's time zone and is then ended by the System on the next audits request. It cannot be granted while access is already live or on a completed engagement. Scope: the engagement itself, its framework, and only the controls, evidence and policies management explicitly shares with it (at most 500 per kind).
+A Company Admin or Owner (single decision, audited, no four-eyes). The grant names one active member who holds the Auditor role (by user id) and an end date that is a real calendar day, not in the past and at most 180 days ahead; access ends at the end of that day in the granter's time zone and is then ended by the System on the next audits request. It cannot be granted while access is already live or on a completed engagement. Scope: the engagement itself, its framework, and only the controls, evidence and policies management explicitly shares with it (at most 500 per kind). Owner decision 2026-12-06 (item 8): while access is live, management may also assign more active members with the Auditor role to the engagement (at most 20 besides the lead); they share the lead's window and scope and have no date of their own.
 
 **Can the auditor see anything outside the scope?**
 
-Confirmed: no for engagement data and shared records. Another engagement answers 404 ("Audit not found") on every auditor route; in Frameworks, Controls (and tests), Evidence (and files) and Policies `scopeGuard` answers 404 for any record not shared with one of their live engagements, before any other check; lists are filtered; GET ws/members returns an empty list; Overview returns nothing; member ids are stripped from what they receive (names kept). Two things they do receive without a per-record choice: the engagement's draft report, and every risk register snapshot an admin takes while their access is live (full register content, names but no member ids) — see the gap on snapshots.
+Confirmed: no for engagement data and shared records. An engagement they are not assigned to (as its lead or as an assigned auditor) answers 404 ("Audit not found") on every auditor route, whatever firm they belong to; in Frameworks, Controls (and tests), Evidence (and files) and Policies `scopeGuard` answers 404 for any record not shared with one of their live engagements, before any other check; lists are filtered; GET ws/members returns an empty list; Overview returns nothing; member ids are stripped from what they receive (names kept). Two things they do receive without a per-record choice: the engagement's draft report, and every risk register snapshot an admin takes while their access is live (full register content, names but no member ids) — see the gap on snapshots.
 
 **How is evidence requested?**
 
-Two channels. (1) PBC requests: management (Admin/Owner) adds text requests with an owner and cycles their status Requested → Outstanding → Received; the owner gets an in-app notice. (2) Information requests: only the assigned External Auditor raises them while access is live; management responds (5+ characters); the auditor closes any request, management can close only answered ones. Neither carries files: the auditor sees evidence only when management shares the Evidence item. (3) Evidence requests (WS4): the auditor, or management, may ask a named person for evidence of a shared control, a requirement of the engagement's framework or (phase 4c follow-up) the engagement itself ("Q3 board minutes"); what is submitted for an engagement-level request is shared with the engagement automatically. An auditor's request that repeats an open one joins it as a co-requester.
+Two channels. (1) PBC requests: management (Admin/Owner) adds text requests with an owner and cycles their status Requested → Outstanding → Received; the owner gets an in-app notice. (2) Information requests: any External Auditor assigned to the engagement (the lead or another) raises them while access is live; management responds (5+ characters); the lead auditor closes any request, management can close only answered ones. Neither carries files: the auditor sees evidence only when management shares the Evidence item. (3) Evidence requests (WS4): an assigned auditor, or management, may ask a named person for evidence of a shared control, a requirement of the engagement's framework or (phase 4c follow-up) the engagement itself ("Q3 board minutes"); what is submitted for an engagement-level request is shared with the engagement automatically. An auditor's request that repeats an open one joins it as a co-requester.
 
 **Who drafts findings and who confirms them?**
 
-Only the External Auditor drafts (status Draft, severity and recommendation, 10+ character title). Only management (Company Admin or Owner) confirms: "Accept into issue" creates a real issue (owner = accepting manager, due in 14 days, source AUD/F) and sets the finding Open; "Decline" needs a reason of 10+ characters. Management can also create an issue from an Open finding not yet linked. Management cannot draft findings.
+Only an External Auditor assigned to the engagement (the lead or another assigned auditor) drafts (status Draft, severity and recommendation, 10+ character title). Only management (Company Admin or Owner) confirms: "Accept into issue" creates a real issue (owner = accepting manager, due in 14 days, source AUD/F) and sets the finding Open; "Decline" needs a reason of 10+ characters. Management can also create an issue from an Open finding not yet linked. Management cannot draft findings.
 
 **Are there management responses?**
 
@@ -297,25 +319,30 @@ Through the linked issue in Issues (owner, due date, tasks, root cause; closing 
 
 **How is an engagement closed?**
 
-A Company Admin or Owner advances to Complete (no live access) or uses "Complete & end auditor access". Refused while any drafted finding awaits a decision or any information request is Open; a reason of 10+ characters is required when findings are open or PBC items are not Received. Completion ends live access (auditor notified), closes answered requests, records the reason, and locks the engagement.
+A Company Admin or Owner advances to Complete (no live access) or uses "Complete & end auditor access". Refused while any drafted finding awaits a decision or any information request is Open; a reason of 10+ characters is required when findings are open or PBC items are not Received. Completion ends live access for the lead and every assigned auditor (each notified), closes answered requests, records the reason, and locks the engagement.
+
+**What stays with the lead auditor?**
+
+Owner decision 2026-12-06 (item 8): closing information requests and generating the engagement report (the draft report) stay with the engagement's lead auditor. Another assigned auditor is refused with "Only the engagement's lead auditor (&lt;name&gt;) closes information requests." or "... generates the engagement report." and the screen disables the button with the same words. Completing the engagement, accepting or declining findings, granting, revoking and ending access, and assigning or removing auditors stay with management (Company Admin or Owner) as before: the lead never completed an engagement.
 
 **Can auditors alter or delete evidence?**
 
-No. Evidence create, edit, new version, file upload, file removal and review are limited to Company Admin, Owner and Risk Analyst (`evidenceWriteBlock` / `evidenceReviewBlock`), deletion requests and approvals to Company Admins (four-eyes). An auditor may only read and download files of evidence shared with a live engagement of theirs (downloads are audited). In Audits itself the auditor can only raise/close information requests and draft findings; they cannot edit or withdraw a finding once drafted.
+No. Evidence create, edit, new version, file upload, file removal and review are limited to Company Admin, Owner and Risk Analyst (`evidenceWriteBlock` / `evidenceReviewBlock`), deletion requests and approvals to Company Admins (four-eyes). An auditor may only read and download files of evidence shared with a live engagement of theirs (downloads are audited). In Audits itself an assigned auditor can only raise information requests and draft findings (the lead also closes requests and generates the report); they cannot edit or withdraw a finding once drafted.
 
 ## In the demonstration build
 
 The public demonstration runs on synthetic data in the browser. Where it differs from production:
 
-- The demonstration identifies the assigned auditor by name ("External, &lt;name&gt;" lead) and filters in the browser; production compares user ids on the server.
+- The demonstration identifies the lead auditor ("External, &lt;name&gt;" lead) and the assigned auditors by name and filters in the browser; production compares user ids on the server.
 - Demo "Send to auditor" has no auditor picker or end date and just sets access to granted; production requires a named Auditor member and an end date within 180 days.
 - Demo blocks completion while any information request is not Closed (Answered counts as open); production blocks only Open requests and closes Answered ones with the engagement.
-- Demo lets only the auditor close an information request; production also lets management close an answered one.
+- Demo lets only the lead auditor close an information request; production also lets management close an answered one.
 - Demo issue from a finding is owned by the internal lead ("Due 14d" text); production creates a real issue owned by the accepting manager with a real due date.
 - Demo report is built in the browser and also written to the platform (admin) log; production builds it on the server and logs it in the company log only.
 - Risk snapshots shared with the auditor exist only in production.
 - GAP-071: the demonstration shares a period of its in-browser log the same way and reads it by the entries' calendar day; production compares instants from the start of the first day to the end of the last where the admin is.
 - The demonstration finds the finding by the issue it links to; production by the issue's source (AUD-nn/F-n) and the finding's issue id.
+- Owner decision 2026-12-06 (item 8): the demonstration assigns its Auditor personas by name, with the same rules and words as production; its lead still sees the engagement after access ends (as before), while an assigned auditor's assignment ends with the access.
 
 ## Known gaps
 

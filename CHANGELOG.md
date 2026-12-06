@@ -4,6 +4,14 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Audits: auditors assigned to an engagement besides its lead (owner decision 8)
+
+Owner approved (2026-12-06, item 8). An engagement keeps one lead auditor, the person named when auditor access is granted, and a Company Admin or Owner can now assign more members with the Auditor role to it while its access is live. Assigned auditors share the lead's access window and have no end date of their own. At most 20 can be assigned besides the lead. Each assignment and each removal is recorded (`audit.auditor.assigned`, `audit.auditor.removed`), and the auditor concerned is told in the app.
+
+Any assigned auditor can view the engagement and the records shared with it, raise information requests, request evidence, draft findings and read the shared audit log period, as the lead could before. Closing an information request and generating the engagement report stay with the lead. Another assigned auditor is refused with a message that names the lead, and the screen disables those buttons with the same words. Completing the engagement stays with management, as before. Being in the same firm grants nothing: an auditor who is not assigned to the engagement gets "Audit not found" and sees nothing of it, in Audits, in Activity and in the shared records.
+
+When the engagement's access ends by expiry, by revocation (GAP-024, which still needs a reason) or by completion, it ends for the lead and every assigned auditor, and all of them are told. Removing one assigned auditor needs a reason of at least 10 characters and ends only that auditor's access. The lead cannot be removed alone; to change the lead, management revokes access and grants it again. A new grant starts with no assigned auditors. The engagement page has a new "Assigned auditors" section with the lead and the team, and Activity shows the engagement's assigned auditors. The server and the demonstration build apply the same rules and messages (`src/lib/rulesWs.ts`). No migration: the team is kept on the engagement's record. Documented in the Audits workflow page, SOD_MATRIX (Audit rows) and CONTROLS ACC-21. Tests: unit `assignedAuditors.test.ts` (server and demonstration) and an end-to-end spec `e2e/api/assigned-auditors.api.spec.ts`.
+
 ### CI: the database tests run on Postgres 17, the version Supabase runs
 
 Owner approved (2026-12-06). The throwaway Postgres in the CI job `Typecheck, unit tests, build, audit` moves from 16.15 to **17.12** (`postgres:17.12`, pinned by digest), so the database tests run every migration on the same major version as staging and production. Migration 0031 showed why: it named a function parameter `json`, which Postgres 16 accepts and Postgres 17 refuses (JSON is a keyword there), and only the run on Supabase caught it. No application change, no migration, no dependency change.
