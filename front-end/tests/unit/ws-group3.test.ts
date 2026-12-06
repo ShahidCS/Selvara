@@ -122,15 +122,15 @@ describe("risk register", () => {
     expect(log("risk.closed")[0].target).toBe("RK-01 — Vendor removed");
   });
 
-  it("ladder acceptance below 15: authority rank, segregation, expiry, invalidation on re-scoring, and the expiry job", async () => {
+  it("acceptance at 15 or less: named as the recorder and role, segregation, expiry, invalidation on re-scoring, and the expiry job (Expired)", async () => {
     const { jordan, casey, ana, owen } = await team();
     await call("POST", "ws/risks", { title: "Shadow IT tools", ownerId: owen.id, l: 3, i: 3, rl: 2, ri: 3 }, ana.cookie); // residual 6 Medium
-    expect((await call("POST", "ws/risks/RK-01/accept", { by: "Department head", why: "Within appetite" }, ana.cookie)).body).toEqual({ error: "Segregation of duties: you own, edited or submitted this risk, so a different person must record its acceptance." });
-    expect((await call("POST", "ws/risks/RK-01/accept", { by: "Risk owner", why: "Within appetite" }, jordan.cookie)).body).toEqual({ error: "Residual rating needs at least Department head to accept." });
-    expect((await call("POST", "ws/risks/RK-01/accept", { by: "Board / CEO", why: "Within appetite" }, jordan.cookie)).status).toBe(400);
-    expect((await call("POST", "ws/risks/RK-01/accept", { by: "CISO", why: "Within appetite", until: day(400) }, jordan.cookie)).status).toBe(400);
-    expect((await call("POST", "ws/risks/RK-01/accept", { by: "CISO", why: "Within appetite", until: day(30) }, jordan.cookie)).status).toBe(200);
-    expect(await riskOf(ana.cookie, "RK-01")).toMatchObject({ status: "Accepted", treat: "Accept", acceptance: { by: "CISO" } });
+    expect((await call("POST", "ws/risks/RK-01/accept", { why: "Within appetite" }, ana.cookie)).body).toEqual({ error: "Segregation of duties: you own, edited or submitted this risk, so a different person must record its acceptance." });
+    expect((await call("POST", "ws/risks/RK-01/accept", { why: "Within appetite", until: day(400) }, jordan.cookie)).status).toBe(400);
+    // GAP-034: a ladder title sent by the client is ignored; the acceptance names the recorder and their app role, the title is what the band requires
+    expect((await call("POST", "ws/risks/RK-01/accept", { by: "Board / CEO", why: "Within appetite", until: day(30) }, jordan.cookie)).status).toBe(200);
+    expect(await riskOf(ana.cookie, "RK-01")).toMatchObject({ status: "Accepted", treat: "Accept", acceptance: { by: "Jordan Avery, Company Admin", recordedBy: "Jordan Avery", recordedRole: "Company Admin", required: "Department head" } });
+    expect(log("risk.accepted").at(-1)!.target).toBe("RK-01 — Jordan Avery, Company Admin (residual 6, band requires Department head)");
     expect((await call("POST", "ws/risks/RK-01/close", {}, casey.cookie)).body).toEqual({ error: "Reopen the accepted risk before closing it." });
     // residual moves into High: the acceptance no longer holds
     // 2x5 = 10 is still Medium: the acceptance holds; 3x5 = 15 is High: it no longer does
@@ -146,10 +146,13 @@ describe("risk register", () => {
     await risks(ana.cookie); await risks(ana.cookie);
     expect(log("risk.acceptance.expired").length).toBe(1); expect(log("risk.acceptance.expired")[0].actor).toBe("System");
     expect(store.notices.some((n) => n.userId === owen.id && /acceptance of risk RK-01/.test(n.text))).toBe(true);
+    // GAP-033: the risk is Expired (open again), keeps its treatment and the expired acceptance; it is neither submitted nor closed as it stands
+    expect(await riskOf(ana.cookie, "RK-01")).toMatchObject({ status: "Expired", treat: "Accept", acceptance: { expiredLogged: true } });
+    expect((await call("POST", "ws/risks/RK-01/close", {}, casey.cookie)).body).toEqual({ error: "The acceptance of this risk expired. Reopen it before closing it." });
     const w = body<{ tasks: { title: string; kind: string }[] }>(await call("GET", "ws/data/actionable", {}, owen.cookie));
     expect(w.tasks.some((x) => /acceptance expired/.test(x.title) && x.kind === "risk-followup")).toBe(true);
     expect((await call("POST", "ws/risks/RK-01/reopen", { reason: "Expired, re-assess" }, casey.cookie)).status).toBe(200);
-    expect((await riskOf(ana.cookie, "RK-01")).invalidatedAcceptance).toBeTruthy();
+    expect(await riskOf(ana.cookie, "RK-01")).toMatchObject({ status: "Open", treat: "Mitigate", invalidatedAcceptance: { invalidatedReason: `expired on ${day(-2)}; reopened: Expired, re-assess` } });
   });
 
   it("A6: the scores are saved together with an explicit save, the saver is the last editor, and Undo restores only scores nobody changed since", async () => {

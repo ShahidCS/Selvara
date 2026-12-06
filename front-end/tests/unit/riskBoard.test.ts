@@ -4,6 +4,7 @@ import { acceptRisk } from "@/features/risk/services/risks";
 import { approvals, approve } from "@/lib/approvals";
 import { DATA } from "@/lib/data";
 import { appStore } from "@/lib/store";
+import { getActor } from "@/lib/sod";
 
 const NOW = new Date("2026-11-08T12:00:00Z");
 const good = { ref: "BRD-2026-04", date: "2026-10-14", body: BOARD_BODIES[0], minutes: "Minutes 2026-10-14 item 5" };
@@ -76,24 +77,27 @@ describe("acceptRisk at the Board threshold", () => {
   const until = () => isoShift(200);
   beforeEach(() => { appStore.set({ role: "admin" }); approvals.set({ list: [] }); });
 
-  it("residual 15 (5x3) is accepted through the authority ladder, effective immediately", async () => {
+  it("residual 15 (5x3) is accepted at once, named as the recorder and their role (GAP-034)", async () => {
     const id = risk("RK-T15", 5, 3);
-    const res = await acceptRisk(id, { by: "CISO", why: "Within tolerance after compensating controls", until: until(), comp: "Monitoring" });
+    const res = await acceptRisk(id, { why: "Within tolerance after compensating controls", until: until(), comp: "Monitoring" });
     expect(res.msg).toBeUndefined();
     expect(res.ok).toBe(true);
     expect(res.pending).toBe(false);
-    expect(DATA.risks.find((r) => r.id === id)?.status).toBe("Accepted");
+    const r = DATA.risks.find((x) => x.id === id);
+    expect(r?.status).toBe("Accepted");
+    expect(r?.acceptance).toMatchObject({ by: `${getActor().name}, Company Admin`, recordedRole: "Company Admin", required: "CISO" });
   });
 
-  it("residual 15 cannot be accepted by the Board / CEO rung", async () => {
+  it("residual 15 (High) is beyond an analyst's limit, whatever authority the form once named (GAP-034)", async () => {
     const id = risk("RK-T15B", 5, 3);
-    const res = await acceptRisk(id, { by: "Board / CEO", why: "Within tolerance after compensating controls", until: until(), comp: "" });
-    expect(res.ok).toBe(false);
+    appStore.set({ role: "analyst" });
+    await expect(acceptRisk(id, { why: "Within tolerance after compensating controls", until: until(), comp: "" })).rejects.toThrow(/High residual is accepted by an owner or admin/);
+    expect(DATA.risks.find((x) => x.id === id)?.status).toBe("Open");
   });
 
   it("residual 16 (4x4) without Board evidence is refused", async () => {
     const id = risk("RK-T16", 4, 4);
-    const res = await acceptRisk(id, { by: "Board / CEO", why: "Accepting this residual risk deliberately", until: until(), comp: "" });
+    const res = await acceptRisk(id, { why: "Accepting this residual risk deliberately", until: until(), comp: "" });
     expect(res.ok).toBe(false);
     expect(res.msg).toMatch(/Board approval evidence/);
     expect(DATA.risks.find((r) => r.id === id)?.status).toBe("Open");
@@ -101,7 +105,7 @@ describe("acceptRisk at the Board threshold", () => {
 
   it("residual 16 with valid evidence becomes pending and needs a second person to verify", async () => {
     const id = risk("RK-T16B", 4, 4);
-    const res = await acceptRisk(id, { by: "Board / CEO", why: "Accepting this residual risk deliberately", until: until(), comp: "", board: evidence() });
+    const res = await acceptRisk(id, { why: "Accepting this residual risk deliberately", until: until(), comp: "", board: evidence() });
     expect(res.msg).toBeUndefined();
     expect(res.ok).toBe(true);
     expect(res.pending).toBe(true);
@@ -114,14 +118,14 @@ describe("acceptRisk at the Board threshold", () => {
 
   it("residual 16 with stale (>90 day) evidence is refused", async () => {
     const id = risk("RK-T16C", 4, 4);
-    const res = await acceptRisk(id, { by: "Board / CEO", why: "Accepting this residual risk deliberately", until: until(), comp: "", board: { ...evidence(), date: isoShift(-120) } });
+    const res = await acceptRisk(id, { why: "Accepting this residual risk deliberately", until: until(), comp: "", board: { ...evidence(), date: isoShift(-120) } });
     expect(res.ok).toBe(false);
     expect(res.msg).toMatch(/older than 90 days/);
   });
 
   it("residual 16 refuses an acceptance expiry beyond 12 months", async () => {
     const id = risk("RK-T16D", 4, 4);
-    const res = await acceptRisk(id, { by: "Board / CEO", why: "Accepting this residual risk deliberately", until: isoShift(400), comp: "", board: evidence() });
+    const res = await acceptRisk(id, { why: "Accepting this residual risk deliberately", until: isoShift(400), comp: "", board: evidence() });
     expect(res.ok).toBe(false);
     expect(res.msg).toMatch(/12 months/);
   });
@@ -129,6 +133,6 @@ describe("acceptRisk at the Board threshold", () => {
   it("residual 16 can only be recorded by an admin", async () => {
     const id = risk("RK-T16E", 4, 4);
     appStore.set({ role: "owner" });
-    await expect(acceptRisk(id, { by: "Board / CEO", why: "Accepting this residual risk deliberately", until: until(), comp: "", board: evidence() })).rejects.toThrow(/Not permitted/);
+    await expect(acceptRisk(id, { why: "Accepting this residual risk deliberately", until: until(), comp: "", board: evidence() })).rejects.toThrow(/Not permitted/);
   });
 });

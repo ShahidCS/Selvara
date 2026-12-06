@@ -341,8 +341,8 @@ describe("paging phase 1b: uniqueness and one-open rules see record #5,001", () 
     await call("GET", "ws/data/risk", {}, jordan.cookie);
     expect(dataOf<{ pendingAcceptance?: unknown }>("risk", "RK-PEND").pendingAcceptance).toBeUndefined(); // its request does not exist: withdrawn
     expect(log("risk.board-evidence.withdrawn").map((e) => e.target)).toEqual(["RK-PEND — Board ref BRD-7, approval 00000000-0000-4000-8000-0000000000ff"]);
-    expect(dataOf<{ acceptance: { expiredLogged?: boolean } }>("risk", "RK-ACC").acceptance.expiredLogged).toBe(true);
-    expect(log("risk.acceptance.expired").map((e) => e.target)).toEqual(["RK-ACC: accepted by Owen Hart until 2026-12-31"]);
+    expect(dataOf<{ status: string; acceptance: { expiredLogged?: boolean } }>("risk", "RK-ACC")).toMatchObject({ status: "Expired", acceptance: { expiredLogged: true } }); // GAP-033
+    expect(log("risk.acceptance.expired").map((e) => e.target)).toEqual(["RK-ACC: accepted by Owen Hart until 2026-12-31; status Expired"]);
   });
   it("policies: the acknowledgement reminder skips acknowledgement #5,001; an emergency change on policy #5,001 lapses", async () => {
     const jordan = await member("jordan@acme.example", "admin", "Jordan Avery"); const priya = await member("priya@acme.example", "employee", "Priya Nair");

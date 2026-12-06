@@ -4,6 +4,7 @@
  * No app state is imported here, so the data loader can use it without an import cycle. lib/risk.ts re-exports everything for the modules. */
 import refs from "@/data/riskRef.json";
 import { nowStamp } from "./format";
+import { riskStatusNow } from "./rulesWs";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
@@ -11,6 +12,7 @@ const PRODUCTION = (process.env.NEXT_PUBLIC_API_MODE || "mock") === "http"; // p
 
 /** The fields the scoring helpers read (the risk register rows themselves are untyped seed data). */
 type RiskRow = { status?: string; l: number; i: number; cl?: number; ci?: number; rl: number; ri: number };
+/** Open: not Accepted or Closed. An Expired risk (its acceptance ran out, GAP-033) is open again. */
 export const riskOpen = (r: RiskRow) => r.status !== "Accepted" && r.status !== "Closed";
 export const sInh = (r: RiskRow) => r.l * r.i;
 export const sCur = (r: RiskRow) => (r.cl || r.l) * (r.ci || r.i);
@@ -58,7 +60,12 @@ export function riskNorm(r: any) {
     /* source threw RangeError on an unparsable date; fall back to today instead */
     const base = Number.isNaN(t) ? Date.now() : t;
     const until = new Date(base + 300 * 864e5).toISOString().slice(0, 10);
-    r.acceptance = { by: need, at: r.reviewed || todayIso(), until, note: "Residual within appetite; accepted by management pending next annual review.", comp: "Monitored under continuity and third-party controls." };
+    r.acceptance = { by: need, at: r.reviewed || todayIso(), until, note: "Residual within appetite; accepted by management pending next annual review.", comp: "Monitored under continuity and third-party controls.", required: need };
+  }
+  /* GAP-033: an acceptance past its date makes the risk Expired (the server's sweep does the same and audits it) */
+  if (riskStatusNow(r, todayIso()) === "Expired") {
+    r.status = "Expired"; if (r.acceptance) r.acceptance.expiredLogged = true;
+    r.history.push({ ts: todayIso(), by: "System", a: `Acceptance expired on ${r.acceptance?.until}; the risk is Expired: accept it again or reopen it` });
   }
   r._n = true;
 }

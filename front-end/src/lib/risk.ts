@@ -35,7 +35,10 @@ export const riskRatingOf = (r: any): BandName => rband(sCur(r)).name;
 export const ACCEPT_RANK = refs.ACCEPT_RANK as Record<string, number>;
 export const RISK_CATS = ["Technology", "People", "Third party", "AI", "Operational", "Compliance", "AML"];
 export const RISK_TREATS = ["Mitigate", "Transfer", "Accept", "Avoid"];
-export const RISK_STATUSES = ["Open", "In review", "Accepted", "Closed"];
+/** GAP-031: the treatments a new risk can start with; Accept is set only by the acceptance workflow. */
+export const RISK_NEW_TREATS = RISK_TREATS.filter((t) => t !== "Accept");
+/** GAP-033: Expired is an acceptance that ran out (it counts as open, like In review). */
+export const RISK_STATUSES = ["Open", "In review", "Accepted", "Expired", "Closed"];
 export const RISK_SCORE_FIELDS = ["l", "i", "cl", "ci", "rl", "ri"];
 
 const PRODUCTION = (process.env.NEXT_PUBLIC_API_MODE || "mock") === "http"; // production fills these from the server (services/ws.ts)
