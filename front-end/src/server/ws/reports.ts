@@ -1,12 +1,15 @@
 /* Server-only. Reports on the server (production programme group 3; inventory group 3, section 5): the catalogue of report packs, generated on
    demand from the company's own records (draft, for review before distribution), and distribution schedules. A schedule to people inside the
    company saves at once; any recipient outside it (not a known internal group and not an address on the company's own email domains) needs a
-   different admin's approval (four-eyes request `report.distribution`) before the schedule exists. Deliberate differences from the
+   different admin's approval (four-eyes request `report.distribution`) before the schedule exists. The company's own email domains are only the
+   verified ones (GAP-092): a Company Admin asks, a different Company Admin approves (four-eyes request `report.domain`); removing one is
+   immediate. A schedule sent inside the company is re-checked against them as they are now, and one whose recipients are no longer all inside
+   is held (`held`), never sent. Deliberate differences from the
    demonstration, decided for production: generation produces the real pack (CSV or text) from the records, not a placeholder; the pack name and
    frequency are checked; replacing or removing a schedule that sends outside the company needs a reason and is audited; schedules have ids;
    public mail providers never count as the company's domain. Delivery is off until email is configured (programme group 8): "Next" says so. */
 import { approvalBlock, reasonBlock } from "@/lib/rules";
-import { REPORT_CATALOGUE, REPORT_DIST_TTL_H, REPORT_FREQS, externalRecipientsOf, isoDayOf, issueDueText, recipientsBlock, reportRoleBlock, riskStatusNow } from "@/lib/rulesWs";
+import { COMPANY_DOMAIN_MAX, REPORT_CATALOGUE, REPORT_DIST_TTL_H, REPORT_FREQS, companyDomainBlock, externalRecipientsOf, heldRecipientsOf, isoDayOf, issueDueText, normalDomain, recipientsBlock, reportDomainBlock, reportRoleBlock, riskStatusNow } from "@/lib/rulesWs";
 import type { Deps } from "../types";
 import type { Control } from "./assurance";
 import type { Issue } from "./issues";
@@ -18,20 +21,19 @@ import { pendingOf } from "./foureyes";
 import type { Actor, WsTx } from "./store";
 
 export interface Schedule { id: string; name: string; freq: string; detail: string; recip: string; next: string; external: boolean; approvedBy?: string; approvalId?: string; by: string; byId: string; at: number }
-export const REPORT_KINDS = ["report.distribution"];
-const PUBLIC_MAIL = new Set(["gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "yahoo.com", "icloud.com", "me.com", "aol.com", "proton.me", "protonmail.com", "gmx.com", "zoho.com", "mail.com"]);
+export const REPORT_KINDS = ["report.distribution", "report.domain"];
+/** GAP-092: one record per company holds its verified email domains. */
+export interface CompanyDomain { domain: string; requestedBy: string; approvedBy: string; approvalId: string; at: number }
+const DOMAINS_KIND = "report-domains"; const DOMAINS_ID = "domains";
 const NOT_SENT = "Not sent until email is set up";
 const cell = (v: unknown) => { let s = String(v ?? ""); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 const csv = (head: string[], rows: unknown[][]) => [head, ...rows].map((r) => r.map(cell).join(",")).join("\r\n");
 
-/** Roles of the company's own people. External Auditors, Vendor Contacts and Trust Center visitors are members too, but their domains (an audit
- *  firm's, a vendor's) are outside the company: a pack sent there needs a second admin's approval. */
-const INTERNAL_ROLES = new Set(["admin", "owner", "analyst", "employee"]);
-/** The company's own email domains (from its internal members' addresses; public mail providers excluded). */
-async function ownDomains(d: Deps, a: Actor) {
-  const ms = (await d.dir.members(a.tenantId, a.id, "Active")).filter((m) => INTERNAL_ROLES.has(m.role));
-  return new Set(ms.map((m) => m.email.split("@")[1]?.toLowerCase()).filter((x): x is string => !!x && !PUBLIC_MAIL.has(x)));
-}
+/** The company's own email domains: only those a different Company Admin verified (GAP-092). Before, they were read from the addresses of
+ *  members with internal roles, so one admin could make an outside domain internal by changing a member's role. None verified: every
+ *  address is outside the company (deny by default); the known internal groups still are inside. */
+async function domainsRec(t: WsTx) { return t.get<{ list: CompanyDomain[] }>(DOMAINS_KIND, DOMAINS_ID); }
+export async function verifiedDomains(t: WsTx): Promise<Set<string>> { return new Set(((await domainsRec(t))?.data.list ?? []).map((x) => x.domain)); }
 /** One report pack, built from the company's records. */
 async function generate(t: WsTx, name: string): Promise<{ fileName: string; type: string; content: string }> {
   const stamp = new Date(t.now).toISOString().slice(0, 16).replace("T", " ") + " UTC"; const today = isoDayOf(t.now);
@@ -82,7 +84,10 @@ export function reportRoutes(h: WsHelpers) {
     const names = namesOf(await membersOf(d, c.actor)); // read before the unit of work (connGuard.ts)
     return ok(await tx(d, c, async (t) => {
       await sweepApprovals(t, REPORT_KINDS);
-      return { reports: REPORT_CATALOGUE, schedules: (await t.list<Schedule>("report-schedule")).map((x) => x.data).reverse(), approvals: await approvalsView(t, REPORT_KINDS, names) };
+      const domains = (await domainsRec(t))?.data.list ?? []; const verified = new Set(domains.map((x) => x.domain));
+      // GAP-092: re-checked as the domains are now; a held schedule is never sent
+      const schedules = (await t.list<Schedule>("report-schedule")).map((x) => x.data).reverse().map((x) => { const held = heldRecipientsOf(x, verified); return held.length ? { ...x, held } : x; });
+      return { reports: REPORT_CATALOGUE, schedules, domains, approvals: await approvalsView(t, REPORT_KINDS, names) };
     }));
   });
   const gen = wsRoute(h, "reports", async (d, r, c) => {
@@ -96,9 +101,9 @@ export function reportRoutes(h: WsHelpers) {
     const freq = str(r.body.freq, 20); if (!(REPORT_FREQS as readonly string[]).includes(freq)) invalid("Choose a frequency.");
     const detail = freq === "On demand" ? "" : txt(r.body.detail, 120); if (freq === "Custom" && !detail) invalid("Describe the custom schedule.");
     const recip = txt(r.body.recip, 300); const noRecip = recipientsBlock(recip); if (noRecip) invalid(noRecip); const why = txt(r.body.reason, 300);
-    const ext = externalRecipientsOf(recip, await ownDomains(d, c.actor));
     return tx(d, c, async (t) => {
       await sweepApprovals(t, REPORT_KINDS);
+      const ext = externalRecipientsOf(recip, await verifiedDomains(t)); // GAP-092: read in the same unit of work as the save
       const existing = (await t.list<Schedule>("report-schedule")).find((x) => x.data.name === name);
       if (!ext.length) {
         if (existing?.data.external) { const bad = reasonBlock(why); if (bad) invalid("This pack is sent outside the company today. " + bad.replace("Give", "give")); }
@@ -107,7 +112,7 @@ export function reportRoutes(h: WsHelpers) {
         await t.audit("report.scheduled", `${name} · ${freq}${detail ? ` (${detail})` : ""}${existing?.data.external ? `; replaces external distribution; reason: ${why}` : ""}`, "System");
         return ok({ rec, pending: false });
       }
-      if ((await pendingOf(t, REPORT_KINDS)).some((a) => a.payload.name === name)) invalid("A schedule for this pack is already awaiting approval.");
+      if ((await pendingOf(t, ["report.distribution"])).some((a) => a.payload.name === name)) invalid("A schedule for this pack is already awaiting approval.");
       const rec = { name, freq, detail, recip };
       await t.request({ kind: "report.distribution", title: `Schedule external distribution of "${name.slice(0, 80)}" (${freq}) to ${ext.join(", ").slice(0, 120)}`, subject: name,
         payload: { name, rec, external: ext }, needs: 1, approverRoles: ["admin"], forbid: [], ttlMs: REPORT_DIST_TTL_H * 3600_000 });
@@ -126,7 +131,38 @@ export function reportRoutes(h: WsHelpers) {
       return ok(rec.data);
     });
   });
-  /** A decision on an external distribution (approve, reject, withdraw). Approving creates or replaces the schedule. */
+  /** GAP-092: a Company Admin asks to verify a company email domain; a different Company Admin approves it (four-eyes request `report.domain`). */
+  const domainAsk = wsRoute(h, "reports", async (d, r, c) => {
+    refuse(reportDomainBlock(c.actor.role));
+    const domain = normalDomain(r.body.domain); const no = companyDomainBlock(domain); if (no) invalid(no);
+    return tx(d, c, async (t) => {
+      await sweepApprovals(t, REPORT_KINDS);
+      const list = (await domainsRec(t))?.data.list ?? [];
+      if (list.some((x) => x.domain === domain)) invalid(`${domain} is already a verified company domain.`);
+      if (list.length >= COMPANY_DOMAIN_MAX) invalid(`A company has at most ${COMPANY_DOMAIN_MAX} verified domains. Remove one first.`);
+      if ((await pendingOf(t, ["report.domain"])).some((a) => a.payload.domain === domain)) invalid(`${domain} is already awaiting verification.`);
+      await t.request({ kind: "report.domain", title: `Verify ${domain} as a company email domain`, subject: domain, payload: { domain }, needs: 1,
+        approverRoles: ["admin"], forbid: [], ttlMs: REPORT_DIST_TTL_H * 3600_000 });
+      await t.audit("report.domain.requested", `${domain} (a different Company Admin must approve it)`, "System");
+      return ok({ domain, pending: true });
+    });
+  });
+  /** GAP-092: removing a verified domain is immediate (it only makes more recipients external). Schedules that send there are held, not sent. */
+  const domainRemove = wsRoute(h, "reports", async (d, r, c) => {
+    refuse(reportDomainBlock(c.actor.role));
+    const domain = normalDomain(r.body.domain); const why = txt(r.body.reason, 300); const bad = reasonBlock(why); if (bad) invalid(bad);
+    return tx(d, c, async (t) => {
+      const rec = await domainsRec(t); const list = rec?.data.list ?? [];
+      if (!rec || !list.some((x) => x.domain === domain)) missing("Verified domain");
+      const next = list.filter((x) => x.domain !== domain);
+      await t.update(DOMAINS_KIND, DOMAINS_ID, { list: next }, rec!.version);
+      const verified = new Set(next.map((x) => x.domain));
+      const held = (await t.list<Schedule>("report-schedule")).filter((x) => heldRecipientsOf(x.data, verified).length).map((x) => x.data.name);
+      await t.audit("report.domain.removed", `${domain}; reason: ${why}${held.length ? `; held until scheduled again: ${held.join(", ").slice(0, 200)}` : ""}`, "System");
+      return ok({ domain, held });
+    });
+  });
+  /** A decision on an external distribution or a company domain (approve, reject, withdraw). Approving a distribution creates or replaces the schedule. */
   const decide = wsRoute(h, "reports", async (d, r, c) => {
     const me = c.actor; const decision = r.path[3];
     if (!["approve", "reject", "withdraw"].includes(decision)) missing("Action");
@@ -136,12 +172,25 @@ export function reportRoutes(h: WsHelpers) {
       if (decision === "withdraw") {
         if (a.requestedBy !== me.id) refuse("Only the requester can withdraw a request.");
         if (a.status !== "Pending") invalid(`Request is ${a.status.toLowerCase()}.`);
-        await t.setApproval(a.id, "Withdrawn"); await t.audit("approval.report.distribution.withdrawn", `${a.title} (${a.id})`, "Approval");
+        await t.setApproval(a.id, "Withdrawn"); await t.audit(`approval.${a.kind}.withdrawn`, `${a.title} (${a.id})`, "Approval");
         return ok({ status: "Withdrawn" });
       }
       refuse(approvalBlock({ key: me.id, base: me.role }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) }, t.now));
       const reason = txt(r.body.reason, 300); const bad = reasonBlock(reason); if (bad) invalid(bad);
-      if (decision === "reject") { await t.setApproval(a.id, "Rejected", reason); await t.audit("approval.report.distribution.rejected", `${a.title} (${a.id}); reason: ${reason}`, "Approval"); return ok({ status: "Rejected" }); }
+      if (decision === "reject") { await t.setApproval(a.id, "Rejected", reason); await t.audit(`approval.${a.kind}.rejected`, `${a.title} (${a.id}); reason: ${reason}`, "Approval"); return ok({ status: "Rejected" }); }
+      if (a.kind === "report.domain") { // GAP-092: a different Company Admin verifies the domain; checked again as things are now
+        const domain = normalDomain(a.payload.domain); const no = companyDomainBlock(domain); if (no) invalid("Domain request is invalid.");
+        const rec = await domainsRec(t); const list = rec?.data.list ?? [];
+        if (list.some((x) => x.domain === domain)) invalid(`${domain} is already a verified company domain.`);
+        if (list.length >= COMPANY_DOMAIN_MAX) invalid(`A company has at most ${COMPANY_DOMAIN_MAX} verified domains. Remove one first.`);
+        await t.vote(a.id, reason); await t.setApproval(a.id, "Approved", reason);
+        await t.audit("approval.report.domain.approved", `${a.title} (${a.id}); reason: ${reason}`, "Approval");
+        const next = [...list, { domain, requestedBy: a.requestedByName, approvedBy: me.name, approvalId: a.id, at: t.now }];
+        if (rec) await t.update(DOMAINS_KIND, DOMAINS_ID, { list: next }, rec.version); else await t.insert(DOMAINS_KIND, DOMAINS_ID, { list: next });
+        await t.audit("report.domain.verified", `${domain} (requested by ${a.requestedByName}; approved by ${me.name})`, "System");
+        await t.notify(a.requestedBy, `${me.name} verified ${domain} as a company email domain.`, "/ws/reports");
+        return ok({ status: "Approved" });
+      }
       const p = a.payload.rec as { name?: string; freq?: string; detail?: string; recip?: string } | undefined;
       if (!p || typeof p.name !== "string" || !REPORT_CATALOGUE.some((x) => x.name === p.name) || !(REPORT_FREQS as readonly string[]).includes(String(p.freq))) invalid("Schedule request is invalid.");
       await t.vote(a.id, reason); await t.setApproval(a.id, "Approved", reason);
@@ -156,5 +205,6 @@ export function reportRoutes(h: WsHelpers) {
       return ok({ status: "Approved" });
     });
   });
-  return { "GET ws/data/reports": data, "POST ws/reports/generate": gen, "POST ws/reports/schedules": schedule, "POST ws/reports/schedules/:id/delete": remove, "POST ws/report-approvals/:id/:decision": decide };
+  return { "GET ws/data/reports": data, "POST ws/reports/generate": gen, "POST ws/reports/schedules": schedule, "POST ws/reports/schedules/:id/delete": remove, "POST ws/report-approvals/:id/:decision": decide,
+    "POST ws/reports/domains": domainAsk, "POST ws/reports/domains/remove": domainRemove };
 }

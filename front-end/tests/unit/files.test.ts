@@ -261,7 +261,7 @@ describe("WS2: vendor portal files", () => {
   const PDF = enc("%PDF-1.7\n1 0 obj<<>>endobj\n");
   async function portal() {
     const jordan = await member("jordan@acme.example", "admin", "Jordan Avery");
-    await call("POST", "ws/vendors", { name: "Example Vendor Ltd", cat: "Cloud", tier: "High" }, jordan.c);
+    await call("POST", "ws/vendors", { name: "Example Vendor Ltd", cat: "Cloud", tier: "High", data: false }, jordan.c);
     const vendorId = body<{ vendors: { id: string }[] }>(await call("GET", "ws/data/vendors", {}, jordan.c)).vendors[0].id;
     const s = body<{ id: string }>(await call("POST", `ws/vendors/${vendorId}/questionnaire/email`, { email: "contact@vendor.example" }, jordan.c));
     const token = /#t=([A-Za-z0-9_-]+)/.exec(sent[sent.length - 1].text)![1];

@@ -7,12 +7,12 @@ import { metrics } from "@/lib/metrics";
 import { safeFileName } from "@/lib/security";
 import { bumpData, useApp, useData } from "@/lib/store";
 import { hasRole } from "@/lib/sod";
-import { SCHED_PACKS } from "@/lib/trustData";
+import { COMPANY_DOMAINS, SCHED_PACKS } from "@/lib/trustData";
 import * as svc from "@/features/reports/services/reports";
 import { ApprovalsPanel, attempt } from "@/components/kit/sodKit";
 import { AskPanel } from "@/components/kit/AskPanel";
 import { fwAssessed, fwReadiness, NOT_ASSESSED, readinessRows } from "@/lib/frameworks";
-import { ConfirmRemoveSchedule, RemoveScheduleForm, ScheduleForm } from "./ReportLayers";
+import { ConfirmRemoveSchedule, DomainRemoveForm, DomainRequestForm, RemoveScheduleForm, ScheduleForm } from "./ReportLayers";
 import { API_ON } from "@/lib/rbac";
 import { DEMO_RISE, PERIODS, demoIssueFlow, demoSeries, periodRange, periodTicks, periodVs, setPeriod, usePeriod } from "@/lib/period";
 
@@ -41,6 +41,9 @@ export default function ReportsModule() {
   const L = useLayer();
   const can = hasRole(useApp((s) => s.role), "admin", "owner");
   const why = can ? undefined : "Only admin or owner can schedule or generate reports.";
+  /** GAP-092: verified company domains are a Company Admin's, and a different Company Admin approves each one. */
+  const canDomains = hasRole(useApp((s) => s.role), "admin");
+  const domainsWhy = canDomains ? undefined : "Only a Company Admin can verify or remove a company email domain.";
   const M = metrics();
   // R34: one period for the whole page. The demonstration draws synthetic history ending at today's figure; production has no stored history
   // yet, so it shows today's figures and the charts that need history say so (nothing is invented).
@@ -98,7 +101,7 @@ export default function ReportsModule() {
               : <Empty compact icon="frameworks" title="No frameworks are in scope yet" />}
               {fws.length > FW_SHOWN ? <p className="chart-note">{fws.length - FW_SHOWN} more framework{fws.length - FW_SHOWN === 1 ? "" : "s"}, {fws.slice(FW_SHOWN).filter((f) => f.assessed && f.value >= TARGET).length} at or above target. See Frameworks for all.</p> : null}</div></div>
         </CardGrid>
-        <ApprovalsPanel prefix="report." title="External distribution awaiting a different admin" />
+        <ApprovalsPanel prefix="report." title="External distribution and company domains awaiting a different admin" />
         <div><AskPanel title="Ask about this report" facts={reportFacts(M)}
           suggestions={["Which framework is furthest behind?", "What should we fix before the next audit?", "Summarise this for the board"]} /></div>
         <div>
@@ -108,7 +111,8 @@ export default function ReportsModule() {
                 {!SCHED_PACKS.length ? <tr><td colSpan={4} style={{ color: "var(--muted)" }}>No packs are scheduled yet.</td></tr> : null}
                 {SCHED_PACKS.map((r, i) => (
                   <tr key={r.id ?? i}>
-                    <td><div className="strong">{r.name}</div><div style={{ fontSize: ".75rem", color: "var(--muted)" }}>To {r.recip}</div>{r.external ? <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>External · approved{r.approvedBy ? " by " + r.approvedBy : ""}</div> : null}</td>
+                    <td><div className="strong">{r.name}</div><div style={{ fontSize: ".75rem", color: "var(--muted)" }}>To {r.recip}</div>{r.external ? <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>External · approved{r.approvedBy ? " by " + r.approvedBy : ""}</div> : null}
+                      {r.held?.length ? <div className="field help" style={{ margin: "4px 0 0", display: "flex", gap: 4, alignItems: "flex-start", color: "var(--bad-ink)" }}><Icon name="alert" /><span>Held: {r.held.join(", ")} {r.held.length === 1 ? "is" : "are"} not on a verified company domain. Not sent until it is scheduled again.</span></div> : null}</td>
                     <td>{r.freq}{r.detail ? <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>{r.detail}</div> : null}</td>
                     <td style={{ fontSize: ".75rem", whiteSpace: "nowrap" }}>{r.next}</td>
                     <td className="r"><button className="btn btn-ghost sm" disabled={!can} title={why ?? `Remove the schedule for ${r.name}`} onClick={() => unschedule(i)} aria-label={`Remove schedule for ${r.name}`}><Icon name="trash" /></button></td>
@@ -117,6 +121,17 @@ export default function ReportsModule() {
               </Table>
             </div></div>
         </div>
+        <div className="card"><div className="c-head"><h2>Company email domains</h2><button className="btn btn-ghost sm" style={{ marginLeft: "auto" }} disabled={!canDomains} title={domainsWhy} onClick={() => L.openModal("Verify a company email domain", <DomainRequestForm L={L} />)}><Icon name="plus" />Verify a domain</button></div>
+          <div className="c-body flush scroll" style={{ padding: 0 }}>
+            <p className="field help" style={{ margin: "0 16px 8px" }}>A pack sent only to addresses on these domains, or to groups such as Board, starts at once. Any other recipient needs a different admin&apos;s approval. A Company Admin asks to verify a domain, and a different Company Admin approves it.</p>
+            <Table cols={[{ t: "Domain" }, { t: "Verified" }, { t: "" }]}>
+              {!COMPANY_DOMAINS.length ? <tr><td colSpan={3} style={{ color: "var(--muted)" }}>No verified domains yet. Until one is verified, every email address counts as outside the company.</td></tr> : null}
+              {COMPANY_DOMAINS.map((d) => (
+                <tr key={d.domain}><td className="strong">{d.domain}</td><td style={{ fontSize: ".75rem" }}>Requested by {d.requestedBy}, approved by {d.approvedBy}</td>
+                  <td className="r"><button className="btn btn-ghost sm" disabled={!canDomains} title={domainsWhy ?? `Remove ${d.domain}`} aria-label={`Remove ${d.domain}`} onClick={() => L.openModal("Remove company domain", <DomainRemoveForm L={L} domain={d.domain} />)}><Icon name="trash" /></button></td></tr>
+              ))}
+            </Table>
+          </div></div>
         <div className="card" data-tour="reports-stored"><div className="c-head"><h2>Stored reports</h2></div>
           <div className="c-body flush scroll" style={{ padding: 0 }}>
             <Table cols={[{ t: "Report" }, { t: "Category" }, { t: "Cadence" }, { t: "" }]}>

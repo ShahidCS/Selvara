@@ -148,6 +148,11 @@ test("vendor: add on its own page, land on the record, reassess and waiver are f
   await p.getByLabel(/^Vendor name/).fill("Northwind Messaging");
   await p.getByLabel("Category").fill("Messaging");
   await p.getByRole("button", { name: "Add vendor" }).last().click();
+  // GAP-049: the customer-data question has no default; the refusal sits under it
+  await expect(p.locator("#vn-err")).toContainText("Say whether this vendor processes customer data.");
+  await expect(p.getByRole("radiogroup")).toHaveAttribute("aria-invalid", "true");
+  await p.getByRole("radio", { name: "No" }).check();
+  await p.getByRole("button", { name: "Add vendor" }).last().click();
   await expect(p).toHaveURL(/\/ws\/vendors\/[^/]+$/);
   await expect(p.getByRole("heading", { level: 1, name: "Northwind Messaging" })).toBeVisible();
   const id = new URL(p.url()).pathname.split("/").pop()!;

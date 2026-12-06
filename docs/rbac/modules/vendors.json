@@ -256,7 +256,12 @@
     {
       "event": "vendor.added",
       "when": "an admin or owner adds a vendor directly",
-      "fields": "actor, time, name, tier, IP <IP>"
+      "fields": "actor, time, name, tier, whether it processes customer data (GAP-049), IP <IP>"
+    },
+    {
+      "event": "vendor.data.changed",
+      "when": "an admin or owner changes whether the vendor processes customer data (GAP-049)",
+      "fields": "actor, time, vendor, yes → no or no → yes, the Trust Center listing effect when the gate is approved, reason, IP <IP>"
     },
     {
       "event": "vendor.gate.approved / vendor.gate.approval_requested / vendor.gate.blocked",
@@ -445,8 +450,8 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Direct add: unique name, tier, score 0-100; starts Needs evidence with the gate Pending.",
-        "owner": "Direct add: unique name, tier, score 0-100; starts Needs evidence with the gate Pending.",
+        "admin": "Direct add: unique name, tier, score 0-100, and whether it processes customer or personal data (required, GAP-049); starts Needs evidence with the gate Pending.",
+        "owner": "Direct add: unique name, tier, score 0-100, and whether it processes customer or personal data (required, GAP-049); starts Needs evidence with the gate Pending.",
         "employee": "Only by raising a vendor request from My Work; it becomes a vendor only when an admin or owner other than them approves it. At most 20 pending requests each, one pending request per vendor name.",
         "analyst": "Only by raising a vendor request from My Work; it becomes a vendor only when an admin or owner other than them approves it. At most 20 pending requests each, one pending request per vendor name."
       },
@@ -470,6 +475,11 @@
           "file": "front-end/src/server/ws/insight.ts",
           "find": "You have 20 vendor requests waiting. Wait for procurement to decide them.",
           "what": "per-requester cap"
+        },
+        {
+          "file": "front-end/src/server/ws/vendors.ts",
+          "find": "if (typeof r.body.data !== \"boolean\") invalid(\"Say whether this vendor processes customer data.\");",
+          "what": "the customer-data answer is required"
         }
       ]
     },
@@ -487,8 +497,8 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Only through the specific actions (certificates, findings, reassessment, logo, gate). Name and category cannot be changed after creation; the tier only through four-eyes.",
-        "owner": "Only through the specific actions (certificates, findings, reassessment, logo, gate). Name and category cannot be changed after creation; the tier only through four-eyes."
+        "admin": "Only through the specific actions (certificates, findings, reassessment, logo, gate, whether it processes customer data). Name and category cannot be changed after creation; the tier only through four-eyes.",
+        "owner": "Only through the specific actions (certificates, findings, reassessment, logo, gate, whether it processes customer data). Name and category cannot be changed after creation; the tier only through four-eyes."
       },
       "sources": [
         {
@@ -1018,6 +1028,42 @@
       ]
     },
     {
+      "action": "Change whether it processes customer data",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "Y",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Reason of 10+ characters; immediate; refused when unchanged; audited vendor.data.changed. An approved vendor that processes customer data is listed as a sub-processor on the Trust Center, so the change can add it or take it off (GAP-049).",
+        "owner": "Reason of 10+ characters; immediate; refused when unchanged; audited vendor.data.changed. An approved vendor that processes customer data is listed as a sub-processor on the Trust Center, so the change can add it or take it off (GAP-049)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/vendors.ts",
+          "find": "\"POST ws/vendors/:id/data\": dataFlag",
+          "what": "the change route (admin or owner, through manage)"
+        },
+        {
+          "file": "front-end/src/server/ws/vendors.ts",
+          "find": "is already recorded as ${was ? \"processing\" : \"not processing\"} customer data.",
+          "what": "refused when unchanged"
+        },
+        {
+          "file": "front-end/src/features/vendors/VendorModals.tsx",
+          "find": "export const openChangeData = (L: LayerApi, id: string) => L.openModal(\"Customer data\", () => <DataForm id={id} />);",
+          "what": "Change on the vendor's page"
+        }
+      ]
+    },
+    {
       "action": "Change tier (four-eyes)",
       "extra": true,
       "cells": {
@@ -1436,26 +1482,32 @@
       "id": "GAP-049",
       "title": "Vendors added directly can never be listed as sub-processors",
       "category": "Not implemented",
-      "description": "The \"processes customer data\" flag comes only from a My Work request. A vendor added directly by an admin or owner has no such flag and no way to set it, so it never appears in the Trust Center's sub-processor list even if it processes customer data.",
+      "description": "Before this fix: The \"processes customer data\" flag comes only from a My Work request. A vendor added directly by an admin or owner has no such flag and no way to set it, so it never appears in the Trust Center's sub-processor list even if it processes customer data.",
       "evidence": [
         {
           "file": "front-end/src/server/ws/vendors.ts",
-          "find": "reassessments: [], addedBy: c.actor.name, addedById: c.actor.id }",
-          "what": "direct add stores no data flag"
+          "find": "if (typeof r.body.data !== \"boolean\") invalid(\"Say whether this vendor processes customer data.\");",
+          "what": "a direct add must say whether the vendor processes customer data"
         },
         {
           "file": "front-end/src/server/ws/vendors.ts",
-          "find": "approvedBy, data: r.data, requestId: r.id",
-          "what": "only request onboarding carries the flag"
+          "find": "\"POST ws/vendors/:id/data\": dataFlag",
+          "what": "an admin or owner changes it later, with a reason, audited"
+        },
+        {
+          "file": "front-end/src/features/vendors/VendorForms.tsx",
+          "find": "Does this vendor process our customer or personal data? <Req />",
+          "what": "asked on Add vendor (Yes or No, no default)"
         },
         {
           "file": "front-end/src/server/ws/trust.ts",
           "find": ".filter((v) => v.data && v.gate === \"Approved\")",
-          "what": "sub-processors are vendors with the flag"
+          "what": "sub-processors are approved vendors with the flag"
         }
       ],
       "risk": "L",
-      "recommendation": "Ask for the data-processing flag when adding a vendor and allow an admin or owner to change it (audited)."
+      "recommendation": "Done: Add vendor asks whether the vendor processes customer or personal data (required, no default), and an admin or owner changes it from the vendor's page with a reason of 10+ characters, audited (vendor.data.changed, which says when the change adds the vendor to the Trust Center's sub-processor list or takes it off).",
+      "fixed": "Unreleased (Low batch 7b: whether a vendor processes customer data is asked and can be changed; company email domains verified by a second admin)"
     },
     {
       "id": "GAP-050",
