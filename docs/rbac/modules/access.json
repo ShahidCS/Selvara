@@ -72,7 +72,7 @@
       "from": "(none)",
       "to": "Request Pending",
       "action": "Request access",
-      "by": "Employee or Risk Analyst (self), Company Admin or Owner (anyone)"
+      "by": "Member or Risk Analyst (self), Company Admin or Owner (anyone)"
     },
     {
       "from": "(none)",
@@ -118,7 +118,7 @@
     }
   ],
   "steps": [
-    "**Employee** requests access for themselves (reason required for Admin level) → it is logged and listed for admins and owners",
+    "**Member** requests access for themselves (reason required for Admin level) → it is logged and listed for admins and owners",
     "**Company Admin or Owner** who is neither requester nor beneficiary approves with a reason → non-privileged: the grant is recorded and the requester told; privileged: a second request is raised",
     "**A different Company Admin or Owner** gives the second approval within 72 h → the grant is recorded (the source system's administrators provision it)",
     "**Company Admin or Owner** starts a review → reviewers decide Keep or Revoke for each account except their own → someone (not the creator when privileged accounts are in scope) completes it and revocations apply"
@@ -179,7 +179,7 @@
     },
     {
       "case": "Role downgraded mid-workflow",
-      "behaviour": "Roles are read at every request. A first approver who loses admin/owner cannot decide any more; they can still withdraw their second-approval request if the new role opens Access (Employee does, Risk Analyst does not), otherwise it runs to its 72 h expiry or a decision."
+      "behaviour": "Roles are read at every request. A first approver who loses admin/owner cannot decide any more; they can still withdraw their second-approval request if the new role opens Access (Member does, Risk Analyst does not), otherwise it runs to its 72 h expiry or a decision."
     },
     {
       "case": "Record reassigned",
@@ -197,7 +197,7 @@
   "specific": [
     {
       "q": "Who requests access?",
-      "a": "Employees and Risk Analysts (from My Work) for themselves only; Company Admins and Owners for themselves or any member or contractor. Admin level needs a reason of 10+ characters; a duplicate pending request is refused."
+      "a": "Members and Risk Analysts (from My Work) for themselves only; Company Admins and Owners for themselves or any member or contractor. Admin level needs a reason of 10+ characters; a duplicate pending request is refused."
     },
     {
       "q": "Who approves (four-eyes? self-approval?)",

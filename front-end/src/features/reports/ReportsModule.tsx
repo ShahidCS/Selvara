@@ -11,12 +11,14 @@ import { COMPANY_DOMAINS, SCHED_PACKS } from "@/lib/trustData";
 import * as svc from "@/features/reports/services/reports";
 import { ApprovalsPanel, attempt } from "@/components/kit/sodKit";
 import { AskPanel } from "@/components/kit/AskPanel";
-import { fwAssessed, fwReadiness, NOT_ASSESSED, readinessRows } from "@/lib/frameworks";
+import { fwAssessed, fwBandLabel, fwReadiness, NOT_ASSESSED, readinessRows } from "@/lib/frameworks";
+import { ComplianceBandLegend } from "@/components/kit/ComplianceBand";
 import { ConfirmRemoveSchedule, DomainRemoveForm, DomainRequestForm, RemoveScheduleForm, ScheduleForm } from "./ReportLayers";
 import { API_ON } from "@/lib/rbac";
 import { DEMO_RISE, PERIODS, demoIssueFlow, demoSeries, periodRange, periodTicks, periodVs, setPeriod, usePeriod } from "@/lib/period";
 
-/** The readiness target the charts draw: the same 80% that starts the "ready" band on Frameworks. */
+/** The readiness target the charts draw. The compliance status bands are separate (lib/frameworks FW_BANDS: 80% is Largely compliant); the
+ *  board's target of 85 is not decided (docs/architecture/SPEC_BOARDS.md 1.3). */
 const TARGET = 80;
 /** The same tones as the Overview's severity bars (Critical in ink, so no two neighbours look alike). */
 const SEV_TONE: Record<string, Tone> = { Critical: "ink", High: "bad", Medium: "warn", Low: "muted" };
@@ -27,9 +29,9 @@ function reportFacts(M: ReturnType<typeof metrics>): string[] {
   const fws = [...DATA.frameworks].map((f) => ({ name: f.name, pct: fwReadiness(f.id), ok: fwAssessed(f.id), audit: f.audit })).sort((a, b) => a.pct - b.pct);
   return [
     `Weighted compliance is ${M.compliance}% across frameworks in scope`,
-    ...fws.map((f) => `Framework ${f.name} readiness is ${f.ok ? f.pct + "%" : NOT_ASSESSED.toLowerCase()}${f.audit ? `; audit: ${f.audit}` : ""}`),
+    ...fws.map((f) => `Framework ${f.name} readiness is ${f.ok ? `${f.pct}% (${fwBandLabel(f.pct)})` : NOT_ASSESSED.toLowerCase()}${f.audit ? `; audit: ${f.audit}` : ""}`),
     `${M.overdueControls} controls failing and ${M.needsEvidence} controls waiting for evidence`,
-    `${M.openIssues} open issues`, `${M.openRisks} open risks, ${M.aboveAppetite} above appetite`,
+    `${M.openIssues} open issues`, `${M.openRisks} open risks, ${M.aboveAppetite} above appetite (watch level)`,
     `${M.upcomingAudits} audits not yet complete`, `${M.vendorDue} vendor reviews overdue or in review`,
     `${SCHED_PACKS.length} scheduled report packs and ${DATA.reports.length} stored reports`,
   ];
@@ -97,7 +99,7 @@ export default function ReportsModule() {
             <div className="c-body">{sevs.length ? <DonutChart title="Open issues by severity" segments={sevs} center={String(open.length)} centerSub="open" />
               : <Empty compact icon="check" title="No open issues" />}</div></div>
           <div className="card"><div className="c-head"><h2>Framework readiness</h2><span className="tag" style={{ marginLeft: "auto" }}>Today</span></div>
-            <div className="c-body">{fws.length ? <HBarList title="Furthest from target first" rows={fws.slice(0, FW_SHOWN)} max={100} unit="%" target={TARGET} />
+            <div className="c-body">{fws.length ? <HBarList title="Furthest from target first" rows={fws.slice(0, FW_SHOWN)} max={100} unit="%" target={TARGET} legend={anyAssessed ? <ComplianceBandLegend /> : undefined} />
               : <Empty compact icon="frameworks" title="No frameworks are in scope yet" />}
               {fws.length > FW_SHOWN ? <p className="chart-note">{fws.length - FW_SHOWN} more framework{fws.length - FW_SHOWN === 1 ? "" : "s"}, {fws.slice(FW_SHOWN).filter((f) => f.assessed && f.value >= TARGET).length} at or above target. See Frameworks for all.</p> : null}</div></div>
         </CardGrid>

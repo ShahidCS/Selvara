@@ -22,10 +22,10 @@ describe("demonstration: role changes", () => {
     appStore.set({ role: "admin" });
     const other = DATA.people.find((p) => memberRole(p) === "Company Admin" && p.name !== "Jordan Avery")!;
     expect(other).toBeTruthy();
-    const r = await changeMemberRole(other.id, "Employee");
+    const r = await changeMemberRole(other.id, "Member");
     expect(r.pending).toBe(true);
     expect(memberRole(other)).toBe("Company Admin");
-    expect(approvals.get().list.find((a) => a.kind === "team-role")!.title).toBe(`Change ${other.name} from Company Admin to Employee`);
+    expect(approvals.get().list.find((a) => a.kind === "team-role")!.title).toBe(`Change ${other.name} from Company Admin to Member`);
   });
 });
 
