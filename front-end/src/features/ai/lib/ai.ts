@@ -7,6 +7,7 @@ import seed from "@/features/ai/data/aiSeed.json";
 import { DATA } from "@/lib/data";
 import { appStore } from "@/lib/store";
 import { getActor, hasRole, isSamePerson } from "@/lib/sod";
+import { aiTierSignals } from "@/lib/aiSignals";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
@@ -41,7 +42,7 @@ export function aiInit(a: any) {
   if (!a.fria) a.fria = T === "High" ? { status: "Complete", date: a.lastReview || "02 Sep 2026", by: a.owner, summary: "Fundamental-rights and data-protection impacts assessed; residual risks accepted with human-oversight and logging controls." } : T === "Medium" ? { status: "In progress", date: "", by: a.owner, summary: "" } : { status: "Not required", date: "", by: "", summary: "" };
   if (!a.bias) a.bias = T === "High" ? { status: "Passed", last: "20 Aug 2026", result: "Within fairness thresholds across tested cohorts; false-positive parity checked." } : T === "Medium" ? { status: "Due", last: "", result: "" } : { status: "Not applicable", last: "", result: "" };
   if (!a.oversight) a.oversight = T === "High" ? ["A human reviewer confirms every high-risk match before any action is taken", "Monthly performance and model-drift review by the system owner", "Documented override, escalation and appeal path for affected individuals"] : T === "Medium" ? ["Human-in-the-loop review on flagged exceptions", "Quarterly performance review"] : ["Acceptable-use policy and usage guardrails"];
-  if (!a.signals) a.signals = T === "High" ? [{ at: "2d ago", sev: "Review", source: "Model monitoring", text: "Precision drift +1.8% vs validation baseline", rec: "Re-validate before the next decision cycle", status: "Open" }, { at: "3w ago", sev: "Info", source: "Device monitor", text: "Scheduled training-data refresh logged", rec: "Confirm data lineage is recorded", status: "Open" }] : T === "Medium" ? [{ at: "1w ago", sev: "Info", source: "DLP", text: "Prompt contained a customer reference once; auto-redacted", rec: "Remind the team of the acceptable-use policy", status: "Open" }] : [];
+  if (!a.signals) a.signals = aiTierSignals(T); // the same list My Work's owner path reads before this runs (lib/aiSignals.ts)
   if (!a.obligations) a.obligations = T === "High" ? [["Risk management system", "Met"], ["Data governance & bias testing", "Met"], ["Technical documentation", "Partial"], ["Human oversight", "Met"], ["Logging & traceability", "Met"], ["Accuracy & robustness", "Partial"]] : T === "Medium" ? [["Transparency to users", "Met"], ["Human oversight", "Partial"], ["Record-keeping", "Met"]] : [["Acceptable-use policy", "Met"]];
   const d = AI_DETAIL[a.id] || {};
   if (a.discovered === undefined) a.discovered = d.disc || "Manual registration";

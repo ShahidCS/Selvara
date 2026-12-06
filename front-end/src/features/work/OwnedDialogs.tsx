@@ -1,8 +1,9 @@
-/* GAP-028/GAP-045 (owner decision, Low batch 4b): the owner path from My Work, production only. A person who owns an issue, a risk treatment
-   action or an AI system, but whose role cannot open that module, updates it here: progress notes and a closure proposal for an issue,
-   progress notes and "done" for an action, the description and signal triage for an AI system. The server decides every change
-   (server/ws/owned.ts) and sends what these dialogs show (GET ws/data/actionable, `owned`); closing, approving and everything else stays with
-   the roles that open the module. */
+/* GAP-028/GAP-045 (owner decision, Low batch 4b): the owner path from My Work. A person who owns an issue, a risk treatment action or an AI
+   system, but whose role cannot open that module, updates it here: progress notes and a closure proposal for an issue, progress notes and
+   "done" for an action, the description and signal triage for an AI system. Production: the server decides every change (server/ws/owned.ts)
+   and sends what these dialogs show (GET ws/data/actionable, `owned`). The demonstration (owner decision 2026-12-06, option A): the same
+   dialogs, with the same rules on the demo data (services/ownedDemo.ts) and `owned` built from it (lib/approvalsWaiting.ts). Closing,
+   approving and everything else stays with the roles that open the module. */
 import { useState, useSyncExternalStore } from "react";
 import { Chip, Empty, Facts, Icon, When } from "@/components/ui";
 import { useLayer, type LayerApi } from "@/hooks/useLayer";
@@ -10,14 +11,18 @@ import { LayerFoot } from "@/components/shell/LayerProvider";
 import { uiMessage } from "@/lib/grcSod";
 import { formatDay } from "@/lib/format";
 import type { Owned, OwnedAiSignal, OwnedNote } from "@/lib/actionable";
+import { actionableFor } from "@/lib/approvalsWaiting";
+import { useApp, useData } from "@/lib/store";
 import { wsMeta } from "@/services/ws";
 import { addActionNote, addIssueNote, describeAiSystem, markActionDone, proposeIssueClosure, triageAiSignal, withdrawIssueClosure } from "./services/owned";
 
 const NONE: Owned = { issues: [], actions: [], ai: [] };
-/** What the server sent for the owner path, re-read whenever My Work's list reloads (after every change). */
+/** What the person owns for the owner path (the server's copy in production, the demo data's in the demonstration), re-read whenever My
+ *  Work's list reloads or the demo data changes (after every change). */
 export function useOwned(): Owned {
-  const a = useSyncExternalStore(wsMeta.subscribe, () => wsMeta.get().actionable, () => wsMeta.get().actionable);
-  return a?.owned ?? NONE;
+  useData(); const role = useApp((s) => s.role);
+  useSyncExternalStore(wsMeta.subscribe, () => wsMeta.get().actionable, () => wsMeta.get().actionable);
+  return actionableFor(role).owned ?? NONE;
 }
 const H3 = { fontSize: ".8125rem", margin: "0 0 6px" } as const;
 const dueOf = (d: string) => (d ? formatDay(d) : "No due date");
@@ -222,7 +227,7 @@ export function openOwned(L: LayerApi, own: string) {
   else if (kind === "ai" && a) L.openModal("Update your AI system", (close) => <OwnedAiDialog id={a} close={close} />, undefined, { wide: true });
 }
 
-/** My Work: the AI systems the person owns when their role cannot open AI governance (production). */
+/** My Work: the AI systems the person owns when their role cannot open AI governance. */
 export function YourAiSystems() {
   const L = useLayer(); const ai = useOwned().ai;
   if (!ai.length) return null;
