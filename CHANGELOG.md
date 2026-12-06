@@ -4,6 +4,19 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Fixed: a signed-in browser that opens the sign-in page goes on to its start page (production)
+
+- **Before:** only the app shell asked the server whether the session cookie was still valid (`GET /api/auth/session`), and `/login` is outside the shell, so a page loaded straight onto `/login` never asked. In production, a person who still had a valid session and opened `/login` from a bookmark, or reloaded it, saw the empty sign-in form, and signing in again started a second session. The same gap made the API-mode e2e tests fail now and then. A fresh browser that opens a workspace page is sent to `/login` before the shell's check has answered, and normally that answer arrives a moment later and the sign-in page moves on. When the page was loaded again on `/login` first (under `next dev`, a full reload while a route first compiles), nothing asked any more, and `settle()` timed out after 60 seconds on the form (seen on 2026-12-06 in `low-batch4a` and `low-batch7a`, which passed on retry).
+- **Now:** in production, a page loaded straight onto `/login` asks the server once, if this tab is signed out (`features/auth/LoginPage.tsx`). Arriving from the shell (after a sign-out, a session the server ended, or the redirect of a fresh browser), the shell's check has already been made and applies its own answer, so the sign-in page doesn't ask again (`services/authApi.ts`, `sessionAsked`). A session the server confirms goes on as after a sign-in: to the page the same person's session ended on, else their start page. A 401, a network error or a time-out leaves the form and records nothing. "Your session ended" still shows when it applies. A page opened from a password reset or invitation link doesn't ask, so the link isn't lost. A session check that is still waiting when the person completes a sign-in no longer undoes it: its late 401 or time-out used to sign them straight out again, and a late success could put back the previous account's role (`confirmSession`).
+- **Tests:**
+  - unit `loginSessionCheck.test.tsx` (10): `LoginPage` itself, with its effects run in order (the test environment has no DOM), each test a new page load. A session the server confirms goes on to the start page, or back to the kept page. A browser that remembers being signed in still asks. A 401 stays on the form with "Your session ended" kept. A network error stays and records nothing. Arriving from the shell doesn't ask again, and the shell's answer still moves the page on. Reset and invitation links don't ask. A late 401, time-out or other account's answer leaves a completed sign-in alone;
+  - API-mode e2e `login-session.api.spec.ts` (3): a signed-in browser that opens `/login` with a full load lands on its start page, both fresh and when it remembers being signed in. So does a page that the shell sent to `/login` before its check answered and that was then reloaded there, which replays the flaky failure. A browser with no session stays on the form.
+
+  Six of the unit tests and all three e2e tests fail without the fix.
+- **Docs:** CONTROLS SESS-03 names the sign-in page and the new unit test.
+
+Production screens only, client side: no server change, migration, route, setting or dependency. The demonstration build is unchanged.
+
 ### CI: the database tests run on Postgres 17, the version Supabase runs
 
 Owner approved (2026-12-06). The throwaway Postgres in the CI job `Typecheck, unit tests, build, audit` moves from 16.15 to **17.12** (`postgres:17.12`, pinned by digest), so the database tests run every migration on the same major version as staging and production. Migration 0031 showed why: it named a function parameter `json`, which Postgres 16 accepts and Postgres 17 refuses (JSON is a keyword there), and only the run on Supabase caught it. No application change, no migration, no dependency change.

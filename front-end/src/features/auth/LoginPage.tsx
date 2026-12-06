@@ -10,7 +10,7 @@ import { allowedSpaces, landingPath, modAllowed, ROLES } from "@/lib/rbac";
 import { parseRoute } from "@/lib/route";
 import { peekResume, resumePathFor, whyText, type Resume } from "@/lib/sessionEnd";
 import { ChallengeRequired, DEMO_DOMAIN, DEMO_ENABLED, DEMO_RESET_NOTE, RESET_SENT, restoreSession, type SignInStep } from "@/lib/session";
-import { loadPersisted, useApp } from "@/lib/store";
+import { appStore, loadPersisted, useApp } from "@/lib/store";
 import * as auth from "@/services/authApi";
 import { createPasskey, getAssertion, passkeysSupported } from "@/lib/webauthn";
 import { AuthenticatorSetup } from "@/components/kit/AuthenticatorSetup";
@@ -33,19 +33,26 @@ export function LoginPage() {
   const [ended] = useState<Resume | null>(() => (typeof window === "undefined" ? null : peekResume()));
   useEffect(() => {
     loadPersisted(ROLES.map((r) => r.id)); restoreSession();
+    let link = false;
     // production: the reset email from Supabase opens /login#access_token=…&refresh_token=…&type=recovery; take it out of the address at once
     const h = new URLSearchParams(window.location.hash.slice(1));
     if (h.get("type") === "recovery" && h.get("access_token") && h.get("refresh_token")) {
       const t = btoa(JSON.stringify({ access: h.get("access_token"), refresh: h.get("refresh_token") })).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
       window.history.replaceState(null, "", window.location.pathname);
-      setToken(t); setMode("reset"); // eslint-disable-line react-hooks/set-state-in-effect -- one-time read of the address on arrival
+      setToken(t); setMode("reset"); link = true; // eslint-disable-line react-hooks/set-state-in-effect -- one-time read of the address on arrival
     }
     // production: an invitation link is /login#invite=<token>; the token stays out of server logs (a fragment is never sent) and out of the address
     const inv = h.get("invite");
     if (!DEMO_ENABLED && inv && /^[A-Za-z0-9_-]{43}$/.test(inv)) {
       window.history.replaceState(null, "", window.location.pathname);
-      setInvite(inv); setMode("join");
+      setInvite(inv); setMode("join"); link = true;
     }
+    // production: the session cookie is HttpOnly, so only the server knows whether this browser is still signed in. The page is outside the app
+    // shell, whose check never runs here. Arriving from the shell, its check has been made (it applies its own answer, even one still on its
+    // way); a page loaded straight onto /login (a bookmark, a reload) asks once, and a session the server confirms goes on below as after a
+    // sign-in. A 401, a network error or a time-out leaves the form; nothing is recorded (no `ended`: this tab was not signed in), and why an
+    // earlier session ended stays on screen. Not for a reset or invitation link: those are for this page.
+    if (!DEMO_ENABLED && !link && !appStore.get().signedIn && !auth.sessionAsked()) void auth.confirmSession();
   }, []);
   // after signing in: back to the page the session ended on (the same person only, and a page their role opens), else their start page
   useEffect(() => {
