@@ -12,7 +12,7 @@ import { API_ON } from "@/lib/rbac";
 import { askReason } from "@/components/kit/ReasonDialog";
 import { g4Meta } from "@/services/ws";
 import * as svc from "@/services/audits";
-import { AddPbcForm, AuditReportBody, openDraftFinding, openEndAccess, openRaiseIr, openRejectFinding, openRespondIr } from "./AuditModals";
+import { AddPbcForm, AuditReportBody, openDraftFinding, openEndAccess, openRaiseIr, openRejectFinding, openRespondIr, openRevokeAccess } from "./AuditModals";
 import { hasRole } from "@/lib/sod";
 import { attempt } from "./util";
 import { SharedTab } from "./SharedTab";
@@ -66,6 +66,7 @@ export function AuditDetail({ id }: { id: string }) {
     wsLog("audit.auditor.access.granted", a.name + " → " + a.auditor, "Audit"); L.toast("Auditor access granted for " + a.auditor); bumpData();
   });
   const end = () => openEndAccess(L, id, svc.needsCloseReason(a));
+  const revoke = () => openRevokeAccess(L, id, a.access?.auditor ?? "");
   /* GAP-025: freezing locks what the engagement shares until it is complete, so it is confirmed first */
   const sh = svc.sharedOf(a);
   const freeze = () => askReason(L, { title: `Freeze populations for ${a.name}?`, label: "", confirm: "Freeze populations",
@@ -118,23 +119,24 @@ export function AuditDetail({ id }: { id: string }) {
         <div className="card" style={{ boxShadow: "none", background: "var(--surface-2)", marginTop: 14 }}><div className="c-body">
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
             <div className="sectitle" style={{ margin: 0, flex: "1 1 auto" }}>Auditor access &amp; populations</div>
-            {a.auditorAccess === "granted" ? <Chip cls="ok" icon="check">Auditor access granted</Chip> : a.auditorAccess === "ended" ? <Chip cls="neutral" icon="check">Auditor access ended</Chip> : <Chip cls="warn" icon="clock">Not yet shared with auditor</Chip>}
+            {a.auditorAccess === "granted" ? <Chip cls="ok" icon="check">Auditor access granted</Chip> : a.auditorAccess === "ended" ? <Chip cls="neutral" icon={a.access?.revokeReason ? "x" : "check"}>{a.access?.revokeReason ? "Auditor access revoked" : "Auditor access ended"}</Chip> : <Chip cls="warn" icon="clock">Not yet shared with auditor</Chip>}
             {a.populationsFrozen ? <Chip cls="ok" icon="check">Populations frozen</Chip> : <Chip cls="neutral" icon="dot">Populations live</Chip>}
           </div>
-          {API_ON && a.access?.auditor ? <p className="field help" style={{ margin: "0 0 8px" }}>{a.access.auditor}, {a.access.from} to {a.access.until}{a.access.endedAt ? ` (ended ${a.access.endedAt} by ${a.access.endedBy})` : ""}.{a.frozenAt ? ` Populations frozen ${String(a.frozenAt).slice(0, 10)} by ${a.frozenBy}.` : ""}</p> : null}
+          {API_ON && a.access?.auditor ? <p className="field help" style={{ margin: "0 0 8px" }}>{a.access.auditor}, {a.access.from} to {a.access.until}{a.access.endedAt ? ` (${a.access.revokeReason ? "revoked" : "ended"} ${a.access.endedAt} by ${a.access.endedBy}${a.access.revokeReason ? `: ${a.access.revokeReason}` : ""})` : ""}.{a.frozenAt ? ` Populations frozen ${String(a.frozenAt).slice(0, 10)} by ${a.frozenBy}.` : ""}</p> : null}
           {API_ON && a.snapshots?.length ? <div style={{ margin: "0 0 10px" }}><div className="sectitle" style={{ margin: "0 0 6px" }}>Risk register snapshots shared with the auditor</div>
             {a.snapshots.map((s: any) => <div key={s.id} style={{ display: "flex", gap: 8, alignItems: "center", fontSize: ".8125rem" }}><span className="num strong">{s.id}</span> {s.at} · {s.count} risks · SHA-256 {s.hash}
               <button className="btn btn-ghost sm" {...dis(svc.whyCannotReadSnapshot())} onClick={() => attempt(L, async () => { downloadText(safeFileName(`${s.id}.json`), await svc.sharedSnapshot(id, s.id)); })}>Download</button></div>)}</div> : null}
           {canManage ? (
             <>
               <div className="btngrp">
-                {a.auditorAccess === "none" && (!API_ON || a.stage !== "Complete") ? <button className="btn btn-secondary sm" onClick={grant}><Icon name="ext" />Send to auditor</button> : null}
+                {(a.auditorAccess === "none" && (!API_ON || a.stage !== "Complete")) || (a.auditorAccess === "ended" && a.stage !== "Complete") ? <button className="btn btn-secondary sm" onClick={grant}><Icon name="ext" />Send to auditor</button> : null}
                 {!a.populationsFrozen ? <button className="btn btn-secondary sm" {...dis(manageWhy)} onClick={freeze}><Icon name="check" />Freeze populations now</button> : null}
                 {a.auditorAccess === "granted" && a.stage !== "Complete" ? <button className="btn btn-secondary sm" {...dis(completeWhy)} onClick={end}><Icon name="check" />Complete &amp; end auditor access</button> : null}
-                {a.auditorAccess === "ended" && a.populationsFrozen ? <span className="field help" style={{ margin: 0, alignSelf: "center" }}>Engagement closed and locked.</span> : null}
+                {a.auditorAccess === "granted" && a.stage !== "Complete" ? <button className="btn btn-secondary sm" {...dis(manageWhy)} onClick={revoke}><Icon name="x" />Revoke auditor access</button> : null}
+                {a.auditorAccess === "ended" && a.stage === "Complete" && a.populationsFrozen ? <span className="field help" style={{ margin: 0, alignSelf: "center" }}>Engagement closed and locked.</span> : null}
               </div>
               {a.auditorAccess === "granted" && a.stage !== "Complete" && completeWhy ? <p className="field help" style={{ margin: "8px 0 0" }}>Cannot complete yet: {completeWhy}</p> : null}
-              <p className="field help" style={{ margin: "8px 0 0" }}>{a.populationsFrozen ? "Populations are frozen: the controls, evidence and policies shared with this engagement cannot be changed or deleted until it is complete. " : "Freezing populations locks the controls, evidence and policies shared with this engagement until it is complete, so the sampled records cannot change mid-audit. "}{API_ON ? "Ending access completes the engagement and ends the auditor's access to it, including its framework and the items shared with them." : "Ending access completes the engagement and revokes the external auditor’s read access, including the items shared with them."}</p>
+              <p className="field help" style={{ margin: "8px 0 0" }}>{a.populationsFrozen ? "Populations are frozen: the controls, evidence and policies shared with this engagement cannot be changed or deleted until it is complete. " : "Freezing populations locks the controls, evidence and policies shared with this engagement until it is complete, so the sampled records cannot change mid-audit. "}{API_ON ? "Complete & end auditor access completes the engagement and ends the auditor's access to it, including its framework and the items shared with them." : "Complete & end auditor access completes the engagement and revokes the external auditor’s read access, including the items shared with them."} Revoke auditor access ends it now without completing the engagement.</p>
             </>
           ) : <p className="field help" style={{ margin: 0 }}>Read-only for your role. Management (admin/owner) manages auditor access, populations, stages and requests. Auditors may raise information requests and draft findings.</p>}
         </div></div>
