@@ -55,7 +55,7 @@
     },
     {
       "name": "Redacted",
-      "meaning": "A version 2 entry whose person was erased (Admin Console account erasure): pseudonym in place of the name, address removed, salt dropped, redacted_ms set; the chain still verifies."
+      "meaning": "A version 2 entry whose person was erased (Admin Console account erasure): pseudonym in place of the name, address removed, salt dropped, redacted_ms set; the chain still verifies. Only entries the person acted in, or that name them as a whole word in a company they belonged to or were invited to, or in the platform log (GAP-070); each log records the entry numbers in privacy.audit.redacted."
     }
   ],
   "transitions": [
@@ -127,6 +127,11 @@
       "event": "audit.log.read",
       "when": "The engagement's External Auditor reads a page of the shared period (Audits)",
       "fields": "actor, time, target \"AUD-nn name: N entries of <from> to <to>[ before entry n] by <auditor>\", category Audit, record the engagement"
+    },
+    {
+      "event": "privacy.audit.redacted",
+      "when": "an account erasure redacts entries of this company's log (or the platform log) (GAP-070, 0031)",
+      "fields": "actor Platform, the pseudonym, the entry numbers redacted (up to 200, then how many more)"
     }
   ],
   "edgeCases": [
@@ -825,16 +830,27 @@
       "id": "GAP-070",
       "title": "Redaction matches a name as plain text in every company's log",
       "category": "Missing server check",
-      "description": "audit_redact_person rewrites any version 2 entry, in any company or the platform scope, whose target contains the erased person's full name or email as a case-insensitive substring, without word boundaries. Unrelated entries that merely contain the same text are rewritten and lose their salt for good, so their original content can no longer be confirmed.",
+      "description": "Before this fix: audit_redact_person rewrites any version 2 entry, in any company or the platform scope, whose target contains the erased person's full name or email as a case-insensitive substring, without word boundaries. Unrelated entries that merely contain the same text are rewritten and lose their salt for good, so their original content can no longer be confirmed.",
       "evidence": [
         {
-          "file": "supabase/migrations/0014_audit_pii_hash.sql",
-          "find": "and (actor_id = person or exists (select 1 from unnest(terms) as v where position(lower(v) in lower(target)) > 0))",
-          "what": "substring match across all scopes"
+          "file": "supabase/migrations/0031_reinvite_support_redaction.sql",
+          "find": "create or replace function public.audit_term_re(term text, json boolean) returns text language sql immutable set search_path = public, pg_temp as $$",
+          "what": "whole-word matches only (a letter, digit, underscore, or a '.', '+' or '-' joined to one, is part of the word)"
+        },
+        {
+          "file": "supabase/migrations/0031_reinvite_support_redaction.sql",
+          "find": "and (l.actor_id = person or ((l.tenant_id is null or l.tenant_id = any (scopes)) and exists (",
+          "what": "entries the person acted in, and otherwise only the companies they belonged to or were invited to, and the platform log"
+        },
+        {
+          "file": "supabase/migrations/0031_reinvite_support_redaction.sql",
+          "find": "values (ms, 'Platform', 'privacy.audit.redacted',",
+          "what": "each log records the entry numbers redacted"
         }
       ],
       "risk": "L",
-      "recommendation": "Limit target rewriting to companies the person belonged to and to whole-word matches, and record the redacted entry numbers per company."
+      "recommendation": "Done: audit_redact_person (0031) rewrites an entry the person acted in, and otherwise only entries of the companies they belonged to or were invited to, and of the platform log, that name them as a whole word; each log with redacted entries gets a privacy.audit.redacted entry listing their numbers.",
+      "fixed": "Unreleased (Low batch 8: a new first admin for a company left without one; support sessions never read workspace records; redaction stays in the person's companies)"
     },
     {
       "id": "GAP-071",

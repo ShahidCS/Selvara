@@ -159,6 +159,7 @@
     "**Platform Super Admin** starts an elevation (reason, ticket, <= 60 min) → asks to create a company (code, name, first admin's work email) → the server checks the code is free, the email is not platform staff and another active super admin exists → a platform request (24 h) appears under Requests",
     "**A second Platform Super Admin**, elevated, approves with a reason (>= 10 characters) → in the same transaction `platform_create_company` (which re-checks the approver's elevation in the database) creates the company, its settings and a pending admin invitation (72 h) → `platform.company.created` (platform log) and `tenant.created` (company log)",
     "**An elevated Platform Super Admin** presses Email first admin → a one-time link is emailed to the invited address only (never shown in the browser) → the first admin accepts and becomes the company's admin",
+    "**Platform Super Admin** (elevated) asks to invite a new first admin to an active company with no active admin and no open invitation, with a reason → **a second elevated super admin** approves → `platform_reinvite_first_admin` checks it all again and creates the admin invitation (72 h) → Email first admin sends it; the company's log (`tenant.admin_invited`) and the platform log (`platform.company.admin_invited`) record it (GAP-078)",
     "**Platform Super Admin** (elevated) asks to suspend or reactivate with a reason → **a second elevated super admin** approves → `platform_set_company_status` changes the status → members lose (or regain) access at their next request; the company's own log records it",
     "**Company Admin** gives a support grant in Team & Rules (reason, <= 8 h) → **Platform Support or Super Admin** opens a support session (reason >= 15, ticket, <= 60 min, never beyond the grant) → reads members, sign-in setting or audit log; each view is written to the company's log → the session ends at expiry, on close, at sign-out or when the grant is revoked",
     "**Any company member** asks a question in the Help centre → staff see it under Support questions → **Platform Support or Super Admin** answers, closes or reopens (no elevation) → the asker is told in the app and by email when email is set up"
@@ -235,6 +236,11 @@
       "fields": "actor, company code, IP <IP>"
     },
     {
+      "event": "approval.platform-company-admin-invite.requested / .approved / .rejected / .withdrawn / .expired; platform.company.admin_invited (platform) + tenant.admin_invited (company, actor Platform)",
+      "when": "a new first admin is asked for, decided, and invited when approved (GAP-078)",
+      "fields": "company code, the new admin's address, reason, requester and approver (the company's entry: code and address only)"
+    },
+    {
       "event": "platform.support.started / ended (platform); support.access.started / ended, support.viewed (company)",
       "when": "support session lifecycle and each view",
       "fields": "staff name and id, company, ticket, reason, what was viewed, IP <IP>"
@@ -248,7 +254,7 @@
   "edgeCases": [
     {
       "case": "Owner leaves the company",
-      "behaviour": "Companies have no owner field. If the invited first admin never accepts within 72 hours, the company has no admin and no platform route re-issues the invitation (only out-of-band SQL). A super admin who leaves (staff row not Active) loses access at their next request; their pending requests stay until another super admin decides them or they expire (24 h)."
+      "behaviour": "Companies have no owner field. If the invited first admin never accepts within 72 hours, or the company is left with no active admin, an elevated super admin asks to invite a new first admin (Invite first admin, with a reason) and a second elevated super admin approves (GAP-078). A super admin who leaves (staff row not Active) loses access at their next request; their pending requests stay until another super admin decides them or they expire (24 h)."
     },
     {
       "case": "Role downgraded mid-workflow",
@@ -325,7 +331,7 @@
         },
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "const companyList = staff(async (d, _r, c) => ok(await d.plat.companies(c.p.id)));",
+          "find": "const companyList = staff(async (d, _r, c) => ok(await d.plat.companies(c.p.id, d.now())));",
           "what": "list: any platform staff"
         },
         {
@@ -461,8 +467,8 @@
       "sources": [
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "if (![\"suspend\", \"reactivate\", \"admin-link\"].includes(action)) return err(404, \"Not found.\");",
-          "what": "the only company actions are suspend, reactivate and emailing the first admin link: no edit, rename, assignment, owner, import or bulk route exists"
+          "find": "if (![\"suspend\", \"reactivate\", \"admin-link\", \"admin-invite\"].includes(action)) return err(404, \"Not found.\");",
+          "what": "the only company actions are suspend, reactivate, emailing the first admin link and asking to invite a new first admin: no edit, rename, assignment, owner, import or bulk route exists"
         }
       ]
     },
@@ -505,8 +511,8 @@
       "sources": [
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "if (![\"suspend\", \"reactivate\", \"admin-link\"].includes(action)) return err(404, \"Not found.\");",
-          "what": "the only company actions are suspend, reactivate and emailing the first admin link: no edit, rename, assignment, owner, import or bulk route exists"
+          "find": "if (![\"suspend\", \"reactivate\", \"admin-link\", \"admin-invite\"].includes(action)) return err(404, \"Not found.\");",
+          "what": "the only company actions are suspend, reactivate, emailing the first admin link and asking to invite a new first admin: no edit, rename, assignment, owner, import or bulk route exists"
         }
       ]
     },
@@ -524,7 +530,7 @@
         "viewer": "N"
       },
       "notes": {
-        "super": "Create, suspend and reactivate are each submitted as a platform request (24 h, one pending per company and kind) to a second super admin; live elevation required."
+        "super": "Create, suspend, reactivate and inviting a new first admin are each submitted as a platform request (24 h, one pending per company and kind) to a second super admin; live elevation required."
       },
       "sources": [
         {
@@ -843,8 +849,8 @@
       "sources": [
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "if (![\"suspend\", \"reactivate\", \"admin-link\"].includes(action)) return err(404, \"Not found.\");",
-          "what": "the only company actions are suspend, reactivate and emailing the first admin link: no edit, rename, assignment, owner, import or bulk route exists"
+          "find": "if (![\"suspend\", \"reactivate\", \"admin-link\", \"admin-invite\"].includes(action)) return err(404, \"Not found.\");",
+          "what": "the only company actions are suspend, reactivate, emailing the first admin link and asking to invite a new first admin: no edit, rename, assignment, owner, import or bulk route exists"
         }
       ]
     },
@@ -865,8 +871,8 @@
       "sources": [
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "if (![\"suspend\", \"reactivate\", \"admin-link\"].includes(action)) return err(404, \"Not found.\");",
-          "what": "the only company actions are suspend, reactivate and emailing the first admin link: no edit, rename, assignment, owner, import or bulk route exists"
+          "find": "if (![\"suspend\", \"reactivate\", \"admin-link\", \"admin-invite\"].includes(action)) return err(404, \"Not found.\");",
+          "what": "the only company actions are suspend, reactivate, emailing the first admin link and asking to invite a new first admin: no edit, rename, assignment, owner, import or bulk route exists"
         }
       ]
     },
@@ -887,8 +893,8 @@
       "sources": [
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "if (![\"suspend\", \"reactivate\", \"admin-link\"].includes(action)) return err(404, \"Not found.\");",
-          "what": "the only company actions are suspend, reactivate and emailing the first admin link: no edit, rename, assignment, owner, import or bulk route exists"
+          "find": "if (![\"suspend\", \"reactivate\", \"admin-link\", \"admin-invite\"].includes(action)) return err(404, \"Not found.\");",
+          "what": "the only company actions are suspend, reactivate, emailing the first admin link and asking to invite a new first admin: no edit, rename, assignment, owner, import or bulk route exists"
         },
         {
           "file": "front-end/src/components/ui/DataTable.tsx",
@@ -1011,7 +1017,7 @@
         "viewer": "N"
       },
       "notes": {
-        "super": "Elevated, single person; only while the platform's first-admin invitation is pending (72 h from creation); the link goes only by email."
+        "super": "Elevated, single person; only while the platform's first-admin invitation is pending (72 h from creation), or a new first admin's invitation asked for with Invite first admin (GAP-078); the link goes only by email."
       },
       "sources": [
         {
@@ -1025,6 +1031,11 @@
           "what": "database: elevated super admin, pending platform invitation only"
         },
         {
+          "file": "supabase/migrations/0031_reinvite_support_redaction.sql",
+          "find": "and a.kind in ('platform-company-create', 'platform-company-admin-invite')",
+          "what": "also a new first admin's invitation (0031)"
+        },
+        {
           "file": "front-end/src/server/admin.ts",
           "find": "if (c.a.role !== \"super\") return err(403, \"Not permitted.\");",
           "what": "changes: platform super admin only (support refused)"
@@ -1033,6 +1044,46 @@
           "file": "front-end/src/server/admin.ts",
           "find": "if (!c.a.platform) return err(403, \"Not permitted.\");",
           "what": "Admin Console routes (admin.ts): platform staff only, 403 for any company session"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Invite a new first admin (four-eyes)",
+      "cells": {
+        "super": "C",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Elevated; reason of 10+ characters; only an Active company with no active admin and no open invitation; the address must not be platform staff; one pending request per company; applied when a different elevated super admin approves (never the requester), and the database checks all of it again then (0031). The new admin invitation works for 72 hours and is sent with Email first admin; the company's own log and the platform log record it (GAP-078)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "if (co.admins > 0) return err(409, \"This company has an active admin. Its admins invite people from Team & Rules.\");",
+          "what": "only a company with no active admin"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "if (co.pendingInvites > 0) return err(409, \"This company has an open invitation (each runs out after 72 hours). If it is the first admin's, use Email first admin.\");",
+          "what": "and no open invitation"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const id = await d.plat.requestApproval(c.p.id, { kind: REINVITE_KIND, title, subject: co.id,",
+          "what": "a platform request another elevated super admin approves (24 h)"
+        },
+        {
+          "file": "supabase/migrations/0031_reinvite_support_redaction.sql",
+          "find": "create or replace function public.platform_reinvite_first_admin(approval uuid) returns text",
+          "what": "database: elevated super admin, an approved request with a second super admin's vote, the company checked again, the invitation and the company's log entry"
         }
       ],
       "extra": true
@@ -1274,26 +1325,37 @@
       "id": "GAP-078",
       "title": "No way to re-issue an expired first-admin invitation",
       "category": "Not implemented",
-      "description": "The first admin's invitation is created with the company and expires after 72 hours; the platform can only email a link for a still-pending invitation and has no route to create a new one. A company whose first admin did not accept in time is left with no admin, recoverable only by out-of-band SQL.",
+      "description": "Before this fix: The first admin's invitation is created with the company and expires after 72 hours; the platform can only email a link for a still-pending invitation and has no route to create a new one. A company whose first admin did not accept in time is left with no admin, recoverable only by out-of-band SQL.",
       "evidence": [
         {
-          "file": "supabase/migrations/0006_platform_console.sql",
-          "find": "values (tid, e, 'admin', requested_by, approval, ms, ms + 72 * 3600000);",
-          "what": "invitation fixed at 72 hours from creation"
-        },
-        {
-          "file": "supabase/migrations/0006_platform_console.sql",
-          "find": "where i.tenant_id = company and i.role = 'admin' and i.status = 'Pending' and i.expires_ms > ms and i.approval_id is not null",
-          "what": "a link only for a live pending invitation"
+          "file": "front-end/src/server/admin.ts",
+          "find": "if (![\"suspend\", \"reactivate\", \"admin-link\", \"admin-invite\"].includes(action)) return err(404, \"Not found.\");",
+          "what": "the admin-invite action"
         },
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "if (![\"suspend\", \"reactivate\", \"admin-link\"].includes(action)) return err(404, \"Not found.\");",
-          "what": "no re-invite action"
+          "find": "if (co.admins > 0) return err(409, \"This company has an active admin. Its admins invite people from Team & Rules.\");",
+          "what": "only a company with no active admin"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "if (co.pendingInvites > 0) return err(409, \"This company has an open invitation (each runs out after 72 hours). If it is the first admin's, use Email first admin.\");",
+          "what": "and no open invitation"
+        },
+        {
+          "file": "supabase/migrations/0031_reinvite_support_redaction.sql",
+          "find": "create or replace function public.platform_reinvite_first_admin(approval uuid) returns text",
+          "what": "database: elevated super admin, an approved request with a second super admin's vote, the company checked again, the invitation and the company's log entry"
+        },
+        {
+          "file": "front-end/src/features/customers/ApiCustomers.tsx",
+          "find": "label: \"Invite first admin\"",
+          "what": "Invite first admin in Customers"
         }
       ],
       "risk": "L",
-      "recommendation": "Add an elevated (preferably four-eyes) 'invite a new first admin' action for companies with no active admin, audited in both logs."
+      "recommendation": "Done: an elevated super admin asks to invite a new first admin to an active company with no active admin and no open invitation, with a reason (Invite first admin in Customers); a different elevated super admin approves (platform-company-admin-invite, 24 h), the database checks it all again (0031 platform_reinvite_first_admin), creates the admin invitation (72 h, sent with Email first admin), and both the company's log (tenant.admin_invited) and the platform log (platform.company.admin_invited) record it.",
+      "fixed": "Unreleased (Low batch 8: a new first admin for a company left without one; support sessions never read workspace records; redaction stays in the person's companies)"
     },
     {
       "id": "GAP-079",
