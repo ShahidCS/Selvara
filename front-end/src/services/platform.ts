@@ -17,7 +17,8 @@ export interface PasskeyAssertion { id: string; authenticatorData: string; clien
 export const startElevation = (reason: string, ticket: string, minutes: number, assertion: PasskeyAssertion) => post<{ elevation: ServerElevation }>("/admin/elevation", { reason, ticket, minutes, assertion });
 export const endElevation = () => post<void>("/admin/elevation/end", {});
 
-export interface PlatformCompany { id: string; ref: string; name: string; status: "Active" | "Suspended" | "Closed"; createdAt: number; members: number; admins: number; pendingInvites: number }
+/** `pendingInvites`: open invitations of any role; `pendingAdminInvites`: open admin invitations (only these stop Invite first admin, GAP-078). */
+export interface PlatformCompany { id: string; ref: string; name: string; status: "Active" | "Suspended" | "Closed"; createdAt: number; members: number; admins: number; pendingInvites: number; pendingAdminInvites: number }
 export const listCompanies = () => apiFetch<PlatformCompany[]>("/admin/companies");
 /** A request another platform super admin approves; the company and its first admin's invitation exist only then. */
 export const requestCompany = (ref: string, name: string, adminEmail: string) => post<{ pending: true; id: string }>("/admin/companies", { ref, name, adminEmail });
@@ -29,8 +30,8 @@ export interface CompanyClosure { tenantId: string; ref: string; name: string; s
 export const listClosures = () => apiFetch<CompanyClosure[]>("/admin/closures");
 export const requestClose = (ref: string, reason: string, ticket: string) => post<{ pending: true; id: string }>("/admin/closures", { ref, reason, ticket });
 export const requestCancelClose = (tenantId: string, reason: string, ticket: string) => post<{ pending: true; id: string }>(`/admin/closures/${encodeURIComponent(tenantId)}/cancel`, { reason, ticket });
-/** GAP-078: asks to invite a new first admin to an active company with no active admin and no open invitation. Another elevated platform super
- *  admin approves; the invitation exists only then (no link yet: Email first admin sends it). */
+/** GAP-078: asks to invite a new first admin to an active company with no active admin, no open admin invitation and no open invitation for
+ *  this address. Another elevated platform super admin approves; the invitation exists only then (no link yet: Email first admin sends it). */
 export const requestAdminInvite = (ref: string, adminEmail: string, reason: string) => post<{ pending: true; id: string }>(`/admin/companies/${encodeURIComponent(ref)}/admin-invite`, { adminEmail, reason });
 export const adminLink = (ref: string) => post<{ emailed?: boolean; mail?: string; email: string; expiresAt: number }>(`/admin/companies/${encodeURIComponent(ref)}/admin-link`, {});
 

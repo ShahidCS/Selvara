@@ -21,18 +21,32 @@ import { lineReason, type CheckpointHead, type CheckpointLineResult, type Checkp
 
 export interface ElevationRow { id: string; reason: string; ticket: string; startedAt: number; expiresAt: number }
 export type CompanyStatus = "Active" | "Suspended" | "Closed";
-export interface PlatformCompany { id: string; ref: string; name: string; status: CompanyStatus; createdAt: number; members: number; admins: number; pendingInvites: number }
+/** `pendingInvites`: the company's invitations still open, of any role; `pendingAdminInvites`: those for the admin role (0032). */
+export interface PlatformCompany { id: string; ref: string; name: string; status: CompanyStatus; createdAt: number; members: number; admins: number; pendingInvites: number; pendingAdminInvites: number }
 export interface PlatformAuditRow { seq: number; at: number; actor: string; action: string; target: string; ip: string; chainN: number | null; hash: string | null }
 export interface AuditPageQuery { from: number; to: number; before: number | null; limit: number; /** GAP-083: one exact action, or every action. */ action?: string | null }
 export type PlatformKind = "platform-company-create" | "platform-company-suspend" | "platform-company-reactivate" | "platform-company-admin-invite" | (string & {});
 /** GAP-078: inviting a new first admin to an active company that has no active admin (its first admin's invitation ran out, or its admins left). */
 export const REINVITE_KIND = "platform-company-admin-invite";
-/** What platform_reinvite_first_admin (0031) answers when the company changed after the request: the request stays pending, with the reason. */
+/** GAP-078 (owner decision 2026-12-06; 0032 platform_reinvite_open_invite): the open invitation that stops a new first admin for an address.
+ *  Only these two: an open invitation of another role, for another address, never does. */
+export type ReinviteOpenInvite = "admin-invite" | "address-invite";
+/** What platform_reinvite_first_admin (0031) answers when the company changed after the request: the request stays pending, with the reason.
+ *  Its 'pending-invite' is told apart with platform_reinvite_open_invite (0032), so the approver reads which invitation is open. */
 export const REINVITE_REFUSED: Record<string, string> = {
   "not-active": "The company is no longer active. Reject this request.",
   "has-admin": "The company has an active admin now. Reject this request: its admins invite people from Team & Rules.",
+  "admin-invite": "The company has an open admin invitation now. Reject this request, and use Email first admin to send that invitation.",
+  "address-invite": "This address has an open invitation to the company now, for another role. Reject this request, and ask again for another address or once that invitation has run out.",
   "pending-invite": "The company has an open admin invitation, or one for this address, now. Reject this request, or use Email first admin.",
 };
+/** The rule of platform_reinvite_open_invite (0032), for the in-memory stand-in: an open admin invitation first, then one for the address. */
+const openInviteIn = (invites: { tenantId: string; role: string; email: string; status: string; expiresAt: number }[], companyId: string, email: string, at: number): ReinviteOpenInvite | null => {
+  const open = invites.filter((i) => i.tenantId === companyId && i.status === "Pending" && i.expiresAt > at); const e = email.trim().toLowerCase();
+  return open.some((i) => i.role === "admin") ? "admin-invite" : open.some((i) => i.email === e) ? "address-invite" : null;
+};
+/** platform_reinvite_open_invite's answer (0032), or null for none (or anything else). */
+const openInviteOf = (v: unknown): ReinviteOpenInvite | null => (v === "admin-invite" || v === "address-invite" ? v : null);
 /** `forbid`: people who may never approve (the requester always excluded); a payload's `named` approver is enforced by the admin routes. */
 export interface NewPlatformApproval { kind: PlatformKind; title: string; subject: string; payload: Record<string, unknown>; ttlMs: number; forbid?: string[] }
 /** The change an approved request of a group 8 kind makes, inside the decision's transaction (Pg) or before the in-memory decision is kept. */
@@ -55,8 +69,13 @@ export interface Platform {
   /** GAP-081: marks pending platform requests past their expiry Expired, oldest first and at most `limit`, each with approval.<kind>.expired,
    *  in one transaction. Rows another request is deciding or sweeping are skipped (SKIP LOCKED). `actorId` null: the daily job. */
   sweepApprovals(actorId: string | null, at: number, log: Log, limit?: number): Promise<number>;
-  /** `pendingInvites` counts invitations still open at `at` (Pg reads its own clock, as platform_companies() in 0006 does). */
+  /** `pendingInvites` and `pendingAdminInvites` count invitations still open at `at` (Pg reads its own clock, as platform_companies() in 0006
+   *  and 0032 does). */
   companies(userId: string, at: number): Promise<PlatformCompany[]>;
+  /** GAP-078 (0032 platform_reinvite_open_invite): the open invitation that stops a new first admin for `email` in the company: an admin
+   *  invitation for any address, then an invitation of another role for that address; null when neither. An elevated platform super admin
+   *  only (anyone else: 42501); Pg reads its own clock. */
+  reinviteOpenInvite(userId: string, companyId: string, email: string, at: number): Promise<ReinviteOpenInvite | null>;
   pendingApproval(userId: string, kind: PlatformKind, subject: string, at: number): Promise<boolean>;
   /** Platform requests are decided by another platform super admin (one vote). */
   requestApproval(userId: string, a: NewPlatformApproval, at: number, entry: AuditRow): Promise<string>;
@@ -169,7 +188,11 @@ export class PgPlatform implements Platform {
   }
   async companies(userId: string) {
     const r = await this.tx(userId, (q) => q.query("select * from platform_companies()"));
-    return r.map((x) => ({ id: String(x.id), ref: String(x.ref), name: String(x.name), status: x.status as CompanyStatus, createdAt: Number(x.created_ms), members: Number(x.members), admins: Number(x.admins), pendingInvites: Number(x.pending_invites) }));
+    return r.map((x) => ({ id: String(x.id), ref: String(x.ref), name: String(x.name), status: x.status as CompanyStatus, createdAt: Number(x.created_ms), members: Number(x.members), admins: Number(x.admins), pendingInvites: Number(x.pending_invites), pendingAdminInvites: Number(x.pending_admin_invites) }));
+  }
+  async reinviteOpenInvite(userId: string, companyId: string, email: string) { // the database's clock decides
+    const r = await this.tx(userId, (q) => q.query<{ r: string | null }>("select platform_reinvite_open_invite($1, $2) as r", [companyId, email]));
+    return openInviteOf(r[0]?.r);
   }
   async pendingApproval(userId: string, kind: PlatformKind, subject: string, at: number) {
     const r = await this.tx(userId, (q) => q.query("select 1 from approvals where tenant_id is null and domain = 'admin' and kind = $1 and subject_ref = $2 and status = 'Pending' and expires_ms > $3 limit 1", [kind, subject, at]));
@@ -322,7 +345,12 @@ async function applyPg(q: Tx, a: ApprovalRow, log: Log, approvers: string) {
   } else if (a.kind === REINVITE_KIND) {
     // the database reads the company and the address from the approved request itself, checks them again, and writes the company's own entry
     const r = await q.query<{ r: string }>("select platform_reinvite_first_admin($1) as r", [a.id]);
-    const out = String(r[0]?.r ?? ""); if (out !== "ok") throw new ApplyConflict(REINVITE_REFUSED[out] ?? "The request can no longer be applied. Reject this request.");
+    let out = String(r[0]?.r ?? "");
+    if (out === "pending-invite") { // which invitation is open (0032), read in the same transaction, for the company the request names
+      const w = await q.query<{ r: string | null }>("select platform_reinvite_open_invite($1, $2) as r", [a.subject, String(p.adminEmail ?? "")]);
+      out = openInviteOf(w[0]?.r) ?? out;
+    }
+    if (out !== "ok") throw new ApplyConflict(REINVITE_REFUSED[out] ?? "The request can no longer be applied. Reject this request.");
     await q.query(auditSql, auditArgs(log("platform.company.admin_invited", reinviteText(p, by))));
   } else throw new ApplyConflict("Unknown request.");
 }
@@ -380,8 +408,13 @@ export class MemoryPlatform implements Platform {
   async companies(_userId: string, at: number) {
     return [...this.dir.companies.values()].map((c) => {
       const ms = this.dir.memberships.filter((m) => m.tenantId === c.id && m.status === "Active");
-      return { id: c.id, ref: c.ref, name: c.name, status: c.status, createdAt: 0, members: ms.length, admins: ms.filter((m) => m.role === "admin").length, pendingInvites: this.dir.invites.filter((i) => i.tenantId === c.id && i.status === "Pending" && i.expiresAt > at).length };
+      const open = this.dir.invites.filter((i) => i.tenantId === c.id && i.status === "Pending" && i.expiresAt > at);
+      return { id: c.id, ref: c.ref, name: c.name, status: c.status, createdAt: 0, members: ms.length, admins: ms.filter((m) => m.role === "admin").length, pendingInvites: open.length, pendingAdminInvites: open.filter((i) => i.role === "admin").length };
     }).sort((a, b) => a.name.localeCompare(b.name));
+  }
+  async reinviteOpenInvite(userId: string, companyId: string, email: string, at: number) { // as platform_reinvite_open_invite (0032)
+    if (!this.elevatedSuper(userId, at)) throw new UpstreamError("db.platform_reinvite_open_invite", "42501", 403, "an elevated platform super admin is required");
+    return openInviteIn(this.dir.invites, companyId, email, at);
   }
   async pendingApproval(_userId: string, kind: PlatformKind, subject: string, at: number) { return this.requests.some((a) => a.kind === kind && a.subject === subject && a.status === "Pending" && a.expiresAt > at); }
   async requestApproval(userId: string, a: NewPlatformApproval, at: number, entry: AuditRow) {
@@ -421,7 +454,7 @@ export class MemoryPlatform implements Platform {
       const c = this.dir.companies.get(String(p.companyId)); const e = String(p.adminEmail).trim().toLowerCase();
       const staffEmail = await this.store.profileByEmail(e); if (staffEmail && this.dir.staff.has(staffEmail.id)) return { ok: false, code: 409, error: CONFLICT["22023"] };
       const no = !c || c.status !== "Active" ? "not-active" : this.dir.memberships.some((m) => m.tenantId === c.id && m.role === "admin" && m.status === "Active") ? "has-admin"
-        : this.dir.invites.some((i) => i.tenantId === c.id && i.status === "Pending" && i.expiresAt > at && (i.role === "admin" || i.email === e)) ? "pending-invite" : null;
+        : openInviteIn(this.dir.invites, c.id, e, at); // 0031's 'pending-invite', told apart as 0032 does
       if (no || !c) return { ok: false, code: 409, error: REINVITE_REFUSED[no ?? "not-active"] };
       after = async () => {
         for (const i of this.dir.invites) if (i.tenantId === c.id && i.status === "Pending" && i.expiresAt <= at) i.status = "Expired";
