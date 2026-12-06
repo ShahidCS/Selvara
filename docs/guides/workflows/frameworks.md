@@ -83,7 +83,7 @@ stateDiagram-v2
 
 Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌ denied · N/I not implemented. Columns are the roles that exist in the code; a rule about one record (its owner, its last editor, an engagement) is a condition, not a role. The rule behind each row, with the file and line, is in the [source map](../../rbac-source-map.md#frameworks). Actions marked * are specific to this module.
 
-| Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Employee | Auditor | Vendor | Viewer | Notes / conditions |
+| Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Viewer | Notes / conditions |
 |---|---|---|---|---|---|---|---|---|---|---|
 | View (list) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ | External Auditor: Only the framework named by an engagement assigned to them whose auditor access is live; requirement mappings list only the controls shared with them; member ids removed. |
 | View (detail) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ | External Auditor: Only the framework named by an engagement assigned to them whose auditor access is live; requirement mappings list only the controls shared with them; member ids removed. |
@@ -166,6 +166,10 @@ A Company Admin or Owner (fwAdminBlock), alone, with no second approval: in or o
 **Can a framework be deleted while controls map to it?**
 
 There is no framework deletion at all (not implemented), so nothing checks linked controls. Taking a framework out of scope keeps all requirement mappings and the controls' own mappings; a mapping is removed only by unmapping it requirement by requirement (admin or owner).
+
+**How is a readiness percentage banded?**
+
+Five compliance status bands (owner decision 2026-12-06, the overview board's bands): Compliant 85% and above, Largely compliant 75 to 84, Partially compliant 65 to 74, Non-compliant 50 to 64, Critically non-compliant under 50. One definition (lib/frameworks.ts FW_BANDS, fwBand, fwBandLabel) colours the Frameworks list, a framework's group bars and the readiness charts on the Overview and Reports, and every band colour comes with its label and icon (status is never colour alone). A framework with nothing assessed shows Not assessed, never a band. Display only: the bands decide nothing.
 
 ## In the demonstration build
 

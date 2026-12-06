@@ -1422,7 +1422,7 @@
         "super": "Platform staff are refused by every workspace route (no company in the session).",
         "support": "Platform staff are refused by every workspace route (no company in the session).",
         "auditor": "Only for records shared with a live engagement of theirs (and that engagement's framework); anything else is 404.",
-        "employee": "Employees see published policies only (not drafts, approvers or exceptions), so they get no Activity: 403."
+        "employee": "Members see published policies only (not drafts, approvers or exceptions), so they get no Activity: 403."
       },
       "sources": [
         {

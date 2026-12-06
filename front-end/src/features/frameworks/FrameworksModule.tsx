@@ -1,14 +1,15 @@
 import { Chip, DataTable, Icon, KpiStrip, KpiTile, Page, type DTColumn, RowActions, Facts } from "@/components/ui";
 import { DATA, FRAMEWORK_REQS } from "@/lib/data";
 import { setModState, useApp, useData } from "@/lib/store";
-import { useFwEdits, REQ_PAGE, fwAssessed, fwCanAdmin, fwLegend, fwLegendParts, fwReadiness, fwScopeIn, fwScore, fwSnoozed, NOT_ASSESSED } from "@/lib/frameworks";
+import { useFwEdits, REQ_PAGE, fwAssessed, fwBand, fwCanAdmin, fwLegend, fwLegendParts, fwReadiness, fwScopeIn, fwScore, fwSnoozed, NOT_ASSESSED } from "@/lib/frameworks";
 import { useGo, useRoute } from "@/lib/route";
 import { uiMessage } from "@/lib/grcSod";
 import { useLayer } from "@/hooks/useLayer";
 import * as fw from "./services/frameworks";
 import { FwDetail } from "./FwDetail";
 import { FwAdd } from "./FwAdd";
-import { FwSegsBar, readinessTone } from "./FwSegsBar";
+import { FwSegsBar } from "./FwSegsBar";
+import { ComplianceBand } from "@/components/kit/ComplianceBand";
 import { scoped } from "@/services/audits";
 import { useTableExport } from "@/components/kit/TableExport";
 
@@ -83,7 +84,8 @@ function FrameworksList() {
     { key: "ready", header: "Readiness", width: 170, value: (f) => pctOf(f), render: (f) => {
       const p = pctOf(f);
       return (<div>
-        <div style={{ display: "flex", gap: 10, alignItems: "center" }}><FwSegsBar fwId={f.id} />{fwAssessed(f.id) ? <span className="num" style={{ fontSize: ".8125rem", fontWeight: 600, color: readinessTone(p), width: 38, textAlign: "right" }}>{p}%</span> : <span className="num" title={NOT_ASSESSED} aria-label={NOT_ASSESSED} style={{ fontSize: ".8125rem", color: "var(--muted)", width: 38, textAlign: "right" }}>—</span>}</div>
+        <div style={{ display: "flex", gap: 10, alignItems: "center" }}><FwSegsBar fwId={f.id} />{fwAssessed(f.id) ? <span className="num" style={{ fontSize: ".8125rem", fontWeight: 600, color: fwBand(p), width: 38, textAlign: "right" }}>{p}%</span> : <span className="num" title={NOT_ASSESSED} aria-label={NOT_ASSESSED} style={{ fontSize: ".8125rem", color: "var(--muted)", width: 38, textAlign: "right" }}>—</span>}</div>
+        {fwAssessed(f.id) ? <div style={{ marginTop: 3 }}><ComplianceBand p={p} /></div> : null}
         {fwLegendParts(f.id).length ? <Facts className="fw-legend" items={fwLegendParts(f.id)} /> : <div style={{ fontSize: ".75rem", color: "var(--muted)", marginTop: 3 }}>{fwLegend(f.id)}</div>}
       </div>);
     } },

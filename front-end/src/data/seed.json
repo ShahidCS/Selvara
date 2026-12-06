@@ -7285,7 +7285,15 @@
     "DEV-1"
    ],
    "identified": "11 Mar 2026",
-   "reviewed": "18 Sep 2026"
+   "reviewed": "18 Sep 2026",
+   "actions": [
+    {
+     "text": "Collect sign-off on the platform runbook handover",
+     "owner": "P. Nair",
+     "due": "2027-01-29",
+     "done": false
+    }
+   ]
   },
   {
    "id": "RK-06",
@@ -7590,7 +7598,17 @@
    "basis": "No customer data",
    "added": "09 Apr 2026",
    "lastReview": "",
-   "nextReview": "09 Apr 2027"
+   "nextReview": "09 Apr 2027",
+   "signals": [
+    {
+     "at": "3d ago",
+     "sev": "Review",
+     "source": "DLP",
+     "text": "A prompt included a customer account number; it was redacted before sending",
+     "rec": "Remind staff not to paste customer data into the assistant",
+     "status": "Open"
+    }
+   ]
   },
   {
    "id": "AI-06",
@@ -7603,6 +7621,28 @@
    "added": "14 Jun 2026",
    "lastReview": "",
    "nextReview": "14 Jun 2027"
+  },
+  {
+   "id": "AI-07",
+   "name": "Risk narrative drafting assistant",
+   "purpose": "Drafts risk descriptions for analyst review",
+   "tier": "Low",
+   "status": "Approved",
+   "owner": "S. Lee",
+   "basis": "Draft, analyst review required",
+   "added": "03 Aug 2026",
+   "lastReview": "",
+   "nextReview": "03 Aug 2027",
+   "signals": [
+    {
+     "at": "5d ago",
+     "sev": "Review",
+     "source": "Output review",
+     "text": "A draft cited a control that is not in the register",
+     "rec": "Check the control references in each draft before saving",
+     "status": "Open"
+    }
+   ]
   }
  ],
  "vendors": [
