@@ -232,7 +232,7 @@ describe("GAP-035: an import sets an owner only when that member's role can work
 describe("GAP-057: a member answers a vendor questionnaire only while their role is Vendor", () => {
   it("a contact moved to Employee no longer sees, saves or submits it; moved back, they can", async () => {
     const jordan = await member("jordan@acme.example", "admin", "Jordan Avery"); const vic = await member("vic@vendor.example", "vendor", "Vic Contact");
-    await call("POST", "ws/vendors", { name: "Example Vendor Ltd", cat: "Cloud", tier: "High" }, jordan.c);
+    await call("POST", "ws/vendors", { name: "Example Vendor Ltd", cat: "Cloud", tier: "High", data: false }, jordan.c);
     const vendorId = body<{ vendors: { id: string }[] }>(await call("GET", "ws/data/vendors", {}, jordan.c)).vendors[0].id;
     expect((await call("POST", `ws/vendors/${vendorId}/questionnaire`, { contactId: vic.id }, jordan.c)).status).toBe(200);
     const vq = body<{ assigned: { id: string; questions: unknown[] }[] }>(await call("GET", "ws/data/questionnaires", {}, vic.c)).assigned[0];
@@ -256,7 +256,7 @@ describe("GAP-057: a member answers a vendor questionnaire only while their role
   it("a Vendor who is not the contact still gets nothing", async () => {
     const jordan = await member("jordan@acme.example", "admin", "Jordan Avery"); const vic = await member("vic@vendor.example", "vendor", "Vic Contact");
     const val = await member("val@vendor.example", "vendor", "Val Other");
-    await call("POST", "ws/vendors", { name: "Example Vendor Ltd", cat: "Cloud", tier: "High" }, jordan.c);
+    await call("POST", "ws/vendors", { name: "Example Vendor Ltd", cat: "Cloud", tier: "High", data: false }, jordan.c);
     const vendorId = body<{ vendors: { id: string }[] }>(await call("GET", "ws/data/vendors", {}, jordan.c)).vendors[0].id;
     await call("POST", `ws/vendors/${vendorId}/questionnaire`, { contactId: vic.id }, jordan.c);
     const vq = body<{ assigned: { id: string }[] }>(await call("GET", "ws/data/questionnaires", {}, vic.c)).assigned[0];

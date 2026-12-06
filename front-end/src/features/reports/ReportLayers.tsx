@@ -8,7 +8,7 @@ import { bumpData } from "@/lib/store";
 import { clampText } from "@/lib/security";
 import { REPORT_FREQ, SCHED_PACKS } from "@/lib/trustData";
 import { API_ON } from "@/lib/rbac";
-import { recipientsBlock } from "@/lib/rulesWs";
+import { companyDomainBlock, normalDomain, recipientsBlock } from "@/lib/rulesWs";
 import * as svc from "@/features/reports/services/reports";
 import { attempt } from "@/components/kit/sodKit";
 
@@ -46,11 +46,51 @@ export function ScheduleForm({ L, initial }: { L: LayerApi; /** Preselects this 
         <div className="field"><label htmlFor="rs-recip">Recipients <span style={{ color: "var(--bad-ink)" }} aria-hidden="true">*</span></label><input ref={recipRef} className="input" id="rs-recip" maxLength={300} placeholder="e.g. Board, Risk Committee, auditor@firm.example" value={recip} onChange={(e) => { setRecip(e.target.value); setRecipErr(""); }} aria-required="true" aria-invalid={!!recipErr || undefined} aria-describedby={recipErr ? "rs-recip-err" : undefined} />
           {recipErr ? <FormMessage id="rs-recip-err">{recipErr}</FormMessage> : null}</div>
         <p className="field help">Packs are generated as draft and require review before distribution.</p>
-        {ext.length ? <p className="field help" role="status">{API_ON ? `Recipients outside your company (${ext.join(", ")}, unless on your company's email domain) need a different admin's approval before the schedule starts.` : `External recipient${ext.length > 1 ? "s" : ""} (${ext.join(", ")}): this schedule starts only after a different admin approves it.`}</p> : null}
+        {ext.length ? <p className="field help" role="status">{API_ON ? `Recipients outside your company's verified email domains (${ext.join(", ")}) need a different admin's approval before the schedule starts.` : `External recipient${ext.length > 1 ? "s" : ""} (${ext.join(", ")}): this schedule starts only after a different admin approves it.`}</p> : null}
         {replacesExternal ? <div className="field"><label htmlFor="rs-reason">Reason for replacing the external distribution (at least 10 characters)</label><input className="input" id="rs-reason" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} /></div> : null}
         {API_ON ? <p className="field help">Email delivery starts once your administrator sets up email; until then generate packs here and share them yourself.</p> : null}
       </div>
       <LayerFoot><button className="btn btn-secondary" onClick={() => L.closeLayer()}>Cancel</button><button className="btn btn-primary" onClick={submit}>Save schedule</button></LayerFoot>
+    </>
+  );
+}
+
+/* ---- GAP-092: ask to verify a company email domain (a different Company Admin approves it) ---- */
+export function DomainRequestForm({ L }: { L: LayerApi }) {
+  const [domain, setDomain] = useState(""); const [err, setErr] = useState(""); const ref = useRef<HTMLInputElement>(null);
+  const submit = () => attempt(L, async () => {
+    const no = companyDomainBlock(normalDomain(domain)); if (no) { setErr(no); ref.current?.focus(); return; } // the service and the server check it again
+    const out = await svc.requestDomain(domain);
+    L.closeLayer(); L.toast(`${out.domain} needs approval from a different Company Admin`); bumpData();
+  });
+  return (
+    <>
+      <div>
+        <div className="field"><label htmlFor="rd-domain">Domain <span style={{ color: "var(--bad-ink)" }} aria-hidden="true">*</span></label><input ref={ref} className="input" id="rd-domain" data-focus maxLength={253} placeholder="e.g. example.com" value={domain} onChange={(e) => { setDomain(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "rd-err" : "rd-help"} />
+          {err ? <FormMessage id="rd-err">{err}</FormMessage> : <p className="field help" id="rd-help">Only a domain your company controls. Public mail providers are never a company domain.</p>}</div>
+        <p className="field help">Once a different Company Admin approves it, a pack sent only to addresses on this domain (or to groups such as Board) starts without a second approval.</p>
+      </div>
+      <LayerFoot><button className="btn btn-secondary" onClick={() => L.closeLayer()}>Cancel</button><button className="btn btn-primary" onClick={submit}>Request verification</button></LayerFoot>
+    </>
+  );
+}
+
+/* ---- GAP-092: remove a verified company email domain (immediate; schedules sent there are held) ---- */
+export function DomainRemoveForm({ L, domain }: { L: LayerApi; domain: string }) {
+  const [reason, setReason] = useState(""); const [err, setErr] = useState("");
+  const submit = () => attempt(L, async () => {
+    if (reason.trim().length < 10) { setErr("Give a reason of at least 10 characters."); document.getElementById("rd-rm-reason")?.focus(); return; }
+    const out = await svc.removeDomain(domain, reason);
+    L.closeLayer(); L.toast(out.held.length ? `${domain} removed; ${out.held.length} schedule${out.held.length === 1 ? " is" : "s are"} held until scheduled again` : `${domain} removed`); bumpData();
+  });
+  return (
+    <>
+      <div>
+        <p className="field help">Addresses on {domain} will count as outside the company. Schedules sending there are held, and not sent, until they are scheduled again with a different admin&apos;s approval. Removing it is recorded with your reason.</p>
+        <div className="field"><label htmlFor="rd-rm-reason">Reason <span style={{ color: "var(--bad-ink)" }} aria-hidden="true">*</span></label><input className="input" id="rd-rm-reason" data-focus maxLength={300} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "rd-rm-err" : undefined} />
+          {err ? <FormMessage id="rd-rm-err">{err}</FormMessage> : null}</div>
+      </div>
+      <LayerFoot><button className="btn btn-secondary" onClick={() => L.closeLayer()}>Cancel</button><button className="btn btn-danger" onClick={submit}>Remove domain</button></LayerFoot>
     </>
   );
 }

@@ -48,6 +48,7 @@ export interface Vendor {
   nextReview: string; certs: Cert[]; findings: Finding[]; monitoring: unknown[]; apps: unknown[];
   reassessments: { at: string; by: string; recordedBy: string; score: number; outcome: string }[];
   requestedBy?: string; requestedById?: string; addedBy?: string; addedById?: string; approvedBy?: string; data?: boolean; requestId?: string;
+  /** GAP-049: who last changed whether the vendor processes customer data, and when (a change by an admin or owner after it was added). */ dataChangedBy?: string; dataChangedAt?: string;
 }
 export interface VendorQuestionnaire {
   id: string; vendorId: string; vendor: string; contact: string; contactId: string; customer: string; questions: { q: string; required: boolean }[]; answers: string[];
@@ -215,14 +216,29 @@ export function vendorRoutes(h: WsHelpers) {
     const name = txt(r.body.name, 120); if (!name) invalid("Vendor name is required.");
     const sc = String(r.body.score ?? "").trim() === "" ? 75 : vendorScore(r.body.score); if (sc === null) invalid("Enter a score between 0 and 100.");
     const tier = (VENDOR_TIER_LIST as readonly string[]).includes(String(r.body.tier)) ? String(r.body.tier) : "Medium";
+    // GAP-049: asked when the vendor is added (as a My Work request asks): the Trust Center lists approved vendors that process customer data
+    if (typeof r.body.data !== "boolean") invalid("Say whether this vendor processes customer data.");
+    const processes = r.body.data === true;
     return tx(d, c, async (t) => {
       if (await nameTaken(t, name)) invalid(`A vendor named ${name} is already in the inventory.`);
       const id = `V-${String(await t.next("vendor", 0)).padStart(3, "0")}`;
       await t.insert("vendor", id, { id, name, cat: txt(r.body.cat, 80) || "General", tier, score: sc!, status: "Needs evidence", gate: "Pending", nextReview: addMonthsIso(day(t.now), VENDOR_TIER_MONTHS[tier]),
-        certs: [], findings: [], monitoring: [], apps: [], reassessments: [], addedBy: c.actor.name, addedById: c.actor.id } satisfies Vendor);
-      await t.audit("vendor.added", `${name}, ${tier} tier`, "Vendor");
+        certs: [], findings: [], monitoring: [], apps: [], reassessments: [], addedBy: c.actor.name, addedById: c.actor.id, data: processes } satisfies Vendor);
+      await t.audit("vendor.added", `${name}, ${tier} tier, ${processes ? "processes" : "does not process"} customer data`, "Vendor");
       return ok({ ok: true, name, tier, id });
     });
+  });
+  /** GAP-049: an admin or owner changes whether the vendor processes customer data, with a reason, audited. An approved vendor that
+   *  processes customer data is listed as a sub-processor on the Trust Center, so the change can add it to or take it off that list. */
+  const dataFlag = manage(async (_d, t, rec, b) => {
+    const v = rec.data; if (typeof b.data !== "boolean") invalid("Say whether this vendor processes customer data.");
+    const to = b.data === true; const was = v.data === true;
+    if (to === was) invalid(`${v.name} is already recorded as ${was ? "processing" : "not processing"} customer data.`);
+    const reason = txt(b.reason, 300); if (reason.length < 10) invalid("Give a reason of at least 10 characters.");
+    v.data = to; v.dataChangedBy = t.actor.name; v.dataChangedAt = day(t.now); await save(t, rec);
+    const listed = v.gate === "Approved" ? (to ? "; now listed as a sub-processor on the Trust Center" : "; no longer listed as a sub-processor on the Trust Center") : "";
+    await t.audit("vendor.data.changed", `${v.name}: processes customer data ${was ? "yes" : "no"} → ${to ? "yes" : "no"}${listed}; reason: ${reason}`, "Vendor");
+    return { data: to };
   });
   const gate = manage(async (_d, t, rec, b) => {
     const v = rec.data; const decision = str(b.decision, 10);
@@ -442,7 +458,7 @@ export function vendorRoutes(h: WsHelpers) {
   return {
     "GET ws/data/vendors": data, "POST ws/vendors": create, "POST ws/vendor-requests/:id/approve": reqApprove, "POST ws/vendor-requests/:id/dismiss": reqDismiss,
     "POST ws/vendors/:id/gate": gate, "POST ws/vendors/:id/certificates": cert, "POST ws/vendors/:id/waivers": waiver, "POST ws/vendors/:id/findings": finding,
-    "POST ws/vendors/:id/findings/:fid/close": closeFinding, "POST ws/vendors/:id/reassessments": reassess, "POST ws/vendors/:id/tier": tier, "POST ws/vendors/:id/logo": logo, "POST ws/vendors/:id/questionnaire": sendQ,
+    "POST ws/vendors/:id/findings/:fid/close": closeFinding, "POST ws/vendors/:id/reassessments": reassess, "POST ws/vendors/:id/tier": tier, "POST ws/vendors/:id/data": dataFlag, "POST ws/vendors/:id/logo": logo, "POST ws/vendors/:id/questionnaire": sendQ,
     "POST ws/vendor-questionnaires/:id/reopen": reopenQ, "POST ws/vendors/:id/questionnaire/email": sendQByEmail, "POST ws/vendor-questionnaires/:id/link": portalRelink,
 "POST ws/vendor-contacts/mfa-reset": contactMfaReset,
     "POST ws/vendor-questionnaires/:id/answers": answer(false), "POST ws/vendor-questionnaires/:id/submit": answer(true),

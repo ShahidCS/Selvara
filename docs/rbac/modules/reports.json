@@ -59,8 +59,16 @@
       "meaning": "Created or replaced when approved; shows who approved."
     },
     {
+      "name": "Held",
+      "meaning": "An internal schedule whose recipients are no longer all on a verified domain (a domain was removed); shown on Reports and never sent until scheduled again (GAP-092)."
+    },
+    {
       "name": "Removed",
       "meaning": "Row kept with deleted_ms (no restore route)."
+    },
+    {
+      "name": "Company domain: pending / verified / removed",
+      "meaning": "Asked by a Company Admin; verified when a different Company Admin approves (24 h); removed at once by a Company Admin with a reason (GAP-092)."
     }
   ],
   "transitions": [
@@ -99,6 +107,24 @@
       "to": "Removed",
       "action": "Remove (reason 10+ if external)",
       "by": "Company Admin or Owner"
+    },
+    {
+      "from": "—",
+      "to": "Company domain pending",
+      "action": "Verify a domain",
+      "by": "Company Admin"
+    },
+    {
+      "from": "Company domain pending",
+      "to": "Verified",
+      "action": "Approve (reason 10+)",
+      "by": "a different Company Admin"
+    },
+    {
+      "from": "Verified",
+      "to": "Removed (schedules sent there held)",
+      "action": "Remove (reason 10+)",
+      "by": "Company Admin"
     }
   ],
   "steps": [
@@ -110,7 +136,7 @@
   "sod": [
     "External distribution needs a different Company Admin (approver role admin only; Owners cannot approve); the requester cannot approve (server rule and database vote trigger); one pending request per pack; reason of 10+ characters to approve or reject; request expires after 24 h; only the requester withdraws.",
     "Internal-only schedules, generation and removal are single-person actions by an Admin or Owner (removing or replacing an external schedule needs a reason).",
-    "\"Internal\" means a known internal group or an email domain of an active member with an internal role (Company Admin, Owner, Risk Analyst, Employee); an External Auditor's or Vendor Contact's domain is external, and public mail providers never count."
+    "\"Internal\" means a known internal group or an address on one of the company's verified email domains (GAP-092): a Company Admin asks to verify a domain and a different Company Admin approves it (never a public mail provider). A member's address, whatever their role, never makes a domain internal. With none verified, every address is external."
   ],
   "deletion": [
     "Removing a schedule marks it removed (deleted_ms) and keeps it; there is no restore route. Generated packs are not stored."
@@ -130,6 +156,11 @@
       "trigger": "Scheduled pack due",
       "recipients": "the schedule's recipients",
       "channel": "none (email delivery not implemented)"
+    },
+    {
+      "trigger": "A company email domain is verified",
+      "recipients": "the Company Admin who asked",
+      "channel": "in-app (opens Reports)"
     }
   ],
   "auditEvents": [
@@ -149,7 +180,7 @@
       "fields": "actor, time, pack, frequency, external recipients"
     },
     {
-      "event": "approval.report.distribution.approved / .rejected / .withdrawn / .expired",
+      "event": "approval.report.distribution.approved / .rejected / .withdrawn / .expired (approval.report.domain.* for domains)",
       "when": "decision on the request",
       "fields": "actor (or System), time, request id, reason"
     },
@@ -162,6 +193,11 @@
       "event": "report.unscheduled",
       "when": "schedule removed",
       "fields": "actor, time, pack, reason"
+    },
+    {
+      "event": "report.domain.requested / report.domain.verified / report.domain.removed",
+      "when": "a company email domain is asked for, verified by a different Company Admin, or removed (GAP-092)",
+      "fields": "actor, time, domain, requester and approver, reason and the schedules held (removal), <IP>"
     }
   ],
   "edgeCases": [
@@ -197,13 +233,13 @@
     },
     {
       "q": "Is anything actually sent?",
-      "a": "No: email delivery is not implemented; schedules show \"Not sent until email is set up\"."
+      "a": "No: email delivery is not implemented; schedules show \"Not sent until email is set up\". A schedule held because its recipients are no longer on a verified domain must not be sent when delivery is built (GAP-092)."
     }
   ],
   "demoDifferences": [
     "Demo generation writes a placeholder text file; production builds the real pack.",
-    "Demo internal-domain check uses the demo tenant's users with internal roles; production uses the email domains of active members with internal roles on the server.",
-    "Demo approvals run in the browser engine."
+    "Demo approvals run in the browser engine.",
+    "The demonstration starts with its own company domain (northwind.example) already verified, by Jordan Avery and approved by Casey Morgan; production starts with none."
   ],
   "actions": [
     {
@@ -265,7 +301,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "A schedule; with any external recipient (outside the email domains of the company's own people: auditors' and vendors' domains count as external) it becomes a four-eyes request instead of a schedule."
+        "admin": "A schedule; with any external recipient (not a known internal group and not an address on one of the company's verified email domains, GAP-092) it becomes a four-eyes request instead of a schedule. With no verified domain, every address is external."
       },
       "sources": [
         {
@@ -277,6 +313,11 @@
           "file": "front-end/src/lib/rulesWs.ts",
           "find": "export const reportRoleBlock = ",
           "what": "admin or owner"
+        },
+        {
+          "file": "front-end/src/server/ws/reports.ts",
+          "find": "const ext = externalRecipientsOf(recip, await verifiedDomains(t));",
+          "what": "checked against the verified domains"
         }
       ]
     },
@@ -420,8 +461,8 @@
       "sources": [
         {
           "file": "front-end/src/server/ws/reports.ts",
-          "find": "\"approval.report.distribution.rejected\"",
-          "what": "rejection logged"
+          "find": "await t.audit(`approval.${a.kind}.rejected`",
+          "what": "rejection logged (approval.report.distribution.rejected or approval.report.domain.rejected)"
         }
       ]
     },
@@ -639,6 +680,73 @@
       ]
     },
     {
+      "action": "Verify a company email domain (four-eyes)",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Asks; a different Company Admin approves with a reason of 10+ characters within 24 h (the requester never). A real domain, never a public mail provider, at most 20 per company, one pending request per domain (GAP-092).",
+        "owner": "Refused: only a Company Admin asks for or approves a company domain."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/reports.ts",
+          "find": "\"POST ws/reports/domains\": domainAsk",
+          "what": "request route"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const reportDomainBlock = ",
+          "what": "Company Admin only"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export function companyDomainBlock(domain: string): string | null {",
+          "what": "a real domain, never a public mail provider"
+        },
+        {
+          "file": "front-end/src/server/ws/reports.ts",
+          "find": "if (a.kind === \"report.domain\") {",
+          "what": "the approval adds it, checked again"
+        }
+      ]
+    },
+    {
+      "action": "Remove a company email domain",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "Y",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Reason of 10+ characters; immediate (it only makes more recipients external); schedules sent there are held until scheduled again (GAP-092).",
+        "owner": "Refused: only a Company Admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/reports.ts",
+          "find": "\"POST ws/reports/domains/remove\": domainRemove",
+          "what": "remove route"
+        }
+      ]
+    },
+    {
       "action": "Send scheduled pack by email",
       "extra": true,
       "cells": {
@@ -653,7 +761,7 @@
         "viewer": "NI"
       },
       "notes": {
-        "admin": "Delivery is not implemented."
+        "admin": "Delivery is not implemented. A schedule sent inside the company whose recipients are no longer all on a verified domain is marked held, and delivery must send none of it (GAP-092)."
       },
       "sources": [
         {
@@ -714,17 +822,12 @@
       "evidence": [
         {
           "file": "front-end/src/server/ws/reports.ts",
-          "find": "const INTERNAL_ROLES = new Set([\"admin\", \"owner\", \"analyst\", \"employee\"]);",
-          "what": "only the company's own people define its domains"
+          "find": "export async function verifiedDomains(t: WsTx): Promise<Set<string>> {",
+          "what": "since GAP-092, only verified company domains are internal, so an auditor's or vendor's domain is external unless a second Company Admin verified it"
         },
         {
           "file": "front-end/src/server/ws/reports.ts",
-          "find": "const ms = (await d.dir.members(a.tenantId, a.id, \"Active\")).filter((m) => INTERNAL_ROLES.has(m.role));",
-          "what": "auditors and vendor contacts are left out"
-        },
-        {
-          "file": "front-end/src/server/ws/reports.ts",
-          "find": "const ext = externalRecipientsOf(recip, await ownDomains(d, c.actor));",
+          "find": "const ext = externalRecipientsOf(recip, await verifiedDomains(t));",
           "what": "any other domain needs a second admin"
         }
       ],
@@ -736,21 +839,32 @@
       "id": "GAP-092",
       "title": "One admin can make an outside domain internal by changing a member's role",
       "category": "Missing segregation of duties",
-      "description": "Since the fix for GAP-003, the company's own email domains come from members with internal roles. A change between roles that are not admin or owner applies at once, so one admin can change an External Auditor or Vendor Contact to Employee (or invite an outside address as an Employee), schedule a pack to that domain without a second admin, and change the role back. Each step is audited (member.role.changed, report.scheduled), and the schedule's external flag is set when it is saved and not re-checked. Delivery is not built yet, so nothing is sent today.",
+      "description": "Before this fix: Since the fix for GAP-003, the company's own email domains come from members with internal roles. A change between roles that are not admin or owner applies at once, so one admin can change an External Auditor or Vendor Contact to Employee (or invite an outside address as an Employee), schedule a pack to that domain without a second admin, and change the role back. Each step is audited (member.role.changed, report.scheduled), and the schedule's external flag is set when it is saved and not re-checked. Delivery is not built yet, so nothing is sent today.",
       "evidence": [
         {
           "file": "front-end/src/server/ws/reports.ts",
-          "find": "const ms = (await d.dir.members(a.tenantId, a.id, \"Active\")).filter((m) => INTERNAL_ROLES.has(m.role));",
-          "what": "internal domains follow members' current roles"
+          "find": "export async function verifiedDomains(t: WsTx): Promise<Set<string>> {",
+          "what": "the company's own domains are only the verified ones"
         },
         {
-          "file": "front-end/src/server/core.ts",
-          "find": "if (!isPrivilegedRole(to) && !isPrivilegedRole(m.role)) {",
-          "what": "a change between non-privileged roles applies at once"
+          "file": "front-end/src/server/ws/reports.ts",
+          "find": "await t.request({ kind: \"report.domain\", title: `Verify ${domain} as a company email domain`",
+          "what": "a Company Admin asks; a different Company Admin approves (four-eyes)"
+        },
+        {
+          "file": "front-end/src/server/ws/reports.ts",
+          "find": "const ext = externalRecipientsOf(recip, await verifiedDomains(t));",
+          "what": "a schedule is checked against them in the same unit of work as the save"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const heldRecipientsOf = ",
+          "what": "an internal schedule is re-checked against the domains as they are now; one that is not is held, never sent"
         }
       ],
       "risk": "L",
-      "recommendation": "Derive the company's own domains from verified company domains set by a second admin, and re-check a schedule's recipients when it is sent."
+      "recommendation": "Done: the company's own email domains are only those a Company Admin asked to verify and a different Company Admin approved (four-eyes request report.domain); no member's address makes a domain internal, whatever their role. Removing a domain is immediate. A schedule sent inside the company is re-checked against the verified domains as they are now, and is held (never sent) when its recipients are no longer all inside.",
+      "fixed": "Unreleased (Low batch 7b: whether a vendor processes customer data is asked and can be changed; company email domains verified by a second admin)"
     }
   ]
 }

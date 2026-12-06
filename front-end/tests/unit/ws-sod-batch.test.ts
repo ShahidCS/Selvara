@@ -243,9 +243,13 @@ describe("Policies (GAP-016, GAP-017)", () => {
 
 describe("Reports (GAP-003)", () => {
   it("a recipient at an auditor's or a vendor's domain is external: the schedule needs a second admin", async () => {
-    const { jordan, owen } = await team();
+    const { jordan, casey, owen } = await team();
     await member("alex@auditfirm.example", "auditor", "Alex Rivera");
     await member("val@vendorco.example", "vendor", "Val Moreno");
+    // GAP-092: the company's own domain is internal once a different Company Admin has verified it
+    await call("POST", "ws/reports/domains", { domain: "acme.example" }, jordan.cookie);
+    const dom = body<{ approvals: { id: string; kind: string }[] }>(await call("GET", "ws/data/reports", {}, jordan.cookie)).approvals.find((x) => x.kind === "report.domain")!;
+    expect((await call("POST", `ws/report-approvals/${dom.id}/approve`, { reason: "Our own mail domain" }, casey.cookie)).body).toEqual({ status: "Approved" });
     const sched = (recip: string) => call("POST", "ws/reports/schedules", { name: "Risk register export", freq: "Monthly", detail: "1st", recip }, owen.cookie);
     expect(body<{ pending: boolean }>(await sched("jordan@acme.example"))).toMatchObject({ pending: false });
     expect(body<{ pending: boolean }>(await sched("partner@auditfirm.example"))).toMatchObject({ pending: true });

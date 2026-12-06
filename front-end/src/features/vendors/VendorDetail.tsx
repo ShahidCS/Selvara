@@ -13,7 +13,7 @@ import { sodReason } from "@/lib/sod";
 import { MONITORING_ON, TIER_CADENCE, personOnly, vFind, vInit, vInitAll, vendorCanManage } from "@/features/vendors/lib/vendors";
 import * as svc from "@/features/vendors/services/vendors";
 import { WhyNot, attempt } from "@/components/kit/sodKit";
-import { openAddCert, openAddFinding, openChangeTier } from "./VendorModals";
+import { openAddCert, openAddFinding, openChangeData, openChangeTier } from "./VendorModals";
 import { useSyncExternalStore } from "react";
 import { API_ON } from "@/lib/rbac";
 import { SodError } from "@/lib/sod";
@@ -82,7 +82,8 @@ export function VendorDetail({ id }: { id: string }) {
               <div style={{ display: "flex", gap: 16, alignItems: "center", marginBottom: 12 }}>
                 <div><div style={{ fontSize: ".8125rem", color: "var(--muted)" }}>Risk score <span style={{ fontSize: ".75rem" }}>(higher is better)</span></div><div style={{ fontSize: "1.375rem", fontWeight: 600 }}>{v.score}/100</div><div style={{ marginTop: 4, display: "flex", gap: 6, flexWrap: "wrap" }}><ScoreChip s={v.score} /><StatusChip s={v.status} /></div></div>
               </div>
-              <dl className="meta-grid"><dt>Category</dt><dd>{v.cat}</dd><dt>Tier</dt><dd>{v.tier}</dd><dt>Reassessment cadence</dt><dd>{TIER_CADENCE[v.tier]}</dd><dt>Review due</dt><dd>{dueText(v)}</dd>{API_ON ? null : <><dt>DPA</dt><dd>{v.tier === "Low" ? "Missing" : "On file"}</dd></>}<dt>Procurement gate</dt><dd><Chip cls={GATE_CHIP[gateVal][0]} icon={GATE_CHIP[gateVal][1]}>{gateVal}</Chip></dd></dl>
+              <dl className="meta-grid"><dt>Category</dt><dd>{v.cat}</dd><dt>Tier</dt><dd>{v.tier}</dd><dt>Reassessment cadence</dt><dd>{TIER_CADENCE[v.tier]}</dd><dt>Review due</dt><dd>{dueText(v)}</dd>{API_ON ? null : <><dt>DPA</dt><dd>{v.tier === "Low" ? "Missing" : "On file"}</dd></>}<dt>Procurement gate</dt><dd><Chip cls={GATE_CHIP[gateVal][0]} icon={GATE_CHIP[gateVal][1]}>{gateVal}</Chip></dd>
+                <dt>Customer data</dt><dd><span>{v.data === true ? "Processes customer or personal data" : "Does not process customer data"}{v.data === true && v.gate === "Approved" ? ", listed as a sub-processor on the Trust Center" : ""}{v.dataChangedBy ? ` (changed by ${v.dataChangedBy}, ${v.dataChangedAt})` : ""}</span> <button className="btn btn-ghost sm" disabled={!can} title={manageTitle} onClick={() => openChangeData(L, id)}>Change</button></dd></dl>
               <div className="btngrp" style={{ marginTop: 12 }}>
                 {v.gate === "Approved" ? null : <button className="btn btn-secondary sm" disabled={!!gateWhy} aria-describedby={gateWhy ? "vg-why" : undefined} onClick={() => gate("Approved")}><Icon name="check" />{v.tier === "Critical" ? "Request approval" : "Approve gate"}</button>}
                 <button className="btn btn-secondary sm" disabled={!can} title={manageTitle} onClick={() => gate("Blocked")}><Icon name="x" />Block</button>
