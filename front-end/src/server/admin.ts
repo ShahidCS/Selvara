@@ -9,7 +9,7 @@ import { isEmail } from "@/lib/security";
 import type { Ctx, Req, Res } from "./core";
 import type { Log, Outcome } from "./directory";
 import type { AuditRow, Deps, Profile } from "./types";
-import { REINVITE_KIND, type PlatformAuditRow, type PlatformKind } from "./platform";
+import { REINVITE_KIND, type PlatformAuditRow, type PlatformKind, type ReinviteOpenInvite } from "./platform";
 import { applyGroup8, group8Check } from "./admin8";
 import { openClosure, pstoreOf as closurePstore } from "./closure";
 import { logSecurityEvent } from "./errors";
@@ -42,6 +42,12 @@ export const ELEVATE_FIRST = "Elevate to make changes.";
 export const ELEVATION_KEY = { NS: "elevation-key", PURPOSE: "platform.elevation", TTL_MS: 2 * 60_000 } as const;
 export const STEP_UP_NEEDED = "Confirm with your passkey to elevate.";
 export const STEP_UP_FAILED = "Your passkey could not be verified. Try again.";
+/** GAP-078 (owner decision 2026-12-06): the open invitations that stop a request for a new first admin, and what to do instead. An open
+ *  invitation of another role, for another address, never does. */
+export const REINVITE_OPEN: Record<ReinviteOpenInvite, string> = {
+  "admin-invite": "This company has an open admin invitation (it runs out 72 hours after it was created). Use Email first admin to send it, or ask again once it has run out.",
+  "address-invite": "This address has an open invitation to this company, for another role (it runs out 72 hours after it was created). Ask for another address, or ask again once it has run out.",
+};
 /** What a request is about, for the screens: plain values only, never more than the title already says. */
 const summary = (p: Record<string, unknown>) => Object.fromEntries(Object.entries(p).filter(([k, v]) => ["invoiceId", "code", "ticket", "reason", "person", "company", "amount"].includes(k) && (typeof v === "string" || typeof v === "number")));
 const outcome = (o: Outcome): Res => ("error" in o ? err(o.code, o.error) : ok({ status: o.status }));
@@ -120,7 +126,8 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
   });
   /** suspend | reactivate (a request another super admin approves, with a reason) | admin-link (emails the first admin's invitation link) |
    *  admin-invite (GAP-078: a request another super admin approves, with a reason, to invite a new first admin to an active company with no
-   *  active admin and no open invitation; the database checks it all again when it is approved, migration 0031). */
+   *  active admin, no open admin invitation and no open invitation for that address (owner decision 2026-12-06: an open invitation of another
+   *  role, for another address, does not stop it); the database checks it all again when it is approved, migrations 0031 and 0032). */
   const companyAction = elevated(async (d, r, c) => {
     const ref = s(r.path[2], 40).toLowerCase(); const action = r.path[3]; const now = d.now();
     if (!["suspend", "reactivate", "admin-link", "admin-invite"].includes(action)) return err(404, "Not found.");
@@ -131,7 +138,7 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
       const short = reasonBlock(reason); if (short) return err(400, short);
       if (co.status !== "Active") return err(409, `The company is ${co.status.toLowerCase()}. A new first admin is invited only to an active company.`);
       if (co.admins > 0) return err(409, "This company has an active admin. Its admins invite people from Team & Rules.");
-      if (co.pendingInvites > 0) return err(409, "This company has an open invitation (each runs out after 72 hours). If it is the first admin's, use Email first admin.");
+      const open = await d.plat.reinviteOpenInvite(c.p.id, co.id, adminEmail, now); if (open) return err(409, REINVITE_OPEN[open]); // only these two (0032)
       const p = await d.store.profileByEmail(adminEmail); if (p && (await d.dir.platformRole(p.id))) return err(409, "Platform staff cannot be a company admin.");
       if (await d.plat.pendingApproval(c.p.id, REINVITE_KIND, co.id, now)) return err(409, "A request to invite a first admin to this company is already pending.");
       const none = await needSecond(d, c); if (none) return err(409, none);

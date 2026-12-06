@@ -4,8 +4,9 @@
      request on its own, evidence requests assigned to them, evidence reviews assigned to them, and (company admins, phase 3c-1c) flagged exports.
    - Policies to acknowledge: separate. Badge: open tasks + policies to acknowledge. Pill: the decisions among the open tasks.
    Production takes the object from the server (GET ws/data/actionable); the demonstration builds it from the demo lists for the signed-in
-   person. The bell's Approvals tab lists `decisionsFor` (the four-eyes requests and the demo's reviews). A display aid only: every decision is
-   checked again by its service. */
+   person, with the server's `own` and `owned` for the owner path from My Work (GAP-028/GAP-045; owner decision 2026-12-06). The bell's
+   Approvals tab lists `decisionsFor` (the four-eyes requests and the demo's reviews). A display aid only: every decision is checked again by
+   its service (the owner path: features/work/services/ownedDemo.ts). */
 import { API_ON, modAllowed, roleOf } from "./rbac";
 import { DATA } from "./data";
 import { hasRole, isSamePerson } from "./sod";
@@ -13,7 +14,9 @@ import { inlineApprovalsFor, inlineHome } from "./inboxApprovals";
 import { wsMeta } from "@/services/ws";
 import { demoFlagTasks } from "@/services/exports";
 import { WORK_REVIEWS } from "@/data/workReviews";
-import { actionable, EMPTY_ACTIONABLE, type AckItem, type ActionItem, type Actionable } from "./actionable";
+import { actionable, EMPTY_ACTIONABLE, type AckItem, type ActionItem, type Actionable, type Owned, type OwnedIssue, type OwnedNote } from "./actionable";
+import { getApproval } from "./approvals";
+import { aiSignalsOf, demoSignalId } from "./aiSignals";
 import { erStatusNow, type ErStatus } from "./evidenceRequests";
 import { tasksFor, ackOf } from "./me";
 
@@ -50,13 +53,42 @@ function demoDue(v: unknown): string | null {
   m = /^Due (\d+)d/.exec(s); if (m) return dayPlus(Number(m[1]));
   const t = Date.parse(s.replace(/^Due /, "")); return Number.isNaN(t) ? null : new Date(t - new Date(t).getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
 }
+/** Progress notes as My Work shows them. */
+const notesOf = (ns: unknown): OwnedNote[] => (Array.isArray(ns) ? ns : []).map((x: any) => ({ at: Number(x.at), by: String(x.by ?? ""), text: String(x.text ?? "") }));
+/** The issue's closure proposal while it waits for a verifier (read only: an expired one is swept by the next change, not while a screen renders). */
+function closureOf(i: any, me: string): OwnedIssue["closure"] {
+  const a = i.closure ? getApproval(String(i.closure.approvalId)) : undefined;
+  if (!a || a.status !== "Pending" || a.expiresAt <= Date.now()) return null;
+  return { by: String(i.closure.by), at: String(i.closure.at), note: String(i.closure.note), mine: isSamePerson(i.closure.by, me) };
+}
 /** WS9: everything waiting for this person (production: the server's; the demonstration: from the demo lists). Empty for a role without My Work. */
 export function actionableFor(role: string): Actionable {
   if (!modAllowed(role, "ws", "work")) return EMPTY_ACTIONABLE;
   if (API_ON) return wsMeta.get().actionable ?? EMPTY_ACTIONABLE;
   const me = roleOf(role).person; const today = dayPlus(0); const tasks: ActionItem[] = [];
-  for (const i of assignedIssues(role)) tasks.push({ id: `issue:${i.id}`, kind: "issue", title: `${i.id} ${i.title}`, detail: `${i.sev} severity, ${i.status}`, path: modAllowed(role, "ws", "issues") ? `/ws/issues/${encodeURIComponent(i.id)}` : null, due: demoDue(i.due), decision: false, sev: i.sev === "Low" ? "Low" : i.sev === "Medium" ? "Medium" : "High" });
-  for (const r of DATA.risks as any[]) if (r.status !== "Closed") (r.actions ?? []).forEach((a: any, n: number) => { if (isSamePerson(a.owner, me) && !a.done && !a.cancelled) tasks.push({ id: `action:${r.id}:${n}`, kind: "action", title: String(a.text), detail: `Treatment action, ${r.id}`, path: modAllowed(role, "ws", "risk") ? "/ws/risk" : null, due: a.due || null, decision: false }); });
+  // GAP-028/GAP-045 (owner decision 2026-12-06): what the person owns in a module their role cannot open, for the owner path (as server/ws/insight.ts)
+  const owned: Owned = { issues: [], actions: [], ai: [] };
+  const opens = (mod: string) => modAllowed(role, "ws", mod);
+  for (const i of assignedIssues(role)) {
+    const own = opens("issues") ? undefined : `issue:${i.id}`;
+    tasks.push({ id: `issue:${i.id}`, kind: "issue", title: `${i.id} ${i.title}`, detail: `${i.sev} severity, ${i.status}`, path: own ? null : `/ws/issues/${encodeURIComponent(i.id)}`, due: demoDue(i.due), decision: false, sev: i.sev === "Low" ? "Low" : i.sev === "Medium" ? "Medium" : "High", ...(own ? { own } : {}) });
+    if (own) owned.issues.push({ id: i.id, title: String(i.title), sev: String(i.sev), status: String(i.status), dueDate: demoDue(i.due) ?? "", notes: notesOf(i.notes), closure: closureOf(i, me) });
+  }
+  for (const r of DATA.risks as any[]) if (r.status !== "Closed") (r.actions ?? []).forEach((a: any, n: number) => {
+    if (!isSamePerson(a.owner, me) || a.done || a.cancelled) return;
+    const own = opens("risk") ? undefined : `action:${r.id}:${n}`;
+    tasks.push({ id: `action:${r.id}:${n}`, kind: "action", title: String(a.text), detail: `Treatment action, ${r.id}`, path: own ? null : "/ws/risk", due: a.due || null, decision: false, ...(own ? { own } : {}) });
+    if (own) owned.actions.push({ riskId: r.id, n, text: String(a.text), due: String(a.due ?? ""), notes: notesOf(a.notes) });
+  });
+  // GAP-045: the AI systems the person owns when their role cannot open AI governance; open signals are a task to triage
+  if (!opens("ai")) for (const a of DATA.ai as any[]) {
+    if (!isSamePerson(a.owner, me) || a.status === "Archived") continue;
+    const open = aiSignalsOf(a).map((s, k) => ({ s, k })).filter((x) => x.s.status === "Open");
+    owned.ai.push({ id: a.id, name: String(a.name), purpose: String(a.purpose ?? ""), basis: String(a.basis ?? ""), status: String(a.status),
+      signals: open.map(({ s, k }) => ({ id: demoSignalId(s, k), at: s.at, sev: s.sev, source: s.source, text: s.text, rec: s.rec ?? "" })) });
+    if (open.length) tasks.push({ id: `ai-signal:${a.id}`, kind: "ai-signal", title: `Triage ${open.length} ${open.length === 1 ? "signal" : "signals"}: ${a.id} ${a.name}`, detail: "AI system you own",
+      path: null, due: null, decision: false, sev: open.some((x) => x.s.sev === "Alert") ? "High" : "Medium", own: `ai:${a.id}` });
+  }
   for (const d of decisionsFor(role)) tasks.push({ id: `approval:${d.id}`, kind: d.mod === "access" ? "access-request" : "approval", title: d.title, detail: d.detail, path: d.path, due: d.overdue ? dayPlus(-1) : d.week ? dayPlus(3) : null, decision: true, sev: d.sev === "High" ? "High" : d.sev === "Low" ? "Low" : "Medium" });
   const acks: AckItem[] = [];
   for (const t of tasksFor(role, me)) {
@@ -84,7 +116,7 @@ export function actionableFor(role: string): Actionable {
       tasks.push({ id: `assign-reviewer:${e.id}`, kind: "evidence-review", title: `Assign a reviewer: evidence ${e.id} ${e.name}`, detail: `v${e.ver}, for an external auditor's evidence request; collected by ${e.by}`, path: `/ws/evidence/${encodeURIComponent(e.id)}`, due: null, decision: false, sev: "Medium" });
     }
   }
-  return actionable(tasks, acks, today);
+  return { ...actionable(tasks, acks, today), owned };
 }
 /** How many decisions are waiting for this person (the header pill and My Work's "Decisions waiting"). */
 export function approvalsWaiting(role: string): number { return actionableFor(role).counts.decisions; }
