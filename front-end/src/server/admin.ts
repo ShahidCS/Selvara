@@ -7,7 +7,7 @@ import { sendMail } from "./mail";
 import { approvalBlock, companyBlock, elevationBlock, reasonBlock } from "@/lib/rules";
 import { isEmail } from "@/lib/security";
 import type { Ctx, Req, Res } from "./core";
-import type { Log, Outcome } from "./directory";
+import type { ApprovalRow, Log, Outcome } from "./directory";
 import type { AuditRow, Deps, Profile } from "./types";
 import { REINVITE_KIND, type PlatformAuditRow, type PlatformKind } from "./platform";
 import { applyGroup8, group8Check } from "./admin8";
@@ -19,7 +19,7 @@ import { ISO_DAY, REFUSAL_TEXT, checkpointLineText } from "@/lib/auditCheckpoint
 import { checkpointSetup, listCheckpoints, readCheckpoint, verifyHere } from "./checkpoint";
 import { recordRanOut, sweepPlatform } from "./expiry";
 import { randomBytes } from "node:crypto";
-import { LIST_PAGE, PLATFORM_ROPA, ROPA_NOTE, buildPackage, dayRange, listQuery, packageId } from "./adminlog";
+import { EXPORT_GRANT, EXPORT_KIND, LIST_PAGE, PLATFORM_ROPA, ROPA_NOTE, buildPackage, dayRange, exportAsk, exportSubject, exportTitle, listQuery, packageId, type ExportAsk, type ExportGrant } from "./adminlog";
 import { packageEntryText } from "@/lib/evidencePackage";
 
 type H = (d: Deps, r: Req) => Promise<Res>;
@@ -214,37 +214,87 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     }
   };
   const TOO_MANY = `More than ${AUDIT_EXPORT_MAX.toLocaleString("en-GB")} entries in this range. Choose a shorter range.`;
-  /** GAP-082: the platform log for a range of whole UTC days, every entry (paged through, not only the newest the screen shows), recorded as
-   *  adminlog.exported with the range and the row count before the rows go back. A read: no elevation, any platform staff who may see the log. */
-  const auditExport = staff(async (d, r, c) => {
-    const from = s(r.body.from, 10); const to = s(r.body.to, 10);
-    const range = dayRange(from, to); if (typeof range === "string") return err(400, range);
-    const rows = await rangeRows(d, c, range.start, range.end); if (!rows) return err(413, TOO_MANY);
-    const chainHead = await d.plat.auditHead(c.p.id, d.now()); // GAP-069: the head goes out with the file, to check the log against later
-    await d.store.audit(h.entry(d, r, c.p, c.a, "adminlog.exported", `${rows.length} entries, ${from} to ${to} (UTC), CSV; chain head ${chainHead.n} ${chainHead.hash.slice(0, 16)}`));
-    return ok({ entries: rows, chainHead });
-  });
   /** GAP-083: the platform's RoPA register (adminlog.ts PLATFORM_ROPA), read-only. A read: any platform staff, not audited. */
   const ropaGet = staff(async () => ok({ activities: PLATFORM_ROPA, note: ROPA_NOTE }));
-  /** GAP-083: the register as a file (the browser writes JSON or CSV from it), recorded as ropa.exported with the format first. */
-  const ropaExport = staff(async (d, r, c) => {
-    const format = s(r.body.format, 4); if (format !== "json" && format !== "csv") return err(400, "Choose JSON or CSV.");
-    await d.store.audit(h.entry(d, r, c.p, c.a, "ropa.exported", `${PLATFORM_ROPA.length} activities, ${format.toUpperCase()}`));
-    return ok({ activities: PLATFORM_ROPA });
-  });
-  /** GAP-083: an evidence package of a range of whole UTC days (every entry, as the export) with the RoPA register, SHA-256 digests of both,
-   *  the chain's verification and its head. Recorded first as evidence.package.generated with the reference, the range, the count and both
-   *  digests in full, so the hash-chained log itself says what each package held. A read: any platform staff, no elevation. */
-  const packageCreate = staff(async (d, r, c) => {
-    const from = s(r.body.from, 10); const to = s(r.body.to, 10);
-    const range = dayRange(from, to); if (typeof range === "string") return err(400, range);
+
+  /* ---------- platform exports: owner decision 2026-12-05, a second elevated super admin approves each ---------- */
+  /** The file of an approved export (reads only) and the entry that records it, as each export route answered and recorded it before the
+   *  decision: GAP-082 the log for a range of whole UTC days (every entry, paged through; adminlog.exported with the range, the count and the
+   *  chain head, GAP-069); GAP-083 the RoPA register (ropa.exported with the format) and an evidence package (every entry of the days with the
+   *  register, SHA-256 digests of both, the chain's verification and head; evidence.package.generated with the reference, the range, the count
+   *  and both digests in full, so the hash-chained log itself says what each package held). */
+  const produce = async (d: Deps, c: Ctx, p: ExportAsk): Promise<{ body: Record<string, unknown>; action: string; target: string } | Res> => {
+    if (p.what === "ropa") return { body: { what: "ropa", format: p.format, activities: PLATFORM_ROPA }, action: "ropa.exported", target: `${PLATFORM_ROPA.length} activities, ${p.format.toUpperCase()}` };
+    const range = dayRange(p.from, p.to); if (typeof range === "string") return err(409, range);
     const rows = await rangeRows(d, c, range.start, range.end); if (!rows) return err(413, TOO_MANY);
+    if (p.what === "log") {
+      const chainHead = await d.plat.auditHead(c.p.id, d.now()); // GAP-069: the head goes out with the file, to check the log against later
+      return { body: { what: "log", from: p.from, to: p.to, entries: rows, chainHead }, action: "adminlog.exported", target: `${rows.length} entries, ${p.from} to ${p.to} (UTC), CSV; chain head ${chainHead.n} ${chainHead.hash.slice(0, 16)}` };
+    }
     const firstBad = await d.plat.verifyAudit(c.p.id); const chainHead = await d.plat.auditHead(c.p.id, d.now());
     const at = d.now(); const id = packageId(at, randomBytes(3).toString("hex"));
-    const p = buildPackage({ id, at, by: c.p.person, from, to, rows, chainHead, firstBad });
-    await d.store.audit(h.entry(d, r, c.p, c.a, "evidence.package.generated", packageEntryText({ id, entries: p.entries, from, to, ropaActivities: p.ropaActivities, entriesSha256: p.entriesSha256, ropaSha256: p.ropaSha256,
-      chain: `${firstBad === null ? "verified" : `broken at entry ${firstBad}`}, head ${chainHead.n} ${chainHead.hash.slice(0, 16)}` })));
-    return ok({ id, fileName: `${id}.json`, content: p.content, entries: p.entries, entriesSha256: p.entriesSha256, chainHead });
+    const pk = buildPackage({ id, at, by: c.p.person, from: p.from, to: p.to, rows, chainHead, firstBad });
+    return { body: { what: "package", id, fileName: `${id}.json`, content: pk.content, entries: pk.entries, entriesSha256: pk.entriesSha256, chainHead }, action: "evidence.package.generated",
+      target: packageEntryText({ id, entries: pk.entries, from: p.from, to: p.to, ropaActivities: pk.ropaActivities, entriesSha256: pk.entriesSha256, ropaSha256: pk.ropaSha256,
+        chain: `${firstBad === null ? "verified" : `broken at entry ${firstBad}`}, head ${chainHead.n} ${chainHead.hash.slice(0, 16)}` }) };
+  };
+  /** The approval of an export: the latest vote by someone other than the requester (the engine never counts the requester's), or null. */
+  const approvalOf = (a: ApprovalRow) => a.votes.filter((v) => v.by !== a.requestedBy).sort((x, y) => y.at - x.at)[0] ?? null;
+  /** Asks for an export: what (the log or a package for a range of whole UTC days, or the register as JSON or CSV) and why (10+ characters).
+   *  Any platform staff who may read the log asks (no elevation: asking changes nothing); a different elevated super admin approves it under
+   *  Requests (24 hours to decide, never the requester); nothing leaves before that. One open request per person and export. */
+  const exportRequest = staff(async (d, r, c) => {
+    const ask = exportAsk(r.body); if (typeof ask === "string") return err(400, ask);
+    const none = await needSecond(d, c); if (none) return err(409, none);
+    const subject = exportSubject(c.p.id, ask); const now = d.now();
+    if (await d.plat.pendingApproval(c.p.id, EXPORT_KIND, subject, now)) return err(409, "You already asked for this export. It is waiting for approval.");
+    const title = exportTitle(ask);
+    const id = await d.plat.requestApproval(c.p.id, { kind: EXPORT_KIND, title, subject, payload: { ...ask }, ttlMs: 24 * HOUR },
+      now, h.entry(d, r, c.p, c.a, `approval.${EXPORT_KIND}.requested`, `${title}; reason: ${ask.reason}`));
+    return { status: 202, body: { pending: true, id } };
+  });
+  /** The export requests, newest first (of the platform's newest 200 requests), with what the requester may still do: download it once within
+   *  24 hours of the approval. A read: any platform staff, not audited. */
+  const exportList = staff(async (d, _r, c) => {
+    await sweepPlatform(d, c.p.id, true); // GAP-081: a request that ran out is recorded before the list is read
+    const now = d.now(); const out = [];
+    for (const x of (await d.plat.approvals(c.p.id)).filter((a) => a.kind === EXPORT_KIND)) {
+      const p = x.payload as unknown as ExportAsk; const status = x.status === "Pending" && x.expiresAt <= now ? "Expired" : x.status;
+      const vote = status === "Approved" ? approvalOf(x) : null; const mine = x.requestedBy === c.p.id; const until = vote ? vote.at + EXPORT_GRANT.MS : null;
+      let download: "Ready" | "Downloaded" | "Window ended" | null = null;
+      if (vote && mine) download = (await d.store.kvGet(EXPORT_GRANT.USED_NS, x.id)) ? "Downloaded" : until! > now && (await d.store.kvGet(EXPORT_GRANT.NS, x.id)) ? "Ready" : "Window ended";
+      out.push({ id: x.id, title: x.title, what: p.what, from: p.from, to: p.to, format: p.format, reason: p.reason, status, requestedBy: x.requestedByName, mine, createdAt: x.createdAt, expiresAt: x.expiresAt,
+        approvedBy: vote?.byName ?? null, approvedAt: vote?.at ?? null, downloadUntil: until, download });
+    }
+    return ok(out);
+  });
+  const NOT_YOURS = "Only the person who asked for this export can download it.";
+  const USED = "This export was already downloaded. Ask again for another copy.";
+  /** Downloads an approved export: only the requester, once, within 24 hours of the approval. The request is read again by its id (approved,
+   *  by a different super admin); the file is made (reads only, so a refusal such as too many entries leaves the grant), then the grant is
+   *  taken (single use: of two downloads at once only one gets the file), and the file's own entry and platform.export.downloaded are
+   *  written before it goes back. */
+  const exportDownload = staff(async (d, r, c) => {
+    const id = s(r.path[3], 100); if (!UUID_RE.test(id)) return err(404, "Export request not found.");
+    const a = await d.plat.approval(c.p.id, id); if (!a || a.kind !== EXPORT_KIND) return err(404, "Export request not found.");
+    if (a.requestedBy !== c.p.id) return err(403, NOT_YOURS);
+    const vote = a.status === "Approved" ? approvalOf(a) : null;
+    if (!vote) return err(409, a.status === "Pending" ? "This export is waiting for a second platform super admin to approve it." : `This export request was ${a.status === "Approved" ? "not approved by a second platform super admin" : a.status.toLowerCase()}. Ask again.`);
+    if (d.now() >= vote.at + EXPORT_GRANT.MS) return err(410, "The download window ended 24 hours after the approval. Ask for the export again.");
+    const grant = await d.store.kvGet<ExportGrant>(EXPORT_GRANT.NS, id); if (!grant || grant.requestedBy !== c.p.id) return err(409, USED);
+    const file = await produce(d, c, a.payload as unknown as ExportAsk); if ("status" in file) return file;
+    const taken = await d.store.kvTake<ExportGrant>(EXPORT_GRANT.NS, id); if (!taken || taken.requestedBy !== c.p.id) return err(409, USED);
+    await d.store.kvSet(EXPORT_GRANT.USED_NS, id, { at: d.now() }, 2 * EXPORT_GRANT.MS);
+    await d.store.audit(h.entry(d, r, c.p, c.a, file.action, file.target));
+    await d.store.audit(h.entry(d, r, c.p, c.a, "platform.export.downloaded", `${a.title} (${a.id}); requested by ${a.requestedByName}; approved by ${vote.byName}`));
+    return ok(file.body);
+  });
+  /** Withdraws your own pending export request (Requests' Withdraw needs an elevated session; asking for an export does not). Recorded as
+   *  approval.platform-audit-export.withdrawn. */
+  const exportWithdraw = staff(async (d, r, c) => {
+    const id = s(r.path[3], 100); if (!UUID_RE.test(id)) return err(404, "Export request not found.");
+    const a = await d.plat.approval(c.p.id, id); if (!a || a.kind !== EXPORT_KIND) return err(404, "Export request not found.");
+    return outcome(await d.plat.withdrawApproval({ id: c.p.id, role: c.a.role }, id, d.now(), log(d, r, c)));
   });
   /** GAP-069: verifies the platform chain (every entry, then the newest against the head) and, when given, whether the head recorded in an
    *  earlier export is still in it. Any platform staff who may see the log; recorded as adminlog.chain.verified. */
@@ -284,7 +334,8 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     "GET admin/audit/checkpoints": checkpointList, "GET admin/audit/checkpoints/:date": checkpointGet, "POST admin/audit/checkpoints/verify": checkpointVerify,
     "GET admin/elevation": elevationGet, "POST admin/elevation/challenge": elevationChallenge, "POST admin/elevation": elevationStart, "POST admin/elevation/end": elevationEnd,
     "GET admin/companies": companyList, "POST admin/companies": companyCreate, "POST admin/companies/:ref/:action": companyAction,
-    "GET admin/approvals": approvalList, "POST admin/approvals/:id/:decision": approvalDecide, "GET admin/audit": auditList, "POST admin/audit/export": auditExport, "POST admin/audit/verify": auditVerify,
-    "GET admin/audit/ropa": ropaGet, "POST admin/audit/ropa/export": ropaExport, "POST admin/audit/packages": packageCreate,
+    "GET admin/approvals": approvalList, "POST admin/approvals/:id/:decision": approvalDecide, "GET admin/audit": auditList, "POST admin/audit/verify": auditVerify,
+    "GET admin/audit/ropa": ropaGet, "GET admin/audit/export-requests": exportList, "POST admin/audit/export-requests": exportRequest, "POST admin/audit/export-requests/:id/download": exportDownload,
+    "POST admin/audit/export-requests/:id/withdraw": exportWithdraw,
   };
 }
