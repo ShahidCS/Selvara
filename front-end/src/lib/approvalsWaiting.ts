@@ -4,8 +4,8 @@
      request on its own, evidence requests assigned to them, evidence reviews assigned to them, and (company admins, phase 3c-1c) flagged exports.
    - Policies to acknowledge: separate. Badge: open tasks + policies to acknowledge. Pill: the decisions among the open tasks.
    Production takes the object from the server (GET ws/data/actionable); the demonstration builds it from the demo lists for the signed-in
-   person. The bell's Approvals tab lists `decisionsFor` (the four-eyes requests and the demo's reviews). A display aid only: every decision is
-   checked again by its service. */
+   person. The bell's Approvals tab lists `decisionsFor` (the four-eyes requests, the policy approvals in the approvals queue and the demo's
+   reviews). A display aid only: every decision is checked again by its service. */
 import { API_ON, modAllowed, roleOf } from "./rbac";
 import { DATA } from "./data";
 import { hasRole, isSamePerson } from "./sod";
@@ -16,25 +16,35 @@ import { WORK_REVIEWS } from "@/data/workReviews";
 import { actionable, EMPTY_ACTIONABLE, type AckItem, type ActionItem, type Actionable } from "./actionable";
 import { erStatusNow, type ErStatus } from "./evidenceRequests";
 import { tasksFor, ackOf } from "./me";
+import { policyApprovalsFor } from "./policyApprovals";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export interface Decision {
   id: string; title: string; detail: string; sev: string; path: string; mod: string; overdue: boolean; week: boolean;
   /** Set when the decision can be made from the bell (a shared four-eyes request, lib/inboxApprovals.ts); the others open their record. */
   approvalId?: string;
+  /** My tasks' kind when it is not a generic approval (a policy approval), and its due day (YYYY-MM-DD) when it has one. */
+  kind?: ActionItem["kind"]; due?: string;
 }
 
-/** Workspace decisions waiting for this person: the shared four-eyes requests they may decide, then (demo) the reviews their role may decide. */
+/** Workspace decisions waiting for this person: the shared four-eyes requests they may decide, then (demo) the policy approvals in the
+ *  approvals queue they may decide (owner decision 2026-12-06, item 7: opened on the policy, where it is read before it is decided) and the
+ *  reviews their role may decide. */
 export function decisionsFor(role: string): Decision[] {
   const me = roleOf(role).person;
   const fourEyes: Decision[] = inlineApprovalsFor(role).map((a) => {
     const mod = inlineHome(a.kind) ?? "work"; const left = Math.max(0, Math.ceil((a.expiresAt - Date.now()) / 3600_000));
     return { id: a.id, title: a.title, detail: `${a.id}, requested by ${a.requestedBy}, ${left} h left`, sev: "Medium", path: `/ws/${mod}`, mod, overdue: false, week: false, approvalId: a.id };
   });
+  const policies: Decision[] = API_ON ? [] : policyApprovalsFor(role).map(({ a, policyId, onBehalfOf }) => {
+    const left = Math.max(0, Math.ceil((a.expiresAt - Date.now()) / 3600_000));
+    return { id: a.id, title: a.title, detail: `${a.id}, submitted by ${a.requestedBy}${onBehalfOf ? `, on behalf of ${onBehalfOf} (delegation)` : ""}, ${left} h left`, sev: "Medium",
+      path: `/ws/policies/${encodeURIComponent(policyId)}`, mod: "policies", overdue: false, week: true, kind: "policy-approve", due: new Date(a.expiresAt - 1).toISOString().slice(0, 10) };
+  });
   const demo: Decision[] = API_ON ? [] : WORK_REVIEWS
     .filter((r) => modAllowed(role, "ws", r.mod) && hasRole(role, ...r.roles) && !isSamePerson(me, r.by))
     .map((r) => ({ id: r.id, title: r.t, detail: r.m, sev: r.sev, path: r.path, mod: r.mod, overdue: r.overdue, week: r.week }));
-  return [...fourEyes, ...demo];
+  return [...fourEyes, ...policies, ...demo];
 }
 
 /** Demo: the open issues this person owns ("O. Hart" is Owen Hart). Production lists them from the server (My Work). */
@@ -57,7 +67,7 @@ export function actionableFor(role: string): Actionable {
   const me = roleOf(role).person; const today = dayPlus(0); const tasks: ActionItem[] = [];
   for (const i of assignedIssues(role)) tasks.push({ id: `issue:${i.id}`, kind: "issue", title: `${i.id} ${i.title}`, detail: `${i.sev} severity, ${i.status}`, path: modAllowed(role, "ws", "issues") ? `/ws/issues/${encodeURIComponent(i.id)}` : null, due: demoDue(i.due), decision: false, sev: i.sev === "Low" ? "Low" : i.sev === "Medium" ? "Medium" : "High" });
   for (const r of DATA.risks as any[]) if (r.status !== "Closed") (r.actions ?? []).forEach((a: any, n: number) => { if (isSamePerson(a.owner, me) && !a.done && !a.cancelled) tasks.push({ id: `action:${r.id}:${n}`, kind: "action", title: String(a.text), detail: `Treatment action, ${r.id}`, path: modAllowed(role, "ws", "risk") ? "/ws/risk" : null, due: a.due || null, decision: false }); });
-  for (const d of decisionsFor(role)) tasks.push({ id: `approval:${d.id}`, kind: d.mod === "access" ? "access-request" : "approval", title: d.title, detail: d.detail, path: d.path, due: d.overdue ? dayPlus(-1) : d.week ? dayPlus(3) : null, decision: true, sev: d.sev === "High" ? "High" : d.sev === "Low" ? "Low" : "Medium" });
+  for (const d of decisionsFor(role)) tasks.push({ id: `approval:${d.id}`, kind: d.kind ?? (d.mod === "access" ? "access-request" : "approval"), title: d.title, detail: d.detail, path: d.path, due: d.due ?? (d.overdue ? dayPlus(-1) : d.week ? dayPlus(3) : null), decision: true, sev: d.sev === "High" ? "High" : d.sev === "Low" ? "Low" : "Medium" });
   const acks: AckItem[] = [];
   for (const t of tasksFor(role, me)) {
     if (t.kind === "Acknowledge") { if (t.ack && !ackOf(me, t.ack)) acks.push({ id: t.id, policyId: t.ack, title: t.title, ver: "" }); continue; }

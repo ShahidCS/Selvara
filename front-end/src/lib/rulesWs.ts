@@ -200,6 +200,18 @@ export const EVIDENCE_FILES_PER_ITEM = 20;
 export const POLICY_CYCLES = [6, 12, 24] as const;
 export const POLICY_EMERGENCY_DAYS = 5;
 export const POLICY_EFFECTIVE_MAX_DAYS = 90;
+/* Owner decision 2026-12-06 (item 7): policy approvals go through the approvals queue (one inbox, the same expiry and segregation-of-duties
+   checks); the version record keeps the outcome. Submitting a version opens one request of this kind addressed to the named approver. */
+export const POLICY_APPROVE_KIND = "policy.approve";
+/** The approvals queue's standard expiry (the engine's default in lib/approvals.ts `requestApproval`, and SOD_MATRIX section 1.7): not a
+ *  window of its own for policy reviews. */
+export const POLICY_APPROVE_TTL_H = 24;
+/** The request's title, as the inbox and the audit log show it. */
+export const policyApproveTitle = (name: string, ver: string) => `Approve policy: ${name.slice(0, 160)} v${ver}`;
+/** A decision on a review whose request ran out (the version returns to draft for its owner). */
+export const POLICY_REVIEW_EXPIRED = `The review request expired: it was not decided within ${POLICY_APPROVE_TTL_H} hours. The version returns to draft; its owner submits it again.`;
+/** What the change log and the owner's notice say when a review request runs out. */
+export const policyReviewExpiredText = (approver: string) => `${approver || "The named approver"} did not decide it within ${POLICY_APPROVE_TTL_H} hours; returned to draft. Submit it again to ask for a new decision`;
 /** Who may edit content: an admin or owner who owns the policy, and only while the working version is a draft. */
 export function policyEditBlock(role: string, isOwner: boolean, owner: string, workStatus: string | null): string | null {
   return roleBlock(role, "editing a policy", "admin", "owner")
@@ -521,7 +533,7 @@ export const assistantUseBlock = (role: string, what: string): string | null => 
 export const assistantDecideBlock = (role: string, what: string): string | null => roleBlock(role, what, ...ASSISTANT_DECIDER_ROLES);
 
 /** Four-eyes kinds the server owns in production: the browser's engine shows them but never decides or applies them there. */
-export const SERVER_KINDS = ["control.exception", "evidence.delete", "policy.emergency", "mfa-reset-member", "offboard", "access-request", "risk.board-evidence", "risk.import", "issue.close", "report.distribution",
+export const SERVER_KINDS = ["control.exception", "evidence.delete", "policy.emergency", "policy.approve", "mfa-reset-member", "offboard", "access-request", "risk.board-evidence", "risk.import", "issue.close", "report.distribution",
   "vendor.request.critical", "vendor.gate", "vendor.tier", "vendor.waiver", "vendor.portal.mfa-reset", "trust.publish", "trust.public-page", "trust.section-controls", "q.send",
   "ai.guardrail", "ai.archive", "ai.enable", "ai.mask", "assistant.agent.enable", "assistant.agent.autonomy", "assistant.agent.recertify", "assistant.mcp.grant", "api.key", "api.webhook", "integration.connect", /* WS3 */ "export.permission.widen", /* phase 3c-1 */ "export.stepup.relax", /* phase 3c-1c */ "export.secret.unblock", /* GAP-072 */ "ropa.version", "ropa.retire"];
 /** GAP-028/GAP-045 (Low batch 4b): the owner path from My Work is for an owner whose role cannot open the module; anyone who can open it

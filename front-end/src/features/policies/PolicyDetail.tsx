@@ -14,6 +14,7 @@ import type { PolicyReading } from "@/lib/policyReading";
 import * as svc from "@/features/policies/services/policies";
 import { ChangeApproverForm, ReassignForm, SubmitForm, VER_ICON, VER_TONE, Why, openMapControl, reasonModal } from "./PolicyLayers";
 import { RecordTabs } from "@/components/kit/ActivityPanel";
+import { reviewRequestOf } from "@/lib/policyApprovals";
 import { stampsOf } from "@/services/activity";
 
 const STEPS = [{ key: "draft", label: "Draft" }, { key: "review", label: "In review" }, { key: "approved", label: "Approved" }, { key: "published", label: "Published" }];
@@ -24,7 +25,7 @@ const tone = (what: string): TimelineItem["tone"] => (/publish|approv/i.test(wha
  *  Every action is the same service call as before; the short decision dialogs (reason, named approver, successor, control) remain dialogs. */
 export function PolicyDetail({ id }: { id: string }) {
   useData(); useApp((s) => s.role);
-  useEffect(() => { if (!API_ON) svc.lapseEmergencies(); }, []); // the demonstration's deadline check (the server does it before it answers)
+  useEffect(() => { if (!API_ON) { svc.lapseEmergencies(); svc.lapseReviews(); } }, []); // the demonstration's deadline checks (the server does them before it answers)
   const L = useLayer(); const go = useGo();
   const back = { href: "/ws/policies", label: "Policies" };
   const p = svc.findPolicy(id);
@@ -34,6 +35,7 @@ export function PolicyDetail({ id }: { id: string }) {
   const live = svc.liveVersion(p), work = svc.workVersion(p);
   const state = svc.policyState(p);
   const open = svc.openExceptions(p);
+  const request = reviewRequestOf(work); // owner decision 2026-12-06 (item 7): the review's request in the approvals queue
   const remind = async () => { try { const out = await svc.remindOutstanding(id); L.toast("Reminder sent to " + out + " people"); } catch (e) { L.toast(uiMessage(e), false); } };
   const editWhy = svc.whyCannotEdit(p), submitWhy = svc.whyCannotSubmit(p), apprWhy = svc.whyCannotApprove(p), pubWhy = svc.whyCannotPublish(p), emWhy = svc.whyCannotEmergency(p), rejWhy = svc.whyCannotReject(p);
   /* WS6: every decision is taken in the policy viewer, on the version the server served (its content hash); the service refuses it otherwise */
@@ -94,6 +96,9 @@ export function PolicyDetail({ id }: { id: string }) {
                 <dt>Working version</dt><dd>{work ? <>v{work.ver} <Chip cls={VER_TONE[work.status]} icon={VER_ICON[work.status]}>{work.status}</Chip></> : "None"}</dd>
                 <dt>Owner (creator)</dt><dd>{p.owner}</dd>
                 <dt>Named approver</dt><dd>{work?.approver ? `${work.approver} (${work.approverRole})` : "Not named"}</dd>
+                {work?.status === "In review" ? <><dt>Approval request</dt><dd>{request
+                  ? <>{request.id}, {request.status === "Pending" ? <>decide by <When at={request.expiresAt} /></> : request.status.toLowerCase()}</>
+                  : work.requestId ? "Not available to your role" : "None: submitted before approvals used the queue, so it does not expire"}</dd></> : null}
                 <dt>Next review</dt><dd>{p.review}</dd>
               </dl>
             </div></div>

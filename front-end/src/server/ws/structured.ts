@@ -75,7 +75,7 @@ export const RECORD_KINDS: Record<string, Kind> = {
 /** The record a four-eyes request is about: its subject, for the kinds whose subject is a record id (others name a person or a setting). */
 const APPROVAL_RECORD: Record<string, string> = {
   "ai.archive": "ai-system", "ai.guardrail": "ai-system", "api.key": "api-key", "api.webhook": "webhook", "assistant.agent.autonomy": "agent", "assistant.agent.enable": "agent",
-  "assistant.agent.recertify": "agent", "control.exception": "control", "evidence.delete": "evidence", "issue.close": "issue", "policy.emergency": "policy", "q.send": "questionnaire",
+  "assistant.agent.recertify": "agent", "control.exception": "control", "evidence.delete": "evidence", "issue.close": "issue", "policy.approve": "policy", "policy.emergency": "policy", "q.send": "questionnaire",
   "risk.board-evidence": "risk", "trust.publish": "trust-resource", "vendor.gate": "vendor", "vendor.tier": "vendor", "vendor.waiver": "vendor", "vendor.request.critical": "vendor-request",
   "integration.connect": "integration",
 };

@@ -5,7 +5,7 @@
   "routes": [
     "/ws/policies"
   ],
-  "purpose": "The company's policy register with a versioned lifecycle: the policy owner drafts and submits to a named approver, who approves with an effective date and then publishes; a company admin can make an emergency change that needs retrospective approval. Members read the published version in the policy viewer and acknowledge it, add a remark or raise a concern with its owner, from Policies or from My Work; acknowledgements and decisions count only on the version the server served to that person (WS6).",
+  "purpose": "The company's policy register with a versioned lifecycle: the policy owner drafts and submits to a named approver, who approves with an effective date and then publishes; a company admin can make an emergency change that needs retrospective approval. Members read the published version in the policy viewer and acknowledge it, add a remark or raise a concern with its owner, from Policies or from My Work; acknowledgements and decisions count only on the version the server served to that person (WS6). Since owner decision 2026-12-06 (item 7) a version's approval goes through the approvals queue: submitting opens one request addressed to the named approver, listed in their My Work (the one inbox) and decided with the queue's expiry and segregation-of-duties checks on top of the policy rules; the version keeps the outcome.",
   "objects": [
     {
       "name": "Policy",
@@ -37,6 +37,7 @@
         "review cycle (6, 12 or 24 months)",
         "author, editors, last editor",
         "approver (named)",
+        "approval request id (owner decision 2026-12-06: its request in the approvals queue; none on a version submitted before, or sent back to review because its approval no longer matched the text)",
         "submitted by and date",
         "approved by (on behalf of), date, reason, effective date",
         "published by and date",
@@ -44,6 +45,20 @@
         "emergency flag"
       ],
       "ownedBy": "the policy owner; written by its editors"
+    },
+    {
+      "name": "Approval request (policy.approve, owner decision 2026-12-06)",
+      "fields": [
+        "id",
+        "policy id, version, named approver (id and name) and the content hash submitted",
+        "requested by: the person who submitted the version or renamed its approver",
+        "forbidden: the policy owner, the submitter, the authors and editors",
+        "approver roles admin and owner, one approval needed",
+        "status (Pending, Approved, Rejected, Withdrawn, Expired) and the reason it was closed",
+        "the approver's vote (who, when, reason)",
+        "created, and expires 24 hours later (the queue's standard expiry)"
+      ],
+      "ownedBy": "the approvals queue (the approvals table); opened, decided and closed only by the policy routes, never by the generic approval routes"
     },
     {
       "name": "Emergency exception",
@@ -117,7 +132,7 @@
     },
     {
       "name": "In review",
-      "meaning": "Submitted with a named approver; content locked."
+      "meaning": "Submitted with a named approver; content locked. Its approval request in the approvals queue is open for 24 hours (the queue's standard expiry); not decided by then, the version returns to draft. A version in review from before owner decision 2026-12-06, or sent back to review because its approval no longer matched the text, has no request: it is decided on its record with the policy rules and does not expire."
     },
     {
       "name": "Approved",
@@ -152,25 +167,37 @@
     {
       "from": "Draft",
       "to": "In review",
-      "action": "Submit for review, naming an approver",
+      "action": "Submit for review, naming an approver; opens the version's one approval request (policy.approve) in the approvals queue, addressed to that approver (24 hours)",
+      "by": "the policy owner"
+    },
+    {
+      "from": "In review (approver A)",
+      "to": "In review (approver B)",
+      "action": "Name the approver again: A's open request is closed as Withdrawn (superseded, with the reason) and a new one opens for B (owner decision 2026-12-06); naming the same person renews it",
       "by": "the policy owner"
     },
     {
       "from": "In review",
       "to": "Draft",
-      "action": "Request changes (approver or delegate) or withdraw (policy owner), reason of at least 10 characters",
+      "action": "Request changes (approver or delegate) or withdraw (policy owner), reason of at least 10 characters; the open request is closed: Rejected ('Changes requested: <reason>') or Withdrawn with the owner's reason",
       "by": "the named approver, a live delegate, or the policy owner"
     },
     {
       "from": "In review",
       "to": "Draft",
-      "action": "Reject (WS6), reason of at least 15 characters, on the version served to them",
+      "action": "Reject (WS6), reason of at least 15 characters, on the version served to them; the request is Rejected with the reason",
       "by": "the named approver or a live delegate, not an author or editor, never the owner"
     },
     {
       "from": "In review",
+      "to": "Draft",
+      "action": "The approval request expires: not decided within 24 hours (the queue's standard expiry); the request is Expired, the change log reads 'Review request expired' and the owner is told",
+      "by": "System (checked whenever policies are read or changed)"
+    },
+    {
+      "from": "In review",
       "to": "Approved",
-      "action": "Approve with a reason and an effective date, on the version served to them (WS6: bound to its content hash)",
+      "action": "Approve with a reason and an effective date, on the version served to them (WS6: bound to its content hash); the approver's vote approves the version's request (the queue's checks too) and the version keeps the outcome, naming its request",
       "by": "the named approver or a live delegate, not an author or editor"
     },
     {
@@ -188,13 +215,13 @@
     {
       "from": "Approved",
       "to": "In review",
-      "action": "Approval invalidated (WS6): the text no longer matches the hash approved; publishing is refused and the approver is told",
+      "action": "Approval invalidated (WS6): the text no longer matches the hash approved; publishing is refused and the approver is told; back in review it names no request and is decided on its record (the request it was approved through stays approved)",
       "by": "System (when publication is attempted)"
     },
     {
       "from": "Draft / In review",
       "to": "Published",
-      "action": "Emergency publish (justification of at least 20 characters); creates a pending exception",
+      "action": "Emergency publish (justification of at least 20 characters); creates a pending exception; a version in review has its open approval request closed as Withdrawn (superseded by the emergency change)",
       "by": "Company Admin"
     },
     {
@@ -218,8 +245,8 @@
   ],
   "steps": [
     "**Company Admin or Owner** creates a policy (they become its owner; v0.1 draft) and edits it",
-    "**The policy owner** submits it, naming an approver (an admin or owner who is not an editor, not the owner and not themselves) → in-app notice to the approver",
-    "**The named approver** (or their live delegate) opens the version in the policy viewer (with the changes against the previous version; the server records that it served it) and, once read to the end, approves with a reason and an effective date, rejects (reason of at least 15 characters), requests changes, or saves private remarks to decide later → content locked, the approval bound to the content hash → on or after the effective date publishes it → the previous version is superseded; next review = effective date + review cycle → `policy.published` webhook",
+    "**The policy owner** submits it, naming an approver (an admin or owner who is not an editor, not the owner and not themselves) → one approval request in the approvals queue (24 hours) addressed to the approver, their item in My Work → in-app notice to the approver",
+    "**The named approver** (or their live delegate) opens the request from My Work (or the policy page), opens the version in the policy viewer (with the changes against the previous version; the server records that it served it) and, once read to the end, approves with a reason and an effective date, rejects (reason of at least 15 characters), requests changes, or saves private remarks to decide later → content locked, the approval bound to the content hash → on or after the effective date publishes it → the previous version is superseded; next review = effective date + review cycle → `policy.published` webhook → the decision also decides the request (the queue's checks: open, not expired, not the requester, the owner, the submitter or an author or editor); not decided within 24 hours, the request expires and the version returns to draft for its owner",
     "**Admins, owners and employees (Policies) and risk analysts (My Work)** open the live version in the policy viewer and, once read to the end, acknowledge it (once per version and content hash), add a remark, or raise a concern instead (the owner is told and responds); **admins and owners** see the counts and send a reminder (at most once a day per policy) to members who have not acknowledged",
     "**Company Admin** may emergency-publish a draft; **a different admin or owner** opens the emergency version in the policy viewer (with the changes against the version it replaced; the server records that it served it) and, once read to the end, approves or rejects it retrospectively within 5 business days → a rejected or lapsed change stops being the live version"
   ],
@@ -229,7 +256,8 @@
     "Ownership reassignment: company admin only, reason of at least 10 characters, never to themselves, never to the named approver of the version in review; an approved version that names the successor as its approver returns to draft. Offboarding moves the leaver's policies to the admin or owner chosen as successor, with the same return to draft.",
     "Emergency change: one admin publishes immediately; retrospective approval by one different admin or owner (not the publisher, not an author or editor), also enforced by the database vote guard, within 5 business days, on the emergency version the server served to them (WS6). A rejection, or no decision by the deadline (the request expires then), takes the emergency version out of force.",
     "Return to draft needs a reason and notifies the owner when the approver asked for changes.",
-    "WS6 read before deciding: an acknowledgement, a remark, a concern, and every decision (approve, reject, request changes, publish, save and decide later, and the retrospective approval or rejection of an emergency change, on its emergency version) name the content hash shown; the server refuses it unless it served that exact version (label and hash) to that person (deny by default). Staff never reject a published policy; they raise a concern. Who may decide is unchanged (owner decision D14): one named approver, a second person only on the emergency path."
+    "WS6 read before deciding: an acknowledgement, a remark, a concern, and every decision (approve, reject, request changes, publish, save and decide later, and the retrospective approval or rejection of an emergency change, on its emergency version) name the content hash shown; the server refuses it unless it served that exact version (label and hash) to that person (deny by default). Staff never reject a published policy; they raise a concern. Who may decide is unchanged (owner decision D14): one named approver, a second person only on the emergency path.",
+    "Owner decision 2026-12-06 (item 7): the approval is a request in the approvals queue (kind policy.approve): requested by the person submitting the version or renaming its approver, forbidden to the policy owner, the submitter and every author or editor, one approval by an admin or owner, expiring after 24 hours (the queue's standard expiry). Every decision on it runs the queue's checks (the shared approvalBlock rule; the database's vote guard on the approval) on top of every policy rule above and WS6, through the policy routes only (the generic approval routes do not decide it); one request is open per version. A named approver who lost the admin or owner role may still request changes (the queue's role check aside), never approve."
   ],
   "deletion": [
     "No delete, archive or restore of policies or versions (no route). Superseded versions stay in the version history.",
@@ -239,7 +267,12 @@
   "notifications": [
     {
       "trigger": "Submitted for review or approver renamed",
-      "recipients": "the named approver",
+      "recipients": "the named approver (the version's approval request is their item in My Work)",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "The review's approval request expired (24 hours) and the version returned to draft (owner decision 2026-12-06)",
+      "recipients": "the policy owner",
       "channel": "in-app"
     },
     {
@@ -338,16 +371,21 @@
       "event": "policy.approver.changed",
       "when": "a Company Admin names another approver for an approved version (GAP-020)",
       "fields": "actor, time, target '<id> v<n>, approved by <name>: <earlier approver> → <new approver>; reason: <reason>', IP <IP>"
+    },
+    {
+      "event": "approval.policy.approve.requested / approved / rejected / withdrawn / expired, policy.review.expired (owner decision 2026-12-06)",
+      "when": "A version's approval request opened (submit, approver named again), approved, rejected (also changes requested), withdrawn or superseded (the owner's withdrawal, another approver, an emergency change, offboarding), expired; the version returned to draft when it expired",
+      "fields": "actor (System for an expiry), on-behalf-of delegator for a decision, time, target '<request title> (<request id>)' with the reason, record (the policy), IP <IP>; policy.review.expired: '<id> v<n> (<request id>): <what happened>'"
     }
   ],
   "edgeCases": [
     {
       "case": "Owner leaves the company",
-      "behaviour": "Offboarding transfers their policies to the admin or owner chosen as successor; a version in review or approved that names the successor as its approver returns to draft (the approver is never the owner). Otherwise a company admin reassigns ownership with a reason."
+      "behaviour": "Offboarding transfers their policies to the admin or owner chosen as successor; a version in review or approved that names the successor as its approver returns to draft (the approver is never the owner). Otherwise a company admin reassigns ownership with a reason. An open approval request of that version is closed as Withdrawn with the reason (owner decision 2026-12-06). When the named approver leaves, nobody decides their request (their delegations end): it expires after 24 hours and the version returns to draft, or the owner names another approver, which moves the request."
     },
     {
       "case": "Role downgraded mid-workflow",
-      "behaviour": "Checked on every request. A named approver demoted to employee can no longer approve or publish (role check) but can still return the version to draft; demoted to analyst they lose the module. An Approved version whose approver can no longer act is not stuck: a Company Admin names another approver with a reason (GAP-020), and that person publishes it."
+      "behaviour": "Checked on every request. A named approver demoted to employee can no longer approve or publish (role check) but can still return the version to draft; demoted to analyst they lose the module. An Approved version whose approver can no longer act is not stuck: a Company Admin names another approver with a reason (GAP-020), and that person publishes it. The version's approval request applies its own role check to an approval too (owner decision 2026-12-06); requesting changes stays open to them."
     },
     {
       "case": "Record reassigned",
@@ -365,7 +403,7 @@
   "specific": [
     {
       "q": "Authoring → review → approval → publish → employee acknowledgement → periodic review, as built?",
-      "a": "Authoring: an admin or owner creates the policy and becomes its owner; only the owner edits, only while the working version is a draft. Review: the owner submits naming one approver (admin or owner, not an editor, the owner or the submitter); the approver (or a live delegate) can request changes. Approval: the approver approves with a reason and an effective date (today to 90 days ahead); the version becomes immutable. Publish: the approver publishes on or after the effective date; the previous version is superseded. Acknowledgement: any member with Policies or My Work (not auditors) acknowledges the live version once per version. Periodic review: next review = effective date + cycle (6, 12 or 24 months, chosen by the owner); the screen shows 'Review due' within 30 days, but there is no task, reminder or enforcement when it falls due. Emergency path: an admin publishes a draft at once; a different admin or owner approves it retrospectively."
+      "a": "Authoring: an admin or owner creates the policy and becomes its owner; only the owner edits, only while the working version is a draft. Review: the owner submits naming one approver (admin or owner, not an editor, the owner or the submitter); the approver (or a live delegate) can request changes. Since owner decision 2026-12-06 the submission opens one approval request in the approvals queue (24 hours, the queue's standard expiry), the approver's item in My Work; not decided in time, the version returns to draft. Approval: the approver approves with a reason and an effective date (today to 90 days ahead); the version becomes immutable. Publish: the approver publishes on or after the effective date; the previous version is superseded. Acknowledgement: any member with Policies or My Work (not auditors) acknowledges the live version once per version. Periodic review: next review = effective date + cycle (6, 12 or 24 months, chosen by the owner); the screen shows 'Review due' within 30 days, but there is no task, reminder or enforcement when it falls due. Emergency path: an admin publishes a draft at once; a different admin or owner approves it retrospectively."
     },
     {
       "q": "Who can edit a published policy (new version only?)",
@@ -388,7 +426,8 @@
     "Demonstration acceptance counts are random demo figures; production counts active members and their acknowledgements of the live version.",
     "Demonstration 'Remind outstanding' sends nothing; production sends in-app notices, once a day per policy.",
     "The demonstration excludes only the author and editors as approver; production also excludes the owner and the submitter.",
-    "The demonstration compares people by name; production by user id. Dates come from the browser there and from the server (UTC) here."
+    "The demonstration compares people by name; production by user id. Dates come from the browser there and from the server (UTC) here.",
+    "The demonstration's policy approval requests live in the browser's approvals engine (lib/approvals.ts) and compare people by name; an expired request returns its version to draft when the Policies screens are shown or a decision is tried. Production keeps them in the approvals table, by user id, checked whenever policies are read or changed."
   ],
   "actions": [
     {
@@ -577,7 +616,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Naming or renaming the approver: only the policy owner, version in review; the approver must be an admin or owner who is not an editor, the owner or themselves.",
+        "admin": "Naming or renaming the approver: only the policy owner, version in review; the approver must be an admin or owner who is not an editor, the owner or themselves. Naming the approver again closes the open approval request (superseded, with the reason) and opens one for the person named (owner decision 2026-12-06).",
         "owner": "Same as admin."
       },
       "sources": [
@@ -590,6 +629,11 @@
           "file": "front-end/src/server/ws/policies.ts",
           "find": "const bad = policyApproverBlock(editorIds(w!).has(named!.id), named!.id === p.ownerId || named!.id === me.id); if (bad) refuse(bad);",
           "what": "approver must not be an editor, the owner or the person naming them"
+        },
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "await closeReview(t, p, w!, \"Withdrawn\", `Superseded: the approver is now ${named!.name}",
+          "what": "the earlier request is closed; a new one opens"
         }
       ]
     },
@@ -607,7 +651,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Only the policy owner, with a draft; names an eligible approver.",
+        "admin": "Only the policy owner, with a draft; names an eligible approver. Opens the version's one approval request in the approvals queue (24 hours, the queue's standard expiry), addressed to the approver (owner decision 2026-12-06).",
         "owner": "Same as admin."
       },
       "sources": [
@@ -620,6 +664,11 @@
           "file": "front-end/src/server/ws/policies.ts",
           "find": "const bad = policyApproverBlock(editorIds(w!).has(named!.id), named!.id === p.ownerId || named!.id === me.id); if (bad) refuse(bad);",
           "what": "approver must not be an editor, the owner or the person naming them"
+        },
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "async function openReview(t: WsTx, p: Policy, w: Version): Promise<ApprovalRow> {",
+          "what": "the version's approval request in the approvals queue, addressed to the named approver"
         }
       ]
     },
@@ -637,7 +686,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Only the named approver or their live delegate, version in review, not an author or editor and never the policy owner; reason of at least 10 characters and an effective date. WS6: only on the version the server served to them (label and content hash); the approval is bound to that hash.",
+        "admin": "Only the named approver or their live delegate, version in review, not an author or editor and never the policy owner; reason of at least 10 characters and an effective date. WS6: only on the version the server served to them (label and content hash); the approval is bound to that hash. Owner decision 2026-12-06: also the approvals queue's checks on the version's request (open, not expired, not the requester or a forbidden person, an admin or owner); the approver's vote approves it, and it is their item in My Work.",
         "owner": "Same as admin."
       },
       "sources": [
@@ -660,6 +709,16 @@
           "file": "front-end/src/server/ws/delegation.ts",
           "find": "export async function actsAs(",
           "what": "delegation of the approver slot"
+        },
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "queueBlock(t, me, w, a)); // owner decision 2026-12-06 (item 7): and the queue's checks on its request",
+          "what": "the queue's checks on the version's approval request"
+        },
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "await decideReview(t, p, w!, a, \"Approved\", reason, as.onBehalfOfId);",
+          "what": "the approver's vote approves the request; the version keeps the outcome"
         }
       ]
     },
@@ -677,7 +736,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Request changes: the named approver or delegate (not an author or editor), on the version the server served to them, comment of at least 10 characters. Reject (WS6): the same people, reason of at least 15 characters, the version returns to draft. Withdraw: the policy owner, reason of at least 10 characters. Version in review.",
+        "admin": "Request changes: the named approver or delegate (not an author or editor), on the version the server served to them, comment of at least 10 characters. Reject (WS6): the same people, reason of at least 15 characters, the version returns to draft. Withdraw: the policy owner, reason of at least 10 characters. Version in review. The version's approval request is closed with the outcome: Rejected (a rejection, or changes requested), Withdrawn (the owner's withdrawal) (owner decision 2026-12-06).",
         "owner": "Same as admin.",
         "employee": "Staff never reject a published policy: they raise a concern with its owner instead."
       },
@@ -701,6 +760,11 @@
           "file": "front-end/src/lib/policyReading.ts",
           "find": "export function policyRejectBlock(",
           "what": "who may reject; staff are told to raise a concern"
+        },
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "if (as.ok) await decideReview(t, p, w!, a, \"Rejected\", `Changes requested: ${reason}`, as.onBehalfOfId);",
+          "what": "changes requested: the request is rejected with the reason"
         }
       ]
     },
@@ -938,12 +1002,12 @@
         },
         {
           "file": "front-end/src/server/ws/policies.ts",
-          "find": "const back = policyOwnerChanged(t, p, named!, reason);",
+          "find": "const back = await policyOwnerChanged(t, p, named!, reason);",
           "what": "an approved version naming the successor returns to draft"
         },
         {
           "file": "front-end/src/server/ws/people.ts",
-          "find": "if (policyOwnerChanged(t, x.data, to, `${p.name} offboarded`)) returned++;",
+          "find": "if (await policyOwnerChanged(t, x.data, to, `${p.name} offboarded`)) returned++;",
           "what": "offboarding moves the leaver's policies; a version naming the successor as approver returns to draft"
         }
       ]
@@ -1457,12 +1521,12 @@
       "evidence": [
         {
           "file": "front-end/src/server/ws/people.ts",
-          "find": "if (policyOwnerChanged(t, x.data, to, `${p.name} offboarded`)) returned++;",
+          "find": "if (await policyOwnerChanged(t, x.data, to, `${p.name} offboarded`)) returned++;",
           "what": "offboarding transfers policies through the owner rule"
         },
         {
           "file": "front-end/src/server/ws/policies.ts",
-          "find": "const back = policyOwnerChanged(t, p, named!, reason);",
+          "find": "const back = await policyOwnerChanged(t, p, named!, reason);",
           "what": "so does a manual reassignment to the approver of an approved version"
         },
         {
