@@ -1,0 +1,247 @@
+/* GAP-028/GAP-045 (owner decision, Low batch 4b): the owner path from My Work, production only. A person who owns an issue, a risk treatment
+   action or an AI system, but whose role cannot open that module, updates it here: progress notes and a closure proposal for an issue,
+   progress notes and "done" for an action, the description and signal triage for an AI system. The server decides every change
+   (server/ws/owned.ts) and sends what these dialogs show (GET ws/data/actionable, `owned`); closing, approving and everything else stays with
+   the roles that open the module. */
+import { useState, useSyncExternalStore } from "react";
+import { Chip, Empty, Facts, Icon, When } from "@/components/ui";
+import { useLayer, type LayerApi } from "@/hooks/useLayer";
+import { LayerFoot } from "@/components/shell/LayerProvider";
+import { uiMessage } from "@/lib/grcSod";
+import { formatDay } from "@/lib/format";
+import type { Owned, OwnedAiSignal, OwnedNote } from "@/lib/actionable";
+import { wsMeta } from "@/services/ws";
+import { addActionNote, addIssueNote, describeAiSystem, markActionDone, proposeIssueClosure, triageAiSignal, withdrawIssueClosure } from "./services/owned";
+
+const NONE: Owned = { issues: [], actions: [], ai: [] };
+/** What the server sent for the owner path, re-read whenever My Work's list reloads (after every change). */
+export function useOwned(): Owned {
+  const a = useSyncExternalStore(wsMeta.subscribe, () => wsMeta.get().actionable, () => wsMeta.get().actionable);
+  return a?.owned ?? NONE;
+}
+const H3 = { fontSize: ".8125rem", margin: "0 0 6px" } as const;
+const dueOf = (d: string) => (d ? formatDay(d) : "No due date");
+const focusId = (id: string) => document.getElementById(id)?.focus();
+
+function Notes({ notes }: { notes: OwnedNote[] }) {
+  if (!notes.length) return <p className="sub" style={{ margin: 0, fontSize: ".8125rem" }}>No progress notes yet.</p>;
+  return (
+    <ol aria-label="Progress notes, newest first" style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 8, maxHeight: 220, overflowY: "auto" }}>
+      {notes.slice().reverse().map((n, i) => (
+        <li key={`${n.at}-${i}`} style={{ borderLeft: "2px solid var(--line)", paddingLeft: 10 }}>
+          <div className="sub" style={{ fontSize: ".75rem" }}>{n.by}, <When at={n.at} /></div>
+          <div style={{ fontSize: ".8125rem", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{n.text}</div>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function NoteForm({ id, save }: { id: string; save: (text: string) => Promise<unknown> }) {
+  const L = useLayer(); const [text, setText] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const submit = async () => {
+    const t = text.trim(); if (!t) { setErr("Write the progress note."); focusId(id); return; }
+    setBusy(true);
+    try { await save(t); setText(""); setErr(""); L.toast("Progress note added"); }
+    catch (e) { L.toast(uiMessage(e), false); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className={err ? "field err" : "field"}>
+      <label htmlFor={id}>Add a progress note</label>
+      <textarea className="input" id={id} rows={3} maxLength={1000} style={{ resize: "vertical" }} value={text} onChange={(e) => setText(e.target.value)} aria-invalid={!!err} aria-describedby={err ? `${id}-err` : undefined} />
+      {err ? <p className="field help" id={`${id}-err`} role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p> : null}
+      <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 6 }}><button className="btn btn-secondary sm" disabled={busy} onClick={() => void submit()}>Add note</button></div>
+    </div>
+  );
+}
+
+function Gone({ what, close }: { what: string; close: () => void }) {
+  return (
+    <>
+      <Empty compact icon="check" title="Nothing to update">{what}</Empty>
+      <LayerFoot><button className="btn btn-secondary" onClick={close}>Close</button></LayerFoot>
+    </>
+  );
+}
+
+/** An issue the person owns: progress notes, and a closure proposal that a different person who can open Issues verifies. */
+export function OwnedIssueDialog({ id, close }: { id: string; close: () => void }) {
+  const L = useLayer(); const x = useOwned().issues.find((i) => i.id === id);
+  const [fix, setFix] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  if (!x) return <Gone what="This issue is closed or no longer assigned to you." close={close} />;
+  const propose = async () => {
+    const t = fix.trim(); if (t.length < 10) { setErr("Describe the fix in at least 10 characters."); focusId("oi-fix"); return; }
+    setBusy(true);
+    try { await proposeIssueClosure(x.id, t); setFix(""); setErr(""); L.toast("Closure proposed: a colleague verifies the fix"); }
+    catch (e) { L.toast(uiMessage(e), false); }
+    finally { setBusy(false); }
+  };
+  const withdraw = async () => {
+    setBusy(true);
+    try { await withdrawIssueClosure(x.id); L.toast("Closure proposal withdrawn"); }
+    catch (e) { L.toast(uiMessage(e), false); }
+    finally { setBusy(false); }
+  };
+  return (
+    <>
+      <div style={{ display: "flex", flexDirection: "column", gap: 14 }} data-testid="owned-issue">
+        <p style={{ margin: 0, fontSize: ".8125rem" }}>You own this issue, and your role cannot open Issues, so you update it here. Add progress notes, and propose closing it once it is fixed. A colleague who can open Issues verifies the fix and closes it; you cannot verify your own issue.</p>
+        <Facts items={[["Issue", `${x.id} ${x.title}`], ["Severity", x.sev], ["Status", x.status], ["Due", dueOf(x.dueDate)]]} />
+        <section aria-labelledby="oi-notes-h"><h3 id="oi-notes-h" style={H3}>Progress notes</h3><Notes notes={x.notes} /></section>
+        <NoteForm id="oi-note" save={(t) => addIssueNote(x.id, t)} />
+        <section aria-labelledby="oi-close-h">
+          <h3 id="oi-close-h" style={H3}>Closure</h3>
+          {x.closure ? (
+            <div className="banner info" role="status" style={{ display: "flex", gap: 10, alignItems: "flex-start", flexWrap: "wrap" }}>
+              <Icon name="clock" />
+              <div style={{ flex: "1 1 240px", minWidth: 0 }}><strong>Awaiting verification.</strong> Proposed by {x.closure.mine ? "you" : x.closure.by} on {formatDay(x.closure.at)}: {x.closure.note}</div>
+              {x.closure.mine ? <button className="btn btn-secondary sm" disabled={busy} onClick={() => void withdraw()}>Withdraw proposal</button> : null}
+            </div>
+          ) : (
+            <div className={err ? "field err" : "field"}>
+              <label htmlFor="oi-fix">What was fixed</label>
+              <textarea className="input" id="oi-fix" rows={3} maxLength={500} style={{ resize: "vertical" }} value={fix} onChange={(e) => setFix(e.target.value)} aria-invalid={!!err} aria-describedby={err ? "oi-fix-err oi-fix-help" : "oi-fix-help"} />
+              <p className="field help" id="oi-fix-help">At least 10 characters. The issue stays open until a colleague verifies the fix.</p>
+              {err ? <p className="field help" id="oi-fix-err" role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p> : null}
+              <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 6 }}><button className="btn btn-primary sm" disabled={busy} onClick={() => void propose()}>Propose closure</button></div>
+            </div>
+          )}
+        </section>
+      </div>
+      <LayerFoot><button className="btn btn-secondary" onClick={close}>Close</button></LayerFoot>
+    </>
+  );
+}
+
+/** A risk treatment action the person owns: progress notes, and marking it done (reopening stays with the roles that open Risk). */
+export function OwnedActionDialog({ riskId, n, close }: { riskId: string; n: number; close: () => void }) {
+  const L = useLayer(); const x = useOwned().actions.find((a) => a.riskId === riskId && a.n === n);
+  const [busy, setBusy] = useState(false);
+  if (!x) return <Gone what="This action is done, cancelled or no longer assigned to you." close={close} />;
+  const done = async () => {
+    setBusy(true);
+    try { await markActionDone(x.riskId, x.n); L.toast("Action marked done"); close(); }
+    catch (e) { L.toast(uiMessage(e), false); setBusy(false); }
+  };
+  return (
+    <>
+      <div style={{ display: "flex", flexDirection: "column", gap: 14 }} data-testid="owned-action">
+        <p style={{ margin: 0, fontSize: ".8125rem" }}>You own this treatment action, and your role cannot open Risk, so you update it here. Add progress notes, and mark it done when it is complete. Only someone who can open Risk can reopen it.</p>
+        <Facts items={[["Action", x.text], ["Risk", x.riskId], ["Due", dueOf(x.due)]]} />
+        <section aria-labelledby="oa-notes-h"><h3 id="oa-notes-h" style={H3}>Progress notes</h3><Notes notes={x.notes} /></section>
+        <NoteForm id="oa-note" save={(t) => addActionNote(x.riskId, x.n, t)} />
+      </div>
+      <LayerFoot><button className="btn btn-secondary" onClick={close}>Close</button><button className="btn btn-primary" disabled={busy} onClick={() => void done()}><Icon name="check" />Mark done</button></LayerFoot>
+    </>
+  );
+}
+
+const SEV_CHIP: Record<string, [string, string]> = { Alert: ["bad", "alert"], Review: ["warn", "flag"], Info: ["info", "dot"] };
+
+function SignalRow({ systemId, s }: { systemId: string; s: OwnedAiSignal }) {
+  const L = useLayer(); const [dismissing, setDismissing] = useState(false); const [reason, setReason] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const fid = `os-reason-${s.id}`;
+  const run = async (action: "risk" | "issue" | "dismiss") => {
+    if (action === "dismiss" && reason.trim().length < 10) { setErr("Give a reason of at least 10 characters."); focusId(fid); return; }
+    setBusy(true);
+    try {
+      const out = await triageAiSignal(systemId, s.id, action, action === "dismiss" ? reason.trim() : undefined);
+      L.toast(action === "dismiss" ? "Signal dismissed" : `${action === "risk" ? "Risk" : "Issue"} ${out.ref} raised; you own it`);
+    } catch (e) { L.toast(uiMessage(e), false); setBusy(false); }
+  };
+  const [cls, icon] = SEV_CHIP[s.sev] ?? ["neutral", "dot"];
+  return (
+    <li style={{ padding: "10px 0", borderBottom: "1px solid var(--line)" }}>
+      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}><Chip cls={cls} icon={icon}>{s.sev}</Chip><span className="sub" style={{ fontSize: ".75rem" }}>{s.source}, <When at={s.at} /></span></div>
+      <div style={{ fontSize: ".8125rem", marginTop: 4, overflowWrap: "anywhere" }}>{s.text}</div>
+      {s.rec ? <div className="sub" style={{ fontSize: ".75rem", marginTop: 2 }}>Recommended: {s.rec}</div> : null}
+      {dismissing ? (
+        <div className={err ? "field err" : "field"} style={{ marginTop: 8 }}>
+          <label htmlFor={fid}>Why dismiss it?</label>
+          <input className="input" id={fid} data-focus maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} aria-invalid={!!err} aria-describedby={err ? `${fid}-err` : undefined} />
+          {err ? <p className="field help" id={`${fid}-err`} role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p> : null}
+          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 6 }}>
+            <button className="btn btn-ghost sm" disabled={busy} onClick={() => { setDismissing(false); setErr(""); }}>Cancel</button>
+            <button className="btn btn-secondary sm" disabled={busy} onClick={() => void run("dismiss")}>Dismiss signal</button>
+          </div>
+        </div>
+      ) : (
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+          <button className="btn btn-secondary sm" disabled={busy} onClick={() => void run("risk")}>Raise risk</button>
+          <button className="btn btn-secondary sm" disabled={busy} onClick={() => void run("issue")}>Raise issue</button>
+          <button className="btn btn-ghost sm" disabled={busy} onClick={() => setDismissing(true)}>Dismiss</button>
+        </div>
+      )}
+    </li>
+  );
+}
+
+/** An AI system the person owns: its description (name, purpose, basis) and its open signals. */
+export function OwnedAiDialog({ id, close }: { id: string; close: () => void }) {
+  const L = useLayer(); const x = useOwned().ai.find((a) => a.id === id);
+  const [f, setF] = useState(() => ({ name: x?.name ?? "", purpose: x?.purpose ?? "", basis: x?.basis ?? "" }));
+  const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  if (!x) return <Gone what="This AI system is archived or no longer yours." close={close} />;
+  const save = async () => {
+    if (!f.name.trim()) { setErr("Give the system a name."); focusId("oai-name"); return; }
+    setBusy(true);
+    try { await describeAiSystem(x.id, { name: f.name.trim(), purpose: f.purpose.trim(), basis: f.basis.trim() }); setErr(""); L.toast("Description saved"); }
+    catch (e) { L.toast(uiMessage(e), false); }
+    finally { setBusy(false); }
+  };
+  return (
+    <>
+      <div style={{ display: "flex", flexDirection: "column", gap: 14 }} data-testid="owned-ai">
+        <p style={{ margin: 0, fontSize: ".8125rem" }}>You own this AI system, and your role cannot open AI governance, so you keep its description current and triage its signals here. A risk or issue you raise is yours to work on. Classification, assessments, guardrails and reviews stay with admins and owners.</p>
+        <Facts items={[["System", x.id], ["Status", x.status]]} />
+        <section aria-labelledby="oai-desc-h" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <h3 id="oai-desc-h" style={H3}>Description</h3>
+          <div className={err ? "field err" : "field"}><label htmlFor="oai-name">Name</label><input className="input" id="oai-name" maxLength={120} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} aria-invalid={!!err} aria-describedby={err ? "oai-name-err" : undefined} />
+            {err ? <p className="field help" id="oai-name-err" role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p> : null}</div>
+          <div className="field"><label htmlFor="oai-purpose">Purpose</label><input className="input" id="oai-purpose" maxLength={200} value={f.purpose} onChange={(e) => setF({ ...f, purpose: e.target.value })} /></div>
+          <div className="field"><label htmlFor="oai-basis">Basis</label><input className="input" id="oai-basis" maxLength={200} value={f.basis} onChange={(e) => setF({ ...f, basis: e.target.value })} /></div>
+          <div style={{ display: "flex", justifyContent: "flex-end" }}><button className="btn btn-secondary sm" disabled={busy} onClick={() => void save()}>Save description</button></div>
+        </section>
+        <section aria-labelledby="oai-sig-h">
+          <h3 id="oai-sig-h" style={H3}>Open signals</h3>
+          {x.signals.length ? <ul aria-label="Open signals" style={{ listStyle: "none", margin: 0, padding: 0 }}>{x.signals.map((s) => <SignalRow key={s.id} systemId={x.id} s={s} />)}</ul>
+            : <p className="sub" style={{ margin: 0, fontSize: ".8125rem" }}>No open signals.</p>}
+        </section>
+      </div>
+      <LayerFoot><button className="btn btn-secondary" onClick={close}>Close</button></LayerFoot>
+    </>
+  );
+}
+
+/** Opens the owner dialog for a task's `own` reference ("issue:R-12", "action:RK-1:0", "ai:AI-03"). */
+export function openOwned(L: LayerApi, own: string) {
+  const [kind, a, b] = own.split(":");
+  if (kind === "issue" && a) L.openModal("Update your issue", (close) => <OwnedIssueDialog id={a} close={close} />, undefined, { wide: true });
+  else if (kind === "action" && a && b !== undefined) L.openModal("Update your treatment action", (close) => <OwnedActionDialog riskId={a} n={Number(b)} close={close} />, undefined, { wide: true });
+  else if (kind === "ai" && a) L.openModal("Update your AI system", (close) => <OwnedAiDialog id={a} close={close} />, undefined, { wide: true });
+}
+
+/** My Work: the AI systems the person owns when their role cannot open AI governance (production). */
+export function YourAiSystems() {
+  const L = useLayer(); const ai = useOwned().ai;
+  if (!ai.length) return null;
+  return (
+    <div className="card" style={{ flex: "1 1 320px" }} data-testid="your-ai-systems">
+      <div className="c-head"><h2>Your AI systems</h2><span className="sub">{ai.length} owned</span></div>
+      <div className="c-body flush">
+        <ul style={{ listStyle: "none", margin: 0, padding: "0 16px" }} aria-label="AI systems you own">
+          {ai.map((a) => (
+            <li key={a.id} style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center", padding: "10px 0", borderBottom: "1px solid var(--line)", flexWrap: "wrap" }}>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontWeight: 600 }}>{a.id} {a.name}</div>
+                <div className="sub" style={{ fontSize: ".75rem", marginTop: 2 }}>{a.status}; {a.signals.length ? `${a.signals.length} open ${a.signals.length === 1 ? "signal" : "signals"}` : "no open signals"}</div>
+              </div>
+              <button className="btn btn-secondary sm" onClick={() => openOwned(L, `ai:${a.id}`)} aria-label={`Update ${a.id} ${a.name}`}>Update</button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
