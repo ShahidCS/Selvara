@@ -54,17 +54,28 @@ export const platformAuditPath = (q: PlatformAuditQuery = {}) => {
 /** One page (300 entries, newest first; `next` continues it). The first page (no `before`) also carries the chain's verification. */
 export const platformAudit = (q: PlatformAuditQuery = {}) =>
   apiFetch<{ entries: PlatformAuditEntry[]; next: number | null; verified?: boolean; firstBad?: number | null }>(platformAuditPath(q));
-/** GAP-083: the platform's RoPA register (read-only), and the same as a file: the server records ropa.exported first. */
+/** GAP-083: the platform's RoPA register (read-only). */
 export interface RopaActivity { id: string; scope: string; name: string; purpose: string; basis: string; subjects: string; data: string; recipients: string; transfers: string; retention: string; tom: string }
 export const platformRopa = () => apiFetch<{ activities: RopaActivity[]; note: string }>("/admin/audit/ropa");
-export const exportPlatformRopa = (format: "json" | "csv") => post<{ activities: RopaActivity[] }>("/admin/audit/ropa/export", { format });
-/** GAP-083: an evidence package of whole UTC days (the log, the RoPA register, SHA-256 digests, the chain's state and head), recorded as
- *  evidence.package.generated first. */
-export const platformPackage = (from: string, to: string) =>
-  post<{ id: string; fileName: string; content: string; entries: number; entriesSha256: string; chainHead: ChainHead }>("/admin/audit/packages", { from, to });
-/** GAP-082: every platform entry recorded from the first to the last day (UTC, YYYY-MM-DD), not only the newest the screen shows; the server
- *  records the export (adminlog.exported, with the range and the row count) before it answers. */
-export const exportPlatformAudit = (from: string, to: string) => post<{ entries: PlatformAuditEntry[]; chainHead: ChainHead }>("/admin/audit/export", { from, to });
+
+/* Owner decision 2026-12-05: the platform's exports (GAP-082 the log for a range of whole UTC days, GAP-083 the RoPA register and an evidence
+   package) are requests another elevated super admin approves under Requests; the requester then downloads each once, within 24 hours of the
+   approval. The server records the request, the decision and the download, and the file's own entry (adminlog.exported, ropa.exported,
+   evidence.package.generated) when it makes the file. */
+export type PlatformExportWhat = "log" | "ropa" | "package";
+export interface PlatformExportAsk { what: PlatformExportWhat; from?: string; to?: string; format?: "json" | "csv"; reason: string }
+export interface PlatformExportRequest {
+  id: string; title: string; what: PlatformExportWhat; from: string; to: string; format: "json" | "csv"; reason: string; status: ApprovalItem["status"]; requestedBy: string; mine: boolean;
+  createdAt: number; expiresAt: number; approvedBy: string | null; approvedAt: number | null; downloadUntil: number | null; download: "Ready" | "Downloaded" | "Window ended" | null;
+}
+export type PlatformExportFile =
+  | { what: "log"; from: string; to: string; entries: PlatformAuditEntry[]; chainHead: ChainHead }
+  | { what: "ropa"; format: "json" | "csv"; activities: RopaActivity[] }
+  | { what: "package"; id: string; fileName: string; content: string; entries: number; entriesSha256: string; chainHead: ChainHead };
+export const requestPlatformExport = (ask: PlatformExportAsk) => post<{ pending: true; id: string }>("/admin/audit/export-requests", ask);
+export const listPlatformExports = () => apiFetch<PlatformExportRequest[]>("/admin/audit/export-requests");
+export const downloadPlatformExport = (id: string) => post<PlatformExportFile>(`/admin/audit/export-requests/${encodeURIComponent(id)}/download`, {});
+export const withdrawPlatformExport = (id: string) => post<{ status: string }>(`/admin/audit/export-requests/${encodeURIComponent(id)}/withdraw`, {});
 /** GAP-069: verifies the platform chain (and the newest entry against its head) and, when given, whether an exported head is still in it. */
 export const verifyPlatformAudit = (expectedHead?: ExpectedHead) => post<ChainCheck & { intact: boolean }>("/admin/audit/verify", expectedHead ? { expectedHead } : {});
 

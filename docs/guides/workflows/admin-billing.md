@@ -8,7 +8,7 @@
 
 ## 1. Purpose
 
-The platform's billing ledger: each company's billing account, invoices issued with the exchange rate and tax locked in, and every payment, credit, refund, write-off and void as a ledger entry with a reason and ticket. Elevated platform super admins make changes; large or sensitive ones (price list, amounts above USD 1,000, write-offs) need a second elevated super admin. Card payments arrive only through the payment provider's signed webhook.
+The platform's billing ledger: each company's billing account, invoices issued with the exchange rate and tax locked in, and every payment, credit, refund, write-off and void as a ledger entry with a reason and ticket. Elevated platform super admins make changes; large or sensitive ones (price list, amounts above USD 1,000, every write-off and every void) need a second elevated super admin. Card payments arrive only through the payment provider's signed webhook.
 
 ## 2. Key objects and fields
 
@@ -66,7 +66,7 @@ The platform's billing ledger: each company's billing account, invoices issued w
 | Account Trial / Active | Trial accounts are invoiced from the trial end; the first invoice turns Trial into Active. |
 | Invoice Open (Past due) | Amount still due; shown as Past due after 30 days. |
 | Invoice Paid | Nothing outstanding (payments, mark paid or credits). |
-| Invoice Void | Cancelled while unpaid. |
+| Invoice Void | Cancelled while unpaid (always four-eyes). |
 | Invoice Written off | Outstanding amount written off (always four-eyes). |
 | Platform request Pending / Approved / Rejected / Withdrawn / Expired | For price-list changes and finance actions needing a second approver. |
 
@@ -87,7 +87,7 @@ stateDiagram-v2
     state "Price list vN+1" as s11
     [*] --> s6 : Issue invoices (an elevated Platform Super Admin (single))
     s6 --> s7 : Payment / Mark paid / Credit to zero (payment provider webhook, or an elevated super admin (above…)
-    s6 --> s8 : Void (elevated super admin, second elevated super admin above USD…)
+    s6 --> s8 : Void (elevated super admin asks, a second elevated super admin al…)
     s6 --> s9 : Write off (elevated super admin asks, a second elevated super admin al…)
     s10 --> s11 : Change the price list (elevated super admin asks, a second elevated super admin ap…)
 ```
@@ -96,7 +96,7 @@ stateDiagram-v2
 |---|---|---|---|
 | (none) | Open | Issue invoices | an elevated Platform Super Admin (single) |
 | Open | Paid | Payment / Mark paid / Credit to zero | payment provider webhook; or an elevated super admin (above USD 1,000 with a second elevated super admin) |
-| Open | Void | Void | elevated super admin; second elevated super admin above USD 1,000 or without an applied rate |
+| Open | Void | Void | elevated super admin asks; a second elevated super admin always approves (owner decision 2026-12-06) |
 | Open | Written off | Write off | elevated super admin asks; a second elevated super admin always approves |
 | Price list vN | Price list vN+1 | Change the price list | elevated super admin asks; a second elevated super admin approves |
 
@@ -104,7 +104,7 @@ stateDiagram-v2
 
 1. **Platform Super Admin** (elevated) sets up a company's billing account with a reason and ticket → the server checks plan, country, currency and method against the price list and rates → billing.account.created goes to the platform log and the company's log
 2. **Platform Super Admin** (elevated) issues invoices up to a day at most a month ahead → each due account gets an invoice with today's applied rate and its country's tax locked in → billing contacts are emailed when email is set up
-3. **Platform Super Admin** (elevated) credits, refunds, marks paid or voids with a reason (&gt;= 15) and ticket → at or below USD 1,000 (counting earlier single-person amounts on that invoice) it applies at once; above it, without an applied rate, or for any write-off, it becomes a request → **a second elevated super admin** approves and the invoice is checked again before the ledger entry is written (card refunds go to the provider last)
+3. **Platform Super Admin** (elevated) credits, refunds, marks paid, voids or writes off with a reason (&gt;= 15) and ticket → a credit, refund or mark paid at or below USD 1,000 (counting earlier single-person amounts on that invoice) applies at once; above it, without an applied rate, and for every write-off and every void, it becomes a request → **a second elevated super admin** approves and the invoice is checked again before the ledger entry is written (card refunds go to the provider last)
 4. **Platform Super Admin** (elevated) proposes a new price list → **a second elevated super admin** approves → a new price-list version applies to invoices issued afterwards
 5. **Company Admin** asks for another plan in workspace Billing → **an elevated super admin** accepts (applies from the next invoice) or declines with a reason
 6. **Payment provider** confirms a card payment through its signed webhook → the payment is recorded once per event; money that does not fit the invoice is kept apart for review
@@ -121,7 +121,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Edit | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Change a billing account (plan, cycle, currency, tax country, contact, method): live elevation, single person, reason &gt;= 15 and ticket; applies from the next invoice. |
 | Edit after approval | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Issued invoices are never edited: corrections are ledger entries (credit, refund, mark paid, void, write-off) under the same thresholds; a price change is a new price-list version for later invoices. |
 | Assign / reassign | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Submit for review | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Price-list changes always; credit, refund, mark paid and void above USD 1,000 (counting earlier single-person amounts on the invoice) or without an applied rate; every write-off: a platform request (24 h) to a second elevated super admin. |
+| Submit for review | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Price-list changes always; credit, refund and mark paid above USD 1,000 (counting earlier single-person amounts on the invoice) or without an applied rate; every write-off and every void: a platform request (24 h) to a second elevated super admin. |
 | Approve | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated; not the requester; reason &gt;= 10; the invoice is checked again when applied and a card refund goes to the provider last; the database re-checks the elevation on the write. |
 | Reject / return | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated; not the requester (who withdraws instead); reason &gt;= 10. |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
@@ -136,8 +136,9 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Change the price list (four-eyes) * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated; reason &gt;= 15 and ticket; up to 10 plans; applied (new version) only when a second elevated super admin approves. |
 | Issue invoices * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated, single person; every due invoice up to a chosen day at most a month ahead; today's applied rate and the country's tax locked in. |
-| Credit, refund, mark paid or void at or below USD 1,000 * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated, single person, reason &gt;= 15 and ticket; anything above the threshold (or without an applied rate) becomes a four-eyes request. |
+| Credit, refund or mark paid at or below USD 1,000 * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated, single person, reason &gt;= 15 and ticket; anything above the threshold (or without an applied rate) becomes a four-eyes request. A void is never single-person (see Void an invoice). |
 | Write off an invoice * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Always a four-eyes request to a second elevated super admin. |
+| Void an invoice * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Always a four-eyes request (owner decision 2026-12-06), like a write-off: the requester gives a reason (&gt;= 15) and ticket in an elevated session; a second, different elevated super admin approves within 24 hours (reason &gt;= 10); the invoice is checked again (still open, not void) before invoice.void.applied is written. |
 | Create a payment link or email an invoice again * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated, single person; payment link only when the provider is configured and something is due (earlier pages are closed). |
 | Accept or decline a company's plan change * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated, single person, reason &gt;= 10; an accepted plan applies from the next invoice. |
 | Ask for a plan change or pay an invoice (company side, workspace Billing) * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Company Admin of the session's company only, through company_billing_request; one waiting plan request; nothing changes until the platform accepts; a payment counts only when the provider confirms it. |
@@ -146,7 +147,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 ## 6. Approval and segregation of duties
 
 - Every change needs a live elevation of a platform super admin; support reads only.
-- Four-eyes (a second, different elevated super admin; never the requester; reason &gt;= 10): every price-list change; credit, refund, mark paid and void above USD 1,000 or in a currency without an applied rate (the threshold includes earlier single-person amounts on the same invoice, so amounts cannot be split); every write-off.
+- Four-eyes (a second, different elevated super admin; never the requester; reason &gt;= 10): every price-list change; credit, refund and mark paid above USD 1,000 or in a currency without an applied rate (the threshold includes earlier single-person amounts on the same invoice, so amounts cannot be split); every write-off; every void, whatever the amount (owner decision 2026-12-06).
 - Single elevated super admin (audited, reason &gt;= 15 and ticket where applicable): set up or change a billing account, issue invoices, finance actions at or below the threshold, payment links, resend an invoice, accept or decline a company's plan change.
 - The database refuses every write to platform_records unless the caller is an elevated super admin or the verified webhook (payments only); a company writes only its own plan-change and checkout requests through company_billing_request.
 - Approved requests are re-checked against the current invoice when applied.
@@ -197,7 +198,7 @@ The price list (plans with monthly USD price and seats) is changed only by four-
 
 **What is the four-eyes rule?**
 
-A second elevated platform super admin (never the requester, reason &gt;= 10, within 24 h) approves: every price-list change; every write-off; credits, refunds, mark-paid and voids above USD 1,000 (converted with the invoice's locked rate and counting earlier single-person amounts on the same invoice) or in a currency without an applied rate. Below that, one elevated super admin applies it with a reason (&gt;= 15) and ticket. The invoice is checked again when an approved request is applied.
+A second elevated platform super admin (never the requester, reason &gt;= 10, within 24 h) approves: every price-list change; every write-off; every void (owner decision 2026-12-06); credits, refunds and mark-paid above USD 1,000 (converted with the invoice's locked rate and counting earlier single-person amounts on the same invoice) or in a currency without an applied rate. Below that, one elevated super admin applies it with a reason (&gt;= 15) and ticket. The invoice is checked again when an approved request is applied.
 
 **Who issues invoices or credits?**
 

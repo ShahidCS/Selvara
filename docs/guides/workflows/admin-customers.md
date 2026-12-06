@@ -236,7 +236,7 @@ No for every Admin Console route: they refuse any session whose access is not pl
 
 The public demonstration runs on synthetic data in the browser. Where it differs from production:
 
-- The demonstration's Customers screen lets one elevated super admin onboard a customer, change its plan and modules, and add, edit, change the role of, suspend, remove (removal deletes the row) or force sign-out tenant users, with a reason; none of this exists in production, where only four-eyes create, suspend and reactivate exist.
+- The demonstration's Customers screen lets one elevated super admin onboard a customer, change its plan and modules, and add, edit, suspend, remove (removal deletes the row) or force sign-out tenant users, with a reason. A tenant user's role change is a request (customer.user-role: reason of 10 or more characters, 24 hours) that a second elevated super admin approves, never the requester; the user's role is checked again at approval, and the request, approval, rejection and expiry are audited (owner decision 2026-12-06). None of this exists in production, where platform staff cannot change a company member's role at all (company admins do that under Team with their own rules) and only four-eyes create, suspend and reactivate exist.
 - Demo usage meters, seat checks and module entitlements are synthetic; production shows counts only.
 - Demo support grants are a synthetic read-only list on Elevated Access; production has real customer grants and read-only support sessions here.
 - In the demo support passes the role check for customer changes but cannot elevate; in production the server refuses support outright.
