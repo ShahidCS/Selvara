@@ -119,7 +119,7 @@ https://github.com/libvips/libvips.
 | scheduler | 0.28.0 | MIT |  |
 | semver | 7.8.6 | ISC |  |
 | sharp | 0.35.5 | Apache-2.0 | yes |
-| source-map-js | 1.2.2 | BSD-3-Clause |  |
+| source-map-js | 1.2.4 | BSD-3-Clause |  |
 | split2 | 4.2.0 | ISC |  |
 | styled-jsx | 5.1.6 | MIT |  |
 | tslib | 2.8.1 | 0BSD |  |
