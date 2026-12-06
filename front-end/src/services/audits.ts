@@ -82,7 +82,7 @@ export function createAudit(input: { name: string; fw: string; auditor: string; 
   }, () => post<{ id: string }>("/audits", input));
 }
 export function grantAuditorAccess(id: string, auditorId = "", until = "") {
-  return viaApi(() => { const a = need(id); guard(whyCannotManage()); a.auditorAccess = "granted"; return true; }, () => post<boolean>(`/audits/${enc(id)}/auditor-access`, { auditorId, until }));
+  return viaApi(() => { const a = need(id); guard(whyCannotManage()); a.auditorAccess = "granted"; if (a.access) delete a.access.revokeReason; return true; }, () => post<boolean>(`/audits/${enc(id)}/auditor-access`, { auditorId, until }));
 }
 /** Completes the engagement and revokes the external auditor. Blocked while drafts/requests are pending; open items need a recorded reason. */
 export function endAuditorAccess(id: string, reason = "") {
@@ -94,6 +94,18 @@ export function endAuditorAccess(id: string, reason = "") {
     wsLog("audit.auditor.access.ended", `${a.id} by ${getActor().name}` + (r ? `: ${r}` : ""), "Audit");
     return true;
   }, () => post<boolean>(`/audits/${enc(id)}/auditor-access/end`, { reason }));
+}
+/** GAP-024: ends the external auditor's access now, with a reason, without completing the engagement (drafted findings and open requests
+ *  stay for management; access can be granted again). As on the server. */
+export function revokeAuditorAccess(id: string, reason: string) {
+  return viaApi(() => {
+    const a = need(id); guard(whyCannotManage());
+    if (a.auditorAccess !== "granted") throw new SodError("Auditor access is not granted.");
+    const r = reasonText(reason, 10, "A reason for revoking auditor access");
+    a.auditorAccess = "ended"; a.access = { ...(a.access || {}), revokeReason: r };
+    wsLog("audit.auditor.access.revoked", `${a.id} ${a.name} by ${getActor().name}; the engagement stays at ${a.stage}; reason: ${r}`, "Audit");
+    return true;
+  }, () => post<boolean>(`/audits/${enc(id)}/auditor-access/revoke`, { reason }));
 }
 /** GAP-025: from now until the engagement is complete, the controls, evidence and policies it shares cannot change. */
 export function freezePopulations(id: string) {
