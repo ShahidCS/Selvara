@@ -42,19 +42,48 @@ Lists, counts and exports read a page at a time from the server instead of the f
 | 4 | GAP-072 (batch 9d): the defaults stand. Only Company Admins keep the RoPA register; a version is due for review 12 months after approval, with no reminders; an owner who leaves keeps their name on the activity; offboarding does not move RoPA ownership | ShahidCS/Selvara#226, as merged: `src/lib/ropaRegister.ts` (`ROPA_REVIEW_MONTHS`), `src/server/ws/ropa.ts`; SOD_MATRIX section 21, CONTROLS GOV-08 |
 | 5 | GAP-022 (batch 2): an Owner keeps choosing which risk register snapshots are shared with an engagement; downloading one stays with Company Admins among management, and with the engagement's auditor | ShahidCS/Selvara#222, as merged: `src/lib/rulesWs.ts` `SNAPSHOT_READ` |
 
+## Low findings batches 3a to 8 (owner decisions, 2026-12-04 to 2026-12-06)
+Recorded after the code merged; each row cites the pull request that carries it. Findings these batches fixed by following the gap report's own recommendation (GAP-006, 018, 023, 024, 044, 049, 054, 065, 081, 086, 087 and the rest) are not repeated here.
+| # | Decision | Implementation |
+|---|---|---|
+| 1 | GAP-056 (batch 3a): vendor portal views and draft saves are audited, with question ids or numbers only, never the answers or comments. Wrong emailed codes are then recorded too (3a follow-up) | ShahidCS/Selvara#229 and ShahidCS/Selvara#231, as merged: `vendor.portal.viewed`, `vendor.portal.draft_saved`, `vendor.portal.code_failed` |
+| 2 | The RoPA register (batch 3b) is served read-only and changes only by a reviewed release. It is not made editable in the app, not even with a second approver (answer of 2026-12-05) | ShahidCS/Selvara#230, as merged: `GET /api/admin/audit/ropa` |
+| 3 | GAP-076 (batch 4a), "Either one": a passkey or the authenticator code completes the second step for anyone who adds a passkey; the authenticator app stays required as the fallback | ShahidCS/Selvara#232, as merged |
+| 4 | GAP-028 and GAP-045 (batch 4b), "Progress + propose": an owner whose role cannot open the module updates what they own from My Work (progress notes; Propose closure on an issue, which someone else decides; Mark done on a treatment action; edit an owned AI system and triage its signals). Everything else stays with the roles that open the module | ShahidCS/Selvara#233, as merged |
+| 5 | GAP-031, GAP-033, GAP-034 (batch 5a): Accept only through the acceptance workflow; an acceptance past its date makes the risk Expired; the acceptance names who recorded it and their app role | ShahidCS/Selvara#234, as merged |
+| 6 | GAP-047 (batch 6a), "both": an open questionnaire can be cancelled (reason of 10+ characters, kept on record) and can be given another contact | ShahidCS/Selvara#236, as merged |
+| 7 | GAP-020 (batch 6b): a Company Admin can name another approver for an Approved policy version, with a reason. The new approver is never the admin making the change, an author, the last editor, the policy owner or the submitter; the approval itself stays as given | ShahidCS/Selvara#237, as merged |
+| 8 | GAP-052 (batch 7a): the library answer drawer has Edit; saving a verified answer unpublishes it from the public chatbot until a different admin or owner verifies it again | ShahidCS/Selvara#238, as merged |
+| 9 | GAP-062 (batch 7a): members who subscribe to Trust Center updates get an in-app notice when a document's publication is approved, and can unsubscribe | ShahidCS/Selvara#238, as merged |
+| 10 | GAP-092 (batch 7b): the company's email domains are only those a Company Admin asked to verify and a different Company Admin approved (four-eyes `report.domain`, 24 hours, at most 20, never a public mail provider); removing one is immediate, with a reason | ShahidCS/Selvara#239, as merged |
+| 11 | GAP-070 (batch 8), approved 2026-12-06: erasing a person redacts the entries they acted in, anywhere, and otherwise only entries that name them as a whole word, in the companies they belonged to (any status) or were invited to and in the platform log. A letter, digit or underscore, or a ".", "+" or "-" joined to one, counts as part of the word | ShahidCS/Selvara#240, as merged: `audit_redact_person` (migration 0031) |
+| 12 | GAP-078 (batch 8), 2026-12-06: only an open **admin** invitation, or an open invitation for the same address, blocks Invite first admin (the database function's rule). An open invitation for another role no longer does | Pending: migration 0032 (`platform_companies()` counts open admin invitations), the server's request check and the Customers screen |
+| 13 | Wrong emailed codes on the public Trust Center are recorded in the audit log, as the vendor portal does (answer of 2026-12-05) | Pending (decisions follow-up) |
+| 14 | Platform exports need a second step: another elevated super admin approves (answer of 2026-12-05) | Pending (decisions follow-up) |
+
+## Open questions answered (owner decisions, 2026-12-06)
+The questions that were listed under "Still open". The SoD answers are drafts for qualified compliance review, like the rest of `SOD_MATRIX.md`.
+| # | Decision | Implementation |
+|---|---|---|
+| 1 | Risk appetite stays 11 and the Board threshold stays 15: they are different ideas (the watch level, and the most that can be accepted without Board approval). Rename their labels so they cannot be confused | Pending (labels only; `RISK_APPETITE`, `SOD.RISK_BOARD_THRESHOLD` unchanged) |
+| 2 | Critical vendor onboarding: how many people it takes is configurable by the Company Admin. The default stays three (the initiator and two other approvers) | Pending. Proposed: lowering it (the initiator counts as the first approver) is a control change that a second Company Admin approves, and is audited |
+| 3 | Ladder semantics: "Risk owner" is an authority level, not the risk's own owner, who can never accept their own risk. The ladder says so | Pending (wording) |
+| 4 | Board evidence is verified by a Company Admin or company owner, never the risk owner or the person who recorded the evidence | As implemented; recorded |
+| 5 | Staged risk imports show the approver a field-level diff: before and after for each updated risk, every value for a new one | Pending (own pull request) |
+| 6 | Finance: Void has the same dual control as a write-off (a second approver and a reason). A tenant role change made by platform staff needs a second elevated super admin. A new role, **Billing admin**, manages the company's billing | Pending. The Billing admin role's scope and how it is granted are to be confirmed before `roles.json` and `rbac.ts` change |
+| 7 | Policy approvals go through the approvals queue (one inbox, the same expiry and SoD checks); the version record keeps the outcome | Pending (own pull request) |
+| 8 | External auditors: any auditor assigned to the engagement can view, comment and request evidence, not any auditor of the firm. Sign-off and closing stay with the engagement lead | Pending |
+| 9 | Trust request-access: the current wording stays, "Too many requests. Please wait an hour before trying again." | As implemented (`features/trust/services/trust.ts`); recorded |
+| 10 | Questionnaires are sent only when every question is answered or marked N/A with a note; the screen shows what is missing and there is no override. A question can be marked mandatory | Pending. Proposed reading: a mandatory question needs a real answer (N/A is not enough) |
+| 11 | zxcvbn: the owner asked for a recommendation before deciding | Open (see below) |
+| 12 | Product items from the spec boards (`SPEC_BOARDS.md`): compliance status bands 85/75/65/50 (Compliant, Largely, Partially, Non-compliant, Critically non-compliant); keep the role ids and show the `employee` role as "Member"; a Member lands on My Work; `.xls` leaves the import picker (the parser already refuses it); vendor tiers (four, with High), reassessment cadence (6/12/24/36 months by tier, configurable) and policy status names follow the spec boards, unless customers already rely on the current ones (checked before each change). The CAIQ/SIG mapping is deferred until the SIG licence terms are checked | Pending |
+| 13 | The demonstration build gets the My Work owner path (option A): the same dialogs, with a demo store that applies the same rules | Pending |
+| 14 | Deploy tooling: the seven accepted High advisories keep their acceptance, with a reason per advisory (GHSA-2m5v is a certificate-validation bypass, not denial of service, and is not reachable from the CLI), and GHSA-2m5v is reviewed again by 2027-01-09 | `.github/vercel-cli/audit-baseline.json` |
+
 ## Still open (need an owner answer)
-* **Risk appetite** stays 11 (display/watch threshold) while the acceptance threshold is 15. Should appetite move to 15?
-* **Critical vendor onboarding** takes three people (initiator + two approvers) because the engine forbids the requester approving. Should the initiator count as the first approver?
-* **Ladder semantics:** the lowest "Risk owner" authority for Low risks is read as an authority level, not the actor (the owner cannot accept their own risk).
-* **Board evidence verifier:** admin or owner (not the risk owner). Admin only?
-* **Staged risk imports:** approver sees file name and ids, not a field-level diff. Add a diff?
-* **Finance:** is Void dual-control like a write-off? Tenant user role changes by one elevated super admin: second approver needed?
-* **Policy approvals** are stored on the version record, not in the approvals queue (emergency exceptions use the queue). Route normal approvals through the queue too?
-* **External auditors:** only the engagement lead can act (seed). Allow any auditor of the firm?
-* **Trust request-access:** the board's exact rate-limit wording was not found; own wording used. Provide the text.
-* **Questionnaires** can be sent at any progress (source). Require 100% first?
-* **zxcvbn:** strength estimator is a simple heuristic; adding zxcvbn needs a new dependency.
-* Product items from the spec boards: vendor tiers/cadence (4 vs 3), compliance status bands (85/75/65/50 vs 80/65/50), policy status names, role names (Member vs Employee), employee landing page, vendor question-set size and CAIQ/SIG mapping, `.xls` in the import picker.
+* **zxcvbn:** a recommendation was asked for (2026-12-06) before deciding whether to add a password strength estimator.
+* **Billing admin:** what the role can see and do, and how it is granted.
+* **Vendor question set:** the spec boards disagree (41 weighted questions in the TPRM board, 12 shown in the vendor portal board). Which set does the vendor answer?
 
 ## Backend (cannot be solved in the front-end)
 Design for the server foundation (tenants, isolation, server-side rules, approvals, audit), with the decisions it needs: [BACKEND_FOUNDATION.md](BACKEND_FOUNDATION.md) (design accepted by the owner on 2026-11-18, all six decisions as recommended; security and compliance review pending).
