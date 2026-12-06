@@ -54,7 +54,7 @@ test("signed out, the workspace sends you to sign in; a wrong password gets a ge
   await p.waitForURL(/\/login$/);
 });
 
-test("a new person asks to join, a company admin approves, and they sign in as an Employee under their own name", async ({ browser }, ti) => {
+test("a new person asks to join, a company admin approves, and they sign in as a Member under their own name, on My Work", async ({ browser }, ti) => {
   const p = await signedOut(browser, ti);
   const pw = "Lantern-orbit-Quince-71";
   await p.goto("/login");
@@ -86,7 +86,7 @@ test("a new person asks to join, a company admin approves, and they sign in as a
   await expect(dlg).toContainText("Alex Kim");
   await dlg.getByLabel(/^Reason/).fill("Joined the risk team this week");
   await dlg.getByRole("button", { name: "Approve", exact: true }).click();
-  await expect(p.getByText("Alex Kim can now sign in as an Employee")).toBeVisible();
+  await expect(p.getByText("Alex Kim can now sign in as a Member")).toBeVisible();
   await expect(card).toHaveCount(0);
 
   await p.getByRole("button", { name: /^Account:/ }).click();
@@ -109,9 +109,9 @@ test("a new person asks to join, a company admin approves, and they sign in as a
   await expect(p).toHaveURL(/\/login$/); // stays until the codes are saved
   await p.getByLabel("I have stored my recovery codes").check();
   await p.getByRole("button", { name: "Continue" }).click();
-  await p.waitForURL(/\/ws\/overview$/);
+  await p.waitForURL(/\/ws\/work$/); // a Member lands on My Work (owner decision 2026-12-06)
   await expect(p.getByRole("button", { name: /^Account:/ })).toContainText("Alex Kim");
-  await expect(p.getByRole("button", { name: /^Account:/ })).toContainText("Employee");
+  await expect(p.getByRole("button", { name: /^Account:/ })).toContainText("Member");
 });
 
 test("repeated failures from one browser block its network address, even for the right password", async ({ browser }, ti) => {

@@ -350,7 +350,8 @@ describe("reports", () => {
     const g = body<{ fileName: string; content: string }>(await call("POST", "ws/reports/generate", { name: "Risk register export" }, owen.cookie));
     expect(g.fileName).toBe("risk-register-export.csv"); expect(g.content).toMatch(/RK-01,"Data leak, via export"/);
     const e = body<{ content: string }>(await call("POST", "ws/reports/generate", { name: "Executive security posture" }, owen.cookie));
-    expect(e.content).toMatch(/1 open, 1 above appetite/);
+    expect(e.content).toMatch(/1 open, 1 above appetite \(watch level: current score 11 or more\)/);
+    expect(e.content).toContain("Board approval needed above 15 (residual score)."); // owner decision 2026-12-06: the two limits are named apart
     expect((await call("POST", "ws/reports/generate", { name: "Something else" }, owen.cookie)).status).toBe(400);
     // GAP-092: acme.example is the company's own only once a different Company Admin verifies it
     expect(body<{ pending: boolean }>(await call("POST", "ws/reports/domains", { domain: "acme.example" }, jordan.cookie)).pending).toBe(true);

@@ -4,7 +4,7 @@
 > Draft for review: this describes the code as built and requires technical, security and management review before it is relied on.
 
 **Where:** Workspace › Internal risk · `/ws/access`  
-**Who can open it:** Company Admin, Control, Policy & Risk Owner, Employee (some with conditions, see the permissions).
+**Who can open it:** Company Admin, Control, Policy & Risk Owner, Member (some with conditions, see the permissions).
 
 ## 1. Purpose
 
@@ -66,7 +66,7 @@ stateDiagram-v2
     state "Expired" as s7
     state "Review Open" as s8
     state "Review Complete" as s9
-    [*] --> s0 : Request access (Employee or Risk Analyst (self), Company Admin or Owner (an…)
+    [*] --> s0 : Request access (Member or Risk Analyst (self), Company Admin or Owner (anyo…)
     [*] --> s4 : Record existing privileged access (Admin level or a privile… (Company Admin or Owner, not for themselves, it counts as th…)
     s0 --> s5 : Decide (non-privileged) (Company Admin or Owner, not requester or beneficiary)
     s0 --> s4 : First approval (privileged) (Company Admin or Owner, not requester or beneficiary)
@@ -78,7 +78,7 @@ stateDiagram-v2
 
 | From | To | Action | Who can do it |
 |---|---|---|---|
-| (none) | Request Pending | Request access | Employee or Risk Analyst (self), Company Admin or Owner (anyone) |
+| (none) | Request Pending | Request access | Member or Risk Analyst (self), Company Admin or Owner (anyone) |
 | (none) | Awaiting second approver | Record existing privileged access (Admin level or a privileged system) | Company Admin or Owner, not for themselves; it counts as the first approval |
 | Request Pending | Approved (grant added) or Denied | Decide (non-privileged) | Company Admin or Owner, not requester or beneficiary |
 | Request Pending | Awaiting second approver | First approval (privileged) | Company Admin or Owner, not requester or beneficiary |
@@ -89,7 +89,7 @@ stateDiagram-v2
 
 ## 4. Step-by-step workflow
 
-1. **Employee** requests access for themselves (reason required for Admin level) → it is logged and listed for admins and owners
+1. **Member** requests access for themselves (reason required for Admin level) → it is logged and listed for admins and owners
 2. **Company Admin or Owner** who is neither requester nor beneficiary approves with a reason → non-privileged: the grant is recorded and the requester told; privileged: a second request is raised
 3. **A different Company Admin or Owner** gives the second approval within 72 h → the grant is recorded (the source system's administrators provision it)
 4. **Company Admin or Owner** starts a review → reviewers decide Keep or Revoke for each account except their own → someone (not the creator when privileged accounts are in scope) completes it and revocations apply
@@ -98,20 +98,20 @@ stateDiagram-v2
 
 Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌ denied · N/I not implemented. Columns are the roles that exist in the code; a rule about one record (its owner, its last editor, an engagement) is a condition, not a role. The rule behind each row, with the file and line, is in the [source map](../../rbac-source-map.md#access). Actions marked * are specific to this module.
 
-| Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Employee | Auditor | Vendor | Viewer | Notes / conditions |
+| Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Viewer | Notes / conditions |
 |---|---|---|---|---|---|---|---|---|---|---|
-| View (list) | ❌ | ❌ | ✅ | ✅ | ❌ | ⚠️ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (wsRoute: platform sessions have no company). A support session reads only a company's members, sign-in setting and audit log, never this module. · Platform Support: Same as Platform Super Admin: no workspace module access; a support session does not open this module. · Risk Analyst: Not in the Access module; can raise a request for themselves from My Work. · Employee: Own grants and own requests (as beneficiary or requester) only; no reviews or approvals. |
-| View (detail) | ❌ | ❌ | ✅ | ✅ | ❌ | ⚠️ | ❌ | ❌ | ❌ | Employee: Own grants and own requests (as beneficiary or requester) only; no reviews or approvals. |
-| Create | ❌ | ❌ | ✅ | ✅ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: Raise a request for themselves or any member or contractor; Admin level needs a reason of 10+ characters; the same pending request cannot be raised twice. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: For themselves only, from My Work. · Employee: For themselves only. |
+| View (list) | ❌ | ❌ | ✅ | ✅ | ❌ | ⚠️ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (wsRoute: platform sessions have no company). A support session reads only a company's members, sign-in setting and audit log, never this module. · Platform Support: Same as Platform Super Admin: no workspace module access; a support session does not open this module. · Risk Analyst: Not in the Access module; can raise a request for themselves from My Work. · Member: Own grants and own requests (as beneficiary or requester) only; no reviews or approvals. |
+| View (detail) | ❌ | ❌ | ✅ | ✅ | ❌ | ⚠️ | ❌ | ❌ | ❌ | Member: Own grants and own requests (as beneficiary or requester) only; no reviews or approvals. |
+| Create | ❌ | ❌ | ✅ | ✅ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: Raise a request for themselves or any member or contractor; Admin level needs a reason of 10+ characters; the same pending request cannot be raised twice. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: For themselves only, from My Work. · Member: For themselves only. |
 | Edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Edit after approval | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Assign / reassign | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Submit for review | ❌ | ❌ | ✅ | ✅ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: Raising a request submits it for decision (no draft). · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: For themselves only, from My Work. · Employee: For themselves only. |
+| Submit for review | ❌ | ❌ | ✅ | ✅ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: Raising a request submits it for decision (no draft). · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: For themselves only, from My Work. · Member: For themselves only. |
 | Approve | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not the requester, not the beneficiary; reason of 10+ characters. Privileged access (Admin level, a privileged system, or a system where an admin grant exists) needs a second, different admin or owner (not the first approver, requester or beneficiary) within 72 h. · Control, Policy & Risk Owner: As Company Admin. |
 | Reject / return | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Deny at either stage with the same people rules and a reason; the requester is told at the first stage only. · Control, Policy & Risk Owner: As Company Admin. |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Download / export | ❌ | ❌ | ✅ | ✅ | ❌ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: Export in the table toolbar: the server builds the file from the list (filters applied), audited data.exported; a fresh code from an authenticator app or a passkey is asked first (personal data). An employee given it gets only their own grants (what the list shows them). · Control, Policy & Risk Owner: As Company Admin (default; a company admin may remove it at once). · Employee: Not by default: a company admin may add the role (a second company admin approves; Team & Rules › Export permissions). |
+| Download / export | ❌ | ❌ | ✅ | ✅ | ❌ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: Export in the table toolbar: the server builds the file from the list (filters applied), audited data.exported; a fresh code from an authenticator app or a passkey is asked first (personal data). An employee given it gets only their own grants (what the list shows them). · Control, Policy & Risk Owner: As Company Admin (default; a company admin may remove it at once). · Member: Not by default: a company admin may add the role (a second company admin approves; Team & Rules › Export permissions). |
 | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Soft delete | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Revoke a grant: not their own; reason of 10+ characters; the grant row is kept with deleted_ms; removal in the source system is a manual follow-up. · Control, Policy & Risk Owner: As Company Admin. |
@@ -124,7 +124,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Decide a review item (Keep or Revoke) * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not their own account; open review; each item decided once. · Control, Policy & Risk Owner: As Company Admin. |
 | Complete access review * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Every item decided. The creator cannot complete a review that contains a privileged account (Admin level, or any level on a privileged system: the same test as the review's privileged scope). Revocations apply on completion. · Control, Policy & Risk Owner: As Company Admin. |
 | Withdraw a second-approval request * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the first approver (who raised the second-approval request), while pending; the access request then shows Expired. · Control, Policy & Risk Owner: As Company Admin. |
-| View activity * | ❌ | ❌ | ✅ | ✅ | ❌ | ⚠️ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). · Employee: Their own grants and requests only (as the module shows them); access reviews and others' records are 404 or 403. |
+| View activity * | ❌ | ❌ | ✅ | ✅ | ❌ | ⚠️ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). · Member: Their own grants and requests only (as the module shows them); access reviews and others' records are 404 or 403. |
 
 ## 6. Approval and segregation of duties
 
@@ -162,7 +162,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | Case | What happens |
 |---|---|
 | Owner leaves the company | Offboarding revokes the leaver's grants and denies their pending requests; requests they decided keep their names. Reviews they created stay open for others to finish. |
-| Role downgraded mid-workflow | Roles are read at every request. A first approver who loses admin/owner cannot decide any more; they can still withdraw their second-approval request if the new role opens Access (Employee does, Risk Analyst does not), otherwise it runs to its 72 h expiry or a decision. |
+| Role downgraded mid-workflow | Roles are read at every request. A first approver who loses admin/owner cannot decide any more; they can still withdraw their second-approval request if the new role opens Access (Member does, Risk Analyst does not), otherwise it runs to its 72 h expiry or a decision. |
 | Record reassigned | Not applicable: requests, grants and reviews have no assignee. |
 | Plan limit reached | No plan limit in code; at most 5,000 records per kind are read. |
 | File upload rejected | No uploads in this module. |
@@ -171,7 +171,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 
 **Who requests access?**
 
-Employees and Risk Analysts (from My Work) for themselves only; Company Admins and Owners for themselves or any member or contractor. Admin level needs a reason of 10+ characters; a duplicate pending request is refused.
+Members and Risk Analysts (from My Work) for themselves only; Company Admins and Owners for themselves or any member or contractor. Admin level needs a reason of 10+ characters; a duplicate pending request is refused.
 
 **Who approves (four-eyes? self-approval?)**
 

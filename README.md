@@ -51,7 +51,7 @@ It is designed for **regulated sectors** (banks and financial institutions, crit
 | Control, policy and risk owners | Attest controls, supply evidence, own policies and risks, work their task list |
 | External auditors | Engagements, information requests, findings (engagement-scoped, read-only on records) |
 | Procurement and third-party risk | Vendor assessments, certificates, questionnaires |
-| Employees | Read and acknowledge policies, request access, manage account security |
+| Members (all staff) | Read and acknowledge policies, request access, manage account security; they land on My Work |
 | Platform operators (SaaS provider) | Onboard companies, billing and rates, MFA resets under dual control |
 | Vendors and customers (external) | Answer an assessment; browse a Trust Center |
 
@@ -331,7 +331,7 @@ More cases: [SUPABASE.md](docs/guides/SUPABASE.md), "Troubleshooting".
 | Company Admin (`admin`) | Company | The customer's administrators | First admin at company creation; later by invitation or role change approved by a second admin; at least one admin always remains | One role per company membership; a person may hold different roles in different companies |
 | Control, Policy and Risk Owner (`owner`) | Company | Compliance leads, control and policy owners | Invitation or role change approved by a second admin | As above |
 | Risk Analyst (`analyst`) | Company | Risk and GRC analysts | Invitation or role change (at once) | As above |
-| Employee (`employee`) | Company | All staff | Approved request to join (default), invitation or role change | As above |
+| Member (`employee`) | Company | All staff | Approved request to join (default), invitation or role change | As above |
 | External Auditor (`auditor`) | Company, limited to engagements management grants, until the grant expires | Audit firms | Invitation or role change, then engagement access | As above |
 | Vendor Contact (`vendor`) | Only the questionnaires sent to them | Suppliers | Invitation or role change; also account-less portal visitors | As above |
 | Trust Center Viewer (`viewer`) | Trust Center only | Customers | Allowed by the database but not assignable in the app | As above |
@@ -352,7 +352,7 @@ Platform staff never see company data, except a **read-only support session** (m
 | Compliance Manager | Control, Policy and Risk Owner | Coarser (one role for controls, policies and risks) |
 | Risk Manager | Risk Analyst (accepts up to Medium) with Company Admin | Coarser |
 | Risk Owner / Control Owner | the record's owner field | Exact as a record rule; acting on a control also needs the Admin or Owner role |
-| Contributor | Risk Analyst and Employee | Coarser (no per-record contributor grant) |
+| Contributor | Risk Analyst and Member | Coarser (no per-record contributor grant) |
 | Internal / External Auditor | External Auditor | External exact; no internal auditor role |
 | Viewer (read-only) | none (`viewer` is the Trust Center role) | Missing |
 | Vendor Contact | `vendor`, and portal visitors | Exact |
@@ -363,7 +363,7 @@ Platform staff never see company data, except a **read-only support session** (m
 ✅ allowed · ⚠️ conditional · ❌ denied · N/I not implemented. This is the "View (list)" row of each module; the full matrix has every action.
 
 <!-- generated:module-access -->
-| Module | Super Admin | Support | Company Admin | Owner | Risk Analyst | Employee | Auditor | Vendor | Viewer |
+| Module | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Viewer |
 |---|---|---|---|---|---|---|---|---|---|
 | [Overview](docs/guides/workflows/overview.md) | ❌ | ❌ | ✅ | ✅ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ |
 | [My Work](docs/guides/workflows/work.md) | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ |
@@ -500,7 +500,7 @@ Demonstration accounts exist only in the demonstration build (`NEXT_PUBLIC_API_M
 | Jordan Avery, Casey Morgan | Company Admin | `jordan.avery@demo.selvara.test`, `casey.morgan@demo.selvara.test` |
 | Owen Hart, Taylor Reed | Control, Policy and Risk Owner | `owen.hart@demo.selvara.test`, `taylor.reed@demo.selvara.test` |
 | Sam Lee | Risk Analyst | `sam.lee@demo.selvara.test` |
-| Priya Nair | Employee | `priya.nair@demo.selvara.test` |
+| Priya Nair | Member | `priya.nair@demo.selvara.test` |
 | Morgan Blake | External Auditor | `morgan.blake@demo.selvara.test` |
 | Grace Lin | Vendor Contact | `grace.lin@demo.selvara.test` |
 | Lee Park | Trust Center Visitor | `lee.park@demo.selvara.test` |

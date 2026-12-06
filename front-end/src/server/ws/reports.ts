@@ -9,7 +9,7 @@
    frequency are checked; replacing or removing a schedule that sends outside the company needs a reason and is audited; schedules have ids;
    public mail providers never count as the company's domain. Delivery is off until email is configured (programme group 8): "Next" says so. */
 import { approvalBlock, reasonBlock } from "@/lib/rules";
-import { COMPANY_DOMAIN_MAX, REPORT_CATALOGUE, REPORT_DIST_TTL_H, REPORT_FREQS, companyDomainBlock, externalRecipientsOf, heldRecipientsOf, isoDayOf, issueDueText, normalDomain, recipientsBlock, reportDomainBlock, reportRoleBlock, riskStatusNow } from "@/lib/rulesWs";
+import { COMPANY_DOMAIN_MAX, REPORT_CATALOGUE, REPORT_DIST_TTL_H, REPORT_FREQS, companyDomainBlock, externalRecipientsOf, heldRecipientsOf, isoDayOf, issueDueText, normalDomain, recipientsBlock, reportDomainBlock, reportRoleBlock, RISK_APPETITE_SCORE, RISK_BOARD_LABEL, riskStatusNow } from "@/lib/rulesWs";
 import type { Deps } from "../types";
 import type { Control } from "./assurance";
 import type { Issue } from "./issues";
@@ -65,12 +65,12 @@ async function generate(t: WsTx, name: string): Promise<{ fileName: string; type
   const cs = await controls(); const is = (await t.list<Issue>("issue")).map((x) => x.data);
   const rs = (await risks()).map((r) => ({ ...r, status: riskStatusNow(r, today) as Risk["status"] })); // GAP-033: an acceptance past its date reads Expired
   const open = rs.filter((r) => r.status !== "Accepted" && r.status !== "Closed");
-  const above = open.filter((r) => (r.cl || r.l) * (r.ci || r.i) >= 11);
+  const above = open.filter((r) => (r.cl || r.l) * (r.ci || r.i) >= RISK_APPETITE_SCORE);
   const openIs = is.filter((i) => i.status !== "Closed");
   const overdue = openIs.filter((i) => /Overdue/.test(issueDueText(i.dueDate, today)));
   const lines = [
     head, "Controls", `  ${cs.length} adopted: ${cs.filter((c) => c.status === "Pass").length} passing, ${cs.filter((c) => c.status === "Fail").length} failing, ${cs.filter((c) => c.status === "Needs evidence").length} need evidence.`,
-    "Risks", `  ${open.length} open, ${above.length} above appetite (current score 11 or more), ${rs.filter((r) => r.status === "Accepted").length} accepted, ${rs.filter((r) => r.status === "Expired").length} with an expired acceptance, ${rs.filter((r) => r.review === "Submitted").length} awaiting approval.`,
+    "Risks", `  ${open.length} open, ${above.length} above appetite (watch level: current score ${RISK_APPETITE_SCORE} or more), ${rs.filter((r) => r.status === "Accepted").length} accepted, ${rs.filter((r) => r.status === "Expired").length} with an expired acceptance, ${rs.filter((r) => r.review === "Submitted").length} awaiting approval. ${RISK_BOARD_LABEL} (residual score).`,
     ...above.slice(0, 10).map((r) => `  - ${r.id} ${r.title} (current ${(r.cl || r.l) * (r.ci || r.i)}, owner ${r.owner}, ${r.treat})`),
     "Issues", `  ${openIs.length} open, ${overdue.length} overdue, ${openIs.filter((i) => i.sev === "High" || i.sev === "Critical").length} high or critical.`,
     ...overdue.slice(0, 10).map((i) => `  - ${i.id} ${i.title} (${i.sev}, owner ${i.owner}, due ${i.dueDate})`),

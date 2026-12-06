@@ -58,7 +58,7 @@ Unit tests import the real modules through the `@/` alias (see `vitest.config.ts
 | `routes.spec.ts` | Every route in `nav.json`, plus `/admin/billing/cust-101`, `/ws/audits/AUD-01`, `/auth`, `/vendor-portal`, renders for an allowed role with a heading, no console errors and no dialogs |
 | `rbac.spec.ts` | Role by route matrix generated from `roles.json` and `nav.json`: allowed routes stay, denied routes redirect, for all 12 personas |
 | `privileged.spec.ts` | Super admin lands on `/admin/customers` and has no `/ws` access; admin mutation controls stay locked until elevation (reason of at least 15 characters, ticket `OPS-1234`, then "Simulate key touch"); a second super admin is not elevated; support cannot approve an MFA reset |
-| `readonly.spec.ts` | Employee and auditor have no enabled write or approve controls on policies, access and audits, and cannot open the Risk Register |
+| `readonly.spec.ts` | Member and auditor have no enabled write or approve controls on policies, access and audits, and cannot open the Risk Register |
 | `password.spec.ts` | The policy is wired to the live Set password form |
 | `injection.spec.ts` | Hostile strings in URL paths, query strings and fragments, in the main create forms and in the customer search never execute or become markup; CSV export guards formula cells |
 | `vendor-portal.spec.ts` | Email, code `123456`, second factor choice, masked email; upload rejection of disallowed type and oversize, acceptance of a valid file (files are generated in memory, no fixtures) |

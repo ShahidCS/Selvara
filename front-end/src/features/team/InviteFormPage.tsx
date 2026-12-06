@@ -12,7 +12,7 @@ import * as svc from "@/services/team";
 const SRC_EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/; // prototype regex, kept; isEmail adds length caps
 const back = { href: "/ws/team", label: "Team & Rules" };
 /** Least-privileged role first, so a privileged invitation is a deliberate choice. */
-const DEFAULT_ROLE = svc.USER_ROLES.includes("Employee") ? "Employee" : svc.USER_ROLES[svc.USER_ROLES.length - 1];
+const DEFAULT_ROLE = svc.USER_ROLES.includes("Member") ? "Member" : svc.USER_ROLES[svc.USER_ROLES.length - 1];
 
 /** `/ws/team/invite`: invite a member. A privileged role needs a second admin before the invitation is sent. */
 export function InviteFormPage() {

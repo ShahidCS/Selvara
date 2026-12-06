@@ -400,7 +400,7 @@ Check: `select t.ref, t.name, m.role, m.status from public.memberships m join pu
 
 ### 5c. A second company admin (you, once, from v0.1.10)
 
-Granting or inviting an admin or owner needs a second admin's approval, so a company with one admin cannot add a second one through the app. Once that person is an active member (they joined, or accepted an invitation, as an Employee), make them an admin in SQL Editor:
+Granting or inviting an admin or owner needs a second admin's approval, so a company with one admin cannot add a second one through the app. Once that person is an active member (they joined, or accepted an invitation, as a Member), make them an admin in SQL Editor:
 
 ```sql
 select public.add_company_admin('acme-eu', 'second.admin@yourcompany.example');
