@@ -11,7 +11,10 @@ import { viaApi } from "@/services/http";
 import { wsPost } from "@/services/ws";
 
 export const IMPORT_KIND = "risk.import";
-export interface ImportResult { nNew: number; nUpd: number; staged?: boolean; approvalId?: string }
+/** `nNoOwner` (server only, GAP-035): rows whose named owner was not set, because no single member of that name has a role that can work on risks. */
+export interface ImportResult { nNew: number; nUpd: number; staged?: boolean; approvalId?: string; nNoOwner?: number }
+/** The toast's note for owners an import did not set (GAP-035). */
+export const noOwnerNote = (n?: number) => (n ? `. ${n} owner${n === 1 ? " was" : "s were"} not set: no single member of that name can work on risks` : "");
 
 export function commitRiskImport(rows: Parsed[], fileName: string): Promise<ImportResult> {
   return viaApi<ImportResult>(

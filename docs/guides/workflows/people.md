@@ -84,7 +84,7 @@ stateDiagram-v2
 ## 4. Step-by-step workflow
 
 1. **Company Admin** confirms their password, checks identity three ways, enters reason and ticket and names an approver → the request (24 h) is logged and the named approver is told
-2. **Named approver** (or their live delegate), with password re-confirmed, approves with a reason → for a privileged member a second admin or owner must also approve → MFA factors and recovery codes are removed, every session ends, the member is told in-app and by email
+2. **Named approver** (or their live delegate), with password re-confirmed, approves with a reason → for a privileged member a second admin or owner must also approve → MFA factors, passkeys (not a platform super admin's) and recovery codes are removed, every session ends, the member is told in-app and by email
 3. **Company Admin or Owner** offboards a person, choosing an admin or owner to receive owned controls, policies, risks, risk treatment actions, issues and AI systems → immediate for a non-privileged person; otherwise a second admin or owner approves within 72 h
 
 ## 5. Permissions

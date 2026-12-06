@@ -219,7 +219,7 @@
     },
     {
       "case": "Role downgraded mid-workflow",
-      "behaviour": "A Vendor-role member whose role changes to Employee keeps seeing and answering the questionnaire sent to them (the answer route checks only the contact's user id); changed to Risk Analyst or External Auditor they lose it (no Questionnaires module). A downgraded Admin or Owner loses the company-side actions at once. Portal visitors have no role."
+      "behaviour": "A Vendor-role member whose role changes to Employee no longer sees the questionnaire sent to them and cannot answer or submit it (403: the answer routes require the Vendor role as well as the contact's user id, GAP-057); changed back to Vendor, they can finish it; changed to Risk Analyst or External Auditor they lose it (no Questionnaires module). A downgraded Admin or Owner loses the company-side actions at once. Portal visitors have no role."
     },
     {
       "case": "Record reassigned",
@@ -289,7 +289,7 @@
         "admin": "Every questionnaire of the company on each vendor's page; the link token, file locations and clarification base never leave the server.",
         "owner": "Every questionnaire of the company on each vendor's page; the link token, file locations and clarification base never leave the server.",
         "vendor": "Two ways in: a Vendor-role member in Questionnaires, or an account-less visitor of /vendor-portal (not a separate column). A member sees only questionnaires sent to them; a visitor only the one questionnaire the session was opened for.",
-        "employee": "The Questionnaires list is filtered to the contact's user id, and only Vendor-role members can be chosen as contacts."
+        "employee": "The Questionnaires list shows questionnaires sent to them only while their role is Vendor; only Vendor-role members can be chosen as contacts."
       },
       "sources": [
         {
@@ -299,7 +299,7 @@
         },
         {
           "file": "front-end/src/server/ws/questionnaires.ts",
-          "find": "const assigned = (await t.list<VendorQuestionnaire>(\"vendor-questionnaire\")).map((x) => x.data).filter((x) => x.contactId === c.actor.id).reverse();",
+          "find": "const assigned = vendorAnswerBlock(c.actor.role) ? [] : (await t.list<VendorQuestionnaire>(\"vendor-questionnaire\")).map((x) => x.data).filter((x) => x.contactId === c.actor.id).reverse();",
           "what": "member list filtered to them"
         },
         {
@@ -340,7 +340,7 @@
         },
         {
           "file": "front-end/src/server/ws/vendors.ts",
-          "find": "if (rec.data.contactId !== me) missing(\"Questionnaire\"); // a vendor sees only what was sent to them",
+          "find": "if (rec.data.contactId !== me.id) missing(\"Questionnaire\"); // a vendor sees only what was sent to them",
           "what": "a member answers only what was sent to them"
         }
       ]
@@ -393,7 +393,7 @@
         "admin": "N",
         "owner": "N",
         "analyst": "N",
-        "employee": "C",
+        "employee": "N",
         "auditor": "N",
         "vendor": "C",
         "viewer": "N"
@@ -402,7 +402,7 @@
         "vendor": "Two ways in: a Vendor-role member in Questionnaires, or an account-less visitor of /vendor-portal (not a separate column). Answers while Sent; after a clarification the member may change answers, the visitor only the reopened questions.",
         "admin": "They never edit the vendor's answers.",
         "owner": "They never edit the vendor's answers.",
-        "employee": "Only a former Vendor contact whose role was changed: the route checks that the caller is the questionnaire's contact, not their role (GAP-057)."
+        "employee": "Refused (403): answering needs the Vendor role, so a contact whose role was changed to Employee can no longer answer or submit (GAP-057)."
       },
       "sources": [
         {
@@ -419,6 +419,11 @@
           "file": "front-end/src/server/ws/vendors.ts",
           "find": "\"POST ws/vendor-questionnaires/:id/answers\": answer(false)",
           "what": "member draft"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const vendorAnswerBlock = (role: string) =>",
+          "what": "the Vendor role is required to answer"
         }
       ]
     },
@@ -485,14 +490,14 @@
         "admin": "N",
         "owner": "N",
         "analyst": "N",
-        "employee": "C",
+        "employee": "N",
         "auditor": "N",
         "vendor": "C",
         "viewer": "N"
       },
       "notes": {
         "vendor": "Two ways in: a Vendor-role member in Questionnaires, or an account-less visitor of /vendor-portal (not a separate column). Every question answered, evidence on every required Yes, and a new comment (and new evidence for Yes) on each reopened question.",
-        "employee": "Only a former Vendor contact whose role was changed: the route checks that the caller is the questionnaire's contact, not their role (GAP-057)."
+        "employee": "Refused (403): answering needs the Vendor role, so a contact whose role was changed to Employee can no longer answer or submit (GAP-057)."
       },
       "sources": [
         {
@@ -1165,21 +1170,27 @@
       "id": "GAP-057",
       "title": "Answer rights follow the user id, not the Vendor role",
       "category": "Missing server check",
-      "description": "The member answer and submit routes check only that the caller is the questionnaire's contact. A contact whose role is changed to Employee (who also opens Questionnaires) can still read and submit the vendor questionnaire.",
+      "description": "Before this fix: the member answer and submit routes checked only that the caller was the questionnaire's contact. A contact whose role was changed to Employee (who also opens Questionnaires) could still read and submit the vendor questionnaire.",
       "evidence": [
         {
           "file": "front-end/src/server/ws/vendors.ts",
-          "find": "const answer = (submit: boolean) => wsRoute(h, \"questionnaires\"",
-          "what": "any role with Questionnaires reaches the route"
+          "find": "refuse(vendorAnswerBlock(me.role));",
+          "what": "the answer and submit routes require the Vendor role"
         },
         {
           "file": "front-end/src/server/ws/vendors.ts",
-          "find": "if (rec.data.contactId !== me) missing(\"Questionnaire\"); // a vendor sees only what was sent to them",
-          "what": "a member answers only what was sent to them"
+          "find": "if (rec.data.contactId !== me.id) missing(\"Questionnaire\"); // a vendor sees only what was sent to them",
+          "what": "and still only what was sent to them"
+        },
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "const assigned = vendorAnswerBlock(c.actor.role) ? [] :",
+          "what": "the list shows them only to the Vendor role"
         }
       ],
       "risk": "L",
-      "recommendation": "Also require the Vendor role when answering, or close the questionnaire when the contact's role changes."
+      "recommendation": "Also require the Vendor role when answering, or close the questionnaire when the contact's role changes.",
+      "fixed": "Unreleased (Low batch 4a: answering a vendor questionnaire needs the Vendor role)"
     },
     {
       "id": "GAP-093",

@@ -14,7 +14,7 @@
    (no fingerprint) is refused when someone tries to approve it: it is rejected and submitted again (deny by default). A questionnaire
    answered before this release has no stored answers, so its progress starts again from the first question. */
 import { createHash } from "node:crypto";
-import { answerVerifyBlock, isoDayOf, questionnaireWorkBlock } from "@/lib/rulesWs";
+import { answerVerifyBlock, isoDayOf, questionnaireWorkBlock, vendorAnswerBlock } from "@/lib/rulesWs";
 import type { Deps } from "../types";
 import { approvalsView, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
 import { acceptUpload, uploadLimitMb, type ScanRecord } from "../upload";
@@ -75,7 +75,8 @@ export function questionnaireRoutes(h: WsHelpers) {
   const data = wsRoute(h, "questionnaires", async (d, _r, c) => {
     const names = namesOf(questionnaireWorkBlock(c.actor.role) ? [] : await membersOf(d, c.actor)); // before the unit of work (connGuard.ts)
     return ok(await tx(d, c, async (t) => {
-    const assigned = (await t.list<VendorQuestionnaire>("vendor-questionnaire")).map((x) => x.data).filter((x) => x.contactId === c.actor.id).reverse();
+    // GAP-057: only a member whose role is still Vendor reads what was sent to them (a former contact moved to Employee sees none of it)
+    const assigned = vendorAnswerBlock(c.actor.role) ? [] : (await t.list<VendorQuestionnaire>("vendor-questionnaire")).map((x) => x.data).filter((x) => x.contactId === c.actor.id).reverse();
     // GAP-056 (owner's decision): a vendor contact opening the questionnaires sent to them is recorded (which ones, never the answers)
     if (assigned.length) await t.audit("vendor.questionnaire.viewed", `${idList(assigned.map((x) => `${x.vendor} (${x.id})`))} by ${c.actor.name}`, "Vendor", false,
       { record: assigned.length === 1 ? { kind: "vendor-questionnaire", id: assigned[0].id } : null });

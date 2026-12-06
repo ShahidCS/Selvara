@@ -318,7 +318,7 @@
     },
     {
       "q": "What does the import accept and who may import?",
-      "a": "Company Admin, Owner and Risk Analyst. CSV or XLSX parsed in the browser (5 MB, 5,000 rows, 100 columns); the server re-validates each row: title required (500), category from the list (else Operational), treatment from the list (else Mitigate), scores clamped 1 to 5, id pattern, due date a real date 1900-2200, owner by exact unique member name, formula characters neutralised, status ignored (never closes or accepts). New ids apply at once as Open / Draft; any row that updates an existing id stages the whole file for a Company Admin other than the importer (reason, 72 h); the importer can withdraw."
+      "a": "Company Admin, Owner and Risk Analyst. CSV or XLSX parsed in the browser (5 MB, 5,000 rows, 100 columns); the server re-validates each row: title required (500), category from the list (else Operational), treatment from the list (else Mitigate), scores clamped 1 to 5, id pattern, due date a real date 1900-2200, owner by exact unique member name whose role opens Risk or My Work (otherwise the owner is not set and the result and the audit entry count it, GAP-035), formula characters neutralised, status ignored (never closes or accepts). New ids apply at once as Open / Draft; any row that updates an existing id stages the whole file for a Company Admin other than the importer (reason, 72 h); the importer can withdraw."
     }
   ],
   "demoDifferences": [
@@ -1474,21 +1474,27 @@
       "id": "GAP-035",
       "title": "Import assigns owners without the role check used elsewhere",
       "category": "Missing server check",
-      "description": "Create and treatment actions require an owner whose role opens Risk or My Work; an import matches any active member by exact name (including roles that cannot open the register, such as an External Auditor or Vendor Contact).",
+      "description": "Before this fix: create and treatment actions required an owner whose role opens Risk or My Work, but an import matched any active member by exact name (including roles that cannot open the register, such as an External Auditor or Vendor Contact).",
       "evidence": [
         {
           "file": "front-end/src/server/ws/risk.ts",
-          "find": "const ownerOf = (name: string) =>",
-          "what": "import owner lookup by name only"
+          "find": "if (m && (modAllowed(m.role, \"risk\") || modAllowed(m.role, \"work\"))) return { id: m.id, name: m.name };",
+          "what": "an import owner needs a role that opens Risk or My Work"
+        },
+        {
+          "file": "front-end/src/server/ws/risk.ts",
+          "find": "export const NO_OWNER_WHY =",
+          "what": "owners not set are counted in the audit entry"
         },
         {
           "file": "front-end/src/server/ws/risk.ts",
           "find": "export async function workOwner(",
-          "what": "role check used by create"
+          "what": "the same rule as create"
         }
       ],
       "risk": "L",
-      "recommendation": "Apply workOwner's role rule to import owners."
+      "recommendation": "Apply workOwner's role rule to import owners.",
+      "fixed": "Unreleased (Low batch 4a: import owners need a role that can work on risks)"
     },
     {
       "id": "GAP-036",

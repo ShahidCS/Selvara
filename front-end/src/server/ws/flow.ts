@@ -9,6 +9,7 @@ import { approvalsView, invalid, membersOf, missing, modAllowed, namesOf, ok, re
 import { actsAs } from "./delegation";
 import { approvalRecord } from "./structured";
 import { PEOPLE_KINDS, applyMfaReset, endSessions, mailMfaReset, offboardIn, sweepPeople } from "./people";
+import { resetKeepsPasskeys } from "../mfaReset";
 import type { Actor } from "./store";
 
 const KINDS = [...PEOPLE_KINDS, ...ACCESS_KINDS];
@@ -23,6 +24,10 @@ export function flowRoutes(h: WsHelpers) {
     const me: Actor = c.actor; const id = str(r.path[2], 60); const decision = r.path[3];
     if (!["approve", "reject", "withdraw"].includes(decision)) return missing("Action");
     let after: (() => Promise<void>) | null = null;
+    // GAP-076: whether an approved MFA reset keeps the person's passkeys (a platform super admin's) is a directory read, made before the unit
+    // of work (connGuard.ts): the request is read first in a short read-only one (its payload never changes)
+    const pre = decision === "approve" ? await d.ws.tx(me, d.now(), (t) => t.approval(id, ["mfa-reset-member"])) : null;
+    const keep = pre ? { personId: String(pre.payload.personId), passkeys: await resetKeepsPasskeys(d, String(pre.payload.personId)) } : null;
     const res = await d.ws.tx(me, d.now(), async (t) => {
       await sweepPeople(t); await sweepAccess(t);
       const a = (await t.approval(id, KINDS)) ?? missing("Request");
@@ -77,7 +82,7 @@ export function flowRoutes(h: WsHelpers) {
         // applied before this unit of work commits: if it fails, the decision is undone too and can be made again (the reset is idempotent);
         // the email goes once the decision has committed (its log entry is written on another connection: connGuard.ts)
         const personId = String(a.payload.personId);
-        await applyMfaReset(d, personId);
+        await applyMfaReset(d, personId, keep?.personId === personId && keep.passkeys);
         after = () => mailMfaReset(d, me.tenantId, personId).catch(() => undefined); // never fails the committed decision (sendMail logs its own failures)
         await t.audit("person.mfa.reset", `${a.payload.person}; approved by ${by}${as.onBehalfOf ? ` (${me.name} on behalf of ${as.onBehalfOf}, by delegation)` : ""}; ticket ${a.payload.ticket}; effects applied: sessions revoked, factors removed, user notified, re-enrolment forced, recovery codes invalidated`, "Access", false, behalf);
       } else if (a.kind === "offboard") {

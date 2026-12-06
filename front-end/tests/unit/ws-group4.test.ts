@@ -151,7 +151,7 @@ describe("vendors", () => {
     const q = (await mine(vee.cookie)).assigned[0]; expect(q.questions).toHaveLength(5); expect((await mine(vee.cookie)).questionnaires).toEqual([]);
     expect((await mine(priya.cookie)).assigned).toEqual([]); // nobody else sees it
     expect((await call("POST", `ws/vendor-questionnaires/${q.id}/submit`, { answers: ["Yes", "", "", "", ""] }, vee.cookie)).body).toEqual({ error: "3 required questions still need answers" });
-    expect((await call("POST", `ws/vendor-questionnaires/${q.id}/answers`, { answers: ["Yes"] }, priya.cookie)).status).toBe(404);
+    expect((await call("POST", `ws/vendor-questionnaires/${q.id}/answers`, { answers: ["Yes"] }, priya.cookie)).status).toBe(403); // GAP-057: not the Vendor role, refused first
     expect((await call("POST", `ws/vendor-questionnaires/${q.id}/submit`, { answers: ["AES-256", "Yes, all staff", "ISO 27001", "Within 24 hours", ""] }, vee.cookie)).status).toBe(200);
     expect((await call("POST", `ws/vendor-questionnaires/${q.id}/answers`, { answers: ["x"] }, vee.cookie)).status).toBe(400); // locked
     expect((await vdata(casey.cookie)).questionnaires[0]).toMatchObject({ status: "Submitted", answers: ["AES-256", "Yes, all staff", "ISO 27001", "Within 24 hours", ""] });

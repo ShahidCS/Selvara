@@ -20,7 +20,7 @@ import { wsLog } from "./audit";
 import { adminLog } from "./adminAudit";
 import { elevationActive, endElevation } from "./elevation";
 import { allowAction, allowJoin, clientIp, ipBlockMessage, isTrusted, recentFailures, recordIpFailure, recordIpSuccess, reputationOf } from "./ipGuard";
-import { appLabel, type AuthApp, type Factor, CHALLENGE, LOCKOUT, MFA, ruleFor, RESET, acct, hasRecentAuth, allowResetFor, dropTicket, getTicket, hashCodes, newTicket, redeemRecoveryCode, type Ticket, clearRecentAuth, createReset, currentSession, deviceLabel, endCurrentSession, findReset, markRecentAuth, notify, revokeSessions, saveAcct, setWelcome, sha256, startSession, verifyChallenge } from "./accountSecurity";
+import { appLabel, type AuthApp, type Factor, CHALLENGE, LOCKOUT, MFA, PASSKEY_NEEDS_APP, ruleFor, RESET, acct, hasRecentAuth, allowResetFor, dropTicket, getTicket, hashCodes, newTicket, redeemRecoveryCode, type Ticket, clearRecentAuth, createReset, currentSession, deviceLabel, endCurrentSession, findReset, markRecentAuth, notify, revokeSessions, saveAcct, setWelcome, sha256, startSession, verifyChallenge } from "./accountSecurity";
 
 /** Sign-in events go to the audit log of the space the person works in. */
 function logAuth(action: string) {
@@ -149,7 +149,8 @@ function start(acc: { email: string; roleId: string; who: string | null; status:
 }
 /** After a correct password: the second step. `enroll` gives a new authenticator secret to add; `demo` shows its own code (demo accounts only). */
 export type SignInStep =
-  | { step: "mfa"; ticket: string; method: "totp" }
+  /** `passkey` (GAP-076): the person has a passkey, which may be used instead of the code (a challenge for it). Never for a platform super admin. */
+  | { step: "mfa"; ticket: string; method: "totp"; passkey?: { challenge: string; rpId: string; allow: string[] } }
   | { step: "mfa"; ticket: string; method: "demo"; demoCode: string }
   | { step: "enroll"; ticket: string; secret: string; uri: string }
   /** Platform super admins: a passkey (added at the first sign-in). `demoCode` is a fallback in the demonstration build only, for devices without passkeys. */
@@ -178,7 +179,11 @@ export async function signIn(emailIn: string, password: string, challenge?: { se
     return { step: "mfa", ticket: t.id, method: "demo", demoCode: t.demoCode as string };
   }
   if (!acct().mfa[email]) { const secret = newSecret(); const t = newTicket({ email, method: "enroll", secret }); return { step: "enroll", ticket: t.id, secret, uri: otpauthUri(secret, email) }; }
-  return { step: "mfa", ticket: newTicket({ email, method: "totp" }).id, method: "totp" };
+  // GAP-076 (owner's decision "Either one"): a passkey, when the person has added one, or the authenticator code completes the second step.
+  const keys = acct().passkeys[email] || [];
+  if (!keys.length) return { step: "mfa", ticket: newTicket({ email, method: "totp" }).id, method: "totp" };
+  const pkChallenge = newChallenge(); const t = newTicket({ email, method: "totp", webauthn: { challenge: pkChallenge, register: false }, orPasskey: true });
+  return { step: "mfa", ticket: t.id, method: "totp", passkey: { challenge: pkChallenge, rpId: site().rpId, allow: keys.map((k) => k.id) } };
 }
 export interface SignInResult { roleId: string; person: string; previous: { at: number; ip: string; device: string } | null; failedSince: number; recoveryCodes?: string[]; recoveryLeft?: number }
 /** Step two: the authenticator code (or a recovery code, `recovery: true`), or the first code from a newly added authenticator. A wrong code counts
@@ -232,9 +237,10 @@ function finish(t: Ticket, acc: NonNullable<ReturnType<typeof accountOf>>, ip: s
 const site = () => (typeof location === "undefined" ? { rpId: "localhost", origin: "http://localhost" } : { rpId: location.hostname, origin: location.origin });
 /** Platform super admins must use a passkey as their second step (SOD_MATRIX §2). */
 export const needsPasskey = (roleId: string) => baseRole(roleId) === "super";
-/** Finish the passkey step: either the new passkey (first sign-in) or a signature from an existing one. A failure counts like a wrong code. */
+/** Finish the passkey step: either the new passkey (first sign-in) or a signature from an existing one. A failure counts like a wrong code.
+ *  GAP-076: also a member's code step that offered their passkey instead (never registration there); the passkey then completes sign-in. */
 export async function completePasskey(ticketId: string, p: { register: { id: string; publicKey: string; clientDataJSON: string } } | { assertion: { id: string; authenticatorData: string; clientDataJSON: string; signature: string } }): Promise<SignInResult | Extract<SignInStep, { step: "mfa" }>> {
-  const t = getTicket(ticketId); if (!t || t.method !== "passkey" || !t.webauthn) throw new Error("This sign-in has expired. Start again.");
+  const t = getTicket(ticketId); if (!t || !t.webauthn || !(t.method === "passkey" || (t.method === "totp" && t.orPasskey))) throw new Error("This sign-in has expired. Start again.");
   const ip = clientIp(); const blocked = ipBlockMessage(ip); if (blocked) { dropTicket(t.id); throw new Error(blocked); }
   const acc = accountOf(t.email); if (!acc) throw new Error("This sign-in has expired. Start again.");
   const s = acct(); const keys = s.passkeys[t.email] || [];
@@ -250,6 +256,7 @@ export async function completePasskey(ticketId: string, p: { register: { id: str
     if (count === null) refuse();
     (key as StoredPasskey).signCount = count as number; saveAcct();
   }
+  if (t.orPasskey) return finish(t, acc, ip); // GAP-076: instead of the code, so nothing follows
   // A super admin who also added an authenticator app gives its code next: an extra step after the passkey, never instead of it.
   if (appsOf(acct().mfa[t.email]).length) { t.method = "totp"; delete t.webauthn; return { step: "mfa", ticket: t.id, method: "totp" }; }
   return finish(t, acc, ip);
@@ -273,12 +280,14 @@ export function removePasskey(id: string) {
 export function startAddPasskey(): { challenge: string; rpId: string; exclude: string[]; email: string; name: string } {
   const me = currentAccount(); if (!me) throw new Error("Sign in first.");
   if (!hasRecentAuth()) throw new SodError("Confirm your password first.");
+  if (!needsPasskey(appStore.get().role) && !appsOf(acct().mfa[me.email]).length) throw new SodError(PASSKEY_NEEDS_APP); // GAP-076
   pendingAdd = newChallenge();
   return { challenge: pendingAdd, rpId: site().rpId, exclude: (acct().passkeys[me.email] || []).map((k) => k.id), email: me.email, name: me.person };
 }
 let pendingAdd: string | null = null;
 export function finishAddPasskey(r: { id: string; publicKey: string; clientDataJSON: string }) {
   const me = currentAccount(); if (!me || !pendingAdd) throw new Error("Start again.");
+  if (!needsPasskey(appStore.get().role) && !appsOf(acct().mfa[me.email]).length) { pendingAdd = null; throw new SodError(PASSKEY_NEEDS_APP); }
   const ok = checkRegistration(r.clientDataJSON, { challenge: pendingAdd, origin: site().origin }); pendingAdd = null;
   if (!ok) throw new SodError("That passkey could not be verified.");
   const s = acct(); s.passkeys[me.email] = [...(s.passkeys[me.email] || []), { id: r.id, publicKey: r.publicKey, signCount: 0, createdAt: Date.now(), label: deviceLabel() }]; saveAcct();
