@@ -86,7 +86,7 @@ stateDiagram-v2
 
 Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌ denied · N/I not implemented. Columns are the roles that exist in the code; a rule about one record (its owner, its last editor, an engagement) is a condition, not a role. The rule behind each row, with the file and line, is in the [source map](../../rbac-source-map.md#billing--invoices). Actions marked * are specific to this module.
 
-| Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Employee | Auditor | Vendor | Viewer | Notes / conditions |
+| Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Viewer | Notes / conditions |
 |---|---|---|---|---|---|---|---|---|---|---|
 | View (list) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Not in the workspace. Platform staff see every company's billing account and invoices in the Admin Console, Billing (support read-only; an elevated super admin changes accounts) - the admin-billing module. · Platform Support: Not in the workspace. Platform staff see every company's billing account and invoices in the Admin Console, Billing (support read-only; an elevated super admin changes accounts) - the admin-billing module. |
 | View (detail) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Invoice lines and amounts come in the same data route; no separate detail route. |

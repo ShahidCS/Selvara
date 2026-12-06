@@ -104,7 +104,7 @@ stateDiagram-v2
 
 Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌ denied · N/I not implemented. Columns are the roles that exist in the code; a rule about one record (its owner, its last editor, an engagement) is a condition, not a role. The rule behind each row, with the file and line, is in the [source map](../../rbac-source-map.md#records-of-processing-ropa). Actions marked * are specific to this module.
 
-| Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Employee | Auditor | Vendor | Viewer | Notes / conditions |
+| Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Viewer | Notes / conditions |
 |---|---|---|---|---|---|---|---|---|---|---|
 | View (list) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: No RoPA tab in the production Admin Console; no workspace access. · Platform Support: As super. · Company Admin: The company's register from the server (GET ws/ropa); every other role 403. |
 | View (detail) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: The version in force, the draft beside it, and every approved version (GET ws/ropa/&lt;id&gt;/versions). |

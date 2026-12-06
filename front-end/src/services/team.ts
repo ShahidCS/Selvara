@@ -259,7 +259,7 @@ registerKind("team-network", {
 
 /* Role changes, invitations and the four-eyes requests behind them (production, slice 2c). The server decides every rule (lib/rules.ts) and
    scopes everything to the session's company; these calls only carry the admin's choice. */
-/** Employee-level roles change at once; admin and owner create a request a second admin approves (`pending: true`). */
+/** Member-level roles (Member, Risk Analyst, ...) change at once; admin and owner create a request a second admin approves (`pending: true`). */
 export const changeRole = (memberId: string, role: string) => post<{ pending: boolean; id?: string }>(`/team/members/${encodeURIComponent(memberId)}/role`, { role });
 export interface ApprovalItem { id: string; kind: string; title: string; requestedBy: string; status: "Pending" | "Approved" | "Rejected" | "Withdrawn" | "Expired"; createdAt: number; expiresAt: number; reason: string | null; votes: { by: string; at: number; reason: string }[]; mine: boolean; /** Why you cannot decide it (null: you may). */ block: string | null }
 export const listApprovals = () => apiFetch<ApprovalItem[]>("/team/approvals");

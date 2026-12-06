@@ -217,7 +217,7 @@ Tokens (`portal.css`, both themes unless noted):
 |---|---|
 | `--bg-inverse`, `--bg-inverse-2`, `--text-inverse`, `--text-inverse-muted`, `--border-inverse` | Inverse surfaces (chart tooltip, toast, vendor portal security panel). The dark theme now flips them to a light surface, so they no longer vanish into the dark canvas. |
 | `--ring-inverse`, `--ok-ink-inverse`, `--bad-ink-inverse` | Focus ring, success tick and error icon on an inverse surface. |
-| `--high-ink` | The High risk band in charts (between warning and danger), so a chart can match the heat map. Chart `Tone` has `high`. |
+| `--high-ink` | The High risk band in charts (between warning and danger), so a chart can match the heat map. Chart `Tone` has `high`. Also the Non-compliant compliance band (see Compliance status bands). |
 | `--brand-mark` | The second square of the Selvara mark (`BrandMark`). Platform identity, not a status colour; a tenant preset does not change it. |
 
 Native controls take `color-scheme` from the theme and `accent-color: var(--accent)`.
@@ -438,3 +438,20 @@ Every view carries the draft-for-compliance-review note.
 - **`ErStatusChip`**: a request's status always as an icon and a word (Open, Submitted, Accepted, Returned, Cancelled, Overdue); "Rejected" reads "Returned" because the request went back to its assignee.
 - **My tasks** lists every open task with a kind chip, the title, a detail line, its due state in words ("Overdue since 3 Jan 2027" with the alert icon, "Due today", "Due 20 Jan 2027", "No due date") and one button that opens its page; the policies to acknowledge follow under their own heading. The summary cards, the greeting, the header pill and the sidebar badge read the same object (`lib/actionable.ts`), so they never disagree.
 - **The bell in production** reads the server's feed (`services/notices.ts`): newest first with "Show older notifications", each notice with its time and a Read or Unread chip (icon and word, plus the unread dot), Mark all read; opening a notice marks it read and opens its record.
+
+## Compliance status bands (owner decision 2026-12-06)
+
+A framework's readiness is shown in one of five bands, defined once in `lib/frameworks.ts` (`FW_BANDS`, `fwBandOf`, `fwBand` for the ink, `fwBandLabel` for the name). Never write the cut-offs again in a screen: `tests/unit/frameworks.test.ts` refuses another copy.
+
+| Band | Range | Ink | Icon | Chip / KPI tone |
+|---|---|---|---|---|
+| Compliant | 85% and above | `--ok-ink` | `check` | `ok` / good |
+| Largely compliant | 75% to 84% | `--ok-ink` | `check` | `ok` / ok |
+| Partially compliant | 65% to 74% | `--warn-ink` | `clock` | `warn` / watch |
+| Non-compliant | 50% to 64% | `--high-ink` | `alert` | `bad` / bad |
+| Critically non-compliant | under 50% | `--bad-ink` | `x` | `bad` / bad |
+
+- **Five bands on four status inks.** No new colour token was added. Largely compliant shares the success ink with Compliant (both count as satisfactory, as in FATF ratings); the name, the range and the KPI tone tell them apart. The colour is never the only signal: every band shows its icon and its name.
+- **Deliberate deviation:** `--high-ink` was for charts only (the High risk band). It is also the ink of the Non-compliant band's bar, icon and name, between the warning and the danger ink, so the order of the bands reads the same as the risk heat map. As text it passes AA in both themes: 6.07:1 on a white surface and 5.61:1 on the light canvas, 6.63:1 on the dark surface.
+- **Kit:** `ComplianceBand` (`components/kit/ComplianceBand.tsx`) is the icon and name of a band, under a framework's bar. `ComplianceBandLegend` lists the five bands with their icons and ranges, under a ranked chart. `HBarList` rows take an optional `status` (`{ label, icon }`): its icon follows the value, its name is the icon's tooltip and a Status column of the hidden data table. `HBarList` takes a `legend`, shown under the chart. The framework detail's Readiness tile carries the band as its delta (icon and name), and the bars' accessible names end with the band's name.
+- Coverage (the share of requirements mapped), vendor scores and the Reports target (80%) are not compliance bands and keep their own colours.
