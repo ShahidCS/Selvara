@@ -402,9 +402,9 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Answer next 10, and change one answer (typed, or from a library answer), only while not Complete and not awaiting review; the person becomes an editor. Library answers can be edited at any time through the server route (not offered on the production screen); the answer becomes unverified.",
-        "owner": "Answer next 10, and change one answer (typed, or from a library answer), only while not Complete and not awaiting review; the person becomes an editor. Library answers can be edited at any time through the server route (not offered on the production screen); the answer becomes unverified.",
-        "employee": "Answer next 10, and change one answer (typed, or from a library answer), only while not Complete and not awaiting review; the person becomes an editor. Library answers can be edited at any time through the server route (not offered on the production screen); the answer becomes unverified.",
+        "admin": "Answer next 10, and change one answer (typed, or from a library answer), only while not Complete and not awaiting review; the person becomes an editor. Library answers are edited at any time from the answer's drawer (GAP-052); a verified one becomes unverified until verified again.",
+        "owner": "Answer next 10, and change one answer (typed, or from a library answer), only while not Complete and not awaiting review; the person becomes an editor. Library answers are edited at any time from the answer's drawer (GAP-052); a verified one becomes unverified until verified again.",
+        "employee": "Answer next 10, and change one answer (typed, or from a library answer), only while not Complete and not awaiting review; the person becomes an editor. Library answers are edited at any time from the answer's drawer (GAP-052); a verified one becomes unverified until verified again.",
         "vendor": "Their answers to a questionnaire sent to them, while Sent or Reopened."
       },
       "sources": [
@@ -437,6 +437,11 @@
           "file": "front-end/src/server/ws/questionnaires.ts",
           "find": "x!.a = a; x!.source = { kind: \"written\", by: t.actor.name, byId: t.actor.id };",
           "what": "a typed answer records who wrote it"
+        },
+        {
+          "file": "front-end/src/features/questionnaires/QuestionnairesModule.tsx",
+          "find": "L.openModal(\"Edit library answer\", <EditAnswerForm i={i} L={L} />)",
+          "what": "Edit on the library answer drawer"
         }
       ]
     },
@@ -1158,21 +1163,32 @@
       "id": "GAP-052",
       "title": "Library answer edit exists on the server but not on the production screen",
       "category": "UI/API mismatch",
-      "description": "POST ws/answer-library/:id lets any Admin, Owner or Employee change an answer (including a verified one, which unverifies it), but the production UI has no edit function, so a wrong verified answer can only stay or be bypassed through the API.",
+      "description": "Before this fix: POST ws/answer-library/:id lets any Admin, Owner or Employee change an answer (including a verified one, which unverifies it), but the production UI has no edit function, so a wrong verified answer can only stay or be bypassed through the API.",
       "evidence": [
         {
-          "file": "front-end/src/server/ws/questionnaires.ts",
-          "find": "\"POST ws/answer-library/:id\": editAnswer",
-          "what": "server route"
+          "file": "front-end/src/features/questionnaires/QuestionnairesModule.tsx",
+          "find": "L.openModal(\"Edit library answer\", <EditAnswerForm i={i} L={L} />)",
+          "what": "Edit on the library answer drawer (the roles that work on questionnaires)"
+        },
+        {
+          "file": "front-end/src/features/questionnaires/QuestionnaireForms.tsx",
+          "find": "Saving a change unpublishes it until a different admin or owner verifies it again.",
+          "what": "a verified answer says so before saving"
         },
         {
           "file": "front-end/src/features/questionnaires/services/questionnaires.ts",
-          "find": "export function addAnswer(q: string, a: string) {",
-          "what": "the UI service has add and verify but no edit"
+          "find": "export function editAnswer(i: number, q: string, a: string) {",
+          "what": "the service, on the existing server route"
+        },
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "\"POST ws/answer-library/:id\": editAnswer",
+          "what": "server route (unchanged): the answer becomes unverified"
         }
       ],
       "risk": "L",
-      "recommendation": "Offer Edit on the library answer drawer (it already unverifies on the server), or remove the route."
+      "recommendation": "Done: Edit on the library answer drawer for Admins, Owners and Employees; a verified answer is unpublished from the chatbot until a different admin or owner verifies it again, and the dialog says so before saving.",
+      "fixed": "Unreleased (Low batch 7a: members told of Trust Center updates in the app, findings follow their issue, library answers edited on screen)"
     },
     {
       "id": "GAP-053",

@@ -211,7 +211,7 @@ export const WS_FIELDS: Readonly<Record<string, Readonly<Record<string, FieldDef
     whoId: text("whoId", "(w.data ->> 'whoId')"),
     atMs: num("atMs", "(case when jsonb_typeof(w.data -> 'atMs') = 'number' then (w.data ->> 'atMs')::numeric end)"),
   },
-  "trust-sub": { token: text("token", "(w.data ->> 'token')") },
+  "trust-sub": { token: text("token", "(w.data ->> 'token')"), userId: text("userId", "(w.data ->> 'userId')") }, // GAP-062: a member's subscription names them
   "trust-fanout": { done: bool("coalesce((w.data ->> 'done') = 'true', false)", (d) => isTrueText(d.done)) },
   vendor: { nameLower: lower("name", "(lower(w.data ->> 'name'))") },
   "vendor-request": { status: text("status", "(w.data ->> 'status')"), requesterId: text("requesterId", "(w.data ->> 'requesterId')"), nameLower: lower("name", "(lower(w.data ->> 'name'))") },

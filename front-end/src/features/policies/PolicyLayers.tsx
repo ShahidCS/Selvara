@@ -68,6 +68,32 @@ export function SubmitForm({ id, L }: { id: string; L: LayerApi }) {
   );
 }
 
+/* ---- GAP-020: change the approver of an approved version (Company Admin, reason logged) ---- */
+export function ChangeApproverForm({ id, L }: { id: string; L: LayerApi }) {
+  useData();
+  const p = svc.findPolicy(id); const w = p ? svc.workVersion(p) : undefined;
+  const opts = svc.eligibleApprovers().filter((x) => p && w && ![w.author, w.lastEditor, ...w.editors, p.owner, w.approver, getActor().name].some((e) => e && samePerson(e, x.name)));
+  const [name, setName] = useState(opts[0]?.name || ""); const [reason, setReason] = useState(""); const [err, setErr] = useState("");
+  const submit = async () => {
+    if (clampText(reason, 500).length < 10) { setErr("Give a reason of at least 10 characters."); document.getElementById("pol-ca-r")?.focus(); return; }
+    try { const out = await svc.changeApprover(id, name, clampText(reason, 500)); L.closeLayer(); L.toast(`${out.approver} is now the approver`); bumpData(); } catch (e) { L.toast(uiMessage(e), false); }
+  };
+  return (
+    <>
+      <div style={stack}>
+        <p style={{ margin: 0 }}>v{w?.ver} was approved{w?.approvedBy ? <> by <strong>{w.approvedBy}</strong></> : null} and waits for <strong>{w?.approver || "its approver"}</strong> to publish it. Name another approver to publish it. The approval stays as it was given.</p>
+        {opts.length ? (
+          <div className="field"><label htmlFor="pol-ca">New approver <Req /></label><SelectList className="select" id="pol-ca" data-focus value={name} onChange={(e) => setName(e.target.value)}>{opts.map((o) => <option key={o.name} value={o.name}>{o.name} ({o.roleName})</option>)}</SelectList>
+            <p className="field help" style={{ margin: "4px 0 0" }}>An admin or owner who is not you, the policy owner, the author or a last editor.</p></div>
+        ) : <p className="errmsg" role="alert"><Icon name="alert" /><span>No eligible approver: every other admin or owner is you, the policy owner, the author or a last editor.</span></p>}
+        <div className="field"><label htmlFor="pol-ca-r">Reason <Req /></label><textarea className="input" id="pol-ca-r" rows={3} maxLength={500} style={{ resize: "vertical" }} value={reason} onChange={(e) => { setReason(e.target.value); if (err) setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "pol-ca-r-err" : undefined} />
+          <FieldErr id="pol-ca-r-err" t={err} /></div>
+      </div>
+      <LayerFoot><button className="btn btn-secondary" onClick={L.closeLayer}>Cancel</button><button className="btn btn-primary" disabled={!opts.length} onClick={submit}>Change approver</button></LayerFoot>
+    </>
+  );
+}
+
 /* ---- reassign owner (admin only, reason logged) ---- */
 export function ReassignForm({ id, L }: { id: string; L: LayerApi }) {
   const p = svc.findPolicy(id);

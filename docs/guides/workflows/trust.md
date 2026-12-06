@@ -149,7 +149,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Switch the chatbot * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Immediate; answers come only from verified library answers. · Control, Policy & Risk Owner: Immediate; answers come only from verified library answers. |
 | Request documents under NDA * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ⚠️ | ⚠️ | Company Admin: Possible through the preview (no role check on this route); another Admin or Owner must approve it. · Control, Policy & Risk Owner: Possible through the preview (no role check on this route); another Admin or Owner must approve it. · Vendor Contact: Documents section published; reason of 10+ characters; 3 an hour; one pending; 200 pending overall; names no document. · Trust Center Viewer: Documents section published; reason of 10+ characters; 3 an hour; one pending; 200 pending overall; names no document. |
 | Accept the NDA * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ⚠️ | ⚠️ | Company Admin: Only if another Admin or Owner approved a request of theirs (no role check on this route). · Control, Policy & Risk Owner: Only if another Admin or Owner approved a request of theirs (no role check on this route). · Vendor Contact: Only as a person on an active account, for themselves. · Trust Center Viewer: Only as a person on an active account, for themselves. |
-| Subscribe to updates * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ | ✅ | Company Admin: Recorded, but no update is ever sent to a workspace subscriber (see gaps). · Control, Policy & Risk Owner: Recorded, but no update is ever sent to a workspace subscriber (see gaps). · Vendor Contact: Recorded, but no update is ever sent to a workspace subscriber (see gaps). · Trust Center Viewer: Recorded, but no update is ever sent to a workspace subscriber (see gaps). |
+| Subscribe to updates * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ | ✅ | Company Admin: An in-app notice each time a document is made public, while the page shows documents (GAP-062); unsubscribe on the same page. · Control, Policy & Risk Owner: An in-app notice each time a document is made public, while the page shows documents (GAP-062); unsubscribe on the same page. · Vendor Contact: An in-app notice each time a document is made public, while the page shows documents (GAP-062); unsubscribe on the same page. · Trust Center Viewer: An in-app notice each time a document is made public, while the page shows documents (GAP-062); unsubscribe on the same page. |
 | Ask the chatbot * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ | ✅ | Company Admin: 20 questions an hour per member; answered only from verified answers, otherwise passed to the security team (the chat log). · Control, Policy & Risk Owner: 20 questions an hour per member; answered only from verified answers, otherwise passed to the security team (the chat log). · Vendor Contact: 20 questions an hour per member; answered only from verified answers, otherwise passed to the security team (the chat log). · Trust Center Viewer: 20 questions an hour per member; answered only from verified answers, otherwise passed to the security team (the chat log). |
 | Preview the public page * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Shows what someone without access sees. · Control, Policy & Risk Owner: Shows what someone without access sees. |
 | Withdraw a four-eyes request * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only their own pending request. · Control, Policy & Risk Owner: Only their own pending request. |
@@ -182,7 +182,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | A document's publication is approved and committed | verified subscribers of the public page (while the page is on) | email (outbox, each with an unsubscribe link) |
 | A four-eyes request (publish, public page, control status) is approved or rejected | its requester | in-app |
 | A new access request or a four-eyes request arrives | admins and owners | none (pending list, approvals panel and the bell's approvals list) |
-| A member subscribes to updates in the workspace | that member | none (recorded, never sent; see gaps) |
+| A document's publication is approved and committed (GAP-062) | members who subscribed in the workspace (while the page shows documents) | in-app (opens the Trust Center) |
 
 ## 9. Audit log events
 
@@ -196,8 +196,9 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | trust.account.revoked / trust.account.access.dropped | accounts | actor (System for a dropped legacy name), time, company, reason, IP &lt;IP&gt; |
 | trust.domain.blocked / trust.domain.unblocked | blocklist | actor, time, domain, reason, IP &lt;IP&gt; |
 | trust.public_page.requested / .enabled / .disabled, trust.section.requested / .changed, trust.chatbot.enabled / .disabled | page settings | actor, time, page address or section, approver, IP &lt;IP&gt; |
-| trust.nda.accepted / trust.subscribed / trust.question.asked | member actions | actor, time, company or first 60 characters of the question, IP &lt;IP&gt; |
+| trust.nda.accepted / trust.subscribed / trust.unsubscribed / trust.question.asked | member actions | actor, time, company or first 60 characters of the question, IP &lt;IP&gt; |
 | approval.trust.&lt;kind&gt;.* and trust.&lt;kind&gt;.applied, file.refused | four-eyes steps and refused uploads | actor, time, title, request id, reason or threat, IP &lt;IP&gt; |
+| trust.updates.members_told | a document made public with member subscribers (GAP-062) | System, time, document name and the number of members told (never who) |
 
 ## 10. Edge cases
 
@@ -246,6 +247,7 @@ The public demonstration runs on synthetic data in the browser. Where it differs
 - The demonstration's approve check compares the approver's name with the request (production compares user ids and addresses on the server).
 - The demonstration's member page uses a fixed company name and fixed control statuses; production builds the page from the company's records.
 - In the demonstration documents open as toasts; production serves stored files from the server for viewing and download (WS2).
+- The demonstration keeps members' subscriptions by persona name in this browser tab and sends the notice to that persona's bell; production keeps them on the server by user id.
 
 ## Known gaps
 
@@ -254,5 +256,5 @@ From the [gap report](../../rbac-gap-report.md):
 | ID | Risk | Status | Finding |
 |---|---|---|---|
 | GAP-061 | Medium | Fixed in v0.4.9 (#171) | Approving one request grants everything the customer account already holds |
-| GAP-062 | Low | Open | Subscribing to updates in the workspace never sends anything |
+| GAP-062 | Low | Fixed in Unreleased (Low batch 7a: members told of Trust Center updates in the app, findings follow their issue, library answers edited on screen) | Subscribing to updates in the workspace never sends anything |
 | GAP-113 | Low | Fixed in v0.4.15 (#207) | A Trust Center viewer's account past the first 5,000 was not found |

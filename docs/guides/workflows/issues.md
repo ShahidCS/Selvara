@@ -140,7 +140,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 |---|---|---|
 | issue.created | creation (any source) | actor, time, id, severity, IP &lt;IP&gt; |
 | issue.updated | title or core change | actor, time, id, before and after severity/owner/due |
-| issue.status.changed | status move | actor, time, from, to, creator-closer flag |
+| issue.status.changed | status move (a finding the issue came from closes or reopens with it: audit.finding.closed / reopened, GAP-023) | actor, time, from, to, creator-closer flag |
 | issue.closure.proposed / rejected / withdrawn, issue.closed.verified, approval.issue.close.* | closure four-eyes | actor, time, request id, proposer, verifier, note |
 | issue.rca.saved, issue.task.added / done / reopened, issue.linked | work on the issue | actor, time, id, task text or link |
 | issue.deleted | soft delete | actor, time, id, severity |

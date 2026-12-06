@@ -19,7 +19,7 @@ import { API_ON } from "@/lib/rbac";
 import { SodError } from "@/lib/sod";
 import { askReason } from "@/components/kit/ReasonDialog";
 import { g4Meta } from "@/services/ws";
-import { PortalAnswers, SendQuestionnaire } from "./PortalQuestionnaire";
+import { ChangeContact, PortalAnswers, SendQuestionnaire } from "./PortalQuestionnaire";
 import { RecordTabs } from "@/components/kit/ActivityPanel";
 import { stampsOf } from "@/services/activity";
 
@@ -111,13 +111,20 @@ export function VendorDetail({ id }: { id: string }) {
                 {myQs.map((q) => (
                   <div key={q.id} style={{ borderTop: "1px solid var(--line)", padding: "10px 0" }}>
                     <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                      <span className="strong num">{q.id}</span><StatusChip s={q.status === "Submitted" ? "Complete" : q.status === "Reopened" ? "Review" : "Pending"} />
+                      <span className="strong num">{q.id}</span><StatusChip s={q.status === "Submitted" ? "Complete" : q.status === "Reopened" ? "Review" : q.status === "Cancelled" ? "Cancelled" : "Pending"} />
                       <span className="sub">to {q.contact}, sent <When at={q.at} /> by {q.sentBy}{q.submittedAt ? <>, submitted <When at={q.submittedAt} /></> : ""}</span>
                       {q.status === "Submitted" && can && !q.portal ? <button className="btn btn-ghost sm" style={{ marginLeft: "auto" }} onClick={() => askReason(L, { title: "Ask for clarification", label: "What needs clarifying?", max: 500, confirm: "Reopen",
                         run: async (note) => { await svc.reopenVendorQuestionnaire(q.id, note); return "Questionnaire reopened for clarification"; } })}><Icon name="refresh" />Reopen</button> : null}
+                      {(q.status === "Sent" || q.status === "Reopened") && can ? <span style={{ marginLeft: "auto", display: "flex", gap: 6, flexWrap: "wrap" }}>
+                        <button className="btn btn-ghost sm" aria-label={`Change the contact of ${q.id}`} onClick={() => L.openModal("Change contact", (close) => <ChangeContact q={q} contacts={g4.contacts} close={close} />)}><Icon name="user" />Change contact</button>
+                        <button className="btn btn-ghost sm" aria-label={`Cancel ${q.id}`} onClick={() => askReason(L, { title: "Cancel questionnaire", label: "Why cancel it?", max: 300, confirm: "Cancel questionnaire", danger: true,
+                          intro: <>{q.id} stays on record, marked Cancelled with your reason. {q.portal ? "Its link stops working at once." : "The contact no longer sees it."} You can then send another.</>,
+                          run: async (why) => { await svc.cancelVendorQuestionnaire(q.id, why); return `${q.id} cancelled. You can send another questionnaire.`; } })}><Icon name="x" />Cancel questionnaire</button>
+                      </span> : null}
                     </div>
                     {q.note && q.status === "Reopened" ? <p className="field help">Clarification asked: {q.note}</p> : null}
-                    {q.portal ? <PortalAnswers q={q} can={can} /> : q.status !== "Sent" ? <dl className="meta-grid" style={{ marginTop: 8 }}>{q.questions.flatMap((x, i) => [<dt key={"q" + i}>{x.q}</dt>, <dd key={"a" + i}>{q.answers[i] || "—"}</dd>])}</dl> : null}
+                    {q.status === "Cancelled" ? <p className="field help">Cancelled by {q.cancelledBy}{q.cancelledAt ? <>, <When at={q.cancelledAt} /></> : null}: {q.cancelReason}</p> : null}
+                    {q.portal ? <PortalAnswers q={q} can={can} /> : q.status !== "Sent" && q.status !== "Cancelled" ? <dl className="meta-grid" style={{ marginTop: 8 }}>{q.questions.flatMap((x, i) => [<dt key={"q" + i}>{x.q}</dt>, <dd key={"a" + i}>{q.answers[i] || "—"}</dd>])}</dl> : null}
                   </div>
                 ))}
               </div></div>

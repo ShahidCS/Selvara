@@ -82,7 +82,7 @@ export function createAudit(input: { name: string; fw: string; auditor: string; 
   }, () => post<{ id: string }>("/audits", input));
 }
 export function grantAuditorAccess(id: string, auditorId = "", until = "") {
-  return viaApi(() => { const a = need(id); guard(whyCannotManage()); a.auditorAccess = "granted"; return true; }, () => post<boolean>(`/audits/${enc(id)}/auditor-access`, { auditorId, until }));
+  return viaApi(() => { const a = need(id); guard(whyCannotManage()); a.auditorAccess = "granted"; if (a.access) delete a.access.revokeReason; return true; }, () => post<boolean>(`/audits/${enc(id)}/auditor-access`, { auditorId, until }));
 }
 /** Completes the engagement and revokes the external auditor. Blocked while drafts/requests are pending; open items need a recorded reason. */
 export function endAuditorAccess(id: string, reason = "") {
@@ -94,6 +94,18 @@ export function endAuditorAccess(id: string, reason = "") {
     wsLog("audit.auditor.access.ended", `${a.id} by ${getActor().name}` + (r ? `: ${r}` : ""), "Audit");
     return true;
   }, () => post<boolean>(`/audits/${enc(id)}/auditor-access/end`, { reason }));
+}
+/** GAP-024: ends the external auditor's access now, with a reason, without completing the engagement (drafted findings and open requests
+ *  stay for management; access can be granted again). As on the server. */
+export function revokeAuditorAccess(id: string, reason: string) {
+  return viaApi(() => {
+    const a = need(id); guard(whyCannotManage());
+    if (a.auditorAccess !== "granted") throw new SodError("Auditor access is not granted.");
+    const r = reasonText(reason, 10, "A reason for revoking auditor access");
+    a.auditorAccess = "ended"; a.access = { ...(a.access || {}), revokeReason: r };
+    wsLog("audit.auditor.access.revoked", `${a.id} ${a.name} by ${getActor().name}; the engagement stays at ${a.stage}; reason: ${r}`, "Audit");
+    return true;
+  }, () => post<boolean>(`/audits/${enc(id)}/auditor-access/revoke`, { reason }));
 }
 /** GAP-025: from now until the engagement is complete, the controls, evidence and policies it shares cannot change. */
 export function freezePopulations(id: string) {
@@ -166,6 +178,19 @@ export function promoteFinding(id: string, fid: string) {
     wsLog("audit.finding.promoted", `${a.id} ${f.id} → ${iid}${wasDraft ? " (accepted draft by " + f.draftedBy + ")" : ""} by ${me.name}`, "Audit");
     return { iid, title: f.title as string };
   }, async () => { const r = await post<{ issue: string }>(`/audits/${enc(id)}/findings/${enc(fid)}/issue`, {}); return { iid: r.issue, title: "" }; });
+}
+/** GAP-023 (demonstration; the server does the same in server/ws/issues.ts): the finding accepted as an issue follows it, Closed when the
+ *  issue is closed and Open again when it is reopened, audited. */
+export function followFindingDemo(issueId: string, closed: boolean, how: string) {
+  for (const a of DATA.audits) {
+    const f = (a.findings as any[]).find((y) => y.issue === issueId); if (!f) continue;
+    if (closed ? f.status !== "Open" : f.status !== "Closed") return;
+    const me = getActor().name;
+    if (closed) Object.assign(f, { status: "Closed", closedBy: me, closedAt: today(), closedHow: `issue ${issueId} ${how}` });
+    else { f.status = "Open"; delete f.closedBy; delete f.closedAt; delete f.closedHow; }
+    wsLog(closed ? "audit.finding.closed" : "audit.finding.reopened", `${a.id} ${f.id}: issue ${issueId} ${how} by ${me}`, "Audit");
+    return;
+  }
 }
 export function rejectFinding(id: string, fid: string, reason: string) {
   return viaApi(() => {

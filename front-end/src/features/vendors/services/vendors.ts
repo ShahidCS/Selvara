@@ -276,4 +276,9 @@ export function reopenVendorQuestionnaire(id: string, note: string, questions?: 
 /** Production (group 8b): the assessment by email, answered in the standalone vendor portal. */
 export const sendQuestionnaireByEmail = (id: string, email: string, dueDays: number) => post<{ ok: boolean; id: string; name: string; emailed: boolean }>(`/vendors/${enc(id)}/questionnaire/email`, { email, dueDays });
 export const portalRelink = (qid: string) => post<{ ok: boolean }>(`/vendor-questionnaires/${enc(qid)}/link`, {});
+/** GAP-047 (production): cancel a questionnaire still waiting for answers, with a reason (it stays on record, marked Cancelled). */
+export const cancelVendorQuestionnaire = (qid: string, reason: string) => post<{ ok: boolean; name: string }>(`/vendor-questionnaires/${enc(qid)}/cancel`, { reason });
+/** GAP-047 (production): give an open questionnaire another contact: a new work address (a new link; the old one stops) or another Vendor-role member. */
+export const changeVendorQuestionnaireContact = (qid: string, to: { email: string } | { contactId: string }) =>
+  post<{ ok: boolean; contact: string; emailed?: boolean }>(`/vendor-questionnaires/${enc(qid)}/contact`, to);
 /** A 60-second link to a file the vendor attached (no workspace reload). */
