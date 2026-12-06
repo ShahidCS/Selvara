@@ -129,7 +129,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Employee | Auditor | Vendor | Viewer | Notes / conditions |
 |---|---|---|---|---|---|---|---|---|---|---|
 | View (list) | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (wsRoute: platform sessions have no company). A support session reads only a company's members, sign-in setting and audit log, never this module. · Platform Support: Same as Platform Super Admin: no workspace module access; a support session does not open this module. · Employee: Not in the risk module (ROLE_MODS). My Work lists treatment actions assigned to them (risk title hidden); Overview receives anonymised risk rows (no id, title or owner). · External Auditor: Not in the risk module. A register snapshot management shared with their engagement can be downloaded from Audits while their access is live (not here). |
-| View (detail) | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | Employee: Not in the risk module (ROLE_MODS). My Work lists treatment actions assigned to them (risk title hidden); Overview receives anonymised risk rows (no id, title or owner). · External Auditor: Not in the risk module. A register snapshot management shared with their engagement can be downloaded from Audits while their access is live (not here). |
+| View (detail) | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | Employee: Not in the risk module (ROLE_MODS). My Work lists treatment actions assigned to them (risk title hidden); in production (Low batch 4b) Update adds a progress note or marks the action done. Overview receives anonymised risk rows (no id, title or owner). · External Auditor: Not in the risk module. A register snapshot management shared with their engagement can be downloaded from Audits while their access is live (not here). |
 | Create | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | Company Admin: Starts Open / Draft; owner chosen from members whose role opens Risk or My Work (default: the creator); treatment Mitigate, Transfer or Avoid (Accept is refused: it is recorded through the acceptance workflow, GAP-031). · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
 | Edit | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | Company Admin: Scores (six together, explicit Save; saving makes the person last editor), mapped controls, treatment actions, interested parties; the owner through Change owner. Title, description and category have no edit route (only an import update). A Closed risk is final (GAP-030). · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
 | Edit after approval | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | Company Admin: A material change to an Approved risk (scores, mapped controls, treatment actions added or cancelled, the owner, content an import changes) returns its review to Draft and clears the approver (risk.review.reset); ticking an action done does not. A Closed risk cannot be changed. A residual change also re-checks an acceptance and may withdraw it (risk back to Open). · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
@@ -158,6 +158,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Take or download a register snapshot * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: SHA-256 sealed copy; downloads are audited. |
 | Manage interested parties * | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | — |
 | Cancel treatment action * | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | Company Admin: Reason of 10+ characters; a done or cancelled action cannot be cancelled. |
+| Update their own treatment action (owner, from My Work) * | ❌ | ❌ | ❌ | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: Refused ("You can open Risk: update it there."): the owner path is only for roles that cannot open Risk; in the register they tick the action done. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. · Employee: Production only (Low batch 4b): an open action they own on a risk that is not closed: a progress note (1 to 1,000 characters, at most 100) or Mark done. Done does not make them the risk's last editor and cannot be undone there (reopening stays in the register). Another person's action answers 404. · External Auditor: No My Work. |
 | View activity * | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). |
 
 ## 6. Approval and segregation of duties
@@ -202,6 +203,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | risk.reopened, risk.closed | reopen or close | actor, time, risk id, reason (first 80 characters) |
 | risk.import.staged / approved / rejected / withdrawn, approval.risk.import.* | import four-eyes | actor, time, request id, counts, file name, reason |
 | risk.register.snapshot / snapshot.downloaded / exported, risk.party.added / linked / unlinked | snapshots, export (full CSV only), parties | actor, time, count, SHA-256, party |
+| risk.action.noted, risk.action.done (owner path) | the action's owner adds a progress note or marks it done from My Work (Low batch 4b) | actor, time, risk id, action text, the note; ending "; by the owner from My Work" |
 
 ## 10. Edge cases
 
@@ -250,7 +252,7 @@ Append-only through the API: every change appends a dated line with the actor's 
 
 **What does the import accept and who may import?**
 
-Company Admin, Owner and Risk Analyst. CSV or XLSX parsed in the browser (5 MB, 5,000 rows, 100 columns); the server re-validates each row: title required (500), category from the list (else Operational), treatment from the list (else Mitigate), scores clamped 1 to 5, id pattern, due date a real date 1900-2200, owner by exact unique member name, formula characters neutralised, status ignored (never closes or accepts). New ids apply at once as Open / Draft; any row that updates an existing id stages the whole file for a Company Admin other than the importer (reason, 72 h); the importer can withdraw.
+Company Admin, Owner and Risk Analyst. CSV or XLSX parsed in the browser (5 MB, 5,000 rows, 100 columns); the server re-validates each row: title required (500), category from the list (else Operational), treatment from the list (else Mitigate), scores clamped 1 to 5, id pattern, due date a real date 1900-2200, owner by exact unique member name whose role opens Risk or My Work (otherwise the owner is not set and the result and the audit entry count it, GAP-035), formula characters neutralised, status ignored (never closes or accepts). New ids apply at once as Open / Draft; any row that updates an existing id stages the whole file for a Company Admin other than the importer (reason, 72 h); the importer can withdraw.
 
 ## In the demonstration build
 
@@ -263,6 +265,7 @@ The public demonstration runs on synthetic data in the browser. Where it differs
 - Demo import applies new rows in the browser and forbids the importer by name; production re-validates rows on the server.
 - Demo risk owner is free text; production picks a member.
 - The demonstration makes an acceptance past its date Expired when the data loads, with a history line but no audit entry or notice; production's sweep records risk.acceptance.expired and tells the owner (GAP-033).
+- The demonstration has no owner path: a treatment action owned by someone whose role cannot open Risk is listed in My Work without Update. Production (Low batch 4b) lets them add progress notes and mark it done there.
 
 ## Known gaps
 
@@ -275,7 +278,7 @@ From the [gap report](../../rbac-gap-report.md):
 | GAP-032 | Medium | Fixed in v0.4.9 (#170) | 'Export selected' bypasses the audited register export |
 | GAP-033 | Low | Fixed in Unreleased (Low batch 5a: risk acceptance, Expired status, named recorder, Accept only through the workflow) | An expired acceptance leaves the risk 'Accepted' |
 | GAP-034 | Low | Fixed in Unreleased (Low batch 5a: risk acceptance, Expired status, named recorder, Accept only through the workflow) | Recorded accepting authority is a free label |
-| GAP-035 | Low | Open | Import assigns owners without the role check used elsewhere |
+| GAP-035 | Low | Fixed in Unreleased (Low batch 4a: import owners need a role that can work on risks) | Import assigns owners without the role check used elsewhere |
 | GAP-036 | Low | Fixed in v0.4.17 (#223) | SOD matrix names analyst/admin as importers; owners can import too |
 | GAP-094 | High | Fixed in v0.4.12 (#197, #198) | A risk import updated risks past the first 5,000 without the second admin |
 | GAP-095 | Medium | Fixed in v0.4.12 (#197, #198) | A pending Board acceptance was cancelled when 200 newer requests existed |

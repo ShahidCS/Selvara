@@ -182,12 +182,23 @@ function PasskeyStep({ step, onRestart, onNext }: { step: Extract<SignInStep, { 
 
 function CodeStep({ step, onHold, onCodes, onRestart }: { step: Exclude<SignInStep, { step: "passkey" }>; onHold: (v: boolean) => void; onCodes: (c: string[]) => void; onRestart: () => void }) {
   const [code, setCode] = useState(""); const [recovery, setRecovery] = useState(false); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const [pkErr, setPkErr] = useState("");
   const ref = useRef<HTMLInputElement>(null);
+  // GAP-076: a person who added a passkey may use it instead of the code (the server sent a challenge for it); the code keeps working
+  const pk = step.step === "mfa" && step.method === "totp" && step.passkey && passkeysSupported() ? step.passkey : null;
+  const usePasskey = async () => {
+    if (busy || !pk) return; setBusy(true); setErr(""); setPkErr("");
+    try { await auth.completePasskey(step.ticket, { assertion: await getAssertion({ challenge: pk.challenge, rpId: pk.rpId, allow: pk.allow }) }); onHold(false); }
+    catch (x) {
+      const m = x instanceof DOMException ? "The passkey request was cancelled or timed out. Try again, or enter the code." : msg(x, "Could not verify the passkey.");
+      setPkErr(m); if (/Start again|expired|Too many/.test(m)) { setBusy(false); setTimeout(onRestart, 1500); return; } }
+    setBusy(false);
+  };
   useEffect(() => { ref.current?.focus(); }, [recovery]);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); if (busy) return;
     if (!code.trim()) { setErr(recovery ? EMPTY_RECOVERY : EMPTY_CODE); ref.current?.focus(); return; } // not an attempt: nothing is counted, alerted or locked
-    setBusy(true); setErr("");
+    setBusy(true); setErr(""); setPkErr("");
     // adding an authenticator signs the person in and returns recovery codes: hold the page first, so they are shown before the workspace opens
     if (step.step === "enroll") onHold(true);
     try { const r = await auth.completeSignIn(step.ticket, code, { recovery }); if (r.recoveryCodes) onCodes(r.recoveryCodes); else onHold(false); }
@@ -206,7 +217,7 @@ function CodeStep({ step, onHold, onCodes, onRestart }: { step: Exclude<SignInSt
         </>
       ) : step.method === "demo" ? (
         <DemoCodeNotice heading="Demo account." statement="Demo accounts have no authenticator, so the code is shown here:" code={step.demoCode} closing="Real accounts use an authenticator app." />
-      ) : <p className="sub" style={{ margin: "0 0 12px" }}>{recovery ? "Enter one of your recovery codes. Each works once." : "Enter the 6-digit code from your authenticator app."}</p>}
+      ) : <p className="sub" style={{ margin: "0 0 12px" }}>{recovery ? "Enter one of your recovery codes. Each works once." : pk ? "Enter the 6-digit code from your authenticator app, or use your passkey." : "Enter the 6-digit code from your authenticator app."}</p>}
       <form onSubmit={submit} noValidate>
         <div className="field"><label htmlFor="mf-code">{recovery ? "Recovery code" : "Authentication code"}</label>
           <input ref={ref} className="input num" id="mf-code" inputMode={recovery ? "text" : "numeric"} autoComplete="one-time-code" maxLength={recovery ? 12 : 6} value={code}
@@ -214,6 +225,10 @@ function CodeStep({ step, onHold, onCodes, onRestart }: { step: Exclude<SignInSt
         <ErrP id="mf-err" msg={err} />
         <button type="submit" className="btn btn-primary" style={{ ...full, marginTop: 10 }} disabled={busy}>{busy ? "Checking…" : "Verify"}</button>
       </form>
+      {pk && !recovery ? <>
+        <button type="button" className="btn btn-secondary" style={{ ...full, marginTop: 8 }} disabled={busy} onClick={usePasskey}>Use a passkey instead</button>
+        <ErrP id="mf-pkerr" msg={pkErr} />
+      </> : null}
       {step.step === "mfa" && step.method === "totp" ? <div style={{ textAlign: "center", marginTop: 12, fontSize: ".8125rem" }}><button type="button" className="linkbtn" onClick={() => { setRecovery((r) => !r); setCode(""); setErr(""); }}>{recovery ? "Use your authenticator app" : "Use a recovery code instead"}</button></div> : null}
       <div style={{ textAlign: "center", marginTop: 8, fontSize: ".8125rem" }}><button type="button" className="linkbtn" onClick={onRestart}>Start again</button></div>
     </>

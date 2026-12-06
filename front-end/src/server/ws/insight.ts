@@ -1,24 +1,27 @@
 /* Server-only. My Work and Overview on the server (production programme group 3; inventory group 3, sections 3 and 4).
    My Work: what is really assigned to the signed-in person (issues they own, risk treatment actions given to them, risks they own that need
    attention) and the decisions waiting for them (policies they are the named approver of, issue closures, risk approvals, Board evidence,
-   imports, external report distribution, access requests; phase 3c-1c: flagged exports, for company admins), each with where to open it. A vendor request from My Work is stored for the
+   imports, external report distribution, access requests; phase 3c-1c: flagged exports, for company admins), each with where to open it.
+   Low batch 4b (GAP-028, GAP-045): what they own in a module their role cannot open (issues, treatment actions, AI systems) comes with
+   `owned`, only the fields the owner path (owned.ts) needs, and its tasks carry `own` instead of a path. A vendor request from My Work is stored for the
    Vendors module (group 4) with length limits. Overview: every role with the Overview sees the company's posture figures, but only the detail
    of modules it may open. The posture of a module the person cannot open comes as figures only (scores and statuses without titles, owners
    or text), so a person never sees a risk, issue or control they could not open. */
 import { approvalBlock } from "@/lib/rules";
 import { accessDecideBlock, evidenceReviewBlock, isoDayOf, issueDueText, localDayOf, riskDecideBlock, riskStatusNow, roleBlock } from "@/lib/rulesWs";
-import { actionable, type AckItem, type ActionItem, type Actionable } from "@/lib/actionable";
+import { actionable, type AckItem, type ActionItem, type Actionable, type Owned, type OwnedNote } from "@/lib/actionable";
 import { erStatusNow } from "@/lib/evidenceRequests";
 import type { Deps } from "../types";
 import type { ApprovalRow } from "../directory";
 import type { Control, FwCustom, FwState } from "./assurance";
 import { LIB_FRAMEWORKS } from "./catalogue";
 import { invalid, modAllowed, nameTakenIn, ok, refuse, txt, wsRoute, type WsHelpers } from "./common";
-import type { Issue } from "./issues";
+import { pendingClosureOf, type Issue, type ProgressNote } from "./issues";
 import type { Risk } from "./risk";
 import type { AccessRequest } from "./access";
 import { vendorDueText, type Vendor } from "./vendors";
 import type { Audit } from "./audits";
+import type { AiSystem } from "./ai";
 import type { Actor, WsTx } from "./store";
 import type { Evidence } from "./evidence";
 import { requestsOfEvidence, type EvidenceRequest } from "./evidenceRequests";
@@ -44,20 +47,33 @@ const approvalPath = (kind: string, mod: string, subject: string | null | undefi
   return `/ws/${mod}`;
 };
 const dayOfMs = (ms: number, tz?: string) => localDayOf(ms, tz);
+/** Progress notes as My Work shows them (no member ids). */
+const notesOf = (ns: ProgressNote[] | undefined): OwnedNote[] => (ns ?? []).map((x) => ({ at: x.at, by: x.by, text: x.text }));
 
 /** WS9 (decision D12): everything waiting for this person, decided here once for every display (lib/actionable.ts). `team` is the company's
  *  Team & Rules approvals, read before the unit of work (connGuard.ts): [] for anyone but a company admin. */
 export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[]): Promise<Actionable> {
   const today = localDayOf(t.now, me.tz); const role = me.role; const tasks: ActionItem[] = [];
   const can = (mod: string) => modAllowed(role, mod);
+  // GAP-028/GAP-045: what the person owns in a module their role cannot open, for the owner path from My Work (only what it needs)
+  const owned: Owned = { issues: [], actions: [], ai: [] };
   // issues assigned to the person
-  for (const { data: i } of await t.list<Issue>("issue")) if (i.ownerId === me.id && i.status !== "Closed")
-    tasks.push({ id: `issue:${i.id}`, kind: "issue", title: `${i.id} ${i.title}`, detail: `${i.sev} severity, ${i.status}`, path: can("issues") ? `/ws/issues/${i.id}` : null, due: i.dueDate || null, decision: false, sev: i.sev === "Critical" || i.sev === "High" ? "High" : i.sev === "Low" ? "Low" : "Medium" });
+  for (const { data: i } of await t.list<Issue>("issue")) if (i.ownerId === me.id && i.status !== "Closed") {
+    const own = can("issues") ? undefined : `issue:${i.id}`;
+    tasks.push({ id: `issue:${i.id}`, kind: "issue", title: `${i.id} ${i.title}`, detail: `${i.sev} severity, ${i.status}`, path: can("issues") ? `/ws/issues/${i.id}` : null, due: i.dueDate || null, decision: false, sev: i.sev === "Critical" || i.sev === "High" ? "High" : i.sev === "Low" ? "Low" : "Medium", ...(own ? { own } : {}) });
+    if (own) {
+      const p = await pendingClosureOf(t, i);
+      owned.issues.push({ id: i.id, title: i.title, sev: i.sev, status: i.status, dueDate: i.dueDate, notes: notesOf(i.notes), closure: p && i.closure ? { by: i.closure.by, at: i.closure.at, note: i.closure.note, mine: i.closure.byId === me.id } : null });
+    }
+  }
   // open risk treatment actions, risk reviews the person decides, and the risk follow-ups they own
   const risks = (await t.list<Risk>("risk")).map((x) => x.data);
   for (const r of risks) {
-    if (r.status !== "Closed") (r.actions ?? []).forEach((a, n) => { if (a.ownerId === me.id && !a.done && !a.cancelled)
-      tasks.push({ id: `action:${r.id}:${n}`, kind: "action", title: a.text, detail: `Treatment action${can("risk") ? `, ${r.id} ${r.title}` : `, ${r.id}`}`, path: can("risk") ? "/ws/risk" : null, due: a.due || null, decision: false }); });
+    if (r.status !== "Closed") (r.actions ?? []).forEach((a, n) => { if (a.ownerId === me.id && !a.done && !a.cancelled) {
+      const own = can("risk") ? undefined : `action:${r.id}:${n}`;
+      tasks.push({ id: `action:${r.id}:${n}`, kind: "action", title: a.text, detail: `Treatment action${can("risk") ? `, ${r.id} ${r.title}` : `, ${r.id}`}`, path: can("risk") ? "/ws/risk" : null, due: a.due || null, decision: false, ...(own ? { own } : {}) });
+      if (own) owned.actions.push({ riskId: r.id, n, text: a.text, due: a.due, notes: notesOf(a.notes) });
+    } });
     if (!can("risk")) continue;
     if (r.review === "Submitted" && r.status !== "Closed" && !riskDecideBlock({ role, review: r.review, isEditorOrSubmitter: r.lastEditedById === me.id || r.submittedById === me.id, approve: true }))
       tasks.push({ id: `risk-review:${r.id}`, kind: "risk-review", title: `Approve risk ${r.id} ${r.title}`, detail: `Risk review, submitted by ${r.submittedBy ?? "a colleague"}`, path: "/ws/risk", due: null, decision: true, sev: "Medium" });
@@ -121,7 +137,14 @@ export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[]): Pr
       tasks.push({ id: `assign-reviewer:${e.id}`, kind: "evidence-review", title: `Assign a reviewer: evidence ${e.id} ${e.name}`, detail: `v${e.ver}, for an external auditor's evidence request; collected by ${e.by}`, path: `/ws/evidence/${e.id}`, due: null, decision: false, sev: "Medium" });
     }
   }
-  return actionable(tasks, acks, today);
+  // GAP-045: the AI systems the person owns when their role cannot open AI governance; open signals are a task to triage
+  if (!can("ai")) for (const { data: a } of await t.find<AiSystem>("ai-system", { ownerId: me.id, status: { not: "Archived" } })) {
+    const open = a.signals.filter((x) => x.status === "Open");
+    owned.ai.push({ id: a.id, name: a.name, purpose: a.purpose, basis: a.basis, status: a.status, signals: open.map((x) => ({ id: x.id, at: x.at, sev: x.sev, source: x.source, text: x.text, rec: x.rec })) });
+    if (open.length) tasks.push({ id: `ai-signal:${a.id}`, kind: "ai-signal", title: `Triage ${open.length} ${open.length === 1 ? "signal" : "signals"}: ${a.id} ${a.name}`, detail: "AI system you own",
+      path: null, due: null, decision: false, sev: open.some((x) => x.sev === "Alert") ? "High" : "Medium", own: `ai:${a.id}` });
+  }
+  return { ...actionable(tasks, acks, today), owned };
 }
 
 /** Posture for the Overview: full detail of the modules the role may open is loaded by those modules; the others come as figures only. */

@@ -21,7 +21,12 @@ export interface Issue {
   closure?: { approvalId: string; by: string; byId: string; at: string; note: string };
   verification?: { by: string; at: string; note: string; approvalId: string; proposedBy: string };
   source?: string;
+  /** GAP-028: progress notes the owner adds from My Work when their role cannot open Issues (newest last, at most ISSUE_NOTES_MAX). */
+  notes?: ProgressNote[];
 }
+/** A progress note on an issue or a treatment action (GAP-028). */
+export interface ProgressNote { at: number; by: string; byId: string; text: string }
+export const ISSUE_NOTES_MAX = 100;
 export const ISSUE_KINDS = ["issue.close"];
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const dueOf = (v: unknown, now: number): string => {
@@ -48,6 +53,40 @@ export async function createIssueIn(t: WsTx, f: { title: string; sev: string; ow
   await t.audit("issue.created", `${id} (${f.sev}) by ${t.actor.name}`, "Control");
   if (f.owner.id !== t.actor.id) await t.notify(f.owner.id, `${t.actor.name} assigned you issue ${id} ${f.title.slice(0, 80)} (due ${f.dueDate}).`);
   return x;
+}
+/** The pending closure of an issue, if any (a request that has not run out). */
+export const pendingClosureOf = pendingOf;
+/** Proposes closing the issue: a four-eyes request `issue.close` that a different person verifies (never the owner or the proposer).
+ *  `anySeverity` (GAP-028): the owner proposing from My Work, whose role cannot move the status, may propose closing a Low or Medium
+ *  issue too; `via` is added to the audit entry. */
+export async function proposeClosureIn(t: WsTx, rec: Rec<Issue>, noteIn: unknown, opts: { anySeverity?: boolean; via?: string } = {}) {
+  const x = rec.data;
+  if (x.status === "Closed") invalid("Already closed.");
+  if (await pendingOf(t, x)) invalid("A closure is already awaiting verification.");
+  if (!opts.anySeverity && !isHighSeverity(x.sev)) invalid("Only High/Critical issues need verification; move the status directly.");
+  const note = txt(noteIn, 500); if (note.length < 10) invalid("A description of the fix of at least 10 characters is required.");
+  const a = await t.request({ kind: "issue.close", title: `Verify closure of ${x.id} ${x.title}`.slice(0, 200), subject: x.id, payload: { issueId: x.id, note }, needs: 1,
+    approverRoles: ["admin", "owner", "analyst"], forbid: [x.ownerId].filter(Boolean), ttlMs: ISSUE_CLOSE_TTL_H * 3600_000 });
+  x.closure = { approvalId: a.id, by: t.actor.name, byId: t.actor.id, at: isoDayOf(t.now), note };
+  await t.update("issue", rec.id, x, rec.version);
+  await t.audit("issue.closure.proposed", `${x.id} (${x.sev}) ${a.id} by ${t.actor.name}${opts.via ? `; ${opts.via}` : ""}`, "Control");
+  return a.id;
+}
+/** Withdraws the pending closure: only the person who proposed it. */
+export async function withdrawClosureIn(t: WsTx, rec: Rec<Issue>, via?: string) {
+  const x = rec.data; const a = await pendingOf(t, x); if (!a) invalid("No closure is awaiting verification.");
+  if (a!.requestedBy !== t.actor.id) refuse("Only the person who proposed the closure can withdraw it.");
+  await t.setApproval(a!.id, "Withdrawn"); await t.audit("approval.issue.close.withdrawn", `${a!.title} (${a!.id})`, "Approval");
+  await t.audit("issue.closure.withdrawn", `${x.id} ${a!.id}${via ? `; ${via}` : ""}`, "Control");
+}
+/** GAP-028: a progress note on the issue (1 to 1,000 characters), kept on the issue and in the audit log. */
+export async function issueNoteIn(t: WsTx, rec: Rec<Issue>, textIn: unknown, via: string) {
+  const x = rec.data; const text = txt(textIn, 1000); if (!text) invalid("Write the progress note.");
+  if (x.status === "Closed") invalid("This issue is closed.");
+  if ((x.notes ??= []).length >= ISSUE_NOTES_MAX) invalid(`An issue can have at most ${ISSUE_NOTES_MAX} progress notes.`);
+  x.notes.push({ at: t.now, by: t.actor.name, byId: t.actor.id, text });
+  await t.update("issue", rec.id, x, rec.version);
+  await t.audit("issue.progress.noted", `${x.id}: ${text.slice(0, 200)}; ${via}`, "Control");
 }
 
 export function issueRoutes(h: WsHelpers) {
@@ -131,19 +170,7 @@ export function issueRoutes(h: WsHelpers) {
     await t.audit("issue.status.changed", `${x.id}: ${was} → ${to} by ${me.name}${to === "Closed" && x.createdById === me.id ? " (closer is the creator)" : ""}${cleared ? "; earlier verification cleared" : ""}`, "Control");
     return { from: was };
   });
-  const propose = write(async (_d, t, rec, b) => {
-    const x = rec.data;
-    if (x.status === "Closed") invalid("Already closed.");
-    if (await pendingOf(t, x)) invalid("A closure is already awaiting verification.");
-    if (!isHighSeverity(x.sev)) invalid("Only High/Critical issues need verification; move the status directly.");
-    const note = txt(b.note, 500); if (note.length < 10) invalid("A description of the fix of at least 10 characters is required.");
-    const a = await t.request({ kind: "issue.close", title: `Verify closure of ${x.id} ${x.title}`.slice(0, 200), subject: x.id, payload: { issueId: x.id, note }, needs: 1,
-      approverRoles: ["admin", "owner", "analyst"], forbid: [x.ownerId].filter(Boolean), ttlMs: ISSUE_CLOSE_TTL_H * 3600_000 });
-    x.closure = { approvalId: a.id, by: t.actor.name, byId: t.actor.id, at: isoDayOf(t.now), note };
-    await t.update("issue", rec.id, x, rec.version);
-    await t.audit("issue.closure.proposed", `${x.id} (${x.sev}) ${a.id} by ${t.actor.name}`, "Control");
-    return a.id;
-  });
+  const propose = write(async (_d, t, rec, b) => proposeClosureIn(t, rec, b.note));
   const decideClosure = write(async (_d, t, rec, b) => {
     const x = rec.data; const me = t.actor; const a = await pendingOf(t, x); if (!a) invalid("No closure is awaiting verification.");
     const decision = str(b.decision, 10); if (decision !== "verify" && decision !== "reject") invalid("Choose verify or reject.");
@@ -164,13 +191,7 @@ export function issueRoutes(h: WsHelpers) {
     if (x.closure!.byId !== me.id) await t.notify(x.closure!.byId, `${me.name} verified the fix and closed issue ${x.id}.`);
     return true;
   });
-  const withdraw = wsRoute(h, "issues", async (d, r, c) => tx(d, c, async (t) => {
-    const rec = await load(t, r.path[2]); const x = rec.data; const a = await pendingOf(t, x); if (!a) invalid("No closure is awaiting verification.");
-    if (a!.requestedBy !== c.actor.id) refuse("Only the person who proposed the closure can withdraw it.");
-    await t.setApproval(a!.id, "Withdrawn"); await t.audit("approval.issue.close.withdrawn", `${a!.title} (${a!.id})`, "Approval");
-    await t.audit("issue.closure.withdrawn", `${x.id} ${a!.id}`, "Control");
-    return ok(true);
-  }));
+  const withdraw = wsRoute(h, "issues", async (d, r, c) => tx(d, c, async (t) => { await withdrawClosureIn(t, await load(t, r.path[2])); return ok(true); }));
   const rca = write(async (_d, t, rec, b) => {
     const x = rec.data; x.rootCause = txt(b.rootCause, 2000); x.corrective = txt(b.corrective, 2000);
     await t.update("issue", rec.id, x, rec.version); await t.audit("issue.rca.saved", x.id, "Control"); return true;

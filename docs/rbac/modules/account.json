@@ -47,7 +47,7 @@
         "label (device)",
         "createdAt"
       ],
-      "ownedBy": "the person (required for platform super admins)"
+      "ownedBy": "the person (required for platform super admins; optional for everyone else, used instead of the authenticator code)"
     },
     {
       "name": "Session",
@@ -113,7 +113,7 @@
     {
       "from": "(signed out)",
       "to": "Session: Active",
-      "action": "Sign in: password, then an authenticator code (enrolled at the first sign-in) or, for platform super admins, a passkey",
+      "action": "Sign in: password, then an authenticator code (enrolled at the first sign-in), a passkey instead of the code for anyone who added one, or a recovery code; platform super admins give a passkey first",
       "by": "any person with an active membership or platform role"
     },
     {
@@ -160,7 +160,7 @@
     }
   ],
   "steps": [
-    "**Any person** enters email and password → after failures a proof-of-work challenge is asked → the second step is required: an authenticator code (added at the first sign-in, with 10 recovery codes shown once) or a passkey for platform super admins → a session cookie is set and the sign-in is audited.",
+    "**Any person** enters email and password → after failures a proof-of-work challenge is asked → the second step is required: an authenticator code (added at the first sign-in, with 10 recovery codes shown once) or, for anyone who added one, a passkey instead of the code (platform super admins must use a passkey) → a session cookie is set and the sign-in is audited.",
     "**Any signed-in person** changes the password with the current one → every other session ends and the person is told.",
     "**Any signed-in person** adds, replaces or removes an authenticator app with the password and a current code (or replaces a lost app with a recovery code) → recovery codes are issued when none are left → the person is told and the change is audited.",
     "**Any signed-in person** signs out the other sessions, regenerates recovery codes (password confirmed within 5 minutes), or switches to another company they belong to.",
@@ -173,7 +173,7 @@
     "Delegation never adds authority: delegator and delegate must be Admin or Owner; no self-delegation; one live delegation per delegator; no loops; no chains (only the delegator's own slot); it does not cover requests the delegator raised or is excluded from; the delegate keeps their own exclusions; the delegate must still hold Admin or Owner when deciding; every on-behalf decision carries on_behalf_of. WS1: each create, extend and end needs a fresh step-up for that action (owner decision D10)."
   ],
   "deletion": [
-    "Removing an authenticator app or a passkey deletes it; the last app of a company or support account and the last passkey of a platform super admin cannot be removed.",
+    "Removing an authenticator app or a passkey deletes it; the last app of a company or support account and the last passkey of a platform super admin cannot be removed. An MFA reset (a People request or the platform's admin reset) also removes the person's passkeys with their apps and recovery codes, except a platform super admin's passkeys.",
     "Sessions are revoked, not deleted; ended sessions are purged after the company's 'security' retention period by the platform purge job.",
     "Accounts are never deleted here: erasure is a platform super admin four-eyes request with a 14-day grace period.",
     "Delegations are never deleted: they end by revocation, offboarding or expiry and stay recorded."
@@ -282,11 +282,11 @@
   "specific": [
     {
       "q": "Is MFA mandatory for everyone?",
-      "a": "Yes. Company members of every role and Platform Support must use an authenticator app (added at the first sign-in; no session before the second step; the last app cannot be removed). Platform Super Admins must use a passkey (at least one kept) and may add an app as an extra step. MFA is not configurable per company."
+      "a": "Yes. Company members of every role and Platform Support must use an authenticator app (added at the first sign-in; no session before the second step; the last app cannot be removed). Once they have an app they may also add a passkey and give it instead of the code at sign-in; the app stays required as the fallback. Platform Super Admins must use a passkey (at least one kept) and may add an app as an extra step. MFA is not configurable per company."
     },
     {
       "q": "Who can use passkeys?",
-      "a": "Passkeys are the sign-in factor only for Platform Super Admins. The account page shows them only to super admins (or to someone who already has one); the server lets any signed-in person add one, but it is never used at their sign-in (see gaps)."
+      "a": "Everyone. Platform Super Admins must use one (at least one kept). Company members of every role and Platform Support may add one on Your account once they have an authenticator app (before that the server refuses with 409 and the button is disabled); at their next sign-in the code step offers 'Use a passkey instead'. A passkey replaces the code for that sign-in only: the app and the recovery codes stay the fallback and the last app still cannot be removed. A wrong or unknown passkey counts as a wrong second step (5 tries a sign-in, one alert). The sign-in is recorded as 'Signed in with a passkey' (GAP-076, owner's decision 'Either one')."
     },
     {
       "q": "How are sessions controlled?",
@@ -390,14 +390,14 @@
       },
       "notes": {
         "super": "Own account only (every route acts on the signed-in person). Add a passkey (required, password confirmed within 5 minutes) or an authenticator app as an extra step.",
-        "support": "Own account only (every route acts on the signed-in person). Add an authenticator app (password plus a current code from an app already in use; at most 2) or a passkey (password confirmed within 5 minutes).",
-        "admin": "Own account only (every route acts on the signed-in person). Add an authenticator app (password plus a current code from an app already in use; at most 2) or a passkey (password confirmed within 5 minutes).",
-        "owner": "Own account only (every route acts on the signed-in person). Add an authenticator app (password plus a current code from an app already in use; at most 2) or a passkey (password confirmed within 5 minutes).",
-        "analyst": "Own account only (every route acts on the signed-in person). Add an authenticator app (password plus a current code from an app already in use; at most 2) or a passkey (password confirmed within 5 minutes).",
-        "employee": "Own account only (every route acts on the signed-in person). Add an authenticator app (password plus a current code from an app already in use; at most 2) or a passkey (password confirmed within 5 minutes).",
-        "auditor": "Own account only (every route acts on the signed-in person). Add an authenticator app (password plus a current code from an app already in use; at most 2) or a passkey (password confirmed within 5 minutes).",
-        "vendor": "Own account only (every route acts on the signed-in person). Add an authenticator app (password plus a current code from an app already in use; at most 2) or a passkey (password confirmed within 5 minutes).",
-        "viewer": "Own account only (every route acts on the signed-in person). Add an authenticator app (password plus a current code from an app already in use; at most 2) or a passkey (password confirmed within 5 minutes)."
+        "support": "Own account only (every route acts on the signed-in person). Add an authenticator app (password plus a current code from an app already in use; at most 2) or, once an app is in use, a passkey (password confirmed within 5 minutes) to give instead of the code at sign-in.",
+        "admin": "Own account only (every route acts on the signed-in person). Add an authenticator app (password plus a current code from an app already in use; at most 2) or, once an app is in use, a passkey (password confirmed within 5 minutes) to give instead of the code at sign-in.",
+        "owner": "Own account only (every route acts on the signed-in person). Add an authenticator app (password plus a current code from an app already in use; at most 2) or, once an app is in use, a passkey (password confirmed within 5 minutes) to give instead of the code at sign-in.",
+        "analyst": "Own account only (every route acts on the signed-in person). Add an authenticator app (password plus a current code from an app already in use; at most 2) or, once an app is in use, a passkey (password confirmed within 5 minutes) to give instead of the code at sign-in.",
+        "employee": "Own account only (every route acts on the signed-in person). Add an authenticator app (password plus a current code from an app already in use; at most 2) or, once an app is in use, a passkey (password confirmed within 5 minutes) to give instead of the code at sign-in.",
+        "auditor": "Own account only (every route acts on the signed-in person). Add an authenticator app (password plus a current code from an app already in use; at most 2) or, once an app is in use, a passkey (password confirmed within 5 minutes) to give instead of the code at sign-in.",
+        "vendor": "Own account only (every route acts on the signed-in person). Add an authenticator app (password plus a current code from an app already in use; at most 2) or, once an app is in use, a passkey (password confirmed within 5 minutes) to give instead of the code at sign-in.",
+        "viewer": "Own account only (every route acts on the signed-in person). Add an authenticator app (password plus a current code from an app already in use; at most 2) or, once an app is in use, a passkey (password confirmed within 5 minutes) to give instead of the code at sign-in."
       },
       "sources": [
         {
@@ -414,6 +414,11 @@
           "file": "front-end/src/server/core.ts",
           "find": "const passkeyAdd = signed(",
           "what": "add a passkey"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "if (!isSuper(a) && !(await d.auth.listTotp(p.id)).length) return err(409, PASSKEY_NEEDS_APP);",
+          "what": "a passkey only once an app is in use (not super admins)"
         },
         {
           "file": "front-end/src/lib/accountSecurity.ts",
@@ -1159,26 +1164,42 @@
       "id": "GAP-076",
       "title": "Any account can add passkeys through the API, but only super admins use them",
       "category": "UI/API mismatch",
-      "description": "The passkey routes accept any signed-in person, while sign-in asks for a passkey only from platform super admins and the account page shows passkeys only to them. A company member who adds one through the API gets a credential that never signs them in.",
+      "description": "Before this fix: the passkey routes accepted any signed-in person, while sign-in asked for a passkey only from platform super admins and the account page showed passkeys only to them. A company member who added one through the API got a credential that never signed them in.",
       "evidence": [
         {
           "file": "front-end/src/server/core.ts",
-          "find": "const passkeyAdd = signed(",
-          "what": "no role check"
+          "find": "if (keys.length) { t.orPasskey = true; t.challenge = randomId(32); }",
+          "what": "the code step also accepts a passkey when the person has one"
         },
         {
           "file": "front-end/src/server/core.ts",
-          "find": "if (isSuper(acc)) {",
-          "what": "passkey step only for super admins"
+          "find": "if (t.orPasskey) { t.method = \"passkey\"; return finish(d, r, tid, t); }",
+          "what": "a passkey instead of the code completes the sign-in"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "if (!isSuper(a) && !(await d.auth.listTotp(p.id)).length) return err(409, PASSKEY_NEEDS_APP);",
+          "what": "the authenticator app stays the fallback"
         },
         {
           "file": "front-end/src/features/auth/YourAccount.tsx",
-          "find": "view.passkeyRequired || view.passkeys.length ? <Passkeys",
-          "what": "UI shows passkeys only to super admins or existing holders"
+          "find": "<Passkeys view={view} />",
+          "what": "the account page shows passkeys to everyone"
+        },
+        {
+          "file": "front-end/src/features/auth/LoginPage.tsx",
+          "find": "Use a passkey instead",
+          "what": "the code step offers the passkey"
+        },
+        {
+          "file": "front-end/src/server/mfaReset.ts",
+          "find": "export async function removePasskeysOnReset(",
+          "what": "an MFA reset removes the passkeys too"
         }
       ],
       "risk": "L",
-      "recommendation": "Refuse passkey routes for accounts that cannot use them, or support passkeys as a second step for everyone."
+      "recommendation": "Refuse passkey routes for accounts that cannot use them, or support passkeys as a second step for everyone.",
+      "fixed": "Unreleased (Low batch 4a: a passkey instead of the authenticator code for everyone who adds one)"
     }
   ]
 }

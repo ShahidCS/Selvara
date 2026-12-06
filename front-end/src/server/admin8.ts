@@ -25,6 +25,7 @@ import { applyPurgeDeletion, cronSecretOf, enableBlock, PURGE_KIND, purgeState, 
 import { applyErasure, blockForErasure, cancelErasure, completeErasure, ERASE_KIND, eraseBlock, erasureRecords, listErasures, pseudonymOf, requestErasure } from "./erasure";
 import { applyCancelClose, applyClose, CANCEL_CLOSE_KIND, CLOSE_KIND, EXPORT_WINDOW_MS, listClosures, openClosure, pstoreOf as closurePstore } from "./closure";
 import { recordRanOut, sweepPlatform } from "./expiry";
+import { removePasskeysOnReset, resetKeepsPasskeys } from "./mfaReset";
 
 type H = (d: Deps, r: Req) => Promise<Res>;
 export interface Admin8Helpers { signed: (h: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => H; entry: (d: Deps, r: Req, p: Ctx["p"], a: Ctx["a"], action: string, target: string) => AuditRow }
@@ -47,7 +48,8 @@ const invoiceView = (i: Invoice, now: number) => ({ ...i, status: shown(i, now),
 /* ---------------- what an approved group 8 request does (in the decision's transaction) ---------------- */
 /** What an approved request checks in the directory and the platform (pool connections of their own), read before the decision's
  *  transaction (connGuard.ts) for one request. The decision refuses with `block` before anything changes. */
-export interface Group8Check { id: string; block: string | null }
+/** `keepPasskeys` (GAP-076): an admin MFA reset keeps the person's passkeys only when they are a platform super admin (read here, before). */
+export interface Group8Check { id: string; block: string | null; keepPasskeys?: boolean }
 export async function group8Check(d: Deps, a: ApprovalRow, deciderId: string): Promise<Group8Check> {
   const p = a.payload as Record<string, unknown>;
   // the person may still be erased: left every company, not platform staff, not erased already (the database checks again at completion)
@@ -55,7 +57,7 @@ export async function group8Check(d: Deps, a: ApprovalRow, deciderId: string): P
   // still an active admin or owner of that company when it is applied (a person who left or changed role is not reset this way)
   if (a.kind === "mfa-reset-admin") {
     const still = (await d.plat.companyAdmins(deciderId)).some((x) => x.userId === String(p.userId) && x.tenantId === String(p.tenantId));
-    return { id: a.id, block: still ? null : `${p.person} is no longer an admin or owner of ${p.company}. Reject this request.` };
+    return { id: a.id, block: still ? null : `${p.person} is no longer an admin or owner of ${p.company}. Reject this request.`, keepPasskeys: await resetKeepsPasskeys(d, String(p.userId)) };
   }
   return { id: a.id, block: null };
 }
@@ -109,9 +111,9 @@ export async function applyGroup8(d: Deps, q: Tx | null, a: ApprovalRow, approve
   } else if (a.kind === "mfa-reset-admin") {
     const uid = String(p.userId); // still an admin or owner of that company: checked before the decision (group8Check)
     // the record first (it fails before anything changes), then the effects, each safe to repeat if the decision is retried:
-    // the person's authenticators go (Supabase), then their recovery codes and every session, in every company, and the notice
-    await within(d, q, decider, (t) => t.audit("mfa.reset.approved", `${p.person} (${p.company}); ticket ${p.ticket}; identity checks: call-back, sponsor, ID; ${by}; effects: authenticators and recovery codes removed, sessions ended, person told`, "Authentication", String(p.tenantId)));
-    await d.auth.resetMfa(uid); await d.store.replaceRecovery(uid, []);
+    // the person's authenticators go (Supabase), then their passkeys (GAP-076), their recovery codes and every session, in every company, and the notice
+    await within(d, q, decider, (t) => t.audit("mfa.reset.approved", `${p.person} (${p.company}); ticket ${p.ticket}; identity checks: call-back, sponsor, ID; ${by}; effects: authenticators, passkeys and recovery codes removed, sessions ended, person told`, "Authentication", String(p.tenantId)));
+    await d.auth.resetMfa(uid); await removePasskeysOnReset(d, uid, checked.keepPasskeys === true); await d.store.replaceRecovery(uid, []);
     for (const ss of await d.store.sessionsOf(uid)) if (!ss.revokedAt) await d.store.updateSession(ss.idHash, { revokedAt: d.now(), revokedWhy: "MFA reset by the platform" });
     await d.store.insertNotice({ id: `n${d.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, userId: uid, at: d.now(), text: "Selvara's support team reset your multi-factor authentication. Sign in again and enrol a new authenticator. If you did not ask for this, contact your company admin at once." });
     // the email goes once the decision has committed (its entry in the company's log: another connection), as a company's own reset (ws/flow.ts)

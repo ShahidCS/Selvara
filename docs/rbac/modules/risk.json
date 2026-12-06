@@ -266,6 +266,11 @@
       "event": "risk.register.snapshot / snapshot.downloaded / exported, risk.party.added / linked / unlinked",
       "when": "snapshots, export (full CSV only), parties",
       "fields": "actor, time, count, SHA-256, party"
+    },
+    {
+      "event": "risk.action.noted, risk.action.done (owner path)",
+      "when": "the action's owner adds a progress note or marks it done from My Work (Low batch 4b)",
+      "fields": "actor, time, risk id, action text, the note; ending \"; by the owner from My Work\""
     }
   ],
   "edgeCases": [
@@ -329,7 +334,7 @@
     },
     {
       "q": "What does the import accept and who may import?",
-      "a": "Company Admin, Owner and Risk Analyst. CSV or XLSX parsed in the browser (5 MB, 5,000 rows, 100 columns); the server re-validates each row: title required (500), category from the list (else Operational), treatment from the list (else Mitigate), scores clamped 1 to 5, id pattern, due date a real date 1900-2200, owner by exact unique member name, formula characters neutralised, status ignored (never closes or accepts). New ids apply at once as Open / Draft; any row that updates an existing id stages the whole file for a Company Admin other than the importer (reason, 72 h); the importer can withdraw."
+      "a": "Company Admin, Owner and Risk Analyst. CSV or XLSX parsed in the browser (5 MB, 5,000 rows, 100 columns); the server re-validates each row: title required (500), category from the list (else Operational), treatment from the list (else Mitigate), scores clamped 1 to 5, id pattern, due date a real date 1900-2200, owner by exact unique member name whose role opens Risk or My Work (otherwise the owner is not set and the result and the audit entry count it, GAP-035), formula characters neutralised, status ignored (never closes or accepts). New ids apply at once as Open / Draft; any row that updates an existing id stages the whole file for a Company Admin other than the importer (reason, 72 h); the importer can withdraw."
     }
   ],
   "demoDifferences": [
@@ -339,7 +344,8 @@
     "Demo snapshots use an FNV content hash in memory; production seals with SHA-256 and stores the frozen content.",
     "Demo import applies new rows in the browser and forbids the importer by name; production re-validates rows on the server.",
     "Demo risk owner is free text; production picks a member.",
-    "The demonstration makes an acceptance past its date Expired when the data loads, with a history line but no audit entry or notice; production's sweep records risk.acceptance.expired and tells the owner (GAP-033)."
+    "The demonstration makes an acceptance past its date Expired when the data loads, with a history line but no audit entry or notice; production's sweep records risk.acceptance.expired and tells the owner (GAP-033).",
+    "The demonstration has no owner path: a treatment action owned by someone whose role cannot open Risk is listed in My Work without Update. Production (Low batch 4b) lets them add progress notes and mark it done there."
   ],
   "actions": [
     {
@@ -413,7 +419,7 @@
         "viewer": "N"
       },
       "notes": {
-        "employee": "Not in the risk module (ROLE_MODS). My Work lists treatment actions assigned to them (risk title hidden); Overview receives anonymised risk rows (no id, title or owner).",
+        "employee": "Not in the risk module (ROLE_MODS). My Work lists treatment actions assigned to them (risk title hidden); in production (Low batch 4b) Update adds a progress note or marks the action done. Overview receives anonymised risk rows (no id, title or owner).",
         "auditor": "Not in the risk module. A register snapshot management shared with their engagement can be downloaded from Audits while their access is live (not here)."
       },
       "sources": [
@@ -1316,6 +1322,50 @@
       "extra": true
     },
     {
+      "action": "Update their own treatment action (owner, from My Work)",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "C",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Refused (\"You can open Risk: update it there.\"): the owner path is only for roles that cannot open Risk; in the register they tick the action done.",
+        "owner": "As Company Admin.",
+        "analyst": "As Company Admin.",
+        "employee": "Production only (Low batch 4b): an open action they own on a risk that is not closed: a progress note (1 to 1,000 characters, at most 100) or Mark done. Done does not make them the risk's last editor and cannot be undone there (reopening stays in the register). Another person's action answers 404.",
+        "auditor": "No My Work."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/owned.ts",
+          "find": "const actionDone = owned(\"risk\", \"Risk\",",
+          "what": "routes POST ws/work/owned/actions/:riskId/:n/notes and /done"
+        },
+        {
+          "file": "front-end/src/server/ws/risk.ts",
+          "find": "export async function actionDoneIn(",
+          "what": "done without becoming last editor"
+        },
+        {
+          "file": "front-end/src/server/ws/risk.ts",
+          "find": "export function openActionOf(r: Risk, n: unknown): RiskAction {",
+          "what": "not a closed risk, nor a cancelled or done action"
+        },
+        {
+          "file": "front-end/src/features/risk/RiskDetail.tsx",
+          "find": "data-testid=\"action-latest-note\"",
+          "what": "the latest note on the register's action row"
+        }
+      ]
+    },
+    {
       "action": "View activity",
       "extra": true,
       "cells": {
@@ -1547,21 +1597,27 @@
       "id": "GAP-035",
       "title": "Import assigns owners without the role check used elsewhere",
       "category": "Missing server check",
-      "description": "Create and treatment actions require an owner whose role opens Risk or My Work; an import matches any active member by exact name (including roles that cannot open the register, such as an External Auditor or Vendor Contact).",
+      "description": "Before this fix: create and treatment actions required an owner whose role opens Risk or My Work, but an import matched any active member by exact name (including roles that cannot open the register, such as an External Auditor or Vendor Contact).",
       "evidence": [
         {
           "file": "front-end/src/server/ws/risk.ts",
-          "find": "const ownerOf = (name: string) =>",
-          "what": "import owner lookup by name only"
+          "find": "if (m && (modAllowed(m.role, \"risk\") || modAllowed(m.role, \"work\"))) return { id: m.id, name: m.name };",
+          "what": "an import owner needs a role that opens Risk or My Work"
+        },
+        {
+          "file": "front-end/src/server/ws/risk.ts",
+          "find": "export const NO_OWNER_WHY =",
+          "what": "owners not set are counted in the audit entry"
         },
         {
           "file": "front-end/src/server/ws/risk.ts",
           "find": "export async function workOwner(",
-          "what": "role check used by create"
+          "what": "the same rule as create"
         }
       ],
       "risk": "L",
-      "recommendation": "Apply workOwner's role rule to import owners."
+      "recommendation": "Apply workOwner's role rule to import owners.",
+      "fixed": "Unreleased (Low batch 4a: import owners need a role that can work on risks)"
     },
     {
       "id": "GAP-036",

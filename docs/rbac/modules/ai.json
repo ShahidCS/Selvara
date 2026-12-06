@@ -179,6 +179,11 @@
       "event": "ai.review.started / completed, ai.bias_test.logged, ai.oversight.updated, ai.signal.risk_raised / issue_raised / dismissed, ai.shadow.registered / dismissed",
       "when": "lifecycle and triage",
       "fields": "actor, time, system, reason or reference"
+    },
+    {
+      "event": "ai.updated, ai.signal.risk_raised / issue_raised / dismissed (owner path)",
+      "when": "the system's owner, from My Work (Low batch 4b)",
+      "fields": "as above, ending \"; by the owner from My Work\""
     }
   ],
   "edgeCases": [
@@ -220,7 +225,8 @@
   "demoDifferences": [
     "Demo lets a Risk Analyst register and dismiss (the button allows analyst when not in production), although analysts cannot open the module.",
     "Demo writes AI decisions with names; production compares user ids and writes the company audit log (category AI governance).",
-    "Demo shows invented signals and discovered AI; production starts empty (signals from the AI Assistant's PII blocker only)."
+    "Demo shows invented signals and discovered AI; production starts empty (signals from the AI Assistant's PII blocker only).",
+    "The demonstration has no owner path: My Work shows no AI systems. In production (Low batch 4b) an owner whose role cannot open AI governance edits the description and triages signals from My Work."
   ],
   "actions": [
     {
@@ -239,8 +245,8 @@
       "notes": {
         "super": "Platform staff are refused by every workspace route (wsRoute: platform sessions have no company). A support session reads only a company's members, sign-in setting and audit log, never this module.",
         "support": "Same as Platform Super Admin: no workspace module access; a support session does not open this module.",
-        "analyst": "Not in the module (ROLE_MODS), even when they are an AI system's owner.",
-        "employee": "Not in the module, even when they are an AI system's owner."
+        "analyst": "Not in the module (ROLE_MODS), even when they are an AI system's owner; in production the systems they own are listed in My Work (Your AI systems, Low batch 4b).",
+        "employee": "As Risk Analyst."
       },
       "sources": [
         {
@@ -301,7 +307,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Register a system (owner: any active member; default themselves); starts In review with no class. The AI Assistant registers itself (System) when AI is turned on."
+        "admin": "Register a system (owner: an active member whose role opens AI governance or My Work, so never a vendor, auditor or viewer account; default themselves); starts In review with no class. The AI Assistant registers itself (System) when AI is turned on."
       },
       "sources": [
         {
@@ -313,6 +319,11 @@
           "file": "front-end/src/server/ws/ai.ts",
           "find": "export async function ensureAssistantSystem(",
           "what": "automatic registration"
+        },
+        {
+          "file": "front-end/src/server/ws/ai.ts",
+          "find": "const owner = await workOwner(d, c.actor, { id: r.body.ownerId, name: r.body.owner }, \"ai\");",
+          "what": "an owner who can act (GAP-045)"
         }
       ]
     },
@@ -323,15 +334,17 @@
         "support": "N",
         "admin": "Y",
         "owner": "Y",
-        "analyst": "N",
-        "employee": "N",
+        "analyst": "C",
+        "employee": "C",
         "auditor": "N",
         "vendor": "N",
         "viewer": "N"
       },
       "notes": {
-        "admin": "Name, purpose, basis, evidence link, bias test, oversight; not when archived. The code also lets the AI system's owner (by member id) change it, but only admins and owners can open the module, so that exception never applies.",
-        "owner": "As Company Admin."
+        "admin": "Name, purpose, basis, evidence link, bias test, oversight; not when archived. The code also lets the system's owner (by member id) use these routes, but only admins and owners open the module, so that exception does not apply.",
+        "owner": "As Company Admin.",
+        "analyst": "Production only (Low batch 4b): a system they own that is not archived, from My Work: name, purpose and basis (audited ai.updated \"; by the owner from My Work\").",
+        "employee": "As Risk Analyst."
       },
       "sources": [
         {
@@ -343,6 +356,11 @@
           "file": "front-end/src/server/ws/ai.ts",
           "find": "if (!opts.archived && rec.data.status === \"Archived\") invalid(\"This AI system is archived and read-only.\");",
           "what": "archived read-only"
+        },
+        {
+          "file": "front-end/src/server/ws/owned.ts",
+          "find": "const aiDescribe = owned(\"ai\", \"AI governance\",",
+          "what": "route POST ws/work/owned/ai/:id"
         }
       ]
     },
@@ -385,7 +403,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "To any active member (no role check); the new owner is told; no approval.",
+        "admin": "To an active member whose role opens AI governance or My Work (not a vendor, auditor or viewer account); the new owner is told; no approval.",
         "owner": "As Company Admin."
       },
       "sources": [
@@ -396,8 +414,8 @@
         },
         {
           "file": "front-end/src/server/ws/ai.ts",
-          "find": "const o = memberIn(members, me, { id: b.ownerId, name: b.owner }, false);",
-          "what": "any active member"
+          "find": "const o = workOwnerIn(members, me, { id: b.ownerId, name: b.owner }, \"ai\", false);",
+          "what": "a member whose role can act (GAP-045)"
         }
       ]
     },
@@ -740,7 +758,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Direct, no approval; any active member; ai.owner.assigned is logged. The outgoing owner stays excluded from the decisions open at that moment (classification draft, impact assessment, review).",
+        "admin": "Direct, no approval; an active member whose role opens AI governance or My Work; ai.owner.assigned is logged. The outgoing owner stays excluded from the decisions open at that moment (classification draft, impact assessment, review).",
         "owner": "As Company Admin."
       },
       "sources": [
@@ -858,20 +876,33 @@
         "support": "N",
         "admin": "Y",
         "owner": "Y",
-        "analyst": "N",
-        "employee": "N",
+        "analyst": "C",
+        "employee": "C",
         "auditor": "N",
         "vendor": "N",
         "viewer": "N"
       },
       "notes": {
-        "admin": "The risk or issue is owned by the AI system's owner; dismissing needs a reason of 10+ characters."
+        "admin": "The risk or issue is owned by the AI system's owner, so it is refused when the owner's role cannot work on it (\"change the system's owner first\"); dismissing needs a reason of 10+ characters.",
+        "owner": "As Company Admin.",
+        "analyst": "Production only (Low batch 4b): a system they own that is not archived, from My Work; the same rules (audited with \"; by the owner from My Work\").",
+        "employee": "As Risk Analyst."
       },
       "sources": [
         {
           "file": "front-end/src/server/ws/ai.ts",
           "find": "\"POST ws/ai/systems/:id/signals/:sid/:action\": signal",
           "what": "signal route"
+        },
+        {
+          "file": "front-end/src/server/ws/ai.ts",
+          "find": "const ownerCan = (mod: string) =>",
+          "what": "the owner must be able to work on what is raised"
+        },
+        {
+          "file": "front-end/src/server/ws/owned.ts",
+          "find": "const aiTriage = owned(\"ai\", \"AI governance\",",
+          "what": "route POST ws/work/owned/ai/:id/signals/:sid/:action"
         }
       ],
       "extra": true
@@ -1022,12 +1053,12 @@
       "id": "GAP-045",
       "title": "System-owner rule is unreachable and owners need not hold a usable role",
       "category": "UI/API mismatch",
-      "description": "The screen says the AI system owner can change a system and triage signals, but only admins and owners can open the module. Owners can be any active member (including roles that cannot open AI, Risk or Issues), and signals raise risks or issues owned by that person without the usual owner role check.",
+      "description": "Before this fix: The screen says the AI system owner can change a system and triage signals, but only admins and owners can open the module. Owners can be any active member (including roles that cannot open AI, Risk or Issues), and signals raise risks or issues owned by that person without the usual owner role check.",
       "evidence": [
         {
           "file": "front-end/src/server/ws/ai.ts",
           "find": "const manageBlock = (me: Actor, a: AiSystem) =>",
-          "what": "owner exception in code"
+          "what": "owner exception in the module's routes (admins and owners only reach them)"
         },
         {
           "file": "front-end/src/server/ws/common.ts",
@@ -1035,18 +1066,29 @@
           "what": "module gate from ROLE_MODS (deny by default)"
         },
         {
-          "file": "front-end/src/features/ai/AiModule.tsx",
-          "find": "Only the AI system owner, an admin or an owner can change a system or triage its signals.",
-          "what": "UI promise"
+          "file": "front-end/src/server/ws/ai.ts",
+          "find": "const owner = await workOwner(d, c.actor, { id: r.body.ownerId, name: r.body.owner }, \"ai\");",
+          "what": "an owner is now a member whose role opens AI governance or My Work (register; Change owner the same)"
         },
         {
           "file": "front-end/src/server/ws/ai.ts",
-          "find": "const owner = { id: a.ownerId || me.id, name: a.owner || me.name };",
-          "what": "signal owner taken as-is"
+          "find": "const ownerCan = (mod: string) =>",
+          "what": "a signal raises a risk or issue only for an owner whose role can work on it"
+        },
+        {
+          "file": "front-end/src/server/ws/owned.ts",
+          "find": "const mySystem = async (t: WsTx, id: unknown, me: Actor): Promise<Rec<AiSystem>> => {",
+          "what": "the owner path from My Work: name, purpose and basis, and signal triage"
+        },
+        {
+          "file": "front-end/src/features/ai/AiModule.tsx",
+          "find": "a system owner whose role cannot open AI governance edits its description and triages its signals from My Work",
+          "what": "the copy, in production"
         }
       ],
       "risk": "L",
-      "recommendation": "Either open a narrow owner path or limit owners to roles that can act, and fix the copy."
+      "recommendation": "Decided (owner, batch 4): an AI system owner whose role cannot open AI governance edits the system's description fields and triages its signals from My Work; owners need a role that opens AI governance or My Work. Classification, assessments, reviews, guardrails and archiving stay with admins and owners.",
+      "fixed": "Unreleased (Low batch 4b: owners update what they own from My Work)"
     },
     {
       "id": "GAP-046",

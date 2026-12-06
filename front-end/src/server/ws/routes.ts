@@ -15,6 +15,7 @@ import { riskRoutes } from "./risk";
 import { issueRoutes } from "./issues";
 import { reportRoutes } from "./reports";
 import { insightRoutes } from "./insight";
+import { ownedRoutes } from "./owned";
 import { fourEyesRoutes } from "./foureyes";
 import { vendorRoutes } from "./vendors";
 import { questionnaireRoutes } from "./questionnaires";
@@ -68,7 +69,7 @@ export function workspaceRoutes(h: WsHelpers) {
     return ok();
   });
   return { "GET ws/members": members, "POST ws/exports": exported, ...exportRoutes(h), ...assuranceRoutes(h), ...evidenceRoutes(h), ...evidenceRequestRoutes(h), ...policyRoutes(h), ...policyReadingRoutes(h), ...delegationRoutes(h), ...peopleRoutes(h), ...accessRoutes(h), ...flowRoutes(h),
-    ...riskRoutes(h), ...issueRoutes(h), ...reportRoutes(h), ...insightRoutes(h),
+    ...riskRoutes(h), ...issueRoutes(h), ...reportRoutes(h), ...insightRoutes(h), ...ownedRoutes(h),
     ...fourEyesRoutes(h), ...vendorRoutes(h), ...questionnaireRoutes(h), ...trustRoutes(h), ...commitmentRoutes(h), ...auditRoutes(h),
     ...aiRoutes(h), ...assistantRoutes(h), ...apiRoutes(h), ...integrationRoutes(h), ...billingWsRoutes(h), ...uploadSettingsRoutes(h), ...fileRoutes(h), ...activityRoutes(h), ...timeZoneRoutes(h), ...queryRoutes(h), ...ropaRoutes(h) };
 }

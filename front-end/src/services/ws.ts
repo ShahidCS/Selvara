@@ -215,6 +215,13 @@ export function loadWorkspace(): Promise<void> {
   return inflight;
 }
 
+/** After a change: a load already under way may have read the data before the change was made (the reload after a previous change, two
+ *  quick clicks), so wait for it and load once more; changes made while that load runs share the next one. */
+async function reloadAfterChange(): Promise<void> {
+  if (inflight) await inflight.catch(() => undefined);
+  await loadWorkspace();
+}
+
 /** Sensitive changes (MFA resets, offboarding) need the password confirmed in the last few minutes: the prompt (components/kit/StepUp.tsx)
  *  asks once, then the change is sent again. */
 export const STEP_UP = "Confirm your password first.";
@@ -241,7 +248,7 @@ const sendOnce = async <T,>(path: string, init0: RequestInit): Promise<T> => {
     if (!(e instanceof ApiError && e.status === 403 && e.message === STEP_UP) || !(await askPassword())) throw e;
     out = await apiFetch<T>(path, init);
   }
-  await loadWorkspace(); return out;
+  await reloadAfterChange(); return out;
 };
 /** A change on the server, then a reload of the workspace data so every screen shows the result. */
 export const wsPost = <T,>(path: string, body: unknown = {}) => send<T>(path, { method: "POST", body: JSON.stringify(body) });
@@ -255,5 +262,5 @@ async function uploadOnce<T>(path: string, file: File): Promise<T> {
     method: "POST", credentials: "include", headers: { "Content-Type": "application/octet-stream", Accept: "application/json", ...(v === null ? {} : { "X-Record-Version": String(v) }) }, body: file,
   }, UPLOAD_TIMEOUT_MS);
   if (!res.ok) { let m = `${res.status} ${res.statusText}`; try { const j = await res.json(); if (j && typeof j.error === "string") m = j.error; } catch { /* no JSON */ } throw new ApiError(res.status, m); }
-  const out = (res.status === 204 ? undefined : await res.json()) as T; await loadWorkspace(); return out;
+  const out = (res.status === 204 ? undefined : await res.json()) as T; await reloadAfterChange(); return out;
 }

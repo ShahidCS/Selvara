@@ -162,9 +162,11 @@ export function welcomeText(w: Welcome): string {
 
 /* ---------- second step of sign-in ---------- */
 /** Between a correct password and the second factor. Bound to one account, 5 minutes, 5 tries; nothing is signed in until it completes. */
-export interface Ticket { id: string; email: string; method: "totp" | "enroll" | "demo" | "passkey"; expires: number; tries: number; secret?: string; demoCode?: string; alerted?: boolean; challengeOk?: boolean; /** Passkey step: the challenge to sign, and whether a passkey is being added. */ webauthn?: { challenge: string; register: boolean } }
+export interface Ticket { id: string; email: string; method: "totp" | "enroll" | "demo" | "passkey"; expires: number; tries: number; secret?: string; demoCode?: string; alerted?: boolean; challengeOk?: boolean; /** Passkey step: the challenge to sign, and whether a passkey is being added. */ webauthn?: { challenge: string; register: boolean }; /** GAP-076: a code step on which the person's passkey may be used instead (never for a platform super admin). */ orPasskey?: boolean }
 /** MAX_APPS: authenticator apps per person (owner decision 2026-11-24: a main and a backup). SETUP_MS: time to confirm a new app from Your account. */
 export const MFA = { TICKET_MS: 5 * MIN, TRIES: 5, RECOVERY_CODES: 10, MAX_APPS: 2, SETUP_MS: 10 * MIN, LABEL_MAX: 40 };
+/** GAP-076: for everyone but a platform super admin a passkey is an alternative to the authenticator code, never a replacement for the app. */
+export const PASSKEY_NEEDS_APP = "Add an authenticator app first. A passkey can be used instead of its code, but the app stays your fallback.";
 /** The name a person gives an authenticator app: printable text, trimmed, at most LABEL_MAX characters; a default when empty. */
 export const appLabel = (v: unknown, have: number) => {
   const l = (typeof v === "string" ? v : "").replace(/[\u0000-\u001f\u007f<>]/g, "").trim().slice(0, MFA.LABEL_MAX);

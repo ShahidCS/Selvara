@@ -85,12 +85,12 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Employee | Auditor | Vendor | Viewer | Notes / conditions |
 |---|---|---|---|---|---|---|---|---|---|---|
 | View (list) | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (wsRoute: platform sessions have no company). A support session reads only a company's members, sign-in setting and audit log, never this module. · Platform Support: Same as Platform Super Admin: no workspace module access; a support session does not open this module. · Employee: Not in the Issues module. Issues they own appear read-only in My Work; they cannot open or update them. · External Auditor: Not in the module; management turns accepted audit findings into issues from Audits. |
-| View (detail) | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | Employee: Not in the Issues module. Issues they own appear read-only in My Work; they cannot open or update them. |
+| View (detail) | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | Employee: Not in the Issues module. Issues they own are listed in My Work; in production (Low batch 4b) Update opens a dialog for progress notes and a closure proposal, not the issue's page. |
 | Create | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | — |
 | Edit | ❌ | ❌ | ✅ | ✅ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: Owner, due date and severity are refused while a closure awaits verification; a High/Critical issue cannot be lowered, open or closed. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: Title, tasks, root cause and links only; owner, due date and severity need an admin or owner. |
 | Edit after approval | ❌ | ❌ | ✅ | ✅ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: A Closed (verified) issue is not locked: it can be edited (not lowered from High/Critical) and reopened, which clears the verification. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: Title, tasks, root cause and links of a Closed issue; cannot reopen it. |
 | Assign / reassign | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: To a member whose role opens Issues or My Work; not while a closure awaits verification; the new owner is told. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: Only when raising the issue (owner defaults to themselves); cannot reassign later. |
-| Submit for review | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: Propose closure of a High or Critical issue that is not closed and has no pending proposal, with a fix description of 10+ characters. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
+| Submit for review | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: Propose closure of a High or Critical issue that is not closed and has no pending proposal, with a fix description of 10+ characters. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. · Employee: Production only (Low batch 4b): an issue they own, from My Work, at any severity (their role cannot move the status); a fix description of 10+ characters; someone other than them verifies it in Issues. |
 | Approve | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: Verify the closure: not the issue owner, not the proposer; note of 10+ characters; within 14 days. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
 | Reject / return | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: Reject the proposed closure: same people rules and note as verifying; the proposer is told. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
@@ -105,8 +105,9 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Bulk edit | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Assign owner to the selected issues: each through POST ws/issues/&lt;id&gt;/owner (admin or owner; not while a closure waits; an owner whose role works on issues), each audited issue.owner.changed. · Control, Policy & Risk Owner: As Company Admin. |
 | Close (Medium or Low) * | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: Medium or Low only, no pending closure; the closer may be the creator or owner (logged as '(closer is the creator)'). · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
 | Reopen a closed issue * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: The earlier verification is cleared (it stays in the audit log), so a High/Critical issue is verified again before it closes. · Control, Policy & Risk Owner: As Company Admin. |
-| Withdraw a closure proposal * | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the proposer, while pending. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
+| Withdraw a closure proposal * | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: Only the proposer, while pending. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. · Employee: Production only: their own proposal on an issue they own, from My Work. |
 | Record root cause, tasks and links * | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | — |
+| Add a progress note (owner, from My Work) * | ❌ | ❌ | ❌ | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: Refused ("You can open Issues: update it there."): the owner path is only for roles that cannot open Issues; in the module they record root cause, tasks and links. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. · Employee: Production only (Low batch 4b): an open issue they own; 1 to 1,000 characters; at most 100 notes; shown on the issue's page as Progress notes and audited issue.progress.noted. Another person's issue answers 404. · External Auditor: No My Work. |
 | View activity * | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). |
 
 ## 6. Approval and segregation of duties
@@ -143,6 +144,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | issue.closure.proposed / rejected / withdrawn, issue.closed.verified, approval.issue.close.* | closure four-eyes | actor, time, request id, proposer, verifier, note |
 | issue.rca.saved, issue.task.added / done / reopened, issue.linked | work on the issue | actor, time, id, task text or link |
 | issue.deleted | soft delete | actor, time, id, severity |
+| issue.progress.noted | the issue's owner adds a progress note from My Work (Low batch 4b); issue.closure.proposed / withdrawn from there end with "; by the owner from My Work" | actor, time, issue id, the note (first 200 characters) |
 
 ## 10. Edge cases
 
@@ -183,6 +185,7 @@ The public demonstration runs on synthetic data in the browser. Where it differs
 - Demo compares names and has an optional separate assignee; production has one owner by user id.
 - Demo due dates are text ('Due 14d'); production stores a real date and computes 'Overdue' per viewer's day.
 - Demo delete removes the issue from memory; production soft-deletes.
+- The demonstration has no owner path: an issue owned by someone whose role cannot open Issues is listed in My Work without Update. Production (Low batch 4b) lets them add progress notes and propose or withdraw a closure there.
 
 ## Known gaps
 
@@ -191,5 +194,5 @@ From the [gap report](../../rbac-gap-report.md):
 | ID | Risk | Status | Finding |
 |---|---|---|---|
 | GAP-027 | Medium | Fixed in v0.4.7 (#162) | Severity can be lowered on a closed High/Critical issue, then reopened and closed without verification |
-| GAP-028 | Low | Open | Employees can own issues and treatment actions they cannot update |
+| GAP-028 | Low | Fixed in Unreleased (Low batch 4b: owners update what they own from My Work) | Employees can own issues and treatment actions they cannot update |
 | GAP-029 | Low | Fixed in phase 3a (WS3) | Issue list export is not audit-logged |

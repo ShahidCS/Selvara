@@ -167,6 +167,11 @@
       "event": "issue.deleted",
       "when": "soft delete",
       "fields": "actor, time, id, severity"
+    },
+    {
+      "event": "issue.progress.noted",
+      "when": "the issue's owner adds a progress note from My Work (Low batch 4b); issue.closure.proposed / withdrawn from there end with \"; by the owner from My Work\"",
+      "fields": "actor, time, issue id, the note (first 200 characters)"
     }
   ],
   "edgeCases": [
@@ -216,7 +221,8 @@
   "demoDifferences": [
     "Demo compares names and has an optional separate assignee; production has one owner by user id.",
     "Demo due dates are text ('Due 14d'); production stores a real date and computes 'Overdue' per viewer's day.",
-    "Demo delete removes the issue from memory; production soft-deletes."
+    "Demo delete removes the issue from memory; production soft-deletes.",
+    "The demonstration has no owner path: an issue owned by someone whose role cannot open Issues is listed in My Work without Update. Production (Low batch 4b) lets them add progress notes and propose or withdraw a closure there."
   ],
   "actions": [
     {
@@ -285,7 +291,7 @@
         "viewer": "N"
       },
       "notes": {
-        "employee": "Not in the Issues module. Issues they own appear read-only in My Work; they cannot open or update them."
+        "employee": "Not in the Issues module. Issues they own are listed in My Work; in production (Low batch 4b) Update opens a dialog for progress notes and a closure proposal, not the issue's page."
       },
       "sources": [
         {
@@ -423,7 +429,7 @@
         "admin": "C",
         "owner": "C",
         "analyst": "C",
-        "employee": "N",
+        "employee": "C",
         "auditor": "N",
         "vendor": "N",
         "viewer": "N"
@@ -431,7 +437,8 @@
       "notes": {
         "admin": "Propose closure of a High or Critical issue that is not closed and has no pending proposal, with a fix description of 10+ characters.",
         "owner": "As Company Admin.",
-        "analyst": "As Company Admin."
+        "analyst": "As Company Admin.",
+        "employee": "Production only (Low batch 4b): an issue they own, from My Work, at any severity (their role cannot move the status); a fix description of 10+ characters; someone other than them verifies it in Issues."
       },
       "sources": [
         {
@@ -443,6 +450,11 @@
           "file": "front-end/src/server/ws/issues.ts",
           "find": "Only High/Critical issues need verification; move the status directly.",
           "what": "High/Critical only"
+        },
+        {
+          "file": "front-end/src/server/ws/owned.ts",
+          "find": "const issueClose = owned(\"issues\", \"Issues\",",
+          "what": "the owner's proposal from My Work (anySeverity)"
         }
       ]
     },
@@ -879,7 +891,7 @@
         "admin": "C",
         "owner": "C",
         "analyst": "C",
-        "employee": "N",
+        "employee": "C",
         "auditor": "N",
         "vendor": "N",
         "viewer": "N"
@@ -887,13 +899,19 @@
       "notes": {
         "admin": "Only the proposer, while pending.",
         "owner": "As Company Admin.",
-        "analyst": "As Company Admin."
+        "analyst": "As Company Admin.",
+        "employee": "Production only: their own proposal on an issue they own, from My Work."
       },
       "sources": [
         {
           "file": "front-end/src/server/ws/issues.ts",
           "find": "\"Only the person who proposed the closure can withdraw it.\"",
           "what": "proposer only"
+        },
+        {
+          "file": "front-end/src/server/ws/owned.ts",
+          "find": "const issueWithdraw = owned(\"issues\", \"Issues\",",
+          "what": "the owner's withdrawal from My Work"
         }
       ],
       "extra": true
@@ -920,6 +938,45 @@
         }
       ],
       "extra": true
+    },
+    {
+      "action": "Add a progress note (owner, from My Work)",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "C",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Refused (\"You can open Issues: update it there.\"): the owner path is only for roles that cannot open Issues; in the module they record root cause, tasks and links.",
+        "owner": "As Company Admin.",
+        "analyst": "As Company Admin.",
+        "employee": "Production only (Low batch 4b): an open issue they own; 1 to 1,000 characters; at most 100 notes; shown on the issue's page as Progress notes and audited issue.progress.noted. Another person's issue answers 404.",
+        "auditor": "No My Work."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/owned.ts",
+          "find": "const issueNote = owned(\"issues\", \"Issues\",",
+          "what": "route POST ws/work/owned/issues/:id/notes"
+        },
+        {
+          "file": "front-end/src/server/ws/issues.ts",
+          "find": "export async function issueNoteIn(",
+          "what": "the note rules and the audit entry"
+        },
+        {
+          "file": "front-end/src/features/issues/IssueDetail.tsx",
+          "find": "data-testid=\"issue-progress-notes\"",
+          "what": "the notes on the issue's page"
+        }
+      ]
     },
     {
       "action": "View activity",
@@ -994,21 +1051,47 @@
       "id": "GAP-028",
       "title": "Employees can own issues and treatment actions they cannot update",
       "category": "UI/API mismatch",
-      "description": "Owners may be any member whose role opens My Work, which includes Employees, but Employees cannot open Issues or Risk, so they can neither update nor propose closure of what they own.",
+      "description": "Before this fix: Owners may be any member whose role opens My Work, which includes Employees, but Employees cannot open Issues or Risk, so they can neither update nor propose closure of what they own.",
       "evidence": [
         {
           "file": "front-end/src/server/ws/risk.ts",
           "find": "if (!modAllowed(role, mod) && !modAllowed(role, \"work\")) invalid(",
-          "what": "My Work roles accepted as owners"
+          "what": "My Work roles are still accepted as owners"
+        },
+        {
+          "file": "front-end/src/server/ws/owned.ts",
+          "find": "export const OWNER_VIA = \"by the owner from My Work\";",
+          "what": "the owner path (Low batch 4b): progress notes, a closure proposal and its withdrawal, and a treatment action's notes and done, each audited with this phrase"
+        },
+        {
+          "file": "front-end/src/server/ws/owned.ts",
+          "find": "refuse(ownerPathBlock(modAllowed(c.actor.role, mod), where));",
+          "what": "only for a role that cannot open the module; anyone else updates the record there"
         },
         {
           "file": "front-end/src/server/ws/insight.ts",
-          "find": "path: can(\"issues\") ? `/ws/issues/${i.id}` : null",
-          "what": "items open nothing for them (WS9: no path)"
+          "find": "const own = can(\"issues\") ? undefined : `issue:${i.id}`;",
+          "what": "My tasks shows Update on an issue they own"
+        },
+        {
+          "file": "front-end/src/server/ws/issues.ts",
+          "find": "export async function proposeClosureIn(",
+          "what": "the same closure rules: someone other than the owner and the proposer verifies it"
+        },
+        {
+          "file": "front-end/src/server/ws/risk.ts",
+          "find": "export async function actionDoneIn(",
+          "what": "a treatment action marked done without making the owner the risk's last editor"
+        },
+        {
+          "file": "front-end/src/features/work/OwnedDialogs.tsx",
+          "find": "export function OwnedIssueDialog(",
+          "what": "the dialog in My Work"
         }
       ],
       "risk": "L",
-      "recommendation": "Limit owners to roles that can act, or give owners a narrow update path."
+      "recommendation": "Decided (owner, batch 4): a narrow owner path from My Work for items they own when their role cannot open the module: progress notes, their own treatment actions marked done, and an issue's closure proposed (verified by someone else). Closing, approving and everything else stay with roles that open the module.",
+      "fixed": "Unreleased (Low batch 4b: owners update what they own from My Work)"
     },
     {
       "id": "GAP-029",

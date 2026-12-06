@@ -4,26 +4,38 @@
    - Open tasks: issues assigned to the person; their open risk treatment actions; the reviews and approvals they can decide now (also by
      delegation): four-eyes requests, risk reviews, policy versions to approve or publish, each access request on its own; evidence requests
      assigned to them (WS4); evidence reviews assigned to them (WS3); for a company admin, each flagged export someone else asked for (phase 3c-1c). Risk follow-ups the person owns (changes requested, an acceptance that
-     ran out) are tasks too; in the demonstration, a policy review the person was invited to is one ("policy-review").
+     ran out) are tasks too; in the demonstration, a policy review the person was invited to is one ("policy-review"). In production, an AI system
+     the person owns with open signals is one when their role cannot open AI governance ("ai-signal", GAP-045); there and for issues and
+     treatment actions in a module the role cannot open, the task carries `own` and `owned` holds what the owner path from My Work needs.
    - Policies to acknowledge: a separate count.
    - Badge: open tasks + policies to acknowledge.
    My tasks lists every open task, sorted by due date, overdue first (then those with no date). */
 
-export type ActionKind = "issue" | "action" | "risk-review" | "risk-followup" | "approval" | "access-request" | "policy-approve" | "policy-publish" | "policy-review" | "evidence-request" | "evidence-review";
+export type ActionKind = "issue" | "action" | "risk-review" | "risk-followup" | "approval" | "access-request" | "policy-approve" | "policy-publish" | "policy-review" | "evidence-request" | "evidence-review" | "ai-signal";
 export interface ActionItem {
   id: string; kind: ActionKind; title: string; detail: string;
   /** the page that opens it (null: the person's role does not open that module) */ path: string | null;
   /** YYYY-MM-DD, or null when it has no date */ due: string | null;
   /** a review or approval the person decides (counted in "Decisions waiting" and the header pill) */ decision: boolean;
   sev?: "High" | "Medium" | "Low";
+  /** GAP-028/GAP-045: the person owns it but their role cannot open its module, so they update it from My Work ("issue:R-12",
+   *  "action:RK-1:0", "ai:AI-03"; production only) */ own?: string;
 }
+/** A progress note as My Work shows it (GAP-028). */
+export interface OwnedNote { at: number; by: string; text: string }
+/** What the owner path needs, for the items the person owns in a module their role cannot open (GAP-028/GAP-045; production only). */
+export interface OwnedIssue { id: string; title: string; sev: string; status: string; dueDate: string; notes: OwnedNote[]; closure: { by: string; at: string; note: string; mine: boolean } | null }
+export interface OwnedAction { riskId: string; n: number; text: string; due: string; notes: OwnedNote[] }
+export interface OwnedAiSignal { id: string; at: number; sev: string; source: string; text: string; rec: string }
+export interface OwnedAi { id: string; name: string; purpose: string; basis: string; status: string; signals: OwnedAiSignal[] }
+export interface Owned { issues: OwnedIssue[]; actions: OwnedAction[]; ai: OwnedAi[] }
 export interface AckItem { id: string; policyId: string; title: string; ver: string }
 export interface ActionCounts { open: number; policies: number; badge: number; overdue: number; dueWeek: number; decisions: number }
-export interface Actionable { tasks: ActionItem[]; acks: AckItem[]; counts: ActionCounts; /** the person's day the counts were made for */ today: string }
+export interface Actionable { tasks: ActionItem[]; acks: AckItem[]; counts: ActionCounts; /** the person's day the counts were made for */ today: string; /** GAP-028/GAP-045 (production) */ owned?: Owned }
 
 export const KIND_LABEL: Record<ActionKind, string> = {
   issue: "Issue", action: "Treatment action", "risk-review": "Risk review", "risk-followup": "Risk", approval: "Approval", "access-request": "Access request",
-  "policy-approve": "Policy approval", "policy-publish": "Policy to publish", "policy-review": "Policy review", "evidence-request": "Evidence request", "evidence-review": "Evidence review",
+  "policy-approve": "Policy approval", "policy-publish": "Policy to publish", "policy-review": "Policy review", "evidence-request": "Evidence request", "evidence-review": "Evidence review", "ai-signal": "AI signals",
 };
 const addDays = (day: string, n: number) => new Date(Date.parse(day + "T00:00:00Z") + n * 86_400_000).toISOString().slice(0, 10);
 export const isOverdue = (t: { due: string | null }, today: string) => !!t.due && t.due < today;

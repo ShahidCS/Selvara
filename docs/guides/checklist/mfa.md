@@ -53,3 +53,5 @@ History table now shows Withdrawn / Expired and the ticket reference.
 3. With two platform super admins only, the named approver list has one entry for a super requester.
 
 **Low batch 3a (GAP-081; CONTROLS LOG-12)**: pending platform requests (MFA resets, company, billing, rates, erasure and purge requests) past their 24 hours are marked Expired and written as `approval.<kind>.expired` by "System" without anyone trying to decide them: by any platform staff request (at most once a minute on each server instance, 50 a sweep, oldest first), always before Platform approvals is listed, and by the daily job (`cron/purge`, which reports `requestsExpired`). Tests: `lowBatch3a.test.ts`, db "what ran out is recorded".
+
+**Low batch 4a (GAP-076)**: an approved admin MFA reset also removes the person's passkeys (members may now add one and use it instead of the code), so the reset leaves no second factor behind. The audit text reads "effects: authenticators, passkeys and recovery codes removed, sessions ended, person told". A platform super admin's passkeys are never removed by a reset.
