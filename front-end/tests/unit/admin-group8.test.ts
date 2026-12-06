@@ -199,8 +199,11 @@ describe("Admin Console MFA resets and sign-in blocks", () => {
     const ap = (await approvals(t.dana.cookie)).find((a) => a.kind === "mfa-reset-admin")!;
     expect(ap.block).toMatch(/named approver \(Ravi Shah\)/);
     expect((await decide(t.dana.cookie, ap.id)).status).toBe(403); // elevated, but not the named approver
+    await store.insertPasskey({ id: "pk-jordan", userId: t.jordan.id, publicKey: "x", signCount: 0, createdAt: clock, label: "Security key" }); // GAP-076
     expect((await decide(t.ravi.cookie, ap.id)).status).toBe(200);
     expect(await auth.mfaEnrolled(t.jordan.id)).toBe(false);
+    expect(await store.passkeysOf(t.jordan.id)).toEqual([]); // GAP-076: a passkey is one of their second factors, so it goes too
+    expect(log("mfa.reset.approved").find((x) => x.tenantId === null)!.target).toMatch(/effects: authenticators, passkeys and recovery codes removed/);
     expect((await call("GET", "auth/session", {}, { cookie: t.jordan.cookie })).status).toBe(401); // every session ended
     expect(log("mfa.reset.approved").some((x) => x.tenantId === ACME)).toBe(true);
   });

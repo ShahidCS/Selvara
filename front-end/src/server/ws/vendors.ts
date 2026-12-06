@@ -17,7 +17,7 @@
    once it committed, without any secret. */
 import { isLogoDataUrl, LOGO_MAX_BYTES } from "@/lib/logoImage";
 import { cleanLogo } from "../upload";
-import { MFA_RESET_TTL_H, VENDOR_CRITICAL_TTL_H, VENDOR_FINDING_SEVS, VENDOR_OUTCOMES, VENDOR_TIER_LIST, VENDOR_TIER_MONTHS, addMonthsIso, certStateOf, isoDayOf, roleBlock, vendorManageBlock, vendorScore } from "@/lib/rulesWs";
+import { MFA_RESET_TTL_H, VENDOR_CRITICAL_TTL_H, VENDOR_FINDING_SEVS, VENDOR_OUTCOMES, VENDOR_TIER_LIST, VENDOR_TIER_MONTHS, addMonthsIso, certStateOf, isoDayOf, roleBlock, vendorAnswerBlock, vendorManageBlock, vendorScore } from "@/lib/rulesWs";
 import { reasonBlock } from "@/lib/rules";
 import seed from "@/data/trustSeed.json";
 import type { Deps } from "../types";
@@ -412,15 +412,16 @@ export function vendorRoutes(h: WsHelpers) {
   });
 
   /* ----- the vendor's own view (role Vendor, through Questionnaires) ----- */
-  const mine = async (t: WsTx, id: string, me: string) => {
+  const mine = async (t: WsTx, id: string, me: Actor) => {
+    refuse(vendorAnswerBlock(me.role)); // GAP-057: the contact's role must still be Vendor, not only their user id
     const rec = (await t.get<VendorQuestionnaire>("vendor-questionnaire", str(id, 20))) ?? missing("Questionnaire");
-    if (rec.data.contactId !== me) missing("Questionnaire"); // a vendor sees only what was sent to them
+    if (rec.data.contactId !== me.id) missing("Questionnaire"); // a vendor sees only what was sent to them
     return rec;
   };
   const answer = (submit: boolean) => wsRoute(h, "questionnaires", async (d, r, c) => {
     const raw = Array.isArray(r.body.answers) ? (r.body.answers as unknown[]) : null; if (!raw) invalid("Send the answers.");
     return tx(d, c, async (t) => {
-      const rec = await mine(t, r.path[2], c.actor.id); const q = rec.data;
+      const rec = await mine(t, r.path[2], c.actor); const q = rec.data;
       if (q.status === "Submitted") invalid("This questionnaire was submitted. Your customer can reopen it if they need more.");
       const before = q.answers ?? [];
       q.answers = q.questions.map((_, i) => txt(raw![i], 4000));

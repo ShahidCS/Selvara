@@ -430,7 +430,7 @@
         },
         {
           "file": "front-end/src/server/ws/vendors.ts",
-          "find": "if (rec.data.contactId !== me) missing(\"Questionnaire\"); // a vendor sees only what was sent to them",
+          "find": "if (rec.data.contactId !== me.id) missing(\"Questionnaire\"); // a vendor sees only what was sent to them",
           "what": "a vendor answers only what was sent to them"
         },
         {

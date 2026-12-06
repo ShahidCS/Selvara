@@ -41,14 +41,15 @@ export async function completeSignIn(ticket: string, code: string, opts: { recov
     local.applyServerSession(r.roleId, r.who, r.company ?? null, undefined, r.closing ?? null); return r; // the shell then confirms the session, which also lists the companies
   });
 }
-/** Passkey step (super admins). Production: POST /auth/sign-in/passkey; the server holds the challenge and the public keys. */
-/** After the passkey, a super admin who also added an authenticator app gets the code step (`step: "mfa"`) instead of a session. */
+/** Passkey step (super admins), or a passkey used instead of the code (everyone else, GAP-076). Production: POST /auth/sign-in/passkey; the
+ *  server holds the challenge and the public keys. After the passkey, a super admin who also added an authenticator app gets the code step
+ *  (`step: "mfa"`) instead of a session. */
 export type PasskeyOutcome = SignInResult | Extract<SignInStep, { step: "mfa" }>;
 export async function completePasskey(ticket: string, p: Parameters<typeof local.completePasskey>[1]): Promise<PasskeyOutcome> {
   return mode(() => local.completePasskey(ticket, p), async () => {
-    const r = await call(() => post<PasskeyOutcome & { who?: string | null; company?: Company | null }>("/auth/sign-in/passkey", { ticket, ...p }));
+    const r = await call(() => post<PasskeyOutcome & { who?: string | null; company?: Company | null; closing?: { exportUntil: number } }>("/auth/sign-in/passkey", { ticket, ...p }));
     if ("step" in r) return r;
-    local.applyServerSession(r.roleId, r.who ?? null, r.company ?? null); return r;
+    local.applyServerSession(r.roleId, r.who ?? null, r.company ?? null, undefined, r.closing ?? null); return r; // a member may be in a closing company (GAP-077)
   });
 }
 export const requestToJoin = (input: local.JoinInput) => mode(() => local.requestToJoin(input), () => call(() => post<void>("/auth/join-requests", input)));

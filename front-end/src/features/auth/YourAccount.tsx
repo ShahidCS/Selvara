@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { CardGrid, Chip, Facts, Icon, Segmented, Empty } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
-import { getWelcome, hasRecentAuth, REAUTH_MS, SESSION_MS } from "@/lib/accountSecurity";
+import { getWelcome, hasRecentAuth, PASSKEY_NEEDS_APP, REAUTH_MS, SESSION_MS } from "@/lib/accountSecurity";
 import { LENGTH_COPY } from "@/lib/credentials";
 import { SESSION_RULES } from "@/lib/sessionEnd";
 import { roleOf } from "@/lib/rbac";
@@ -131,7 +131,8 @@ export function SecuritySection() {
         </div>
       </section>
 
-      {view.passkeyRequired || view.passkeys.length ? <Passkeys view={view} /> : null}
+      {/* GAP-076: shown to every real account; demonstration accounts have no authenticator app to fall back on, so they add no passkey */}
+      {view.demo && !view.passkeyRequired && !view.passkeys.length ? null : <Passkeys view={view} />}
 
       {view.demo ? null : <ChangePassword />}
 
@@ -235,14 +236,19 @@ function CodesFlow({ close }: { close: () => void }) {
   );
 }
 
-/** Passkeys on the account. Required for platform super admins (the last one cannot be removed). Adding or removing needs the password within 5 minutes. */
+/** Passkeys on the account. Required for platform super admins (the last one cannot be removed). For everyone else (GAP-076) a passkey may be
+ *  used instead of the authenticator code at sign-in, and the authenticator app stays required as the fallback, so adding one needs an app.
+ *  Adding or removing needs the password within 5 minutes. */
+const PASSKEY_OPTIONAL = "Optional. At sign-in you can use a passkey instead of your authenticator code: your device's fingerprint, face or PIN, or a security key. Keep your authenticator app: it stays your fallback, with your recovery codes.";
 function Passkeys({ view }: { view: auth.AccountView }) {
   const L = useLayer();
-  const add = () => L.openModal("Add a passkey", (close) => <ConfirmThen close={close} label="Add a passkey" run={async () => { await auth.addPasskey(); L.toast("Passkey added"); }} />);
-  const remove = (id: string, label: string) => L.openModal("Remove passkey", (close) => <><p style={{ margin: "0 0 10px" }}>Passkey <strong>{label}</strong> no longer signs you in once it is removed.</p><ConfirmThen close={close} label="Remove passkey" danger run={async () => { await auth.removePasskey(id); L.toast("Passkey removed"); }} /></>);
+  const needsApp = !view.passkeyRequired && !view.authenticators.length;
+  const add = () => L.openModal("Add a passkey", (close) => <ConfirmThen close={close} label="Add a passkey" run={async () => { await auth.addPasskey(); bumpData(); L.toast("Passkey added"); }} />);
+  const remove = (id: string, label: string) => L.openModal("Remove passkey", (close) => <><p style={{ margin: "0 0 10px" }}>Passkey <strong>{label}</strong> no longer signs you in once it is removed.</p><ConfirmThen close={close} label="Remove passkey" danger run={async () => { await auth.removePasskey(id); bumpData(); L.toast("Passkey removed"); }} /></>);
   return (
     <section className="card" aria-labelledby="ya-pk"><div className="c-head"><h2 id="ya-pk">Passkeys</h2>{view.passkeyRequired ? <div className="r">{view.passkeys.length ? <span className="tag">Required for your role</span> : <Chip cls="warn" icon="alert">Required, none added</Chip>}</div> : null}</div>
       <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: ".8125rem" }}>
+        {view.passkeyRequired ? null : <p style={{ margin: 0 }}>{PASSKEY_OPTIONAL}</p>}
         {view.passkeys.length ? (
           <ul style={{ listStyle: "none", margin: 0, padding: 0 }} aria-label="Passkeys">
             {view.passkeys.map((k) => (
@@ -252,8 +258,9 @@ function Passkeys({ view }: { view: auth.AccountView }) {
               </li>
             ))}
           </ul>
-        ) : <Empty compact icon="shieldcheck" title="No passkey yet">Add one now, or you will be asked at your next sign-in.</Empty>}
-        <div><button className="btn btn-secondary sm" onClick={add}>Add a passkey</button></div>
+        ) : <Empty compact icon="shieldcheck" title="No passkey yet">{view.passkeyRequired ? "Add one now, or you will be asked at your next sign-in." : "A passkey cannot be phished, unlike a code."}</Empty>}
+        {needsApp ? <p id="ya-pk-app" className="sub" style={{ margin: 0 }}>{PASSKEY_NEEDS_APP}</p> : null}
+        <div><button className="btn btn-secondary sm" onClick={add} disabled={needsApp} aria-describedby={needsApp ? "ya-pk-app" : undefined}>Add a passkey</button></div>
       </div>
     </section>
   );

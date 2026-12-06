@@ -7,7 +7,7 @@ import { approvals, whyCannotApprove } from "@/lib/approvals";
 import { riskCanEdit } from "@/lib/risk";
 import { bumpData, useApp, useData } from "@/lib/store";
 import { hasRole } from "@/lib/sod";
-import { IMPORT_KIND, decideRiskImport, withdrawRiskImport } from "@/features/risk/services/riskImport";
+import { IMPORT_KIND, decideRiskImport, noOwnerNote, withdrawRiskImport } from "@/features/risk/services/riskImport";
 import { attemptR } from "./util";
 
 export default function PendingImports() {
@@ -19,7 +19,7 @@ export default function PendingImports() {
   if (!list.length || !(riskCanEdit(role) || hasRole(role, "admin"))) return null;
   const decide = (id: string, d: "approve" | "reject") => attemptR(L, async () => {
     const res = await decideRiskImport(id, d, reasons[id] || "");
-    if (d === "approve") L.toast("Import approved: " + res.nNew + " new and " + res.nUpd + " updated risk" + (res.nNew + res.nUpd !== 1 ? "s" : ""));
+    if (d === "approve") L.toast("Import approved: " + res.nNew + " new and " + res.nUpd + " updated risk" + (res.nNew + res.nUpd !== 1 ? "s" : "") + noOwnerNote(res.nNoOwner), res.nNoOwner ? "info" : undefined);
     else L.toast("Import rejected. No risk was changed.");
     setReasons((p) => ({ ...p, [id]: "" })); bumpData();
   });

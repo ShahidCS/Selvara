@@ -7,7 +7,7 @@ import { Chip, Icon, SelectList } from "@/components/ui";
 import { bumpData } from "@/lib/store";
 import { safeFileName, validateUpload } from "@/lib/security";
 import { SodError } from "@/lib/sod";
-import { commitRiskImport } from "@/features/risk/services/riskImport";
+import { commitRiskImport, noOwnerNote } from "@/features/risk/services/riskImport";
 import { type Counts, type Parsed, compute } from "./convert";
 import { IMP_FIELDS, ImportError, LIMITS, autoMap, buildGrid, importMessage, parseCSV, readXlsx, type Grid } from "./parse";
 import { rband, riskCanEdit } from "./riskLocal";
@@ -112,10 +112,10 @@ export function ImportWizard({ L, onDone }: { L: LayerApi; onDone?: () => void }
     if (!riskCanEdit()) { L.toast("You do not have permission to import risks", false); return; }
     busy.current = true;
     try {
-      const { nNew, nUpd, staged, approvalId } = await commitRiskImport(parsed, fileName);
+      const { nNew, nUpd, staged, approvalId, nNoOwner } = await commitRiskImport(parsed, fileName);
       L.closeLayer();
       if (staged) L.toast("Import " + approvalId + " is waiting for approval by a second admin. No risk has been changed yet.", "info");
-      else L.toast("Imported " + nNew + " new" + (nUpd ? " and updated " + nUpd : "") + " risk" + (nNew + nUpd !== 1 ? "s" : ""));
+      else L.toast("Imported " + nNew + " new" + (nUpd ? " and updated " + nUpd : "") + " risk" + (nNew + nUpd !== 1 ? "s" : "") + noOwnerNote(nNoOwner), nNoOwner ? "info" : undefined);
       bumpData(); onDone?.();
     } catch (e) { busy.current = false; L.toast(e instanceof SodError ? e.message : "Import failed. Nothing was changed.", false); }
   };

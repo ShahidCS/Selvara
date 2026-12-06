@@ -2,11 +2,13 @@ import { afterEach, describe, expect, it } from "vitest";
 import { ADMIN_AUDIT } from "@/lib/adminAudit";
 import { acct, clearRecentAuth, noticesFor, resetAcct } from "@/lib/accountSecurity";
 import { resetIpGuard } from "@/lib/ipGuard";
-import { completePasskey, completeSignIn, myPasskeys, reauthenticate, removePasskey, resetMembers, resetSignInState, signOut, type SignInStep } from "@/lib/session";
+import { completePasskey, completeSignIn, finishAddPasskey, myPasskeys, reauthenticate, removePasskey, resetMembers, resetSignInState, signOut, startAddPasskey, type SignInStep } from "@/lib/session";
 import { SodError } from "@/lib/sod";
 import { appStore } from "@/lib/store";
 import { derToRaw, toB64u, verifyAssertion } from "@/lib/webauthn";
-import { firstStep, forgetSecrets } from "./signinHelper";
+import { attempt, codeFor, firstStep, forgetSecrets, realAccount } from "./signinHelper";
+import { approvals } from "@/lib/approvals";
+import { PASSKEY_NEEDS_APP } from "@/lib/accountSecurity";
 
 /* Passkeys for platform super admins. A synthetic authenticator (an ECDSA P-256 key made with WebCrypto) produces exactly what a browser returns,
    so every check the verifier makes can be exercised: type, challenge, origin, relying party, user presence and verification, signature, counter. */
@@ -39,7 +41,7 @@ async function authenticator() {
   };
 }
 const passkeyStep = (st: SignInStep) => { if (st.step !== "passkey") throw new Error("expected a passkey step, got " + st.step); return st; };
-afterEach(() => { signOut(false); forgetSecrets(); resetAcct(); resetSignInState(); resetIpGuard(false); resetMembers(); appStore.set({ role: "super" }); });
+afterEach(() => { signOut(false); forgetSecrets(); resetAcct(); resetSignInState(); resetIpGuard(false); resetMembers(); approvals.set({ list: [] }); appStore.set({ role: "super" }); });
 
 describe("passkeys for platform super admins", () => {
   it("the first sign-in adds a passkey, later sign-ins sign with it, and nothing is signed in before", async () => {
@@ -98,5 +100,37 @@ describe("passkeys for platform super admins", () => {
   it("converts DER signatures and rejects malformed ones", async () => {
     expect(() => derToRaw(new Uint8Array([1, 2, 3]))).toThrow();
     expect(await verifyAssertion({ authenticatorData: "", clientDataJSON: "", signature: "" }, { id: "x", publicKey: "x", signCount: 0, createdAt: 0, label: "" }, { challenge: "c", origin: ORIGIN, rpId: RP })).toBeNull();
+  });
+});
+
+/* GAP-076 (owner's decision "Either one"), the demonstration build: anyone but a platform super admin may add passkeys from Your account, and
+   at sign-in a passkey or the authenticator code completes the second step. The authenticator app stays required. */
+describe("GAP-076: a member's passkey instead of the code (demonstration build)", () => {
+  const ALEX = "alex.kim@company.example"; const PW = "Lantern-orbit-Quince-71";
+  const mfaStep = (st: SignInStep) => { if (st.step !== "mfa" || st.method !== "totp") throw new Error("expected the code step, got " + st.step); return st; };
+  it("a real member adds a passkey; their code step then offers it, and either the passkey or the code signs them in", async () => {
+    await realAccount("Alex Kim", ALEX, PW);
+    expect(mfaStep(await firstStep(ALEX, PW)).passkey).toBeUndefined();
+    await attempt(ALEX, PW); // signed in: the password counts as confirmed for 5 minutes
+    const auth = await authenticator();
+    finishAddPasskey(auth.register(startAddPasskey().challenge));
+    expect(myPasskeys().map((k) => k.id)).toEqual([auth.id]);
+    signOut(false);
+
+    const st = mfaStep(await firstStep(ALEX, PW));
+    expect(st.passkey).toMatchObject({ rpId: RP, allow: [auth.id] });
+    const r = await completePasskey(st.ticket, { assertion: await auth.assert(st.passkey!.challenge) });
+    expect("step" in r).toBe(false); expect(appStore.get().signedIn).toBe(true);
+    signOut(false);
+
+    const st2 = mfaStep(await firstStep(ALEX, PW));
+    await expect(completePasskey(st2.ticket, { register: auth.register(st2.passkey!.challenge) })).rejects.toThrow(/could not be verified/); // never a registration here
+    await completeSignIn(st2.ticket, await codeFor(ALEX)); // the code still works
+    expect(appStore.get().signedIn).toBe(true);
+    expect(myPasskeys()).toHaveLength(1);
+  });
+  it("a demo account has no authenticator app, so it cannot add a passkey", async () => {
+    await attempt("jordan.avery@demo.selvara.test", DEMO);
+    await expect(async () => startAddPasskey()).rejects.toThrow(PASSKEY_NEEDS_APP);
   });
 });

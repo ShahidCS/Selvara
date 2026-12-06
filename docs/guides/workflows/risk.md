@@ -245,7 +245,7 @@ Append-only through the API: every change appends a dated line with the actor's 
 
 **What does the import accept and who may import?**
 
-Company Admin, Owner and Risk Analyst. CSV or XLSX parsed in the browser (5 MB, 5,000 rows, 100 columns); the server re-validates each row: title required (500), category from the list (else Operational), treatment from the list (else Mitigate), scores clamped 1 to 5, id pattern, due date a real date 1900-2200, owner by exact unique member name, formula characters neutralised, status ignored (never closes or accepts). New ids apply at once as Open / Draft; any row that updates an existing id stages the whole file for a Company Admin other than the importer (reason, 72 h); the importer can withdraw.
+Company Admin, Owner and Risk Analyst. CSV or XLSX parsed in the browser (5 MB, 5,000 rows, 100 columns); the server re-validates each row: title required (500), category from the list (else Operational), treatment from the list (else Mitigate), scores clamped 1 to 5, id pattern, due date a real date 1900-2200, owner by exact unique member name whose role opens Risk or My Work (otherwise the owner is not set and the result and the audit entry count it, GAP-035), formula characters neutralised, status ignored (never closes or accepts). New ids apply at once as Open / Draft; any row that updates an existing id stages the whole file for a Company Admin other than the importer (reason, 72 h); the importer can withdraw.
 
 ## In the demonstration build
 
@@ -270,7 +270,7 @@ From the [gap report](../../rbac-gap-report.md):
 | GAP-032 | Medium | Fixed in v0.4.9 (#170) | 'Export selected' bypasses the audited register export |
 | GAP-033 | Low | Open | An expired acceptance leaves the risk 'Accepted' |
 | GAP-034 | Low | Open | Recorded accepting authority is a free label |
-| GAP-035 | Low | Open | Import assigns owners without the role check used elsewhere |
+| GAP-035 | Low | Fixed in Unreleased (Low batch 4a: import owners need a role that can work on risks) | Import assigns owners without the role check used elsewhere |
 | GAP-036 | Low | Fixed in v0.4.17 (#223) | SOD matrix names analyst/admin as importers; owners can import too |
 | GAP-094 | High | Fixed in v0.4.12 (#197, #198) | A risk import updated risks past the first 5,000 without the second admin |
 | GAP-095 | Medium | Fixed in v0.4.12 (#197, #198) | A pending Board acceptance was cancelled when 200 newer requests existed |
