@@ -81,7 +81,7 @@ export function IssueDetail({ id }: { id: string }) {
                 {writeWhy ? <p className="field help" style={{ margin: "8px 0 0" }} role="note">{writeWhy}</p> : null}
               </div></div>
 
-            {/* GAP-028: the owner's progress notes from My Work (production; their role cannot open Issues), newest first */}
+            {/* GAP-028: the owner's progress notes from My Work (their role cannot open Issues), newest first */}
             {Array.isArray(i.notes) && i.notes.length ? (
               <div className="card" data-testid="issue-progress-notes"><div className="c-head"><h2>Progress notes</h2><span className="sub">From the owner, in My Work</span></div><div className="c-body">
                 <ol aria-label="Progress notes, newest first" style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 8 }}>

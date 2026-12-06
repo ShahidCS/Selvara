@@ -8,7 +8,7 @@
     "/ws/work?tab=security, /ws/work/security (redirect to /auth/security, WS1)",
     "/ws/work?tab=delegation, /ws/work/delegation (redirect to /auth/delegation, WS1)"
   ],
-  "purpose": "The signed-in person's own page. WS9 (owner decision D12): one list of what is waiting for them, served by GET ws/data/actionable and read by the header, the summary cards, My tasks, the header's approvals pill and the sidebar badge: issues assigned to them, their open risk treatment actions, the reviews and approvals they can decide now (also by delegation; each access request on its own), evidence requests assigned to them (WS4) and evidence reviews assigned to them; published policies to acknowledge are a separate count; the badge is both. My tasks is sorted by due date with the overdue first. WS4: a request's own page (/ws/work/ER-n) lets its assignee upload and submit, and its requester reassign or cancel. Two tabs, Tasks and Policies (WS1: account security and delegation moved to Settings › Your account; their old links redirect there). My tasks has a link \"Away? Delegate your approvals\" for admins and owners. WS6: \"Read & acknowledge\" opens the policy viewer (the approved version, its owner and approval date); Acknowledge and \"Raise a concern\" open once the text has been read to its end, and the server records an acknowledgement only for the version and content hash it served to the person. My remarks (Tasks tab) lists the person's remarks and concerns with their status and the owner's answers. Also \"Request access\" and \"Request a new vendor\". Low batch 4b (GAP-028, GAP-045; production): what the person owns in a module their role cannot open has an Update button in My tasks (AI systems also in a Your AI systems card). It opens a dialog to add progress notes, propose an issue's closure (someone else verifies it) or withdraw that proposal, mark their treatment action done, edit their AI system's name, purpose and basis, and triage its signals. Everything else stays with roles that open the module.",
+  "purpose": "The signed-in person's own page. WS9 (owner decision D12): one list of what is waiting for them, served by GET ws/data/actionable and read by the header, the summary cards, My tasks, the header's approvals pill and the sidebar badge: issues assigned to them, their open risk treatment actions, the reviews and approvals they can decide now (also by delegation; each access request on its own), evidence requests assigned to them (WS4) and evidence reviews assigned to them; published policies to acknowledge are a separate count; the badge is both. My tasks is sorted by due date with the overdue first. WS4: a request's own page (/ws/work/ER-n) lets its assignee upload and submit, and its requester reassign or cancel. Two tabs, Tasks and Policies (WS1: account security and delegation moved to Settings › Your account; their old links redirect there). My tasks has a link \"Away? Delegate your approvals\" for admins and owners. WS6: \"Read & acknowledge\" opens the policy viewer (the approved version, its owner and approval date); Acknowledge and \"Raise a concern\" open once the text has been read to its end, and the server records an acknowledgement only for the version and content hash it served to the person. My remarks (Tasks tab) lists the person's remarks and concerns with their status and the owner's answers. Also \"Request access\" and \"Request a new vendor\". Low batch 4b (GAP-028, GAP-045; in production and, since the owner decision of 2026-12-06, the demonstration): what the person owns in a module their role cannot open has an Update button in My tasks (AI systems also in a Your AI systems card). It opens a dialog to add progress notes, propose an issue's closure (someone else verifies it) or withdraw that proposal, mark their treatment action done, edit their AI system's name, purpose and basis, and triage its signals. Everything else stays with roles that open the module.",
   "objects": [
     {
       "name": "Work item (computed)",
@@ -149,7 +149,7 @@
     "The demonstration shows seeded reviews and remarks; production shows server-computed items.",
     "WS6: in the demonstration the record of what was shown to whom, the remarks and concerns and the private decision drafts live in browser memory and compare people by name; production stores them on the server (ws_records) and compares user ids.",
     "Demo vendor requests live in browser memory and compare people by name; production stores them and compares user ids.",
-    "The demonstration has no owner path (Low batch 4b): items in modules the role cannot open are listed without Update, and there is no Your AI systems card."
+    "The owner path (Low batch 4b) works in the demonstration too (owner decision 2026-12-06): the same dialogs and the server's rules on the demo data in browser memory, with the owner matched by name; production compares user ids. A closure the owner proposes is not listed in the verifier's My Work in the demonstration; the verifier finds it on the issue's page."
   ],
   "actions": [
     {
@@ -667,8 +667,8 @@
       "notes": {
         "admin": "Refused (\"You can open Issues: update it there.\"): admins open every module and update records there.",
         "owner": "As admin.",
-        "analyst": "Production only (Low batch 4b): an AI system they own (AI governance is closed to them): name, purpose, basis and signal triage. Their issues and treatment actions open in Issues and Risk.",
-        "employee": "Production only (Low batch 4b): their issues (progress notes, closure proposal or its withdrawal), treatment actions (notes, done) and AI systems (description, signals). Another person's record answers 404 and an archived system is read-only.",
+        "analyst": "Low batch 4b (in the demonstration too, owner decision 2026-12-06): an AI system they own (AI governance is closed to them): name, purpose, basis and signal triage. Their issues and treatment actions open in Issues and Risk.",
+        "employee": "Low batch 4b (in the demonstration too, owner decision 2026-12-06): their issues (progress notes, closure proposal or its withdrawal), treatment actions (notes, done) and AI systems (description, signals). Another person's record is not found (404 in production) and an archived system is read-only.",
         "auditor": "No My Work (403)."
       },
       "sources": [
@@ -691,6 +691,21 @@
           "file": "front-end/src/features/work/OwnedDialogs.tsx",
           "find": "export function openOwned(",
           "what": "the dialogs"
+        },
+        {
+          "file": "front-end/src/features/work/services/owned.ts",
+          "find": "API_ON ? wsPost(`/ws/work/owned/issues/${seg(id)}/notes`, { text }) : demo(() => addIssueNoteDemo(id, text));",
+          "what": "one service call per change: the server in production, the demo store in the demonstration"
+        },
+        {
+          "file": "front-end/src/features/work/services/ownedDemo.ts",
+          "find": "function ownerFor(mod: keyof typeof WHERE): Actor {",
+          "what": "the demonstration: the same rules (only the owner, only when the role cannot open the module)"
+        },
+        {
+          "file": "front-end/src/lib/approvalsWaiting.ts",
+          "find": "const owned: Owned = { issues: [], actions: [], ai: [] };",
+          "what": "the demonstration: what they own"
         }
       ]
     }
