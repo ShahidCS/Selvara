@@ -32,6 +32,7 @@ export interface WsMember { id: string; name: string; role: string; /** the sign
 /** Group 4 data the screens read beside DATA: the vendor's contacts and questionnaires, what was sent to a Vendor-role member, the Trust
  *  Center's public page and the incident history. */
 export interface WsVendorQ { id: string; vendorId: string; vendor: string; contact: string; contactId: string; customer: string; questions: { q: string; required: boolean }[]; answers: string[]; status: string; sentBy: string; at: string; submittedAt?: string; note?: string;
+  /** GAP-047: cancelled by an admin or owner, with a reason. */ cancelledBy?: string; cancelledAt?: string; cancelReason?: string;
   /** Sent by email and answered in the standalone vendor portal (group 8b). */
   portal?: { email: string; due: string; expiresAt: number; linkLive: boolean; version: number; clarify: string[]; history: { version: number; at: number }[];
     readiness: { unanswered: number; noEvidence: number; clar: number; ready: boolean }; items: Record<string, { answer: string; comment: string; file: { name: string; /** WS2 */ can?: import("@/lib/fileAccess").FileCan } | null }> } }

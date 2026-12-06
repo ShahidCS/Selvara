@@ -9,7 +9,9 @@
    requester is told; for a Critical vendor the admin or owner who starts the approval is its first approver and a second, different
    person completes it (SOD_MATRIX: "Critical needs a second approver"; the demonstration needed three people). "Send questionnaire" sends the company's vendor questionnaire to a member with the Vendor role (the vendor's contact);
    they answer it in their own workspace, and it locks when submitted until an admin or owner reopens it with a note. People are compared by
-   user id.
+   user id. GAP-047 (owner's decision): an admin or owner cancels a questionnaire still waiting for answers (a reason; it stays on record as
+   Cancelled and another can be sent) or gives it another contact before it is submitted (another Vendor-role member, or by email another work
+   address with a new link while the earlier one stops).
    A vendor portal contact who lost both their authenticator app and their recovery codes: a company admin asks to reset it (the contact's
    address as the company holds it, a reason, the password confirmed), and a different admin or owner approves it, also with the password
    confirmed (four-eyes `vendor.portal.mfa-reset`; never the requester). The approval empties the contact's authenticator record in the same
@@ -51,8 +53,11 @@ export interface Vendor {
 }
 export interface VendorQuestionnaire {
   id: string; vendorId: string; vendor: string; contact: string; contactId: string; customer: string; questions: { q: string; required: boolean }[]; answers: string[];
-  status: "Sent" | "Submitted" | "Reopened"; sentBy: string; sentById: string; at: string; submittedAt?: string; note?: string;
+  status: "Sent" | "Submitted" | "Reopened" | "Cancelled"; sentBy: string; sentById: string; at: string; submittedAt?: string; note?: string;
+  /** GAP-047: an open questionnaire cancelled by an admin or owner (kept, never deleted), with who, when and why. */ cancelledBy?: string; cancelledAt?: string; cancelReason?: string;
 }
+/** GAP-047: a questionnaire still waiting for the contact's answers (it can be cancelled or given another contact). */
+export const OPEN_Q: readonly VendorQuestionnaire["status"][] = ["Sent", "Reopened"];
 export const VENDOR_MFA_RESET = "vendor.portal.mfa-reset";
 export const VENDOR_KINDS = ["vendor.request.critical", "vendor.gate", "vendor.tier", "vendor.waiver", VENDOR_MFA_RESET];
 /** The questionnaires this company sent to a portal contact's address (how the company holds the contact). Paging phase 1b: every one, read
@@ -63,7 +68,7 @@ const portalQs = async (t: WsTx, email: string) => {
   return out;
 };
 /** Whether a questionnaire is already waiting for this vendor's answers (paging phase 1b: every questionnaire of the vendor). */
-const waitingFor = (t: WsTx, vendorId: string) => t.exists("vendor-questionnaire", { vendorId, status: { not: "Submitted" } });
+const waitingFor = (t: WsTx, vendorId: string) => t.exists("vendor-questionnaire", { vendorId, status: { in: [...OPEN_Q] } }); // GAP-047: a cancelled one waits for nothing
 /** The company's vendor portal contacts (admins and owners): their vendors, whether an authenticator app is set up, and a pending reset. */
 async function portalContacts(t: WsTx, pending: { kind: string; id: string; payload: Record<string, unknown> }[]) {
   const by = new Map<string, Set<string>>();
@@ -357,7 +362,9 @@ export function vendorRoutes(h: WsHelpers) {
       const rec = (await t.get<PortalQuestionnaire>("vendor-questionnaire", str(r.path[2], 20))) ?? missing("Questionnaire"); const p = rec.data.portal;
       if (!p) invalid("This questionnaire was sent to a member, not by email.");
       if (rec.data.status === "Submitted") invalid("This questionnaire was submitted. Ask for a clarification instead.");
+      if (rec.data.status === "Cancelled") invalid("This questionnaire was cancelled.");
       const fresh = newPortal(p!.email, p!.due, t.now); p!.tokenHash = fresh.portal.tokenHash; p!.expiresAt = fresh.portal.expiresAt; p!.fails = 0; p!.dead = false;
+      delete p!.linkUsed; // GAP-054: the new link starts a sign-in (a reopened questionnaire's link was used for the submission)
       await t.update("vendor-questionnaire", rec.id, rec.data, rec.version);
       await t.audit("vendor.portal.link_sent", `${rec.data.vendor} (${rec.id}) to ${p!.email}`, "Vendor");
       return { q: rec.data, token: fresh.token };
@@ -378,6 +385,7 @@ export function vendorRoutes(h: WsHelpers) {
         if (!ids.length) invalid("Choose the questions that need a clarification.");
         p.clarify = [...new Set(ids)]; p.clarifyNote = note; p.base = Object.fromEntries(p.clarify.map((id) => [id, { ...p.items[id] }]));
         const fresh = newPortal(p.email, p.due, t.now); p.tokenHash = fresh.portal.tokenHash; p.expiresAt = fresh.portal.expiresAt; p.fails = 0; p.dead = false; token = fresh.token;
+        delete p.linkUsed; // GAP-054: the clarification link starts a new sign-in (the submission's own link stays refused: its token is replaced)
       }
       rec.data.status = "Reopened"; rec.data.note = note; await t.update("vendor-questionnaire", rec.id, rec.data, rec.version);
       await t.audit("vendor.questionnaire.reopened", `${rec.data.vendor} (${rec.id}): ${note.slice(0, 200)}${p ? `; questions ${p.clarify.join(", ")}` : ""}`, "Vendor");
@@ -386,6 +394,61 @@ export function vendorRoutes(h: WsHelpers) {
     });
     const emailed = out.token ? (await mailPortal(d, r, c.actor, out.q, out.token, true)).sent : undefined;
     return ok({ ok: true, emailed });
+  });
+
+  /** GAP-047: cancels a questionnaire still waiting for answers (Sent, or Reopened for a clarification), with a reason, so the company can send
+   *  another. The record stays (never deleted), marked Cancelled with who, when and why. A portal link stops working at once, and so does an
+   *  open portal session (it opens only a questionnaire whose link is live); a member contact no longer sees it in Questionnaires. */
+  const cancelQ = wsRoute(h, "vendors", async (d, r, c) => {
+    refuse(vendorManageBlock(c.actor.role));
+    const reason = txt(r.body.reason, 300); const bad = reasonBlock(reason); if (bad) invalid(bad);
+    return tx(d, c, async (t) => {
+      const rec = (await t.get<PortalQuestionnaire>("vendor-questionnaire", str(r.path[2], 20))) ?? missing("Questionnaire"); const q = rec.data;
+      if (!OPEN_Q.includes(q.status)) invalid(q.status === "Cancelled" ? "This questionnaire was already cancelled." : "A submitted questionnaire stays on record. Only one still waiting for answers can be cancelled.");
+      const was = q.status;
+      q.status = "Cancelled"; q.cancelledBy = t.actor.name; q.cancelledAt = day(t.now); q.cancelReason = reason;
+      if (q.portal) { q.portal.dead = true; delete q.portal.linkUsed; }
+      await t.update("vendor-questionnaire", rec.id, q, rec.version);
+      await t.audit("vendor.questionnaire.cancelled", `${q.vendor} (${rec.id}), ${was === "Reopened" ? "reopened for clarification" : "waiting for answers"}, sent to ${q.contact}; reason: ${reason}`, "Vendor");
+      if (!q.portal && q.contactId) await t.notify(q.contactId, `${c.actor.name} cancelled the security questionnaire for ${q.vendor}.`);
+      return ok({ ok: true, name: q.vendor });
+    });
+  });
+  /** GAP-047 (owner's decision: both): gives a questionnaire still waiting for answers another contact. By email: the new work address gets a
+   *  new link and the old link stops working (the earlier contact's open portal session too: a session opens only the questionnaire of its own
+   *  address); draft answers stay for the new contact. To a member: another member with the Vendor role; the earlier contact no longer sees it.
+   *  The way it was sent stays (email stays email, a member stays a member). */
+  const contactQ = wsRoute(h, "vendors", async (d, r, c) => {
+    refuse(vendorManageBlock(c.actor.role));
+    const ms = await membersOf(d, c.actor); // read before the unit of work (connGuard.ts)
+    const email = str(r.body.email, 254).toLowerCase(); const contactId = str(r.body.contactId, 100);
+    const out = await tx(d, c, async (t) => {
+      const rec = (await t.get<PortalQuestionnaire>("vendor-questionnaire", str(r.path[2], 20))) ?? missing("Questionnaire"); const q = rec.data;
+      if (!OPEN_Q.includes(q.status)) invalid(q.status === "Cancelled" ? "This questionnaire was cancelled." : "This questionnaire was submitted. Its contact can no longer change.");
+      const was = q.contact; const p = q.portal;
+      if (p) {
+        if (!mailConfigured(d)) invalid("Email is not set up yet.");
+        if (!isEmail(email)) invalid("This questionnaire was sent by email. Enter the new contact's work email.");
+        const block = workEmailBlock(email); if (block) invalid(block);
+        if (email === p.email) invalid("That is already the contact's address. Use Send a new link instead.");
+        const fresh = newPortal(email, p.due, t.now);
+        p.email = email; p.tokenHash = fresh.portal.tokenHash; p.expiresAt = fresh.portal.expiresAt; p.fails = 0; p.dead = false; delete p.linkUsed; q.contact = email;
+        await t.update("vendor-questionnaire", rec.id, q, rec.version);
+        await t.audit("vendor.questionnaire.contact_changed", `${q.vendor} (${rec.id}): ${was} → ${email}; a new link was sent to the new address and the earlier link no longer works`, "Vendor");
+        return { q, token: fresh.token };
+      }
+      const next = ms.find((m) => m.id === contactId && m.role === "vendor");
+      if (!next) invalid("This questionnaire was sent to a member. Choose another member with the Vendor role.");
+      if (next!.id === q.contactId) invalid("That member is already the contact.");
+      const before = q.contactId; q.contact = next!.name; q.contactId = next!.id;
+      await t.update("vendor-questionnaire", rec.id, q, rec.version);
+      await t.audit("vendor.questionnaire.contact_changed", `${q.vendor} (${rec.id}): ${was} → ${next!.name}; the earlier contact no longer sees it`, "Vendor");
+      await t.notify(next!.id, `${c.actor.name} asked you to answer the security questionnaire for ${q.vendor}.`);
+      if (before && before !== next!.id) await t.notify(before, `${c.actor.name} gave the security questionnaire for ${q.vendor} to another contact.`);
+      return { q, token: "" };
+    });
+    const emailed = out.token ? (await mailPortal(d, r, c.actor, out.q, out.token, out.q.status === "Reopened")).sent : undefined;
+    return ok({ ok: true, contact: out.q.contact, emailed });
   });
 
   /** Asks to reset a vendor portal contact's authenticator app (company admins; the password confirmed). A different admin or owner approves. */
@@ -422,6 +485,7 @@ export function vendorRoutes(h: WsHelpers) {
     const raw = Array.isArray(r.body.answers) ? (r.body.answers as unknown[]) : null; if (!raw) invalid("Send the answers.");
     return tx(d, c, async (t) => {
       const rec = await mine(t, r.path[2], c.actor); const q = rec.data;
+      if (q.status === "Cancelled") invalid("Your customer cancelled this questionnaire."); // GAP-047
       if (q.status === "Submitted") invalid("This questionnaire was submitted. Your customer can reopen it if they need more.");
       const before = q.answers ?? [];
       q.answers = q.questions.map((_, i) => txt(raw![i], 4000));
@@ -444,6 +508,7 @@ export function vendorRoutes(h: WsHelpers) {
     "POST ws/vendors/:id/gate": gate, "POST ws/vendors/:id/certificates": cert, "POST ws/vendors/:id/waivers": waiver, "POST ws/vendors/:id/findings": finding,
     "POST ws/vendors/:id/findings/:fid/close": closeFinding, "POST ws/vendors/:id/reassessments": reassess, "POST ws/vendors/:id/tier": tier, "POST ws/vendors/:id/logo": logo, "POST ws/vendors/:id/questionnaire": sendQ,
     "POST ws/vendor-questionnaires/:id/reopen": reopenQ, "POST ws/vendors/:id/questionnaire/email": sendQByEmail, "POST ws/vendor-questionnaires/:id/link": portalRelink,
+    "POST ws/vendor-questionnaires/:id/cancel": cancelQ, "POST ws/vendor-questionnaires/:id/contact": contactQ,
 "POST ws/vendor-contacts/mfa-reset": contactMfaReset,
     "POST ws/vendor-questionnaires/:id/answers": answer(false), "POST ws/vendor-questionnaires/:id/submit": answer(true),
   };

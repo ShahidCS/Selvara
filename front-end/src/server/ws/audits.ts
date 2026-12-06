@@ -3,7 +3,7 @@
    external auditor (a member with the Auditor role) works only on the engagements they are assigned to, while their access is live: they raise
    information requests, draft findings and close requests. Deliberate differences from the demonstration, decided for production:
    - Auditor access names a person (a member with the Auditor role) and a period, and ends by itself on its last day; it cannot be granted on a
-     completed engagement. An auditor sees only the engagements assigned to them while access is live, never other firms' engagements.
+     completed engagement. Management may revoke it earlier with a reason without completing the engagement (GAP-024), and grant it again. An auditor sees only the engagements assigned to them while access is live, never other firms' engagements.
    - Every path to Complete applies the same rules: no drafted finding waiting for a decision, no information request still open (an answered
      one is closed with the engagement), and a reason when findings or requests remain open. A completed engagement is locked.
    - Accepting a finding creates a real issue (owner, real due date, linked to the finding) in the same unit of work.
@@ -62,7 +62,7 @@ interface Ir { id: string; item: string; by: string; byId: string; at: string; s
 /** GAP-071: the period of the company audit log a Company Admin shared with the engagement: calendar days where they were, and the instants
  *  they cover (from the start of `from` to the end of `to`). */
 interface LogShare { from: string; to: string; fromAt: number; toAt: number; by: string; at: string }
-interface Access { status: "none" | "granted" | "ended"; auditorId?: string; auditor?: string; from?: string; fromAt?: string; until?: string; /** EDGE-16: the UTC instant the last day ends where it was chosen */ untilAt?: number; grantedBy?: string; endedBy?: string; endedAt?: string; endedAtStamp?: string }
+interface Access { status: "none" | "granted" | "ended"; auditorId?: string; auditor?: string; from?: string; fromAt?: string; until?: string; /** EDGE-16: the UTC instant the last day ends where it was chosen */ untilAt?: number; grantedBy?: string; endedBy?: string; endedAt?: string; endedAtStamp?: string; /** GAP-024: access was revoked before the engagement was complete, and why */ revokeReason?: string }
 export interface Audit {
   id: string; name: string; fw: string; auditor: string; lead: string; stage: string; scope: string; period: string; progress: number; opened: string;
   pbc: Pbc[]; tests: unknown[]; findings: Finding[]; irs: Ir[]; access: Access; populationsFrozen: boolean; frozenAt?: string; frozenBy?: string; createdBy: string; createdById: string; closeReason?: string;
@@ -295,6 +295,19 @@ export function auditRoutes(h: WsHelpers) {
     return { snapshots: a.sharedSnapshots };
   });
   const end = manage(async (_d, t, rec, b) => { if (rec.data.access.status !== "granted") invalid("Auditor access is not granted."); await complete(t, rec, txt(b.reason, 500), "complete and end auditor access"); return {}; });
+  /** GAP-024: management ends the auditor's access now, with a reason, without completing the engagement. Drafted findings and open
+   *  information requests stay for management to decide; the engagement keeps its stage and can be given auditor access again later (the
+   *  same auditor or another). The auditor is told that their access ended, not why. */
+  const revoke = manage(async (_d, t, rec, b) => {
+    const a = rec.data; if (a.access.status !== "granted") invalid("Auditor access is not granted.");
+    const reason = txt(b.reason, 500); if (reason.length < 10) invalid("A reason for revoking auditor access of at least 10 characters is required.");
+    const day = isoDayOf(t.now);
+    Object.assign(a.access, { status: "ended", endedBy: t.actor.name, endedAt: day, endedAtStamp: stamp(t.now), revokeReason: reason });
+    a.period = `Access ${a.access.from} to ${day}, revoked`; await save(t, rec);
+    await t.audit("audit.auditor.access.revoked", `${a.id} ${a.name}: ${a.access.auditor} (granted until ${a.access.until}) by ${t.actor.name}; the engagement stays at ${a.stage}; reason: ${reason}`, "Audit");
+    if (a.access.auditorId) await t.notify(a.access.auditorId, `${t.actor.name} ended your auditor access to ${a.name}.`);
+    return { stage: a.stage };
+  });
   const freeze = manage(async (_d, t, rec) => {
     const a = rec.data; if (a.populationsFrozen) invalid("Populations are already frozen.");
     a.populationsFrozen = true; a.frozenAt = new Date(t.now).toISOString(); a.frozenBy = t.actor.name; await save(t, rec);
@@ -562,7 +575,7 @@ export function auditRoutes(h: WsHelpers) {
 
   return {
     "GET ws/data/audits": data, "POST ws/audits": create,
-    "POST ws/audits/:id/auditor-access": grant, "POST ws/audits/:id/shared": share, "POST ws/audits/:id/snapshots": shareSnapshot, "POST ws/audits/:id/auditor-access/end": end, "POST ws/audits/:id/populations/freeze": freeze,
+    "POST ws/audits/:id/auditor-access": grant, "POST ws/audits/:id/shared": share, "POST ws/audits/:id/snapshots": shareSnapshot, "POST ws/audits/:id/auditor-access/end": end, "POST ws/audits/:id/auditor-access/revoke": revoke, "POST ws/audits/:id/populations/freeze": freeze,
     "POST ws/audits/:id/advance": advance, "POST ws/audits/:id/stage/undo": undoAdvance, "POST ws/audits/:id/pbc": addPbc, "POST ws/audits/:id/pbc/:pid/advance": advancePbc,
     "POST ws/audits/:id/findings": draft, "POST ws/audits/:id/findings/:fid/issue": promote, "POST ws/audits/:id/findings/:fid/reject": reject,
     "POST ws/audits/:id/information-requests": raiseIr, "POST ws/audits/:id/information-requests/:rid/respond": respond, "POST ws/audits/:id/information-requests/:rid/close": closeIr,

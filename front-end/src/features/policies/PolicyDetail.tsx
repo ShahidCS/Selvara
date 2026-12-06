@@ -12,7 +12,7 @@ import { FeedbackItem, openFeedbackReply, openPolicyReader, openPolicyViewer, ty
 import { feedbackOnPolicy } from "@/services/policyReading";
 import type { PolicyReading } from "@/lib/policyReading";
 import * as svc from "@/features/policies/services/policies";
-import { ReassignForm, SubmitForm, VER_ICON, VER_TONE, Why, openMapControl, reasonModal } from "./PolicyLayers";
+import { ChangeApproverForm, ReassignForm, SubmitForm, VER_ICON, VER_TONE, Why, openMapControl, reasonModal } from "./PolicyLayers";
 import { RecordTabs } from "@/components/kit/ActivityPanel";
 import { stampsOf } from "@/services/activity";
 
@@ -112,6 +112,7 @@ export function PolicyDetail({ id }: { id: string }) {
                       ...(work?.status === "In review" ? [{ label: "Reject", icon: "x", why: rejWhy, run: () => review("reject") }] : []),
                       ...(work?.status === "In review" ? [{ label: "Withdraw", icon: "back", why: svc.isPolicyOwner(p) ? null : "Only the policy owner can withdraw.", run: () => reasonModal(L, "Withdraw from review", { label: "Reason", min: 10, confirm: "Withdraw", run: async (r) => { await svc.returnToDraft(id, r); return "Withdrawn to draft"; } }) }] : []),
                       { label: "Emergency publish", icon: "alert", why: emWhy, cls: "btn-danger", run: () => reasonModal(L, "Emergency change", { label: "Emergency justification", min: 20, confirm: "Publish now (creates exception)", danger: true, run: async (r) => { const x = await svc.emergencyPublish(id, r); return `Published. Retrospective approval due by ${x.dueBy}`; } }) },
+                      ...(work?.status === "Approved" ? [{ label: "Change approver", icon: "user", why: svc.whyCannotChangeApprover(p), run: () => L.openModal("Change approver", <ChangeApproverForm id={id} L={L} />) }] : []),
                       { label: "Reassign owner", icon: "user", why: svc.whyCannotReassign(p), run: () => L.openModal("Reassign owner", <ReassignForm id={id} L={L} />) },
                     ];
                     const avail = acts.filter((x) => !x.why), blocked = acts.filter((x) => x.why);

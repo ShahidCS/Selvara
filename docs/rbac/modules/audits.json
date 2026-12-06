@@ -160,6 +160,12 @@
       "by": "System (swept on the next audits request)"
     },
     {
+      "from": "Access granted (any stage before Complete)",
+      "to": "Access ended (revoked); the engagement keeps its stage",
+      "action": "Revoke auditor access (reason of 10+ characters)",
+      "by": "Company Admin or Owner (GAP-024)"
+    },
+    {
       "from": "Finding Draft",
       "to": "Open (issue created)",
       "action": "Accept into issue",
@@ -240,6 +246,11 @@
       "channel": "in-app"
     },
     {
+      "trigger": "Auditor access revoked",
+      "recipients": "the auditor (that it ended, not why)",
+      "channel": "in-app"
+    },
+    {
       "trigger": "Record shared or unshared while access is live",
       "recipients": "the auditor",
       "channel": "in-app"
@@ -290,6 +301,11 @@
       "event": "audit.auditor.access.ended",
       "when": "completed while access was live",
       "fields": "actor, time, target with reason and how"
+    },
+    {
+      "event": "audit.auditor.access.revoked",
+      "when": "access revoked without completing the engagement (GAP-024)",
+      "fields": "actor, time, target with auditor, granted-until date, the stage it stays at and the reason, <IP>"
     },
     {
       "event": "audit.shared.added / audit.shared.removed",
@@ -363,7 +379,7 @@
     },
     {
       "case": "Record reassigned",
-      "behaviour": "No route reassigns an engagement, its lead or a PBC owner. A live grant cannot move to another auditor (\"Auditor access is already granted\"); ending it completes and locks the engagement. After access expires on its own (engagement not complete) management can grant it again, to the same or another auditor."
+      "behaviour": "No route reassigns an engagement, its lead or a PBC owner. A live grant cannot move to another auditor (\"Auditor access is already granted\"). Management revokes it with a reason without completing the engagement (GAP-024) and then grants it to another auditor; after access expires or is revoked (engagement not complete) it can be granted again, to the same or another auditor."
     },
     {
       "case": "Plan limit reached",
@@ -980,7 +996,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "One active member with the Auditor role; end date a real day, not past, at most 180 days ahead; not while already granted; not on a completed engagement.",
+        "admin": "One active member with the Auditor role; end date a real day, not past, at most 180 days ahead; not while already granted (again after a revocation or expiry); not on a completed engagement.",
         "owner": "As admin."
       },
       "sources": [
@@ -1003,6 +1019,37 @@
           "file": "front-end/src/server/ws/audits.ts",
           "find": "const ACCESS_MAX_DAYS = 180;",
           "what": "180-day maximum"
+        }
+      ]
+    },
+    {
+      "action": "Revoke auditor access",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "While access is granted and the engagement is not complete, with a reason of 10+ characters. Access ends at once; the engagement keeps its stage and is not completed; drafted findings and open information requests stay for management; access can be granted again (GAP-024).",
+        "owner": "As admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "\"POST ws/audits/:id/auditor-access/revoke\": revoke",
+          "what": "revoke route"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "if (a.access.auditorId) await t.notify(a.access.auditorId, `${t.actor.name} ended your auditor access to ${a.name}.`);",
+          "what": "the auditor is told, without the reason"
         }
       ]
     },
@@ -1552,21 +1599,37 @@
       "id": "GAP-024",
       "title": "Auditor access cannot be ended without completing the engagement",
       "category": "Not implemented",
-      "description": "The only way to end a live grant early is \"Complete & end auditor access\", which completes and locks the engagement and is refused while drafted findings or open information requests exist (items the auditor can keep creating). Management must clear them first, or remove the person in Team.",
+      "description": "Before this fix: The only way to end a live grant early is \"Complete & end auditor access\", which completes and locks the engagement and is refused while drafted findings or open information requests exist (items the auditor can keep creating). Management must clear them first, or remove the person in Team.",
       "evidence": [
         {
           "file": "front-end/src/server/ws/audits.ts",
-          "find": "await complete(t, rec, txt(b.reason, 500), \"complete and end auditor access\")",
-          "what": "ending access = completing"
+          "find": "\"POST ws/audits/:id/auditor-access/revoke\": revoke",
+          "what": "the revoke route (management, manageBlock)"
         },
         {
           "file": "front-end/src/server/ws/audits.ts",
-          "find": "const why = whyCannotComplete(a); if (why) invalid(why);",
-          "what": "blocked by pending items"
+          "find": "if (reason.length < 10) invalid(\"A reason for revoking auditor access of at least 10 characters is required.\");",
+          "what": "a reason of 10+ characters"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "Object.assign(a.access, { status: \"ended\", endedBy: t.actor.name, endedAt: day, endedAtStamp: stamp(t.now), revokeReason: reason });",
+          "what": "access ends now; the engagement keeps its stage and is not completed"
+        },
+        {
+          "file": "front-end/src/server/ws/audits.ts",
+          "find": "await t.audit(\"audit.auditor.access.revoked\",",
+          "what": "audited with the reason"
+        },
+        {
+          "file": "front-end/src/features/audits/AuditDetail.tsx",
+          "find": "onClick={revoke}><Icon name=\"x\" />Revoke auditor access</button>",
+          "what": "Revoke auditor access on the engagement page"
         }
       ],
       "risk": "L",
-      "recommendation": "Add a separate \"Revoke auditor access\" action (reason, audited, immediate) that does not complete the engagement."
+      "recommendation": "Decided (gap report's recommendation): a separate \"Revoke auditor access\" (reason of 10+ characters, audited, immediate) that does not complete the engagement. Drafted findings and open requests stay for management; access can be granted again.",
+      "fixed": "Unreleased (Low batch 6b: an admin names another approver for an approved policy, auditor access revoked without completing the engagement)"
     },
     {
       "id": "GAP-025",

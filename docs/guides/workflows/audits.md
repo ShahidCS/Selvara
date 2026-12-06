@@ -103,18 +103,20 @@ stateDiagram-v2
     state "Any stage with live access" as s9
     state "Access granted" as s10
     state "Access ended" as s11
-    state "Finding Draft" as s12
-    state "Open (issue created)" as s13
-    state "Rejected" as s14
-    state "Finding Open" as s15
-    state "Closed" as s16
-    state "Finding Closed" as s17
-    state "Open" as s18
-    state "IR Open" as s19
-    state "Answered" as s20
-    state "IR Open or Answered" as s21
-    state "PBC Requested" as s22
-    state "Outstanding → Received → Requested" as s23
+    state "Access granted (any stage before Complete)" as s12
+    state "Access ended (revoked), the engagement keeps its stage" as s13
+    state "Finding Draft" as s14
+    state "Open (issue created)" as s15
+    state "Rejected" as s16
+    state "Finding Open" as s17
+    state "Closed" as s18
+    state "Finding Closed" as s19
+    state "Open" as s20
+    state "IR Open" as s21
+    state "Answered" as s22
+    state "IR Open or Answered" as s23
+    state "PBC Requested" as s24
+    state "Outstanding → Received → Requested" as s25
     s0 --> s1 : Advance stage, or Grant auditor access (Company Admin or Owner)
     s1 --> s2 : Advance stage (Company Admin or Owner)
     s1 --> s7 : Undo stage move (latest move only) (the Company Admin or Owner who made that move, never back t…)
@@ -122,13 +124,14 @@ stateDiagram-v2
     s8 --> s3 : Complete engagement (Company Admin or Owner, no drafted finding pending, no open…)
     s9 --> s3 : Complete & end auditor access (Company Admin or Owner, same completion rules)
     s10 --> s11 : Expiry at the end of the last day (System (swept on the next audits request))
-    s12 --> s13 : Accept into issue (Company Admin or Owner)
-    s12 --> s14 : Decline (reason of 10+ characters) (Company Admin or Owner)
-    s15 --> s16 : Its issue is closed (moved to Closed for Low or Medium, ver… (Whoever closes or verifies the issue (GAP-023), also on a c…)
-    s17 --> s18 : Its issue is reopened (Company Admin or Owner (reopening an issue) (GAP-023))
-    s19 --> s20 : Respond (5+ characters) (Company Admin or Owner)
-    s21 --> s16 : Close (the assigned auditor (any non-closed IR) or Company Admin/O…)
-    s22 --> s23 : Advance PBC status (cycles) (Company Admin or Owner)
+    s12 --> s13 : Revoke auditor access (reason of 10+ characters) (Company Admin or Owner (GAP-024))
+    s14 --> s15 : Accept into issue (Company Admin or Owner)
+    s14 --> s16 : Decline (reason of 10+ characters) (Company Admin or Owner)
+    s17 --> s18 : Its issue is closed (moved to Closed for Low or Medium, ver… (Whoever closes or verifies the issue (GAP-023), also on a c…)
+    s19 --> s20 : Its issue is reopened (Company Admin or Owner (reopening an issue) (GAP-023))
+    s21 --> s22 : Respond (5+ characters) (Company Admin or Owner)
+    s23 --> s18 : Close (the assigned auditor (any non-closed IR) or Company Admin/O…)
+    s24 --> s25 : Advance PBC status (cycles) (Company Admin or Owner)
 ```
 
 | From | To | Action | Who can do it |
@@ -139,6 +142,7 @@ stateDiagram-v2
 | Reporting (no live access) | Complete | Complete engagement | Company Admin or Owner; no drafted finding pending, no open IR, reason of 10+ characters if findings or PBC items are still open |
 | Any stage with live access | Complete | Complete & end auditor access | Company Admin or Owner; same completion rules |
 | Access granted | Access ended | Expiry at the end of the last day | System (swept on the next audits request) |
+| Access granted (any stage before Complete) | Access ended (revoked); the engagement keeps its stage | Revoke auditor access (reason of 10+ characters) | Company Admin or Owner (GAP-024) |
 | Finding Draft | Open (issue created) | Accept into issue | Company Admin or Owner |
 | Finding Draft | Rejected | Decline (reason of 10+ characters) | Company Admin or Owner |
 | Finding Open | Closed | Its issue is closed (moved to Closed for Low or Medium, verified by a different person for High or Critical) | Whoever closes or verifies the issue (GAP-023); also on a completed engagement |
@@ -182,7 +186,8 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Change owner | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Grant auditor access * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: One active member with the Auditor role; end date a real day, not past, at most 180 days ahead; not while already granted; not on a completed engagement. · Control, Policy & Risk Owner: As admin. |
+| Grant auditor access * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: One active member with the Auditor role; end date a real day, not past, at most 180 days ahead; not while already granted (again after a revocation or expiry); not on a completed engagement. · Control, Policy & Risk Owner: As admin. |
+| Revoke auditor access * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: While access is granted and the engagement is not complete, with a reason of 10+ characters. Access ends at once; the engagement keeps its stage and is not completed; drafted findings and open information requests stay for management; access can be granted again (GAP-024). · Control, Policy & Risk Owner: As admin. |
 | Share records with the auditor * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Known control, evidence or policy ids, and risk register snapshots (shared only this way, GAP-021); at most 500 per kind; not on a completed engagement. Phase 4c follow-up: evidence submitted for an engagement-level evidence request is shared with that engagement by the same path, recorded with the assignee as actor. |
 | Share a period of the audit log with the auditor * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Company Admins only (they read the log): one period per engagement, calendar days where they are, the first day on or before today, at most 3 years; sharing another replaces it; Stop sharing removes it. Not on a completed engagement. Recorded as audit.log.shared / audit.log.unshared; the auditor is told while their access is live. GAP-071. · Control, Policy & Risk Owner: Refused: an Owner manages the engagement but does not read the audit log. |
 | Read the shared audit log period * | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Company Admin: Refused here: Company Admins read the whole log in Audit Logs. · Control, Policy & Risk Owner: Refused (does not read the audit log). · External Auditor: The assigned auditor, while access is live, once a period is shared: newest first, 200 entries a page, on request (nothing is read by opening the tab); entries that name another engagement are left out; names, never member ids. Each page read is recorded (audit.log.read). GAP-071. |
@@ -218,6 +223,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Auditor access granted | the named auditor | in-app |
 | Auditor access expired (System) | the auditor | in-app |
 | Engagement completed while access was live | the auditor | in-app |
+| Auditor access revoked | the auditor (that it ended, not why) | in-app |
 | Record shared or unshared while access is live | the auditor | in-app |
 | PBC request added with a member as owner (not the actor) | that member | in-app |
 | Information request raised; finding drafted | the engagement's creator only (createdById) | in-app |
@@ -235,6 +241,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | audit.auditor.access.granted | access granted | actor, time, target "AUD-nn name → auditor until date", &lt;IP&gt; |
 | audit.auditor.access.expired | access ran out (swept on the next request) | actor "System", address "system", target with auditor and end date |
 | audit.auditor.access.ended | completed while access was live | actor, time, target with reason and how |
+| audit.auditor.access.revoked | access revoked without completing the engagement (GAP-024) | actor, time, target with auditor, granted-until date, the stage it stays at and the reason, &lt;IP&gt; |
 | audit.shared.added / audit.shared.removed | a control, evidence item or policy shared or unshared | actor, time, kind and record id |
 | audit.populations.frozen | populations frozen | actor, time, engagement |
 | audit.stage.advanced / audit.stage.reverted | stage moved, completed or undone | actor, time, from → to, reason on completion |
@@ -254,7 +261,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 |---|---|
 | Owner leaves the company | Any other Company Admin or Owner keeps managing the engagement (no per-engagement owner check). Notices for new information requests and drafted findings go only to the engagement's creator, so they stop reaching anyone; the items still show on the page. Only the person who moved a stage can undo that move. If the external auditor's membership ends, they lose all access at their next request (membership is checked on every request). |
 | Role downgraded mid-workflow | The role is read from the membership on every request: a Company Admin or Owner downgraded to Risk Analyst or Employee loses the Audits module (403) at once. An auditor whose role changes loses the auditor-only routes and the auditor scope (auditorScope applies only to the Auditor role); their engagements stay assigned to their user id until the grant ends. |
-| Record reassigned | No route reassigns an engagement, its lead or a PBC owner. A live grant cannot move to another auditor ("Auditor access is already granted"); ending it completes and locks the engagement. After access expires on its own (engagement not complete) management can grant it again, to the same or another auditor. |
+| Record reassigned | No route reassigns an engagement, its lead or a PBC owner. A live grant cannot move to another auditor ("Auditor access is already granted"). Management revokes it with a reason without completing the engagement (GAP-024) and then grants it to another auditor; after access expires or is revoked (engagement not complete) it can be granted again, to the same or another auditor. |
 | Plan limit reached | No plan limit applies. Fixed limits: access at most 180 days ahead; at most 500 shared records per kind per engagement; text fields clamped (name 120, scope 500, finding 500). |
 | File upload rejected | No uploads in this module (PBC and information requests are text; evidence files are uploaded in Evidence). |
 
@@ -319,6 +326,6 @@ From the [gap report](../../rbac-gap-report.md):
 | GAP-021 | Medium | Fixed in v0.4.9 (#171) | Risk register snapshots go to every auditor with live access |
 | GAP-022 | Low | Fixed in v0.4.17 (#222) | Owners download risk snapshots through Audits though Risk limits them to admins |
 | GAP-023 | Low | Fixed in Unreleased (Low batch 7a: members told of Trust Center updates in the app, findings follow their issue, library answers edited on screen) | Findings never reach Closed when remediation is done |
-| GAP-024 | Low | Open | Auditor access cannot be ended without completing the engagement |
+| GAP-024 | Low | Fixed in Unreleased (Low batch 6b: an admin names another approver for an approved policy, auditor access revoked without completing the engagement) | Auditor access cannot be ended without completing the engagement |
 | GAP-025 | Medium | Fixed in v0.4.9 (#171) | Frozen populations are a label, not a lock |
 | GAP-026 | Low | Fixed in v0.4.17 (#221) | Management buttons stay enabled on a completed engagement |

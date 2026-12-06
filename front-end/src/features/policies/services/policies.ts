@@ -229,6 +229,30 @@ export function setApprover(id: string, approverName: string) {
   }, () => send<any>("POST", `/policies/${enc(id)}/approver`, { approver: approverName }));
 }
 
+/** GAP-020: why this person cannot name another approver for an approved version waiting to be published (null: they may). */
+export function whyCannotChangeApprover(p: any): string | null {
+  const w = p ? workVersion(p) : undefined;
+  if (!w || w.status !== "Approved") return "Only an approved version waiting to be published has its approver changed here.";
+  return roleReason("changing the approver of an approved version", "admin");
+}
+/** GAP-020: a Company Admin names another approver for an approved version, with a reason (as on the server): never themselves, an author or
+ *  last editor, or the owner. The approval stays as it was given; only who publishes changes. */
+export function changeApprover(id: string, approverName: string, reason: string) {
+  return viaApi(() => {
+    const p = need(id); guard(whyCannotChangeApprover(p)); assertNotFrozen("policy", id, "policy change"); const w = workVersion(p) as PolicyVersion;
+    const r = reasonText(reason, 10);
+    const person = personByName(approverName, "admin", "owner"); if (!person) throw new SodError("Choose an approver with the admin or owner role.");
+    guard(selfReason("you cannot name yourself as the approver", person.name));
+    if (w.approver && samePerson(w.approver, person.name)) throw new SodError(`${person.name} is already the approver.`);
+    if (editorsOf(w).some((e) => samePerson(e, person.name))) throw new SodError("Segregation of duties: the approver cannot be the author or a last editor.");
+    if (samePerson(person.name, p.owner)) throw new SodError("Segregation of duties: the approver cannot be the policy owner or the person who submitted it.");
+    const was = w.approver || "nobody"; w.approver = person.name; w.approverRole = person.roleName; syncTop(p);
+    log(p, w.ver, "Approver changed", `${was} → ${person.name}: ${r}`);
+    wsLog("policy.approver.changed", `${p.id} v${w.ver}, approved by ${w.approvedBy || "an earlier approver"}: ${was} → ${person.name}; reason: ${r}`, "Policy");
+    return { approver: person.name };
+  }, () => send<{ ver: string; approver: string }>("POST", `/policies/${enc(id)}/approver-change`, { approver: approverName, reason }));
+}
+
 /* ---------- WS6: a decision is taken on the version read (docs/security/SOD_MATRIX.md section 5) ----------
    The server records that it served a version to the person (POST ws/policies/:id/review) and refuses a decision that does not name that
    version's content hash. The demonstration applies the same rules to this tab's records (services/policyReading.ts). */

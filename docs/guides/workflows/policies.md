@@ -115,12 +115,14 @@ stateDiagram-v2
     state "Emergency exception Pending / Approved / Rejected / Expired" as s5
     state "Published" as s6
     state "Draft (new version)" as s7
-    state "Draft / In review" as s8
-    state "Exception Pending" as s9
-    state "Exception Approved / Rejected" as s10
-    state "Exception Expired" as s11
-    state "Published (emergency version)" as s12
-    state "Superseded (withdrawn), or Draft when it replaced nothing" as s13
+    state "Approved (approver A)" as s8
+    state "Approved (approver B)" as s9
+    state "Draft / In review" as s10
+    state "Exception Pending" as s11
+    state "Exception Approved / Rejected" as s12
+    state "Exception Expired" as s13
+    state "Published (emergency version)" as s14
+    state "Superseded (withdrawn), or Draft when it replaced nothing" as s15
     [*] --> s0 : Create (Company Admin or Owner (becomes the policy owner))
     s6 --> s7 : Edit (change reason of at least 10 characters) (the policy owner (admin or owner role))
     s0 --> s1 : Submit for review, naming an approver (the policy owner)
@@ -128,11 +130,12 @@ stateDiagram-v2
     s1 --> s0 : Reject (WS6), reason of at least 15 characters, on the vers… (the named approver or a live delegate, not an author or edi…)
     s1 --> s2 : Approve with a reason and an effective date, on the version… (the named approver or a live delegate, not an author or edi…)
     s2 --> s6 : Publish (on or after the effective date), on the version se… (the named approver or a live delegate)
+    s8 --> s9 : Change approver (reason of 10+ characters), the approval st… (a Company Admin who is not B, B is an admin or owner, not a…)
     s2 --> s1 : Approval invalidated (WS6), the text no longer matches the… (System (when publication is attempted))
-    s8 --> s6 : Emergency publish (justification of at least 20 characters)… (Company Admin)
-    s9 --> s10 : Retrospective decision with a reason (a different Company Admin or Owner, not the publisher or an…)
-    s9 --> s11 : No decision by the end of the 5th business day (System (checked whenever policies are read or changed))
-    s12 --> s13 : Retrospective approval rejected or not given in time, the l… (the admin or owner who rejects it, or System)
+    s10 --> s6 : Emergency publish (justification of at least 20 characters)… (Company Admin)
+    s11 --> s12 : Retrospective decision with a reason (a different Company Admin or Owner, not the publisher or an…)
+    s11 --> s13 : No decision by the end of the 5th business day (System (checked whenever policies are read or changed))
+    s14 --> s15 : Retrospective approval rejected or not given in time, the l… (the admin or owner who rejects it, or System)
 ```
 
 | From | To | Action | Who can do it |
@@ -144,6 +147,7 @@ stateDiagram-v2
 | In review | Draft | Reject (WS6), reason of at least 15 characters, on the version served to them | the named approver or a live delegate, not an author or editor, never the owner |
 | In review | Approved | Approve with a reason and an effective date, on the version served to them (WS6: bound to its content hash) | the named approver or a live delegate, not an author or editor |
 | Approved | Published | Publish (on or after the effective date), on the version served to them; the previous version becomes Superseded | the named approver or a live delegate |
+| Approved (approver A) | Approved (approver B) | Change approver (reason of 10+ characters); the approval stays as given | a Company Admin who is not B; B is an admin or owner, not an author or last editor, the owner or the submitter (GAP-020) |
 | Approved | In review | Approval invalidated (WS6): the text no longer matches the hash approved; publishing is refused and the approver is told | System (when publication is attempted) |
 | Draft / In review | Published | Emergency publish (justification of at least 20 characters); creates a pending exception | Company Admin |
 | Exception Pending | Exception Approved / Rejected | Retrospective decision with a reason | a different Company Admin or Owner, not the publisher or an author/editor |
@@ -184,6 +188,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Publish * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the named approver or their live delegate, approved version, effective date reached, not an author or editor and never the policy owner. WS6: only on the version the server served to them; if the text changed after the approval, the approval no longer counts and the version returns to review (409). · Control, Policy & Risk Owner: Same as admin. |
+| Change the approver of an approved version * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Approved version waiting to be published only, with a reason of 10+ characters. The new approver is an admin or owner who is not the person changing it, an author or last editor, the policy owner or the submitter, nor the current approver. The approval (who, when, the content approved) stays; the new approver or their delegate publishes it (GAP-020). · Control, Policy & Risk Owner: Refused: only a Company Admin changes the approver of an approved version. While the version is in review, the policy owner names the approver (Assign / reassign). |
 | Emergency publish * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Any company admin (not only the owner), draft or in-review version, justification of at least 20 characters; creates a retrospective approval request. |
 | Retrospective approval of an emergency change * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not the admin who published it and not an author or editor of the version; reason of at least 10 characters; by the end of the 5th business day (the request expires then). A rejection takes the emergency version out of force. WS6: only on the emergency version the server served to them (label and content hash); the decision's entry carries that hash. · Control, Policy & Risk Owner: Same as admin. |
 | Acknowledge * | ❌ | ❌ | ✅ | ✅ | ⚠️ | ✅ | ❌ | ❌ | ❌ | Company Admin: Published version only, and only the version the server served to them in the policy viewer (its label and content hash, WS6); once per version, never overwritten. · Control, Policy & Risk Owner: Same as admin. · Risk Analyst: Through My Work only (no Policies module); same conditions as admin. · Employee: Same as admin. |
@@ -225,6 +230,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Remind outstanding (at most once per 24 hours per policy) | every active member who has not acknowledged the live version (all roles) | in-app |
 | Emergency change rejected, or not approved by the deadline | the policy owner | in-app |
 | Published or emergency published | the company's webhook subscribers (policy.published); members are not notified | webhook (company-configured) |
+| Another approver named for an approved version | the new approver; the earlier approver while still a member (unless they made the change) | in-app |
 
 ## 9. Audit log events
 
@@ -240,13 +246,14 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | policy.control.mapped / policy.acceptance.reminded / policy.acknowledged | Control mapped, reminder sent, acknowledgement | actor, time, target with policy, version and count or person, IP &lt;IP&gt;; policy.acknowledged also the version and content hash as changes |
 | policy.viewed / policy.rejected / policy.decision.deferred / policy.approval.invalidated (WS6) | A version served for reading or for a decision (first time), a rejection, Save and decide later, an approval that no longer matches the text | actor, on-behalf-of delegator, time (server), record (the policy), version and content hash as changes; never the private draft remarks |
 | policy.remark.added / policy.concern.raised / policy.feedback.responded / policy.feedback.replied (WS6) | A remark or concern on a version, the owner's response, the writer's reply | actor, time (server), record (the policy), id and status as changes; the text is kept out of the audit log (shown only to the writer and the owner) |
+| policy.approver.changed | a Company Admin names another approver for an approved version (GAP-020) | actor, time, target '&lt;id&gt; v&lt;n&gt;, approved by &lt;name&gt;: &lt;earlier approver&gt; → &lt;new approver&gt;; reason: &lt;reason&gt;', IP &lt;IP&gt; |
 
 ## 10. Edge cases
 
 | Case | What happens |
 |---|---|
 | Owner leaves the company | Offboarding transfers their policies to the admin or owner chosen as successor; a version in review or approved that names the successor as its approver returns to draft (the approver is never the owner). Otherwise a company admin reassigns ownership with a reason. |
-| Role downgraded mid-workflow | Checked on every request. A named approver demoted to employee can no longer approve or publish (role check) but can still return the version to draft; demoted to analyst they lose the module. An Approved version whose approver can no longer act cannot be published, withdrawn or re-assigned, so the policy is blocked (gap). |
+| Role downgraded mid-workflow | Checked on every request. A named approver demoted to employee can no longer approve or publish (role check) but can still return the version to draft; demoted to analyst they lose the module. An Approved version whose approver can no longer act is not stuck: a Company Admin names another approver with a reason (GAP-020), and that person publishes it. |
 | Record reassigned | The new owner edits, submits and names approvers at once; the old owner loses these rights. Reassigning to the named approver of the in-review version is refused; through offboarding the version returns to draft instead. An approved version whose approver becomes the owner returns to draft, by either route. |
 | Plan limit reached | No plan limit applies. Policy text is at most 8,000 characters; reminders at most once per 24 hours per policy. |
 | File upload rejected | No uploads in this module. |
@@ -292,5 +299,5 @@ From the [gap report](../../rbac-gap-report.md):
 | GAP-017 | Medium | Fixed in v0.4.7 (#162) | Emergency publication stays live when retrospective approval is rejected or never given |
 | GAP-018 | Low | Fixed in Unreleased (Low batch 5b: test result times, AI reclassification, policy acknowledgement counts) | Acknowledgement count and reminders include people who cannot acknowledge |
 | GAP-019 | Low | Accepted risk: documented by owner decision (Low batch 2). Readers see the change log and emergency exceptions; drafts' text, change notes and approval reasons on versions stay hidden. | Readers receive approval and draft details through the change log |
-| GAP-020 | Low | Open | An approved but unpublished version can block the policy |
+| GAP-020 | Low | Fixed in Unreleased (Low batch 6b: an admin names another approver for an approved policy, auditor access revoked without completing the engagement) | An approved but unpublished version can block the policy |
 | GAP-108 | Low | Fixed in v0.4.13 (#202) | An emergency change on a policy past the first 5,000 did not lapse, and reminders went to people who had acknowledged |
