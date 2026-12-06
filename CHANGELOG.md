@@ -4,6 +4,71 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [0.4.18] - 2026-12-06
+
+Twenty-nine Low findings fixed, in eleven batches. **Every Low finding is now closed** (0 open, 68 closed). Two findings stay open, both Medium: GAP-075 (switch on Supabase leaked-password protection before go-live) and GAP-085 (the deputy alert, decided for back-end v2).
+- **Batch 3a** (#229, #231): what runs out is recorded (elevations, platform requests, Team requests and invitations), vendor views, draft saves and wrong emailed codes are audited, and the daily job records elevations whose holder never came back (GAP-056, 065, 081, 086, 087).
+- **Batch 3b** (#230): the Admin Console's platform log pages through every entry, and the RoPA register and evidence packages come from the server (GAP-083).
+- **Batch 4a** (#232): a passkey instead of the authenticator code for everyone who adds one; risk import owners and vendor answers checked by role (GAP-035, 057, 076).
+- **Batch 4b** (#233): owners update the issues, treatment actions and AI systems they own from My Work (GAP-028, 045).
+- **Batch 5a** (#234): risk acceptance: an Expired status, the recorder named with their role, and Accept only through the acceptance workflow (GAP-031, 033, 034).
+- **Batch 5b** (#235): test result times kept apart from re-evaluation, a heavier AI classification sends an Approved system back to review, and policy acknowledgement counts only the roles that acknowledge (GAP-006, 018, 044).
+- **Batch 6a** (#236): an open vendor questionnaire can be cancelled or given another contact, and a clarification link signs in (GAP-047, 054).
+- **Batch 6b** (#237): an admin names another approver for an approved policy, and auditor access can be revoked without completing the engagement (GAP-020, 024).
+- **Batch 7a** (#238): members told of Trust Center updates in the app, findings follow their issue, and library answers edited on screen (GAP-023, 052, 062).
+- **Batch 7b** (#239): whether a vendor processes customer data is asked and can be changed, and company email domains are verified by a second admin (GAP-049, 092).
+- **Batch 8** (#240): a new first admin for a company left without one, support sessions never read workspace records, and audit redaction stays in the person's companies (GAP-015, 070, 078).
+
+Also: the owner's answers on batch 9 recorded in DECISIONS.md (#228), and CI runs the database tests on Postgres 17, the version Supabase runs (#241).
+
+**Migrations 0030 and 0031 (the schema moves from 29 to 31).** No new secret, setting, role change or dependency.
+- `0030_elevation_expiry_job.sql` (batch 3a follow-up) is already applied on staging and production.
+- `0031_reinvite_support_redaction.sql` (batch 8) is applied on staging. **Production still needs it.**
+
+New routes:
+- `GET /api/admin/audit/ropa`, `POST /api/admin/audit/ropa/export` and `POST /api/admin/audit/packages`;
+- `POST /api/ws/audits/:id/auditor-access/revoke`;
+- `POST /api/ws/reports/domains` and `POST /api/ws/reports/domains/remove`;
+- `POST /api/ws/trust/subscriptions/cancel`;
+- `POST /api/ws/vendor-questionnaires/:id/cancel` and `.../contact`;
+- `POST /api/ws/vendors/:id/data`;
+- under `POST /api/ws/work/owned/`: `issues/:id/notes`, `issues/:id/closure`, `issues/:id/closure/withdraw`, `actions/:riskId/:n/notes`, `actions/:riskId/:n/done`, `ai/:id` and `ai/:id/signals/:sid/:action`;
+- a new action on an existing route: `admin-invite` for a company in the Admin Console (Invite first admin).
+
+Merge this version bump before pushing the signed tag `v0.4.18`: the release workflow refuses a tag whose commit is not versioned 0.4.18.
+
+**Before approving the production release:**
+1. **Run `supabase/migrations/0031_reinvite_support_redaction.sql` on the production database before approving the deploy.**
+   - The server needs schema 31 and answers 503 (`SCHEMA_OUTDATED`) on an older one, so the deploy's readiness check fails until it is applied.
+   - It is safe to run twice, and v0.4.17 keeps working on it: that release never calls the new function, never reads workspace records with the platform flag, and calls the two replaced functions with the same arguments.
+2. Nothing to set.
+3. **After the deploy:**
+   - `/api/system/ready` answers ready.
+   - Reports shows the **Company email domains** card, and Add vendor asks whether the vendor processes customer data.
+   - The Admin Console's Customers list offers **Invite first admin** only for an active company with no active admin and no open invitation.
+   - The first daily job after the deploy records every platform elevation that ran out without its holder coming back (up to 1,000).
+4. **Tell company admins and owners:**
+   - **Company email domains:** only the domains verified on Reports' new card count as the company's own. Until a Company Admin asks and a different one approves, every address counts as outside the company, so a schedule sent inside the company shows **Held** and is not sent. Verify the domain once, then schedule it again.
+   - **Vendors and the Trust Center:** a vendor added directly had no "processes customer data" answer, so it never appeared as a sub-processor. Check those vendors and use **Change** on the vendor's page for any that do (with a reason; audited).
+   - **Risk:** an acceptance past its date now shows **Expired**; Add risk no longer offers Accept, and an import never sets it; an acceptance shows the recorder's name and role.
+   - **My Work:** owners whose role can't open Issues, Risk or AI governance now update what they own there (progress notes, propose closure, mark an action done, triage an AI system's signals).
+   - **Passkeys:** everyone can add a passkey on Your account once an authenticator app is set up, and use it instead of the code at sign-in. An MFA reset now also removes the person's passkeys.
+   - **Policies and audits:** a Company Admin can name another approver for an approved policy version; management can revoke an auditor's access without completing the engagement; an audit finding now closes and reopens with the issue it became.
+   - **Vendor questionnaires:** an open questionnaire can be cancelled or given another contact; a clarification link starts a new sign-in.
+   - **Trust Center and questionnaires:** members who subscribe get an in-app notice when a document is published, and can unsubscribe; library answers can be edited from their drawer, and a verified one then needs verifying again.
+   - **Platform staff:** a company left without an admin gets a new first admin through a four-eyes request; support sessions never read workspace records, only the members, the sign-in setting and the audit log, as before.
+5. **Review:**
+   - the CONTROLS and SOD_MATRIX rows these batches changed, the DECISIONS.md entries and the RoPA register's wording are drafts for qualified compliance review;
+   - under the organisation's rules, this code needs technical, security and management review before it is deployed.
+6. **Rollback to v0.4.17:**
+   - It works on schema 31: v0.4.17 needs 29 or later.
+   - Decide or withdraw any waiting company-domain or first-admin request first: v0.4.17 doesn't know those kinds.
+   - Without v0.4.18, the company-domain card, the owner path in My Work, the questionnaire cancel and change-contact actions, auditor revocation, the approver change and Invite first admin go away. Company domains come from members' addresses again, and a member's passkey no longer replaces the code (the authenticator app still works).
+   - What was recorded stays in the database. Records with a status v0.4.17 doesn't know keep it (a risk marked Expired, a questionnaire marked Cancelled), so check the risk register and vendor questionnaires after a rollback.
+   - Migration 0031's database rules stay: support sessions still can't read workspace records, and redaction stays in the person's companies.
+
+The detailed notes for this release follow.
+
 ### CI: the database tests run on Postgres 17, the version Supabase runs
 
 Owner approved (2026-12-06). The throwaway Postgres in the CI job `Typecheck, unit tests, build, audit` moves from 16.15 to **17.12** (`postgres:17.12`, pinned by digest), so the database tests run every migration on the same major version as staging and production. Migration 0031 showed why: it named a function parameter `json`, which Postgres 16 accepts and Postgres 17 refuses (JSON is a keyword there), and only the run on Supabase caught it. No application change, no migration, no dependency change.

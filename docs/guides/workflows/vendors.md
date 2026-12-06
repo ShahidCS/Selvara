@@ -285,8 +285,8 @@ From the [gap report](../../rbac-gap-report.md):
 
 | ID | Risk | Status | Finding |
 |---|---|---|---|
-| GAP-047 | Low | Fixed in Unreleased (Low batch 6a: vendor questionnaires cancelled or given another contact, clarification links sign in) | An open vendor questionnaire can never be cancelled or reassigned |
+| GAP-047 | Low | Fixed in v0.4.18 (#236) | An open vendor questionnaire can never be cancelled or reassigned |
 | GAP-048 | Low | Fixed in v0.4.17 (#221) | Screen says continuous monitoring is enabled for Critical vendors; production has none |
-| GAP-049 | Low | Fixed in Unreleased (Low batch 7b: whether a vendor processes customer data is asked and can be changed; company email domains verified by a second admin) | Vendors added directly can never be listed as sub-processors |
+| GAP-049 | Low | Fixed in v0.4.18 (#239) | Vendors added directly can never be listed as sub-processors |
 | GAP-050 | Low | Fixed in phase 3a (WS3) | Vendor register export is not audit-logged |
 | GAP-107 | Low | Fixed in v0.4.13 (#202) | Vendor names, waiting questionnaires and portal contacts past the first 5,000 were not seen |

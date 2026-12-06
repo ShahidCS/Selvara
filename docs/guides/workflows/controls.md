@@ -226,7 +226,7 @@ From the [gap report](../../rbac-gap-report.md):
 | ID | Risk | Status | Finding |
 |---|---|---|---|
 | GAP-005 | Medium | Fixed in v0.4.7 (#162) | One person can take ownership of a control and declare it Pass |
-| GAP-006 | Low | Fixed in Unreleased (Low batch 5b: test result times, AI reclassification, policy acknowledgement counts) | 'Run now' and 'Sync all tests' make tests look freshly run |
+| GAP-006 | Low | Fixed in v0.4.18 (#235) | 'Run now' and 'Sync all tests' make tests look freshly run |
 | GAP-007 | Low | Fixed in v0.4.17 (#221) | Record result and Deactivate are offered on integration tests |
 | GAP-008 | Low | Fixed in v0.4.17 (#222) | Export records ignore an auditor's scope |
 | GAP-009 | Low | Fixed in v0.4.17 (#223) | Control page says evidence is attached, but controls and evidence are not linked |

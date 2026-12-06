@@ -297,7 +297,7 @@ From the [gap report](../../rbac-gap-report.md):
 |---|---|---|---|
 | GAP-016 | Medium | Fixed in v0.4.7 (#162) | Offboarding can make the named approver the policy owner |
 | GAP-017 | Medium | Fixed in v0.4.7 (#162) | Emergency publication stays live when retrospective approval is rejected or never given |
-| GAP-018 | Low | Fixed in Unreleased (Low batch 5b: test result times, AI reclassification, policy acknowledgement counts) | Acknowledgement count and reminders include people who cannot acknowledge |
+| GAP-018 | Low | Fixed in v0.4.18 (#235) | Acknowledgement count and reminders include people who cannot acknowledge |
 | GAP-019 | Low | Accepted risk: documented by owner decision (Low batch 2). Readers see the change log and emergency exceptions; drafts' text, change notes and approval reasons on versions stay hidden. | Readers receive approval and draft details through the change log |
-| GAP-020 | Low | Fixed in Unreleased (Low batch 6b: an admin names another approver for an approved policy, auditor access revoked without completing the engagement) | An approved but unpublished version can block the policy |
+| GAP-020 | Low | Fixed in v0.4.18 (#237) | An approved but unpublished version can block the policy |
 | GAP-108 | Low | Fixed in v0.4.13 (#202) | An emergency change on a policy past the first 5,000 did not lapse, and reminders went to people who had acknowledged |

@@ -1199,7 +1199,7 @@
       ],
       "risk": "L",
       "recommendation": "Refuse passkey routes for accounts that cannot use them, or support passkeys as a second step for everyone.",
-      "fixed": "Unreleased (Low batch 4a: a passkey instead of the authenticator code for everyone who adds one)"
+      "fixed": "v0.4.18 (#232)"
     }
   ]
 }

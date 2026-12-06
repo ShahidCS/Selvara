@@ -1295,7 +1295,7 @@
       ],
       "risk": "L",
       "recommendation": "Done (batch 5b, as recommended): a test keeps when its result was recorded (a person's result, or the integration's sync) apart from when Run now or Sync all last re-evaluated the controls from it (evaluated). Neither re-stamps a result's time, and an integration's test is recorded only by its sync.",
-      "fixed": "Unreleased (Low batch 5b: test result times, AI reclassification, policy acknowledgement counts)"
+      "fixed": "v0.4.18 (#235)"
     },
     {
       "id": "GAP-007",
