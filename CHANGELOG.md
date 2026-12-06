@@ -4,6 +4,11 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Documentation: owner decisions of 2026-12-06, and the deploy tooling's accepted advisories re-assessed
+
+- `docs/architecture/DECISIONS.md` records the owner's decisions on Low findings batches 3a to 8 (each with the pull request that carries it), the answers to the twelve questions that were still open, GAP-070's scope (approved as merged), GAP-078's rule (only an open admin invitation, or one for the same address, will block Invite first admin) and the demonstration build's owner path. What is decided but not built yet is marked Pending; three questions stay open (a password strength estimator, the Billing admin role's scope, and which vendor question set the vendor answers).
+- `.github/vercel-cli/audit-baseline.json`: each of the seven accepted High advisories in the deploy tooling now has its own reason instead of one shared text. GHSA-2m5v-pch6-74hx is a certificate-validation bypass, not denial of service; it needs a function-valued `tls` option that the Vercel CLI never passes, so it is not reachable, and it is reviewed again by 2027-01-09. The rest stay accepted to 2027-02-09: no Vercel CLI release fixes them (68.6.0 still pins undici 5), and the CLI bundles its own undici, so an override would hide them without changing the code that runs. Owner-approved 2026-12-06.
+
 ### CI: the database tests run on Postgres 17, the version Supabase runs
 
 Owner approved (2026-12-06). The throwaway Postgres in the CI job `Typecheck, unit tests, build, audit` moves from 16.15 to **17.12** (`postgres:17.12`, pinned by digest), so the database tests run every migration on the same major version as staging and production. Migration 0031 showed why: it named a function parameter `json`, which Postgres 16 accepts and Postgres 17 refuses (JSON is a keyword there), and only the run on Supabase caught it. No application change, no migration, no dependency change.
