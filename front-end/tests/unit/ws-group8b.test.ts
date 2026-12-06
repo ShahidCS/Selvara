@@ -82,12 +82,13 @@ describe("email (off until configured)", () => {
 });
 
 describe("standalone vendor portal", () => {
+  // a Medium vendor: the short preset of 12 (owner decision of 2026-12-06); a High or Critical vendor gets the full set (vendorTiers.test.ts)
   const Q = ["G1", "A1", "A2", "D1", "D2", "C1", "I3", "F1", "R3", "B1", "S1", "X1"];
   const CRIT = ["G1", "A1", "A2", "D1", "D2", "C1", "I3", "F1", "R3"];
   const PDF = new TextEncoder().encode("%PDF-1.7\n1 0 obj<<>>endobj\n");
   async function setup() {
     const jordan = await member("jordan@acme.example", "admin", "Jordan Avery");
-    const v = body<{ id: string }>(await call("POST", "ws/vendors", { name: "Example Vendor Ltd", cat: "Cloud", tier: "High", data: false }, jordan.c));
+    const v = body<{ id: string }>(await call("POST", "ws/vendors", { name: "Example Vendor Ltd", cat: "Cloud", tier: "Medium", data: false }, jordan.c));
     return { jordan, vendorId: v.id ?? (body<{ vendors: { id: string }[] }>(await call("GET", "ws/data/vendors", {}, jordan.c)).vendors[0].id) };
   }
   const tokenOf = (m: MailMessage) => /#t=([A-Za-z0-9_-]+)/.exec(m.text)![1];

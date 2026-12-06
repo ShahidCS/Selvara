@@ -3,20 +3,24 @@ import { Chip, Icon, StatusChip, Empty, SelectList } from "@/components/ui";
 import { LayerFoot } from "@/components/shell/LayerProvider";
 import { apiMessage } from "@/components/kit/serverRequests";
 import { useLayer } from "@/hooks/useLayer";
-import questions from "@/data/vendorQuestions.json";
+import { PRESET_LABEL, SHORT_QUESTIONS, presetFor, presetText } from "@/lib/vendorPolicy";
 import type { WsVendorQ } from "@/services/ws";
 import * as svc from "@/features/vendors/services/vendors";
+import { vFind } from "@/features/vendors/lib/vendors";
 import { AttachmentActions } from "@/components/kit/Attachment";
 import { memberFile } from "@/services/files";
 
 /* Production (group 8b): the vendor assessment sent by email and answered in the standalone vendor portal, as the company sees it: answers,
-   evidence viewed and downloaded through the server (WS2), a new link, and a clarification on chosen questions (only those reopen). */
-const QS = (questions as { questions: { id: string; domain: string; text: string; critical: boolean }[] }).questions;
+   evidence viewed and downloaded through the server (WS2), a new link, and a clarification on chosen questions (only those reopen).
+   Owner decision of 2026-12-06: each questionnaire carries its own copy of the questions it was sent with (its tier's preset then); one sent
+   before the presets answers the short set. */
+const questionsOf = (q: WsVendorQ) => (q.portal?.questions?.length ? q.portal.questions : SHORT_QUESTIONS);
 const LABEL: Record<string, string> = { Y: "Yes", P: "Partially", N: "No", NA: "Not applicable" };
 
 /** "Send questionnaire": by email to the vendor portal (when email is set up), or to a member with the Vendor role. */
 export function SendQuestionnaire({ vendorId, mail, contacts, close }: { vendorId: string; mail: boolean; contacts: { id: string; name: string }[]; close: () => void }) {
   const L = useLayer(); const [how, setHow] = useState<"email" | "member">(mail ? "email" : "member");
+  const tier = String(vFind(vendorId)?.tier ?? ""); const preset = PRESET_LABEL[presetFor(tier)].toLowerCase();
   const [email, setEmail] = useState(""); const [due, setDue] = useState("14"); const [contact, setContact] = useState(contacts[0]?.id ?? "");
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const go = async () => {
@@ -28,11 +32,12 @@ export function SendQuestionnaire({ vendorId, mail, contacts, close }: { vendorI
   };
   return (
     <>
+      <p className="field help" style={{ margin: "0 0 10px" }}>{tier ? `${tier} tier: ${presetText(tier)}.` : presetText(tier)} The questionnaire keeps these questions even if the tier changes later.</p>
       <fieldset style={{ border: 0, padding: 0, margin: "0 0 10px" }}><legend className="sectitle" style={{ marginTop: 0 }}>Send to</legend>
         <label style={{ display: "flex", gap: 8, alignItems: "flex-start", marginBottom: 6 }}><input type="radio" name="sq-how" checked={how === "email"} disabled={!mail} onChange={() => setHow("email")} />
-          <span>The vendor&apos;s contact by email<span className="field help" style={{ display: "block", margin: 0 }}>{mail ? "They answer the 12-question assessment, with evidence, in the vendor portal after confirming their address with a code." : "Not available: email is not set up for this platform yet."}</span></span></label>
+          <span>The vendor&apos;s contact by email<span className="field help" style={{ display: "block", margin: 0 }}>{mail ? `They answer the ${preset}, with evidence, in the vendor portal after confirming their address with a code.` : "Not available: email is not set up for this platform yet."}</span></span></label>
         <label style={{ display: "flex", gap: 8, alignItems: "flex-start" }}><input type="radio" name="sq-how" checked={how === "member"} onChange={() => setHow("member")} />
-          <span>A member with the Vendor role<span className="field help" style={{ display: "block", margin: 0 }}>They answer in their own Selvara workspace.</span></span></label>
+          <span>A member with the Vendor role<span className="field help" style={{ display: "block", margin: 0 }}>They answer the {preset} in their own Selvara workspace.</span></span></label>
       </fieldset>
       {how === "email" ? (
         <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: 10 }}>
@@ -78,12 +83,12 @@ export function ChangeContact({ q, contacts, close }: { q: WsVendorQ; contacts: 
 
 /** A portal questionnaire's answers, evidence and actions on the vendor's page. */
 export function PortalAnswers({ q, can }: { q: WsVendorQ; can: boolean }) {
-  const L = useLayer(); const p = q.portal!;
+  const L = useLayer(); const p = q.portal!; const QS = questionsOf(q);
   const relink = async () => { try { await svc.portalRelink(q.id); L.toast(`A new link was emailed to ${p.email}`); } catch (x) { L.toast(apiMessage(x, "Could not send a new link"), false); } };
   return (
     <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 8 }}>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", fontSize: ".78125rem", color: "var(--muted)" }}>
-        <span>Vendor portal, due {p.due}{p.version ? `, version ${p.version}` : ""}.</span>
+        <span>Vendor portal, due {p.due}{p.version ? `, version ${p.version}` : ""}; {PRESET_LABEL[p.preset ?? "short"]}.</span>
         {q.status === "Sent" || q.status === "Reopened" ? (p.linkLive ? <Chip cls="info" icon="clock">Link active</Chip> : <Chip cls="bad" icon="alert">Link ended</Chip>) : null}
         {(q.status === "Sent" || q.status === "Reopened") && can ? <button className="btn btn-ghost sm" onClick={relink}><Icon name="ext" />Send a new link</button> : null}
         {q.status === "Submitted" && can ? <button className="btn btn-ghost sm" onClick={() => L.openModal("Ask for clarification", (close) => <Clarify q={q} close={close} />)}><Icon name="refresh" />Ask for clarification</button> : null}
@@ -103,7 +108,7 @@ export function PortalAnswers({ q, can }: { q: WsVendorQ; can: boolean }) {
 }
 
 function Clarify({ q, close }: { q: WsVendorQ; close: () => void }) {
-  const L = useLayer(); const [ids, setIds] = useState<string[]>([]); const [note, setNote] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const L = useLayer(); const [ids, setIds] = useState<string[]>([]); const [note, setNote] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false); const QS = questionsOf(q);
   const go = async () => {
     if (busy) return; if (!ids.length) { setErr("Choose the questions that need a clarification."); return; }
     setBusy(true);

@@ -18,6 +18,7 @@ import { downloadText } from "@/lib/format";
 import { useRoute } from "@/lib/route";
 import { useApp } from "@/lib/store";
 import { API_ON, modAllowed, roleOf } from "@/lib/rbac";
+import { tierWeight } from "@/lib/vendorPolicy"; // spec board 6.G3 tier weights: Critical and High overdue reviews are high severity
 
 const tile = (tone: Desirability, text: string) => ({ tone, text });
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -77,7 +78,7 @@ function PostureOverview() {
   const overdueIssues = listOverdueIssues();
   const overdueVendors = listOverdueVendors();
   const attn: { id: string; title: string; sev: string; owner: string; path: string }[] = (can("issues") ? overdueIssues : []).map((i) => ({ id: i.id, title: i.title, sev: i.sev, owner: i.owner, path: `/ws/issues/${encodeURIComponent(i.id)}` })).concat(
-    (can("vendors") ? overdueVendors : []).map((v) => ({ id: v.name, title: v.cat + " vendor review overdue", sev: v.tier === "Critical" ? "High" : "Medium", owner: "Vendor", path: v.id ? `/ws/vendors/${encodeURIComponent(v.id)}` : "/ws/vendors" })));
+    (can("vendors") ? overdueVendors : []).map((v) => ({ id: v.name, title: v.cat + " vendor review overdue", sev: tierWeight(v.tier) >= 3 ? "High" : "Medium", owner: "Vendor", path: v.id ? `/ws/vendors/${encodeURIComponent(v.id)}` : "/ws/vendors" })));
   const hiddenOverdue = [!can("issues") && overdueIssues.length ? `${overdueIssues.length} overdue issue${overdueIssues.length === 1 ? "" : "s"}. Your role does not open Issues.` : "",
     !can("vendors") && overdueVendors.length ? `${overdueVendors.length} overdue vendor review${overdueVendors.length === 1 ? "" : "s"}. Your role does not open Third parties.` : ""].filter(Boolean);
   const audits = openAudits();

@@ -11,7 +11,7 @@ import type { Mailer, MailMessage } from "@/server/mail";
 import { VCOOKIE } from "@/server/visitor";
 import type { Deps } from "@/server/types";
 import { totpAt } from "@/lib/totp";
-import { PORTAL_QUESTIONS } from "@/server/vendorportal";
+import { presetQuestions } from "@/lib/vendorPolicy";
 
 /* Low findings, batch 6a: vendor questionnaires (SOD_MATRIX section 3, Vendor; CONTROLS ACC-20), through `handle`, as /api runs it, against the
    in-memory stand-ins:
@@ -75,7 +75,8 @@ async function portalSignIn(email: string, token: string, secret?: string) {
   const ok = await call("POST", "vendor-portal/mfa/verify", { code: await totpAt(secret, clock) }, p); expect(ok.status).toBe(200);
   return { c: jar(ok, VCOOKIE), secret };
 }
-const allNo = () => Object.fromEntries(PORTAL_QUESTIONS.map((q) => [q.id, { answer: "N", comment: "Not in place yet" }]));
+// the vendor is High tier, so its questionnaire is the full preset (owner decision of 2026-12-06)
+const allNo = () => Object.fromEntries(presetQuestions("High").map((q) => [q.id, { answer: "N", comment: "Not in place yet" }]));
 
 describe("GAP-054: a clarification link starts a new sign-in", () => {
   const EMAIL = "contact@vendor.example";
@@ -194,7 +195,7 @@ describe("GAP-047: another contact before submission", () => {
     expect(await assigned(vee.c)).toEqual([]);
     expect((await call("POST", `ws/vendor-questionnaires/${qid}/answers`, { answers: ["x"] }, vee.c)).status).toBe(404);
     expect((await assigned(val.c)).map((q) => q.id)).toEqual([qid]);
-    expect((await call("POST", `ws/vendor-questionnaires/${qid}/submit`, { answers: ["AES-256", "Yes, all staff", "ISO 27001", "Within 24 hours", ""] }, val.c)).status).toBe(200);
+    expect((await call("POST", `ws/vendor-questionnaires/${qid}/submit`, { answers: presetQuestions("High").map((x) => `Answer to ${x.id}`) }, val.c)).status).toBe(200);
     expect(store.notices.some((n) => n.userId === val.id && /asked you to answer the security questionnaire/.test(n.text))).toBe(true);
     expect(store.notices.some((n) => n.userId === vee.id && /to another contact/.test(n.text))).toBe(true);
     expect(body<{ error: string }>(await call("POST", `ws/vendor-questionnaires/${qid}/contact`, { contactId: vee.id }, jordan.c)).error).toMatch(/submitted/);

@@ -43,7 +43,7 @@ Files: `src/features/vendorportal/*` (VendorPortalPage, VerifyEmail, OtpStep, Mf
 
 | Topic | This board | Portal / other board | Decision needed |
 |---|---|---|---|
-| Question set | 12 questions (G1..X1) | 6 free-text (`VENDOR_Q`, in-shell `VendorPortal.tsx`); TPRM board has 41 | Which catalogue is authoritative; shared ids between internal and external sides |
+| Question set | 12 questions (G1..X1) | 6 free-text (`VENDOR_Q`, in-shell `VendorPortal.tsx`); TPRM board has 41 | **Decided (owner decision of 2026-12-06):** presets by tier. Critical and High vendors answer the TPRM board's weighted questions (40 in 10 domains as the board lists them, `data/vendorQuestionsFull.json`), Medium and Low this board's 12 (`lib/vendorPolicy.ts`). `VENDOR_Q` now comes from the preset (the in-shell demo answers the short one). Ids are shared between the company and the vendor sides. Custom questions are a paid add-on, not built yet. |
 | Answer model | Choice + comment + evidence | Free text only | Adopt structured model in the in-shell version or retire it |
 | Link lifetime | Copy "expires 09 Nov 2026"; controls list "14 days" | Appsec board "72-hour invite" | Single expiry window |
 | Upload rule | 25 MB; pdf/docx/xlsx/png/jpg | `UPLOAD_DEFAULT` 10 MB, wider list | Confirm vendor-specific rule |

@@ -17,12 +17,12 @@
         "id V-nnn (system)",
         "name (required, unique, 120)",
         "category",
-        "tier (Critical, Medium or Low)",
+        "tier (Critical, High, Medium or Low; weights 4, 3, 2 and 1 where a weight is used)",
         "score 0-100 (default 75 when added, 70 when onboarded from a request)",
         "logo (PNG of at most 64 KB, optional)",
         "status (Needs evidence, In review, Active)",
         "gate (Pending, Approved, Blocked) and block reason",
-        "nextReview (date)",
+        "nextReview (date, from the company's reassessment cadence for the tier)",
         "certificates",
         "findings",
         "reassessments",
@@ -116,7 +116,7 @@
       "from": "Request Pending",
       "to": "Request Approved (vendor added, Needs evidence)",
       "action": "Approve request",
-      "by": "an Admin or Owner who is not the requester; Critical tier: that person starts a four-eyes request and a second Admin or Owner completes it"
+      "by": "an Admin or Owner who is not the requester; Critical tier: that person starts a four-eyes request and other Admins or Owners complete it (the company's number of people, default 3: the initiator and two other approvers)"
     },
     {
       "from": "Request Pending",
@@ -128,7 +128,7 @@
       "from": "Gate Pending or Blocked",
       "to": "Gate Approved (status Active if it was Needs evidence)",
       "action": "Approve gate",
-      "by": "an Admin or Owner who did not request or add the vendor; Critical tier: four-eyes with a second Admin or Owner"
+      "by": "an Admin or Owner who did not request or add the vendor; Critical tier: four-eyes with the company's number of people (default 3: the initiator and two other approvers)"
     },
     {
       "from": "Gate any",
@@ -150,7 +150,7 @@
     },
     {
       "from": "tier X",
-      "to": "tier Y (next review reset)",
+      "to": "tier Y (next review reset from the company's cadence; the next questionnaire takes the new tier's preset)",
       "action": "Change tier (four-eyes vendor.tier)",
       "by": "requested by an Admin or Owner, approved by a different Admin or Owner who did not request or add the vendor"
     },
@@ -175,15 +175,15 @@
   ],
   "steps": [
     "**Employee, Risk Analyst, Owner or Admin** raises a vendor request from My Work (name, purpose, criticality, whether it processes customer data) → it waits in the New vendor requests card of Third Parties → an **Admin or Owner** who is not the requester adds it to the inventory, or dismisses it with a reason → the requester is told in-app.",
-    "For a Critical request, the first **Admin or Owner** starts a four-eyes request (72 h) → a second **Admin or Owner** (not the requester, not the first) approves with a reason → the vendor is added.",
+    "For a Critical request, the first **Admin or Owner** starts a four-eyes request (72 h) → other **Admins or Owners** (not the requester, not the first, each a different person) approve with a reason until the company's number of people is reached (default 3: the initiator and two other approvers; set by a Company Admin in Team & Rules › Vendor rules) → the vendor is added.",
     "An **Admin or Owner** may also add a vendor directly (unique name, tier, score) → it starts as Needs evidence with the gate Pending.",
-    "An **Admin or Owner** who did not request or add the vendor approves the onboarding gate (Critical: they start a four-eyes request and a second Admin or Owner completes it) → Active. Any Admin or Owner can block the gate with a reason.",
-    "An **Admin or Owner** sends the security questionnaire to the vendor's contact (a Vendor-role member, or by email to the vendor portal) → the contact answers and submits → the Admin or Owner reads the answers, views or downloads evidence through the server (audited when served), asks for a clarification if needed, and records a reassessment (score, outcome), which sets the next review date from the tier.",
+    "An **Admin or Owner** who did not request or add the vendor approves the onboarding gate (Critical: they start a four-eyes request and other Admins or Owners complete it, the same number of people) → Active. Any Admin or Owner can block the gate with a reason.",
+    "An **Admin or Owner** sends the security questionnaire of the vendor's tier (Critical and High: the full assessment of 40 questions; Medium and Low: the short one of 12) to the vendor's contact (a Vendor-role member, or by email to the vendor portal) → the contact answers and submits → the Admin or Owner reads the answers, views or downloads evidence through the server (audited when served), asks for a clarification if needed, and records a reassessment (score, outcome), which sets the next review date from the company's cadence for the tier.",
     "Tier changes and certificate waivers: an **Admin or Owner** requests → a different **Admin or Owner** (not the vendor's requester or adder) approves with a reason within 24 h → applied."
   ],
   "sod": [
-    "Vendor request: never approved by its requester (user id). Critical tier: the admin or owner who starts the approval is the first approver and a second, different admin or owner completes it (four-eyes vendor.request.critical, 72 h), so the requester, the first and the second approver are three different people.",
-    "Onboarding gate: never approved by the person who requested or added the vendor; Critical tier needs a second approver (vendor.gate, 72 h). Blocking is one admin or owner with a reason (safe direction) and withdraws a pending gate approval.",
+    "Vendor request: never approved by its requester (user id). Critical tier: the admin or owner who starts the approval (the initiator) is one of the company's number of people and other, different admins or owners approve until it is reached (four-eyes vendor.request.critical, 72 h). Default 3: the initiator and two other approvers; 2 to 5, set by a Company Admin, a lowering approved by a second Company Admin (Team module). The requester is never one of them, and a request keeps the number it started with.",
+    "Onboarding gate: never approved by the person who requested or added the vendor; Critical tier takes the same number of people (vendor.gate, 72 h). Blocking is one admin or owner with a reason (safe direction) and withdraws a pending gate approval.",
     "Tier change (vendor.tier) and certificate waiver (vendor.waiver): approved by an admin or owner who is not the requester and not the vendor's requester or adder, within 24 h, reason of at least 10 characters.",
     "The four-eyes engine (lib/rules.ts approvalBlock, enforced again by the database trigger approval_vote_guard): not the requester, not a forbidden person, one vote each, approver role admin or owner, not expired; only the requester withdraws.",
     "No second person is needed to add a vendor directly, add a certificate, flag or close a finding, record a reassessment (score and outcome), change the logo, send or reopen a questionnaire, or dismiss a request. The person who added or requested a vendor may reassess it.",
@@ -296,7 +296,7 @@
     {
       "event": "vendor.questionnaire.sent / vendor.questionnaire.reopened / vendor.portal.link_sent / file.viewed / file.downloaded",
       "when": "questionnaire actions from the vendor's page",
-      "fields": "actor, time, vendor, questionnaire id, contact (name or address), clarification note, file name, IP <IP>"
+      "fields": "actor, time, vendor, questionnaire id, preset and tier, contact (name or address), clarification note, file name, IP <IP>"
     },
     {
       "event": "approval.<kind>.requested / .approval.recorded / .approved / .rejected / .withdrawn / .expired and <kind>.applied",
@@ -334,15 +334,15 @@
   "specific": [
     {
       "q": "Vendor onboarding: how does a vendor get into the inventory and become usable?",
-      "a": "Two ways. (1) Any member with My Work (Company Admin, Owner, Employee, Risk Analyst) raises a vendor request (name, purpose, category, criticality, processes customer data); an Admin or Owner who is not the requester approves it (the vendor is added with score 70, Needs evidence, gate Pending) or dismisses it with a reason of 10+ characters. A Critical request needs a second Admin or Owner within 72 hours. (2) An Admin or Owner adds a vendor directly (unique name, tier, score). Either way the vendor is usable only after the onboarding gate is approved by an Admin or Owner who did not request or add it (Critical: a second approver). Any Admin or Owner can block the gate with a reason."
+      "a": "Two ways. (1) Any member with My Work (Company Admin, Owner, Employee, Risk Analyst) raises a vendor request (name, purpose, category, criticality, processes customer data); an Admin or Owner who is not the requester approves it (the vendor is added with score 70, Needs evidence, gate Pending) or dismisses it with a reason of 10+ characters. A Critical request takes the company's number of people within 72 hours (default 3: the initiator and two other approvers). (2) An Admin or Owner adds a vendor directly (unique name, tier, score). Either way the vendor is usable only after the onboarding gate is approved by an Admin or Owner who did not request or add it (Critical: the company's number of people). Any Admin or Owner can block the gate with a reason."
     },
     {
       "q": "Tiering and criticality: who sets it?",
-      "a": "The initial tier is the criticality the requester chose (an unknown value becomes Medium) or the tier the admin or owner chose when adding the vendor directly; nobody reviews the initial tier separately (the approver of the request or the gate sees it). Afterwards an Admin or Owner can only request a tier change; it applies when a different Admin or Owner (not the requester, not the vendor's requester or adder) approves within 24 hours, and the next review date is reset from the new tier."
+      "a": "There are four tiers: Critical, High, Medium and Low (Owner decision of 2026-12-06). The initial tier is the criticality the requester chose (an unknown value becomes Medium) or the tier the admin or owner chose when adding the vendor directly; nobody reviews the initial tier separately (the approver of the request or the gate sees it). Afterwards an Admin or Owner can only request a tier change; it applies when a different Admin or Owner (not the requester, not the vendor's requester or adder) approves within 24 hours, and the next review date is reset from the company's cadence for the new tier. A questionnaire already sent keeps its questions; the next one takes the new tier's preset."
     },
     {
       "q": "Questionnaire send, answer and review: who sends, is there a review before sending, who reviews the answers?",
-      "a": "Only an Admin or Owner sends, from the vendor's page: to a member with the Vendor role (5 free-text questions, answered in their workspace) or, when email is set up, to a work email for the vendor portal (12 questions with Yes/Partially/No/Not applicable, comments and evidence, due in 3 to 60 days). There is no review or second person before sending (SOD_MATRIX: none). Only one open questionnaire per vendor. The vendor contact answers and submits; submitted answers lock. An Admin or Owner reviews them on the vendor's page (portal evidence viewed or downloaded through the server, audited when served) and can reopen with a note of 10+ characters (portal: only the chosen questions, a new version). There is no formal accept step: the result is recorded as a reassessment."
+      "a": "Only an Admin or Owner sends, from the vendor's page: to a member with the Vendor role (free-text answers, every question required, answered in their workspace) or, when email is set up, to a work email for the vendor portal (Yes/Partially/No/Not applicable, comments and evidence, due in 3 to 60 days). The questions are the preset of the vendor's tier when it is sent (Owner decision of 2026-12-06): the full assessment (40 questions in 10 domains, 9 of them required items) for Critical and High, the short one (12 questions) for Medium and Low. The questionnaire keeps its own copy, so a later tier change only affects the next one. There is no review or second person before sending (SOD_MATRIX: none). Only one open questionnaire per vendor. The vendor contact answers and submits; submitted answers lock. An Admin or Owner reviews them on the vendor's page (portal evidence viewed or downloaded through the server, audited when served) and can reopen with a note of 10+ characters (portal: only the chosen questions, a new version). There is no formal accept step: the result is recorded as a reassessment."
     },
     {
       "q": "Vendor portal access limits: what can a vendor see and do, session and upload limits?",
@@ -350,11 +350,11 @@
     },
     {
       "q": "Assessment approval: is an assessment approved?",
-      "a": "There is no separate approval of an assessment. The onboarding gate is the approval (one Admin or Owner who did not request or add the vendor; two for Critical). A reassessment (score, outcome) is recorded by one Admin or Owner with no second person; an Escalate outcome sets In review, other outcomes set Active. The vendor's answers have no accept step."
+      "a": "There is no separate approval of an assessment. The onboarding gate is the approval (one Admin or Owner who did not request or add the vendor; for Critical, the company's number of people). A reassessment (score, outcome) is recorded by one Admin or Owner with no second person; an Escalate outcome sets In review, other outcomes set Active. The vendor's answers have no accept step."
     },
     {
       "q": "Re-assessment cadence?",
-      "a": "As built: the next review date is set to 12 months (Critical), 24 months (Medium) or 36 months (Low) from when the vendor is added or onboarded, after each reassessment and after an approved tier change; the screen shows Overdue N days, worked out each day. Not implemented: reminders, tasks, automatic re-sending of the questionnaire, and continuous monitoring (the monitoring list is always empty in production)."
+      "a": "The next review date follows the company's cadence for the tier (Owner decision of 2026-12-06): by default 6 months (Critical), 12 (High), 24 (Medium) and 36 (Low), changed by a Company Admin in Team & Rules › Vendor rules (whole months 1 to 60, a higher tier never longer than a lower one, applied at once and audited as vendor.settings.cadence.changed). It is set when the vendor is added or onboarded, after each reassessment and after an approved tier change; the dates already set stay when the cadence changes; the screen shows Overdue N days, worked out each day. Not implemented: reminders, tasks, automatic re-sending of the questionnaire, and continuous monitoring (the monitoring list is always empty in production)."
     },
     {
       "q": "Who can see vendors?",
@@ -363,8 +363,7 @@
   ],
   "demoDifferences": [
     "The demonstration fabricates certificates, findings, monitoring signals and discovered applications for each vendor (vInit); production starts every vendor with none.",
-    "The demonstration needs two approvers besides the initiator for Critical onboarding and gate (three people); production counts the initiator as the first approver (two people besides the requester or adder).",
-    "In the demonstration Send questionnaire only sets the status; production sends to a Vendor-role member or by email to the vendor portal.",
+    "In the demonstration Send questionnaire keeps a copy of the tier's preset on the vendor and sets the status; production sends to a Vendor-role member or by email to the vendor portal.",
     "The demonstration compares people by name (personKey); production by user id.",
     "The demonstration shows a DPA field and a review due text such as \"Due in 12 months\"; production shows a real date and works out Overdue each day."
   ],
@@ -618,8 +617,8 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Approve a vendor request (not its requester), approve the onboarding gate (not the vendor's requester or adder), or approve a four-eyes request (not its requester, not the vendor's requester or adder, reason of 10+ characters, before it expires). Critical tier needs two different approvers.",
-        "owner": "Approve a vendor request (not its requester), approve the onboarding gate (not the vendor's requester or adder), or approve a four-eyes request (not its requester, not the vendor's requester or adder, reason of 10+ characters, before it expires). Critical tier needs two different approvers."
+        "admin": "Approve a vendor request (not its requester), approve the onboarding gate (not the vendor's requester or adder), or approve a four-eyes request (not its requester, not the vendor's requester or adder, reason of 10+ characters, before it expires). Critical tier takes the company's number of people (default 3: the initiator and two other approvers), each a different person.",
+        "owner": "Approve a vendor request (not its requester), approve the onboarding gate (not the vendor's requester or adder), or approve a four-eyes request (not its requester, not the vendor's requester or adder, reason of 10+ characters, before it expires). Critical tier takes the company's number of people (default 3: the initiator and two other approvers), each a different person."
       },
       "sources": [
         {
@@ -985,8 +984,8 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Not the vendor's requester or adder; not when already approved or already awaiting approval. Critical tier: this person starts a four-eyes request (72 h) and a second admin or owner completes it.",
-        "owner": "Not the vendor's requester or adder; not when already approved or already awaiting approval. Critical tier: this person starts a four-eyes request (72 h) and a second admin or owner completes it."
+        "admin": "Not the vendor's requester or adder; not when already approved or already awaiting approval. Critical tier: this person starts a four-eyes request (72 h) and other admins or owners complete it (the company's number of people, default 3; a request keeps the number it started with).",
+        "owner": "Not the vendor's requester or adder; not when already approved or already awaiting approval. Critical tier: this person starts a four-eyes request (72 h) and other admins or owners complete it (the company's number of people, default 3; a request keeps the number it started with)."
       },
       "sources": [
         {
@@ -998,6 +997,16 @@
           "file": "front-end/src/server/ws/vendors.ts",
           "find": "approverRoles: [\"admin\", \"owner\"], forbid: forbidOf(v), ttlMs: VENDOR_CRITICAL_TTL_H * 3600_000",
           "what": "Critical gate four-eyes"
+        },
+        {
+          "file": "front-end/src/server/ws/vendors.ts",
+          "find": "async function criticalNeeds(t: WsTx) {",
+          "what": "the company's number of people, read when the request starts"
+        },
+        {
+          "file": "front-end/src/server/ws/foureyes.ts",
+          "find": "const needs = needsOf(a);",
+          "what": "a request keeps the number it started with (its payload)"
         }
       ]
     },
@@ -1197,8 +1206,8 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Score 0-100 and an outcome; resets the next review date from the tier; no second person.",
-        "owner": "Score 0-100 and an outcome; resets the next review date from the tier; no second person."
+        "admin": "Score 0-100 and an outcome; resets the next review date from the company's cadence for the tier; no second person.",
+        "owner": "Score 0-100 and an outcome; resets the next review date from the company's cadence for the tier; no second person."
       },
       "sources": [
         {
@@ -1208,8 +1217,8 @@
         },
         {
           "file": "front-end/src/server/ws/vendors.ts",
-          "find": "v.nextReview = addMonthsIso(day(t.now), VENDOR_TIER_MONTHS[v.tier] ?? 12);",
-          "what": "next review from tier"
+          "find": "v.nextReview = await nextReviewOf(t, v.tier);",
+          "what": "next review from the company's cadence for the tier"
         }
       ]
     },
@@ -1228,8 +1237,8 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "One open questionnaire per vendor. To a member with the Vendor role, or by email (email set up, a work address, due in 3 to 60 days).",
-        "owner": "One open questionnaire per vendor. To a member with the Vendor role, or by email (email set up, a work address, due in 3 to 60 days)."
+        "admin": "One open questionnaire per vendor, with a copy of its tier's preset (full for Critical and High, short for Medium and Low). To a member with the Vendor role, or by email (email set up, a work address, due in 3 to 60 days).",
+        "owner": "One open questionnaire per vendor, with a copy of its tier's preset (full for Critical and High, short for Medium and Low). To a member with the Vendor role, or by email (email set up, a work address, due in 3 to 60 days)."
       },
       "sources": [
         {
@@ -1246,6 +1255,16 @@
           "file": "front-end/src/server/ws/vendors.ts",
           "find": "invalid(\"Choose the vendor's contact. Invite them in Team & Rules with the Vendor role first.\")",
           "what": "contact must hold the Vendor role"
+        },
+        {
+          "file": "front-end/src/server/ws/vendors.ts",
+          "find": "const qs = presetQuestions(v.tier); const preset = presetFor(v.tier);",
+          "what": "the tier's preset, copied into the questionnaire"
+        },
+        {
+          "file": "front-end/src/lib/vendorPolicy.ts",
+          "find": "export const presetFor = (tier: unknown): VendorPreset => (tier === \"Medium\" || tier === \"Low\" ? \"short\" : \"full\");",
+          "what": "Critical and High: full; Medium and Low: short"
         }
       ]
     },
