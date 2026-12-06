@@ -4,7 +4,7 @@
 > Draft for review: this describes the code as built and requires technical, security and management review before it is relied on.
 
 **Where:** Workspace › Overview · `/ws/work`, `/ws/me (redirects to /ws/work?tab=policies; /ws/me#security to /auth/security)`, `/ws/work?tab=security, /ws/work/security (redirect to /auth/security, WS1)`, `/ws/work?tab=delegation, /ws/work/delegation (redirect to /auth/delegation, WS1)`  
-**Who can open it:** Company Admin, Control, Policy & Risk Owner, Risk Analyst, Employee (some with conditions, see the permissions).
+**Who can open it:** Company Admin, Control, Policy & Risk Owner, Risk Analyst, Member (some with conditions, see the permissions).
 
 ## 1. Purpose
 
@@ -48,7 +48,7 @@ Records here have no lifecycle of their own: nothing moves between states.
 
 ## 4. Step-by-step workflow
 
-1. **Admin, Owner, Risk Analyst or Employee** opens My Work → the server computes their issues, actions and the decisions approvalBlock lets them take → each decision links to its module, where it is decided through that module's route.
+1. **Admin, Owner, Risk Analyst or Member** opens My Work → the server computes their issues, actions and the decisions approvalBlock lets them take → each decision links to its module, where it is decided through that module's route.
 2. **Any of those members** reads a published policy and acknowledges it → the server records the live version with the server's time → `policy.acknowledged`.
 3. **Any of those members** requests a new vendor → stored as a pending vendor request (max 20 waiting per person, one per vendor name) → decided in Vendors.
 4. WS9: **anyone with My Work** opens it: the header, the cards and My tasks read the same list (GET ws/data/actionable); open tasks first by due date, overdue first; policies to acknowledge apart; the sidebar badge and the header pill are the same figures
@@ -58,17 +58,17 @@ Records here have no lifecycle of their own: nothing moves between states.
 
 Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌ denied · N/I not implemented. Columns are the roles that exist in the code; a rule about one record (its owner, its last editor, an engagement) is a condition, not a role. The rule behind each row, with the file and line, is in the [source map](../../rbac-source-map.md#my-work). Actions marked * are specific to this module.
 
-| Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Employee | Auditor | Vendor | Viewer | Notes / conditions |
+| Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Viewer | Notes / conditions |
 |---|---|---|---|---|---|---|---|---|---|---|
-| View (list) | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: Only what is assigned to them and the decisions they may take now (GET ws/data/actionable, WS9). · Control, Policy & Risk Owner: As admin. · Risk Analyst: As admin; risk titles only where the role opens Risk. · Employee: As admin; in practice acknowledgements and own items (no decisions). · External Auditor: Neither work nor me is in ROLE_MODS for this role. |
+| View (list) | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: Only what is assigned to them and the decisions they may take now (GET ws/data/actionable, WS9). · Control, Policy & Risk Owner: As admin. · Risk Analyst: As admin; risk titles only where the role opens Risk. · Member: As admin; in practice acknowledgements and own items (no decisions). · External Auditor: Neither work nor me is in ROLE_MODS for this role. |
 | View (detail) | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Company Admin: Each item opens in its own module. |
-| Create | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: A vendor request: name and purpose required; at most 20 waiting per requester; one waiting request per vendor name. (Request access uses the Access module's route.) · Control, Policy & Risk Owner: As admin. · Risk Analyst: As admin. · Employee: As admin. |
+| Create | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: A vendor request: name and purpose required; at most 20 waiting per requester; one waiting request per vendor name. (Request access uses the Access module's route.) · Control, Policy & Risk Owner: As admin. · Risk Analyst: As admin. · Member: As admin. |
 | Edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Edit after approval | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Assign / reassign | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Submit for review | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Approve | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: Listed here, decided in the module's route: only kinds whose approver roles include admin, not their own request, not the subject or owner, one vote, reason of 10+ characters, not expired; named-approver kinds need the named person or a live delegate. · Control, Policy & Risk Owner: As admin, for kinds that list owner (not report distribution or risk imports). · Risk Analyst: Issue closure verification only (approver roles admin, owner, analyst; not the issue owner or proposer). · Employee: No decision kind lists the Employee role. |
-| Reject / return | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: Same rules as Approve; a reason of 10+ characters is required. · Control, Policy & Risk Owner: As admin. · Risk Analyst: Issue closure only. · Employee: No decision kind lists the Employee role. |
+| Approve | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: Listed here, decided in the module's route: only kinds whose approver roles include admin, not their own request, not the subject or owner, one vote, reason of 10+ characters, not expired; named-approver kinds need the named person or a live delegate. · Control, Policy & Risk Owner: As admin, for kinds that list owner (not report distribution or risk imports). · Risk Analyst: Issue closure verification only (approver roles admin, owner, analyst; not the issue owner or proposer). · Member: No decision kind lists the Member role. |
+| Reject / return | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: Same rules as Approve; a reason of 10+ characters is required. · Control, Policy & Risk Owner: As admin. · Risk Analyst: Issue closure only. · Member: No decision kind lists the Member role. |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Download / export | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
@@ -79,10 +79,10 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Change owner | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Acknowledge a published policy * | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: Only the live published version, read first (WS6: the server must have served that exact version and content hash to the person); once per version; user and time from the session and server. A new published version starts a new acknowledgement; earlier ones are kept. · Control, Policy & Risk Owner: As admin. · Risk Analyst: As admin (through POST ws/me/acknowledgements). · Employee: As admin. · External Auditor: Refused: acknowledgement is for the company's own members. |
-| Open an evidence request (WS4) * | ❌ | ❌ | ✅ | ✅ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | Company Admin: Every request of the company (the Evidence library). Phase 4c follow-up: a company admin may cancel an external auditor's engagement-level request whose engagement is no longer live. · Control, Policy & Risk Owner: Same as admin. · Risk Analyst: Only a request assigned to them, with their own uploads only; anything else is 404. · Employee: Same as analyst. · External Auditor: Phase 4c: only the requests they made or (follow-up) joined as a co-requester, in their live scope; their pages are under Evidence (/ws/evidence/ER-n), as they have no My Work. A co-requester may withdraw with a reason; never reassigns or cancels. |
-| See what is waiting (open tasks, policies to acknowledge, badge) * | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: Their own only: one list for the header, the cards, My tasks, the pill and the badge (WS9). An evidence request joined by co-requesters is still one task for its assignee. · Control, Policy & Risk Owner: Same as admin. · Risk Analyst: Same as admin. · Employee: Same as admin. · External Auditor: Refused (403): no My Work. |
-| Update what they own in a module their role cannot open (owner path) * | ❌ | ❌ | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: Refused ("You can open Issues: update it there."): admins open every module and update records there. · Control, Policy & Risk Owner: As admin. · Risk Analyst: Production only (Low batch 4b): an AI system they own (AI governance is closed to them): name, purpose, basis and signal triage. Their issues and treatment actions open in Issues and Risk. · Employee: Production only (Low batch 4b): their issues (progress notes, closure proposal or its withdrawal), treatment actions (notes, done) and AI systems (description, signals). Another person's record answers 404 and an archived system is read-only. · External Auditor: No My Work (403). |
+| Acknowledge a published policy * | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: Only the live published version, read first (WS6: the server must have served that exact version and content hash to the person); once per version; user and time from the session and server. A new published version starts a new acknowledgement; earlier ones are kept. · Control, Policy & Risk Owner: As admin. · Risk Analyst: As admin (through POST ws/me/acknowledgements). · Member: As admin. · External Auditor: Refused: acknowledgement is for the company's own members. |
+| Open an evidence request (WS4) * | ❌ | ❌ | ✅ | ✅ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | Company Admin: Every request of the company (the Evidence library). Phase 4c follow-up: a company admin may cancel an external auditor's engagement-level request whose engagement is no longer live. · Control, Policy & Risk Owner: Same as admin. · Risk Analyst: Only a request assigned to them, with their own uploads only; anything else is 404. · Member: Same as analyst. · External Auditor: Phase 4c: only the requests they made or (follow-up) joined as a co-requester, in their live scope; their pages are under Evidence (/ws/evidence/ER-n), as they have no My Work. A co-requester may withdraw with a reason; never reassigns or cancels. |
+| See what is waiting (open tasks, policies to acknowledge, badge) * | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: Their own only: one list for the header, the cards, My tasks, the pill and the badge (WS9). An evidence request joined by co-requesters is still one task for its assignee. · Control, Policy & Risk Owner: Same as admin. · Risk Analyst: Same as admin. · Member: Same as admin. · External Auditor: Refused (403): no My Work. |
+| Update what they own in a module their role cannot open (owner path) * | ❌ | ❌ | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: Refused ("You can open Issues: update it there."): admins open every module and update records there. · Control, Policy & Risk Owner: As admin. · Risk Analyst: Production only (Low batch 4b): an AI system they own (AI governance is closed to them): name, purpose, basis and signal triage. Their issues and treatment actions open in Issues and Risk. · Member: Production only (Low batch 4b): their issues (progress notes, closure proposal or its withdrawal), treatment actions (notes, done) and AI systems (description, signals). Another person's record answers 404 and an archived system is read-only. · External Auditor: No My Work (403). |
 
 ## 6. Approval and segregation of duties
 
@@ -130,7 +130,7 @@ Tasks tab (server, GET ws/data/work): issues the person owns that are not closed
 
 **Who decides approvals?**
 
-Each decision is taken on its module's page through that module's route, not in My Work. Company Admin and Owner decide most kinds their role is listed for (report distribution and risk imports: admins only); Risk Analysts can verify issue closures (approver roles admin, owner, analyst); Employees have no decisions. Always: not the requester, not the subject or owner, one vote per person, reason of 10+ characters, not expired; named-approver kinds need the named person or their live delegate.
+Each decision is taken on its module's page through that module's route, not in My Work. Company Admin and Owner decide most kinds their role is listed for (report distribution and risk imports: admins only); Risk Analysts can verify issue closures (approver roles admin, owner, analyst); Members have no decisions. Always: not the requester, not the subject or owner, one vote per person, reason of 10+ characters, not expired; named-approver kinds need the named person or their live delegate.
 
 **What are the delegation limits?**
 
@@ -139,6 +139,10 @@ See the account module (Your account › Out of office & delegation, WS1). In sh
 **What happens to /ws/me?**
 
 It redirects to /ws/work?tab=policies (and /ws/me#security to Your account › Security). The me permission (admin, owner, analyst, employee) gates the Policies tab, Your account's delegation and acknowledgement routes.
+
+**Who lands on My Work after signing in?**
+
+A Member (role id employee) lands on My Work, in the demonstration and in production (owner decision 2026-12-06; lib/rbac.ts landingPath). Every other company role still lands on the Overview, a Vendor Contact on Questionnaires, a Trust Center Viewer on the Trust Center and platform staff on Customers & Usage. The Overview stays open to Members.
 
 ## In the demonstration build
 

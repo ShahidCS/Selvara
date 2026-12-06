@@ -6,7 +6,7 @@ import { JOIN } from "@/lib/session";
 import { decideJoin, listPendingJoins, type JoinRow } from "@/services/joinRequests";
 import { useData } from "@/lib/store";
 
-/** People who asked to join from the sign-in page. A company admin approves (as Employee) or rejects, with a reason; both are audited. */
+/** People who asked to join from the sign-in page. A company admin approves (as Member) or rejects, with a reason; both are audited. */
 export function JoinRequests({ manage }: { manage: boolean }) {
   const v = useData(); const L = useLayer();
   const [list, setList] = useState<JoinRow[]>([]);
@@ -14,7 +14,7 @@ export function JoinRequests({ manage }: { manage: boolean }) {
   if (!list.length) return null;
   return (
     <section className="card" style={{ boxShadow: "none" }} aria-labelledby="jr-h">
-      <div className="c-head"><h2 id="jr-h">Requests to join</h2><div className="r"><span className="tag">join as Employee</span></div></div>
+      <div className="c-head"><h2 id="jr-h">Requests to join</h2><div className="r"><span className="tag">join as Member</span></div></div>
       <div className="c-body flush" style={{ padding: 0 }}>
         <Table cols={[{ t: "Name" }, { t: "Work email" }, { t: "Requested" }, { t: "Status" }, { t: "" }]}>
           {list.map((m) => (
@@ -46,7 +46,7 @@ function Decide({ id, name, email, decision, match, close }: { id: string; name:
     if (busy) return;
     if (reason.trim().length < JOIN.REASON_MIN) { setErr(`Give a reason of at least ${JOIN.REASON_MIN} characters.`); return; }
     setBusy(true);
-    try { await decideJoin(id, decision, reason); close(); L.toast(decision === "approve" ? `${name} can now sign in as an Employee` : "Request rejected"); }
+    try { await decideJoin(id, decision, reason); close(); L.toast(decision === "approve" ? `${name} can now sign in as a Member` : "Request rejected"); }
     catch (e) { setErr(sodMessage(e, "Could not record the decision")); setBusy(false); }
   };
   return (
@@ -55,7 +55,7 @@ function Decide({ id, name, email, decision, match, close }: { id: string; name:
       <div className="field"><label htmlFor="jr-reason">Reason (at least {JOIN.REASON_MIN} characters)</label><textarea className="input" id="jr-reason" data-focus rows={3} maxLength={300} style={{ resize: "vertical" }} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "jr-err" : undefined} /></div>
       <p className="field help" id="jr-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
       {match && decision === "approve" ? <div className="banner warn" role="note" style={{ margin: "0 0 10px", fontSize: ".8125rem" }}><b>{matchLabel(match)}.</b> The address looks like the same mailbox (for example a +tag or dots in a Gmail address). It may be a different person on a shared or recycled address: check before approving, and say why in the reason.</div> : null}
-      <p className="field help">{decision === "approve" ? "They join as an Employee. Any other role is a separate role change with its own approval." : "They cannot sign in. Recorded in the audit log with your name."}</p>
+      <p className="field help">{decision === "approve" ? "They join as a Member. Any other role is a separate role change with its own approval." : "They cannot sign in. Recorded in the audit log with your name."}</p>
       <div className="btngrp" style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
         <button className="btn btn-secondary" onClick={close}>Cancel</button>
         <button className={`btn ${decision === "approve" ? "btn-primary" : "btn-danger"}`} disabled={busy} onClick={go}>{decision === "approve" ? "Approve" : "Reject"}</button>

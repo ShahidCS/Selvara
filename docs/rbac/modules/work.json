@@ -57,7 +57,7 @@
   ],
   "transitions": [],
   "steps": [
-    "**Admin, Owner, Risk Analyst or Employee** opens My Work → the server computes their issues, actions and the decisions approvalBlock lets them take → each decision links to its module, where it is decided through that module's route.",
+    "**Admin, Owner, Risk Analyst or Member** opens My Work → the server computes their issues, actions and the decisions approvalBlock lets them take → each decision links to its module, where it is decided through that module's route.",
     "**Any of those members** reads a published policy and acknowledges it → the server records the live version with the server's time → `policy.acknowledged`.",
     "**Any of those members** requests a new vendor → stored as a pending vendor request (max 20 waiting per person, one per vendor name) → decided in Vendors.",
     "WS9: **anyone with My Work** opens it: the header, the cards and My tasks read the same list (GET ws/data/actionable); open tasks first by due date, overdue first; policies to acknowledge apart; the sidebar badge and the header pill are the same figures",
@@ -130,7 +130,7 @@
     },
     {
       "q": "Who decides approvals?",
-      "a": "Each decision is taken on its module's page through that module's route, not in My Work. Company Admin and Owner decide most kinds their role is listed for (report distribution and risk imports: admins only); Risk Analysts can verify issue closures (approver roles admin, owner, analyst); Employees have no decisions. Always: not the requester, not the subject or owner, one vote per person, reason of 10+ characters, not expired; named-approver kinds need the named person or their live delegate."
+      "a": "Each decision is taken on its module's page through that module's route, not in My Work. Company Admin and Owner decide most kinds their role is listed for (report distribution and risk imports: admins only); Risk Analysts can verify issue closures (approver roles admin, owner, analyst); Members have no decisions. Always: not the requester, not the subject or owner, one vote per person, reason of 10+ characters, not expired; named-approver kinds need the named person or their live delegate."
     },
     {
       "q": "What are the delegation limits?",
@@ -139,6 +139,10 @@
     {
       "q": "What happens to /ws/me?",
       "a": "It redirects to /ws/work?tab=policies (and /ws/me#security to Your account › Security). The me permission (admin, owner, analyst, employee) gates the Policies tab, Your account's delegation and acknowledgement routes."
+    },
+    {
+      "q": "Who lands on My Work after signing in?",
+      "a": "A Member (role id employee) lands on My Work, in the demonstration and in production (owner decision 2026-12-06; lib/rbac.ts landingPath). Every other company role still lands on the Overview, a Vendor Contact on Questionnaires, a Trust Center Viewer on the Trust Center and platform staff on Customers & Usage. The Overview stays open to Members."
     }
   ],
   "demoDifferences": [
@@ -327,7 +331,7 @@
         "admin": "Listed here, decided in the module's route: only kinds whose approver roles include admin, not their own request, not the subject or owner, one vote, reason of 10+ characters, not expired; named-approver kinds need the named person or a live delegate.",
         "owner": "As admin, for kinds that list owner (not report distribution or risk imports).",
         "analyst": "Issue closure verification only (approver roles admin, owner, analyst; not the issue owner or proposer).",
-        "employee": "No decision kind lists the Employee role."
+        "employee": "No decision kind lists the Member role."
       },
       "sources": [
         {
@@ -374,7 +378,7 @@
         "admin": "Same rules as Approve; a reason of 10+ characters is required.",
         "owner": "As admin.",
         "analyst": "Issue closure only.",
-        "employee": "No decision kind lists the Employee role."
+        "employee": "No decision kind lists the Member role."
       },
       "sources": [
         {

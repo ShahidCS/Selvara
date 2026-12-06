@@ -1,5 +1,6 @@
 import { useId, useState, type ReactNode } from "react";
 import { areaOf, barRects, donutArcs, linePoints, niceMax, pathOf, percent, ticks, type Box } from "@/lib/charts";
+import { Icon } from "./Icon";
 
 /* Shared charts. Colour is by tone (these tokens change with the theme); every chart is a <figure> with a caption, an `img` role carrying a one-line
    summary, and a visually hidden data table, so the numbers reach screen readers and the colours never carry meaning alone. Marks are focusable and
@@ -88,23 +89,28 @@ export function BarChart({ title, data, unit = "", goodLabel = "Value", badLabel
   );
 }
 
-export interface HBarRow { label: string; value: number; tone?: Tone; /** Overrides the bar's end label (default is the value). */ text?: string }
+export interface HBarRow { label: string; value: number; tone?: Tone; /** Overrides the bar's end label (default is the value). */ text?: string;
+  /** The status the bar's colour stands for (a compliance band): its icon follows the value with the word as its tooltip, and the word is a
+   *  column of the data table, so the colour never carries the meaning alone. */
+  status?: { label: string; icon: string } }
 /** Ranked horizontal bars with the value written at the end (a track plus a label, so the bar is never the only carrier of the number). */
 /** `wrap` puts each label on its own line above its bar, for long labels (the posture brief's causes). */
-/** `target` draws a marker at that value on every track (R35), and the summary says how many rows reach it. */
-export function HBarList({ title, rows, max, unit = "", wrap, target, targetLabel = "Target" }: { title: string; rows: HBarRow[]; max?: number; unit?: string; wrap?: boolean; target?: number; targetLabel?: string }) {
+/** `target` draws a marker at that value on every track (R35), and the summary says how many rows reach it. `legend` is a key under the chart. */
+export function HBarList({ title, rows, max, unit = "", wrap, target, targetLabel = "Target", legend }: { title: string; rows: HBarRow[]; max?: number; unit?: string; wrap?: boolean; target?: number; targetLabel?: string; legend?: ReactNode }) {
   const m = max ?? Math.max(1, ...rows.map((r) => r.value), target ?? 0);
   const reach = target == null ? "" : ` ${rows.filter((r) => r.value >= target).length} of ${rows.length} at or above the ${targetLabel.toLowerCase()} of ${target}${unit}.`;
+  const st = rows.some((r) => r.status);
+  const val = (r: HBarRow) => r.text ?? `${r.value}${unit}`;
   return (
     <ChartFigure title={title} summary={rows.length ? `${rows.length} rows, largest ${rows.reduce((a, r) => (r.value > a.value ? r : a), rows[0]).label}.${reach}` : "No data."}
-      head={["Name", "Value"]} rows={rows.map((r) => [r.label, r.text ?? `${r.value}${unit}`])}
-      legend={target != null ? <p className="chart-note"><span className="hbar-tmark-key" aria-hidden="true" />{targetLabel} {target}{unit}</p> : undefined}>
+      head={st ? ["Name", "Value", "Status"] : ["Name", "Value"]} rows={rows.map((r) => (st ? [r.label, val(r), r.status?.label ?? ""] : [r.label, val(r)]))}
+      legend={target != null || legend ? <>{target != null ? <p className="chart-note"><span className="hbar-tmark-key" aria-hidden="true" />{targetLabel} {target}{unit}</p> : null}{legend}</> : undefined}>
       <ul className={wrap ? "hbar wrap" : "hbar"} aria-hidden="true">
         {rows.map((r) => (
           <li key={r.label} className="hbar-row">
             <span className="hbar-nm">{r.label}</span>
             <span className="hbar-track"><span className="hbar-fill" style={{ width: `${Math.max(2, (r.value / m) * 100)}%`, background: TONE_VAR[r.tone || "brand"] }} />{target != null ? <span className="hbar-tmark" style={{ left: `${Math.min(100, (target / m) * 100)}%` }} /> : null}</span>
-            <span className="hbar-v num">{r.text ?? `${r.value}${unit}`}</span>
+            <span className="hbar-v num">{val(r)}{r.status ? <span className="hbar-st" title={r.status.label} style={{ color: TONE_VAR[r.tone || "brand"] }}><Icon name={r.status.icon} /></span> : null}</span>
           </li>
         ))}
       </ul>

@@ -100,13 +100,13 @@
       "from": "Not started or In progress",
       "to": "In progress",
       "action": "Answer next 10",
-      "by": "an Admin, Owner or Employee (becomes an editor)"
+      "by": "an Admin, Owner or Member (becomes an editor)"
     },
     {
       "from": "In progress (every question answered)",
       "to": "Awaiting review",
       "action": "Submit for review",
-      "by": "an Admin, Owner or Employee (becomes an editor)"
+      "by": "an Admin, Owner or Member (becomes an editor)"
     },
     {
       "from": "Awaiting review",
@@ -130,7 +130,7 @@
       "from": "Library answer Verified",
       "to": "Unverified",
       "action": "Edit",
-      "by": "an Admin, Owner or Employee"
+      "by": "an Admin, Owner or Member"
     },
     {
       "from": "Vendor questionnaire Sent or Reopened",
@@ -140,18 +140,18 @@
     }
   ],
   "steps": [
-    "**Admin, Owner or Employee** imports a questionnaire (name, number of questions, due date) → Not started.",
-    "**Admin, Owner or Employee** presses Answer next 10 (the next ten questions are drafted from the answer library, each with its source; they become an editor) and changes any answer (typed: written by them; or another library answer) → In progress.",
+    "**Admin, Owner or Member** imports a questionnaire (name, number of questions, due date) → Not started.",
+    "**Admin, Owner or Member** presses Answer next 10 (the next ten questions are drafted from the answer library, each with its source; they become an editor) and changes any answer (typed: written by them; or another library answer) → In progress.",
     "When every question has an answer, one of them submits it for review → four-eyes request q.send (24 h) → an **Admin or Owner** who is not the author and never edited it reads every answer with its source and approves with a reason of 10+ characters (the approval sends exactly the answers it was asked for: a SHA-256 fingerprint is in the request) → Complete, with sentBy and reviewedBy recorded. Edits are refused while it waits.",
-    "**Admin, Owner or Employee** adds answers to the library → an **Admin or Owner** who did not write or edit an answer verifies it → it is published to the Trust Center FAQ and chatbot; any later edit unverifies it.",
-    "**Admin, Owner or Employee** uploads knowledge-base documents (type, size, content and active content checked; stored privately) → views them in the viewer or downloads them, served by the server and audited when served (WS2).",
+    "**Admin, Owner or Member** adds answers to the library → an **Admin or Owner** who did not write or edit an answer verifies it → it is published to the Trust Center FAQ and chatbot; any later edit unverifies it.",
+    "**Admin, Owner or Member** uploads knowledge-base documents (type, size, content and active content checked; stored privately) → views them in the viewer or downloads them, served by the server and audited when served (WS2).",
     "**Vendor Contact** (Vendor-role member) opens Questionnaires → sees only what a customer sent them → saves drafts and submits → locked until an admin or owner of that customer reopens it."
   ],
   "sod": [
     "Sending externally (q.send): one approver, an Admin or Owner who is not the requester, not the author and not anyone who advanced or submitted it (the forbid list), reason of 10+ characters, within 24 hours. The database trigger approval_vote_guard refuses a vote by the requester or a forbidden person. Authors cannot approve their own.",
-    "Employees can import, answer and submit, but never approve a send or verify an answer.",
+    "Members can import, answer and submit, but never approve a send or verify an answer.",
     "Verifying a library answer (publishes it to the public chatbot): an Admin or Owner who neither wrote nor ever edited it.",
-    "A Complete questionnaire is locked (cannot be advanced or submitted again). A verified library answer can be edited by any Admin, Owner or Employee, which unverifies it and takes it off the chatbot until someone else verifies it.",
+    "A Complete questionnaire is locked (cannot be advanced or submitted again). A verified library answer can be edited by any Admin, Owner or Member, which unverifies it and takes it off the chatbot until someone else verifies it.",
     "On rejection, withdrawal or expiry the questionnaire is editable again and can be resubmitted; only the requester withdraws."
   ],
   "deletion": [
@@ -235,7 +235,7 @@
     },
     {
       "case": "Role downgraded mid-workflow",
-      "behaviour": "The role is read on every request. An Employee moved to Risk Analyst loses the module. An Admin or Owner moved to Employee can still work on questionnaires but can no longer approve or verify. A Vendor-role contact whose role changes to Employee keeps seeing and answering the vendor questionnaire sent to them, because the answer route checks only the contact's user id (and they now also see the inbound list)."
+      "behaviour": "The role is read on every request. A Member moved to Risk Analyst loses the module. An Admin or Owner moved to Member can still work on questionnaires but can no longer approve or verify. A Vendor-role contact whose role changes to Member keeps seeing and answering the vendor questionnaire sent to them, because the answer route checks only the contact's user id (and they now also see the inbound list)."
     },
     {
       "case": "Record reassigned",
@@ -253,7 +253,7 @@
   "specific": [
     {
       "q": "Who answers inbound questionnaires?",
-      "a": "Company Admins, Owners and Employees (questionnaireWorkBlock). Answer next 10 drafts the next ten answers from the library and keeps each with its source; POST ws/questionnaires/:id/answers/:n changes one answer, typed or from the library. Everyone who drafts or changes an answer becomes an editor and can never review the send."
+      "a": "Company Admins, Owners and Members (questionnaireWorkBlock). Answer next 10 drafts the next ten answers from the library and keeps each with its source; POST ws/questionnaires/:id/answers/:n changes one answer, typed or from the library. Everyone who drafts or changes an answer becomes an editor and can never review the send."
     },
     {
       "q": "Who approves an answer set before it is sent?",
@@ -261,7 +261,7 @@
     },
     {
       "q": "Can authors approve their own?",
-      "a": "No. The author and every editor are in the request's forbid list, the requester can never vote (lib/rules.ts approvalBlock), and the database trigger approval_vote_guard refuses such a vote again. Employees cannot approve at all."
+      "a": "No. The author and every editor are in the request's forbid list, the requester can never vote (lib/rules.ts approvalBlock), and the database trigger approval_vote_guard refuses such a vote again. Members cannot approve at all."
     },
     {
       "q": "Who verifies library answers that feed the public chatbot?",
@@ -314,7 +314,7 @@
         {
           "file": "front-end/src/data/roles.json",
           "find": "\"policies\",\n    \"access\",\n    \"questionnaires\"",
-          "what": "Employee has the module"
+          "what": "Member has the module"
         },
         {
           "file": "front-end/src/data/roles.json",
@@ -1163,7 +1163,7 @@
       "id": "GAP-052",
       "title": "Library answer edit exists on the server but not on the production screen",
       "category": "UI/API mismatch",
-      "description": "Before this fix: POST ws/answer-library/:id lets any Admin, Owner or Employee change an answer (including a verified one, which unverifies it), but the production UI has no edit function, so a wrong verified answer can only stay or be bypassed through the API.",
+      "description": "Before this fix: POST ws/answer-library/:id lets any Admin, Owner or Member change an answer (including a verified one, which unverifies it), but the production UI has no edit function, so a wrong verified answer can only stay or be bypassed through the API.",
       "evidence": [
         {
           "file": "front-end/src/features/questionnaires/QuestionnairesModule.tsx",
@@ -1187,7 +1187,7 @@
         }
       ],
       "risk": "L",
-      "recommendation": "Done: Edit on the library answer drawer for Admins, Owners and Employees; a verified answer is unpublished from the chatbot until a different admin or owner verifies it again, and the dialog says so before saving.",
+      "recommendation": "Done: Edit on the library answer drawer for Admins, Owners and Members; a verified answer is unpublished from the chatbot until a different admin or owner verifies it again, and the dialog says so before saving.",
       "fixed": "Unreleased (Low batch 7a: members told of Trust Center updates in the app, findings follow their issue, library answers edited on screen)"
     },
     {

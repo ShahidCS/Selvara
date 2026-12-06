@@ -22,7 +22,7 @@ test("employee: cannot decide access requests", async ({ browser }, ti) => {
 test("employee: cannot open the Risk Register", async ({ browser }, ti) => {
   const s = await openAs(browser, ti, "employee");
   await s.page.goto("/ws/risk");
-  await expect(s.page).toHaveURL(/\/ws\/(overview|me)$/);
+  await expect(s.page).toHaveURL(/\/ws\/work$/); // the guard sends a Member to their landing page, My Work
   await s.close();
 });
 

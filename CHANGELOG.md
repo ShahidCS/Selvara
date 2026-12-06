@@ -4,6 +4,20 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Owner decisions of 2026-12-06: clearer risk labels, compliance bands, the Member role name, the Member landing page and the import picker
+
+Six small decisions, mostly about wording. No rule changes, no migration (schema stays 31), no new setting, no dependency change.
+
+- **Risk appetite and the Board threshold are named apart.** Both numbers stay: the appetite is still 11 and the Board threshold still 15. The appetite now reads **Risk appetite (watch level)**: an open risk whose current score is 11 or more is flagged and needs treatment. The Board threshold now reads **Board approval needed above 15**: accepting a residual score above 15 needs the Board's decision. The risk register, the dashboards, the board pack, the report text, the help centre and the tours use the new names. The help article on approvals said a second person verifies a risk accepted "above appetite"; it now says above 15, which is what the rule does.
+- **The lowest rung of the acceptance ladder is a level, not a person.** It now reads "Risk owner level (anyone with risk-owner authority except this risk's owner)". The rule was already correct: whoever owns, last edited or submitted a risk cannot accept it, at every level.
+- **Compliance status bands.** A framework's readiness now has a named band: Compliant (85% and above), Largely compliant (75% to 84%), Partially compliant (65% to 74%), Non-compliant (50% to 64%) and Critically non-compliant (under 50%). Each band shows an icon and its name next to the colour, on the frameworks page, the framework detail, the overview and reports (with a legend). These bands replace the old 80/65/50 colour steps.
+- **The employee role is shown as Member.** Role pickers, the team table, invitations and their emails, join requests, the account menu, the export permissions and the docs now say Member. The role's id stays `employee`, so stored records, the API and permissions do not change. The invitation email now names the role by its display name, not its id.
+- **A Member lands on My Work.** After signing in, a Member opens My Work (`/ws/work`) instead of the Overview, in the demonstration and with the server API. Every other role lands where it did.
+- **The risk import picker offers .xlsx and .csv only.** It no longer offers old .xls files, which it cannot read. An .xls file dropped on it is still refused with the message to save it as .xlsx or CSV.
+- **Code:** `src/lib/rulesWs.ts` (`RISK_APPETITE_LABEL`, `RISK_BOARD_LABEL`, `RISK_OWNER_LEVEL`, `riskAuthorityText`); `src/lib/frameworks.ts` (`FW_BANDS`, `fwBandOf`, `fwBandLabel`); `src/components/kit/ComplianceBand.tsx`; the ranked bar list's status icon, legend and Status column (`src/components/ui/Charts.tsx`); `src/data/roles.json` (the employee role's display name only); `src/lib/rbac.ts` (`landingPath` only); `src/features/risk/import/ImportWizard.tsx`.
+- **Docs:** the risk, frameworks, work and team workflow pages, the RBAC module files and the README's role tables (regenerated); SPEC_BOARDS conflict rows; DESIGN_SYSTEM (the compliance band and the Non-compliant ink); SOD_MATRIX, CONTROLS and the guides where they name the role.
+- **Tests:** unit `ownerDecisions1206.test.tsx` (13), the landing page of every role in both modes (`rbac.test.ts`), the band edges and their icons (`frameworks.test.ts`), and the updated strings in the existing tests. End-to-end `login.spec.ts`, `account-security.spec.ts` and `readonly.spec.ts` now expect Member and My Work.
+
 ### CI: the database tests run on Postgres 17, the version Supabase runs
 
 Owner approved (2026-12-06). The throwaway Postgres in the CI job `Typecheck, unit tests, build, audit` moves from 16.15 to **17.12** (`postgres:17.12`, pinned by digest), so the database tests run every migration on the same major version as staging and production. Migration 0031 showed why: it named a function parameter `json`, which Postgres 16 accepts and Postgres 17 refuses (JSON is a keyword there), and only the run on Supabase caught it. No application change, no migration, no dependency change.
