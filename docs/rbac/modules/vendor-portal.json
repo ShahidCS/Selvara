@@ -167,9 +167,9 @@
   ],
   "auditEvents": [
     {
-      "event": "vendor.questionnaire.sent / vendor.portal.link_sent / vendor.questionnaire.reopened",
+      "event": "vendor.questionnaire.sent / vendor.portal.link_sent / vendor.questionnaire.reopened / vendor.questionnaire.cancelled / vendor.questionnaire.contact_changed",
       "when": "company-side actions",
-      "fields": "actor, time, vendor, questionnaire id, address, due date, note and reopened questions, IP <IP>"
+      "fields": "actor, time, vendor, questionnaire id, address, due date, note and reopened questions, cancellation reason, the earlier and new address, IP <IP>"
     },
     {
       "event": "vendor.portal.email_mismatch / vendor.portal.link_ended",
@@ -215,7 +215,7 @@
   "edgeCases": [
     {
       "case": "Owner leaves the company",
-      "behaviour": "If the sender leaves, the in-app submission notice still goes to their user id and nobody else is told; other Admins and Owners still see the answers on the vendor's page. If a Vendor-role contact leaves, they can no longer sign in and the questionnaire cannot be cancelled or re-sent to someone else; if the emailed contact leaves the vendor, a new link can only go to the same address."
+      "behaviour": "If the sender leaves, the in-app submission notice still goes to their user id and nobody else is told; other Admins and Owners still see the answers on the vendor's page. If a Vendor-role contact leaves, they can no longer sign in; if the emailed contact leaves the vendor, an Admin or Owner gives the open questionnaire another work address (a new link; the earlier one stops) or cancels it with a reason (GAP-047)."
     },
     {
       "case": "Role downgraded mid-workflow",
@@ -223,7 +223,7 @@
     },
     {
       "case": "Record reassigned",
-      "behaviour": "Not implemented: the contact or invited address cannot be changed after sending."
+      "behaviour": "Before submission an Admin or Owner can change the contact (Vendors, Change contact): an emailed questionnaire goes to another work address with a new link, and the earlier link and any open portal session of the earlier address stop working; the answers saved so far stay for the new contact, who adds their own authenticator app (GAP-047)."
     },
     {
       "case": "Plan limit reached",
@@ -299,7 +299,7 @@
         },
         {
           "file": "front-end/src/server/ws/questionnaires.ts",
-          "find": "const assigned = vendorAnswerBlock(c.actor.role) ? [] : (await t.list<VendorQuestionnaire>(\"vendor-questionnaire\")).map((x) => x.data).filter((x) => x.contactId === c.actor.id).reverse();",
+          "find": "(await t.list<VendorQuestionnaire>(\"vendor-questionnaire\")).map((x) => x.data).filter((x) => x.contactId === c.actor.id && x.status !== \"Cancelled\").reverse();",
           "what": "member list filtered to them"
         },
         {
@@ -441,7 +441,7 @@
         "viewer": "N"
       },
       "notes": {
-        "vendor": "Submitted answers lock; an Admin or Owner reopens chosen questions as a new version. A portal visitor can change them only while their earlier portal session is still open: the newly emailed link is refused (GAP-054).",
+        "vendor": "Submitted answers lock; an Admin or Owner reopens chosen questions as a new version, and the newly emailed link starts a new sign-in (GAP-054). The link the submission used stays refused.",
         "admin": "They reopen but never edit answers.",
         "owner": "They reopen but never edit answers."
       },
@@ -1079,31 +1079,32 @@
       "id": "GAP-054",
       "title": "A clarification link can never start a sign-in",
       "category": "UI/API mismatch",
-      "description": "Submitting sets linkUsed on the portal record and nothing ever clears it. Asking for a clarification (or sending a new link) replaces the token but leaves linkUsed set, and both the link-open and email-verification steps refuse a link with linkUsed. The vendor can answer a clarification only while their earlier session is still alive (15 minutes idle, 8 hours at most); otherwise the emailed link says it no longer works, while the company's screen says a new link was emailed. The unit test covers the clarification only with the still-open session.",
+      "description": "Before this fix: Submitting sets linkUsed on the portal record and nothing ever clears it. Asking for a clarification (or sending a new link) replaces the token but leaves linkUsed set, and both the link-open and email-verification steps refuse a link with linkUsed. The vendor can answer a clarification only while their earlier session is still alive (15 minutes idle, 8 hours at most); otherwise the emailed link says it no longer works, while the company's screen says a new link was emailed. The unit test covers the clarification only with the still-open session.",
       "evidence": [
         {
-          "file": "front-end/src/server/vendorportal.ts",
-          "find": "p.linkUsed = true; // a clarification sends a new link",
-          "what": "set on submission"
+          "file": "front-end/src/server/ws/vendors.ts",
+          "find": "delete p.linkUsed; // GAP-054: the clarification link starts a new sign-in",
+          "what": "asking for a clarification clears linkUsed with the new token"
         },
         {
           "file": "front-end/src/server/ws/vendors.ts",
-          "find": "const fresh = newPortal(p.email, p.due, t.now); p.tokenHash = fresh.portal.tokenHash; p.expiresAt = fresh.portal.expiresAt; p.fails = 0; p.dead = false; token = fresh.token;",
-          "what": "reopen replaces the token but keeps linkUsed"
+          "find": "delete p!.linkUsed; // GAP-054: the new link starts a sign-in",
+          "what": "a new link for a reopened questionnaire clears it too"
         },
         {
           "file": "front-end/src/server/vendorportal.ts",
-          "find": "if (p.tokenHash !== h(s(r.body.token, 100)) || !live(p, t.now) || p.linkUsed) return \"dead\" as const;",
-          "what": "a used link is refused"
+          "find": "p.linkUsed = true; // a clarification sends a new link",
+          "what": "still set on submission: the link the submission used cannot start a sign-in"
         },
         {
-          "file": "front-end/src/features/vendors/PortalQuestionnaire.tsx",
-          "find": "was emailed a new link",
-          "what": "the company is told a new link was sent"
+          "file": "front-end/tests/unit/lowBatch6a.test.ts",
+          "find": "const s = await portalSignIn(EMAIL, next, secret); // before the fix: \"This link no longer works\"",
+          "what": "the clarification link opens in a new session, nine hours later"
         }
       ],
       "risk": "L",
-      "recommendation": "Clear linkUsed when a clarification is asked (and on a new link for a reopened questionnaire), and add a test that opens the clarification link in a new session."
+      "recommendation": "Clear linkUsed when a clarification is asked and on a new link for a reopened questionnaire (done), with a test that opens the clarification link in a new session.",
+      "fixed": "Unreleased (Low batch 6a: vendor questionnaires cancelled or given another contact, clarification links sign in)"
     },
     {
       "id": "GAP-055",
