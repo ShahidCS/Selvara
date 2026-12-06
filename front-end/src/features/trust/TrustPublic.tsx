@@ -37,6 +37,8 @@ export default function TrustPublic({ L, manage, back }: { L: LayerApi; manage: 
   const demoDocs = visibleDocs(DATA.trust.map((t) => ({ id: String(t.id ?? t.name), name: String(t.name), access: String(t.access), file: true, open: t.access === "Public" })), () => false);
   const docs = API_ON ? pub?.documents ?? [] : demoDocs.listed; const ndaCount = API_ON ? pub?.ndaCount ?? 0 : demoDocs.ndaHidden;
   const requestNda = () => L.openModal("Request documents under NDA", <RequestAccessForm L={L} />);
+  // GAP-062: a member who subscribed stops the in-app notices themselves
+  const unsubscribe = async () => { try { await svc.unsubscribeUpdates(); L.toast("Unsubscribed from Trust Center updates"); bumpData(); } catch (e) { L.toast(uiMessage(e), false); } };
   const nda = async () => { if (!API_ON) { L.toast("NDA accepted (demo)"); return; } try { await svc.acceptNda(); L.toast("NDA accepted"); bumpData(); } catch (e) { L.toast(uiMessage(e), false); } };
 
   const ask = async () => {
@@ -68,7 +70,9 @@ export default function TrustPublic({ L, manage, back }: { L: LayerApi; manage: 
             {API_ON && pub?.myRequests.length ? <p className="field help" style={{ margin: "0 0 10px" }}>Your requests: {pub.myRequests.map((r) => `${r.resource} (${r.status})`).join(", ")}</p> : null}
             <div className="btngrp">
               {acct && !acct.nda.startsWith("Accepted") ? <button className="btn btn-primary sm" onClick={nda}><Icon name="check" />Accept NDA</button> : null}
-              {API_ON && pub?.subscribed ? <span className="sub">Subscribed to updates</span> : <button className="btn btn-secondary sm" onClick={() => L.openModal("Subscribe to updates", <SubscribeForm L={L} />)}><Icon name="bell" />Subscribe to updates</button>}
+              {svc.isSubscribed(pub?.subscribed)
+                ? <><span className="sub"><Icon name="check" />Subscribed to updates</span><button className="btn btn-secondary sm" onClick={unsubscribe}>Unsubscribe</button></>
+                : <button className="btn btn-secondary sm" onClick={() => L.openModal("Subscribe to updates", <SubscribeForm L={L} />)}><Icon name="bell" />Subscribe to updates</button>}
             </div>
           </div></div>
           {show.controls ? <div className="card" data-tour="trust-pub-controls"><div className="c-head"><h2>Live control status</h2></div><div className="c-body" style={{ padding: 0 }}>

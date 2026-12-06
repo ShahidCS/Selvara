@@ -54,6 +54,21 @@ export async function createIssueIn(t: WsTx, f: { title: string; sev: string; ow
   if (f.owner.id !== t.actor.id) await t.notify(f.owner.id, `${t.actor.name} assigned you issue ${id} ${f.title.slice(0, 80)} (due ${f.dueDate}).`);
   return x;
 }
+/** GAP-023: an audit finding accepted as this issue (its source `AUD-nn/F-n`) follows the issue: Closed when the issue is closed (moved to
+ *  Closed, or verified for High and Critical), Open again when the issue is reopened, audited on the engagement. A completed engagement's
+ *  finding follows too (its remediation usually ends after the audit); nothing else in it changes. The engagement is read here with the few
+ *  fields used (audits.ts imports this module, so it does not import audits.ts). */
+interface LinkedFinding { id: string; issue: string; status: string; closedBy?: string; closedAt?: string; closedHow?: string }
+async function followFinding(t: WsTx, x: Issue, closed: boolean, how: string) {
+  const m = /^(AUD-\d{1,6})\/(F-\d{1,8})$/.exec(x.source ?? ""); if (!m) return;
+  const rec = await t.get<{ id: string; name: string; findings: LinkedFinding[] }>("audit", m[1]); if (!rec) return;
+  const f = rec.data.findings.find((y) => y.id === m[2] && y.issue === x.id); if (!f) return;
+  if (closed ? f.status !== "Open" : f.status !== "Closed") return;
+  if (closed) Object.assign(f, { status: "Closed", closedBy: t.actor.name, closedAt: isoDayOf(t.now), closedHow: `issue ${x.id} ${how}` });
+  else { f.status = "Open"; delete f.closedBy; delete f.closedAt; delete f.closedHow; }
+  await t.update("audit", rec.id, rec.data, rec.version);
+  await t.audit(closed ? "audit.finding.closed" : "audit.finding.reopened", `${rec.data.id} ${f.id}: issue ${x.id} ${how} by ${t.actor.name}`, "Audit", false, { record: { kind: "audit", id: rec.data.id } });
+}
 /** The pending closure of an issue, if any (a request that has not run out). */
 export const pendingClosureOf = pendingOf;
 /** Proposes closing the issue: a four-eyes request `issue.close` that a different person verifies (never the owner or the proposer).
@@ -168,6 +183,8 @@ export function issueRoutes(h: WsHelpers) {
     if (was === "Closed") { delete x.verification; delete x.closure; }
     x.status = to; await t.update("issue", rec.id, x, rec.version);
     await t.audit("issue.status.changed", `${x.id}: ${was} → ${to} by ${me.name}${to === "Closed" && x.createdById === me.id ? " (closer is the creator)" : ""}${cleared ? "; earlier verification cleared" : ""}`, "Control");
+    if (to === "Closed") await followFinding(t, x, true, "closed");
+    else if (was === "Closed") await followFinding(t, x, false, "reopened");
     return { from: was };
   });
   const propose = write(async (_d, t, rec, b) => proposeClosureIn(t, rec, b.note));
@@ -188,6 +205,7 @@ export function issueRoutes(h: WsHelpers) {
     const from = x.status; x.status = "Closed"; x.verification = { by: me.name, at: isoDayOf(t.now), note, approvalId: a!.id, proposedBy: x.closure!.by };
     await t.update("issue", rec.id, x, rec.version);
     await t.audit("issue.closed.verified", `${x.id} (${x.sev}): ${from} → Closed; proposed by ${x.closure!.by}, verified by ${me.name} (${a!.id})`, "Control");
+    await followFinding(t, x, true, "closed after the fix was verified");
     if (x.closure!.byId !== me.id) await t.notify(x.closure!.byId, `${me.name} verified the fix and closed issue ${x.id}.`);
     return true;
   });

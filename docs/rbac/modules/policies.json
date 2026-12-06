@@ -180,6 +180,12 @@
       "by": "the named approver or a live delegate"
     },
     {
+      "from": "Approved (approver A)",
+      "to": "Approved (approver B)",
+      "action": "Change approver (reason of 10+ characters); the approval stays as given",
+      "by": "a Company Admin who is not B; B is an admin or owner, not an author or last editor, the owner or the submitter (GAP-020)"
+    },
+    {
       "from": "Approved",
       "to": "In review",
       "action": "Approval invalidated (WS6): the text no longer matches the hash approved; publishing is refused and the approver is told",
@@ -280,6 +286,11 @@
       "trigger": "Published or emergency published",
       "recipients": "the company's webhook subscribers (policy.published); members are not notified",
       "channel": "webhook (company-configured)"
+    },
+    {
+      "trigger": "Another approver named for an approved version",
+      "recipients": "the new approver; the earlier approver while still a member (unless they made the change)",
+      "channel": "in-app"
     }
   ],
   "auditEvents": [
@@ -322,6 +333,11 @@
       "event": "policy.remark.added / policy.concern.raised / policy.feedback.responded / policy.feedback.replied (WS6)",
       "when": "A remark or concern on a version, the owner's response, the writer's reply",
       "fields": "actor, time (server), record (the policy), id and status as changes; the text is kept out of the audit log (shown only to the writer and the owner)"
+    },
+    {
+      "event": "policy.approver.changed",
+      "when": "a Company Admin names another approver for an approved version (GAP-020)",
+      "fields": "actor, time, target '<id> v<n>, approved by <name>: <earlier approver> → <new approver>; reason: <reason>', IP <IP>"
     }
   ],
   "edgeCases": [
@@ -331,7 +347,7 @@
     },
     {
       "case": "Role downgraded mid-workflow",
-      "behaviour": "Checked on every request. A named approver demoted to employee can no longer approve or publish (role check) but can still return the version to draft; demoted to analyst they lose the module. An Approved version whose approver can no longer act cannot be published, withdrawn or re-assigned, so the policy is blocked (gap)."
+      "behaviour": "Checked on every request. A named approver demoted to employee can no longer approve or publish (role check) but can still return the version to draft; demoted to analyst they lose the module. An Approved version whose approver can no longer act is not stuck: a Company Admin names another approver with a reason (GAP-020), and that person publishes it."
     },
     {
       "case": "Record reassigned",
@@ -1018,6 +1034,37 @@
       "extra": true
     },
     {
+      "action": "Change the approver of an approved version",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Approved version waiting to be published only, with a reason of 10+ characters. The new approver is an admin or owner who is not the person changing it, an author or last editor, the policy owner or the submitter, nor the current approver. The approval (who, when, the content approved) stays; the new approver or their delegate publishes it (GAP-020).",
+        "owner": "Refused: only a Company Admin changes the approver of an approved version. While the version is in review, the policy owner names the approver (Assign / reassign)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "if (what === \"approver-change\") {",
+          "what": "change the approver of an approved version"
+        },
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "refuse(roleBlock(me.role, \"changing the approver of an approved version\", \"admin\"));",
+          "what": "Company Admin only"
+        }
+      ]
+    },
+    {
       "action": "Emergency publish",
       "cells": {
         "super": "N",
@@ -1525,26 +1572,37 @@
       "id": "GAP-020",
       "title": "An approved but unpublished version can block the policy",
       "category": "Not implemented",
-      "description": "An Approved version can only be published by its named approver or a delegate. Nobody can withdraw it, rename its approver or start a new draft, and emergency publish needs a draft or in-review version. If the approver leaves or loses the admin/owner role before publishing, the policy can never change again.",
+      "description": "Before this fix: An Approved version can only be published by its named approver or a delegate. Nobody can withdraw it, rename its approver or start a new draft, and emergency publish needs a draft or in-review version. If the approver leaves or loses the admin/owner role before publishing, the policy can never change again.",
       "evidence": [
         {
           "file": "front-end/src/server/ws/policies.ts",
-          "find": "if (!w || w.status !== \"In review\") invalid(\"Only a version in review has an approver.\");",
-          "what": "approver rename only in review"
+          "find": "if (what === \"approver-change\") {",
+          "what": "a Company Admin names another approver for an Approved version"
         },
         {
-          "file": "front-end/src/lib/rulesWs.ts",
-          "find": "\"An emergency change needs a draft or in-review version.\"",
-          "what": "no emergency path"
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "refuse(roleBlock(me.role, \"changing the approver of an approved version\", \"admin\"));",
+          "what": "Company Admin only"
         },
         {
-          "file": "front-end/src/lib/rulesWs.ts",
-          "find": "Content is locked while the version is",
-          "what": "no new draft"
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "if (named!.id === me.id) refuse(\"Segregation of duties: you cannot name yourself as the approver.\");",
+          "what": "never themselves"
+        },
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "const sod = policyApproverBlock(editorIds(w!).has(named!.id), named!.id === p.ownerId || named!.id === w!.submittedById); if (sod) refuse(sod);",
+          "what": "never an author or last editor, the owner or the submitter"
+        },
+        {
+          "file": "front-end/src/features/policies/PolicyDetail.tsx",
+          "find": "label: \"Change approver\"",
+          "what": "Change approver on the policy page"
         }
       ],
       "risk": "L",
-      "recommendation": "Let the owner withdraw an Approved version to draft, or let an admin rename the approver with a reason."
+      "recommendation": "Decided (owner): a Company Admin changes the approver of an Approved version with a reason; they cannot name themselves or the author. The approval stays as given; only who publishes changes. Audited, and the new and earlier approvers are told.",
+      "fixed": "Unreleased (Low batch 6b: an admin names another approver for an approved policy, auditor access revoked without completing the engagement)"
     },
     {
       "id": "GAP-108",

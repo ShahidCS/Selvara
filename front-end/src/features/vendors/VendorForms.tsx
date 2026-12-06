@@ -14,7 +14,7 @@ import { PrefillBanner, usePrefilled } from "@/components/kit/PrefillBanner";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const LIST = "/ws/vendors";
-const INVALID = /required|between 0 and 100|at least 10|within 12 months|future date/;
+const INVALID = /required|between 0 and 100|at least 10|within 12 months|future date|Say whether/;
 const Denied = ({ title, back }: { title: string; back: { href: string; label: string } }) => <Page title={title} back={back}><Empty icon="vendors" title="You cannot do this">Only an admin or owner can change vendors.</Empty></Page>;
 const Missing = () => <Page title="Vendor not found" back={{ href: LIST, label: "Third parties" }}><Empty icon="vendors" title="No such vendor">That vendor is not in the inventory.</Empty></Page>;
 const grid2 = { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 } as const;
@@ -37,22 +37,26 @@ export function VendorFormPage() {
   useData(); const role = useApp((s) => s.role);
   const L = useLayer(); const go = useGo();
   const [name, setName] = useState(""); const [cat, setCat] = useState(""); const [tier, setTier] = useState("Medium"); const [score, setScore] = useState("75");
+  /** GAP-049: no default, so the answer is a choice: an approved vendor that processes customer data is listed as a sub-processor on the Trust Center. */
+  const [data, setData] = useState<"" | "yes" | "no">("");
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const pf = usePrefilled();
   const fill = (v: Record<string, string>) => {
     if (v.name !== undefined) setName(v.name); if (v.cat !== undefined) setCat(v.cat); if (v.tier !== undefined) setTier(v.tier); if (v.score !== undefined) setScore(v.score);
     pf.mark(Object.keys(v));
   };
-  const dirty = !busy && (name !== "" || cat !== "" || tier !== "Medium" || score !== "75");
+  const dirty = !busy && (name !== "" || cat !== "" || tier !== "Medium" || score !== "75" || data !== "");
   const { allowLeave } = useUnsavedGuard(dirty, L);
   const ref = useRef<HTMLInputElement>(null); useEffect(() => { ref.current?.focus(); }, []);
   const back = { href: LIST, label: "Third parties" };
   /** Which field a refusal is about, so the message sits under it and only that field is marked invalid (as on the waiver form). */
-  const errField = !err ? "" : /vendor name/i.test(err) ? "name" : /score/i.test(err) ? "score" : "";
+  const errField = !err ? "" : /vendor name/i.test(err) ? "name" : /score/i.test(err) ? "score" : /customer data/i.test(err) ? "data" : "";
   const errMsg = (f: string) => errField === f ? <FormMessage id="vn-err">{err}</FormMessage> : null;
   const inv = (f: string) => ({ "aria-invalid": errField === f, "aria-describedby": errField === f ? "vn-err" : undefined });
-  useEffect(() => { if (errField) document.getElementById("vn-" + errField)?.focus(); }, [errField, err]);
-  const submit = useSubmit({ run: () => svc.createVendor({ name, cat, tier, score }), allowLeave, setErr, setBusy,
+  useEffect(() => { if (errField) document.getElementById(errField === "data" ? "vn-data-yes" : "vn-" + errField)?.focus(); }, [errField, err]);
+  // the same refusal as the service and the server, before the request (a name is checked first, as there)
+  const unanswered = (): Promise<svc.Res<any>> => Promise.resolve({ ok: false, msg: "Say whether this vendor processes customer data." });
+  const submit = useSubmit({ run: () => name.trim() && data === "" ? unanswered() : svc.createVendor({ name, cat, tier, score, data: data === "" ? undefined : data === "yes" }), allowLeave, setErr, setBusy,
     done: (r) => { wsLog("vendor.added", r.name + ", " + r.tier + " tier", "Vendor"); L.toast("Vendor added"); bumpData(); const v = DATA.vendors.find((x: any) => x.name === r.name); go(v ? `${LIST}/${encodeURIComponent(v.id)}` : LIST); } });
   if (!vendorCanManage(role)) return <Denied title="Add vendor" back={back} />;
   return (
@@ -66,7 +70,18 @@ export function VendorFormPage() {
             <div className={pf.cls("tier")}><label htmlFor="vn-tier">Tier{pf.tag("tier")}</label><Select id="vn-tier" value={tier} onChange={(e) => { setTier(e.target.value); pf.clear("tier"); }}>{VENDOR_TIERS.map((x) => <option key={x}>{x}</option>)}</Select></div>
           </div>
         </FormSection>
-        <FormSection n={2} title="Initial risk" note="You can reassess later; the tier sets the cadence.">
+        <FormSection n={2} title="Customer data" note="An approved vendor that processes customer or personal data is listed as a sub-processor on your public Trust Center. An admin or owner can change this later from the vendor's page.">
+          <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }} aria-describedby={errField === "data" ? "vn-err" : undefined}>
+            <legend style={{ padding: 0, marginBottom: 6 }}>Does this vendor process our customer or personal data? <Req /></legend>
+            <div role="radiogroup" aria-required="true" aria-invalid={errField === "data"} style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
+              {(["yes", "no"] as const).map((x) => (
+                <label key={x} style={{ display: "flex", gap: 6, alignItems: "center", cursor: "pointer", minHeight: 44 }}><input type="radio" id={`vn-data-${x}`} name="vn-data" value={x} checked={data === x} onChange={() => { setData(x); setErr(""); }} /> {x === "yes" ? "Yes" : "No"}</label>
+              ))}
+            </div>
+            {errMsg("data")}
+          </fieldset>
+        </FormSection>
+        <FormSection n={3} title="Initial risk" note="You can reassess later; the tier sets the cadence.">
           <div className={pf.cls("score")}><label htmlFor="vn-score">Initial risk score (0-100){pf.tag("score")}</label><input className="input" id="vn-score" type="number" min={0} max={100} step="any" value={score} onChange={(e) => { setScore(e.target.value); pf.clear("score"); setErr(""); }} {...inv("score")} />{errMsg("score")}</div>
         </FormSection>
         {err && !errField ? <FormMessage id="vn-err">{err}</FormMessage> : null}

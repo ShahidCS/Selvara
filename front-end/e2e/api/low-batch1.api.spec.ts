@@ -104,7 +104,7 @@ test("GAP-039: an Owner sees Reset MFA disabled with the reason; a Company Admin
 test("GAP-048: a Critical vendor's page says monitoring is not available yet", async ({ browser, baseURL }) => {
   test.setTimeout(180_000);
   const api = new ApiServer(baseURL!); const { jordan } = await company(api);
-  await ok(api, "POST", "ws/vendors", { name: "Example Vendor Ltd", cat: "Cloud", tier: "Critical" }, jordan.cookie);
+  await ok(api, "POST", "ws/vendors", { name: "Example Vendor Ltd", cat: "Cloud", tier: "Critical", data: false }, jordan.cookie);
   const v = ((await api.call("GET", "ws/data/vendors", {}, jordan.cookie)).body as { vendors: { id: string; name: string }[] }).vendors.find((x) => x.name === "Example Vendor Ltd")!;
   const s = await as(browser, api, jordan.cookie, `/ws/vendors/${encodeURIComponent(v.id)}`);
   await expect(s.page.getByText("Not available yet")).toBeVisible({ timeout: 30_000 });

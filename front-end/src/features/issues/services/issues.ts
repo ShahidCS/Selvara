@@ -7,7 +7,7 @@ import { approve as engineApprove, getApproval, reject as engineReject, requestA
 import { guard, isoDay, reasonText, roleReason, samePerson, selfReason } from "@/lib/grcSod";
 import { viaApi } from "@/services/http";
 import { wsPost } from "@/services/ws";
-import { nextId } from "@/services/audits";
+import { followFindingDemo, nextId } from "@/services/audits";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const ISSUE_STATUSES = ["Open", "In progress", "Closed"];
@@ -112,6 +112,7 @@ export function setIssueStatus(id: string, status: string) {
     if (i.status === "Closed") delete i.verification; // a reopened issue is no longer verified
     const from = i.status as string; i.status = status;
     wsLog("issue.status.changed", `${i.id}: ${from} → ${status} by ${getActor().name}` + (status === "Closed" && samePerson(getActor().name, i.createdBy) ? " (closer is the creator)" : ""), "Control");
+    if (status === "Closed") followFindingDemo(i.id, true, "closed"); else if (from === "Closed") followFindingDemo(i.id, false, "reopened");
     return { from };
   }, () => post<{ from: string } | null>(`/issues/${enc(id)}/status`, { status }));
 }
@@ -135,6 +136,7 @@ export function decideClosure(id: string, decision: "verify" | "reject", note: s
     engineApprove(a.id, n);
     const from = i.status; i.status = "Closed"; i.verification = { by: me, at: isoDay(), note: n, approvalId: a.id, proposedBy: a.requestedBy };
     wsLog("issue.closed.verified", `${i.id} (${i.sev}): ${from} → Closed; proposed by ${a.requestedBy}, verified by ${me} (${a.id})`, "Control");
+    followFindingDemo(i.id, true, "closed after the fix was verified");
     return true;
   }, () => post<boolean>(`/issues/${enc(id)}/closure/decision`, { decision, note }));
 }

@@ -87,7 +87,7 @@ describe("standalone vendor portal", () => {
   const PDF = new TextEncoder().encode("%PDF-1.7\n1 0 obj<<>>endobj\n");
   async function setup() {
     const jordan = await member("jordan@acme.example", "admin", "Jordan Avery");
-    const v = body<{ id: string }>(await call("POST", "ws/vendors", { name: "Example Vendor Ltd", cat: "Cloud", tier: "High" }, jordan.c));
+    const v = body<{ id: string }>(await call("POST", "ws/vendors", { name: "Example Vendor Ltd", cat: "Cloud", tier: "High", data: false }, jordan.c));
     return { jordan, vendorId: v.id ?? (body<{ vendors: { id: string }[] }>(await call("GET", "ws/data/vendors", {}, jordan.c)).vendors[0].id) };
   }
   const tokenOf = (m: MailMessage) => /#t=([A-Za-z0-9_-]+)/.exec(m.text)![1];

@@ -24,12 +24,20 @@ export type CompanyStatus = "Active" | "Suspended" | "Closed";
 export interface PlatformCompany { id: string; ref: string; name: string; status: CompanyStatus; createdAt: number; members: number; admins: number; pendingInvites: number }
 export interface PlatformAuditRow { seq: number; at: number; actor: string; action: string; target: string; ip: string; chainN: number | null; hash: string | null }
 export interface AuditPageQuery { from: number; to: number; before: number | null; limit: number; /** GAP-083: one exact action, or every action. */ action?: string | null }
-export type PlatformKind = "platform-company-create" | "platform-company-suspend" | "platform-company-reactivate" | (string & {});
+export type PlatformKind = "platform-company-create" | "platform-company-suspend" | "platform-company-reactivate" | "platform-company-admin-invite" | (string & {});
+/** GAP-078: inviting a new first admin to an active company that has no active admin (its first admin's invitation ran out, or its admins left). */
+export const REINVITE_KIND = "platform-company-admin-invite";
+/** What platform_reinvite_first_admin (0031) answers when the company changed after the request: the request stays pending, with the reason. */
+export const REINVITE_REFUSED: Record<string, string> = {
+  "not-active": "The company is no longer active. Reject this request.",
+  "has-admin": "The company has an active admin now. Reject this request: its admins invite people from Team & Rules.",
+  "pending-invite": "The company has an open admin invitation, or one for this address, now. Reject this request, or use Email first admin.",
+};
 /** `forbid`: people who may never approve (the requester always excluded); a payload's `named` approver is enforced by the admin routes. */
 export interface NewPlatformApproval { kind: PlatformKind; title: string; subject: string; payload: Record<string, unknown>; ttlMs: number; forbid?: string[] }
 /** The change an approved request of a group 8 kind makes, inside the decision's transaction (Pg) or before the in-memory decision is kept. */
 export type ApplyExtra = (q: Tx | null, a: ApprovalRow, approvers: string) => Promise<void>;
-const COMPANY_KINDS = ["platform-company-create", "platform-company-suspend", "platform-company-reactivate"];
+const COMPANY_KINDS = ["platform-company-create", "platform-company-suspend", "platform-company-reactivate", REINVITE_KIND];
 
 export interface Platform {
   /** The person's live, unexpired elevation, or null. */
@@ -47,7 +55,8 @@ export interface Platform {
   /** GAP-081: marks pending platform requests past their expiry Expired, oldest first and at most `limit`, each with approval.<kind>.expired,
    *  in one transaction. Rows another request is deciding or sweeping are skipped (SKIP LOCKED). `actorId` null: the daily job. */
   sweepApprovals(actorId: string | null, at: number, log: Log, limit?: number): Promise<number>;
-  companies(userId: string): Promise<PlatformCompany[]>;
+  /** `pendingInvites` counts invitations still open at `at` (Pg reads its own clock, as platform_companies() in 0006 does). */
+  companies(userId: string, at: number): Promise<PlatformCompany[]>;
   pendingApproval(userId: string, kind: PlatformKind, subject: string, at: number): Promise<boolean>;
   /** Platform requests are decided by another platform super admin (one vote). */
   requestApproval(userId: string, a: NewPlatformApproval, at: number, entry: AuditRow): Promise<string>;
@@ -310,8 +319,16 @@ async function applyPg(q: Tx, a: ApprovalRow, log: Log, approvers: string) {
     const r = await q.query<{ ok: boolean }>("select platform_set_company_status($1, $2, $3) as ok", [p.companyId, to, String(p.reason ?? "")]);
     if (!r[0]?.ok) throw new ApplyConflict(`The company is no longer ${to === "Suspended" ? "active" : "suspended"}. Reject this request.`);
     await q.query(auditSql, auditArgs(log(to === "Suspended" ? "platform.company.suspended" : "platform.company.reactivated", `${p.ref}; reason: ${p.reason}; ${by}`)));
+  } else if (a.kind === REINVITE_KIND) {
+    // the database reads the company and the address from the approved request itself, checks them again, and writes the company's own entry
+    const r = await q.query<{ r: string }>("select platform_reinvite_first_admin($1) as r", [a.id]);
+    const out = String(r[0]?.r ?? ""); if (out !== "ok") throw new ApplyConflict(REINVITE_REFUSED[out] ?? "The request can no longer be applied. Reject this request.");
+    await q.query(auditSql, auditArgs(log("platform.company.admin_invited", reinviteText(p, by))));
   } else throw new ApplyConflict("Unknown request.");
 }
+
+/** The platform log's entry for an applied GAP-078 request. */
+const reinviteText = (p: Record<string, unknown>, by: string) => `${p.ref}: no active admin; new first admin invited: ${String(p.adminEmail).trim().toLowerCase()}; reason: ${p.reason}; ${by}`;
 
 /** In-memory platform for the server tests, over the in-memory directory (companies and invitations live there). */
 export class MemoryPlatform implements Platform {
@@ -360,10 +377,10 @@ export class MemoryPlatform implements Platform {
     for (const a of due) { a.status = "Expired"; await this.store.audit(log(`approval.${a.kind}.expired`, `${a.title} (${a.id})`)); }
     return due.length;
   }
-  async companies() {
+  async companies(_userId: string, at: number) {
     return [...this.dir.companies.values()].map((c) => {
       const ms = this.dir.memberships.filter((m) => m.tenantId === c.id && m.status === "Active");
-      return { id: c.id, ref: c.ref, name: c.name, status: c.status, createdAt: 0, members: ms.length, admins: ms.filter((m) => m.role === "admin").length, pendingInvites: this.dir.invites.filter((i) => i.tenantId === c.id && i.status === "Pending").length };
+      return { id: c.id, ref: c.ref, name: c.name, status: c.status, createdAt: 0, members: ms.length, admins: ms.filter((m) => m.role === "admin").length, pendingInvites: this.dir.invites.filter((i) => i.tenantId === c.id && i.status === "Pending" && i.expiresAt > at).length };
     }).sort((a, b) => a.name.localeCompare(b.name));
   }
   async pendingApproval(_userId: string, kind: PlatformKind, subject: string, at: number) { return this.requests.some((a) => a.kind === kind && a.subject === subject && a.status === "Pending" && a.expiresAt > at); }
@@ -400,6 +417,18 @@ export class MemoryPlatform implements Platform {
         await this.store.audit({ ...log("tenant.created", `${p.ref}: ${p.name}; first admin invited: ${p.adminEmail}`), actor: "Platform", actorId: null, tenantId: tid, space: "ws" });
         await this.store.audit(log("platform.company.created", `${p.ref}: ${p.name}; first admin invited: ${p.adminEmail}; ${by}`));
       };
+    } else if (a.kind === REINVITE_KIND) { // as platform_reinvite_first_admin (0031)
+      const c = this.dir.companies.get(String(p.companyId)); const e = String(p.adminEmail).trim().toLowerCase();
+      const staffEmail = await this.store.profileByEmail(e); if (staffEmail && this.dir.staff.has(staffEmail.id)) return { ok: false, code: 409, error: CONFLICT["22023"] };
+      const no = !c || c.status !== "Active" ? "not-active" : this.dir.memberships.some((m) => m.tenantId === c.id && m.role === "admin" && m.status === "Active") ? "has-admin"
+        : this.dir.invites.some((i) => i.tenantId === c.id && i.status === "Pending" && i.expiresAt > at && (i.role === "admin" || i.email === e)) ? "pending-invite" : null;
+      if (no || !c) return { ok: false, code: 409, error: REINVITE_REFUSED[no ?? "not-active"] };
+      after = async () => {
+        for (const i of this.dir.invites) if (i.tenantId === c.id && i.status === "Pending" && i.expiresAt <= at) i.status = "Expired";
+        this.dir.invites.unshift({ tenantId: c.id, id: `d0000000-0000-4000-8000-${String(this.dir.invites.length + 1).padStart(12, "0")}`, email: e, role: "admin", status: "Pending", invitedBy: a.requestedByName, invitedById: a.requestedBy, createdAt: at, expiresAt: at + 72 * 3600_000, approvalId: a.id, tokenHash: null });
+        await this.store.audit({ ...log("tenant.admin_invited", `${c.ref}: no active admin; new first admin invited: ${e}`), actor: "Platform", actorId: null, tenantId: c.id, space: "ws" });
+        await this.store.audit(log("platform.company.admin_invited", reinviteText(p, by)));
+      };
     } else {
       const to = a.kind === "platform-company-suspend" ? "Suspended" : "Active"; const c = this.dir.companies.get(String(p.companyId));
       const closing = c && this.pstore ? (await this.pstore.tx(CLOSE_SYSTEM, at, (t) => t.get<{ status: string }>(CLOSURE_REC, c.id), { read: true }))?.data.status === "Window" : false; // as 0022
@@ -421,7 +450,7 @@ export class MemoryPlatform implements Platform {
   }
   async adminInviteLink(userId: string, companyId: string, tokenHash: string, at: number, entry: AuditRow) {
     if (!this.elevatedSuper(userId, at)) return null;
-    const i = this.dir.invites.find((x) => x.tenantId === companyId && x.role === "admin" && x.status === "Pending" && x.expiresAt > at && x.approvalId && this.requests.some((r) => r.id === x.approvalId && r.kind === "platform-company-create"));
+    const i = this.dir.invites.find((x) => x.tenantId === companyId && x.role === "admin" && x.status === "Pending" && x.expiresAt > at && x.approvalId && this.requests.some((r) => r.id === x.approvalId && (r.kind === "platform-company-create" || r.kind === REINVITE_KIND)));
     if (!i) return null;
     i.tokenHash = tokenHash; i.linkAt = at; await this.store.audit(entry); return { email: i.email, expiresAt: i.expiresAt };
   }
@@ -467,12 +496,24 @@ export class MemoryPlatform implements Platform {
     if (p.status === "Erased") throw new PassThroughErasure("already erased", "55000");
     if (this.dir.memberships.some((m) => m.userId === person && m.status === "Active")) throw new PassThroughErasure("still an active member", "55000");
     if (this.dir.staff.has(person)) throw new PassThroughErasure("active platform staff", "55000");
+    // GAP-070, as audit_redact_person (0031): whole words only, in the logs of the companies the person belonged to or was invited to and in
+    // the platform's own log; an entry the person made in any log; each log then records the numbers of its redacted entries
     let n = 0; const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const word = (x: string, g: boolean) => new RegExp(`(?<![\\p{L}\\p{N}_])(?<![\\p{L}\\p{N}_][.+-])${esc(x)}(?![\\p{L}\\p{N}_])(?![.+-][\\p{L}\\p{N}_])`, g ? "giu" : "iu");
+    const terms = [p.email, p.person].map((x) => x.trim()).filter((x) => x.length >= 3).sort((a, b) => b.length - a.length);
+    const scopes = new Set([...this.dir.memberships.filter((m) => m.userId === person).map((m) => m.tenantId), ...this.dir.invites.filter((i) => i.email.toLowerCase() === p.email.toLowerCase()).map((i) => i.tenantId)]);
+    const done = new Map<string, number[]>();
     for (const e of st.auditLog) {
-      const hit = e.actorId === person || e.target.toLowerCase().includes(p.person.toLowerCase()) || e.target.toLowerCase().includes(p.email.toLowerCase());
+      const hit = e.actorId === person || ((!e.tenantId || scopes.has(e.tenantId)) && terms.some((x) => word(x, false).test(e.target)));
       if (!hit) continue;
       if (e.actorId === person) { e.actor = pseudonym; e.ip = ""; }
-      e.target = e.target.replace(new RegExp(esc(p.email), "gi"), "[erased address]").replace(new RegExp(esc(p.person), "gi"), pseudonym); n++;
+      for (const x of terms) e.target = e.target.replace(word(x, true), x.includes("@") ? "[erased address]" : pseudonym);
+      n++; const k = e.tenantId ?? "platform"; const cn = this.sealOf(e).chainN; if (cn !== null) done.set(k, [...(done.get(k) ?? []), cn]);
+    }
+    for (const [k, nums] of [...done.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+      const list = [...nums].sort((a, b) => a - b); const more = Math.max(list.length - 200, 0);
+      await this.store.audit({ at: Date.now(), actor: "Platform", actorId: null, tenantId: k === "platform" ? null : k, action: "privacy.audit.redacted", cat: "Access", space: k === "platform" ? "admin" : "ws", ip: "system",
+        target: `${pseudonym}: entries ${list.slice(0, 200).join(", ")}${more ? ` and ${more} more` : ""} redacted (names and addresses replaced, salts removed)` });
     }
     for (const [k, s] of st.sessions) if (s.userId === person) st.sessions.delete(k);
     st.passkeys = st.passkeys.filter((x) => x.userId !== person); st.recovery = st.recovery.filter((x) => x.userId !== person); st.notices = st.notices.filter((x) => x.userId !== person);

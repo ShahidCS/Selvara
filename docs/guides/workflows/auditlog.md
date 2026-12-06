@@ -48,7 +48,7 @@ Shows the company's own hash-chained audit log (newest 500 entries on screen), l
 | State | Meaning |
 |---|---|
 | Recorded | Append-only entry; no lifecycle. Version 2 entries (migration 0014) commit personal fields through a salted pii_hash. |
-| Redacted | A version 2 entry whose person was erased (Admin Console account erasure): pseudonym in place of the name, address removed, salt dropped, redacted_ms set; the chain still verifies. |
+| Redacted | A version 2 entry whose person was erased (Admin Console account erasure): pseudonym in place of the name, address removed, salt dropped, redacted_ms set; the chain still verifies. Only entries the person acted in, or that name them as a whole word in a company they belonged to or were invited to, or in the platform log (GAP-070); each log records the entry numbers in privacy.audit.redacted. |
 
 ```mermaid
 stateDiagram-v2
@@ -134,6 +134,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | support.viewed | platform staff read the log in a support session | actor "&lt;name&gt; (Selvara platform)", actor id, time, target "audit", &lt;IP&gt; |
 | privacy.erasure.completed | a former member's entries were redacted | actor "Platform", pseudonym and number of records, no erased values |
 | audit.log.read | The engagement's External Auditor reads a page of the shared period (Audits) | actor, time, target "AUD-nn name: N entries of &lt;from&gt; to &lt;to&gt;[ before entry n] by &lt;auditor&gt;", category Audit, record the engagement |
+| privacy.audit.redacted | an account erasure redacts entries of this company's log (or the platform log) (GAP-070, 0031) | actor Platform, the pseudonym, the entry numbers redacted (up to 200, then how many more) |
 
 ## 10. Edge cases
 
@@ -183,5 +184,5 @@ From the [gap report](../../rbac-gap-report.md):
 | ID | Risk | Status | Finding |
 |---|---|---|---|
 | GAP-069 | Medium | Fixed in v0.4.9 (#172) | Chain verification does not detect removal of the newest entries |
-| GAP-070 | Low | Open | Redaction matches a name as plain text in every company's log |
+| GAP-070 | Low | Fixed in Unreleased (Low batch 8: a new first admin for a company left without one; support sessions never read workspace records; redaction stays in the person's companies) | Redaction matches a name as plain text in every company's log |
 | GAP-071 | Low | Fixed in v0.4.17 (#224) | Documents say auditors may read the audit log; the code does not allow it |

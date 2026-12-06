@@ -95,13 +95,13 @@ export function SubscribeForm({ L }: { L: LayerApi }) {
     try {
       await svc.subscribeUpdates(em);
       wsLog("trust.subscribed", em, "Policy");
-      L.closeLayer(); L.toast("Subscribed to Trust Center updates");
+      L.closeLayer(); L.toast("Subscribed to Trust Center updates"); bumpData();
     } catch (e) { L.toast(uiMessage(e), false); }
   };
   return (
     <>
       <div>
-        {API_ON ? <p style={{ margin: 0 }}>We will send Trust Center updates to the email address of your Selvara account once email is set up.</p> : <div className="field"><label htmlFor="ts-email">Email <Req /></label><input className="input" id="ts-email" data-focus type="email" maxLength={254} placeholder="name@company.example" value={email} onChange={(e) => setEmail(e.target.value)} aria-invalid={err} aria-describedby={err ? "ts-err" : undefined} /></div>}
+        {API_ON ? <p style={{ margin: 0 }}>You get a notice in Selvara each time the company makes a document public. You can unsubscribe on this page at any time.</p> : <div className="field"><label htmlFor="ts-email">Email <Req /></label><input className="input" id="ts-email" data-focus type="email" maxLength={254} placeholder="name@company.example" value={email} onChange={(e) => setEmail(e.target.value)} aria-invalid={err} aria-describedby={err ? "ts-err" : undefined} /></div>}
         <p className="field help" id="ts-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>Enter a valid email address.</p>
       </div>
       <LayerFoot><button className="btn btn-secondary" onClick={() => L.closeLayer()}>Cancel</button><button className="btn btn-primary" onClick={submit}>Subscribe</button></LayerFoot>

@@ -97,9 +97,9 @@ describe("vendors", () => {
 
   it("gate, tier, waiver, certificates and findings follow the rules; nothing is self-approved", async () => {
     const { jordan, casey, owen } = await team();
-    expect((await call("POST", "ws/vendors", { name: "Ledgerly", tier: "Critical", score: "101" }, jordan.cookie)).status).toBe(400);
-    expect((await call("POST", "ws/vendors", { name: "Ledgerly", tier: "Critical", score: "82.5" }, jordan.cookie)).body).toMatchObject({ id: "V-001" });
-    expect((await call("POST", "ws/vendors", { name: "ledgerly" }, casey.cookie)).status).toBe(400); // unique names
+    expect((await call("POST", "ws/vendors", { name: "Ledgerly", tier: "Critical", score: "101", data: false }, jordan.cookie)).status).toBe(400);
+    expect((await call("POST", "ws/vendors", { name: "Ledgerly", tier: "Critical", score: "82.5", data: false }, jordan.cookie)).body).toMatchObject({ id: "V-001" });
+    expect((await call("POST", "ws/vendors", { name: "ledgerly", data: false }, casey.cookie)).status).toBe(400); // unique names
     expect((await call("POST", "ws/vendors/V-001/gate", { decision: "Approved" }, jordan.cookie)).status).toBe(403); // added it
     expect((await call("POST", "ws/vendors/V-001/gate", { decision: "Approved" }, casey.cookie)).body).toMatchObject({ pending: true });
     const gate = (await vdata(casey.cookie)).approvals.find((a) => a.kind === "vendor.gate")!;
@@ -143,7 +143,7 @@ describe("vendors", () => {
 
   it("the vendor's contact answers the questionnaire in their own workspace; it locks on submit and can be reopened", async () => {
     const { jordan, casey, vee, priya } = await team();
-    await call("POST", "ws/vendors", { name: "VendorCo" }, jordan.cookie);
+    await call("POST", "ws/vendors", { name: "VendorCo", data: false }, jordan.cookie);
     expect((await call("POST", "ws/vendors/V-001/questionnaire", { contactId: priya.id }, jordan.cookie)).status).toBe(400); // not a Vendor-role member
     expect((await call("POST", "ws/vendors/V-001/questionnaire", { contactId: vee.id }, jordan.cookie)).status).toBe(200);
     expect(store.notices.some((n) => n.userId === vee.id && /security questionnaire for VendorCo/.test(n.text))).toBe(true);
@@ -248,7 +248,7 @@ describe("trust center", () => {
 describe("review findings (group 4 cross-check)", () => {
   it("a block withdraws a pending Critical gate approval; a public file change needs approval again; unblocking a parent domain still bars approval; revoke clears access; denials are recorded", async () => {
     const { jordan, casey, owen, val } = await team();
-    await call("POST", "ws/vendors", { name: "Ledgerly", tier: "Critical" }, owen.cookie);
+    await call("POST", "ws/vendors", { name: "Ledgerly", tier: "Critical", data: false }, owen.cookie);
     await call("POST", "ws/vendors/V-001/gate", { decision: "Approved" }, jordan.cookie);
     const gate = (await vdata(jordan.cookie)).approvals[0];
     await call("POST", "ws/vendors/V-001/gate", { decision: "Blocked", reason: "Sanctions hit found today" }, owen.cookie);
@@ -316,7 +316,7 @@ describe("vendor logos (reference review R14)", () => {
   const SIG_ONLY = "data:image/png;base64," + Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40)]).toString("base64");
   it("accepts only a small PNG data URL, lets admins and owners set or remove it, and logs the change", async () => {
     const { jordan, owen, ana } = await team();
-    await call("POST", "ws/vendors", { name: "Ledgerly", tier: "Low", score: "70" }, jordan.cookie);
+    await call("POST", "ws/vendors", { name: "Ledgerly", tier: "Low", score: "70", data: false }, jordan.cookie);
     const set = (logo: unknown, c = jordan.cookie) => call("POST", "ws/vendors/V-001/logo", { logo }, c);
     for (const bad of ["data:image/svg+xml;base64,PHN2Zy8+", "data:image/png;base64," + Buffer.from("<script>alert(1)</script>").toString("base64"), "https://cdn.example.test/logo.png", 42,
       "data:image/png;base64," + Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(70 * 1024)]).toString("base64"),

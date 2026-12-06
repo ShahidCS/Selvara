@@ -1832,21 +1832,22 @@
       "id": "GAP-015",
       "title": "Database lets a support session read workspace records",
       "category": "Cross-tenant",
-      "description": "Not cross-tenant. With the platform flag, app_tenant() returns a company only during a live support session on a live grant that the company's own admin gave, and migration 0008 deliberately lets platform staff read ws_records inside such a session ('read only inside a support session'); SOD_MATRIX section 2 also allows workspace content through a customer-approved grant. The narrower scope (members, sign-in setting, audit log) is stated and enforced only in server/support.ts, so the database alone would allow reading evidence, policy and control records during a live session. Recommendation unchanged if the narrow scope is the intended one.",
+      "description": "Before this fix: Not cross-tenant. With the platform flag, app_tenant() returns a company only during a live support session on a live grant that the company's own admin gave, and migration 0008 deliberately lets platform staff read ws_records inside such a session ('read only inside a support session'); SOD_MATRIX section 2 also allows workspace content through a customer-approved grant. The narrower scope (members, sign-in setting, audit log) is stated and enforced only in server/support.ts, so the database alone would allow reading evidence, policy and control records during a live session. Recommendation unchanged if the narrow scope is the intended one.",
       "evidence": [
         {
-          "file": "supabase/migrations/0007_support_access.sql",
-          "find": "when public.app_support_live(nullif(current_setting('app.tenant_id', true), '')::uuid) then nullif(current_setting('app.tenant_id', true), '')::uuid",
-          "what": "company visible in a support session"
+          "file": "supabase/migrations/0031_reinvite_support_redaction.sql",
+          "find": "create or replace function public.app_ws_tenant() returns uuid language sql stable as $$",
+          "what": "the company for workspace records: never with the platform flag"
         },
         {
-          "file": "supabase/migrations/0008_workspace_records.sql",
-          "find": "create policy app_ws_records on public.ws_records to selvara_app using (tenant_id = public.app_tenant())",
-          "what": "read policy has no platform restriction"
+          "file": "supabase/migrations/0031_reinvite_support_redaction.sql",
+          "find": "create policy app_ws_records on public.ws_records to selvara_app using (tenant_id = public.app_ws_tenant()) with check (tenant_id = public.app_ws_tenant());",
+          "what": "workspace records (and their counters) use it"
         }
       ],
       "risk": "L",
-      "recommendation": "Add a restrictive select policy on ws_records refusing the platform flag, to match the documented scope."
+      "recommendation": "Done: workspace records (ws_records) and their counters (ws_counters) are read and written only through app_ws_tenant(), which is never a company with the platform flag, so the database refuses platform staff every workspace record even in a live support session (0031). The session still reads members, the sign-in setting and the audit log.",
+      "fixed": "Unreleased (Low batch 8: a new first admin for a company left without one; support sessions never read workspace records; redaction stays in the person's companies)"
     },
     {
       "id": "GAP-090",

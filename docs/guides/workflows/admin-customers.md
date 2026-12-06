@@ -115,9 +115,10 @@ stateDiagram-v2
 1. **Platform Super Admin** starts an elevation (reason, ticket, &lt;= 60 min) → asks to create a company (code, name, first admin's work email) → the server checks the code is free, the email is not platform staff and another active super admin exists → a platform request (24 h) appears under Requests
 2. **A second Platform Super Admin**, elevated, approves with a reason (&gt;= 10 characters) → in the same transaction `platform_create_company` (which re-checks the approver's elevation in the database) creates the company, its settings and a pending admin invitation (72 h) → `platform.company.created` (platform log) and `tenant.created` (company log)
 3. **An elevated Platform Super Admin** presses Email first admin → a one-time link is emailed to the invited address only (never shown in the browser) → the first admin accepts and becomes the company's admin
-4. **Platform Super Admin** (elevated) asks to suspend or reactivate with a reason → **a second elevated super admin** approves → `platform_set_company_status` changes the status → members lose (or regain) access at their next request; the company's own log records it
-5. **Company Admin** gives a support grant in Team & Rules (reason, &lt;= 8 h) → **Platform Support or Super Admin** opens a support session (reason &gt;= 15, ticket, &lt;= 60 min, never beyond the grant) → reads members, sign-in setting or audit log; each view is written to the company's log → the session ends at expiry, on close, at sign-out or when the grant is revoked
-6. **Any company member** asks a question in the Help centre → staff see it under Support questions → **Platform Support or Super Admin** answers, closes or reopens (no elevation) → the asker is told in the app and by email when email is set up
+4. **Platform Super Admin** (elevated) asks to invite a new first admin to an active company with no active admin and no open invitation, with a reason → **a second elevated super admin** approves → `platform_reinvite_first_admin` checks it all again and creates the admin invitation (72 h) → Email first admin sends it; the company's log (`tenant.admin_invited`) and the platform log (`platform.company.admin_invited`) record it (GAP-078)
+5. **Platform Super Admin** (elevated) asks to suspend or reactivate with a reason → **a second elevated super admin** approves → `platform_set_company_status` changes the status → members lose (or regain) access at their next request; the company's own log records it
+6. **Company Admin** gives a support grant in Team & Rules (reason, &lt;= 8 h) → **Platform Support or Super Admin** opens a support session (reason &gt;= 15, ticket, &lt;= 60 min, never beyond the grant) → reads members, sign-in setting or audit log; each view is written to the company's log → the session ends at expiry, on close, at sign-out or when the grant is revoked
+7. **Any company member** asks a question in the Help centre → staff see it under Support questions → **Platform Support or Super Admin** answers, closes or reopens (no elevation) → the asker is told in the app and by email when email is set up
 
 ## 5. Permissions
 
@@ -131,7 +132,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Edit after approval | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Assign / reassign | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Submit for review | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Create, suspend and reactivate are each submitted as a platform request (24 h, one pending per company and kind) to a second super admin; live elevation required. |
+| Submit for review | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Create, suspend, reactivate and inviting a new first admin are each submitted as a platform request (24 h, one pending per company and kind) to a second super admin; live elevation required. |
 | Approve | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated; never the requester (server rule and database trigger); one vote with a reason &gt;= 10 characters within 24 h; the database re-checks the approver's elevation when it applies the change. |
 | Reject / return | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated; not the requester (the requester withdraws instead); reason &gt;= 10 characters. |
 | Comment | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Answering a Help-centre question (no elevation); the asker is told in the app and by email. · Platform Support: Same; this is support's main write action. |
@@ -146,7 +147,8 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Suspend company (four-eyes) * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated; reason &gt;= 10 characters; only an Active company; applied when a second elevated super admin approves; members lose access at their next request. While suspended the company's vendor portal answers "not available", its public Trust Center and API keys are refused, and no invoice or payment link is issued; reactivation restores them. |
 | Reactivate company (four-eyes) * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated; reason &gt;= 10 characters; only a Suspended company; applied when a second elevated super admin approves. |
-| Email the first admin's invitation * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated, single person; only while the platform's first-admin invitation is pending (72 h from creation); the link goes only by email. |
+| Email the first admin's invitation * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated, single person; only while the platform's first-admin invitation is pending (72 h from creation), or a new first admin's invitation asked for with Invite first admin (GAP-078); the link goes only by email. |
+| Invite a new first admin (four-eyes) * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated; reason of 10+ characters; only an Active company with no active admin and no open invitation; the address must not be platform staff; one pending request per company; applied when a different elevated super admin approves (never the requester), and the database checks all of it again then (0031). The new admin invitation works for 72 hours and is sent with Email first admin; the company's own log and the platform log record it (GAP-078). |
 | Withdraw own platform request * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Only the requester, only while pending, in a live elevation. |
 | Open a read-only support session * | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Only on a live support grant the company's admin gave (&lt;= 8 h); reason &gt;= 15, ticket, &lt;= 60 min and never beyond the grant; one live elevation or session at a time; read-only (database refuses every platform write to company data). · Platform Support: Same conditions; support may open sessions although it can never elevate. |
 | Close or reopen a support question * | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
@@ -190,6 +192,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | platform.company.suspended / reactivated + tenant.suspended / tenant.reactivated (company) | a status request is approved | company code, reason, requester and approver |
 | approval.platform-company-close.* / approval.platform-company-close-cancel.*; platform.company.closing / closure_cancelled / deleting / deleted (platform); tenant.closing / tenant.closure_cancelled (company) | a closure is asked, approved or cancelled; the purge job deletes the company (deleting is written first) | company code and name, reason, ticket, requester and approver, export window end, what was deleted and the files to remove |
 | platform.company.admin_link_created | first admin invitation emailed | actor, company code, IP &lt;IP&gt; |
+| approval.platform-company-admin-invite.requested / .approved / .rejected / .withdrawn / .expired; platform.company.admin_invited (platform) + tenant.admin_invited (company, actor Platform) | a new first admin is asked for, decided, and invited when approved (GAP-078) | company code, the new admin's address, reason, requester and approver (the company's entry: code and address only) |
 | platform.support.started / ended (platform); support.access.started / ended, support.viewed (company) | support session lifecycle and each view | staff name and id, company, ticket, reason, what was viewed, IP &lt;IP&gt; |
 | help.question.asked / followed_up / closed (company); platform.help.answered / closed / reopened (platform) | help inbox steps | actor, question reference, subject |
 
@@ -197,7 +200,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 
 | Case | What happens |
 |---|---|
-| Owner leaves the company | Companies have no owner field. If the invited first admin never accepts within 72 hours, the company has no admin and no platform route re-issues the invitation (only out-of-band SQL). A super admin who leaves (staff row not Active) loses access at their next request; their pending requests stay until another super admin decides them or they expire (24 h). |
+| Owner leaves the company | Companies have no owner field. If the invited first admin never accepts within 72 hours, or the company is left with no active admin, an elevated super admin asks to invite a new first admin (Invite first admin, with a reason) and a second elevated super admin approves (GAP-078). A super admin who leaves (staff row not Active) loses access at their next request; their pending requests stay until another super admin decides them or they expire (24 h). |
 | Role downgraded mid-workflow | Access is re-read on every request; a super admin who loses the role can no longer elevate, approve or apply (the database's app_elevated_super check fails in the approving transaction). A pending request can still be decided by another super admin. |
 | Record reassigned | Not applicable: platform requests and help questions have no assignee and cannot be reassigned. |
 | Plan limit reached | No plan limit applies to creating companies. One pending request per company and kind; a second active super admin must exist; a company member may have at most 10 open help questions (429). |
@@ -245,5 +248,5 @@ From the [gap report](../../rbac-gap-report.md):
 | ID | Risk | Status | Finding |
 |---|---|---|---|
 | GAP-077 | Medium | Fixed in v0.4.9 (#173) | A company can never be closed or deleted; end-of-contract deletion is not built |
-| GAP-078 | Low | Open | No way to re-issue an expired first-admin invitation |
+| GAP-078 | Low | Fixed in Unreleased (Low batch 8: a new first admin for a company left without one; support sessions never read workspace records; redaction stays in the person's companies) | No way to re-issue an expired first-admin invitation |
 | GAP-079 | Medium | Fixed in v0.4.9 (#172) | Database lets any platform-flagged transaction write companies and platform staff without the elevation check |

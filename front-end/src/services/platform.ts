@@ -29,6 +29,9 @@ export interface CompanyClosure { tenantId: string; ref: string; name: string; s
 export const listClosures = () => apiFetch<CompanyClosure[]>("/admin/closures");
 export const requestClose = (ref: string, reason: string, ticket: string) => post<{ pending: true; id: string }>("/admin/closures", { ref, reason, ticket });
 export const requestCancelClose = (tenantId: string, reason: string, ticket: string) => post<{ pending: true; id: string }>(`/admin/closures/${encodeURIComponent(tenantId)}/cancel`, { reason, ticket });
+/** GAP-078: asks to invite a new first admin to an active company with no active admin and no open invitation. Another elevated platform super
+ *  admin approves; the invitation exists only then (no link yet: Email first admin sends it). */
+export const requestAdminInvite = (ref: string, adminEmail: string, reason: string) => post<{ pending: true; id: string }>(`/admin/companies/${encodeURIComponent(ref)}/admin-invite`, { adminEmail, reason });
 export const adminLink = (ref: string) => post<{ emailed?: boolean; mail?: string; email: string; expiresAt: number }>(`/admin/companies/${encodeURIComponent(ref)}/admin-link`, {});
 
 export const listPlatformRequests = () => apiFetch<ApprovalItem[]>("/admin/approvals");

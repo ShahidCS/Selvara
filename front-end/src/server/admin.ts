@@ -9,7 +9,7 @@ import { isEmail } from "@/lib/security";
 import type { Ctx, Req, Res } from "./core";
 import type { Log, Outcome } from "./directory";
 import type { AuditRow, Deps, Profile } from "./types";
-import type { PlatformAuditRow, PlatformKind } from "./platform";
+import { REINVITE_KIND, type PlatformAuditRow, type PlatformKind } from "./platform";
 import { applyGroup8, group8Check } from "./admin8";
 import { openClosure, pstoreOf as closurePstore } from "./closure";
 import { logSecurityEvent } from "./errors";
@@ -104,13 +104,13 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
   });
 
   /* ---------- companies ---------- */
-  const companyList = staff(async (d, _r, c) => ok(await d.plat.companies(c.p.id)));
+  const companyList = staff(async (d, _r, c) => ok(await d.plat.companies(c.p.id, d.now())));
   /** Asks to create a company with its first admin (by invitation). Another super admin approves; the company exists only then. */
   const companyCreate = elevated(async (d, r, c) => {
     const ref = s(r.body.ref, 40).trim().toLowerCase(); const name = s(r.body.name, 120).trim(); const adminEmail = s(r.body.adminEmail, 254).trim().toLowerCase(); const now = d.now();
     const bad = companyBlock({ ref, name }); if (bad) return err(400, bad);
     if (!isEmail(adminEmail)) return err(400, "Enter the first admin's work email.");
-    if ((await d.plat.companies(c.p.id)).some((x) => x.ref === ref) || (await d.plat.pendingApproval(c.p.id, "platform-company-create", ref, now))) return err(409, "That company code is taken or already requested.");
+    if ((await d.plat.companies(c.p.id, d.now())).some((x) => x.ref === ref) || (await d.plat.pendingApproval(c.p.id, "platform-company-create", ref, now))) return err(409, "That company code is taken or already requested.");
     const p = await d.store.profileByEmail(adminEmail); if (p && (await d.dir.platformRole(p.id))) return err(409, "Platform staff cannot be a company admin.");
     const none = await needSecond(d, c); if (none) return err(409, none);
     const title = `Create company ${ref} (${name}) with first admin ${adminEmail}`;
@@ -118,11 +118,28 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
       now, h.entry(d, r, c.p, c.a, "approval.platform-company-create.requested", title));
     return { status: 202, body: { pending: true, id } };
   });
-  /** suspend | reactivate (a request another super admin approves, with a reason) | admin-link (emails the first admin's invitation link). */
+  /** suspend | reactivate (a request another super admin approves, with a reason) | admin-link (emails the first admin's invitation link) |
+   *  admin-invite (GAP-078: a request another super admin approves, with a reason, to invite a new first admin to an active company with no
+   *  active admin and no open invitation; the database checks it all again when it is approved, migration 0031). */
   const companyAction = elevated(async (d, r, c) => {
     const ref = s(r.path[2], 40).toLowerCase(); const action = r.path[3]; const now = d.now();
-    if (!["suspend", "reactivate", "admin-link"].includes(action)) return err(404, "Not found.");
-    const co = (await d.plat.companies(c.p.id)).find((x) => x.ref === ref); if (!co) return err(404, "Company not found.");
+    if (!["suspend", "reactivate", "admin-link", "admin-invite"].includes(action)) return err(404, "Not found.");
+    const co = (await d.plat.companies(c.p.id, d.now())).find((x) => x.ref === ref); if (!co) return err(404, "Company not found.");
+    if (action === "admin-invite") {
+      const adminEmail = s(r.body.adminEmail, 254).trim().toLowerCase(); const reason = s(r.body.reason).trim();
+      if (!isEmail(adminEmail)) return err(400, "Enter the new first admin's work email.");
+      const short = reasonBlock(reason); if (short) return err(400, short);
+      if (co.status !== "Active") return err(409, `The company is ${co.status.toLowerCase()}. A new first admin is invited only to an active company.`);
+      if (co.admins > 0) return err(409, "This company has an active admin. Its admins invite people from Team & Rules.");
+      if (co.pendingInvites > 0) return err(409, "This company has an open invitation (each runs out after 72 hours). If it is the first admin's, use Email first admin.");
+      const p = await d.store.profileByEmail(adminEmail); if (p && (await d.dir.platformRole(p.id))) return err(409, "Platform staff cannot be a company admin.");
+      if (await d.plat.pendingApproval(c.p.id, REINVITE_KIND, co.id, now)) return err(409, "A request to invite a first admin to this company is already pending.");
+      const none = await needSecond(d, c); if (none) return err(409, none);
+      const title = `Invite a new first admin to ${co.ref} (${co.name}): ${adminEmail}`;
+      const id = await d.plat.requestApproval(c.p.id, { kind: REINVITE_KIND, title, subject: co.id, payload: { companyId: co.id, ref: co.ref, name: co.name, adminEmail, reason }, ttlMs: 24 * HOUR },
+        now, h.entry(d, r, c.p, c.a, `approval.${REINVITE_KIND}.requested`, `${title}; reason: ${reason}`));
+      return { status: 202, body: { pending: true, id } };
+    }
     if (action === "admin-link") {
       const token = h.randomId(32);
       const v = await d.plat.adminInviteLink(c.p.id, co.id, await h.sha256Hex(token), now, h.entry(d, r, c.p, c.a, "platform.company.admin_link_created", co.ref));

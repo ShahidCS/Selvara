@@ -57,7 +57,7 @@ const codeTo = (to: string) => /code for .* is (\d{6})/.exec([...sent].reverse()
 type Q = { id: string; status: string; contact: string; contactId: string; cancelledBy?: string; cancelReason?: string; portal?: { email: string; linkLive: boolean; items: Record<string, { answer: string }> } };
 const qs = async (c: Jar) => body<{ questionnaires: Q[] }>(await call("GET", "ws/data/vendors", {}, c)).questionnaires;
 async function addVendor(admin: { c: Jar }, name = "Example Vendor Ltd") {
-  await call("POST", "ws/vendors", { name, cat: "Cloud", tier: "High" }, admin.c);
+  await call("POST", "ws/vendors", { name, cat: "Cloud", tier: "High", data: false }, admin.c);
   return body<{ vendors: { id: string; name: string }[] }>(await call("GET", "ws/data/vendors", {}, admin.c)).vendors.find((v) => v.name === name)!.id;
 }
 /** The portal sign-in from an emailed link: the address, the emailed code, then the authenticator (added the first time). */

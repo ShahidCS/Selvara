@@ -150,7 +150,7 @@
     },
     {
       "event": "issue.status.changed",
-      "when": "status move",
+      "when": "status move (a finding the issue came from closes or reopens with it: audit.finding.closed / reopened, GAP-023)",
       "fields": "actor, time, from, to, creator-closer flag"
     },
     {

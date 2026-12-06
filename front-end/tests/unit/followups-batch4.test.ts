@@ -67,7 +67,7 @@ const EMAIL = "contact@vendor.example";
 const tokenOf = (m: MailMessage) => /#t=([A-Za-z0-9_-]+)/.exec(m.text)![1];
 const codeOf = (m: MailMessage) => /code for .* is (\d{6})/.exec(m.text)![1];
 async function invite(admin: { c: Record<string, string> }) {
-  await call("POST", "ws/vendors", { name: "Example Vendor Ltd", cat: "Cloud", tier: "High" }, admin.c);
+  await call("POST", "ws/vendors", { name: "Example Vendor Ltd", cat: "Cloud", tier: "High", data: false }, admin.c);
   const vendorId = body<{ vendors: { id: string }[] }>(await call("GET", "ws/data/vendors", {}, admin.c)).vendors[0].id;
   const q = body<{ id: string }>(await call("POST", `ws/vendors/${vendorId}/questionnaire/email`, { email: EMAIL }, admin.c));
   return { qid: q.id, token: tokenOf(last()) };

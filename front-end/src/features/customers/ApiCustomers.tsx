@@ -3,7 +3,8 @@ import { DataTable, Page, StatusChip, type DTColumn, RowActions } from "@/compon
 import { useLayer } from "@/hooks/useLayer";
 import { ELEVATE_TEXT, ServerElevationBanner, useServerElevation, type ElevationState } from "@/components/kit/admin/ServerElevation";
 import { apiMessage, notSentText, RequestsTable } from "@/components/kit/serverRequests";
-import { REASON_MIN } from "@/lib/rules";
+import { REASON_MIN, reasonBlock } from "@/lib/rules";
+import { isEmail } from "@/lib/security";
 import { bumpData, useData, useModState } from "@/lib/store";
 import * as svc from "@/services/platform";
 import { ApiSupportSessions } from "./ApiSupportSessions";
@@ -29,7 +30,7 @@ export function ApiCustomers() {
         <div className="c-body scroll">
           {view === "companies" ? <Companies s={s} /> : view === "closures" ? <Closures s={s} /> : view === "support" ? <ApiSupportSessions /> : view === "questions" ? <SupportQuestions /> : (
             <RequestsTable id="platform-requests-api" load={svc.listPlatformRequests} decide={svc.decidePlatformRequest}
-              note="Creating, suspending, reactivating or closing a company, and cancelling a closure, need a second platform super admin, each in an elevated session. Nobody approves their own request. A request expires after 24 hours." />
+              note="Creating, suspending, reactivating or closing a company, cancelling a closure, and inviting a new first admin need a second platform super admin, each in an elevated session. Nobody approves their own request. A request expires after 24 hours." />
           )}
         </div>
       </div>
@@ -56,6 +57,7 @@ function Companies({ s }: { s: ElevationState }) {
     { key: "act", header: "Actions", render: (c) => (
       <RowActions of={c.name} actions={[
         c.admins === 0 && c.pendingInvites > 0 && { label: "Email first admin", icon: "user", name: `Email the first admin invitation: ${c.name}`, whyNot: s.locked ? gate || "Not available" : null, run: () => link(c) },
+        c.admins === 0 && c.pendingInvites === 0 && c.status === "Active" && { label: "Invite first admin", icon: "user", name: `Invite a new first admin: ${c.name}`, whyNot: s.locked ? gate || "Not available" : null, run: () => L.openModal(`Invite a new first admin to ${c.name}`, (close) => <ReinviteForm c={c} close={close} />) },
         c.status === "Active" && { label: "Suspend", icon: "x", name: `Suspend: ${c.name}`, whyNot: s.locked ? gate || "Not available" : null, run: () => L.openModal(`Suspend ${c.name}`, (close) => <StatusForm c={c} action="suspend" close={close} />) },
         c.status === "Suspended" && { label: "Reactivate", icon: "check", name: `Reactivate: ${c.name}`, whyNot: s.locked ? gate || "Not available" : null, run: () => L.openModal(`Reactivate ${c.name}`, (close) => <StatusForm c={c} action="reactivate" close={close} />) },
         c.status !== "Closed" && { label: "Close company", icon: "trash", name: `Close: ${c.name}`, whyNot: s.locked ? gate || "Not available" : null, run: () => L.openModal(`Close ${c.name}`, (close) => <CloseForm c={c} close={close} />) },
@@ -156,6 +158,34 @@ function CloseForm({ c, close }: { c: svc.PlatformCompany; close: () => void }) 
 function CancelCloseForm({ c, close }: { c: svc.CompanyClosure; close: () => void }) {
   return <ReasonTicket close={close} button="Request cancellation" send={(r, t) => svc.requestCancelClose(c.tenantId, r, t)}
     intro={`When another platform super admin approves, ${c.name} gets its access back (status ${c.status === "Window" ? "as before the closure" : c.status}) and nothing is deleted.`} />;
+}
+
+/** GAP-078: a company with no active admin and no open invitation (its first admin's invitation ran out, or its admins left) gets a new first
+ *  admin by invitation, through a request another elevated platform super admin approves. Recorded in the platform's log and the company's. */
+function ReinviteForm({ c, close }: { c: svc.PlatformCompany; close: () => void }) {
+  const L = useLayer();
+  const [email, setEmail] = useState(""); const [reason, setReason] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const go = async () => {
+    if (busy) return;
+    const e = email.trim().toLowerCase();
+    if (!isEmail(e)) { setErr("Enter the new first admin's work email."); document.getElementById("ri-email")?.focus(); return; }
+    const short = reasonBlock(reason); if (short) { setErr(short); document.getElementById("ri-reason")?.focus(); return; }
+    setBusy(true);
+    try { await svc.requestAdminInvite(c.ref, e, reason.trim()); close(); bumpData(); L.toast("Request sent: another platform super admin approves it under Requests"); }
+    catch (x) { setErr(apiMessage(x, "Could not send the request")); setBusy(false); }
+  };
+  return (
+    <>
+      <p className="field help" style={{ marginTop: 0 }}>{c.name} has no active admin and no open invitation. When another platform super admin approves, an admin invitation for this address is created (it works for 72 hours); then use Email first admin to send it. The company&apos;s own audit log records it.</p>
+      <div className="field"><label htmlFor="ri-email">New first admin&apos;s work email</label><input className="input" id="ri-email" data-focus type="email" maxLength={254} autoComplete="off" value={email} onChange={(e) => { setEmail(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "ri-err" : undefined} /></div>
+      <div className="field"><label htmlFor="ri-reason">Reason (at least {REASON_MIN} characters)</label><textarea className="input" id="ri-reason" rows={3} maxLength={300} style={{ resize: "vertical" }} placeholder="e.g. The first admin's invitation ran out; the customer named a new admin in ticket OPS-1234" value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "ri-err" : undefined} /></div>
+      <p className="field help" id="ri-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <div className="btngrp" style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
+        <button className="btn btn-secondary" onClick={close}>Cancel</button>
+        <button className="btn btn-primary" disabled={busy} onClick={go}>Request invitation</button>
+      </div>
+    </>
+  );
 }
 
 function StatusForm({ c, action, close }: { c: svc.PlatformCompany; action: "suspend" | "reactivate"; close: () => void }) {
