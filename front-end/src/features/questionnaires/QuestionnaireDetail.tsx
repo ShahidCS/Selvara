@@ -1,4 +1,4 @@
-import { Chip, Empty, Icon, Page, Ring, StatusChip } from "@/components/ui";
+import { Chip, Empty, Icon, KpiStrip, KpiTile, Page, Ring, StatusChip } from "@/components/ui";
 import { parseDay } from "@/lib/grcSod";
 import { useLayer } from "@/hooks/useLayer";
 import { DATA } from "@/lib/data";
@@ -6,9 +6,10 @@ import { API_ON } from "@/lib/rbac";
 import { wsLog } from "@/lib/audit";
 import { bumpData, useApp, useData } from "@/lib/store";
 import { getApproval } from "@/lib/approvals";
+import { MISSING_TEXT, type QuestionnaireGate } from "@/lib/questionnaireGate";
 import * as svc from "@/features/questionnaires/services/questionnaires";
 import { WhyNot, attempt } from "@/components/kit/sodKit";
-import { EditAnswer, QuestionnaireAnswers } from "./QuestionnaireAnswers";
+import { EditAnswer, QuestionnaireAnswers, answerAnchor } from "./QuestionnaireAnswers";
 import { RecordTabs } from "@/components/kit/ActivityPanel";
 import { stampsOf } from "@/services/activity";
 
@@ -21,8 +22,41 @@ export function DueCell({ q }: { q: any }) {
   return qOverdue(q) ? <span style={{ display: "inline-flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>{q.due}<Chip cls="bad" icon="alert">Overdue</Chip></span> : <>{q.due}</>;
 }
 
+/** The longest list of missing questions shown at once; the rest are counted. */
+const MISSING_SHOWN = 50;
+/** Moves to question `n` in the Answers list and gives it focus, so a keyboard or screen reader user lands on it too. */
+const jumpTo = (n: number) => { const el = document.getElementById(answerAnchor(n)); if (!el) return; el.scrollIntoView({ block: "center" }); el.focus({ preventScroll: true }); };
+
+/** Item 10: what still needs an answer before the questionnaire can be sent, each drafted question a link to it, with the reason in words
+ *  and an icon. Questions with no draft yet are counted in one line (Answer next 10 drafts them). */
+export function WhatsMissing({ q, g, onDraft, draftWhy }: { q: any; g: QuestionnaireGate; onDraft: () => void; draftWhy: string | null }) {
+  const list = svc.answersOf(q) ?? []; const text = (n: number) => list.find((x) => x.n === n)?.q ?? `Question ${n}`;
+  const shown = g.items.slice(0, MISSING_SHOWN); const first = g.total - g.undrafted + 1;
+  return (
+    <div className="card"><div className="c-head"><h2>What&apos;s missing</h2><span className="tag">{g.missing}</span></div><div className="c-body">
+      <ul style={{ listStyle: "none", margin: 0, padding: 0 }} aria-label="Questions that still need an answer">
+        {shown.map((m) => (
+          <li key={m.n} style={{ display: "flex", gap: 8, alignItems: "baseline", flexWrap: "wrap", padding: "6px 0", borderTop: m.n === shown[0].n ? undefined : "1px solid var(--line)" }}>
+            <button type="button" className="linkbtn" style={{ flex: "1 1 240px", minWidth: 0, textAlign: "start" }} onClick={() => jumpTo(m.n)}><span className="num" style={{ color: "var(--muted)", fontSize: ".75rem" }}>Q{m.n}</span> {text(m.n)}</button>
+            <Chip cls={m.why === "na-note" ? "warn" : "bad"} icon="alert">{MISSING_TEXT[m.why]}</Chip>
+          </li>
+        ))}
+        {g.items.length > shown.length ? <li style={{ padding: "6px 0", borderTop: "1px solid var(--line)", color: "var(--muted)" }}>{`And ${g.items.length - shown.length} more drafted questions, marked in the list below.`}</li> : null}
+        {g.undrafted ? (
+          <li style={{ display: "flex", gap: 8, alignItems: "baseline", flexWrap: "wrap", padding: "6px 0", borderTop: shown.length ? "1px solid var(--line)" : undefined }}>
+            <span style={{ flex: "1 1 240px", minWidth: 0 }}>{g.undrafted === 1 ? `Question ${first} has no draft yet.` : `Questions ${first} to ${g.total} (${g.undrafted}) have no draft yet.`}</span>
+            <Chip cls="bad" icon="alert">No answer yet</Chip>
+            {draftWhy ? null : <button type="button" className="btn btn-ghost sm" onClick={onDraft}><Icon name="edit" />Draft the next 10 answers</button>}
+          </li>
+        ) : null}
+      </ul>
+    </div></div>
+  );
+}
+
 /** A questionnaire as a page (`/ws/questionnaires/:id`): completion, what is left and the actions. Same service calls as the old drawer; sending it to the customer is
- *  approved by an admin or owner who did not write or edit it. */
+ *  approved by an admin or owner who did not write or edit it. Item 10: Submit for review stays visible but is disabled, with the reason, until
+ *  every question is answered or marked N/A with a note and every mandatory question has a real answer; the service and the server decide. */
 export function QuestionnaireDetail({ id }: { id: string }) {
   useData(); useApp((s) => s.role);
   const L = useLayer();
@@ -30,29 +64,39 @@ export function QuestionnaireDetail({ id }: { id: string }) {
   const i = DATA.questionnaires.findIndex((x) => svc.qidOf(x) === id);
   const q = DATA.questionnaires[i];
   if (!q) return <Page title="Questionnaire not found" back={back}><Empty icon="questionnaires" title="No such questionnaire">There is no questionnaire with the ID &ldquo;{id}&rdquo;. It may have been removed, or the link may be wrong.</Empty></Page>;
-  const [a, b] = svc.splitProg(q.prog);
+  const sent = q.status === "Complete";
+  const g = svc.gateOf(q);
+  const [done, total] = svc.splitProg(q.prog);
   const pct = svc.qPct(q.prog);
   const waiting = getApproval(q.pendingSend)?.status === "Pending";
-  const status = q.status === "Complete" ? "Completed" : q.status;
+  const status = sent ? "Completed" : q.status;
+  const sendWhy = sent || waiting ? null : svc.sendBlock(q);
+  const markWhy = svc.mandatoryBlock(q), unmarkWhy = svc.mandatoryBlock(q, true);
   const advance = () => attempt(L, async () => {
     await svc.advanceQuestionnaire(i);
     wsLog("questionnaire.updated", q.name + " " + q.prog, "Vendor"); L.toast("Progress updated"); bumpData();
   });
-  /** GAP-051: one answer typed or taken from the library, with its source kept; the editor can no longer review the send. */
+  /** GAP-051: one answer typed or taken from the library, with its source kept; the editor can no longer review the send. Item 10: or N/A with a note. */
   const editAnswer = (x: svc.QAnswer) => L.openModal(`Answer to question ${x.n}`, (close) => <EditAnswer x={x} close={close} onSave={async (v) => {
     await svc.setAnswer(i, x.n, v);
-    wsLog("questionnaire.answer.changed", `${q.name} Q${x.n}`, "Vendor"); L.toast("Answer saved"); bumpData();
+    wsLog("questionnaire.answer.changed", `${q.name} Q${x.n}${"na" in v ? " (N/A)" : ""}`, "Vendor"); L.toast("na" in v ? (v.note.trim() ? "Marked N/A with your note" : "Marked N/A; add a note before it can be sent") : "Answer saved"); bumpData();
   }} />);
+  /** Item 10: mark or unmark a question as mandatory (the service audits it). */
+  const toggleMandatory = (x: svc.QAnswer) => attempt(L, async () => {
+    await svc.setMandatory(i, x.n, !x.mandatory);
+    L.toast(x.mandatory ? `Question ${x.n} is no longer mandatory` : `Question ${x.n} is mandatory: it needs a real answer`); bumpData();
+  });
   const complete = () => attempt(L, async () => {
     await svc.requestSend(i);
     wsLog("questionnaire.send_requested", q.name + " (" + q.prog + ")", "Vendor"); L.toast("Submitted for review; a different admin or owner must approve sending it"); bumpData();
   });
+  const editable = !sent && !waiting;
   return (
-    <Page title={q.name} sub={q.status === "Complete" ? "Sent to the customer" : `Due ${q.due}${qOverdue(q) ? " (overdue)" : ""}`} back={back} acts={<>
+    <Page title={q.name} sub={sent ? "Sent to the customer" : `Due ${q.due}${qOverdue(q) ? " (overdue)" : ""}`} back={back} acts={<>
       <StatusChip s={status} />
-      {q.status !== "Complete" ? (<>
+      {!sent ? (<>
         <button className="btn btn-secondary" disabled={waiting} onClick={advance}><Icon name="edit" />Answer next 10</button>
-        <button className="btn btn-primary" disabled={waiting} onClick={complete}><Icon name="check" />{waiting ? "Awaiting review" : "Submit for review"}</button>
+        <button className="btn btn-primary" disabled={waiting || !!sendWhy} aria-describedby={sendWhy ? "qs-why" : undefined} title={sendWhy ?? undefined} onClick={complete}><Icon name="check" />{waiting ? "Awaiting review" : "Submit for review"}</button>
       </>) : API_ON ? <span className="sub">Sent by {q.sentBy}, reviewed by {q.reviewedBy}</span> : <button className="btn btn-secondary" onClick={() => L.toast("Exported responses (demo)")}><Icon name="download" />Export responses</button>}
     </>}>
       <RecordTabs kind="questionnaire" id={id} stamps={stampsOf("questionnaire", q, API_ON)}>
@@ -62,13 +106,24 @@ export function QuestionnaireDetail({ id }: { id: string }) {
             <div className="card"><div className="c-head"><h2>Completion</h2></div><div className="c-body">
               <div style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap" }}>
                 <Ring pct={pct} size={76} color="var(--accent)" />
-                <dl className="meta-grid lstart" style={{ flex: "1 1 220px" }}><dt>Answered</dt><dd>{a} of {b}</dd><dt>Remaining</dt><dd>{b - a}</dd><dt>Due</dt><dd><DueCell q={q} /></dd></dl>
+                <dl className="meta-grid lstart" style={{ flex: "1 1 220px" }}><dt>Progress</dt><dd>{done} of {total} count for the send</dd><dt>Due</dt><dd><DueCell q={q} /></dd></dl>
               </div>
-              {q.status !== "Complete" ? <p className="field help" style={{ margin: "12px 0 0" }}>Sending it to the customer is approved by an admin or owner who did not write or edit it. They approve these answers: if any changes after the review is asked for, the send is refused and it is reviewed again.</p> : null}
+              {sent && !g.answered && !g.naNoted ? null : (
+                <div style={{ marginTop: 12 }}>
+                  <KpiStrip label="Progress">
+                    <KpiTile label="Answered" value={g.answered} caption="A real answer" />
+                    <KpiTile label="N/A with a note" value={g.naNoted} caption="Not mandatory" />
+                    <KpiTile label="Missing" value={g.missing} delta={sent ? undefined : g.missing ? { tone: "bad", text: "Needs an answer" } : { tone: "ok", text: "None" }} caption={g.missing ? "Unanswered, N/A without a note, or mandatory and N/A" : "Every question counts"} />
+                  </KpiStrip>
+                </div>
+              )}
+              {!sent ? <p className="field help" style={{ margin: "12px 0 0" }}>It can be sent when every question is answered or marked N/A with a note. A mandatory question needs a real answer. Sending it to the customer is then approved by an admin or owner who did not write or edit it. They approve these answers: if any changes after the review is asked for, the send is refused and it is reviewed again.</p> : null}
+              {sendWhy ? <p className="field help" id="qs-why" style={{ margin: "8px 0 0", display: "flex", gap: 6, alignItems: "baseline" }}><Icon name="alert" style={{ width: 14, height: 14, flex: "none", color: "var(--bad-ink)", alignSelf: "center" }} /><span><span className="strong">Submit for review is not available yet.</span> {sendWhy}.</span></p> : null}
               {waiting ? <WhyNot text="Awaiting review by someone other than the author. It cannot be edited meanwhile." /> : null}
             </div></div>
-            <div className="card"><div className="c-head"><h2>Answers</h2><span className="sub">{q.status === "Complete" ? "As sent to the customer" : "What the reviewer sees before approving"}</span></div><div className="c-body">
-              <QuestionnaireAnswers q={q} onEdit={q.status !== "Complete" && !waiting ? editAnswer : undefined} />
+            {!sent && g.missing ? <WhatsMissing q={q} g={g} onDraft={advance} draftWhy={waiting ? "Awaiting review." : null} /> : null}
+            <div className="card"><div className="c-head"><h2>Answers</h2><span className="sub">{sent ? "As sent to the customer" : "What the reviewer sees before approving"}</span></div><div className="c-body">
+              <QuestionnaireAnswers q={q} onEdit={editable ? editAnswer : undefined} onMandatory={!markWhy || !unmarkWhy ? { mark: !markWhy, unmark: !unmarkWhy, run: toggleMandatory } : undefined} />
             </div></div>
           </div>
         </div>

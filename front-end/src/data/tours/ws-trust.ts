@@ -49,7 +49,7 @@ export const TOURS: Tours = {
     steps: [
       { target: 'main#content:has([data-tour="questionnaires-views"]) h1', title: "Customer questionnaires", body: "Answer the security questionnaires your customers send you, and keep the answers and documents you reuse." },
       { target: '[data-tour="questionnaires-import"]', title: "Import a questionnaire", body: "Import questionnaire adds one a customer sent you. Then record your progress as you answer it." },
-      { target: '#qBody .dt:has([aria-label="Questionnaires status"])', title: "Questionnaires in flight", body: "Click a row to open a questionnaire. When every question is answered, submit it for review: an admin or owner who did not work on it approves sending it." },
+      { target: '#qBody .dt:has([aria-label="Questionnaires status"])', title: "Questionnaires in flight", body: "Click a row to open a questionnaire. When every question is answered, or marked N/A with a note, submit it for review: an admin or owner who did not work on it approves sending it." },
       { target: '[data-tour="questionnaires-add-answer"]', title: "Add an answer", body: "Add answer puts a reusable question and answer into the library." },
       { target: '#qBody .dt:has([aria-label="Answer library status"])', title: "Answer library", body: "A verified answer is also published to your Trust Center, so someone other than its author verifies it with Verify." },
       { target: '[data-tour="questionnaires-upload"]', title: "Upload a document", body: "Add the policies and reports you quote from to the knowledge base." },

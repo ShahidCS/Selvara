@@ -16,11 +16,11 @@
         "qid Q-n",
         "name (required, 160)",
         "total questions (1 to 100,000)",
-        "answers, question by question: question, answer, source (the library answer's id and the version of its record, or the person who wrote it); answered is the count of non-empty answers",
+        "answers, question by question: question, answer, source (the library answer's id and the version of its record, or the person who wrote it), N/A with its note (up to 1,000 characters), mandatory; answered is the count of real answers",
         "status (Not started, In progress, Complete)",
         "due date (optional, real date)",
         "author and authorId",
-        "editors (everyone who answered or submitted it)",
+        "editors (everyone who answered, marked a question mandatory or unmarked it, or submitted it)",
         "sentBy, reviewedBy",
         "questions given at import (optional, one per line)",
         "sentHash: the fingerprint of the answers that were approved and sent"
@@ -76,7 +76,7 @@
     },
     {
       "name": "In progress",
-      "meaning": "Being answered: drafts from the library 10 at a time, each answer changeable (typed or from the library) until it is submitted."
+      "meaning": "Being answered: drafts from the library 10 at a time, each answer changeable (typed, from the library, or N/A with a note) and each drafted question can be marked mandatory, until it is submitted."
     },
     {
       "name": "Awaiting review (derived)",
@@ -103,7 +103,13 @@
       "by": "an Admin, Owner or Employee (becomes an editor)"
     },
     {
-      "from": "In progress (every question answered)",
+      "from": "In progress",
+      "to": "In progress",
+      "action": "Mark a question mandatory, or unmark it",
+      "by": "an Admin, Owner or Employee (becomes an editor)"
+    },
+    {
+      "from": "In progress (every question answered or N/A with a note; every mandatory question answered)",
       "to": "Awaiting review",
       "action": "Submit for review",
       "by": "an Admin, Owner or Employee (becomes an editor)"
@@ -141,17 +147,18 @@
   ],
   "steps": [
     "**Admin, Owner or Employee** imports a questionnaire (name, number of questions, due date) → Not started.",
-    "**Admin, Owner or Employee** presses Answer next 10 (the next ten questions are drafted from the answer library, each with its source; they become an editor) and changes any answer (typed: written by them; or another library answer) → In progress.",
-    "When every question has an answer, one of them submits it for review → four-eyes request q.send (24 h) → an **Admin or Owner** who is not the author and never edited it reads every answer with its source and approves with a reason of 10+ characters (the approval sends exactly the answers it was asked for: a SHA-256 fingerprint is in the request) → Complete, with sentBy and reviewedBy recorded. Edits are refused while it waits.",
+    "**Admin, Owner or Employee** presses Answer next 10 (the next ten questions are drafted from the answer library, each with its source; they become an editor) and changes any answer (typed: written by them; another library answer; or N/A with a note saying why, which can be saved without the note but then counts as missing) → In progress. They can mark a drafted question mandatory (it then needs a real answer: N/A is refused for it and never counts) or unmark it; each mark and unmark is audited and makes them an editor.",
+    "When every question is answered or marked N/A with a note, and every mandatory question has a real answer, one of them submits it for review (owner decision of 2026-12-06: no override for any role; until then Submit for review is disabled with the reason, and What's missing lists each question with why and links to it) → four-eyes request q.send (24 h) → an **Admin or Owner** who is not the author and never edited it reads every answer with its source, N/A notes and mandatory markers, and approves with a reason of 10+ characters (the approval sends exactly the answers it was asked for: a SHA-256 fingerprint is in the request, and the gate is checked again) → Complete, with sentBy and reviewedBy recorded. Edits, marks and unmarks are refused while it waits.",
     "**Admin, Owner or Employee** adds answers to the library → an **Admin or Owner** who did not write or edit an answer verifies it → it is published to the Trust Center FAQ and chatbot; any later edit unverifies it.",
     "**Admin, Owner or Employee** uploads knowledge-base documents (type, size, content and active content checked; stored privately) → views them in the viewer or downloads them, served by the server and audited when served (WS2).",
     "**Vendor Contact** (Vendor-role member) opens Questionnaires → sees only what a customer sent them → saves drafts and submits → locked until an admin or owner of that customer reopens it."
   ],
   "sod": [
     "Sending externally (q.send): one approver, an Admin or Owner who is not the requester, not the author and not anyone who advanced or submitted it (the forbid list), reason of 10+ characters, within 24 hours. The database trigger approval_vote_guard refuses a vote by the requester or a forbidden person. Authors cannot approve their own.",
+    "The send gate (owner decision of 2026-12-06, item 10) has no override for any role: an Admin or Owner is refused like anyone else. Whoever marks or unmarks a question as mandatory becomes an editor, so they can never review that send.",
     "Employees can import, answer and submit, but never approve a send or verify an answer.",
     "Verifying a library answer (publishes it to the public chatbot): an Admin or Owner who neither wrote nor ever edited it.",
-    "A Complete questionnaire is locked (cannot be advanced or submitted again). A verified library answer can be edited by any Admin, Owner or Employee, which unverifies it and takes it off the chatbot until someone else verifies it.",
+    "A Complete questionnaire is locked (cannot be advanced or submitted again, and its mandatory questions cannot be unmarked). A verified library answer can be edited by any Admin, Owner or Employee, which unverifies it and takes it off the chatbot until someone else verifies it.",
     "On rejection, withdrawal or expiry the questionnaire is editable again and can be resubmitted; only the requester withdraws."
   ],
   "deletion": [
@@ -190,7 +197,12 @@
     {
       "event": "questionnaire.updated / questionnaire.answer.changed",
       "when": "Answer next 10; one answer changed",
-      "fields": "actor, time, name, drafted and answered counts, question number and source, IP <IP>"
+      "fields": "actor, time, name, drafted and answered counts, question number and source (or 'marked N/A by <name>' with whether a note was given; never the note), IP <IP>"
+    },
+    {
+      "event": "questionnaire.mandatory.marked / questionnaire.mandatory.unmarked",
+      "when": "a question is marked mandatory or unmarked",
+      "fields": "actor, time, name, question number and text (first 120 characters), who did it, IP <IP>"
     },
     {
       "event": "questionnaire.send_requested, approval.q.send.requested / .approved / .rejected / .withdrawn / .expired, q.send.applied",
@@ -200,7 +212,7 @@
     {
       "event": "questionnaire.completed",
       "when": "the send is approved",
-      "fields": "actor (the final approver), time, name, author, reviewer, IP <IP>"
+      "fields": "actor (the final approver), time, name, number of answers and of N/A with a note, author, reviewer, IP <IP>"
     },
     {
       "event": "answer.added / answer.edited / answer.verified",
@@ -248,6 +260,10 @@
     {
       "case": "File upload rejected",
       "behaviour": "Knowledge-base uploads go through the platform's upload check (server/upload, WS5): a clean file name, documents, spreadsheets, presentations or email only (no pictures), the company's size limit (4 MB at most), content matching the extension, no active content or encryption (email attachments checked the same way), and the malware scanner when one is configured. Every refusal: 422 in plain words, written to the company's audit log as file.refused (with the surface and a reason code) and logged as a security event. Nothing is stored."
+    },
+    {
+      "case": "Questionnaire sent or in progress before the send gate (2026-12-06)",
+      "behaviour": "A questionnaire already sent is not changed and keeps its count. One still in progress meets the gate at its next submission; a review requested before it is checked against the gate again when someone approves it."
     }
   ],
   "specific": [
@@ -257,7 +273,7 @@
     },
     {
       "q": "Who approves an answer set before it is sent?",
-      "a": "One Company Admin or Owner who is not the requester, not the author and not anyone who advanced or submitted it, with a reason of at least 10 characters, within 24 hours (four-eyes q.send, decided at POST ws/four-eyes/:id/:decision). It can be submitted only when every question is counted as answered. On approval the questionnaire becomes Complete with sentBy and reviewedBy; nothing is actually transmitted by Selvara. They approve the answers themselves (GAP-051): every answer is shown with its source, the request carries a SHA-256 fingerprint of them, and the send is refused if they differ, if one is missing, or if the request has none (made before answers were kept). No answer changes while the review is pending or after the send."
+      "a": "One Company Admin or Owner who is not the requester, not the author and not anyone who advanced or submitted it, with a reason of at least 10 characters, within 24 hours (four-eyes q.send, decided at POST ws/four-eyes/:id/:decision). It can be submitted, and the approval sends it, only when every question is answered or marked N/A with a note and every mandatory question has a real answer (owner decision of 2026-12-06; no override for any role; the refusal says how many questions are missing and why). On approval the questionnaire becomes Complete with sentBy and reviewedBy; nothing is actually transmitted by Selvara. They approve the answers themselves (GAP-051): every answer is shown with its source, the request carries a SHA-256 fingerprint of them, and the send is refused if they differ, if one is missing, or if the request has none (made before answers were kept). No answer changes while the review is pending or after the send."
     },
     {
       "q": "Can authors approve their own?",
@@ -270,10 +286,14 @@
     {
       "q": "What does a Vendor-role member see here?",
       "a": "Only the outbound vendor questionnaires sent to them (assigned), never the inbound list, the library, the knowledge base or approvals. They save drafts and submit; submitted answers lock until the customer's admin or owner reopens them."
+    },
+    {
+      "q": "When can a questionnaire be sent, and who decides which questions are mandatory?",
+      "a": "Only when every question is answered or marked N/A with a note; a mandatory question needs a real answer, so N/A (even with a note) does not count for it and is refused when someone tries to save it (owner decision of 2026-12-06, item 10; lib/questionnaireGate.ts, the same in both builds). No role overrides it. The refusal says how many questions still need an answer and why, for example \"3 questions still need an answer: 2 unanswered, 1 mandatory question marked N/A\"; the screen keeps Submit for review visible but disabled with that reason and lists What's missing. Nobody edits the questions of an imported questionnaire, so the people who work on it (Company Admins, Owners and Employees, questionnaireWorkBlock) mark a drafted question mandatory or unmark it (POST ws/questionnaires/:id/questions/:n/mandatory), never while the review is pending; once sent, a question is never unmarked. Each mark and unmark is audited with the question, and the person becomes an editor."
     }
   ],
   "demoDifferences": [
-    "The demonstration drafts every answered question from the library (cycling through it, as production does without imported questions) and accepts a send review before every question is answered; production requires an answer to every question.",
+    "The demonstration drafts every answered question from the library (cycling through it, as production does without imported questions). It applies the same send gate (every question answered or N/A with a note, mandatory questions answered) with the same words.",
     "The demonstration compares authors and editors by name; production by user id, and the database refuses forbidden votes.",
     "The demonstration's Upload document is a toast; production stores real, checked files.",
     "The demonstration's Vendor-role view answers one global questionnaire for \"ACME Ltd\"; production shows the questionnaires actually sent to the member."
@@ -402,9 +422,9 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Answer next 10, and change one answer (typed, or from a library answer), only while not Complete and not awaiting review; the person becomes an editor. Library answers are edited at any time from the answer's drawer (GAP-052); a verified one becomes unverified until verified again.",
-        "owner": "Answer next 10, and change one answer (typed, or from a library answer), only while not Complete and not awaiting review; the person becomes an editor. Library answers are edited at any time from the answer's drawer (GAP-052); a verified one becomes unverified until verified again.",
-        "employee": "Answer next 10, and change one answer (typed, or from a library answer), only while not Complete and not awaiting review; the person becomes an editor. Library answers are edited at any time from the answer's drawer (GAP-052); a verified one becomes unverified until verified again.",
+        "admin": "Answer next 10, and change one answer (typed, from a library answer, or N/A with a note; N/A is refused for a mandatory question), only while not Complete and not awaiting review; the person becomes an editor. Library answers are edited at any time from the answer's drawer (GAP-052); a verified one becomes unverified until verified again.",
+        "owner": "Answer next 10, and change one answer (typed, from a library answer, or N/A with a note; N/A is refused for a mandatory question), only while not Complete and not awaiting review; the person becomes an editor. Library answers are edited at any time from the answer's drawer (GAP-052); a verified one becomes unverified until verified again.",
+        "employee": "Answer next 10, and change one answer (typed, from a library answer, or N/A with a note; N/A is refused for a mandatory question), only while not Complete and not awaiting review; the person becomes an editor. Library answers are edited at any time from the answer's drawer (GAP-052); a verified one becomes unverified until verified again.",
         "vendor": "Their answers to a questionnaire sent to them, while Sent or Reopened."
       },
       "sources": [
@@ -442,6 +462,11 @@
           "file": "front-end/src/features/questionnaires/QuestionnairesModule.tsx",
           "find": "L.openModal(\"Edit library answer\", <EditAnswerForm i={i} L={L} />)",
           "what": "Edit on the library answer drawer"
+        },
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "if (x!.mandatory) invalid(MANDATORY_NA(n));",
+          "what": "N/A refused for a mandatory question"
         }
       ]
     },
@@ -520,9 +545,9 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Only when every question has an answer, not Complete and not already awaiting review; the request carries a fingerprint of the answers; the submitter becomes an editor.",
-        "owner": "Only when every question has an answer, not Complete and not already awaiting review; the request carries a fingerprint of the answers; the submitter becomes an editor.",
-        "employee": "Only when every question has an answer, not Complete and not already awaiting review; the request carries a fingerprint of the answers; the submitter becomes an editor.",
+        "admin": "Only when every question is answered or marked N/A with a note and every mandatory question has a real answer (no override for any role; the refusal counts what is missing and why), not Complete and not already awaiting review; the request carries a fingerprint of the answers; the submitter becomes an editor.",
+        "owner": "Only when every question is answered or marked N/A with a note and every mandatory question has a real answer (no override for any role; the refusal counts what is missing and why), not Complete and not already awaiting review; the request carries a fingerprint of the answers; the submitter becomes an editor.",
+        "employee": "Only when every question is answered or marked N/A with a note and every mandatory question has a real answer (no override for any role; the refusal counts what is missing and why), not Complete and not already awaiting review; the request carries a fingerprint of the answers; the submitter becomes an editor.",
         "vendor": "Submit their answers to the customer when every required question is answered."
       },
       "sources": [
@@ -533,8 +558,13 @@
         },
         {
           "file": "front-end/src/server/ws/questionnaires.ts",
-          "find": "invalid(\"Answer every question before submitting it for review.\")",
-          "what": "all answered first"
+          "find": "const g = questionnaireGate(list, q.total); const why = gateMessage(g); if (why) invalid(why);",
+          "what": "the send gate (item 10)"
+        },
+        {
+          "file": "front-end/src/lib/questionnaireGate.ts",
+          "find": "export function gateMessage(g: QuestionnaireGate): string | null {",
+          "what": "the count and words, shared with the demonstration"
         },
         {
           "file": "front-end/src/server/ws/vendors.ts",
@@ -981,6 +1011,43 @@
           "file": "front-end/src/server/ws/foureyes.ts",
           "find": "if (a.requestedBy !== me.id) refuse(\"Only the requester can withdraw a request.\");",
           "what": "requester only"
+        }
+      ]
+    },
+    {
+      "action": "Mark a question mandatory, or unmark it",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "C",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "A drafted question, while not Complete and not awaiting review; once sent, unmarking is refused. Audited with the question; the person becomes an editor, so never the send's reviewer.",
+        "owner": "A drafted question, while not Complete and not awaiting review; once sent, unmarking is refused. Audited with the question; the person becomes an editor, so never the send's reviewer.",
+        "employee": "A drafted question, while not Complete and not awaiting review; once sent, unmarking is refused. Audited with the question; the person becomes an editor, so never the send's reviewer."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "\"POST ws/questionnaires/:id/questions/:n/mandatory\": mandatory",
+          "what": "mark or unmark route"
+        },
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "if (q.status === \"Complete\") invalid(on ? \"This questionnaire has already been sent.\" : UNMARK_SENT);",
+          "what": "never unmarked once sent"
+        },
+        {
+          "file": "front-end/src/features/questionnaires/services/questionnaires.ts",
+          "find": "export function setMandatory(i: number, n: number, on: boolean) {",
+          "what": "the same in the demonstration"
         }
       ]
     },
