@@ -359,7 +359,7 @@ export default function RiskDetail({ id }: { id: string }) {
             <label key={ai} className="listrow" style={{ border: "1px solid var(--line)", borderRadius: 8, marginBottom: 6, display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", cursor: "pointer" }}>
               <input type="checkbox" checked={!!a.done} disabled={!canEdit || !!a.cancelled} onChange={() => toggle(ai)} />
               <span style={{ flex: 1, minWidth: 0, ...(a.done || a.cancelled ? { textDecoration: "line-through", color: "var(--muted)" } : {}) }}>{a.text}<span style={{ display: "block", fontSize: ".75rem", color: "var(--muted)" }}>{a.owner || "Unassigned"}{a.due ? " · due " + a.due : ""}{a.cancelled ? " · cancelled: " + a.cancelReason : ""}</span>
-                {/* GAP-028: the owner's latest progress note from My Work (production; their role cannot open Risk); all of them are in the history */}
+                {/* GAP-028: the owner's latest progress note from My Work (their role cannot open Risk); all of them are in the history */}
                 {Array.isArray(a.notes) && a.notes.length ? <span style={{ display: "block", fontSize: ".75rem", color: "var(--ink-2)", textDecoration: "none", overflowWrap: "anywhere" }} data-testid="action-latest-note">Latest note ({a.notes.length}): {String(a.notes[a.notes.length - 1].text).slice(0, 200)}</span> : null}</span>
               {canEdit && !a.done && !a.cancelled ? <button type="button" className="btn btn-ghost sm" aria-label={`Cancel action ${a.text}`} onClick={(e) => { e.preventDefault(); cancelAct(ai, a.text); }}>Cancel</button> : null}
             </label>
