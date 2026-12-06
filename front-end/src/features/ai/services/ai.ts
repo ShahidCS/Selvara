@@ -15,6 +15,7 @@ import {
   aiCanManage, aiFind, aiForbidden, aiInit, todayGB,
 } from "@/features/ai/lib/ai";
 import { riskNorm } from "@/lib/risk";
+import { aiObligationsRaised } from "@/lib/rulesWs";
 import { viaApi } from "@/services/http";
 import { wsPost } from "@/services/ws";
 import { nextId } from "@/services/audits";
@@ -171,8 +172,10 @@ export function saveEuDraft(id: string, q: EuAnswers) {
     else if (q.transparency) { cls = "Limited risk"; rat = "Interacts with people or generates content; Article 50 transparency obligations apply."; }
     else { cls = "Minimal risk"; rat = "No prohibited practice, high-risk area or transparency trigger identified; no specific obligations."; }
     // A draft only PROPOSES the class: the tier and guardrail it implies are applied when a second person confirms (an approved/confirmed state is never silently overwritten).
+    // GAP-044: the class in force before this draft (a redraft keeps the one from before the first draft), to compare at confirmation
+    const fromCls = a.euDraft ? a.euDraft.fromCls ?? "" : a.euState?.state === "Confirmed" ? a.euClass : "";
     a.euClass = cls; a.euRationale = rat;
-    a.euDraft = { tier: (cls === "High-risk" || cls === "Prohibited") ? "High" : cls === "Limited risk" ? "Medium" : "Low", guardrail: cls === "Prohibited" ? "Blocked" : cls === "High-risk" ? "Restricted" : cls === "Limited risk" ? "Standard" : "Controlled" };
+    a.euDraft = { fromCls, tier: (cls === "High-risk" || cls === "Prohibited") ? "High" : cls === "Limited risk" ? "Medium" : "Low", guardrail: cls === "Prohibited" ? "Blocked" : cls === "High-risk" ? "Restricted" : cls === "Limited risk" ? "Standard" : "Controlled" };
     a.euState = { state: "Draft", draftBy: getActor().name, by: "", at: "", formerOwners: a.euState?.state === "Draft" ? a.euState.formerOwners || [] : [] };
     return { ok: true };
   }, () => post<Res>(`/ai/systems/${enc(id)}/eu-classification`, q));
@@ -186,9 +189,13 @@ export function confirmEu(id: string) {
     if (st.state !== "Draft") return fail("There is no draft classification to confirm");
     assertNotSelf("a different person than the drafter or the system owner must confirm this classification", st.draftBy, a.owner);
     assertNotSelf("you owned this AI system while this classification was a draft, so a different person must confirm it", ...(st.formerOwners || []));
+    // GAP-044: as the server, a class that asks more of an Approved system sends it back to In review
+    const again = a.status === "Approved" && !!a.euDraft && aiObligationsRaised({ cls: a.euDraft.fromCls, tier: a.tier }, { cls: a.euClass, tier: a.euDraft.tier });
+    const fromCls = a.euDraft?.fromCls || "before";
     if (a.euDraft) { a.tier = a.euDraft.tier; a.guardrail = a.euDraft.guardrail; delete a.euDraft; }
     a.euState = { state: "Confirmed", draftBy: st.draftBy || a.owner, by: me.name + " (" + (me.base === "owner" ? "Owner" : "Admin") + ")", at: todayGB() };
-    return { ok: true };
+    if (again) { a.status = "In review"; delete a.formerOwners; wsLog("ai.review.started", `${a.name}: the confirmed EU AI Act class ${a.euClass} asks more than ${fromCls}; the system is back in review`, "AI governance"); }
+    return { ok: true, note: again ? `It is back in review: the class ${a.euClass} asks more than ${fromCls}.` : "" };
   }, () => post<Res>(`/ai/systems/${enc(id)}/eu-classification/confirm`, { cls: aiFind(id)?.euDraftClass })); // the class the confirmer saw
 }
 

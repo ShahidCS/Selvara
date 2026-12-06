@@ -510,3 +510,15 @@ export const SERVER_KINDS = ["control.exception", "evidence.delete", "policy.eme
 /** GAP-028/GAP-045 (Low batch 4b): the owner path from My Work is for an owner whose role cannot open the module; anyone who can open it
  *  updates the record there, with that module's rules. */
 export const ownerPathBlock = (opensModule: boolean, where: string): string | null => (opensModule ? `You can open ${where}: update it there.` : null);
+
+/** GAP-044: the EU AI Act classes by what they ask of a system (the obligations the AI page lists grow with each step). */
+export const AI_CLASS_WEIGHT: Readonly<Record<string, number>> = { "Minimal risk": 0, "Limited risk": 1, "High-risk": 2, Prohibited: 3 };
+/** GAP-044: whether a confirmed classification asks more of a system than the one in force before it: a heavier class, or a High tier it
+ *  did not have. An unknown or missing earlier class counts as asking less (deny by default). An Approved system then goes back to In review,
+ *  so its review checks the new obligations (a high-risk system needs an approved impact assessment; a prohibited one cannot be approved). */
+export function aiObligationsRaised(from: { cls?: string; tier?: string }, to: { cls: string; tier: string }): boolean {
+  const w = (c?: string) => (c && Object.hasOwn(AI_CLASS_WEIGHT, c) ? AI_CLASS_WEIGHT[c] : -1);
+  return w(to.cls) > w(from.cls) || (to.tier === "High" && from.tier !== "High");
+}
+/** GAP-044: why an Approved system went back to In review on a confirmed classification (its audit entry and the owner's notice). */
+export const aiReviewAgain = (from: string, to: string) => `the confirmed EU AI Act class ${to} asks more than ${from || "the earlier classification"}; the system is back in review`;

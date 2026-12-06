@@ -20,7 +20,9 @@ import { createRequest } from "./evidenceRequests";
 
 export interface Exception { id: string; requestedBy: string; requestedById: string; at: string; reason: string; compensating: string; expires: string; /** EDGE-16: the UTC instant the expiry day ends where it was chosen */ expiresAt?: number; approvalId: string; expiryLogged?: boolean }
 export interface Control { id: string; title: string; domain: string; owner: string; ownerId: string; status: string; map: Record<string, string[]>; custom?: boolean; library?: boolean; attestation?: { by: string; byId: string; at: string; note: string }; exceptions?: Exception[] }
-export interface Test { id: string; name: string; source: string; controls: string[]; logic: string; result: string; cadence: string; last: string; items: { item: string; result: string }[]; note?: string; /** Automated (integration) tests: when the provider last answered. */ syncedAt?: number }
+export interface Test { id: string; name: string; source: string; controls: string[]; logic: string; result: string; cadence: string; last: string; items: { item: string; result: string }[]; note?: string; /** Automated (integration) tests: when the provider last answered. */ syncedAt?: number;
+  /** GAP-006: when Run now or Sync all last re-evaluated the controls from this test's result. `last` stays when the result was recorded (a
+   *  person's result, or the integration's sync), so re-evaluating never makes an old result look new. */ evaluated?: string }
 /** An integration's automated test (server/ws/integrations.ts): recorded only by its sync, never by hand. */
 export const isAutomated = isIntegrationTest;
 const AUTOMATED_STALE = 3 * 86_400_000;
@@ -382,7 +384,10 @@ export function assuranceRoutes(h: WsHelpers) {
       if (!testInScope(await auditorScope(t), rec.data)) missing("Test");
       if (action === "run") {
         refuse(runTestsBlock(c.actor.role));
-        rec.data.last = stamp(t.now); await t.update("test", id, rec.data, rec.version); await t.audit("test.run", rec.data.name);
+        // GAP-006: re-evaluates the controls from the result as recorded; the result's time (`last`) is never re-stamped, for a manual test or
+        // an integration's (which only its sync records)
+        rec.data.evaluated = stamp(t.now); await t.update("test", id, rec.data, rec.version);
+        await t.audit("test.run", `${id} ${rec.data.name}: re-evaluated from its result ${rec.data.result} (recorded ${rec.data.last})`);
         await followTests(t, rec.data.controls); return ok(true);
       }
       // The controls this test covers that the caller owns: the owner of a control neither tests it nor removes its tests.
@@ -414,10 +419,11 @@ export function assuranceRoutes(h: WsHelpers) {
     refuse(runTestsBlock(c.actor.role));
     return tx(d, c, async (t) => {
       // every manual test, a batch at a time (paging phase 1b: never the oldest 5,000; refused past the scan's maximum, never cut)
-      // an automated test's time is its last sync, never re-stamped
+      // an automated test's time is its last sync, never re-stamped; GAP-006: a manual test's result time is not re-stamped either, only
+      // when it was last evaluated
       let n = 0; const controls: string[] = [];
-      await t.scan<Test>("test", {}, async (b) => { for (const x of b) if (!isAutomated(x.id)) { x.data.last = stamp(t.now); await t.update("test", x.id, x.data, x.version); n++; controls.push(...x.data.controls); } });
-      await t.audit("tests.synced", `${n} tests`);
+      await t.scan<Test>("test", {}, async (b) => { for (const x of b) if (!isAutomated(x.id)) { x.data.evaluated = stamp(t.now); await t.update("test", x.id, x.data, x.version); n++; controls.push(...x.data.controls); } });
+      await t.audit("tests.synced", `${n} tests re-evaluated from their recorded results`);
       await followTests(t, controls); return ok(true);
     });
   });

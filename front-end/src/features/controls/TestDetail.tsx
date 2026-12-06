@@ -26,7 +26,7 @@ export function TestDetail({ id }: { id: string }) {
   const runWhy = svc.whyCannotRunTests(), manageWhy = svc.whyCannotManage();
   const at = isIntegrationTest(t.id); // GAP-007: an integration test is recorded and removed only through its integration
   const dis = (why: string | null) => ({ disabled: !!why, title: why || undefined });
-  const run = async () => { try { await svc.runTest(id); wsLog("test.run", t.name, "Control"); L.toast(API_ON ? "Re-evaluated " + t.id + " from its latest result" : "Ran " + t.id + " (demo)"); bumpData(); } catch (e) { L.toast(uiMessage(e), false); } };
+  const run = async () => { try { await svc.runTest(id); wsLog("test.run", t.name, "Control"); L.toast("Re-evaluated " + t.id + " from its latest result"); bumpData(); } catch (e) { L.toast(uiMessage(e), false); } };
   const off = async () => { try { await svc.deactivateTest(id); wsLog("test.deactivated", id, "Control"); L.toast("Test deactivated"); go("/ws/controls"); bumpData(); } catch (e) { L.toast(uiMessage(e), false); } };
 
   return (
@@ -50,7 +50,7 @@ export function TestDetail({ id }: { id: string }) {
           </div>
           <aside className="rec-side">
             <div className="card"><div className="c-head"><h2>Details</h2></div><div className="c-body">
-              <dl className="meta-grid"><dt>Latest result</dt><dd>{testChip(t.result)}</dd><dt>Cadence</dt><dd>{t.cadence}</dd><dt>Last run</dt><dd><When at={t.last} /></dd><dt>Source</dt><dd>{t.source}</dd></dl>
+              <dl className="meta-grid"><dt>Latest result</dt><dd>{testChip(t.result)}</dd><dt>Cadence</dt><dd>{t.cadence}</dd><dt>Result recorded</dt><dd><When at={t.last} /></dd><dt>Last evaluated</dt><dd><When at={t.evaluated} empty="Not since the result" /></dd><dt>Source</dt><dd>{t.source}</dd></dl>
             </div></div>
             <div className="card"><div className="c-head"><h2>Controls this test supports</h2></div><div className="c-body">
               <div className="btngrp">{t.controls.map((c: string) => <button key={c} className="fchip" onClick={() => go(`/ws/controls/${encodeURIComponent(c)}`)}><Icon name="controls" />{c}</button>)}</div>

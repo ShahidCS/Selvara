@@ -128,7 +128,7 @@ function ControlsList() {
     { key: "source", header: "Source", value: (t) => t.source, render: (t) => t.source },
     { key: "supports", header: "Supports", value: (t) => t.controls.join(" "), render: (t) => <>{t.controls.map((c: string, i: number) => <span key={c}>{i ? " " : ""}<span className="tag num">{c}</span></span>)}</> },
     { key: "cadence", header: "Cadence", value: (t) => t.cadence, render: (t) => t.cadence },
-    { key: "last", header: "Last run", value: (t) => t.last, render: (t) => <span style={{ color: "var(--muted)" }}><RelTime at={t.last} /></span> },
+    { key: "last", header: "Result recorded", value: (t) => t.last, render: (t) => <span style={{ color: "var(--muted)" }}><RelTime at={t.last} /></span> },
     { key: "result", header: "Result", value: (t) => t.result, render: (t) => testChip(t.result) },
   ];
 

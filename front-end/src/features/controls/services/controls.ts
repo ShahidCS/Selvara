@@ -145,7 +145,7 @@ export function createTest(input: { name: string; source: string; control: strin
 }
 export function runTest(id: string) {
   return viaApi(() => {
-    guard(whyCannotRunTests()); const t = DATA.tests.find((x) => x.id === id)!; t.last = nowStamp();
+    guard(whyCannotRunTests()); const t = DATA.tests.find((x) => x.id === id)!; t.evaluated = nowStamp(); // GAP-006: never re-stamps the result's time
     t.controls.forEach((cid: string) => { const c = DATA.controls.find((x) => x.id === cid); if (c) followTests(c); });
     return t;
   }, () => post<any>(`/tests/${encodeURIComponent(id)}/run`, {}));
@@ -155,7 +155,7 @@ export function deactivateTest(id: string) {
 }
 export function syncAllTests() {
   return viaApi(() => {
-    guard(whyCannotRunTests()); DATA.tests.forEach((t) => (t.last = nowStamp()));
+    guard(whyCannotRunTests()); DATA.tests.forEach((t) => { if (!isIntegrationTest(t.id)) t.evaluated = nowStamp(); }); // GAP-006: as the server
     DATA.controls.forEach(followTests);
     return DATA.tests.length;
   }, () => post<number>("/tests/sync", {}));

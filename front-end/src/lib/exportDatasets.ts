@@ -296,7 +296,7 @@ export const EXPORT_DATASETS: Record<string, ExportDataset> = {
     id: "control-tests", label: "Control tests", module: "controls", stepUpDefault: false, list: "ws/data/controls", rows: (b) => b?.tests ?? [],
     // the test's evidence items (employees' accounts, for automated tests) stay out
     columns: [{ header: "Test", value: (t) => t.id }, { header: "Name", value: (t) => t.name }, { header: "Source", value: (t) => t.source }, { header: "Supports controls", value: (t) => (t.controls ?? []).join(" ") },
-      { header: "Cadence", value: (t) => t.cadence }, { header: "Last run", value: (t) => t.last }, { header: "Result", value: (t) => t.result }],
+      { header: "Cadence", value: (t) => t.cadence }, { header: "Result recorded", value: (t) => t.last }, { header: "Last evaluated", value: (t) => t.evaluated ?? "" }, { header: "Result", value: (t) => t.result }],
     search: (t) => `${t.id} ${t.name} ${t.source} ${(t.controls ?? []).join(" ")}`,
     tab: (t, k) => testLabel(t.result) === k,
     filters: { source: eq((t) => t.source) },

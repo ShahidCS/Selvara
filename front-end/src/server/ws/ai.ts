@@ -14,7 +14,7 @@
    - Signals become real risks and issues through the Risk and Issues modules (their own audit entries), with a real owner and due date;
      dismissing one needs a reason. In production signals come from the AI Assistant's PII blocker; other sources arrive with integrations.
    - Discovered (shadow) AI starts empty: no discovery source is connected yet. */
-import { isoDayOf, roleBlock } from "@/lib/rulesWs";
+import { aiObligationsRaised, aiReviewAgain, isoDayOf, roleBlock } from "@/lib/rulesWs";
 import type { ApprovalRow } from "../directory";
 import type { Deps } from "../types";
 import { registerFourEyes, pendingOf } from "./foureyes";
@@ -297,12 +297,22 @@ export function aiRoutes(h: WsHelpers) {
     if (me.id === a.euState.draftById || me.id === a.ownerId) refuse("Segregation of duties: a different person than the drafter or the system owner must confirm this classification.");
     if (a.euState.formerOwnerIds?.includes(me.id)) refuse("Segregation of duties: you owned this AI system while this classification was a draft, so a different person must confirm it.");
     const r = a.euDraft!; const tighter = GUARDRAILS.indexOf(r.guardrail) > GUARDRAILS.indexOf(a.guardrail);
+    // GAP-044: a class that asks more of an Approved system sends it back to In review, so its review checks the new obligations
+    const fromConfirmed = a.euClass === "Not classified" ? "" : a.euClass; // the class in force (a draft sits beside it, in euDraft)
+    const again = a.status === "Approved" && aiObligationsRaised({ cls: fromConfirmed, tier: a.tier }, { cls: r.cls, tier: r.tier });
     const from = a.euClass; a.euClass = r.cls; a.euRationale = r.rationale; a.tier = r.tier; if (tighter) a.guardrail = r.guardrail; delete a.euDraft;
     a.euState = { state: "Confirmed", draftBy: a.euState.draftBy, draftById: a.euState.draftById, by: `${me.name} (${me.role === "owner" ? "Owner" : "Admin"})`, byId: me.id, at: isoDayOf(t.now) };
+    if (again) { a.status = "In review"; delete a.formerOwnerIds; }
     await save(t, rec);
     await t.audit("ai.euact.confirmed", `${a.id} ${a.name}: ${from} → ${r.cls}; tier ${r.tier}${tighter ? `; guardrail tightened to ${r.guardrail}` : ""}`, CAT);
+    if (again) {
+      const why = aiReviewAgain(fromConfirmed, r.cls);
+      await t.audit("ai.review.started", `${a.id} ${a.name}: ${why}`, CAT);
+      if (a.ownerId && a.ownerId !== me.id) await t.notify(a.ownerId, `AI system ${a.id} ${a.name}: ${why}.`, `/ws/ai`);
+    }
     const looser = !tighter && r.guardrail !== a.guardrail && guardrailBlock(r.cls, a.guardrail) === null;
-    return { note: looser ? `The guardrail stays ${a.guardrail}; request a change if ${r.guardrail} is enough.` : "" };
+    const notes = [again ? `It is back in review: the class ${r.cls} asks more than ${fromConfirmed || "before"}.` : "", looser ? `The guardrail stays ${a.guardrail}; request a change if ${r.guardrail} is enough.` : ""];
+    return { note: notes.filter(Boolean).join(" "), reviewAgain: again };
   });
   const friaSave = edit(async (_d, t, rec, b, _p, me) => {
     const a = rec.data; const prev = a.fria;
