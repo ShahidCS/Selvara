@@ -1,7 +1,9 @@
 import { API_ON } from "@/lib/rbac";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { FormActions, FormMessage, FormSection, Page } from "@/components/ui";
-import { useLayer } from "@/hooks/useLayer";
+import { LayerFoot, useLayer } from "@/hooks/useLayer";
+import type { LayerApi } from "@/components/shell/LayerProvider";
+import { ANSWER_LIB } from "@/lib/trustData";
 import { useUnsavedGuard } from "@/hooks/useUnsavedGuard";
 import { DATA } from "@/lib/data";
 import { wsLog } from "@/lib/audit";
@@ -58,6 +60,36 @@ export function ImportFormPage() {
 }
 
 /** `/ws/questionnaires/answer`: add an answer to the library. It is unverified until a different admin or owner verifies it. */
+/** GAP-052: edit a library answer (from its drawer). A verified answer leaves the public Trust Center chatbot until a different admin or
+ *  owner verifies it again; the dialog says so before saving. */
+export function EditAnswerForm({ i, L }: { i: number; L: LayerApi }) {
+  const cur = ANSWER_LIB[i];
+  const [q, setQ] = useState(cur?.q ?? ""); const [a, setA] = useState(cur?.a ?? ""); const [err, setErr] = useState(""); const [errField, setErrField] = useState<"" | "q" | "a">("");
+  useEffect(() => { if (errField) document.getElementById("qe-" + errField)?.focus(); }, [errField, err]);
+  if (!cur) return <p style={{ margin: 0 }}>This answer is no longer in the library.</p>;
+  const inv = (f: string) => ({ "aria-invalid": !!err && errField === f, "aria-describedby": err && errField === f ? "qe-err" : undefined });
+  const errMsg = (f: string) => (err && errField === f ? <FormMessage id="qe-err">{err}</FormMessage> : null);
+  const save = async () => {
+    const qq = clampText(q, 300), aa = clampText(a, 2000);
+    if (!qq) { setErrField("q"); setErr("Question is required."); return; }
+    if (!aa) { setErrField("a"); setErr("Answer is required."); return; }
+    if (qq === cur.q && aa === cur.a) { L.closeLayer(); return; }
+    try {
+      const r = await svc.editAnswer(i, qq, aa);
+      L.closeLayer(); L.toast(r.wasVerified ? "Answer saved; it is unverified until a different admin or owner verifies it again" : "Answer saved"); bumpData();
+    } catch (x) { L.toast(uiMessage(x) || FAIL_MSG, false); }
+  };
+  return (
+    <>
+      <div>
+        {cur.verified ? <p className="field help" role="note" style={{ margin: "0 0 12px" }}>This answer is verified and published to your public Trust Center chatbot. Saving a change unpublishes it until a different admin or owner verifies it again.</p> : null}
+        <div className="field"><label htmlFor="qe-q">Question <Req /></label><input className="input" id="qe-q" data-focus maxLength={300} value={q} onChange={(e) => { setQ(e.target.value); setErr(""); }} {...inv("q")} />{errMsg("q")}</div>
+        <div className="field"><label htmlFor="qe-a">Answer <Req /></label><textarea className="input" id="qe-a" rows={6} maxLength={2000} style={{ resize: "vertical" }} value={a} onChange={(e) => { setA(e.target.value); setErr(""); }} {...inv("a")} />{errMsg("a")}</div>
+      </div>
+      <LayerFoot><button className="btn btn-secondary" onClick={() => L.closeLayer()}>Cancel</button><button className="btn btn-primary" onClick={save}>Save changes</button></LayerFoot>
+    </>
+  );
+}
 export function AddAnswerPage() {
   const L = useLayer(); const go = useGo();
   const [q, setQ] = useState(""); const [a, setA] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);

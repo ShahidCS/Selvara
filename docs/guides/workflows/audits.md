@@ -83,9 +83,9 @@ Runs internal and external audit engagements: management (Company Admin or Owner
 | Planned | Created; no auditor access yet. |
 | Fieldwork | Work under way. Granting auditor access on a Planned engagement moves it here. |
 | Reporting | Reporting stage. |
-| Complete | Closed and locked: every management route refuses changes; live auditor access is ended; answered information requests are closed with it. |
+| Complete | Closed and locked: every management route refuses changes; live auditor access is ended; answered information requests are closed with it; a finding still closes or reopens with its issue (GAP-023). |
 | Auditor access: none / granted / ended | Separate access state. Granted until the end of the chosen day; ends by itself (System) or when management completes the engagement. |
-| Finding: Draft / Open / Rejected / Closed | Draft = auditor's proposal; Open = accepted into an issue; Rejected = declined with a reason. Closed exists in the data model but no route sets it. |
+| Finding: Draft / Open / Rejected / Closed | Draft = auditor's proposal; Open = accepted into an issue; Rejected = declined with a reason; Closed = its issue was closed (moved to Closed, or verified for High and Critical), Open again when the issue is reopened (GAP-023). |
 | Information request: Open / Answered / Closed | Raised by the auditor, answered by management, closed by the auditor (any) or by management (answered only). |
 
 ```mermaid
@@ -108,12 +108,15 @@ stateDiagram-v2
     state "Finding Draft" as s14
     state "Open (issue created)" as s15
     state "Rejected" as s16
-    state "IR Open" as s17
-    state "Answered" as s18
-    state "IR Open or Answered" as s19
-    state "Closed" as s20
-    state "PBC Requested" as s21
-    state "Outstanding → Received → Requested" as s22
+    state "Finding Open" as s17
+    state "Closed" as s18
+    state "Finding Closed" as s19
+    state "Open" as s20
+    state "IR Open" as s21
+    state "Answered" as s22
+    state "IR Open or Answered" as s23
+    state "PBC Requested" as s24
+    state "Outstanding → Received → Requested" as s25
     s0 --> s1 : Advance stage, or Grant auditor access (Company Admin or Owner)
     s1 --> s2 : Advance stage (Company Admin or Owner)
     s1 --> s7 : Undo stage move (latest move only) (the Company Admin or Owner who made that move, never back t…)
@@ -124,9 +127,11 @@ stateDiagram-v2
     s12 --> s13 : Revoke auditor access (reason of 10+ characters) (Company Admin or Owner (GAP-024))
     s14 --> s15 : Accept into issue (Company Admin or Owner)
     s14 --> s16 : Decline (reason of 10+ characters) (Company Admin or Owner)
-    s17 --> s18 : Respond (5+ characters) (Company Admin or Owner)
-    s19 --> s20 : Close (the assigned auditor (any non-closed IR) or Company Admin/O…)
-    s21 --> s22 : Advance PBC status (cycles) (Company Admin or Owner)
+    s17 --> s18 : Its issue is closed (moved to Closed for Low or Medium, ver… (Whoever closes or verifies the issue (GAP-023), also on a c…)
+    s19 --> s20 : Its issue is reopened (Company Admin or Owner (reopening an issue) (GAP-023))
+    s21 --> s22 : Respond (5+ characters) (Company Admin or Owner)
+    s23 --> s18 : Close (the assigned auditor (any non-closed IR) or Company Admin/O…)
+    s24 --> s25 : Advance PBC status (cycles) (Company Admin or Owner)
 ```
 
 | From | To | Action | Who can do it |
@@ -140,6 +145,8 @@ stateDiagram-v2
 | Access granted (any stage before Complete) | Access ended (revoked); the engagement keeps its stage | Revoke auditor access (reason of 10+ characters) | Company Admin or Owner (GAP-024) |
 | Finding Draft | Open (issue created) | Accept into issue | Company Admin or Owner |
 | Finding Draft | Rejected | Decline (reason of 10+ characters) | Company Admin or Owner |
+| Finding Open | Closed | Its issue is closed (moved to Closed for Low or Medium, verified by a different person for High or Critical) | Whoever closes or verifies the issue (GAP-023); also on a completed engagement |
+| Finding Closed | Open | Its issue is reopened | Company Admin or Owner (reopening an issue) (GAP-023) |
 | IR Open | Answered | Respond (5+ characters) | Company Admin or Owner |
 | IR Open or Answered | Closed | Close | the assigned auditor (any non-closed IR) or Company Admin/Owner (Answered only) |
 | PBC Requested | Outstanding → Received → Requested | Advance PBC status (cycles) | Company Admin or Owner |
@@ -241,6 +248,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | audit.pbc.added / audit.pbc.updated | PBC request added or its status changed | actor, time, request text or id and new status |
 | audit.ir.raised / audit.ir.answered / audit.ir.closed | information request lifecycle | actor, time, engagement and IR id |
 | audit.finding.drafted / audit.finding.promoted / audit.finding.rejected | finding lifecycle (promotion also writes issue.created) | actor, time, finding id, severity, issue id, drafter, decline reason |
+| audit.finding.closed / audit.finding.reopened | the finding's issue is closed or reopened (GAP-023) | actor, time, engagement and finding ids, issue id and how it was closed, &lt;IP&gt; |
 | audit.report.generated | draft report downloaded | actor, time, engagement |
 | risk.register.snapshot.downloaded | a shared risk snapshot downloaded from the engagement | actor, time, snapshot id, SHA-256, engagement |
 | audit.log.shared | a Company Admin shares a period of the audit log (or another in its place) | actor, time, target "AUD-nn name: audit log &lt;from&gt; to &lt;to&gt; by &lt;admin&gt;[ (was &lt;from&gt; to &lt;to&gt;)]", category Audit |
@@ -307,6 +315,7 @@ The public demonstration runs on synthetic data in the browser. Where it differs
 - Demo report is built in the browser and also written to the platform (admin) log; production builds it on the server and logs it in the company log only.
 - Risk snapshots shared with the auditor exist only in production.
 - GAP-071: the demonstration shares a period of its in-browser log the same way and reads it by the entries' calendar day; production compares instants from the start of the first day to the end of the last where the admin is.
+- The demonstration finds the finding by the issue it links to; production by the issue's source (AUD-nn/F-n) and the finding's issue id.
 
 ## Known gaps
 
@@ -316,7 +325,7 @@ From the [gap report](../../rbac-gap-report.md):
 |---|---|---|---|
 | GAP-021 | Medium | Fixed in v0.4.9 (#171) | Risk register snapshots go to every auditor with live access |
 | GAP-022 | Low | Fixed in v0.4.17 (#222) | Owners download risk snapshots through Audits though Risk limits them to admins |
-| GAP-023 | Low | Open | Findings never reach Closed when remediation is done |
+| GAP-023 | Low | Fixed in Unreleased (Low batch 7a: members told of Trust Center updates in the app, findings follow their issue, library answers edited on screen) | Findings never reach Closed when remediation is done |
 | GAP-024 | Low | Fixed in Unreleased (Low batch 6b: an admin names another approver for an approved policy, auditor access revoked without completing the engagement) | Auditor access cannot be ended without completing the engagement |
 | GAP-025 | Medium | Fixed in v0.4.9 (#171) | Frozen populations are a label, not a lock |
 | GAP-026 | Low | Fixed in v0.4.17 (#221) | Management buttons stay enabled on a completed engagement |

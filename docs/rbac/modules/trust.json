@@ -190,9 +190,9 @@
       "channel": "none (pending list, approvals panel and the bell's approvals list)"
     },
     {
-      "trigger": "A member subscribes to updates in the workspace",
-      "recipients": "that member",
-      "channel": "none (recorded, never sent; see gaps)"
+      "trigger": "A document's publication is approved and committed (GAP-062)",
+      "recipients": "members who subscribed in the workspace (while the page shows documents)",
+      "channel": "in-app (opens the Trust Center)"
     }
   ],
   "auditEvents": [
@@ -227,7 +227,7 @@
       "fields": "actor, time, page address or section, approver, IP <IP>"
     },
     {
-      "event": "trust.nda.accepted / trust.subscribed / trust.question.asked",
+      "event": "trust.nda.accepted / trust.subscribed / trust.unsubscribed / trust.question.asked",
       "when": "member actions",
       "fields": "actor, time, company or first 60 characters of the question, IP <IP>"
     },
@@ -235,6 +235,11 @@
       "event": "approval.trust.<kind>.* and trust.<kind>.applied, file.refused",
       "when": "four-eyes steps and refused uploads",
       "fields": "actor, time, title, request id, reason or threat, IP <IP>"
+    },
+    {
+      "event": "trust.updates.members_told",
+      "when": "a document made public with member subscribers (GAP-062)",
+      "fields": "System, time, document name and the number of members told (never who)"
     }
   ],
   "edgeCases": [
@@ -292,7 +297,8 @@
   "demoDifferences": [
     "The demonstration's approve check compares the approver's name with the request (production compares user ids and addresses on the server).",
     "The demonstration's member page uses a fixed company name and fixed control statuses; production builds the page from the company's records.",
-    "In the demonstration documents open as toasts; production serves stored files from the server for viewing and download (WS2)."
+    "In the demonstration documents open as toasts; production serves stored files from the server for viewing and download (WS2).",
+    "The demonstration keeps members' subscriptions by persona name in this browser tab and sends the notice to that persona's bell; production keeps them on the server by user id."
   ],
   "actions": [
     {
@@ -1094,16 +1100,21 @@
         "viewer": "Y"
       },
       "notes": {
-        "admin": "Recorded, but no update is ever sent to a workspace subscriber (see gaps).",
-        "owner": "Recorded, but no update is ever sent to a workspace subscriber (see gaps).",
-        "vendor": "Recorded, but no update is ever sent to a workspace subscriber (see gaps).",
-        "viewer": "Recorded, but no update is ever sent to a workspace subscriber (see gaps)."
+        "admin": "An in-app notice each time a document is made public, while the page shows documents (GAP-062); unsubscribe on the same page.",
+        "owner": "An in-app notice each time a document is made public, while the page shows documents (GAP-062); unsubscribe on the same page.",
+        "vendor": "An in-app notice each time a document is made public, while the page shows documents (GAP-062); unsubscribe on the same page.",
+        "viewer": "An in-app notice each time a document is made public, while the page shows documents (GAP-062); unsubscribe on the same page."
       },
       "sources": [
         {
           "file": "front-end/src/server/ws/trust.ts",
           "find": "\"POST ws/trust/subscriptions\": subscribe",
           "what": "route"
+        },
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "\"POST ws/trust/subscriptions/cancel\": unsubscribe",
+          "what": "unsubscribe route"
         }
       ]
     },
@@ -1410,26 +1421,32 @@
       "id": "GAP-062",
       "title": "Subscribing to updates in the workspace never sends anything",
       "category": "UI/API mismatch",
-      "description": "The member page offers Subscribe to updates and stores a subscription for the member, but update emails go only to public-page subscribers that have an address and an unsubscribe token; member subscriptions have neither, and there is no in-app update either. Members also cannot unsubscribe.",
+      "description": "Before this fix: The member page offers Subscribe to updates and stores a subscription for the member, but update emails go only to public-page subscribers that have an address and an unsubscribe token; member subscriptions have neither, and there is no in-app update either. Members also cannot unsubscribe.",
       "evidence": [
         {
           "file": "front-end/src/server/ws/trust.ts",
-          "find": "await t.insert(\"trust-sub\", me.id, { userId: me.id, at: isoDayOf(t.now) });",
-          "what": "member subscription stored without an address"
+          "find": "await tellMembers(t, rec.data.name);",
+          "what": "the publication's approval tells the members who subscribed"
         },
         {
-          "file": "front-end/src/server/trustpublic.ts",
-          "find": ".filter((x) => x.data.email && x.data.token)",
-          "what": "only public subscribers are emailed"
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "await t.notify(x.data.userId, `The Trust Center published \"${name.slice(0, 120)}\". Open it to read the document.`, \"/ws/trust\");",
+          "what": "an in-app notice per member subscriber, while the page shows documents"
+        },
+        {
+          "file": "front-end/src/server/ws/trust.ts",
+          "find": "\"POST ws/trust/subscriptions/cancel\": unsubscribe",
+          "what": "members unsubscribe themselves (audited trust.unsubscribed)"
         },
         {
           "file": "front-end/src/features/trust/TrustPublic.tsx",
-          "find": "<Icon name=\"bell\" />Subscribe to updates</button>",
+          "find": "onClick={unsubscribe}>Unsubscribe</button>",
           "what": "offered on the member page"
         }
       ],
       "risk": "L",
-      "recommendation": "Send members an in-app or email update when a document is published, or remove the button."
+      "recommendation": "Done: members who subscribe in the workspace get an in-app notice each time a document is made public (while the page shows documents), and unsubscribe on the same page. Public-page subscribers are still emailed.",
+      "fixed": "Unreleased (Low batch 7a: members told of Trust Center updates in the app, findings follow their issue, library answers edited on screen)"
     },
     {
       "id": "GAP-113",

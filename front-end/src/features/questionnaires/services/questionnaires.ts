@@ -13,6 +13,7 @@ import { ANSWER_LIB, VENDOR_Q } from "@/lib/trustData";
 import { apiFetch, viaApi } from "@/services/http";
 import { wsPost, wsUpload } from "@/services/ws";
 import { API_ON } from "@/lib/rbac";
+import { roleReason } from "@/lib/grcSod";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const stillPending = (id?: string) => !!id && getApproval(id)?.status === "Pending";
@@ -72,6 +73,21 @@ export function verifyAnswer(i: number) {
 }
 export function addAnswer(q: string, a: string) {
   return viaApi(() => { work("adding an answer"); ANSWER_LIB.unshift({ q, a, verified: false, uses: 0, author: getActor().name }); return { q }; }, () => wsPost<any>("/ws/answer-library", { q, a }));
+}
+/** GAP-052: why the person cannot edit library answers (the roles that work on questionnaires), or null. */
+export const editAnswerBlock = (): string | null => roleReason("editing a library answer", "admin", "owner", "employee");
+/** GAP-052: changes a library answer. A verified answer becomes unverified, and so leaves the public Trust Center chatbot, until a different
+ *  admin or owner verifies it again (the server does the same: POST ws/answer-library/:id). */
+export function editAnswer(i: number, q: string, a: string) {
+  const wasVerified = !!ANSWER_LIB[i]?.verified;
+  return viaApi(() => {
+    work("editing a library answer");
+    const x = ANSWER_LIB[i]; if (!x) throw new SodError("Answer not found.");
+    const qq = clampText(q, 300), aa = clampText(a, 2000); if (!qq || !aa) throw new SodError("Question and answer are required.");
+    Object.assign(x, { q: qq, a: aa, verified: false, editedBy: getActor().name }); delete x.verifiedBy;
+    wsLog("answer.edited", `${qq.slice(0, 40)}${wasVerified ? " (unpublished from the chatbot until verified again)" : ""}`, "Vendor");
+    return { wasVerified };
+  }, async () => { await wsPost<unknown>(`/ws/answer-library/${encodeURIComponent(ANSWER_LIB[i]?.id ?? "")}`, { q, a }); return { wasVerified }; });
 }
 export function importQuestionnaire(name: string, total: number, due: string, questions: string[] = []) {
   return viaApi(() => { work("importing a questionnaire"); const q: any = { name, prog: "0 / " + total, status: "Not started", due: due || "TBD", author: getActor().name, editors: [] }; qid(q); DATA.questionnaires.unshift(q); return { name }; },
