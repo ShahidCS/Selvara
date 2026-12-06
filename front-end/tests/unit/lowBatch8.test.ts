@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { COOKIE, handle, type Req, type Res } from "@/server/core";
 import { MemoryAuth, MemoryStore } from "@/server/memory";
 import { MemoryDirectory } from "@/server/directory";
-import { MemoryPlatform } from "@/server/platform";
+import { MemoryPlatform, REINVITE_REFUSED, type PlatformCompany } from "@/server/platform";
+import { REINVITE_OPEN } from "@/server/admin";
 import { MemorySupport } from "@/server/support";
 import { MemoryWsStore } from "@/server/ws/store";
 import { MemoryFileStore } from "@/server/ws/files";
@@ -13,9 +14,11 @@ import { totpAt } from "@/lib/totp";
 import { testAuthenticator } from "./passkeyHelper";
 
 /* Low findings, batch 8 (SOD_MATRIX section 1; CONTROLS ACC-02 and LOG-07), through `handle`, as /api runs it, against the in-memory stand-ins
-   (tests/db proves the database half: migration 0031):
-   - GAP-078: a company with no active admin and no open invitation gets a new first admin by invitation, through a request a second elevated
-     platform super admin approves; recorded in the platform's log and the company's; refused when the company changed in between;
+   (tests/db proves the database half: migrations 0031 and 0032):
+   - GAP-078: a company with no active admin and no open admin invitation gets a new first admin by invitation, through a request a second
+     elevated platform super admin approves; recorded in the platform's log and the company's; refused when the company changed in between.
+     Owner decision (2026-12-06, migration 0032): an open invitation of another role does not stop it, unless it is for the same address;
+     the refusal says which, when the request is made and when it is approved;
    - GAP-070: erasing a person rewrites only whole words, only in the logs of companies they belonged to or were invited to and in the platform's
      own log, and each log records the numbers of its redacted entries (the in-memory stand-in of audit_redact_person).
    GAP-015 (platform staff never read workspace records, even in a support session) is a database rule only: tests/db.
@@ -121,12 +124,12 @@ describe("GAP-078: a new first admin for a company that has none", () => {
     expect(body<{ admins: number }[]>(await call("GET", "admin/companies", {}, dana.c)).find((c) => (c as unknown as { ref: string }).ref === "initech-eu")!.admins).toBe(1);
   });
 
-  it("refused for a company with an admin, an open invitation, a closed or suspended status, or platform staff; support cannot ask", async () => {
+  it("refused for a company with an admin, an open admin invitation, a closed or suspended status, or platform staff; support cannot ask", async () => {
     const dana = await superAdmin("dana@platform.example", "Dana Test"); await superAdmin("riley@platform.example", "Riley Test"); await elevate(dana);
     await person("ada@acme.example", "admin", "Ada Test", ACME);
     expect(body(await ask(dana.c, "acme-eu", "x@acme.example"))).toEqual({ error: "This company has an active admin. Its admins invite people from Team & Rules." });
-    dir.invites.unshift({ tenantId: GLOBEX, id: "d0000000-0000-4000-8000-0000000000bb", email: "live@globex.example", role: "employee", status: "Pending", invitedBy: "Someone", invitedById: "x", createdAt: clock, expiresAt: clock + HOUR, approvalId: undefined, tokenHash: null });
-    expect(body(await ask(dana.c, "globex-eu", "x@globex.example"))).toEqual({ error: "This company has an open invitation (each runs out after 72 hours). If it is the first admin's, use Email first admin." });
+    dir.invites.unshift({ tenantId: GLOBEX, id: "d0000000-0000-4000-8000-0000000000bb", email: "live@globex.example", role: "admin", status: "Pending", invitedBy: "Someone", invitedById: "x", createdAt: clock, expiresAt: clock + HOUR, approvalId: undefined, tokenHash: null });
+    expect(body(await ask(dana.c, "globex-eu", "x@globex.example"))).toEqual({ error: "This company has an open admin invitation (it runs out 72 hours after it was created). Use Email first admin to send it, or ask again once it has run out." });
     dir.companies.get(INITECH)!.status = "Suspended";
     expect(body(await ask(dana.c, "initech-eu", "x@initech.example"))).toEqual({ error: "The company is suspended. A new first admin is invited only to an active company." });
     dir.companies.get(INITECH)!.status = "Active";
@@ -148,6 +151,67 @@ describe("GAP-078: a new first admin for a company that has none", () => {
     expect([row.status, row.votes]).toEqual(["Pending", []]);
     expect(dir.invites.filter((i) => i.tenantId === INITECH).map((i) => i.email)).toEqual(["first@initech.example"]);
     expect(log("tenant.admin_invited")).toHaveLength(0);
+  });
+
+  /* Owner decision (2026-12-06): only an open ADMIN invitation, or an open invitation (any role) for the same address, stops a new first admin;
+     an open invitation of another role for another address never does (it used to, for up to 72 hours). The company list counts both. */
+  let n = 0;
+  const invite = (tenantId: string, email: string, role: string, expiresAt = clock + HOUR) => {
+    dir.invites.unshift({ tenantId, id: `e0000000-0000-4000-8000-${String(++n).padStart(12, "0")}`, email, role, status: "Pending", invitedBy: "Someone", invitedById: "x", createdAt: clock - HOUR, expiresAt, approvalId: undefined, tokenHash: null });
+    return dir.invites[0];
+  };
+  const row = async (c: Jar, ref: string) => body<PlatformCompany[]>(await call("GET", "admin/companies", {}, c)).find((x) => x.ref === ref)!;
+
+  it("an open employee invitation does not stop the request; an open admin invitation, one for the same address, or an active admin does, and the refusal says which", async () => {
+    const dana = await superAdmin("dana@platform.example", "Dana Test"); const riley = await superAdmin("riley@platform.example", "Riley Test"); await elevate(dana);
+    // Initech: no admin, its first admin's invitation ran out (beforeEach), and an employee invitation is open
+    invite(INITECH, "emp@initech.example", "employee");
+    expect(await row(dana.c, "initech-eu")).toMatchObject({ admins: 0, pendingInvites: 1, pendingAdminInvites: 0 });
+    // the employee's own address: refused, and it says why
+    expect(body(await ask(dana.c, "initech-eu", " Emp@Initech.example"))).toEqual({ error: REINVITE_OPEN["address-invite"] });
+    expect(REINVITE_OPEN["address-invite"]).toBe("This address has an open invitation to this company, for another role (it runs out 72 hours after it was created). Ask for another address, or ask again once it has run out.");
+    // any other address: the open employee invitation does not stop it
+    const okReq = await ask(dana.c, "initech-eu", "new.admin@initech.example"); expect(okReq.status).toBe(202);
+    expect(log("approval.platform-company-admin-invite.requested").map((x) => x.target)).toEqual([expect.stringContaining("Invite a new first admin to initech-eu (Initech Test Co): new.admin@initech.example")]);
+    // Globex: no admin and an open admin invitation (and an employee one): refused for any address, the admin invitation's own included
+    invite(GLOBEX, "emp@globex.example", "employee"); invite(GLOBEX, "first@globex.example", "admin");
+    expect(await row(dana.c, "globex-eu")).toMatchObject({ admins: 0, pendingInvites: 2, pendingAdminInvites: 1 });
+    expect(body(await ask(dana.c, "globex-eu", "x@globex.example"))).toEqual({ error: REINVITE_OPEN["admin-invite"] });
+    expect(body(await ask(dana.c, "globex-eu", "emp@globex.example"))).toEqual({ error: REINVITE_OPEN["admin-invite"] });
+    expect(body(await ask(dana.c, "globex-eu", "first@globex.example"))).toEqual({ error: REINVITE_OPEN["admin-invite"] });
+    // once that admin invitation has run out, it no longer counts, and the request goes through
+    dir.invites[0].expiresAt = clock - 1;
+    expect(await row(dana.c, "globex-eu")).toMatchObject({ pendingInvites: 1, pendingAdminInvites: 0 });
+    expect((await ask(dana.c, "globex-eu", "second@globex.example")).status).toBe(202);
+    // Acme: an active admin, with no invitation at all
+    await person("ada@acme.example", "admin", "Ada Test", ACME);
+    expect(body(await ask(dana.c, "acme-eu", "x@acme.example"))).toEqual({ error: "This company has an active admin. Its admins invite people from Team & Rules." });
+    expect(log("approval.platform-company-admin-invite.requested")).toHaveLength(2);
+    // the stand-in of platform_reinvite_open_invite (0032), as the database: an elevated platform super admin only (Riley is not elevated)
+    await expect(plat.reinviteOpenInvite(riley.id, GLOBEX, "x@globex.example", clock)).rejects.toMatchObject({ code: "42501" });
+  });
+
+  it("at approval the same rule: an employee invitation for another address does not stop it; one for the address, or an admin invitation, does and says which", async () => {
+    const dana = await superAdmin("dana@platform.example", "Dana Test"); const riley = await superAdmin("riley@platform.example", "Riley Test");
+    await elevate(dana); await elevate(riley);
+    const id = body<{ id: string }>(await ask(dana.c, "initech-eu", "new.admin@initech.example")).id;
+    const approve = async () => body(await call("POST", `admin/approvals/${id}/approve`, { reason: "Checked with the customer by phone" }, riley.c));
+    const pending = async () => body<{ id: string; status: string; votes: unknown[] }[]>(await call("GET", "admin/approvals", {}, riley.c)).find((x) => x.id === id)!;
+    // an employee invitation for the same address appeared in between: the vote is undone and the request stays pending, with the reason
+    const same = invite(INITECH, "new.admin@initech.example", "employee");
+    expect(await approve()).toEqual({ error: REINVITE_REFUSED["address-invite"] });
+    expect(await pending()).toMatchObject({ status: "Pending", votes: [] });
+    // that one was revoked; an admin invitation for another address appeared
+    same.status = "Revoked"; const adm = invite(INITECH, "other.admin@initech.example", "admin");
+    expect(await approve()).toEqual({ error: REINVITE_REFUSED["admin-invite"] });
+    expect(await pending()).toMatchObject({ status: "Pending", votes: [] });
+    expect(log("tenant.admin_invited")).toHaveLength(0);
+    // that one was revoked too; an employee invitation for another address stays open and does not stop it
+    adm.status = "Revoked"; invite(INITECH, "emp@initech.example", "employee");
+    expect(await approve()).toEqual({ status: "Approved" });
+    expect(dir.invites.filter((i) => i.tenantId === INITECH && i.status === "Pending").map((i) => [i.email, i.role])).toEqual([["new.admin@initech.example", "admin"], ["emp@initech.example", "employee"]]);
+    expect(log("tenant.admin_invited").map((x) => x.target)).toEqual(["initech-eu: no active admin; new first admin invited: new.admin@initech.example"]);
+    expect(await row(dana.c, "initech-eu")).toMatchObject({ pendingInvites: 2, pendingAdminInvites: 1 });
   });
 });
 

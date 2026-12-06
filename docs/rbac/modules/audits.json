@@ -375,7 +375,7 @@
     },
     {
       "case": "Role downgraded mid-workflow",
-      "behaviour": "The role is read from the membership on every request: a Company Admin or Owner downgraded to Risk Analyst or Employee loses the Audits module (403) at once. An auditor whose role changes loses the auditor-only routes and the auditor scope (auditorScope applies only to the Auditor role); their engagements stay assigned to their user id until the grant ends."
+      "behaviour": "The role is read from the membership on every request: a Company Admin or Owner downgraded to Risk Analyst or Member loses the Audits module (403) at once. An auditor whose role changes loses the auditor-only routes and the auditor scope (auditorScope applies only to the Auditor role); their engagements stay assigned to their user id until the grant ends."
     },
     {
       "case": "Record reassigned",
@@ -393,7 +393,7 @@
   "specific": [
     {
       "q": "Who creates an engagement?",
-      "a": "A Company Admin or an Owner (POST ws/audits, manageBlock). Name is required; the framework must be one of the fixed list (otherwise ISO 27001); the lead is \"Internal, <creator>\"; stage Planned. Risk Analysts and Employees cannot open Audits; the External Auditor is refused (403)."
+      "a": "A Company Admin or an Owner (POST ws/audits, manageBlock). Name is required; the framework must be one of the fixed list (otherwise ISO 27001); the lead is \"Internal, <creator>\"; stage Planned. Risk Analysts and Members cannot open Audits; the External Auditor is refused (403)."
     },
     {
       "q": "Who grants auditor access, with what scope and expiry?",

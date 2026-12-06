@@ -86,7 +86,7 @@ stateDiagram-v2
     state "Team request, Pending / Approved / Rejected / Withdrawn / Expired" as s5
     state "Support grant, Live / Revoked / Expired" as s6
     state "Legal hold, Held / Release requested / Released" as s7
-    state "Membership, Active (Employee) or Removed" as s8
+    state "Membership, Active (Member) or Removed" as s8
     state "Invitation, Pending" as s9
     state "Membership, Active (invited role), Invitation, Accepted" as s10
     state "Invitation, Revoked" as s11
@@ -122,7 +122,7 @@ stateDiagram-v2
 | From | To | Action | Who can do it |
 |---|---|---|---|
 | (none) | Membership: Pending | Ask to join (signed out, with the company code) | a person who is not platform staff |
-| Membership: Pending | Membership: Active (Employee) or Removed | Approve or reject request to join (reason of 10+ characters) | a Company Admin other than the applicant |
+| Membership: Pending | Membership: Active (Member) or Removed | Approve or reject request to join (reason of 10+ characters) | a Company Admin other than the applicant |
 | (none) | Invitation: Pending | Invite | a Company Admin; for admin or owner only after a second Company Admin approves the team-invite request |
 | Invitation: Pending | Membership: Active (invited role); Invitation: Accepted | Accept invitation | the invited person (the invited email; an existing account proves its own password) |
 | Invitation: Pending | Invitation: Revoked | Revoke invitation | any Company Admin |
@@ -139,7 +139,7 @@ stateDiagram-v2
 ## 4. Step-by-step workflow
 
 1. **Person** (signed out) asks to join with name, work email, password and the company code → the server answers 202 whatever happens (codes and emails cannot be probed); a disposable address is refused and an address outside the company's email domains is told by email to ask for an invitation → a pending request appears in Team & Rules, Members.
-2. **Company Admin** approves or rejects with a reason of 10+ characters (a request that matches an earlier rejection or removal is flagged) → the person becomes an active Employee or the membership is marked Removed → the person is emailed the outcome when email is set up.
+2. **Company Admin** approves or rejects with a reason of 10+ characters (a request that matches an earlier rejection or removal is flagged) → the person becomes an active Member or the membership is marked Removed → the person is emailed the outcome when email is set up.
 3. **Company Admin** invites an email as analyst, employee, auditor or vendor → the invitation (72 hours, single use, only its hash stored) is emailed; the link is never shown in the browser.
 4. **Company Admin** invites as admin or owner, or changes a member's role to admin or owner → a Team request appears under Requests → **another Company Admin** (not the requester, not the member) approves with a reason → the role changes, or the invitation is created and an admin sends it, in the same transaction.
 5. **Company Admin** changes a member between analyst, employee, auditor and vendor → applied at once (never their own role) and audited. A change that gives or takes away admin or owner → a team-role request → **a different Company Admin** (not the member) approves within 72 hours → applied and audited.
@@ -151,7 +151,7 @@ stateDiagram-v2
 
 Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌ denied · N/I not implemented. Columns are the roles that exist in the code; a rule about one record (its owner, its last editor, an engagement) is a condition, not a role. The rule behind each row, with the file and line, is in the [source map](../../rbac-source-map.md#team--rules-users-and-company-administration). Actions marked * are specific to this module.
 
-| Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Employee | Auditor | Vendor | Viewer | Notes / conditions |
+| Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Viewer | Notes / conditions |
 |---|---|---|---|---|---|---|---|---|---|---|
 | View (list) | ⚠️ | ⚠️ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Read-only, from the Admin Console, only during a live support session (reason, ticket, at most 60 minutes) on the company's live support grant (at most 8 hours): the members list (including pending people and work emails) and the lockout preset. Not invitations, requests, email domains, retention or grants. Every view is written to the company's audit log. · Platform Support: Read-only, from the Admin Console, only during a live support session (reason, ticket, at most 60 minutes) on the company's live support grant (at most 8 hours): the members list (including pending people and work emails) and the lockout preset. Not invitations, requests, email domains, retention or grants. Every view is written to the company's audit log. |
 | View (detail) | ⚠️ | ⚠️ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Read-only, from the Admin Console, only during a live support session (reason, ticket, at most 60 minutes) on the company's live support grant (at most 8 hours): the members list (including pending people and work emails) and the lockout preset. Not invitations, requests, email domains, retention or grants. Every view is written to the company's audit log. · Platform Support: Read-only, from the Admin Console, only during a live support session (reason, ticket, at most 60 minutes) on the company's live support grant (at most 8 hours): the members list (including pending people and work emails) and the lockout preset. Not invitations, requests, email domains, retention or grants. Every view is written to the company's audit log. · Company Admin: No separate detail route: the lists return every field the admin sees. |
@@ -172,7 +172,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Change owner | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Decide a request to join * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Approve (joins as Employee) or reject, with a reason of 10+ characters; never their own request; a request matching an earlier rejection or removal is flagged. |
+| Decide a request to join * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Approve (joins as Member) or reject, with a reason of 10+ characters; never their own request; a request matching an earlier rejection or removal is flagged. |
 | Send an invitation link again * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only for a pending, unexpired invitation; the old link stops working; the new link is emailed, never shown. |
 | Withdraw own Team request * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the requester, while the request is pending. |
 | Change the account lockout preset * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
@@ -186,7 +186,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Give a support access grant * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Reason of 10+ characters; 1 to 8 hours; one live grant at a time. |
 | Revoke a support access grant * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
 | Remove a member (People › Offboard) * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: In the People module: not themselves; password confirmed in the last 5 minutes; owned items transferred to another admin or owner; a privileged person needs a second admin or owner; never the last admin. · Control, Policy & Risk Owner: Same rules as a Company Admin (Control, Policy and Risk Owner can offboard in People). |
-| Set company time zone * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). · Control, Policy & Risk Owner: Sees the company's default (with the session and on Team & Rules); only a company admin sets it. · Risk Analyst: Sees the company's default with the session; cannot set it. · Employee: Sees the company's default with the session; cannot set it. · External Auditor: Sees the company's default with the session; cannot set it. · Vendor Contact: Sees the company's default with the session; cannot set it. · Trust Center Viewer: Sees the company's default with the session; cannot set it. |
+| Set company time zone * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). · Control, Policy & Risk Owner: Sees the company's default (with the session and on Team & Rules); only a company admin sets it. · Risk Analyst: Sees the company's default with the session; cannot set it. · Member: Sees the company's default with the session; cannot set it. · External Auditor: Sees the company's default with the session; cannot set it. · Vendor Contact: Sees the company's default with the session; cannot set it. · Trust Center Viewer: Sees the company's default with the session; cannot set it. |
 | Change who may export (Export permissions) * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Removing a role applies at once (export.permission.narrowed); adding one is a request a different company admin approves (export.permission.widened); the requester never approves; company admins always keep it. |
 | Change which exports need a step-up (Export permissions) * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Phase 3c-1 (owner decision D1 of phase 3): adding an export to the step-up list applies at once (export.stepup.tightened); taking one off is a request a different company admin approves (export.stepup.relax, export.stepup.relaxed); the requester never approves. Default: personal data and the workspace's configuration. The server decides every export from the setting. |
 | Decide a flagged export: allow once, refuse, block the person or the company (Export permissions) * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Phase 3c-1c (owner decision 1): an export holding a secret-looking value is refused and flagged (export-flag record, export.secret.flagged, a notice and a My Work decision for every other company admin; never the value). A company admin other than the person who asked decides, never their own flag: allow once (the same dataset and filters, once within 24 hours, values included; export.secret.allowed, export.secret.used), refuse, block this person or block for the whole company (their or everyone's flagged exports then refused at once). |
@@ -229,7 +229,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | Event | When | Fields captured |
 |---|---|---|
 | team.join.requested | a person asks to join (actor shown as the name, not signed in) | actor, time, company, name and email, IP &lt;IP&gt; |
-| team.join.approved / team.join.rejected | a company admin decides a request to join | actor, actor id, time, person and email, role Employee, reason, alias-match flag, IP &lt;IP&gt; |
+| team.join.approved / team.join.rejected | a company admin decides a request to join | actor, actor id, time, person and email, role Member, reason, alias-match flag, IP &lt;IP&gt; |
 | member.invited | an invitation is created (directly, or when a team-invite request is approved) | actor, email, role, invitation id, requester and approvers, IP &lt;IP&gt; |
 | member.invitation.link_created / member.invitation.revoked / member.invitation.accepted | a link is sent again, an invitation is revoked or used | actor, email, role, invitation id, IP &lt;IP&gt; |
 | member.role.changed | a role change applies | actor, member, before → after, requester and approvers for four-eyes changes, IP &lt;IP&gt; |
@@ -306,7 +306,7 @@ Any Company Admin places one at once with a reason. Releasing it is a team-hold 
 
 **How do requests to join, company email domains and sign-in protection work?**
 
-A signed-out person asks to join with the company code; disposable addresses are refused; if the company lists its own email domains (Company Admin, at most 20, public providers refused), other addresses are told by email to ask for an invitation and no request is created. A Company Admin approves (as Employee) or rejects with a reason; nobody decides their own request. The lockout preset (Standard, Strict, PCI DSS v4 or Custom 3-10 attempts / 15-60 minutes) is a Company Admin setting; a person in several companies gets the strictest; platform accounts always use Strict. All changes are audited.
+A signed-out person asks to join with the company code; disposable addresses are refused; if the company lists its own email domains (Company Admin, at most 20, public providers refused), other addresses are told by email to ask for an invitation and no request is created. A Company Admin approves (as Member) or rejects with a reason; nobody decides their own request. The lockout preset (Standard, Strict, PCI DSS v4 or Custom 3-10 attempts / 15-60 minutes) is a Company Admin setting; a person in several companies gets the strictest; platform accounts always use Strict. All changes are audited.
 
 **Which Team & Rules tabs are demonstration-only?**
 

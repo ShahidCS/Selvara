@@ -116,7 +116,7 @@
     },
     {
       "from": "Membership: Pending",
-      "to": "Membership: Active (Employee) or Removed",
+      "to": "Membership: Active (Member) or Removed",
       "action": "Approve or reject request to join (reason of 10+ characters)",
       "by": "a Company Admin other than the applicant"
     },
@@ -195,7 +195,7 @@
   ],
   "steps": [
     "**Person** (signed out) asks to join with name, work email, password and the company code → the server answers 202 whatever happens (codes and emails cannot be probed); a disposable address is refused and an address outside the company's email domains is told by email to ask for an invitation → a pending request appears in Team & Rules, Members.",
-    "**Company Admin** approves or rejects with a reason of 10+ characters (a request that matches an earlier rejection or removal is flagged) → the person becomes an active Employee or the membership is marked Removed → the person is emailed the outcome when email is set up.",
+    "**Company Admin** approves or rejects with a reason of 10+ characters (a request that matches an earlier rejection or removal is flagged) → the person becomes an active Member or the membership is marked Removed → the person is emailed the outcome when email is set up.",
     "**Company Admin** invites an email as analyst, employee, auditor or vendor → the invitation (72 hours, single use, only its hash stored) is emailed; the link is never shown in the browser.",
     "**Company Admin** invites as admin or owner, or changes a member's role to admin or owner → a Team request appears under Requests → **another Company Admin** (not the requester, not the member) approves with a reason → the role changes, or the invitation is created and an admin sends it, in the same transaction.",
     "**Company Admin** changes a member between analyst, employee, auditor and vendor → applied at once (never their own role) and audited. A change that gives or takes away admin or owner → a team-role request → **a different Company Admin** (not the member) approves within 72 hours → applied and audited.",
@@ -255,7 +255,7 @@
     {
       "event": "team.join.approved / team.join.rejected",
       "when": "a company admin decides a request to join",
-      "fields": "actor, actor id, time, person and email, role Employee, reason, alias-match flag, IP <IP>"
+      "fields": "actor, actor id, time, person and email, role Member, reason, alias-match flag, IP <IP>"
     },
     {
       "event": "member.invited",
@@ -396,7 +396,7 @@
     },
     {
       "q": "How do requests to join, company email domains and sign-in protection work?",
-      "a": "A signed-out person asks to join with the company code; disposable addresses are refused; if the company lists its own email domains (Company Admin, at most 20, public providers refused), other addresses are told by email to ask for an invitation and no request is created. A Company Admin approves (as Employee) or rejects with a reason; nobody decides their own request. The lockout preset (Standard, Strict, PCI DSS v4 or Custom 3-10 attempts / 15-60 minutes) is a Company Admin setting; a person in several companies gets the strictest; platform accounts always use Strict. All changes are audited."
+      "a": "A signed-out person asks to join with the company code; disposable addresses are refused; if the company lists its own email domains (Company Admin, at most 20, public providers refused), other addresses are told by email to ask for an invitation and no request is created. A Company Admin approves (as Member) or rejects with a reason; nobody decides their own request. The lockout preset (Standard, Strict, PCI DSS v4 or Custom 3-10 attempts / 15-60 minutes) is a Company Admin setting; a person in several companies gets the strictest; platform accounts always use Strict. All changes are audited."
     },
     {
       "q": "Which Team & Rules tabs are demonstration-only?",
@@ -996,7 +996,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Approve (joins as Employee) or reject, with a reason of 10+ characters; never their own request; a request matching an earlier rejection or removal is flagged."
+        "admin": "Approve (joins as Member) or reject, with a reason of 10+ characters; never their own request; a request matching an earlier rejection or removal is flagged."
       },
       "sources": [
         {

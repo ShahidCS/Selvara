@@ -25,7 +25,7 @@ describe("computed insights", () => {
     expect(issueNextStep({ status: "In progress", due: "Due 7d", rootCause: "Missing SLA", tasks: [{ done: true }] })).toBe("Propose closure with a verification note");
     expect(riskNextStep({ status: "Accepted", l: 5, i: 5, rl: 1, ri: 1 })).toBe("");
     expect(riskNextStep({ status: "Open", review: "Submitted", l: 1, i: 1, rl: 1, ri: 1 })).toBe("Approve or return the assessment");
-    expect(riskNextStep({ status: "Open", review: "Approved", treat: "Accept", l: 4, i: 4, rl: 2, ri: 2 })).toBe("Accepting above appetite: confirm authority");
+    expect(riskNextStep({ status: "Open", review: "Approved", treat: "Accept", l: 4, i: 4, rl: 2, ri: 2 })).toBe("Accepting above appetite (watch level): confirm authority");
     expect(riskNextStep({ status: "Open", review: "Approved", treat: "Mitigate", l: 4, i: 4, rl: 2, ri: 2 })).toBe("Add treatment actions");
   });
   it("explains a record from its own fields, without its owner", () => {
@@ -33,7 +33,12 @@ describe("computed insights", () => {
     expect(e.why).toContain("4 days past"); expect(e.why).toContain("IAM-2"); expect(e.next).toBe("Agree a recovery date or escalate");
     expect(JSON.stringify(e)).not.toContain("Sam Test");
     const r = explainRisk({ id: "RK-9", title: "Vendor breach", status: "Open", review: "Approved", treat: "Mitigate", l: 4, i: 5, rl: 2, ri: 2, owner: "Sam Test", actions: [{}] });
-    expect(r.why).toContain(`appetite is ${APPETITE}`); expect(r.next).toBe("Track the treatment actions"); expect(JSON.stringify(r)).not.toContain("Sam Test");
+    expect(r.why).toContain(`the risk appetite (watch level) is ${APPETITE}`); expect(r.next).toBe("Track the treatment actions"); expect(JSON.stringify(r)).not.toContain("Sam Test");
+    expect(r.why).not.toContain("Board"); // residual 4: within what can be accepted without the Board
+    /* owner decision 2026-12-06: the appetite (watch level, 11) and the Board threshold (15) are named apart, so neither reads as the other */
+    const high = explainRisk({ id: "RK-8", title: "Core outage", status: "Open", review: "Approved", treat: "Mitigate", l: 4, i: 5, rl: 4, ri: 4, actions: [{}] });
+    expect(high.why).toContain("at or above appetite, so the risk needs treatment"); expect(high.why).toContain("The residual is above 15, so accepting it needs Board approval.");
+    expect(high.facts.join(" ")).toContain("risk appetite (watch level) 11, Board approval needed above 15");
   });
   it("builds the AI question from the facts within the server's limit; the demonstration words or matches facts without a model", () => {
     const q = aiQuestion("Summarise.", ["a".repeat(3000)]); expect(q.length).toBe(2000);

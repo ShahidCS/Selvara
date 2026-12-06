@@ -174,7 +174,7 @@
     }
   ],
   "steps": [
-    "**Employee, Risk Analyst, Owner or Admin** raises a vendor request from My Work (name, purpose, criticality, whether it processes customer data) → it waits in the New vendor requests card of Third Parties → an **Admin or Owner** who is not the requester adds it to the inventory, or dismisses it with a reason → the requester is told in-app.",
+    "**Member, Risk Analyst, Owner or Admin** raises a vendor request from My Work (name, purpose, criticality, whether it processes customer data) → it waits in the New vendor requests card of Third Parties → an **Admin or Owner** who is not the requester adds it to the inventory, or dismisses it with a reason → the requester is told in-app.",
     "For a Critical request, the first **Admin or Owner** starts a four-eyes request (72 h) → other **Admins or Owners** (not the requester, not the first, each a different person) approve with a reason until the company's number of people is reached (default 3: the initiator and two other approvers; set by a Company Admin in Team & Rules › Vendor rules) → the vendor is added.",
     "An **Admin or Owner** may also add a vendor directly (unique name, tier, score) → it starts as Needs evidence with the gate Pending.",
     "An **Admin or Owner** who did not request or add the vendor approves the onboarding gate (Critical: they start a four-eyes request and other Admins or Owners complete it, the same number of people) → Active. Any Admin or Owner can block the gate with a reason.",
@@ -334,7 +334,7 @@
   "specific": [
     {
       "q": "Vendor onboarding: how does a vendor get into the inventory and become usable?",
-      "a": "Two ways. (1) Any member with My Work (Company Admin, Owner, Employee, Risk Analyst) raises a vendor request (name, purpose, category, criticality, processes customer data); an Admin or Owner who is not the requester approves it (the vendor is added with score 70, Needs evidence, gate Pending) or dismisses it with a reason of 10+ characters. A Critical request takes the company's number of people within 72 hours (default 3: the initiator and two other approvers). (2) An Admin or Owner adds a vendor directly (unique name, tier, score). Either way the vendor is usable only after the onboarding gate is approved by an Admin or Owner who did not request or add it (Critical: the company's number of people). Any Admin or Owner can block the gate with a reason."
+      "a": "Two ways. (1) Any member with My Work (Company Admin, Owner, Member, Risk Analyst) raises a vendor request (name, purpose, category, criticality, processes customer data); an Admin or Owner who is not the requester approves it (the vendor is added with score 70, Needs evidence, gate Pending) or dismisses it with a reason of 10+ characters. A Critical request takes the company's number of people within 72 hours (default 3: the initiator and two other approvers). (2) An Admin or Owner adds a vendor directly (unique name, tier, score). Either way the vendor is usable only after the onboarding gate is approved by an Admin or Owner who did not request or add it (Critical: the company's number of people). Any Admin or Owner can block the gate with a reason."
     },
     {
       "q": "Tiering and criticality: who sets it?",

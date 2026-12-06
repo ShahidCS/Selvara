@@ -317,7 +317,7 @@ export const isPrivilegedSystem = (system: string) => /identity admin|iam|produc
 export function accessRequestBlock(r: { system: string; level: string; reason: string; forOther: boolean; employee: boolean }): string | null {
   if (!r.system.trim()) return "System is required.";
   if (!(ACCESS_LEVELS as readonly string[]).includes(r.level)) return "Choose a valid access level.";
-  if (r.employee && r.forOther) return "Employees can only request access for themselves.";
+  if (r.employee && r.forOther) return "Members can only request access for themselves.";
   if (r.level === "Admin" && r.reason.trim().length < 10) return "Admin-level access needs a reason of at least 10 characters.";
   return null;
 }
@@ -331,6 +331,15 @@ export function accessDecideBlock(d: { role: string; isRequester: boolean; isBen
 /* ---------- risk (group 3) ---------- */
 export const RISK_BOARD_THRESHOLD = 15;
 export const RISK_APPETITE_SCORE = 11;
+/** Display wording (owner decision 2026-12-06), so the two numbers are never confused. Neither number changes. The risk appetite (11) is the
+ *  watch level: an open risk whose current score is at or above it is flagged and needs treatment. The Board threshold (15) is the highest
+ *  residual score that can be accepted without Board approval. */
+export const RISK_APPETITE_LABEL = "Risk appetite (watch level)";
+export const RISK_BOARD_LABEL = `Board approval needed above ${RISK_BOARD_THRESHOLD}`;
+/** The acceptance ladder's lowest rung, "Risk owner", is an authority LEVEL, not the risk's own owner, who never accepts their own risk
+ *  (riskAcceptSodBlock; owner decision 2026-12-06). Display text for a ladder title; the stored title is unchanged. */
+export const RISK_OWNER_LEVEL = "Risk owner level (anyone with risk-owner authority except this risk's owner)";
+export const riskAuthorityText = (title: string): string => (title === "Risk owner" ? RISK_OWNER_LEVEL : title);
 export const RISK_CATEGORIES = ["Technology", "People", "Third party", "AI", "Operational", "Compliance", "AML"] as const;
 export const RISK_TREATMENTS = ["Mitigate", "Transfer", "Accept", "Avoid"] as const;
 export const RISK_SCORES = ["l", "i", "cl", "ci", "rl", "ri"] as const;
@@ -496,7 +505,7 @@ export function certStateOf(c: { expires: string; waived?: boolean }, today: str
 /** Questionnaire work (import, answer, submit for review) and answer verification. */
 export const questionnaireWorkBlock = (role: string) => roleBlock(role, "questionnaire work", "admin", "owner", "employee");
 /** GAP-057: a vendor questionnaire sent to a member is read and answered by its contact while their role is still Vendor (a contact moved to
- *  another role, such as Employee, which also opens Questionnaires, no longer can). */
+ *  another role, such as Member, which also opens Questionnaires, no longer can). */
 export const vendorAnswerBlock = (role: string) => roleBlock(role, "answering a vendor questionnaire", "vendor");
 export const answerVerifyBlock = (role: string, isAuthorOrEditor: boolean) =>
   (["admin", "owner"].includes(role) ? null : "Only admin or owner can verify answers (verified answers feed the public chatbot).")

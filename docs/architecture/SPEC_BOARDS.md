@@ -61,9 +61,9 @@ Executive overview for a company admin: compliance score trend with forecast, "b
 
 | Topic | Board says | Portal does | Security impact | Recommendation |
 |---|---|---|---|---|
-| Compliance status bands | 5 bands: Compliant 85%+, Largely 75-84, Partially 65-74, Non-compliant 50-64, Critically non-compliant under 50 | `fwBand` (`src/lib/frameworks.ts`): green at 80+, amber 65+, orange 50+, red below | none | Owner decides one set. Board is finer; portal's 80 matches the board's own scatter "on-track 80". |
+| Compliance status bands | 5 bands: Compliant 85%+, Largely 75-84, Partially 65-74, Non-compliant 50-64, Critically non-compliant under 50 | `fwBand` (`src/lib/frameworks.ts`): green at 80+, amber 65+, orange 50+, red below | none | Owner decides one set. Board is finer; portal's 80 matches the board's own scatter "on-track 80". Owner decision 2026-12-06: adopt the board's five bands (85/75/65/50) and their names. `FW_BANDS`, `fwBandOf` and `fwBandLabel` (`src/lib/frameworks.ts`) replace the 80/65/50 steps; every band shows an icon and its name (`ComplianceBand`, the ranked bars' status and legend). |
 | Target / on-track thresholds | target 85; scatter on-track 80, watch 65 (board props `onTrack` 80, `watch` 65) | no explicit target | none | Board is internally inconsistent (85 vs 80). Ask owner. |
-| Risk appetite (overview copy) | "Committee decision needed from 15" | `RISK_APPETITE = 11` (`src/lib/risk.ts`); "High and Extreme residual risks require a dated treatment plan" | acceptance authority (see 8.3) | Owner decision (see 8). |
+| Risk appetite (overview copy) | "Committee decision needed from 15" | `RISK_APPETITE = 11` (`src/lib/risk.ts`); "High and Extreme residual risks require a dated treatment plan" | acceptance authority (see 8.3) | Owner decision (see 8). Owner decision 2026-12-06: keep both numbers and name them apart: 11 is "Risk appetite (watch level)" (an open risk at or above it needs treatment), 15 is "Board approval needed above 15" (accepting a higher residual needs the Board). |
 | Panel "Risks above appetite" content | lists scores 16, 15, 15, 15 **and 12** under a "from 15" rule | counts residual at or above 11 | none | Board ambiguous (the 12 is below its own appetite). Do not copy the list rule verbatim. |
 | Trend metric | compliance score | open-risk count on Overview | none | Add compliance score trend to Overview or keep it on Reports (fold, see 1.4). |
 | Framework count / control-area model | 12 frameworks x 16 control areas (hard-coded 12-char maps) | 25 frameworks, 7 control categories | none | Do not import the board's matrix; derive from portal `DATA`. |
@@ -164,7 +164,7 @@ Existing coverage: `/ws/team` (`TeamModule.tsx`, `team/SettingsTab.tsx`, `team/T
 
 | Topic | Board says | Portal does | Security impact | Recommendation |
 |---|---|---|---|---|
-| Role names | Company admin, Policy owner, Member, Auditor (read-only) | Company Admin, Control/Policy/Risk Owner, Employee, External Auditor, plus Risk Analyst, Vendor Contact, Trust Center Visitor (`roles.json`, `userRoles.json`) | scope of "owner" | See 11.1. |
+| Role names | Company admin, Policy owner, Member, Auditor (read-only) | Company Admin, Control/Policy/Risk Owner, Employee, External Auditor, plus Risk Analyst, Vendor Contact, Trust Center Visitor (`roles.json`, `userRoles.json`) | scope of "owner" | See 11.1. Owner decision 2026-12-06: Employee is shown as Member. |
 | Time zone | audit log "Time (PKT)" | `nowStamp` local; admin log UTC | none | Pick UTC with tenant display zone. |
 | Audit retention | 12 months online then archived | not stated | none | Adopt copy once backend defines it. |
 | Invite expiry | selectable 24 h / 72 h / 7 d (default 72 h) | not modelled | none | Adopt; the appsec board says "72-hour expiry" fixed (see 5). |
@@ -219,7 +219,8 @@ Existing coverage: none dedicated. The `employee` role (Priya Nair, `roles.json`
 |---|---|---|---|---|
 | What a member sees | policies read-only, remarks only where invited, no settings/team | employee has Overview, Work, Policies (full register incl. New policy and Edit buttons, no gate), Access, Questionnaires | over-exposure of company data and edit rights | See below. |
 | Acknowledgement | per-user, timestamped, logged | random counts (`polInit`), "Remind outstanding" toast | evidence integrity | Adopt per-user record. |
-| Role name | "Member" | "Employee" | none | 11.1. |
+| Role name | "Member" | "Employee" | none | 11.1. Owner decision 2026-12-06: the role is shown as Member everywhere it is displayed; its id stays `employee`. |
+| Landing page | a member opens their own workspace | employee landed on the company Overview | over-exposure | Owner decision 2026-12-06: a Member lands on My Work (`/ws/work`), with the server API and in the demonstration (`landingPath`, `src/lib/rbac.ts`). Every other role lands where it did. |
 
 **Security-relevant conflicts (board stricter)**
 
@@ -391,7 +392,7 @@ Existing coverage: `/ws/risk` fully (`RiskModule.tsx`, `risk/RiskDash.tsx`, `Ris
 
 | Topic | Board says | Portal does | Security impact | Recommendation |
 |---|---|---|---|---|
-| Appetite threshold | **15** (prop `appetite`, default 15) | **11** (`RISK_APPETITE`, start of "High") | acceptance authority threshold differs | Owner decision (14). |
+| Appetite threshold | **15** (prop `appetite`, default 15) | **11** (`RISK_APPETITE`, start of "High") | acceptance authority threshold differs | Owner decision (14). Owner decision 2026-12-06: both numbers stay. 11 is labelled "Risk appetite (watch level)", 15 "Board approval needed above 15". The ladder's lowest rung reads "Risk owner level (anyone with risk-owner authority except this risk's owner)". |
 | Rating bands (5x5) | Critical 20-25, Very high 15-19, High 10-14, Moderate 5-9, Low 1-4 | Low 1-5, Medium 6-10, High 11-19, Extreme 20-25 (ISO 27005 note in `risk.ts`) | none directly; changes "above appetite" counts | Owner decision. Board has 5 bands, portal 4. |
 | Priority mapping | none | Extreme P1, High P2, Medium P3, Low P4 | none | Keep portal. |
 | Impact scale labels | Minimal / Minor / Moderate / Major / Severe | Insignificant / Minor / Moderate / Major / Severe | none | Cosmetic. |
@@ -400,7 +401,7 @@ Existing coverage: `/ws/risk` fully (`RiskModule.tsx`, `risk/RiskDash.tsx`, `Ris
 | Statuses | Open / In treatment / Monitoring / Accepted / Closed | Open / In review / Accepted / Closed + review states (Draft, Submitted, Approved) | none | Add "In treatment / Monitoring" only if owner wants it. |
 | Approval workflow | none (no submit/approve) | Submit / Approve / Request changes by `riskCanApprove` | board lacks a control the portal has | Keep portal. |
 | Risk id | `R-NNN` (3-digit, next max+1) | `RK-NN` (`seed.json`, `RK-<count+1>` with collision loop) | none | Keep portal. |
-| Row cap on import | 2,000 rows, 10 MB, `.xlsx`/`.csv` | 5,000 rows, 5 MB, zip-bomb caps, `.xls` rejected with message | portal safer | Keep portal. |
+| Row cap on import | 2,000 rows, 10 MB, `.xlsx`/`.csv` | 5,000 rows, 5 MB, zip-bomb caps, `.xls` rejected with message | portal safer | Keep portal. Owner decision 2026-12-06: the picker offers `.xlsx` and `.csv` only; an `.xls` dropped on it is still refused with the message. |
 | Import "formula" handling | strips leading `= + - @`, flags warning | prefix apostrophe (`neutral()`); keeps text | both mitigate CSV injection | Keep portal. |
 | Auto-cleaning | strips characters under code 32 | `convert.ts` equivalent | none | Keep portal. |
 
@@ -614,11 +615,13 @@ Build plan:
 
 | Concept | Boards | Portal |
 |---|---|---|
-| Company roles | Company admin, Policy owner (per policy, creator), Member, Auditor (read-only) | Company Admin, Control/Policy/Risk Owner (module-level), Employee, External Auditor, Risk Analyst, Vendor Contact, Trust Center Visitor |
+| Company roles | Company admin, Policy owner (per policy, creator), Member, Auditor (read-only) | Company Admin, Control/Policy/Risk Owner (module-level), Member (id `employee`), External Auditor, Risk Analyst, Vendor Contact, Trust Center Visitor |
 | Platform roles | Super admin (+ support staff as approvers) | Platform Super Admin, Platform Support |
 | Ownership | per-record: creator is the only editor | per-module: role can use the whole module |
 
 Recommendation: keep portal role ids; add a **record-level owner check** (policy) and map board names to them in one table in `docs/guides/checklist/shell.md`. Do not rename roles without owner approval.
+
+Owner decision 2026-12-06: the `employee` role is shown as **Member**, the boards' name, in pickers, the team table, invitations and their emails, the account menu and the docs. The id stays `employee` (stored records, the API and permissions do not change). A Member lands on My Work.
 
 ### 11.2 Timeouts, windows and limits that the boards state (and where they disagree)
 
@@ -646,8 +649,8 @@ Recommendation: keep portal role ids; add a **record-level owner check** (policy
 | Item | Board(s) | Portal |
 |---|---|---|
 | Risk rating bands | 1-4 / 5-9 / 10-14 / 15-19 / 20-25 (5 bands) | 1-5 / 6-10 / 11-19 / 20-25 (4 bands) |
-| Risk appetite | 15 | 11 |
-| Compliance status bands | 85 / 75 / 65 / 50 (overview) | 80 / 65 / 50 (`fwBand`) |
+| Risk appetite | 15 | 11, shown as "Risk appetite (watch level)"; the Board limit is shown as "Board approval needed above 15" (owner decision 2026-12-06) |
+| Compliance status bands | 85 / 75 / 65 / 50 (overview) | 85 / 75 / 65 / 50 with the board's names (`FW_BANDS`); was 80 / 65 / 50 (owner decision 2026-12-06) |
 | Control coverage cell bands | under 50, 50-59, 60-74, 75-89, 90+ | continuous colour mix |
 | Vendor residual | High at 6, Medium at 3 (formula) | not computed |
 

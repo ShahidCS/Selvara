@@ -220,7 +220,7 @@
     },
     {
       "case": "Role downgraded mid-workflow",
-      "behaviour": "A Vendor-role member whose role changes to Employee no longer sees the questionnaire sent to them and cannot answer or submit it (403: the answer routes require the Vendor role as well as the contact's user id, GAP-057); changed back to Vendor, they can finish it; changed to Risk Analyst or External Auditor they lose it (no Questionnaires module). A downgraded Admin or Owner loses the company-side actions at once. Portal visitors have no role."
+      "behaviour": "A Vendor-role member whose role changes to Member no longer sees the questionnaire sent to them and cannot answer or submit it (403: the answer routes require the Vendor role as well as the contact's user id, GAP-057); changed back to Vendor, they can finish it; changed to Risk Analyst or External Auditor they lose it (no Questionnaires module). A downgraded Admin or Owner loses the company-side actions at once. Portal visitors have no role."
     },
     {
       "case": "Record reassigned",
@@ -407,7 +407,7 @@
         "vendor": "Two ways in: a Vendor-role member in Questionnaires, or an account-less visitor of /vendor-portal (not a separate column). Answers while Sent; after a clarification the member may change answers, the visitor only the reopened questions.",
         "admin": "They never edit the vendor's answers.",
         "owner": "They never edit the vendor's answers.",
-        "employee": "Refused (403): answering needs the Vendor role, so a contact whose role was changed to Employee can no longer answer or submit (GAP-057)."
+        "employee": "Refused (403): answering needs the Vendor role, so a contact whose role was changed to Member can no longer answer or submit (GAP-057)."
       },
       "sources": [
         {
@@ -502,7 +502,7 @@
       },
       "notes": {
         "vendor": "Two ways in: a Vendor-role member in Questionnaires, or an account-less visitor of /vendor-portal (not a separate column). Every question answered, evidence on every required Yes, and a new comment (and new evidence for Yes) on each reopened question.",
-        "employee": "Refused (403): answering needs the Vendor role, so a contact whose role was changed to Employee can no longer answer or submit (GAP-057)."
+        "employee": "Refused (403): answering needs the Vendor role, so a contact whose role was changed to Member can no longer answer or submit (GAP-057)."
       },
       "sources": [
         {
@@ -1176,7 +1176,7 @@
       "id": "GAP-057",
       "title": "Answer rights follow the user id, not the Vendor role",
       "category": "Missing server check",
-      "description": "Before this fix: the member answer and submit routes checked only that the caller was the questionnaire's contact. A contact whose role was changed to Employee (who also opens Questionnaires) could still read and submit the vendor questionnaire.",
+      "description": "Before this fix: the member answer and submit routes checked only that the caller was the questionnaire's contact. A contact whose role was changed to Member (who also opens Questionnaires) could still read and submit the vendor questionnaire.",
       "evidence": [
         {
           "file": "front-end/src/server/ws/vendors.ts",
