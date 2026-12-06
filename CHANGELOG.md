@@ -4,6 +4,10 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### CI: the database tests run on Postgres 17, the version Supabase runs
+
+Owner approved (2026-12-06). The throwaway Postgres in the CI job `Typecheck, unit tests, build, audit` moves from 16.15 to **17.12** (`postgres:17.12`, pinned by digest), so the database tests run every migration on the same major version as staging and production. Migration 0031 showed why: it named a function parameter `json`, which Postgres 16 accepts and Postgres 17 refuses (JSON is a keyword there), and only the run on Supabase caught it. No application change, no migration, no dependency change.
+
 ### Security: Low findings batch 6a, an open vendor questionnaire can be cancelled or given another contact, and a clarification link signs in
 
 Your decision for GAP-047 ("both") and the gap report's recommendation for GAP-054. Two Low findings fixed (GAP-047, GAP-054). No migration (schema stays 30), no new setting, no dependency change. Low now reads 10 open and 58 closed.
