@@ -4,6 +4,10 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### CI: the database tests run on Postgres 17, the version Supabase runs
+
+Owner approved (2026-12-06). The throwaway Postgres in the CI job `Typecheck, unit tests, build, audit` moves from 16.15 to **17.12** (`postgres:17.12`, pinned by digest), so the database tests run every migration on the same major version as staging and production. Migration 0031 showed why: it named a function parameter `json`, which Postgres 16 accepts and Postgres 17 refuses (JSON is a keyword there), and only the run on Supabase caught it. No application change, no migration, no dependency change.
+
 ### Security: Low findings batch 8, a new first admin for a company left without one, support sessions never read workspace records, and audit redaction stays in the person's companies
 
 Following the gap report's recommendations. Three Low findings fixed (GAP-078, GAP-015, GAP-070). **Migration 0031 (schema 31).** No new setting, no dependency change. Low now reads 0 open and 68 closed: every Low finding is closed.

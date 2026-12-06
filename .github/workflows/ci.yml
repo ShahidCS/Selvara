@@ -31,9 +31,10 @@ jobs:
       contents: read
     # A throwaway Postgres for the database tests (row level security, approvals guard, audit chain). Pinned by digest; it lives only
     # inside this job, holds only synthetic test rows and is reachable only from the runner, so it uses trust authentication (no password).
+    # Major version 17, the one Supabase runs, so SQL that Postgres 17 refuses (a keyword used as a name, say) fails here before a migration ships.
     services:
       postgres:
-        image: postgres:16.15@sha256:f9a7b9ebf6f56201f949db745e47bc423c0f0f8294bafe991cc10bf74b029657
+        image: postgres:17.12@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
         env:
           POSTGRES_DB: selvara_test
           POSTGRES_HOST_AUTH_METHOD: trust
