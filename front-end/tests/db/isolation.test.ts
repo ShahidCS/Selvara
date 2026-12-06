@@ -12,7 +12,7 @@ import { Client } from "pg";
 import { Db, SCHEMA_VERSION, dbFromEnv } from "@/server/db";
 import { UpstreamError } from "@/server/errors";
 import { PgDirectory, auditArgs, auditSql } from "@/server/directory";
-import { PgPlatform } from "@/server/platform";
+import { PgPlatform, REINVITE_REFUSED } from "@/server/platform";
 import { PgSupport } from "@/server/support";
 import { PgHelpDesk } from "@/server/helpdesk";
 import { PgCspReports } from "@/server/cspReport";
@@ -364,7 +364,7 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect(await plat.decideApproval({ id: drew, role: "super" }, id, true, "Approving my own request", at(), log(drew))).toEqual(expect.objectContaining({ ok: false, code: 403 }));
       expect(await plat.decideApproval({ id: erin, role: "super" }, id, true, "Contract signed yesterday", at(), log(erin))).toEqual({ ok: true, status: "Approved" });
       const c = (await plat.companies(sid)).find((x) => x.ref === "cust-c")!;
-      expect(c).toEqual(expect.objectContaining({ name: "Company C", status: "Active", members: 0, admins: 0, pendingInvites: 1 }));
+      expect(c).toEqual(expect.objectContaining({ name: "Company C", status: "Active", members: 0, admins: 0, pendingInvites: 1, pendingAdminInvites: 1 }));
       expect((await plat.companies(sid)).find((x) => x.ref === "cust-a")!.admins).toBeGreaterThan(0);
       expect(await app.tx({ tenantId: null, userId: sid, platform: true }, (q) => q.query("select user_id from memberships where tenant_id = $1", [A]))).toEqual([]);
       expect(await app.tx({ tenantId: null, userId: sid, platform: true }, (q) => q.query("select id from invitations"))).toEqual([]);
@@ -398,7 +398,7 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       const votes = async (id: string) => (await admin.query("select count(*)::int as n from public.approval_votes where approval_id = $1", [id])).rows[0].n;
       // while the first admin's invitation is live, an approval cannot be applied; the vote is undone and the request stays pending
       const early = await ask("new@c.example.test");
-      expect(await plat.decideApproval({ id: erin, role: "super" }, early, true, "Approving too early here", at(), log(erin))).toEqual({ ok: false, code: 409, error: expect.stringMatching(/open admin invitation/) });
+      expect(await plat.decideApproval({ id: erin, role: "super" }, early, true, "Approving too early here", at(), log(erin))).toEqual({ ok: false, code: 409, error: REINVITE_REFUSED["admin-invite"] });
       expect(await votes(early)).toBe(0);
       expect(await plat.decideApproval({ id: erin, role: "super" }, early, false, "Rejected: the first invitation is still live", at(), log(erin))).toEqual({ ok: true, status: "Rejected" });
       // a company with an active admin: refused the same way
@@ -406,7 +406,7 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect(await plat.decideApproval({ id: erin, role: "super" }, withAdmin, true, "Approving for a company with an admin", at(), log(erin))).toEqual({ ok: false, code: 409, error: expect.stringMatching(/has an active admin/) });
       // the first admin's invitation runs out
       await admin.query("update public.invitations set created_ms = $2::bigint - 80 * 3600000, expires_ms = $2::bigint - 8 * 3600000 where tenant_id = $1", [c.id, at()]);
-      expect((await plat.companies(sid)).find((x) => x.ref === "cust-c")!.pendingInvites).toBe(0);
+      expect((await plat.companies(sid)).find((x) => x.ref === "cust-c")!).toMatchObject({ pendingInvites: 0, pendingAdminInvites: 0 });
       const id = await ask("New@C.example.test ");
       // the database function: an elevated super admin only, and only for an approved request of its kind with a second person's vote
       const fn = (ctx: { tenantId: string | null; userId: string; platform?: boolean }, approval: string) => code(app.tx(ctx, (q) => q.query("select platform_reinvite_first_admin($1)", [approval])));
@@ -436,6 +436,65 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       await admin.query("update public.tenants set status = 'Suspended' where id = $1", [c.id]);
       expect((await app.tx({ tenantId: null, userId: erin, platform: true }, (q) => q.query<{ r: string }>("select platform_reinvite_first_admin($1) as r", [id])))[0].r).toBe("not-active");
       await admin.query("update public.tenants set status = 'Active' where id = $1", [c.id]);
+    });
+
+    it("GAP-078 follow-up (0032): platform_companies() keeps its columns and security and adds the open admin invitations; only an open admin invitation or one for the address stops a new first admin", async () => {
+      // the function as 0006 made it, with one column added last: the same security, settings and grants (the previous release reads it by name)
+      const shape = async (fn: string) => (await admin.query(`select p.prosecdef as definer, p.provolatile as volatility, p.proconfig as config, pg_get_function_result(p.oid) as result,
+          (select coalesce(array_agg(case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end order by 1), '{}') from aclexplode(p.proacl) a where a.privilege_type = 'EXECUTE' and a.grantee <> p.proowner) as execute
+        from pg_proc p where p.proname = $1 and p.pronamespace = 'public'::regnamespace`, [fn])).rows;
+      expect(await shape("platform_companies")).toEqual([{ definer: true, volatility: "s", config: ["search_path=public, pg_temp"], execute: ["selvara_app"],
+        result: "TABLE(id uuid, ref text, name text, status text, created_ms bigint, members bigint, admins bigint, pending_invites bigint, pending_admin_invites bigint)" }]);
+      expect((await shape("platform_companies"))[0].execute).toEqual((await shape("platform_create_company"))[0].execute); // granted with it in 0006
+      expect(await shape("platform_reinvite_open_invite")).toEqual([{ definer: true, volatility: "s", config: ["search_path=public, pg_temp"], execute: ["selvara_app"], result: "text" }]);
+      expect(await code(app.tx({ tenantId: A, userId: alex }, (q) => q.query("select * from platform_companies()")))).toBe("42501"); // still platform staff only
+      // a company with no admin: invitations of each kind, live and run out (still Pending), as the company's admins would have left them
+      const D = randomUUID();
+      await admin.query("insert into public.tenants (id, ref, name, created_ms) values ($1, 'cust-reinvite', 'Company R', $2)", [D, now]);
+      const invite = async (email: string, role: string, live = true) => (await admin.query<{ id: string }>(
+        "insert into public.invitations (tenant_id, email, role, invited_by, created_ms, expires_ms) values ($1, $2, $3, $4, $5::bigint - 72 * 3600000, $5) returning id",
+        [D, email, role, alex, live ? at() + 3600_000 : at() - 3600_000])).rows[0].id;
+      const row = async () => (await app.tx({ tenantId: null, userId: sid, platform: true }, (q) => q.query("select * from platform_companies() where ref = 'cust-reinvite'")))[0];
+      expect(await row()).toEqual({ id: D, ref: "cust-reinvite", name: "Company R", status: "Active", created_ms: String(now), members: "0", admins: "0", pending_invites: "0", pending_admin_invites: "0" });
+      await invite("emp@r.example.test", "employee"); await invite("old.emp@r.example.test", "employee", false); await invite("old.admin@r.example.test", "admin", false);
+      expect(await row()).toMatchObject({ pending_invites: "1", pending_admin_invites: "0" });
+      expect((await plat.companies(sid)).find((x) => x.ref === "cust-reinvite")).toMatchObject({ members: 0, admins: 0, pendingInvites: 1, pendingAdminInvites: 0 });
+      // platform_reinvite_open_invite: an elevated platform super admin only
+      const open = (ctx: { tenantId: string | null; userId: string; platform?: boolean }, email: string) => app.tx(ctx, async (q) => (await q.query<{ r: string | null }>("select platform_reinvite_open_invite($1, $2) as r", [D, email]))[0].r);
+      expect(await code(open({ tenantId: A, userId: alex }, "x@r.example.test"))).toBe("42501");                       // a company admin
+      expect(await code(open({ tenantId: null, userId: alex, platform: true }, "x@r.example.test"))).toBe("42501");    // claims the platform flag
+      expect(await code(open({ tenantId: null, userId: sid, platform: true }, "x@r.example.test"))).toBe("42501");     // support
+      expect(await plat.endElevation(drew, at(), log(drew)("platform.elevation.ended", "drew"))).toBe(true);
+      expect(await code(open({ tenantId: null, userId: drew, platform: true }, "x@r.example.test"))).toBe("42501");    // super, not elevated
+      expect(await plat.startElevation(drew, plain, at(), log(drew)("platform.elevation.started", "drew"))).toBeTruthy();
+      const erinCtx = { tenantId: null, userId: erin, platform: true };
+      expect(await open(erinCtx, "x@r.example.test")).toBeNull();                       // an open employee invitation for another address does not stop it
+      expect(await open(erinCtx, " Emp@R.example.test ")).toBe("address-invite");       // one for the address does, whatever its role
+      expect(await open(erinCtx, "old.admin@r.example.test")).toBeNull();               // invitations that ran out never count
+      expect(await plat.reinviteOpenInvite(erin, D, "emp@r.example.test")).toBe("address-invite");
+      expect(await plat.reinviteOpenInvite(erin, D, "boss@r.example.test")).toBeNull();
+      // the approval (0031's function, then 0032's to tell which): for the employee's address it stays pending, with the vote undone
+      const votes = async (aid: string) => (await admin.query("select count(*)::int as n from public.approval_votes where approval_id = $1", [aid])).rows[0].n;
+      const ask = (adminEmail: string) => plat.requestApproval(drew, { kind: "platform-company-admin-invite", title: `Invite a new first admin: ${adminEmail}`, subject: D,
+        payload: { companyId: D, ref: "cust-reinvite", adminEmail, reason: "The company has no admin left" }, ttlMs: 3600_000 }, at(), log(drew)("approval.platform-company-admin-invite.requested", adminEmail));
+      const same = await ask("emp@r.example.test");
+      expect(await plat.decideApproval({ id: erin, role: "super" }, same, true, "Approving for the employee's address", at(), log(erin))).toEqual({ ok: false, code: 409, error: REINVITE_REFUSED["address-invite"] });
+      expect(await votes(same)).toBe(0);
+      expect(await plat.decideApproval({ id: erin, role: "super" }, same, false, "Rejected: that address has an invitation", at(), log(erin))).toEqual({ ok: true, status: "Rejected" });
+      // for another address the open employee invitation does not stop it: approved, the invitations that ran out marked Expired
+      const boss = await ask("boss@r.example.test");
+      expect(await plat.decideApproval({ id: erin, role: "super" }, boss, true, "The customer named the new admin", at(), log(erin))).toEqual({ ok: true, status: "Approved" });
+      expect((await admin.query("select email, role, status from public.invitations where tenant_id = $1 order by email", [D])).rows.map((x) => [x.email, x.role, x.status]))
+        .toEqual([["boss@r.example.test", "admin", "Pending"], ["emp@r.example.test", "employee", "Pending"], ["old.admin@r.example.test", "admin", "Expired"], ["old.emp@r.example.test", "employee", "Expired"]]);
+      expect(await row()).toMatchObject({ pending_invites: "2", pending_admin_invites: "1" });
+      // now an open admin invitation stops any address, its own included, and the approver reads which
+      expect(await open(erinCtx, "x@r.example.test")).toBe("admin-invite");
+      expect(await open(erinCtx, "emp@r.example.test")).toBe("admin-invite");
+      const later = await ask("someone@r.example.test");
+      expect(await plat.decideApproval({ id: erin, role: "super" }, later, true, "Approving a second first admin", at(), log(erin))).toEqual({ ok: false, code: 409, error: REINVITE_REFUSED["admin-invite"] });
+      expect(await votes(later)).toBe(0);
+      expect(await plat.decideApproval({ id: erin, role: "super" }, later, false, "Rejected: an admin invitation is open", at(), log(erin))).toEqual({ ok: true, status: "Rejected" });
+      expect((await admin.query("select count(*)::int as n from public.audit_log where tenant_id = $1 and action = 'tenant.admin_invited'", [D])).rows[0].n).toBe(1);
     });
 
     it("the platform audit log holds only platform entries and its chain verifies; the functions are not exposed to the public API roles", async () => {
