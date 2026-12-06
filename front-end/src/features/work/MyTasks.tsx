@@ -10,6 +10,7 @@ import { dueText, isOverdue, KIND_LABEL, type ActionItem, type AckItem, type Act
 import { openPolicyReader } from "@/components/kit/PolicyViewer";
 import { wsMeta } from "@/services/ws";
 import { DELEGATION_PAGE, canDelegate } from "@/lib/accountSections";
+import { openOwned } from "./OwnedDialogs";
 
 /** WS9: what is waiting for the person (lib/approvalsWaiting.ts actionableFor), the one object behind My Work's header, cards and this list,
  *  the header pill and the sidebar badge. Re-read whenever the data or the server's copy changes. */
@@ -18,11 +19,12 @@ export function useActionable(role: string): Actionable {
   useSyncExternalStore(wsMeta.subscribe, () => wsMeta.get().actionable, () => wsMeta.get().actionable);
   return actionableFor(role);
 }
-const CHIP: Partial<Record<ActionItem["kind"], string>> = { "policy-approve": "info", "policy-publish": "info", approval: "info", "access-request": "info", "risk-review": "info", "evidence-review": "info", "evidence-request": "warn" };
+const CHIP: Partial<Record<ActionItem["kind"], string>> = { "policy-approve": "info", "policy-publish": "info", approval: "info", "access-request": "info", "risk-review": "info", "evidence-review": "info", "evidence-request": "warn", "ai-signal": "warn" };
 const BUTTON: Partial<Record<ActionItem["kind"], string>> = { "policy-approve": "Open review", "policy-review": "Open review", "evidence-request": "Open request", "evidence-review": "Review" };
 
 /** My tasks: every open task, sorted by due date with the overdue ones first, then the policies to acknowledge. A button opens the task's
- *  page; nothing is completed from here (A6), except an acknowledgement, recorded under the policy's text (B3). */
+ *  page; nothing is completed from here (A6), except an acknowledgement, recorded under the policy's text (B3), and (GAP-028/GAP-045,
+ *  production) the owner's updates to an issue, treatment action or AI system in a module their role cannot open (Update, OwnedDialogs). */
 export default function MyTasks({ role }: { role: string }) {
   const L = useLayer(); const go = useGo();
   const a = useActionable(role); const today = a.today;
@@ -52,7 +54,8 @@ export default function MyTasks({ role }: { role: string }) {
                       </div>
                       <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
                         <span style={{ fontSize: ".75rem", fontWeight: 600, whiteSpace: "nowrap", color: late ? "var(--bad-ink)" : "var(--muted)", display: "inline-flex", gap: 4, alignItems: "center" }}>{late ? <Icon name="alert" /> : null}{dueText(t, today)}</span>
-                        {t.path ? <button className="btn btn-primary sm" onClick={() => go(t.path!)}>{BUTTON[t.kind] ?? "Open"}</button> : null}
+                        {t.path ? <button className="btn btn-primary sm" onClick={() => go(t.path!)}>{BUTTON[t.kind] ?? "Open"}</button>
+                          : t.own ? <button className="btn btn-primary sm" onClick={() => openOwned(L, t.own!)} aria-label={`Update: ${t.title}`}>Update</button> : null}
                       </div>
                     </li>
                   );

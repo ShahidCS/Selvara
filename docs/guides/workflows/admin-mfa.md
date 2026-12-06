@@ -29,7 +29,7 @@ Resets multi-factor authentication for a company admin or owner who lost their a
 | State | Meaning |
 |---|---|
 | Pending | Waiting for the named super admin (24 h). |
-| Approved | Reset applied: authenticators and recovery codes removed, all sessions ended, person told. |
+| Approved | Reset applied: authenticators, passkeys and recovery codes removed, all sessions ended, person told. |
 | Rejected | Named approver refused it. |
 | Withdrawn | Requester withdrew it. |
 | Expired | Not decided within 24 h (recorded when someone next tries to decide it). |
@@ -60,7 +60,7 @@ stateDiagram-v2
 ## 4. Step-by-step workflow
 
 1. **Platform Support** (or an elevated **Platform Super Admin**) confirms the three identity checks (call-back to a number on record, a sponsor admin or owner of the same company, ID), picks a reason, describes what was verified, gives a ticket and names a second super admin → the server checks the subject is still an admin/owner, the named approver is a super admin other than the requester and the subject, and no reset is pending → request recorded; the named approver gets an in-app notice
-2. **The named Platform Super Admin**, elevated, approves with a reason → the server re-checks the person is still an admin or owner of that company → the reset is recorded in the platform and company logs, their authenticators and recovery codes are removed and every session ends → the person gets an in-app notice and an email and enrols again at next sign-in
+2. **The named Platform Super Admin**, elevated, approves with a reason → the server re-checks the person is still an admin or owner of that company → the reset is recorded in the platform and company logs, their authenticators, passkeys and recovery codes are removed and every session ends → the person gets an in-app notice and an email and enrols again at next sign-in
 
 ## 5. Permissions
 
@@ -88,7 +88,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Withdraw own request * | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Requester only, while pending; the production screen calls the platform route, which needs a live elevation. · Platform Support: Requester only, while pending; the server's MFA withdraw route allows it without elevation, but the production screen calls the elevated platform route instead, so support is refused there (see gaps). |
-| Apply the reset (effects on approval) * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Happens only inside the named approver's approval: authenticators and recovery codes removed, all sessions ended, person and company log told. |
+| Apply the reset (effects on approval) * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Happens only inside the named approver's approval: authenticators, passkeys and recovery codes removed, all sessions ended, person and company log told. |
 
 ## 6. Approval and segregation of duties
 
@@ -146,7 +146,7 @@ Only the named second approver: an active platform super admin chosen at request
 
 **What happens to the account?**
 
-On approval: the person's authenticators (Supabase) and recovery codes are removed and every session in every company ends; they get an in-app notice and an email and must enrol a new authenticator at their next sign-in. The platform log and the company's own log record mfa.reset.approved. Password and memberships are unchanged.
+On approval: the person's authenticators (Supabase), passkeys and recovery codes are removed and every session in every company ends; they get an in-app notice and an email and must enrol a new authenticator at their next sign-in. The platform log and the company's own log record mfa.reset.approved. Password and memberships are unchanged.
 
 **Can company admins reset MFA?**
 

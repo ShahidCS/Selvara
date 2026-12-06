@@ -8,7 +8,7 @@
 
 ## 1. Purpose
 
-The signed-in person's own page. WS9 (owner decision D12): one list of what is waiting for them, served by GET ws/data/actionable and read by the header, the summary cards, My tasks, the header's approvals pill and the sidebar badge: issues assigned to them, their open risk treatment actions, the reviews and approvals they can decide now (also by delegation; each access request on its own), evidence requests assigned to them (WS4) and evidence reviews assigned to them; published policies to acknowledge are a separate count; the badge is both. My tasks is sorted by due date with the overdue first. WS4: a request's own page (/ws/work/ER-n) lets its assignee upload and submit, and its requester reassign or cancel. Two tabs, Tasks and Policies (WS1: account security and delegation moved to Settings › Your account; their old links redirect there). My tasks has a link "Away? Delegate your approvals" for admins and owners. WS6: "Read & acknowledge" opens the policy viewer (the approved version, its owner and approval date); Acknowledge and "Raise a concern" open once the text has been read to its end, and the server records an acknowledgement only for the version and content hash it served to the person. My remarks (Tasks tab) lists the person's remarks and concerns with their status and the owner's answers. Also "Request access" and "Request a new vendor".
+The signed-in person's own page. WS9 (owner decision D12): one list of what is waiting for them, served by GET ws/data/actionable and read by the header, the summary cards, My tasks, the header's approvals pill and the sidebar badge: issues assigned to them, their open risk treatment actions, the reviews and approvals they can decide now (also by delegation; each access request on its own), evidence requests assigned to them (WS4) and evidence reviews assigned to them; published policies to acknowledge are a separate count; the badge is both. My tasks is sorted by due date with the overdue first. WS4: a request's own page (/ws/work/ER-n) lets its assignee upload and submit, and its requester reassign or cancel. Two tabs, Tasks and Policies (WS1: account security and delegation moved to Settings › Your account; their old links redirect there). My tasks has a link "Away? Delegate your approvals" for admins and owners. WS6: "Read & acknowledge" opens the policy viewer (the approved version, its owner and approval date); Acknowledge and "Raise a concern" open once the text has been read to its end, and the server records an acknowledgement only for the version and content hash it served to the person. My remarks (Tasks tab) lists the person's remarks and concerns with their status and the owner's answers. Also "Request access" and "Request a new vendor". Low batch 4b (GAP-028, GAP-045; production): what the person owns in a module their role cannot open has an Update button in My tasks (AI systems also in a Your AI systems card). It opens a dialog to add progress notes, propose an issue's closure (someone else verifies it) or withdraw that proposal, mark their treatment action done, edit their AI system's name, purpose and basis, and triage its signals. Everything else stays with roles that open the module.
 
 ## 2. Key objects and fields
 
@@ -52,6 +52,7 @@ Records here have no lifecycle of their own: nothing moves between states.
 2. **Any of those members** reads a published policy and acknowledges it → the server records the live version with the server's time → `policy.acknowledged`.
 3. **Any of those members** requests a new vendor → stored as a pending vendor request (max 20 waiting per person, one per vendor name) → decided in Vendors.
 4. WS9: **anyone with My Work** opens it: the header, the cards and My tasks read the same list (GET ws/data/actionable); open tasks first by due date, overdue first; policies to acknowledge apart; the sidebar badge and the header pill are the same figures
+5. **The owner of an issue, treatment action or AI system whose role cannot open its module** clicks Update in My tasks → adds a progress note, proposes the issue's closure (verified in Issues by someone else) or withdraws the proposal, marks the action done, or edits the AI system's description and triages its signals → each change is audited with "by the owner from My Work".
 
 ## 5. Permissions
 
@@ -81,12 +82,14 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Acknowledge a published policy * | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: Only the live published version, read first (WS6: the server must have served that exact version and content hash to the person); once per version; user and time from the session and server. A new published version starts a new acknowledgement; earlier ones are kept. · Control, Policy & Risk Owner: As admin. · Risk Analyst: As admin (through POST ws/me/acknowledgements). · Employee: As admin. · External Auditor: Refused: acknowledgement is for the company's own members. |
 | Open an evidence request (WS4) * | ❌ | ❌ | ✅ | ✅ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | Company Admin: Every request of the company (the Evidence library). Phase 4c follow-up: a company admin may cancel an external auditor's engagement-level request whose engagement is no longer live. · Control, Policy & Risk Owner: Same as admin. · Risk Analyst: Only a request assigned to them, with their own uploads only; anything else is 404. · Employee: Same as analyst. · External Auditor: Phase 4c: only the requests they made or (follow-up) joined as a co-requester, in their live scope; their pages are under Evidence (/ws/evidence/ER-n), as they have no My Work. A co-requester may withdraw with a reason; never reassigns or cancels. |
 | See what is waiting (open tasks, policies to acknowledge, badge) * | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: Their own only: one list for the header, the cards, My tasks, the pill and the badge (WS9). An evidence request joined by co-requesters is still one task for its assignee. · Control, Policy & Risk Owner: Same as admin. · Risk Analyst: Same as admin. · Employee: Same as admin. · External Auditor: Refused (403): no My Work. |
+| Update what they own in a module their role cannot open (owner path) * | ❌ | ❌ | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: Refused ("You can open Issues: update it there."): admins open every module and update records there. · Control, Policy & Risk Owner: As admin. · Risk Analyst: Production only (Low batch 4b): an AI system they own (AI governance is closed to them): name, purpose, basis and signal triage. Their issues and treatment actions open in Issues and Risk. · Employee: Production only (Low batch 4b): their issues (progress notes, closure proposal or its withdrawal), treatment actions (notes, done) and AI systems (description, signals). Another person's record answers 404 and an archived system is read-only. · External Auditor: No My Work (403). |
 
 ## 6. Approval and segregation of duties
 
 - My Work lists only decisions the person may take (approvalBlock: not the requester, not a forbidden subject/owner, an approver role, not already voted, not expired). The decision itself runs in each module's route with the same checks and a reason of at least 10 characters; the database refuses a requester's or forbidden person's vote.
 - Decisions by delegation (Your account › Out of office & delegation, see the account module) are listed for the live delegate through the named approver; the decision's own route applies every rule again.
 - Where two approvers are needed the delegate counts as the named approver, never as the second person.
+- The owner path never decides: an issue closure the owner proposes is verified by someone other than the owner and the proposer; marking an action done does not make them the risk's last editor; closing, approving, reopening and reassigning are not possible from My Work.
 
 ## 7. Delete and retention
 
@@ -107,6 +110,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | approval.&lt;kind&gt;.on_behalf | a delegate decides a member MFA reset for the named approver (policies record it in their own history) | actor, time, request, on behalf of (the entry's on_behalf_of: the delegator's user id, shown by name in the audit log) |
 | policy.acknowledged | policy acknowledged | actor, time, policy id and version |
 | vendor.requested | vendor request created | actor, time, vendor name and tier |
+| issue.progress.noted, issue.closure.proposed / withdrawn, risk.action.noted / done, ai.updated, ai.signal.* | the owner path (Low batch 4b) | actor, time, record id, the note or reason, ending "; by the owner from My Work" |
 
 ## 10. Edge cases
 
@@ -143,6 +147,7 @@ The public demonstration runs on synthetic data in the browser. Where it differs
 - The demonstration shows seeded reviews and remarks; production shows server-computed items.
 - WS6: in the demonstration the record of what was shown to whom, the remarks and concerns and the private decision drafts live in browser memory and compare people by name; production stores them on the server (ws_records) and compares user ids.
 - Demo vendor requests live in browser memory and compare people by name; production stores them and compares user ids.
+- The demonstration has no owner path (Low batch 4b): items in modules the role cannot open are listed without Update, and there is no Your AI systems card.
 
 ## Known gaps
 

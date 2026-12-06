@@ -98,12 +98,12 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 
 | Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Employee | Auditor | Vendor | Viewer | Notes / conditions |
 |---|---|---|---|---|---|---|---|---|---|---|
-| View (list) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (wsRoute: platform sessions have no company). A support session reads only a company's members, sign-in setting and audit log, never this module. · Platform Support: Same as Platform Super Admin: no workspace module access; a support session does not open this module. · Risk Analyst: Not in the module (ROLE_MODS), even when they are an AI system's owner. · Employee: Not in the module, even when they are an AI system's owner. |
+| View (list) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (wsRoute: platform sessions have no company). A support session reads only a company's members, sign-in setting and audit log, never this module. · Platform Support: Same as Platform Super Admin: no workspace module access; a support session does not open this module. · Risk Analyst: Not in the module (ROLE_MODS), even when they are an AI system's owner; in production the systems they own are listed in My Work (Your AI systems, Low batch 4b). · Employee: As Risk Analyst. |
 | View (detail) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
-| Create | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Register a system (owner: any active member; default themselves); starts In review with no class. The AI Assistant registers itself (System) when AI is turned on. |
-| Edit | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Name, purpose, basis, evidence link, bias test, oversight; not when archived. The code also lets the AI system's owner (by member id) change it, but only admins and owners can open the module, so that exception never applies. · Control, Policy & Risk Owner: As Company Admin. |
+| Create | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Register a system (owner: an active member whose role opens AI governance or My Work, so never a vendor, auditor or viewer account; default themselves); starts In review with no class. The AI Assistant registers itself (System) when AI is turned on. |
+| Edit | ❌ | ❌ | ✅ | ✅ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: Name, purpose, basis, evidence link, bias test, oversight; not when archived. The code also lets the system's owner (by member id) use these routes, but only admins and owners open the module, so that exception does not apply. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: Production only (Low batch 4b): a system they own that is not archived, from My Work: name, purpose and basis (audited ai.updated "; by the owner from My Work"). · Employee: As Risk Analyst. |
 | Edit after approval | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: An Approved system is edited directly (no re-review); an approved impact assessment is kept as a version and a new draft starts; a new classification draft can be confirmed. · Control, Policy & Risk Owner: As Company Admin. |
-| Assign / reassign | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: To any active member (no role check); the new owner is told; no approval. · Control, Policy & Risk Owner: As Company Admin. |
+| Assign / reassign | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: To an active member whose role opens AI governance or My Work (not a vendor, auditor or viewer account); the new owner is told; no approval. · Control, Policy & Risk Owner: As Company Admin. |
 | Submit for review | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Submit a recorded impact assessment (with a summary) that is not already submitted or approved; or start a new review of an Approved system with a reason of 10+ characters. · Control, Policy & Risk Owner: As Company Admin. |
 | Approve | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Confirm a classification (not the drafter, not the system owner); approve an impact assessment (not submitter, author or system owner); complete a review (not the registrant or system owner; class confirmed; approved assessment for High-risk or High tier; not Prohibited; bias not failing); approve a guardrail change or archiving (not the requester or system owner; reason; 24 h). · Control, Policy & Risk Owner: As Company Admin. |
 | Reject / return | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Return an impact assessment (same people rules, reason of 10+ characters, submitter told); reject a guardrail or archive request (not requester or system owner, reason). · Control, Policy & Risk Owner: As Company Admin. |
@@ -114,12 +114,12 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Soft delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Company Admin: Archive is the end state; only discovered (shadow) AI entries are dismissed (see extra action). |
 | Hard delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Change owner | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Direct, no approval; any active member; ai.owner.assigned is logged. The outgoing owner stays excluded from the decisions open at that moment (classification draft, impact assessment, review). · Control, Policy & Risk Owner: As Company Admin. |
+| Change owner | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Direct, no approval; an active member whose role opens AI governance or My Work; ai.owner.assigned is logged. The outgoing owner stays excluded from the decisions open at that moment (classification draft, impact assessment, review). · Control, Policy & Risk Owner: As Company Admin. |
 | Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Draft EU AI Act classification * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: A proposal only; the class, tier and guardrail in force change when someone else confirms. |
 | Request guardrail change * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Must meet the class minimum (Prohibited: Blocked; High-risk: Restricted); one pending at a time; applied when a second admin or owner approves. · Control, Policy & Risk Owner: As Company Admin. |
-| Triage a signal (raise risk or issue, dismiss) * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: The risk or issue is owned by the AI system's owner; dismissing needs a reason of 10+ characters. |
+| Triage a signal (raise risk or issue, dismiss) * | ❌ | ❌ | ✅ | ✅ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: The risk or issue is owned by the AI system's owner, so it is refused when the owner's role cannot work on it ("change the system's owner first"); dismissing needs a reason of 10+ characters. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: Production only (Low batch 4b): a system they own that is not archived, from My Work; the same rules (audited with "; by the owner from My Work"). · Employee: As Risk Analyst. |
 | Dismiss discovered AI * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Reason of 10+ characters; remembered so a sync does not bring it back. |
 | Log bias test or oversight measures * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
 | View activity * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). |
@@ -158,6 +158,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | ai.impact_assessment.recorded / submitted / approved / returned | assessment | actor, time, version, status, reason |
 | ai.guardrail.change_requested / approved, ai.archive.requested / approved, approval.ai.*, ai.guardrail.applied, ai.archive.applied | four-eyes | actor, time, from and to, approvers, requester, reason |
 | ai.review.started / completed, ai.bias_test.logged, ai.oversight.updated, ai.signal.risk_raised / issue_raised / dismissed, ai.shadow.registered / dismissed | lifecycle and triage | actor, time, system, reason or reference |
+| ai.updated, ai.signal.risk_raised / issue_raised / dismissed (owner path) | the system's owner, from My Work (Low batch 4b) | as above, ending "; by the owner from My Work" |
 
 ## 10. Edge cases
 
@@ -190,6 +191,7 @@ The public demonstration runs on synthetic data in the browser. Where it differs
 - Demo lets a Risk Analyst register and dismiss (the button allows analyst when not in production), although analysts cannot open the module.
 - Demo writes AI decisions with names; production compares user ids and writes the company audit log (category AI governance).
 - Demo shows invented signals and discovered AI; production starts empty (signals from the AI Assistant's PII blocker only).
+- The demonstration has no owner path: My Work shows no AI systems. In production (Low batch 4b) an owner whose role cannot open AI governance edits the description and triages signals from My Work.
 
 ## Known gaps
 
@@ -199,5 +201,5 @@ From the [gap report](../../rbac-gap-report.md):
 |---|---|---|---|
 | GAP-043 | Medium | Fixed in v0.4.7 (#162) | System-owner exclusion can be removed by reassigning ownership |
 | GAP-044 | Low | Fixed in Unreleased (Low batch 5b: test result times, AI reclassification, policy acknowledgement counts) | Reclassification after approval keeps the system Approved |
-| GAP-045 | Low | Open | System-owner rule is unreachable and owners need not hold a usable role |
+| GAP-045 | Low | Fixed in Unreleased (Low batch 4b: owners update what they own from My Work) | System-owner rule is unreachable and owners need not hold a usable role |
 | GAP-046 | Low | Fixed in phase 3a (WS3) | AI inventory export is not audit-logged |

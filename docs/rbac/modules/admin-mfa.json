@@ -30,7 +30,7 @@
     },
     {
       "name": "Approved",
-      "meaning": "Reset applied: authenticators and recovery codes removed, all sessions ended, person told."
+      "meaning": "Reset applied: authenticators, passkeys and recovery codes removed, all sessions ended, person told."
     },
     {
       "name": "Rejected",
@@ -79,7 +79,7 @@
   ],
   "steps": [
     "**Platform Support** (or an elevated **Platform Super Admin**) confirms the three identity checks (call-back to a number on record, a sponsor admin or owner of the same company, ID), picks a reason, describes what was verified, gives a ticket and names a second super admin → the server checks the subject is still an admin/owner, the named approver is a super admin other than the requester and the subject, and no reset is pending → request recorded; the named approver gets an in-app notice",
-    "**The named Platform Super Admin**, elevated, approves with a reason → the server re-checks the person is still an admin or owner of that company → the reset is recorded in the platform and company logs, their authenticators and recovery codes are removed and every session ends → the person gets an in-app notice and an email and enrols again at next sign-in"
+    "**The named Platform Super Admin**, elevated, approves with a reason → the server re-checks the person is still an admin or owner of that company → the reset is recorded in the platform and company logs, their authenticators, passkeys and recovery codes are removed and every session ends → the person gets an in-app notice and an email and enrols again at next sign-in"
   ],
   "sod": [
     "Requester (support, or elevated super) != named approver (a platform super admin) != subject; nobody resets their own MFA.",
@@ -166,7 +166,7 @@
     },
     {
       "q": "What happens to the account?",
-      "a": "On approval: the person's authenticators (Supabase) and recovery codes are removed and every session in every company ends; they get an in-app notice and an email and must enrol a new authenticator at their next sign-in. The platform log and the company's own log record mfa.reset.approved. Password and memberships are unchanged."
+      "a": "On approval: the person's authenticators (Supabase), passkeys and recovery codes are removed and every session in every company ends; they get an in-app notice and an email and must enrol a new authenticator at their next sign-in. The platform log and the company's own log record mfa.reset.approved. Password and memberships are unchanged."
     },
     {
       "q": "Can company admins reset MFA?",
@@ -779,12 +779,12 @@
         "viewer": "N"
       },
       "notes": {
-        "super": "Happens only inside the named approver's approval: authenticators and recovery codes removed, all sessions ended, person and company log told."
+        "super": "Happens only inside the named approver's approval: authenticators, passkeys and recovery codes removed, all sessions ended, person and company log told."
       },
       "sources": [
         {
           "file": "front-end/src/server/admin8.ts",
-          "find": "await d.auth.resetMfa(uid); await d.store.replaceRecovery(uid, []);",
+          "find": "await d.auth.resetMfa(uid); await removePasskeysOnReset(d, uid, checked.keepPasskeys === true); await d.store.replaceRecovery(uid, []);",
           "what": "effects"
         },
         {

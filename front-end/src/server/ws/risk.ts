@@ -18,6 +18,7 @@ import type { Deps } from "../types";
 import { liveEngagements, sharedSnapshotsOf, type Audit } from "./audits";
 import { approvalsView, invalid, memberIn, membersOf, missing, modAllowed, namesOf, ok, refuse, str, sweepApprovals, sweepDue, txt, wsRoute, type Member, type WsHelpers } from "./common";
 import { WsConflict, type Actor, type Rec, type WsTx } from "./store";
+import type { ProgressNote } from "./issues";
 
 /** A member who may own risk work: someone whose role opens the risk register or My Work (never a vendor or viewer account). */
 export async function workOwner(d: Deps, a: Actor, v: { id?: unknown; name?: unknown }, mod: string, fallbackSelf = true) {
@@ -31,7 +32,8 @@ export function workOwnerIn(ms: readonly Member[], a: Actor, v: { id?: unknown; 
   return m;
 }
 
-export interface RiskAction { text: string; owner: string; ownerId?: string; due: string; done: boolean; cancelled?: boolean; cancelReason?: string; at?: string }
+/** `notes` (GAP-028): progress notes the action's owner adds from My Work when their role cannot open Risk (newest last). */
+export interface RiskAction { text: string; owner: string; ownerId?: string; due: string; done: boolean; cancelled?: boolean; cancelReason?: string; at?: string; notes?: ProgressNote[] }
 export interface Acceptance {
   by: string; at: string; until: string; note: string; comp: string; recordedBy: string; recordedById: string; score: number;
   board?: { ref: string; date: string; body: string; minutes: string; verifiedBy?: string; verifiedById?: string; verifiedAt?: string; approvalId?: string };
@@ -72,6 +74,34 @@ async function load(t: WsTx, id: string): Promise<Rec<Risk>> { return (await t.g
 const log = (t: WsTx, r: Risk, a: string, system = false) => { (r.history ??= []).push({ ts: isoDayOf(t.now), by: system ? "System" : t.actor.name, a: a.slice(0, 500) }); };
 const touch = (t: WsTx, r: Risk) => { r.lastEditedBy = t.actor.name; r.lastEditedById = t.actor.id; };
 const save = (t: WsTx, rec: Rec<Risk>) => t.update("risk", rec.id, rec.data, rec.version);
+/** Marks every action's completion day once the last open one is done or cancelled, with a line in the history. */
+const allDoneCheck = (t: WsTx, r: Risk) => { if (r.actions.every((x) => x.done || x.cancelled)) { r.actions.forEach((x) => { x.at ??= isoDayOf(t.now); }); log(t, r, "All treatment actions complete; exposure at residual"); } };
+export const ACTION_NOTES_MAX = 100;
+/** The open treatment action `n` of a risk that is not closed, for the owner path (GAP-028). */
+export function openActionOf(r: Risk, n: unknown): RiskAction {
+  refuse(riskClosedBlock(r.status));
+  const i = Number(n); const a = Number.isInteger(i) && i >= 0 ? r.actions?.[i] : undefined; if (!a) return missing("Action");
+  if (a.cancelled) invalid("This action was cancelled.");
+  if (a.done) invalid("This action is already done.");
+  return a;
+}
+/** GAP-028: the action's owner marks it done from My Work. Unlike the register's tick it does not make them the risk's last editor (that
+ *  would let the real last editor approve their own changes), and it is never undone here: reopening stays with the roles that open Risk. */
+export async function actionDoneIn(t: WsTx, rec: Rec<Risk>, n: unknown, via: string) {
+  const r = rec.data; const a = openActionOf(r, n);
+  a.done = true; log(t, r, `Action done: ${a.text} (${via})`); allDoneCheck(t, r);
+  await save(t, rec); await t.audit("risk.action.done", `${r.id}: ${a.text}; ${via}`, "Risk");
+  return a;
+}
+/** GAP-028: a progress note on the action (1 to 1,000 characters), kept on the action, in the risk's history and in the audit log. */
+export async function actionNoteIn(t: WsTx, rec: Rec<Risk>, n: unknown, textIn: unknown, via: string) {
+  const r = rec.data; const a = openActionOf(r, n); const text = txt(textIn, 1000); if (!text) invalid("Write the progress note.");
+  if ((a.notes ??= []).length >= ACTION_NOTES_MAX) invalid(`An action can have at most ${ACTION_NOTES_MAX} progress notes.`);
+  a.notes.push({ at: t.now, by: t.actor.name, byId: t.actor.id, text });
+  log(t, r, `Progress on "${a.text.slice(0, 80)}": ${text}`);
+  await save(t, rec); await t.audit("risk.action.noted", `${r.id}: ${a.text.slice(0, 80)}: ${text.slice(0, 200)}; ${via}`, "Risk");
+  return a;
+}
 
 /** GAP-030: a material change to an approved risk sends its review back to Draft and clears the approver, in the history and the log. */
 export async function reviewReset(t: WsTx, r: Risk, what: string): Promise<boolean> {
@@ -192,18 +222,28 @@ export async function createRiskIn(t: WsTx, f: { title: string; desc: string; ca
   return risk;
 }
 
+/** Why an imported owner was not set (GAP-035): shown in the import's entry and by the screen. */
+export const NO_OWNER_WHY = "not one member of that name whose role can work on risks";
 /** Applies an import's rows (re-validated on the server) as `editor`. Existing ids update, others are new; an import never sets a status.
  *  `updates` false (an import applied at once, without the `risk.import` approval): a row whose risk exists by now refuses the whole import,
  *  so an update is never applied without its second admin (paging phase 1a; deny by default). */
-async function applyRows(t: WsTx, rows: ImportRow[], fileName: string, editor: { id: string; name: string }, members: { id: string; name: string }[], updates: boolean) {
-  let nNew = 0, nUpd = 0, nClosed = 0; const today = isoDayOf(t.now); const added = new Set<string>(); // risks this import created (a later row may repeat one)
-  const ownerOf = (name: string) => { const hits = members.filter((m) => m.name.toLowerCase() === name.toLowerCase()); return hits.length === 1 ? hits[0] : null; };
+async function applyRows(t: WsTx, rows: ImportRow[], fileName: string, editor: { id: string; name: string }, members: readonly Member[], updates: boolean) {
+  let nNew = 0, nUpd = 0, nClosed = 0, nNoOwner = 0; const today = isoDayOf(t.now); const added = new Set<string>(); // risks this import created (a later row may repeat one)
+  // GAP-035: an owner named in the file must be the only member of that name, and their role must open Risk or My Work (workOwnerIn's rule,
+  // as when a risk is created). Otherwise the owner is not set: a new risk is Unassigned, an updated one keeps its owner, and the row counts.
+  const ownerOf = (name: string) => {
+    if (name.toLowerCase() === "unassigned") return null; // the file names nobody
+    const hits = members.filter((m) => m.name.toLowerCase() === name.toLowerCase()); const m = hits.length === 1 ? hits[0] : null;
+    if (m && (modAllowed(m.role, "risk") || modAllowed(m.role, "work"))) return { id: m.id, name: m.name };
+    nNoOwner++; return null;
+  };
   for (const a of rows) {
     const rec = a.id ? await t.get<Risk>("risk", a.id) : null;
     if (rec && !updates && !added.has(rec.id)) throw new WsConflict("The register changed while the file was imported. Import it again.");
     if (rec) {
-      const r = rec.data; const o = a.owner ? ownerOf(a.owner) : null;
+      const r = rec.data;
       if (riskClosedBlock(r.status)) { nClosed++; continue; } // GAP-030: a closed risk is final, an import leaves it as it is
+      const o = a.owner ? ownerOf(a.owner) : null;
       r.title = a.title; r.cat = a.cat; r.l = a.l; r.i = a.i; r.rl = a.rl; r.ri = a.ri; r.cl = Math.max(a.rl, a.l - 1); r.ci = Math.max(a.ri, a.i - 1);
       if (o) { r.owner = o.name; r.ownerId = o.id; }
       if (r.status !== "Accepted") r.treat = a.treat;
@@ -226,8 +266,8 @@ async function applyRows(t: WsTx, rows: ImportRow[], fileName: string, editor: {
       await t.insert("risk", id, r); added.add(id); nNew++;
     }
   }
-  await t.audit("risk.register.imported", `${nNew} new, ${nUpd} updated (${fileName})${nClosed ? `; ${nClosed} closed risk${nClosed === 1 ? "" : "s"} left unchanged` : ""}`, "Risk");
-  return { nNew, nUpd, ...(nClosed ? { nClosed } : {}) };
+  await t.audit("risk.register.imported", `${nNew} new, ${nUpd} updated (${fileName})${nClosed ? `; ${nClosed} closed risk${nClosed === 1 ? "" : "s"} left unchanged` : ""}${nNoOwner ? `; ${nNoOwner} owner${nNoOwner === 1 ? "" : "s"} not set (${NO_OWNER_WHY})` : ""}`, "Risk");
+  return { nNew, nUpd, ...(nClosed ? { nClosed } : {}), ...(nNoOwner ? { nNoOwner } : {}) };
 }
 /** One imported row, checked again: lengths, enums, 1..5 scores, a real date, a valid id. */
 function cleanRow(x: Record<string, unknown>): ImportRow | null {
@@ -344,8 +384,7 @@ export function riskRoutes(h: WsHelpers) {
   const toggleAct = edit(async (_d, t, rec, _b, p) => {
     const r = rec.data; const a = actionAt(r, p);
     if (a.cancelled) invalid("This action was cancelled.");
-    a.done = !a.done; touch(t, r);
-    if (r.actions.every((x) => x.done || x.cancelled)) { r.actions.forEach((x) => { x.at ??= isoDayOf(t.now); }); log(t, r, "All treatment actions complete; exposure at residual"); }
+    a.done = !a.done; touch(t, r); allDoneCheck(t, r);
     await save(t, rec); await t.audit(`risk.action.${a.done ? "done" : "reopened"}`, `${r.id}: ${a.text}`, "Risk");
     return { done: a.done, text: a.text };
   });
@@ -552,7 +591,7 @@ export function riskRoutes(h: WsHelpers) {
     if (!raw.length) invalid("There are no rows to import.");
     if (raw.length > RISK_IMPORT_MAX_ROWS) invalid(`At most ${RISK_IMPORT_MAX_ROWS} rows can be imported at once.`);
     const rows = raw.map((x) => (x && typeof x === "object" ? cleanRow(x) : null)).filter((x): x is ImportRow => !!x);
-    const ms = (await membersOf(d, c.actor)).map((m) => ({ id: m.id, name: m.name }));
+    const ms = await membersOf(d, c.actor); // with their roles (GAP-035), read before the unit of work (connGuard.ts)
     return tx(d, c, async (t) => {
       // paging phase 1a: the rows' own ids are looked up (every risk of the company, not the first 5,000 of a list), so an update to any
       // existing risk is counted and waits for the second admin
@@ -572,7 +611,7 @@ export function riskRoutes(h: WsHelpers) {
   const impDecide = wsRoute(h, "risk", async (d, r, c) => {
     const me = c.actor; const decision = str(r.path[3], 10);
     if (!["approve", "reject", "withdraw"].includes(decision)) missing("Action");
-    const ms = (await membersOf(d, me)).map((m) => ({ id: m.id, name: m.name }));
+    const ms = await membersOf(d, me); // the roles as they are when the rows are applied (GAP-035)
     return tx(d, c, async (t) => {
       await sweepRisk(t);
       const a = (await t.approval(str(r.path[2], 60), ["risk.import"])) ?? missing("Request");

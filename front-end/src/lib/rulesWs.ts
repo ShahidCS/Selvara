@@ -468,6 +468,9 @@ export function certStateOf(c: { expires: string; waived?: boolean }, today: str
 }
 /** Questionnaire work (import, answer, submit for review) and answer verification. */
 export const questionnaireWorkBlock = (role: string) => roleBlock(role, "questionnaire work", "admin", "owner", "employee");
+/** GAP-057: a vendor questionnaire sent to a member is read and answered by its contact while their role is still Vendor (a contact moved to
+ *  another role, such as Employee, which also opens Questionnaires, no longer can). */
+export const vendorAnswerBlock = (role: string) => roleBlock(role, "answering a vendor questionnaire", "vendor");
 export const answerVerifyBlock = (role: string, isAuthorOrEditor: boolean) =>
   (["admin", "owner"].includes(role) ? null : "Only admin or owner can verify answers (verified answers feed the public chatbot).")
   || (isAuthorOrEditor ? "Segregation of duties: you wrote or edited this answer, so a different admin or owner must verify it." : null);
@@ -494,6 +497,9 @@ export const assistantDecideBlock = (role: string, what: string): string | null 
 export const SERVER_KINDS = ["control.exception", "evidence.delete", "policy.emergency", "mfa-reset-member", "offboard", "access-request", "risk.board-evidence", "risk.import", "issue.close", "report.distribution",
   "vendor.request.critical", "vendor.gate", "vendor.tier", "vendor.waiver", "vendor.portal.mfa-reset", "trust.publish", "trust.public-page", "trust.section-controls", "q.send",
   "ai.guardrail", "ai.archive", "ai.enable", "ai.mask", "assistant.agent.enable", "assistant.agent.autonomy", "assistant.agent.recertify", "assistant.mcp.grant", "api.key", "api.webhook", "integration.connect", /* WS3 */ "export.permission.widen", /* phase 3c-1 */ "export.stepup.relax", /* phase 3c-1c */ "export.secret.unblock", /* GAP-072 */ "ropa.version", "ropa.retire"];
+/** GAP-028/GAP-045 (Low batch 4b): the owner path from My Work is for an owner whose role cannot open the module; anyone who can open it
+ *  updates the record there, with that module's rules. */
+export const ownerPathBlock = (opensModule: boolean, where: string): string | null => (opensModule ? `You can open ${where}: update it there.` : null);
 
 /** GAP-044: the EU AI Act classes by what they ask of a system (the obligations the AI page lists grow with each step). */
 export const AI_CLASS_WEIGHT: Readonly<Record<string, number>> = { "Minimal risk": 0, "Limited risk": 1, "High-risk": 2, Prohibited: 3 };

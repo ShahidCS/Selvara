@@ -1,15 +1,16 @@
 /* Server-only. The production authentication API (contract: docs/security/CONTROLS.md). Every rule the demonstration build shows in the browser is
    enforced here: generic errors, account lockout presets, network blocking (24 hours at most), the proof-of-work challenge, address reputation,
-   trusted office networks, TOTP through Supabase Auth, recovery codes, passkeys for platform super admins, sessions (HttpOnly cookie, idle and
-   absolute limits), re-authentication, password reset with the second factor, requests to join with admin approval, owner alerts and an
-   append-only audit log. Since slice 2a (docs/architecture/BACKEND_FOUNDATION.md) a session belongs to one company and the person's role comes
-   from their membership there (or from platform staff), checked again on every request; join requests, lockout settings and the member list are
-   per company. Handlers take a plain request and return a plain response, so they are tested without a network. */
+   trusted office networks, TOTP through Supabase Auth, recovery codes, passkeys (required for platform super admins, an alternative to the
+   code for everyone else), sessions (HttpOnly cookie, idle and absolute limits), re-authentication, password reset with the second factor,
+   requests to join with admin approval, owner alerts and an append-only audit log. Since slice 2a (docs/architecture/BACKEND_FOUNDATION.md)
+   a session belongs to one company and the person's role comes from their membership there (or from platform staff), checked again on every
+   request; join requests, lockout settings and the member list are per company. Handlers take a plain request and return a plain response,
+   so they are tested without a network. */
 import { scalarText } from "@/server/text";
 import { sendMail } from "./mail";
 import { vendorPortalRoutes } from "./vendorportal";
 import { trustPublicRoutes } from "./trustpublic";
-import { appLabel, CHALLENGE, CUSTOM_BOUNDS, LOCKOUT, MFA, REAUTH_MS, RESET, type LockoutRule } from "@/lib/accountSecurity";
+import { appLabel, CHALLENGE, CUSTOM_BOUNDS, LOCKOUT, MFA, PASSKEY_NEEDS_APP, REAUTH_MS, RESET, type LockoutRule } from "@/lib/accountSecurity";
 import { checkPassword, POLICY } from "@/lib/credentials";
 import { IP_POLICY, LEVEL_LABEL, REPUTATION } from "@/lib/ipGuard";
 import { netCovers, trustedNetBlock, TRUSTED_NETS_MAX } from "@/lib/trustedNets";
@@ -176,7 +177,9 @@ async function challengeOk(d: Deps, c: unknown): Promise<boolean> {
 }
 
 /* ---------- sessions ---------- */
-interface Ticket { userId: string; email: string; access: string; refresh: string; method: "totp" | "enroll" | "passkey"; factorId?: string; challenge?: string; register?: boolean; tries: number; alerted?: boolean; expires: number }
+/** `orPasskey` (GAP-076): a person who is not a platform super admin and has a passkey may give it instead of the authenticator code; the
+ *  ticket then also holds a challenge for it. It is never set for a super admin, whose passkey is required and comes first. */
+interface Ticket { userId: string; email: string; access: string; refresh: string; method: "totp" | "enroll" | "passkey"; factorId?: string; challenge?: string; register?: boolean; orPasskey?: boolean; tries: number; alerted?: boolean; expires: number }
 async function loadTicket(d: Deps, id: unknown): Promise<Ticket | null> {
   if (typeof id !== "string" || id.length > 100) return null;
   const raw = await d.store.kvGet<string>("ticket", id); if (!raw) return null;
@@ -244,8 +247,13 @@ const signIn: H = async (d, r) => {
   }
   const factor = await d.auth.verifiedTotpFactor(res);
   if (!factor) { const en = await d.auth.enrollTotp(res, appLabel("", 0)); t.method = "enroll"; t.factorId = en.factorId; await saveTicket(d, tid, t); return ok({ step: "enroll", ticket: tid, secret: en.secret, uri: en.uri }); }
-  t.factorId = factor; await saveTicket(d, tid, t);
-  return ok({ step: "mfa", ticket: tid, method: "totp" });
+  t.factorId = factor;
+  // GAP-076 (owner's decision "Either one"): a passkey, when the person has added one, or the authenticator code completes the second step.
+  // The authenticator app stays required (enrolment above, and Your account refuses removing the last one), with its recovery codes.
+  const keys = await d.store.passkeysOf(p.id);
+  if (keys.length) { t.orPasskey = true; t.challenge = randomId(32); }
+  await saveTicket(d, tid, t);
+  return ok({ step: "mfa", ticket: tid, method: "totp", ...(keys.length ? { passkey: { challenge: t.challenge, rpId: d.site.rpId, allow: keys.map((k) => k.id) } } : {}) });
 };
 async function wrongSecond(d: Deps, r: Req, tid: string, t: Ticket): Promise<Res> {
   t.tries += 1; logSecurityEvent({ event: "auth.second-step.failed", ip: r.ip, userId: t.userId }, d.now());
@@ -288,7 +296,9 @@ async function redeemRecovery(d: Deps, userId: string, code: string): Promise<nu
   return -1;
 }
 const passkeyStep: H = async (d, r) => {
-  const tid = s(r.body.ticket, 100); const t = await loadTicket(d, tid); if (!t || t.method !== "passkey" || !t.challenge) return err(400, "This sign-in has expired. Start again.");
+  const tid = s(r.body.ticket, 100); const t = await loadTicket(d, tid);
+  // a super admin's passkey step, or (GAP-076) a member's code step that offered a passkey instead; never after a super admin's passkey
+  if (!t || !t.challenge || !(t.method === "passkey" || (t.method === "totp" && t.orPasskey))) return err(400, "This sign-in has expired. Start again.");
   if (await blocked(d, r.ip, await trustedFor(d, r.ip, t.userId))) return err(403, BLOCKED_MSG);
   const reg = r.body.register as { id: string; publicKey: string; clientDataJSON: string } | undefined;
   const as = r.body.assertion as { id: string; authenticatorData: string; clientDataJSON: string; signature: string } | undefined;
@@ -304,6 +314,7 @@ const passkeyStep: H = async (d, r) => {
   const count = await verifyAssertion(as, { ...key }, { challenge: t.challenge, origin: d.site.origin, rpId: d.site.rpId });
   if (count === null) return wrongSecond(d, r, tid, t);
   await d.store.updatePasskey(key.id, { signCount: count });
+  if (t.orPasskey) { t.method = "passkey"; return finish(d, r, tid, t); } // GAP-076: instead of the code, so nothing follows
   return afterPasskey(d, r, tid, t);
 };
 /** A platform super admin who also added an authenticator app gives its code after the passkey: an extra step, never instead of the passkey. */
@@ -619,13 +630,16 @@ const revokeOthers = signed(async (d, r, { s: me, p, a }) => {
   if (n) await notify(d, p.id, `${n} other session${n === 1 ? " was" : "s were"} signed out from ${device(r)}.`);
   await audit(d, r, actorOf(p, a), "session.others.revoked", `${n} other session${n === 1 ? "" : "s"} signed out · from ${device(r)}`); return ok(n);
 });
-const passkeyOptions = signed(async (d, r, { s: me, p }) => {
+const passkeyOptions = signed(async (d, r, { s: me, p, a }) => {
   if (!(await recentAuth(d, me))) return err(403, "Confirm your password first.");
+  // GAP-076: for everyone but a platform super admin a passkey is an alternative to the authenticator app, never a replacement for it
+  if (!isSuper(a) && !(await d.auth.listTotp(p.id)).length) return err(409, PASSKEY_NEEDS_APP);
   const challenge = randomId(32); await d.store.kvSet("pkadd", me.idHash, challenge, 5 * MIN);
   return ok({ challenge, rpId: d.site.rpId, exclude: (await d.store.passkeysOf(p.id)).map((k) => k.id), email: p.email, name: p.person });
 });
 const passkeyAdd = signed(async (d, r, { s: me, p, a }) => {
   const challenge = await d.store.kvGet<string>("pkadd", me.idHash); await d.store.kvDel("pkadd", me.idHash);
+  if (challenge && !isSuper(a) && !(await d.auth.listTotp(p.id)).length) return err(409, PASSKEY_NEEDS_APP);
   if (!challenge || !checkRegistration(s(r.body.clientDataJSON, 4096), { challenge, origin: d.site.origin })) return err(400, "That passkey could not be verified.");
   await d.store.insertPasskey({ id: s(r.body.id, 512), userId: p.id, publicKey: s(r.body.publicKey, 1024), signCount: 0, createdAt: d.now(), label: device(r) });
   await notify(d, p.id, `A passkey was added to your account (${device(r)}).`); await audit(d, r, actorOf(p, a), "auth.passkey.added", `Passkey added · ${device(r)}`); return ok();

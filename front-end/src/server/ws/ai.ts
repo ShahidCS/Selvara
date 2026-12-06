@@ -18,9 +18,9 @@ import { aiObligationsRaised, aiReviewAgain, isoDayOf, roleBlock } from "@/lib/r
 import type { ApprovalRow } from "../directory";
 import type { Deps } from "../types";
 import { registerFourEyes, pendingOf } from "./foureyes";
-import { approvalsView, invalid, memberIn, memberRef, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type Member, type WsHelpers } from "./common";
+import { approvalsView, invalid, membersOf, missing, modAllowed, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type Member, type WsHelpers } from "./common";
 import { createIssueIn } from "./issues";
-import { createRiskIn } from "./risk";
+import { createRiskIn, workOwner, workOwnerIn } from "./risk";
 import { WsConflict, type Actor, type Rec, type WsTx } from "./store";
 
 export const AI_TIERS = ["High", "Medium", "Low"];
@@ -147,6 +147,39 @@ registerFourEyes("ai.archive", { mod: "ai", apply: async (_d, t, ap: ApprovalRow
   await t.audit("ai.archive.approved", `${a.id} ${a.name} (approved by ${by}; requested by ${ap.requestedByName})`, CAT);
 } });
 
+/** The description fields of a system (name, purpose, basis): the module's edit, and its owner from My Work (GAP-045, `via`). */
+export async function aiDescribeIn(t: WsTx, rec: Rec<AiSystem>, b: Record<string, unknown>, via?: string) {
+  const a = rec.data; const old = a.name;
+  a.name = txt(b.name, 120) || a.name; a.purpose = txt(b.purpose, 200); a.basis = txt(b.basis, 200);
+  await t.update("ai-system", rec.id, a, rec.version); await t.audit("ai.updated", `${a.id} ${old}${old !== a.name ? ` → ${a.name}` : ""}${via ? `; ${via}` : ""}`, CAT);
+}
+/** Triages an open signal: a draft risk or an issue owned by the system's owner, or dismissed with a reason. The system's owner must be an
+ *  active member whose role can work on what is raised (GAP-045), so a signal never lands on someone who left or cannot open it. `members`:
+ *  read before the unit of work (connGuard.ts). `via`: the owner from My Work. */
+export async function aiTriageIn(t: WsTx, rec: Rec<AiSystem>, sid: unknown, what: unknown, b: Record<string, unknown>, members: readonly Member[], via?: string) {
+  const a = rec.data; const me = t.actor; const s = a.signals.find((x) => x.id === str(sid, 20)) ?? missing("Signal");
+  if (s!.status !== "Open") invalid("This signal was already triaged.");
+  const role = members.find((m) => m.id === a.ownerId)?.role ?? "";
+  const ownerCan = (mod: string) => { if (!modAllowed(role, mod) && !modAllowed(role, "work")) refuse("The system's owner cannot work on this: change the system's owner first."); };
+  const owner = { id: a.ownerId, name: a.owner }; const title = `AI signal: ${s!.text.slice(0, 120)} (${a.name.slice(0, 60)})`; const tail = via ? `; ${via}` : "";
+  if (what === "risk") {
+    ownerCan("risk");
+    const risk = await createRiskIn(t, { title: title.slice(0, 200), desc: `${s!.text}\nRecommended: ${s!.rec}`.slice(0, 1000), cat: "AI", owner, l: 3, i: 3, rl: 2, ri: 2, source: `AI signal ${s!.id} on ${a.id}` });
+    s!.status = "Risk raised"; s!.ref = risk.id;
+    await t.audit("ai.signal.risk_raised", `${a.id} ${a.name}: ${s!.id} → ${risk.id}${tail}`, CAT);
+  } else if (what === "issue") {
+    ownerCan("issues");
+    const issue = await createIssueIn(t, { title: title.slice(0, 200), sev: s!.sev === "Info" ? "Low" : s!.sev === "Alert" ? "High" : "Medium", owner, dueDate: isoDayOf(t.now + 14 * 86400_000), source: `AI signal ${s!.id} on ${a.id}` });
+    s!.status = "Issue raised"; s!.ref = issue.id;
+    await t.audit("ai.signal.issue_raised", `${a.id} ${a.name}: ${s!.id} → ${issue.id}${tail}`, CAT);
+  } else if (what === "dismiss") {
+    const reason = txt(b.reason, 300); if (reason.length < 10) invalid("Give a reason of at least 10 characters.");
+    s!.status = "Dismissed"; s!.reason = reason; s!.by = me.name;
+    await t.audit("ai.signal.dismissed", `${a.id} ${a.name}: ${s!.id}: ${reason}${tail}`, CAT);
+  } else missing("Action");
+  await t.update("ai-system", rec.id, a, rec.version);
+  return { ref: s!.ref ?? "" };
+}
 export function aiRoutes(h: WsHelpers) {
   const tx = <T,>(d: Deps, c: { actor: Actor }, w: (t: WsTx) => Promise<T>) => d.ws.tx(c.actor, d.now(), w);
   const load = async (t: WsTx, id: unknown) => (await t.get<AiSystem>("ai-system", str(id, 20))) ?? missing("AI system");
@@ -174,7 +207,7 @@ export function aiRoutes(h: WsHelpers) {
   const register = wsRoute(h, "ai", async (d, r, c) => {
     refuse(decideBlock(c.actor, "registering an AI system"));
     const name = txt(r.body.name, 120); if (!name) invalid("Give the system a name.");
-    const owner = await memberRef(d, c.actor, { id: r.body.ownerId, name: r.body.owner });
+    const owner = await workOwner(d, c.actor, { id: r.body.ownerId, name: r.body.owner }, "ai"); // GAP-045: a role that opens AI or My Work
     return tx(d, c, async (t) => {
       const shadowId = str(r.body.shadowId, 20); const sh = shadowId ? await t.get<{ found: string; name: string }>("ai-shadow", shadowId) : null;
       const id = `AI-${String(await t.next("ai-system", 0)).padStart(2, "0")}`; const pick = (v: unknown, list: string[], fb: string) => (list.includes(String(v)) ? String(v) : fb);
@@ -203,13 +236,10 @@ export function aiRoutes(h: WsHelpers) {
       return ok(true);
     });
   });
-  const update = edit(async (_d, t, rec, b) => {
-    const a = rec.data; const old = a.name;
-    a.name = txt(b.name, 120) || a.name; a.purpose = txt(b.purpose, 200); a.basis = txt(b.basis, 200);
-    await save(t, rec); await t.audit("ai.updated", `${a.id} ${old}${old !== a.name ? ` → ${a.name}` : ""}`, CAT);
-  });
+  const update = edit(async (_d, t, rec, b) => { await aiDescribeIn(t, rec, b); });
   const owner = edit(async (_d, t, rec, b, _p, me, members) => {
-    const a = rec.data; const o = memberIn(members, me, { id: b.ownerId, name: b.owner }, false); const from = a.owner;
+    const a = rec.data; const from = a.owner;
+    const o = workOwnerIn(members, me, { id: b.ownerId, name: b.owner }, "ai", false); // GAP-045: a role that opens AI or My Work
     if (o.id === a.ownerId) invalid("That person already owns this system.");
     aiOwnerChanged(a, o); await save(t, rec); await t.audit("ai.owner.assigned", `${a.id} ${a.name}: ${from} → ${o.name}`, CAT);
     if (o.id !== me.id) await t.notify(o.id, `${me.name} made you the owner of AI system ${a.id} ${a.name.slice(0, 80)}.`);
@@ -327,27 +357,7 @@ export function aiRoutes(h: WsHelpers) {
     await save(t, rec); await t.audit("ai.oversight.updated", `${a.id} ${a.name}: ${a.oversight.length} measures`, CAT);
   });
   /** A signal becomes a draft risk or an issue owned by the system's owner, or is dismissed with a reason. */
-  const signal = edit(async (_d, t, rec, b, path, me) => {
-    const a = rec.data; const s = a.signals.find((x) => x.id === str(path[5], 20)) ?? missing("Signal");
-    if (s!.status !== "Open") invalid("This signal was already triaged.");
-    const owner = { id: a.ownerId || me.id, name: a.owner || me.name }; const title = `AI signal: ${s!.text.slice(0, 120)} (${a.name.slice(0, 60)})`;
-    const what = path[6];
-    if (what === "risk") {
-      const risk = await createRiskIn(t, { title: title.slice(0, 200), desc: `${s!.text}\nRecommended: ${s!.rec}`.slice(0, 1000), cat: "AI", owner, l: 3, i: 3, rl: 2, ri: 2, source: `AI signal ${s!.id} on ${a.id}` });
-      s!.status = "Risk raised"; s!.ref = risk.id;
-      await t.audit("ai.signal.risk_raised", `${a.id} ${a.name}: ${s!.id} → ${risk.id}`, CAT);
-    } else if (what === "issue") {
-      const issue = await createIssueIn(t, { title: title.slice(0, 200), sev: s!.sev === "Info" ? "Low" : s!.sev === "Alert" ? "High" : "Medium", owner, dueDate: isoDayOf(t.now + 14 * 86400_000), source: `AI signal ${s!.id} on ${a.id}` });
-      s!.status = "Issue raised"; s!.ref = issue.id;
-      await t.audit("ai.signal.issue_raised", `${a.id} ${a.name}: ${s!.id} → ${issue.id}`, CAT);
-    } else if (what === "dismiss") {
-      const reason = txt(b.reason, 300); if (reason.length < 10) invalid("Give a reason of at least 10 characters.");
-      s!.status = "Dismissed"; s!.reason = reason; s!.by = me.name;
-      await t.audit("ai.signal.dismissed", `${a.id} ${a.name}: ${s!.id}: ${reason}`, CAT);
-    } else missing("Action");
-    await save(t, rec);
-    return { ref: s!.ref ?? "" };
-  });
+  const signal = edit(async (_d, t, rec, b, path, _me, members) => aiTriageIn(t, rec, path[5], path[6], b, members), { members: true });
   return {
     "GET ws/data/ai": data, "POST ws/ai/systems": register, "POST ws/ai/shadow/:id/dismiss": dismissShadow,
     "POST ws/ai/systems/:id": update, "POST ws/ai/systems/:id/owner": owner, "POST ws/ai/systems/:id/evidence": evidence, "POST ws/ai/systems/:id/review": review,
