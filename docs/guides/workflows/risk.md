@@ -65,7 +65,8 @@ The company's information security risk register on the ISO/IEC 27005 method: ea
 | Open / Approved | Review approved; edits are still possible and do not reset the review. |
 | Open / Changes requested | Returned with a note; can be resubmitted. |
 | Awaiting evidence verification | A Board-approved acceptance (residual above 15) recorded by an admin; not effective until a second person verifies the evidence (72 h). |
-| Accepted | Acceptance in force until its expiry; after expiry it is recorded and the owner told, but the status stays Accepted until someone reopens it. |
+| Accepted | Acceptance in force until its expiry date (inclusive). |
+| Expired | The acceptance ran out (GAP-033): recorded once by the system, the owner told, a My Work item added. Counts as open; accepted again (the expired acceptance is kept as invalidated) or reopened; not submitted or closed as it stands. |
 | Closed | Final; no reopen route. Still editable through the edit routes. |
 
 ```mermaid
@@ -77,20 +78,24 @@ stateDiagram-v2
     state "Open / Changes requested" as s3
     state "Awaiting evidence verification" as s4
     state "Accepted" as s5
-    state "Closed" as s6
-    state "Open / Draft or Changes requested" as s7
-    state "Open" as s8
-    state "Open (no acceptance)" as s9
+    state "Expired" as s6
+    state "Closed" as s7
+    state "Open / Draft or Changes requested" as s8
+    state "Open or Expired" as s9
+    state "Open (no acceptance)" as s10
+    state "Open" as s11
     [*] --> s0 : Create, import (new rows) or raise from an AI signal (Company Admin, Owner or Risk Analyst (AI signals, an admin…)
-    s7 --> s1 : Submit for review (Company Admin, Owner or Risk Analyst (at least one mapped c…)
+    s8 --> s1 : Submit for review (Company Admin, Owner or Risk Analyst (at least one mapped c…)
     s1 --> s2 : Approve (Company Admin who is not the last editor or submitter)
     s1 --> s3 : Request changes (note) (Company Admin)
-    s8 --> s5 : Accept risk (residual 15 or less) (Owner or Company Admin up to High, Risk Analyst up to Mediu…)
-    s8 --> s4 : Record Board-approved acceptance (residual above 15) (Company Admin who is not the owner, last editor or submitter)
+    s9 --> s5 : Accept risk (residual 15 or less) (Owner or Company Admin up to High, Risk Analyst up to Mediu…)
+    s9 --> s4 : Record Board-approved acceptance (residual above 15) (Company Admin who is not the owner, last editor or submitter)
     s4 --> s5 : Verify Board evidence (Company Admin or Owner other than the recorder, owner, last…)
-    s4 --> s9 : Reject, withdraw, expiry after 72 h, residual change or clo… (verifier, recorder, system)
-    s5 --> s8 : Reopen, or automatic invalidation when the residual rises a… (Company Admin, Owner or Risk Analyst, system)
-    s8 --> s6 : Close risk (Company Admin or Owner, not the last editor, not the owner…)
+    s4 --> s10 : Reject, withdraw, expiry after 72 h, residual change or clo… (verifier, recorder, system)
+    s5 --> s6 : The acceptance passes its date (the register's sweep, once,… (system)
+    s5 --> s11 : Reopen (an Expired risk's pending Board evidence is withdra… (Company Admin, Owner or Risk Analyst, system)
+    s6 --> s11 : Reopen (an Expired risk's pending Board evidence is withdra… (Company Admin, Owner or Risk Analyst, system)
+    s11 --> s7 : Close risk (Company Admin or Owner, not the last editor, not the owner…)
 ```
 
 | From | To | Action | Who can do it |
@@ -99,11 +104,12 @@ stateDiagram-v2
 | Open / Draft or Changes requested | In review / Submitted | Submit for review | Company Admin, Owner or Risk Analyst (at least one mapped control) |
 | In review / Submitted | Open / Approved | Approve | Company Admin who is not the last editor or submitter |
 | In review / Submitted | Open / Changes requested | Request changes (note) | Company Admin |
-| Open | Accepted | Accept risk (residual 15 or less) | Owner or Company Admin up to High; Risk Analyst up to Medium; never the owner, last editor or submitter |
-| Open | Awaiting evidence verification | Record Board-approved acceptance (residual above 15) | Company Admin who is not the owner, last editor or submitter |
+| Open or Expired | Accepted | Accept risk (residual 15 or less) | Owner or Company Admin up to High; Risk Analyst up to Medium; never the owner, last editor or submitter. The acceptance names the recorder and their app role (GAP-034) |
+| Open or Expired | Awaiting evidence verification | Record Board-approved acceptance (residual above 15) | Company Admin who is not the owner, last editor or submitter |
 | Awaiting evidence verification | Accepted | Verify Board evidence | Company Admin or Owner other than the recorder, owner, last editor and submitter |
 | Awaiting evidence verification | Open (no acceptance) | Reject, withdraw, expiry after 72 h, residual change or closing | verifier, recorder, system |
-| Accepted | Open | Reopen, or automatic invalidation when the residual rises above the accepted band or above 15 without Board evidence | Company Admin, Owner or Risk Analyst; system |
+| Accepted | Expired | The acceptance passes its date (the register's sweep, once: risk.acceptance.expired, owner told) | system |
+| Accepted or Expired | Open | Reopen (an Expired risk's pending Board evidence is withdrawn), or automatic invalidation of an Accepted risk when the residual rises above the accepted band or above 15 without Board evidence | Company Admin, Owner or Risk Analyst; system |
 | Open | Closed | Close risk | Company Admin or Owner, not the last editor, not the owner when actions exist, no open actions |
 
 ## 4. Step-by-step workflow
@@ -111,9 +117,10 @@ stateDiagram-v2
 1. **Risk Analyst** adds a risk with scores and a treatment → the system stores it as Open / Draft, writes risk.created and tells the chosen owner
 2. **Risk Analyst** maps at least one control and adds treatment actions → each change makes them the last editor and is logged
 3. **Risk Analyst** submits → a **Company Admin** who did not last edit or submit it approves (or requests changes with a note, which goes back to the submitter)
-4. For residual 15 or less, an **Owner** or **Company Admin** (an analyst up to Medium) who is not the owner, last editor or submitter records the acceptance with a rationale and an expiry of at most 12 months → effective at once
+4. For residual 15 or less, an **Owner** or **Company Admin** (an analyst up to Medium) who is not the owner, last editor or submitter records the acceptance with a rationale and an expiry of at most 12 months → effective at once, named as them and their role (GAP-034)
 5. For residual above 15, a **Company Admin** records Board evidence → a second **Company Admin or Owner** verifies it within 72 hours → the risk is Accepted
-6. When treatment actions are done or cancelled, an **Owner** or **Company Admin** who is not the last editor (nor the owner, when actions exist) closes the risk
+6. When an acceptance passes its date, the system makes the risk **Expired** and tells its owner → an **Owner** or **Company Admin** accepts it again or reopens it (GAP-033)
+7. When treatment actions are done or cancelled, an **Owner** or **Company Admin** who is not the last editor (nor the owner, when actions exist) closes the risk
 
 ## 5. Permissions
 
@@ -123,11 +130,11 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 |---|---|---|---|---|---|---|---|---|---|---|
 | View (list) | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (wsRoute: platform sessions have no company). A support session reads only a company's members, sign-in setting and audit log, never this module. · Platform Support: Same as Platform Super Admin: no workspace module access; a support session does not open this module. · Employee: Not in the risk module (ROLE_MODS). My Work lists treatment actions assigned to them (risk title hidden); Overview receives anonymised risk rows (no id, title or owner). · External Auditor: Not in the risk module. A register snapshot management shared with their engagement can be downloaded from Audits while their access is live (not here). |
 | View (detail) | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | Employee: Not in the risk module (ROLE_MODS). My Work lists treatment actions assigned to them (risk title hidden); in production (Low batch 4b) Update adds a progress note or marks the action done. Overview receives anonymised risk rows (no id, title or owner). · External Auditor: Not in the risk module. A register snapshot management shared with their engagement can be downloaded from Audits while their access is live (not here). |
-| Create | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | Company Admin: Starts Open / Draft; owner chosen from members whose role opens Risk or My Work (default: the creator). · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
+| Create | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | Company Admin: Starts Open / Draft; owner chosen from members whose role opens Risk or My Work (default: the creator); treatment Mitigate, Transfer or Avoid (Accept is refused: it is recorded through the acceptance workflow, GAP-031). · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
 | Edit | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | Company Admin: Scores (six together, explicit Save; saving makes the person last editor), mapped controls, treatment actions, interested parties; the owner through Change owner. Title, description and category have no edit route (only an import update). A Closed risk is final (GAP-030). · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
 | Edit after approval | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | Company Admin: A material change to an Approved risk (scores, mapped controls, treatment actions added or cancelled, the owner, content an import changes) returns its review to Draft and clears the approver (risk.review.reset); ticking an action done does not. A Closed risk cannot be changed. A residual change also re-checks an acceptance and may withdraw it (risk back to Open). · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
 | Assign / reassign | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: Assigns the risk owner when creating a risk and an owner for each new treatment action (a member whose role opens Risk or My Work). An existing risk's owner is changed through Change owner (admins and owners) or an import update approved by another admin; offboarding moves a leaver's risks and open actions to the successor. An action's owner cannot otherwise be changed. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
-| Submit for review | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only an open risk in Draft or Changes requested with at least one mapped control; status becomes In review and the person is recorded as submitter. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
+| Submit for review | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only an open risk in Draft or Changes requested with at least one mapped control, and not an Expired one (accept it again or reopen it, GAP-033); status becomes In review and the person is recorded as submitter. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
 | Approve | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only a Submitted risk, and not by its last editor or submitter. |
 | Reject / return | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Request changes on a Submitted risk only, with a note; the submitter is told. No self-exclusion on returning. |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
@@ -138,14 +145,14 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Soft delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Hard delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Platform Super Admin: No role deletes a risk. The retention purge (system job, deletion switched on only with a second super admin's approval) removes closed risks after the retention period. |
 | Change owner | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: Directly (POST ws/risks/:id/owner): a reason of 10+ characters; an active member whose role opens Risk or My Work (never a removed person), never oneself; audited as risk.owner.changed; the person becomes last editor; an Approved risk returns to Draft (GAP-030). Also by an import update a different admin approves. Not on a Closed risk. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: Only by an import update approved by a different admin; the direct change is for admins and owners. |
-| Bulk import | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: Up to 5,000 rows; rows re-validated on the server; new ids apply at once (Open / Draft, never accepted); a file that updates any existing id is staged until a different admin approves; status in the file is ignored. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
+| Bulk import | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: Up to 5,000 rows; rows re-validated on the server; new ids apply at once (Open / Draft, never accepted, treatment Accept becomes Mitigate); a file that updates any existing id is staged until a different admin approves; status in the file is ignored, and an update never sets treatment Accept (GAP-031). · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
 | Bulk edit | ❌ | ❌ | ✅ | ✅ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: Assign owner to the selected risks with a reason: each through POST ws/risks/&lt;id&gt;/owner (never themselves; an approved risk back to Draft), each audited risk.owner.changed. Also: importing a file that updates risk ids (a second admin approves). · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: Only by importing a file that updates existing risk ids (a different admin approves); not the owner change. |
-| Accept risk (residual 15 or less) * | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: Residual up to High (15); not the risk owner, last editor or submitter; not while Submitted; rationale required; accepting authority from the ladder; expiry at most 12 months (default 12 months). Effective at once. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: Residual Low or Medium only (10 or less); same segregation rules. |
+| Accept risk (residual 15 or less) * | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: Residual up to High (15); an Open, In review (approved) or Expired risk; not the risk owner, last editor or submitter; not while Submitted; rationale required; expiry at most 12 months (default 12 months). Effective at once. The acceptance names them and their app role ("Casey Morgan, Company Admin"); the ladder title is recorded only as what the band requires (GAP-034). Accepting an Expired risk keeps its old acceptance as invalidated (GAP-033). · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: Residual Low or Medium only (10 or less); same segregation rules; named as "&lt;name&gt;, Risk Analyst". |
 | Record Board-approved acceptance (residual above 15) * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Board evidence (BRD-YYYY-NN, decision date not in the future and at most 90 days old, approving body, minutes reference), reason of 20+ characters, expiry at most 12 months; not owner, last editor or submitter. Not effective until verified by a second person. |
 | Verify or reject Board evidence * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not the recorder, the risk owner, the last editor or the submitter; reason of 10+ characters; within 72 hours. A residual change before verification cancels it. · Control, Policy & Risk Owner: As Company Admin. |
 | Withdraw Board evidence * | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the person who recorded it. · Control, Policy & Risk Owner: Only the person who recorded it (always an admin when recorded); possible here only if their role changed afterwards. · Risk Analyst: As Owner. |
-| Close risk * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Open risk only (an accepted risk must be reopened first), not while Submitted, no open treatment actions; not the last editor; not the risk owner when the risk has treatment actions. Closed is final. · Control, Policy & Risk Owner: As Company Admin. |
-| Reopen accepted risk * | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: Accepted risks only; optional reason; the acceptance is kept as invalidated, treatment becomes Mitigate and the person becomes last editor. A Closed risk cannot be reopened. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
+| Close risk * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Open risk only (an accepted or Expired risk must be reopened first), not while Submitted, no open treatment actions; not the last editor; not the risk owner when the risk has treatment actions. Closed is final. · Control, Policy & Risk Owner: As Company Admin. |
+| Reopen accepted risk * | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: Accepted or Expired risks only; optional reason; the acceptance is kept as invalidated (an expired one with "expired on &lt;date&gt;; reopened ..."), a pending Board acceptance on an Expired risk is withdrawn, treatment becomes Mitigate and the person becomes last editor. A Closed risk cannot be reopened. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
 | Approve or reject a staged import * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not the importer; reason of 10+ characters; within 72 hours. Approving applies the staged rows once, with the importer as last editor. |
 | Withdraw a staged import * | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the importer, while pending. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
 | Take or download a register snapshot * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: SHA-256 sealed copy; downloads are audited. |
@@ -191,8 +198,8 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | risk.scored / risk.scored.reverted | scores saved or undone | actor, time, risk id and new values (old values only in the risk history response), IP &lt;IP&gt; |
 | risk.control.mapped / unmapped, risk.action.added / done / reopened / cancelled | mapping and treatment changes | actor, time, risk id, control id or action text |
 | risk.submitted, risk.approved, risk.changes_requested | review workflow | actor, time, risk id, note |
-| risk.accepted, risk.board-evidence.recorded / verified / rejected / withdrawn / expired, approval.risk.board-evidence.* | acceptance workflow | actor, time, risk id, authority, residual, Board reference, approval id, recorder, reason |
-| risk.acceptance.invalidated / pending_cancelled / expired | a score change or the expiry sweep | actor or System, time, risk id, reason |
+| risk.accepted, risk.board-evidence.recorded / verified / rejected / withdrawn / expired, approval.risk.board-evidence.* | acceptance workflow | actor, time, risk id, who accepted (at 15 or less the recorder's name and app role, GAP-034), the residual and what its band requires, Board reference, approval id, recorder, reason |
+| risk.acceptance.invalidated / pending_cancelled / expired | a score change, or the sweep that makes an acceptance past its date Expired (GAP-033) | actor or System, time, risk id, reason; expired: who accepted and until when, "; status Expired" |
 | risk.reopened, risk.closed | reopen or close | actor, time, risk id, reason (first 80 characters) |
 | risk.import.staged / approved / rejected / withdrawn, approval.risk.import.* | import four-eyes | actor, time, request id, counts, file name, reason |
 | risk.register.snapshot / snapshot.downloaded / exported, risk.party.added / linked / unlinked | snapshots, export (full CSV only), parties | actor, time, count, SHA-256, party |
@@ -221,11 +228,11 @@ Company Admin, Owner and Risk Analyst. The six scores (inherent, current, residu
 
 **Who sets the treatment option?**
 
-The code uses Mitigate (modify), Accept (retain), Avoid (avoid) and Transfer (share). The creator (admin, owner or analyst) picks it when adding a risk, including Accept, with no acceptance recorded (see gap). An import sets it (new rows: Accept becomes Mitigate; updates need admin approval; an Accepted risk keeps its treatment). There is no route to change it afterwards: recording an acceptance sets Accept; reopening or an invalidated acceptance sets Mitigate.
+The code uses Mitigate (modify), Accept (retain), Avoid (avoid) and Transfer (share). The creator (admin, owner or analyst) picks Mitigate, Transfer or Avoid when adding a risk; Accept is refused (GAP-031, Low batch 5a): it is set only by recording an acceptance. An import never sets Accept (new rows start Mitigate; an update keeps the treatment and notes the request in the history; updates need admin approval; an Accepted or Expired risk keeps its treatment). There is no route to change it afterwards: recording an acceptance sets Accept; reopening or an invalidated acceptance sets Mitigate.
 
 **Who approves risk acceptance and at what risk level?**
 
-Residual 15 or less: the person recording it decides (single person) on the ladder Low = Risk owner, Medium = Department head, High = CISO (Board / CEO not selectable); the recorder's role must rank: Risk Analyst up to Medium (10 or less), Owner and Company Admin up to High (15). Never the risk owner, last editor or submitter; not while Submitted; rationale required; expiry optional, at most 12 months, default 12 months. Residual above 15: only a Company Admin records it with Board evidence (BRD-YYYY-NN, decision date not in the future and at most 90 days old, Board of Directors or Board Risk Committee, minutes reference), reason of 20+ characters and an expiry of at most 12 months; it becomes effective only when a different Company Admin or Owner (not the recorder, owner, last editor or submitter) verifies it within 72 hours. Expiry: the sweep records risk.acceptance.expired once, tells the owner and adds a My Work item; the risk stays Accepted until reopened.
+Residual 15 or less: the person recording it accepts (single person), within their role's limit: Risk Analyst up to Medium (10 or less), Owner and Company Admin up to High (15). The acceptance names them and their app role ("Jane Doe, Company Admin", GAP-034); the ladder title (Low = Risk owner, Medium = Department head, High = CISO) is shown only as what the band requires. Never the risk owner, last editor or submitter; not while Submitted; rationale required; expiry optional, at most 12 months, default 12 months. Residual above 15: only a Company Admin records it with Board evidence (BRD-YYYY-NN, decision date not in the future and at most 90 days old, Board of Directors or Board Risk Committee, minutes reference), reason of 20+ characters and an expiry of at most 12 months; it becomes effective only when a different Company Admin or Owner (not the recorder, owner, last editor or submitter) verifies it within 72 hours. Expiry (GAP-033): the sweep makes the risk Expired once (risk.acceptance.expired), tells the owner and adds a My Work item; it is then accepted again or reopened.
 
 **Who closes a risk?**
 
@@ -253,10 +260,11 @@ The public demonstration runs on synthetic data in the browser. Where it differs
 
 - Demo compares people by name (personKey), production by user id.
 - Demo approve has no state or role-rank checks beyond riskCanApprove (super and admin); request changes keeps the status; reopen works from any state without a reason.
-- Demo acceptance has no role-rank check (acceptRoleBlock is production-only) and the demo close has no admin/owner role check (any editing role).
+- The demo close has no admin/owner role check (any editing role). Acceptance applies the same role limits as production (an analyst up to Medium; GAP-034).
 - Demo snapshots use an FNV content hash in memory; production seals with SHA-256 and stores the frozen content.
 - Demo import applies new rows in the browser and forbids the importer by name; production re-validates rows on the server.
 - Demo risk owner is free text; production picks a member.
+- The demonstration makes an acceptance past its date Expired when the data loads, with a history line but no audit entry or notice; production's sweep records risk.acceptance.expired and tells the owner (GAP-033).
 - The demonstration has no owner path: a treatment action owned by someone whose role cannot open Risk is listed in My Work without Update. Production (Low batch 4b) lets them add progress notes and mark it done there.
 
 ## Known gaps
@@ -266,10 +274,10 @@ From the [gap report](../../rbac-gap-report.md):
 | ID | Risk | Status | Finding |
 |---|---|---|---|
 | GAP-030 | Medium | Fixed in v0.4.9 (#171) | Edits after approval keep the risk 'Approved' |
-| GAP-031 | Low | Open | A new risk can be created with treatment 'Accept' and no acceptance |
+| GAP-031 | Low | Fixed in Unreleased (Low batch 5a: risk acceptance, Expired status, named recorder, Accept only through the workflow) | A new risk can be created with treatment 'Accept' and no acceptance |
 | GAP-032 | Medium | Fixed in v0.4.9 (#170) | 'Export selected' bypasses the audited register export |
-| GAP-033 | Low | Open | An expired acceptance leaves the risk 'Accepted' |
-| GAP-034 | Low | Open | Recorded accepting authority is a free label |
+| GAP-033 | Low | Fixed in Unreleased (Low batch 5a: risk acceptance, Expired status, named recorder, Accept only through the workflow) | An expired acceptance leaves the risk 'Accepted' |
+| GAP-034 | Low | Fixed in Unreleased (Low batch 5a: risk acceptance, Expired status, named recorder, Accept only through the workflow) | Recorded accepting authority is a free label |
 | GAP-035 | Low | Fixed in Unreleased (Low batch 4a: import owners need a role that can work on risks) | Import assigns owners without the role check used elsewhere |
 | GAP-036 | Low | Fixed in v0.4.17 (#223) | SOD matrix names analyst/admin as importers; owners can import too |
 | GAP-094 | High | Fixed in v0.4.12 (#197, #198) | A risk import updated risks past the first 5,000 without the second admin |

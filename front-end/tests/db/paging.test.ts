@@ -265,8 +265,8 @@ describe.runIf(!!URL_)("paging phases 1c and 1a (Postgres)", () => {
       await ws.tx(alexE(), now, (t) => followTests(t, ["CTL-A"]));
       expect((await admin.query("select data->>'status' as s from public.ws_records where tenant_id = $1 and kind = 'control' and id = 'CTL-A'", [E])).rows[0].s).toBe("Fail");
       await ws.tx(alexE(), now, (t) => sweepRisk(t));
-      expect((await admin.query("select data->'acceptance'->>'expiredLogged' as e from public.ws_records where tenant_id = $1 and kind = 'risk' and id = 'RK-ACC'", [E])).rows[0].e).toBe("true");
-      expect((await admin.query("select target from public.audit_log where tenant_id = $1 and action = 'risk.acceptance.expired'", [E])).rows.map((x) => x.target)).toEqual(["RK-ACC: accepted by Alex Kim until 2020-01-01"]);
+      expect((await admin.query("select data->'acceptance'->>'expiredLogged' as e, data->>'status' as s from public.ws_records where tenant_id = $1 and kind = 'risk' and id = 'RK-ACC'", [E])).rows[0]).toEqual({ e: "true", s: "Expired" }); // GAP-033
+      expect((await admin.query("select target from public.audit_log where tenant_id = $1 and action = 'risk.acceptance.expired'", [E])).rows.map((x) => x.target)).toEqual(["RK-ACC: accepted by Alex Kim until 2020-01-01; status Expired"]);
     });
   });
 });

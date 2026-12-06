@@ -111,11 +111,13 @@ export function applyImport(parsed: Parsed[], fileName: string, wsLog: (a: strin
       if (r.status === "Closed") { nClosed++; return; } // GAP-030: a closed risk is final, an import leaves it as it is
       r.title = a.title; r.cat = a.cat; r.owner = a.owner; r.l = a.l; r.i = a.i; r.rl = a.rl; r.ri = a.ri;
       r.cl = Math.max(a.rl, a.l - 1); r.ci = Math.max(a.ri, a.i - 1);
-      /* an import never closes a risk that has open actions, never changes an accepted risk's status, and never records an acceptance (own workflow) */
-      if (r.status === "Accepted") { /* keep: acceptance is re-checked below against the new scores */ }
+      /* an import never closes a risk that has open actions, never changes an accepted or expired risk's status, and never records an
+         acceptance (own workflow): it never sets status Accepted or treatment Accept (GAP-031) */
+      const held = r.status === "Accepted" || r.status === "Expired";
+      if (held) { /* keep: acceptance is re-checked below against the new scores */ }
       else if (a.status === "Closed" && riskOpenActions(r).length) { riskLog(r, "Import tried to close this risk but treatment actions are still open; status kept"); }
-      else { r.treat = a.treat; r.status = a.status; }
-      if (r.status !== "Accepted") r.treat = a.treat;
+      else if (a.status !== "Accepted") r.status = a.status;
+      if (!held) { if (a.treat !== "Accept") r.treat = a.treat; else if (r.treat !== "Accept") riskLog(r, "Import asked for treatment Accept; treatment kept (record an acceptance through the workflow)"); }
       if (editor) r.lastEditedBy = editor;
       if (a.due) r.planned = a.due;
       if (a.controls) r.desc = clampText((r.desc ? r.desc + " · " : "") + "Existing controls: " + a.controls, 2000);
@@ -127,7 +129,7 @@ export function applyImport(parsed: Parsed[], fileName: string, wsLog: (a: strin
     } else {
       if (found) return; // never overwrite or duplicate an id that appeared after the preview was computed
       const st = a.status === "Accepted" ? "Open" : a.status;
-      const r: Record<string, unknown> = { id: a.id, title: a.title, desc: a.controls ? "Existing controls: " + a.controls : "", cat: a.cat, owner: a.owner, l: a.l, i: a.i, cl: Math.max(a.rl, a.l - 1), ci: Math.max(a.ri, a.i - 1), rl: a.rl, ri: a.ri, treat: a.treat, status: st, review: "Draft", linked: [], imported: true, planned: a.due || "", identified: today(), reviewed: today() };
+      const r: Record<string, unknown> = { id: a.id, title: a.title, desc: a.controls ? "Existing controls: " + a.controls : "", cat: a.cat, owner: a.owner, l: a.l, i: a.i, cl: Math.max(a.rl, a.l - 1), ci: Math.max(a.ri, a.i - 1), rl: a.rl, ri: a.ri, treat: a.treat === "Accept" ? "Mitigate" : a.treat, status: st, review: "Draft", linked: [], imported: true, planned: a.due || "", identified: today(), reviewed: today() };
       if (editor) r.lastEditedBy = editor; riskNorm(r); r.review = "Draft"; r.status = st; riskLog(r, "Imported from " + fn); DATA.risks.push(r); nNew++;
     }
   });

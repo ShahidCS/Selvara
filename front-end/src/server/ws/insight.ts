@@ -8,7 +8,7 @@
    of modules it may open. The posture of a module the person cannot open comes as figures only (scores and statuses without titles, owners
    or text), so a person never sees a risk, issue or control they could not open. */
 import { approvalBlock } from "@/lib/rules";
-import { accessDecideBlock, evidenceReviewBlock, isoDayOf, issueDueText, localDayOf, riskDecideBlock, roleBlock } from "@/lib/rulesWs";
+import { accessDecideBlock, evidenceReviewBlock, isoDayOf, issueDueText, localDayOf, riskDecideBlock, riskStatusNow, roleBlock } from "@/lib/rulesWs";
 import { actionable, type AckItem, type ActionItem, type Actionable, type Owned, type OwnedNote } from "@/lib/actionable";
 import { erStatusNow } from "@/lib/evidenceRequests";
 import type { Deps } from "../types";
@@ -150,7 +150,7 @@ export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[]): Pr
 /** Posture for the Overview: full detail of the modules the role may open is loaded by those modules; the others come as figures only. */
 async function overview(t: WsTx, role: string) {
   const out: Record<string, unknown> = {};
-  if (!modAllowed(role, "risk")) out.risks = (await t.list<Risk>("risk")).map((x, n) => ({ id: `#${n + 1}`, title: "", owner: "", status: x.data.status, review: x.data.review, treat: x.data.treat, l: x.data.l, i: x.data.i, cl: x.data.cl, ci: x.data.ci, rl: x.data.rl, ri: x.data.ri }));
+  if (!modAllowed(role, "risk")) out.risks = (await t.list<Risk>("risk")).map((x, n) => ({ id: `#${n + 1}`, title: "", owner: "", status: riskStatusNow(x.data, isoDayOf(t.now)), review: x.data.review, treat: x.data.treat, l: x.data.l, i: x.data.i, cl: x.data.cl, ci: x.data.ci, rl: x.data.rl, ri: x.data.ri }));
   if (!modAllowed(role, "issues")) out.issues = (await t.list<Issue>("issue")).map((x, n) => ({ id: `#${n + 1}`, title: "", owner: "", sev: x.data.sev, status: x.data.status, due: issueDueText(x.data.dueDate, isoDayOf(t.now)) }));
   if (!modAllowed(role, "frameworks")) {
     const state: Record<string, FwState> = {}; for (const s of await t.list<FwState>("fw")) state[s.id] = s.data;

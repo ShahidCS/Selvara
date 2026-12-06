@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { LayerFoot, useLayer } from "@/components/shell/LayerProvider";
 import { wsLog } from "@/lib/audit";
-import { Ib, Lb, RISK_CATS, RISK_TREATS } from "@/lib/risk";
+import { Ib, Lb, RISK_CATS, RISK_NEW_TREATS } from "@/lib/risk";
 import { API_ON } from "@/lib/rbac";
 import { MemberSelect, myMemberId, useMembers } from "@/components/kit/MemberSelect";
 import { bumpData, setModState } from "@/lib/store";
@@ -26,7 +26,7 @@ export function AddRiskForm({ close }: { close: () => void }) {
   const members = useMembers();
   const [title, setTitle] = useState(""); const [desc, setDesc] = useState(""); const [cat, setCat] = useState(RISK_CATS[0]); const [owner, setOwner] = useState("J. Avery");
   const [ownerId, setOwnerId] = useState(() => myMemberId(members));
-  const [l, setL] = useState(3), [i, setI] = useState(3), [rl, setRl] = useState(2), [ri, setRi] = useState(2); const [treat, setTreat] = useState(RISK_TREATS[0]);
+  const [l, setL] = useState(3), [i, setI] = useState(3), [rl, setRl] = useState(2), [ri, setRi] = useState(2); const [treat, setTreat] = useState(RISK_NEW_TREATS[0]);
   const [err, setErr] = useState(false);
   const pf = usePrefilled();
   const fill = (v: Record<string, string>) => {
@@ -64,8 +64,8 @@ export function AddRiskForm({ close }: { close: () => void }) {
           <div className={pf.cls("rl")}><label htmlFor="rk-rl">Likelihood{pf.tag("rl")}</label><SelectList className="select" id="rk-rl" value={rl} onChange={num(setRl, "rl")}><ScaleOpts /></SelectList></div>
           <div className={pf.cls("ri")}><label htmlFor="rk-ri">Impact{pf.tag("ri")}</label><SelectList className="select" id="rk-ri" value={ri} onChange={num(setRi, "ri")}><ImpactOpts /></SelectList></div>
         </div>
-        <div className={pf.cls("treat")}><label htmlFor="rk-treat">Treatment decision{pf.tag("treat")}</label><SelectList className="select" id="rk-treat" value={treat} onChange={(e) => { setTreat(e.target.value); pf.clear("treat"); }}>{RISK_TREATS.map((t) => <option key={t}>{t}</option>)}</SelectList></div>
-        <p className="field help">Current score starts between inherent and residual; adjust it in the risk detail. New risks enter as Draft.</p>
+        <div className={pf.cls("treat")}><label htmlFor="rk-treat">Treatment decision{pf.tag("treat")}</label><SelectList className="select" id="rk-treat" value={treat} onChange={(e) => { setTreat(e.target.value); pf.clear("treat"); }}>{RISK_NEW_TREATS.map((t) => <option key={t}>{t}</option>)}</SelectList></div>
+        <p className="field help">Current score starts between inherent and residual; adjust it in the risk detail. New risks enter as Draft. To accept a risk, add it and then record its acceptance on its page.</p>
       </div>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" onClick={save}>Add as draft</button></LayerFoot>
     </>

@@ -1,4 +1,4 @@
-import { SeverityBars } from "@/components/ui";
+import { Chip, SeverityBars, StatusChip } from "@/components/ui";
 import type { CSSProperties } from "react";
 import { RBand, bandTint, bandText, rband } from "@/lib/risk";
 
@@ -17,6 +17,10 @@ export function RatingPill({ b }: { b: RBand }) { return <span className="chip" 
 export function BandPill({ score, label }: { score: number; label?: string }) {
   const b = rband(score);
   return <span className="chip" style={{ ...tone(b), ...TAB }}>{label ? label + " " : ""}{b.name} {score}</span>;
+}
+/** GAP-033: a risk's status; Expired (its acceptance ran out) needs a decision, so it is a warning with an icon and its name, never colour alone. */
+export function RiskStatusChip({ s }: { s: string }) {
+  return s === "Expired" ? <Chip cls="warn" icon="alert" title="The acceptance ran out: accept the risk again or reopen it">Expired</Chip> : <StatusChip s={s} />;
 }
 /** Required-field marker, the same red asterisk the other forms use. */
 export const Req = () => <span style={{ color: "var(--bad-ink)" }}>*</span>;

@@ -87,7 +87,11 @@
     },
     {
       "name": "Accepted",
-      "meaning": "Acceptance in force until its expiry; after expiry it is recorded and the owner told, but the status stays Accepted until someone reopens it."
+      "meaning": "Acceptance in force until its expiry date (inclusive)."
+    },
+    {
+      "name": "Expired",
+      "meaning": "The acceptance ran out (GAP-033): recorded once by the system, the owner told, a My Work item added. Counts as open; accepted again (the expired acceptance is kept as invalidated) or reopened; not submitted or closed as it stands."
     },
     {
       "name": "Closed",
@@ -120,13 +124,13 @@
       "by": "Company Admin"
     },
     {
-      "from": "Open",
+      "from": "Open or Expired",
       "to": "Accepted",
       "action": "Accept risk (residual 15 or less)",
-      "by": "Owner or Company Admin up to High; Risk Analyst up to Medium; never the owner, last editor or submitter"
+      "by": "Owner or Company Admin up to High; Risk Analyst up to Medium; never the owner, last editor or submitter. The acceptance names the recorder and their app role (GAP-034)"
     },
     {
-      "from": "Open",
+      "from": "Open or Expired",
       "to": "Awaiting evidence verification",
       "action": "Record Board-approved acceptance (residual above 15)",
       "by": "Company Admin who is not the owner, last editor or submitter"
@@ -145,8 +149,14 @@
     },
     {
       "from": "Accepted",
+      "to": "Expired",
+      "action": "The acceptance passes its date (the register's sweep, once: risk.acceptance.expired, owner told)",
+      "by": "system"
+    },
+    {
+      "from": "Accepted or Expired",
       "to": "Open",
-      "action": "Reopen, or automatic invalidation when the residual rises above the accepted band or above 15 without Board evidence",
+      "action": "Reopen (an Expired risk's pending Board evidence is withdrawn), or automatic invalidation of an Accepted risk when the residual rises above the accepted band or above 15 without Board evidence",
       "by": "Company Admin, Owner or Risk Analyst; system"
     },
     {
@@ -160,8 +170,9 @@
     "**Risk Analyst** adds a risk with scores and a treatment → the system stores it as Open / Draft, writes risk.created and tells the chosen owner",
     "**Risk Analyst** maps at least one control and adds treatment actions → each change makes them the last editor and is logged",
     "**Risk Analyst** submits → a **Company Admin** who did not last edit or submit it approves (or requests changes with a note, which goes back to the submitter)",
-    "For residual 15 or less, an **Owner** or **Company Admin** (an analyst up to Medium) who is not the owner, last editor or submitter records the acceptance with a rationale and an expiry of at most 12 months → effective at once",
+    "For residual 15 or less, an **Owner** or **Company Admin** (an analyst up to Medium) who is not the owner, last editor or submitter records the acceptance with a rationale and an expiry of at most 12 months → effective at once, named as them and their role (GAP-034)",
     "For residual above 15, a **Company Admin** records Board evidence → a second **Company Admin or Owner** verifies it within 72 hours → the risk is Accepted",
+    "When an acceptance passes its date, the system makes the risk **Expired** and tells its owner → an **Owner** or **Company Admin** accepts it again or reopens it (GAP-033)",
     "When treatment actions are done or cancelled, an **Owner** or **Company Admin** who is not the last editor (nor the owner, when actions exist) closes the risk"
   ],
   "sod": [
@@ -234,12 +245,12 @@
     {
       "event": "risk.accepted, risk.board-evidence.recorded / verified / rejected / withdrawn / expired, approval.risk.board-evidence.*",
       "when": "acceptance workflow",
-      "fields": "actor, time, risk id, authority, residual, Board reference, approval id, recorder, reason"
+      "fields": "actor, time, risk id, who accepted (at 15 or less the recorder's name and app role, GAP-034), the residual and what its band requires, Board reference, approval id, recorder, reason"
     },
     {
       "event": "risk.acceptance.invalidated / pending_cancelled / expired",
-      "when": "a score change or the expiry sweep",
-      "fields": "actor or System, time, risk id, reason"
+      "when": "a score change, or the sweep that makes an acceptance past its date Expired (GAP-033)",
+      "fields": "actor or System, time, risk id, reason; expired: who accepted and until when, \"; status Expired\""
     },
     {
       "event": "risk.reopened, risk.closed",
@@ -299,11 +310,11 @@
     },
     {
       "q": "Who sets the treatment option?",
-      "a": "The code uses Mitigate (modify), Accept (retain), Avoid (avoid) and Transfer (share). The creator (admin, owner or analyst) picks it when adding a risk, including Accept, with no acceptance recorded (see gap). An import sets it (new rows: Accept becomes Mitigate; updates need admin approval; an Accepted risk keeps its treatment). There is no route to change it afterwards: recording an acceptance sets Accept; reopening or an invalidated acceptance sets Mitigate."
+      "a": "The code uses Mitigate (modify), Accept (retain), Avoid (avoid) and Transfer (share). The creator (admin, owner or analyst) picks Mitigate, Transfer or Avoid when adding a risk; Accept is refused (GAP-031, Low batch 5a): it is set only by recording an acceptance. An import never sets Accept (new rows start Mitigate; an update keeps the treatment and notes the request in the history; updates need admin approval; an Accepted or Expired risk keeps its treatment). There is no route to change it afterwards: recording an acceptance sets Accept; reopening or an invalidated acceptance sets Mitigate."
     },
     {
       "q": "Who approves risk acceptance and at what risk level?",
-      "a": "Residual 15 or less: the person recording it decides (single person) on the ladder Low = Risk owner, Medium = Department head, High = CISO (Board / CEO not selectable); the recorder's role must rank: Risk Analyst up to Medium (10 or less), Owner and Company Admin up to High (15). Never the risk owner, last editor or submitter; not while Submitted; rationale required; expiry optional, at most 12 months, default 12 months. Residual above 15: only a Company Admin records it with Board evidence (BRD-YYYY-NN, decision date not in the future and at most 90 days old, Board of Directors or Board Risk Committee, minutes reference), reason of 20+ characters and an expiry of at most 12 months; it becomes effective only when a different Company Admin or Owner (not the recorder, owner, last editor or submitter) verifies it within 72 hours. Expiry: the sweep records risk.acceptance.expired once, tells the owner and adds a My Work item; the risk stays Accepted until reopened."
+      "a": "Residual 15 or less: the person recording it accepts (single person), within their role's limit: Risk Analyst up to Medium (10 or less), Owner and Company Admin up to High (15). The acceptance names them and their app role (\"Jane Doe, Company Admin\", GAP-034); the ladder title (Low = Risk owner, Medium = Department head, High = CISO) is shown only as what the band requires. Never the risk owner, last editor or submitter; not while Submitted; rationale required; expiry optional, at most 12 months, default 12 months. Residual above 15: only a Company Admin records it with Board evidence (BRD-YYYY-NN, decision date not in the future and at most 90 days old, Board of Directors or Board Risk Committee, minutes reference), reason of 20+ characters and an expiry of at most 12 months; it becomes effective only when a different Company Admin or Owner (not the recorder, owner, last editor or submitter) verifies it within 72 hours. Expiry (GAP-033): the sweep makes the risk Expired once (risk.acceptance.expired), tells the owner and adds a My Work item; it is then accepted again or reopened."
     },
     {
       "q": "Who closes a risk?",
@@ -329,10 +340,11 @@
   "demoDifferences": [
     "Demo compares people by name (personKey), production by user id.",
     "Demo approve has no state or role-rank checks beyond riskCanApprove (super and admin); request changes keeps the status; reopen works from any state without a reason.",
-    "Demo acceptance has no role-rank check (acceptRoleBlock is production-only) and the demo close has no admin/owner role check (any editing role).",
+    "The demo close has no admin/owner role check (any editing role). Acceptance applies the same role limits as production (an analyst up to Medium; GAP-034).",
     "Demo snapshots use an FNV content hash in memory; production seals with SHA-256 and stores the frozen content.",
     "Demo import applies new rows in the browser and forbids the importer by name; production re-validates rows on the server.",
     "Demo risk owner is free text; production picks a member.",
+    "The demonstration makes an acceptance past its date Expired when the data loads, with a history line but no audit entry or notice; production's sweep records risk.acceptance.expired and tells the owner (GAP-033).",
     "The demonstration has no owner path: a treatment action owned by someone whose role cannot open Risk is listed in My Work without Update. Production (Low batch 4b) lets them add progress notes and mark it done there."
   ],
   "actions": [
@@ -432,7 +444,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Starts Open / Draft; owner chosen from members whose role opens Risk or My Work (default: the creator).",
+        "admin": "Starts Open / Draft; owner chosen from members whose role opens Risk or My Work (default: the creator); treatment Mitigate, Transfer or Avoid (Accept is refused: it is recorded through the acceptance workflow, GAP-031).",
         "owner": "As Company Admin.",
         "analyst": "As Company Admin."
       },
@@ -446,6 +458,11 @@
           "file": "front-end/src/lib/rulesWs.ts",
           "find": "export const riskEditBlock = (role: string) => roleBlock(role, \"changing risks\", \"admin\", \"owner\", \"analyst\");",
           "what": "editing roles"
+        },
+        {
+          "file": "front-end/src/server/ws/risk.ts",
+          "find": "const treatBad = riskCreateTreatBlock(r.body.treat); if (treatBad) invalid(treatBad); // GAP-031",
+          "what": "no Accept at creation"
         }
       ]
     },
@@ -566,7 +583,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Only an open risk in Draft or Changes requested with at least one mapped control; status becomes In review and the person is recorded as submitter.",
+        "admin": "Only an open risk in Draft or Changes requested with at least one mapped control, and not an Expired one (accept it again or reopen it, GAP-033); status becomes In review and the person is recorded as submitter.",
         "owner": "As Company Admin.",
         "analyst": "As Company Admin."
       },
@@ -575,6 +592,11 @@
           "file": "front-end/src/server/ws/risk.ts",
           "find": "const bad = riskSubmitBlock(r.review, (r.linked ?? []).length); if (bad) invalid(bad);",
           "what": "submit rule"
+        },
+        {
+          "file": "front-end/src/server/ws/risk.ts",
+          "find": "const r = rec.data; if (r.status === \"Expired\") invalid(RISK_EXPIRED_SUBMIT); // GAP-033: accept it again or reopen it",
+          "what": "not an Expired risk"
         }
       ]
     },
@@ -898,7 +920,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Up to 5,000 rows; rows re-validated on the server; new ids apply at once (Open / Draft, never accepted); a file that updates any existing id is staged until a different admin approves; status in the file is ignored.",
+        "admin": "Up to 5,000 rows; rows re-validated on the server; new ids apply at once (Open / Draft, never accepted, treatment Accept becomes Mitigate); a file that updates any existing id is staged until a different admin approves; status in the file is ignored, and an update never sets treatment Accept (GAP-031).",
         "owner": "As Company Admin.",
         "analyst": "As Company Admin."
       },
@@ -975,9 +997,9 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Residual up to High (15); not the risk owner, last editor or submitter; not while Submitted; rationale required; accepting authority from the ladder; expiry at most 12 months (default 12 months). Effective at once.",
+        "admin": "Residual up to High (15); an Open, In review (approved) or Expired risk; not the risk owner, last editor or submitter; not while Submitted; rationale required; expiry at most 12 months (default 12 months). Effective at once. The acceptance names them and their app role (\"Casey Morgan, Company Admin\"); the ladder title is recorded only as what the band requires (GAP-034). Accepting an Expired risk keeps its old acceptance as invalidated (GAP-033).",
         "owner": "As Company Admin.",
-        "analyst": "Residual Low or Medium only (10 or less); same segregation rules."
+        "analyst": "Residual Low or Medium only (10 or less); same segregation rules; named as \"<name>, Risk Analyst\"."
       },
       "sources": [
         {
@@ -996,9 +1018,9 @@
           "what": "acceptor is not owner, last editor or submitter"
         },
         {
-          "file": "front-end/src/lib/rulesWs.ts",
-          "find": "export function riskLadderBlock(by: string, residual: number): string | null {",
-          "what": "authority ladder"
+          "file": "front-end/src/server/ws/risk.ts",
+          "find": "const role = roleLabel(me.role); const by = riskAcceptedBy(me.name, role); const required = riskRequiredAuthority(sc);",
+          "what": "named as the recorder and their role; the band's required authority kept beside it"
         }
       ],
       "extra": true
@@ -1115,7 +1137,7 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Open risk only (an accepted risk must be reopened first), not while Submitted, no open treatment actions; not the last editor; not the risk owner when the risk has treatment actions. Closed is final.",
+        "admin": "Open risk only (an accepted or Expired risk must be reopened first), not while Submitted, no open treatment actions; not the last editor; not the risk owner when the risk has treatment actions. Closed is final.",
         "owner": "As Company Admin."
       },
       "sources": [
@@ -1128,6 +1150,11 @@
           "file": "front-end/src/lib/rulesWs.ts",
           "find": "export function riskCloseBlock(",
           "what": "open actions, last editor, owner rules"
+        },
+        {
+          "file": "front-end/src/server/ws/risk.ts",
+          "find": "if (r.status === \"Expired\") invalid(RISK_EXPIRED_CLOSE); // GAP-033",
+          "what": "not an Expired risk"
         }
       ],
       "extra": true
@@ -1146,14 +1173,14 @@
         "viewer": "N"
       },
       "notes": {
-        "admin": "Accepted risks only; optional reason; the acceptance is kept as invalidated, treatment becomes Mitigate and the person becomes last editor. A Closed risk cannot be reopened.",
+        "admin": "Accepted or Expired risks only; optional reason; the acceptance is kept as invalidated (an expired one with \"expired on <date>; reopened ...\"), a pending Board acceptance on an Expired risk is withdrawn, treatment becomes Mitigate and the person becomes last editor. A Closed risk cannot be reopened.",
         "owner": "As Company Admin.",
         "analyst": "As Company Admin."
       },
       "sources": [
         {
           "file": "front-end/src/server/ws/risk.ts",
-          "find": "\"Only an accepted risk can be reopened.\"",
+          "find": "\"Only an accepted or expired risk can be reopened.\"",
           "what": "state rule"
         }
       ],
@@ -1421,23 +1448,37 @@
       "id": "GAP-031",
       "title": "A new risk can be created with treatment 'Accept' and no acceptance",
       "category": "Missing server check",
-      "description": "Create accepts treatment 'Accept' on an Open/Draft risk without any acceptance record. The risk is not accepted: Accepted still needs the acceptance workflow. It is left out of the dashboard's treatment plan and labelled 'Accept' in the register, its CSV and the board pack. The import refuses Accept only for new rows: an approved import update can set treat to Accept on any risk that is not Accepted, so the two paths are inconsistent rather than strictly opposite.",
+      "description": "Before this fix: Create accepts treatment 'Accept' on an Open/Draft risk without any acceptance record. The risk is not accepted: Accepted still needs the acceptance workflow. It is left out of the dashboard's treatment plan and labelled 'Accept' in the register, its CSV and the board pack. The import refuses Accept only for new rows: an approved import update can set treat to Accept on any risk that is not Accepted, so the two paths are inconsistent rather than strictly opposite.",
       "evidence": [
         {
           "file": "front-end/src/server/ws/risk.ts",
-          "find": "if (r.status !== \"Accepted\") r.treat = a.treat;"
+          "find": "const treatBad = riskCreateTreatBlock(r.body.treat); if (treatBad) invalid(treatBad); // GAP-031",
+          "what": "Add risk refuses Accept (400)"
         },
         {
-          "file": "front-end/src/lib/insights.ts",
-          "find": "return \"Record the acceptance\";"
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const RISK_ACCEPT_VIA_WORKFLOW =",
+          "what": "the message: add the risk with another treatment, then record its acceptance"
         },
         {
-          "file": "front-end/src/features/overview/lib/boardPack.ts",
-          "find": "esc(r.treat)"
+          "file": "front-end/src/server/ws/risk.ts",
+          "find": "// GAP-031: an import never sets Accept (the acceptance workflow does), and an accepted or expired risk keeps its treatment",
+          "what": "an import update keeps the treatment and says so in the history; new rows already started Mitigate"
+        },
+        {
+          "file": "front-end/src/features/risk/RiskForms.tsx",
+          "find": "{RISK_NEW_TREATS.map((t) => <option key={t}>{t}</option>)}",
+          "what": "the Add risk form offers Mitigate, Transfer and Avoid"
+        },
+        {
+          "file": "front-end/src/features/risk/services/risks.ts",
+          "find": "const treatBad = riskCreateTreatBlock(f.treat); if (treatBad) return { ok: false, msg: treatBad }; // GAP-031",
+          "what": "the demonstration refuses it the same way"
         }
       ],
       "risk": "L",
-      "recommendation": "Refuse Accept at creation (as the import does); Accept should only be set by the acceptance workflow."
+      "recommendation": "Decided (owner, batch 5): treatment Accept is set only by recording an acceptance. Add risk refuses it (400, \"Accept is recorded through the acceptance workflow\"), the form no longer offers it, and an import never sets it (new rows start Mitigate; an update keeps the treatment and notes the request in the risk's history).",
+      "fixed": "Unreleased (Low batch 5a: risk acceptance, Expired status, named recorder, Accept only through the workflow)"
     },
     {
       "id": "GAP-032",
@@ -1484,41 +1525,73 @@
       "id": "GAP-033",
       "title": "An expired acceptance leaves the risk 'Accepted'",
       "category": "Missing server check",
-      "description": "When an acceptance passes its date the sweep records risk.acceptance.expired and tells the owner, but status and treatment stay Accepted until someone reopens it; the register and snapshots still show it as accepted.",
+      "description": "Before this fix: When an acceptance passes its date the sweep records risk.acceptance.expired and tells the owner, but status and treatment stay Accepted until someone reopens it; the register and snapshots still show it as accepted.",
       "evidence": [
         {
           "file": "front-end/src/server/ws/risk.ts",
-          "find": "review the risk and accept it again or reopen it",
-          "what": "expiry only logged and notified"
+          "find": "await sweepDue<Risk>(t, \"risk\", { status: \"Accepted\", acceptanceUntil: { lt: today } }, async (rec) => {",
+          "what": "the sweep makes an accepted risk past its date Expired, once (risk.acceptance.expired, by System, owner told); one whose expiry was recorded earlier changes status with its own entry"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const riskStatusNow = (",
+          "what": "reads that do not sweep (Overview figures, report packs) show Expired too"
         },
         {
           "file": "front-end/src/server/ws/risk.ts",
-          "find": "if (!isOpen(r)) invalid(\"This risk is already accepted or closed.\");",
-          "what": "re-acceptance needs a reopen first"
+          "find": "if (r.status === \"Expired\") invalid(RISK_EXPIRED_CLOSE); // GAP-033",
+          "what": "an Expired risk is accepted again or reopened, never submitted or closed as it stands"
+        },
+        {
+          "file": "front-end/src/server/ws/risk.ts",
+          "find": "function retireExpired(t: WsTx, r: Risk, then: string) {",
+          "what": "accepting again or reopening keeps the expired acceptance as invalidatedAcceptance with why it ended"
+        },
+        {
+          "file": "front-end/src/features/risk/RiskBits.tsx",
+          "find": "export function RiskStatusChip({ s }: { s: string }) {",
+          "what": "Expired shown with an icon and its name in the register, the risk's page and Governance; a status card and filter on the dashboard and register"
+        },
+        {
+          "file": "front-end/src/lib/riskData.ts",
+          "find": "if (riskStatusNow(r, todayIso()) === \"Expired\") {",
+          "what": "the demonstration loads an acceptance past its date as Expired"
         }
       ],
       "risk": "L",
-      "recommendation": "Move an expired acceptance back to Open (keeping it as invalidated), or show an Expired state everywhere the status is used."
+      "recommendation": "Decided (owner, batch 5): an Expired state everywhere status is shown. It counts as open; the risk is accepted again (the expired acceptance kept as invalidated) or reopened, and is not submitted or closed as it stands.",
+      "fixed": "Unreleased (Low batch 5a: risk acceptance, Expired status, named recorder, Accept only through the workflow)"
     },
     {
       "id": "GAP-034",
       "title": "Recorded accepting authority is a free label",
       "category": "Missing server check",
-      "description": "For residual 15 or less the recorder picks the authority (Risk owner, Department head, CISO) from the ladder; only its rank and the recorder's role are checked, so an analyst can record 'CISO accepted' without any link to that person.",
+      "description": "Before this fix: For residual 15 or less the recorder picks the authority (Risk owner, Department head, CISO) from the ladder; only its rank and the recorder's role are checked, so an analyst can record 'CISO accepted' without any link to that person.",
       "evidence": [
         {
           "file": "front-end/src/lib/rulesWs.ts",
-          "find": "export function riskLadderBlock(by: string, residual: number): string | null {",
-          "what": "rank check only"
+          "find": "export const riskAcceptedBy = (name: string, roleLabel: string) => `${name}, ${roleLabel}`;",
+          "what": "who accepted: the recorder's name and app role"
         },
         {
-          "file": "docs/guides/checklist/risk.md",
-          "find": "authority is a free choice from a list",
-          "what": "documented open question"
+          "file": "front-end/src/server/ws/risk.ts",
+          "find": "const role = roleLabel(me.role); const by = riskAcceptedBy(me.name, role); const required = riskRequiredAuthority(sc);",
+          "what": "derived on the server from the session; a ladder title sent by the client is ignored"
+        },
+        {
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const RISK_ROLE_RANK: Record<string, number> = { analyst: 1, owner: 2, admin: 2 };",
+          "what": "the limits stay: an analyst up to Medium, an owner or admin up to High"
+        },
+        {
+          "file": "front-end/src/features/risk/RiskDetail.tsx",
+          "find": "<dt style={{ color: \"var(--muted)\" }}>This rating requires</dt>",
+          "what": "the form shows who it will name and what the band requires; no choice"
         }
       ],
       "risk": "L",
-      "recommendation": "Record the named accepting person (a member) or derive the authority from the recorder."
+      "recommendation": "Decided (owner, batch 5): record and show the recorder's name and app role (for example \"Jane Doe, Company Admin\"). The limits stay (an analyst records up to a Medium residual, an Owner or admin up to High); the ladder title (Department head, CISO) appears only as what the band requires.",
+      "fixed": "Unreleased (Low batch 5a: risk acceptance, Expired status, named recorder, Accept only through the workflow)"
     },
     {
       "id": "GAP-035",
@@ -1632,8 +1705,8 @@
         },
         {
           "file": "front-end/src/server/ws/risk.ts",
-          "find": "await sweepDue<Risk>(t, \"risk\", { status: \"Accepted\", acceptanceLogged: false, acceptanceUntil: { lt: today } }",
-          "what": "only the expired acceptances are read"
+          "find": "await sweepDue<Risk>(t, \"risk\", { status: \"Accepted\", acceptanceUntil: { lt: today } }",
+          "what": "only the accepted risks past their date are read (since Low batch 5a each becomes Expired, so it leaves the filter)"
         },
         {
           "file": "front-end/src/server/ws/risk.ts",

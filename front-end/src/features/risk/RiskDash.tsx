@@ -90,12 +90,12 @@ export default function RiskDash() {
       );
     }
   }
-  const statusCards = ["Open", "In review", "Accepted", "Closed"].map((s) => (
+  const statusCards = ["Open", "In review", "Accepted", "Expired", "Closed"].map((s) => (
     <button key={s} className="rstat" onClick={() => riskGoReg({ status: s, rating: "all", cell: null })}><span className="rv">{DATA.risks.filter((r) => r.status === s).length}</span><span className="rl">{s}</span></button>
   ));
   const aboveApp = risksAboveAppetite().length; // the same list as the Overview, Reports and the board pack
   const awaiting = DATA.risks.filter((r) => r.review === "Submitted").length;
-  const accepted = DATA.risks.filter((r) => r.acceptance).length;
+  const accepted = DATA.risks.filter((r) => r.status === "Accepted").length; // GAP-033: an expired acceptance is not valid
   const unmapped = open.filter((r) => !(r.linked && r.linked.length)).length;
   const mix: Segment[] = [["Low", "ok"], ["Medium", "warn"], ["High", "high"], ["Extreme", "bad"]].map(([name, tone]) => ({ label: name, value: open.filter((r) => rband(sCur(r)).name === name).length, tone: tone as Segment["tone"] }));
   const today = nowStamp().slice(0, 10);
