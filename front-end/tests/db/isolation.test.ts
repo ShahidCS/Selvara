@@ -391,6 +391,53 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect(await pdir.companyByCode("cust-b")).toBe(B);
     });
 
+    it("GAP-078 (0031): a company whose first admin's invitation ran out gets a new first admin through a platform approval, recorded in both logs", async () => {
+      const c = (await plat.companies(sid)).find((x) => x.ref === "cust-c")!;
+      const ask = (adminEmail: string, subject = c.id) => plat.requestApproval(drew, { kind: "platform-company-admin-invite", title: `Invite a new first admin: ${adminEmail}`, subject,
+        payload: { companyId: subject, ref: subject === c.id ? "cust-c" : "cust-a", adminEmail, reason: "The first invitation ran out" }, ttlMs: 3600_000 }, at(), log(drew)("approval.platform-company-admin-invite.requested", adminEmail));
+      const votes = async (id: string) => (await admin.query("select count(*)::int as n from public.approval_votes where approval_id = $1", [id])).rows[0].n;
+      // while the first admin's invitation is live, an approval cannot be applied; the vote is undone and the request stays pending
+      const early = await ask("new@c.example.test");
+      expect(await plat.decideApproval({ id: erin, role: "super" }, early, true, "Approving too early here", at(), log(erin))).toEqual({ ok: false, code: 409, error: expect.stringMatching(/open admin invitation/) });
+      expect(await votes(early)).toBe(0);
+      expect(await plat.decideApproval({ id: erin, role: "super" }, early, false, "Rejected: the first invitation is still live", at(), log(erin))).toEqual({ ok: true, status: "Rejected" });
+      // a company with an active admin: refused the same way
+      const withAdmin = await ask("other@a.example.test", A);
+      expect(await plat.decideApproval({ id: erin, role: "super" }, withAdmin, true, "Approving for a company with an admin", at(), log(erin))).toEqual({ ok: false, code: 409, error: expect.stringMatching(/has an active admin/) });
+      // the first admin's invitation runs out
+      await admin.query("update public.invitations set created_ms = $2::bigint - 80 * 3600000, expires_ms = $2::bigint - 8 * 3600000 where tenant_id = $1", [c.id, at()]);
+      expect((await plat.companies(sid)).find((x) => x.ref === "cust-c")!.pendingInvites).toBe(0);
+      const id = await ask("New@C.example.test ");
+      // the database function: an elevated super admin only, and only for an approved request of its kind with a second person's vote
+      const fn = (ctx: { tenantId: string | null; userId: string; platform?: boolean }, approval: string) => code(app.tx(ctx, (q) => q.query("select platform_reinvite_first_admin($1)", [approval])));
+      expect(await fn({ tenantId: A, userId: alex }, id)).toBe("42501");                       // a company admin
+      expect(await fn({ tenantId: null, userId: sid, platform: true }, id)).toBe("42501");     // support
+      expect(await fn({ tenantId: null, userId: erin, platform: true }, id)).toBe("42501");    // elevated, but not approved yet
+      // marked Approved without a second person's vote (the requester's own vote is refused by 0003's trigger): refused
+      const unvoted = randomUUID();
+      await admin.query("insert into public.approvals (id, kind, title, subject_ref, needs, approver_roles, requested_by, status, created_ms, expires_ms, domain, payload) values ($1, 'platform-company-admin-invite', 'Approved with no vote', $2, 1, '{super}', $3, 'Approved', $4, $5, 'admin', $6)",
+        [unvoted, c.id, erin, at(), at() + 3600_000, JSON.stringify({ companyId: c.id, adminEmail: "novote@c.example.test" })]);
+      expect(await fn({ tenantId: null, userId: erin, platform: true }, unvoted)).toBe("42501");
+      expect(await code(admin.query("insert into public.approval_votes (approval_id, by_user, at_ms, reason) values ($1, $2, $3, 'My own vote here')", [unvoted, erin, at()]))).not.toBe("ok");
+      expect(await plat.decideApproval({ id: erin, role: "super" }, id, true, "The customer named the new admin", at(), log(erin))).toEqual({ ok: true, status: "Approved" });
+      const inv = (await admin.query("select email, role, status, approval_id, (expires_ms - created_ms)::int as ttl from public.invitations where tenant_id = $1 order by created_ms", [c.id])).rows;
+      expect(inv.map((x) => [x.email, x.role, x.status])).toEqual([["first@c.example.test", "admin", "Expired"], ["new@c.example.test", "admin", "Pending"]]);
+      expect([inv[1].approval_id, inv[1].ttl]).toEqual([id, 72 * 3600_000]);
+      expect((await admin.query("select actor, action, target from public.audit_log where tenant_id = $1 order by chain_n", [c.id])).rows.slice(-1))
+        .toEqual([{ actor: "Platform", action: "tenant.admin_invited", target: "cust-c: no active admin; new first admin invited: new@c.example.test" }]);
+      expect((await admin.query("select target from public.audit_log where tenant_id is null and action = 'platform.company.admin_invited'")).rows.map((r) => r.target))
+        .toEqual(["cust-c: no active admin; new first admin invited: new@c.example.test; reason: The first invitation ran out; requested by Drew Platt, approved by Erin Vale"]);
+      // the platform emails its link as for a new company's first admin
+      expect(await plat.adminInviteLink(drew, c.id, "c".repeat(64), at(), log(drew)("platform.company.admin_link_created", "cust-c"))).toEqual(expect.objectContaining({ email: "new@c.example.test" }));
+      expect((await pdir.invitationByToken("c".repeat(64)))!.email).toBe("new@c.example.test");
+      // applied once: the same approval again finds the live invitation
+      expect((await app.tx({ tenantId: null, userId: erin, platform: true }, (q) => q.query<{ r: string }>("select platform_reinvite_first_admin($1) as r", [id])))[0].r).toBe("pending-invite");
+      // a company that is not active
+      await admin.query("update public.tenants set status = 'Suspended' where id = $1", [c.id]);
+      expect((await app.tx({ tenantId: null, userId: erin, platform: true }, (q) => q.query<{ r: string }>("select platform_reinvite_first_admin($1) as r", [id])))[0].r).toBe("not-active");
+      await admin.query("update public.tenants set status = 'Active' where id = $1", [c.id]);
+    });
+
     it("the platform audit log holds only platform entries and its chain verifies; the functions are not exposed to the public API roles", async () => {
       const entries = await plat.auditLog(sid, 500);
       expect(entries.length).toBeGreaterThan(0);
@@ -567,10 +614,10 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       const ap = await ws.tx(me(alex, A, "Alex Kim"), Date.now(), (t) => t.request({ kind: "offboard", title: "Offboard Grace Lin", subject: "Grace Lin", payload: { personId: "PP-1" }, needs: 1, approverRoles: ["admin", "owner"], forbid: ["PP-1", blair], ttlMs: 3600_000 }));
       expect(ap.forbid).toEqual([blair]);
     });
-    it("platform staff never write workspace records, and read them only in a support session", async () => {
+    it("platform staff never write workspace records, and never read them, even in a support session (GAP-015, 0031)", async () => {
       expect(await app.tx({ tenantId: A, userId: drew, platform: true }, (q) => q.query("select id from ws_records"))).toEqual([]);
       expect(await code(app.tx({ tenantId: A, userId: drew, platform: true }, (q) => q.query("insert into ws_records (tenant_id, kind, id, data, created_ms, updated_ms) values ($1, 'control', 'P-1', '{}', 1, 1)", [A])))).toBe("42501");
-      expect(await code(app.tx({ tenantId: A, userId: drew, platform: true }, (q) => q.query("insert into ws_counters (tenant_id, kind, n) values ($1, 'x', 1)", [A])))).toBe("42501");      // inside a live support session (the customer's grant): the records can be read, still never written
+      expect(await code(app.tx({ tenantId: A, userId: drew, platform: true }, (q) => q.query("insert into ws_counters (tenant_id, kind, n) values ($1, 'x', 1)", [A])))).toBe("42501");      // inside a live support session (the customer's grant): the records are neither read nor written
       const wes = randomUUID();
       await admin.query("insert into auth.users (id, email) values ($1, 'wes@platform.example.test')", [wes]);
       await admin.query("insert into public.profiles (id, email, person, status, requested_ms) values ($1, 'wes@platform.example.test', 'Wes Lane', 'Active', $2)", [wes, now]);
@@ -579,7 +626,10 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       await sup.grant(A, alex, { reason: "Help with the controls register", hours: 1 }, at, log(alex, A));
       expect(typeof (await sup.open(wes, A, { reason: "Customer asked about controls", ticket: "SUP-9", minutes: 10 }, "198.51.100.7", at, log(wes, null)))).toBe("object");
       await ws.tx(me(alex, A), Date.now(), (t) => t.insert("control", "SUP-1", { id: "SUP-1" }));
-      expect((await app.tx({ tenantId: A, userId: wes, platform: true }, (q) => q.query("select id from ws_records where id = 'SUP-1'"))).length).toBe(1);
+      expect(await app.tx({ tenantId: A, userId: wes, platform: true }, (q) => q.query("select id from ws_records where id = 'SUP-1'"))).toEqual([]);
+      expect(await app.tx({ tenantId: A, userId: wes, platform: true }, (q) => q.query("select kind from ws_counters where tenant_id = $1", [A]))).toEqual([]);
+      expect((await app.tx({ tenantId: A, userId: wes, platform: true }, (q) => q.query("select user_id from memberships where tenant_id = $1", [A]))).length).toBeGreaterThan(0); // what support does read
+      expect((await app.tx(ctxA(), (q) => q.query("select id from ws_records where id = 'SUP-1'"))).length).toBe(1); // the company itself, as before
       for (const sql of ["insert into ws_records (tenant_id, kind, id, data, created_ms, updated_ms) values ($1, 'control', 'P-2', '{}', 1, 1)", "insert into ws_counters (tenant_id, kind, n) values ($1, 'y', 1)"])
         expect(await code(app.tx({ tenantId: A, userId: wes, platform: true }, (q) => q.query(sql, [A])))).toBe("42501");
       expect(await app.tx({ tenantId: A, userId: wes, platform: true }, (q) => q.query("update ws_records set data = '{}', version = version + 1 where tenant_id = $1 returning id", [A]))).toEqual([]);
@@ -793,6 +843,35 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect(await verifyA()).toBeNull();
       // a redacted entry cannot be redacted again or changed further
       expect(Number((await call({ tenantId: null, userId: drew, platform: true }))[0].n)).toBe(0);
+      await admin.query("update public.elevations set ended_ms = expires_ms where ended_ms is null");
+    });
+    it("GAP-070 (0031): only whole words, only in the person's own companies and the platform's log; each log lists its redacted entries", async () => {
+      const ivo = randomUUID(); const pseudo = "Former member · M-0a1b2c3d";
+      await admin.query("insert into auth.users (id, email) values ($1, 'ivo.bell@a.example.test')", [ivo]);
+      await admin.query("insert into public.profiles (id, email, person, status, requested_ms) values ($1, 'ivo.bell@a.example.test', 'Ivo Bell', 'Active', $2)", [ivo, now]);
+      await admin.query("insert into public.memberships (tenant_id, user_id, role, status, created_ms) values ($1, $2, 'employee', 'Removed', $3)", [A, ivo, now]);
+      const ins = (ctx: { tenantId: string | null; userId: string; platform?: boolean }, tenant: string | null, actor: string, actorId: string, target: string) => app.tx(ctx, (q) => q.query<{ seq: string }>(
+        "insert into audit_log (at_ms, actor, action, target, cat, space, ip, tenant_id, actor_id) values ($1, $2, 'test.entry', $3, 'Access', $4, '198.51.100.9', $5, $6) returning seq", [now, actor, target, tenant ? "ws" : "admin", tenant, actorId]));
+      const own = (await ins(ctxA(), A, "Ivo Bell", ivo, "Badge export"))[0].seq;
+      const named = (await ins(ctxA(), A, "Alex Kim", alex, "Ivo Bell <ivo.bell@a.example.test>: employee → owner"))[0].seq;
+      const longer = (await ins(ctxA(), A, "Alex Kim", alex, "Ivo Bellamy joined; mail ivo.bell@a.example.test.uk"))[0].seq; // a longer name and a longer address
+      const other = (await ins(ctxB(), B, "Casey Ito", casey, "Ivo Bell from the supplier called"))[0].seq;               // a company Ivo never belonged to
+      const plat = (await ins({ tenantId: null, userId: drew, platform: true }, null, "Drew Platt", drew, "MFA reset for Ivo Bell (ticket OPS-77)"))[0].seq;
+      await elevate();
+      const r = await app.tx({ tenantId: null, userId: drew, platform: true }, (q) => q.query<{ n: number }>("select public.audit_redact_person($1, $2, $3, $4) as n", [ivo, ["Ivo Bell"], ["ivo.bell@a.example.test"], pseudo]));
+      expect(Number(r[0].n)).toBe(3);
+      const row = async (seq: string) => (await admin.query("select tenant_id, chain_n, actor, target, ip, pii_salt is null as shredded from public.audit_log where seq = $1", [seq])).rows[0];
+      expect(await row(own)).toMatchObject({ actor: pseudo, target: "Badge export", ip: "", shredded: true });
+      expect(await row(named)).toMatchObject({ actor: "Alex Kim", target: `${pseudo} <[erased address]>: employee → owner`, shredded: true });
+      expect(await row(longer)).toMatchObject({ target: "Ivo Bellamy joined; mail ivo.bell@a.example.test.uk", shredded: false });
+      expect(await row(other)).toMatchObject({ target: "Ivo Bell from the supplier called", shredded: false });
+      expect(await row(plat)).toMatchObject({ target: `MFA reset for ${pseudo} (ticket OPS-77)`, shredded: true });
+      const listed = async (scope: string | null) => (await admin.query("select actor, actor_id, target from public.audit_log where action = 'privacy.audit.redacted' and tenant_id is not distinct from $1 and starts_with(target, $2)", [scope, pseudo])).rows;
+      const nA = [(await row(own)).chain_n, (await row(named)).chain_n].map(Number).sort((a, b) => a - b);
+      expect(await listed(A)).toEqual([{ actor: "Platform", actor_id: null, target: `${pseudo}: entries ${nA.join(", ")} redacted (names and addresses replaced, salts removed)` }]);
+      expect(await listed(null)).toEqual([{ actor: "Platform", actor_id: null, target: `${pseudo}: entries ${Number((await row(plat)).chain_n)} redacted (names and addresses replaced, salts removed)` }]);
+      expect(await listed(B)).toEqual([]);
+      for (const scope of [A, B, "platform"]) expect((await admin.query("select public.audit_verify($1) as bad", [scope])).rows[0].bad).toBeNull();
       await admin.query("update public.elevations set ended_ms = expires_ms where ended_ms is null");
     });
   });

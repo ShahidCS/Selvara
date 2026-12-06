@@ -96,10 +96,10 @@ const actorOf = (p: { id: string; name: string }) => ({ id: p.id, name: p.name, 
 describe("the guard: the platform store's and the platform decision's stand-ins hold their connection", () => {
   it("a platform or directory call, or another unit of work, inside a platform store unit of work is refused; before or after it, it runs", async () => {
     const { dana } = await team();
-    await expect(pstore.tx(actorOf(dana), clock, () => d.plat.companies(dana.id))).rejects.toThrow(/plat\.companies asked for a second database connection inside a platform store unit of work/);
+    await expect(pstore.tx(actorOf(dana), clock, () => d.plat.companies(dana.id, clock))).rejects.toThrow(/plat\.companies asked for a second database connection inside a platform store unit of work/);
     await expect(pstore.tx(actorOf(dana), clock, () => dir.companiesOf(dana.id))).rejects.toThrow(SecondConnection);
     await expect(pstore.tx(actorOf(dana), clock, () => pstore.tx(actorOf(dana), clock, async () => 1))).rejects.toThrow(/pstore\.tx asked for a second database connection/);
-    expect((await d.plat.companies(dana.id)).length).toBe(2);
+    expect((await d.plat.companies(dana.id, clock)).length).toBe(2);
     expect(await pstore.tx(actorOf(dana), clock, async (t) => (await t.list("billing-account")).length)).toBe(0);
   });
   it("inside the platform decision: the directory is refused; the platform store runs as part of the decision for the person deciding only", async () => {

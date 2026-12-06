@@ -160,13 +160,13 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
   const settle = (d: Deps, r: Req, c: Ctx, out: Res | Ask): Promise<Res> | Res => ("ask" in out ? request(d, r, c, out.ask.kind, out.ask.subject, out.ask.title, out.ask.payload) : out);
   const pay = (d: Deps) => (d.payments === undefined ? stripeFromEnv(process.env, d.net) : d.payments);
   /** Each company's status as the platform lists it (billing stops for any that is not Active: server/billing.ts billingStop). */
-  const companyStatuses = async (d: Deps, c: Ctx) => new Map((await d.plat.companies(c.p.id)).map((x) => [x.id, x.status as string]));
+  const companyStatuses = async (d: Deps, c: Ctx) => new Map((await d.plat.companies(c.p.id, d.now())).map((x) => [x.id, x.status as string]));
   const mailInvoice = (d: Deps, r: Req, c: Ctx, to: string, inv: Invoice, resent: boolean) =>
     sendMail(d, to, { t: "invoice", id: inv.id, amount: money(outstanding(inv) || inv.total, inv.currency), due: new Date(inv.dueAt).toISOString().slice(0, 10), link: `${d.site.origin}/ws/billingws`, resent }, { tenantId: inv.tenantId, actor: c.p.person, ip: r.ip });
 
   /* ---------- billing ---------- */
   const billingData = staff(async (d, _r, c) => {
-    const companies = await d.plat.companies(c.p.id); // the platform's companies, read before the unit of work (connGuard.ts)
+    const companies = await d.plat.companies(c.p.id, d.now()); // the platform's companies, read before the unit of work (connGuard.ts)
     return ok(await pstoreOf(d).tx(actorOf(c, _r), d.now(), async (t) => {
       const now = d.now(); const accounts = await t.list<Account>("billing-account"); const invoices = (await t.list<Invoice>("billing-invoice")).map((x) => x.data);
       const p = pay(d);
@@ -184,7 +184,7 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
   /** Sets up (or changes) a company's billing account: plan, cycle, currency, country (tax), contact, address, method. Changes apply from the next invoice. */
   const accountSave = elevated(async (d, r, c) => {
     const m = meta(r); if (m.bad) return err(400, m.bad);
-    const tenantId = s(r.body.tenantId, 40); const co = (await d.plat.companies(c.p.id)).find((x) => x.id === tenantId); if (!co) return err(404, "Company not found.");
+    const tenantId = s(r.body.tenantId, 40); const co = (await d.plat.companies(c.p.id, d.now())).find((x) => x.id === tenantId); if (!co) return err(404, "Company not found.");
     const plan = s(r.body.plan, 40); const cycle = s(r.body.cycle, 20); const currency = s(r.body.currency, 3).toUpperCase(); const country = s(r.body.country, 2).toUpperCase(); const method = s(r.body.method, 40);
     const contact = { name: s(r.body.contactName, 80), email: s(r.body.contactEmail, 254).toLowerCase() }; const address = s(r.body.address, 300);
     return pstoreOf(d).tx(actorOf(c, r), d.now(), async (t) => {
@@ -435,7 +435,7 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
    *  and deleted after a 30-day export window. */
   const closeRequest = elevated(async (d, r, c) => {
     const m = meta(r); if (m.bad) return err(400, m.bad);
-    const ref = s(r.body.ref, 40).toLowerCase(); const co = (await d.plat.companies(c.p.id)).find((x) => x.ref === ref); if (!co) return err(404, "Company not found.");
+    const ref = s(r.body.ref, 40).toLowerCase(); const co = (await d.plat.companies(c.p.id, d.now())).find((x) => x.ref === ref); if (!co) return err(404, "Company not found.");
     if (co.status === "Closed") return err(409, "This company is already closed.");
     if (await pstoreOf(d).tx(actorOf(c, r), d.now(), (t) => openClosure(t, co.id), { read: true })) return err(409, "A closure is already open for this company.");
     if (await d.plat.pendingApproval(c.p.id, "platform-company-suspend", co.id, d.now()) || await d.plat.pendingApproval(c.p.id, "platform-company-reactivate", co.id, d.now())) return err(409, "A request for this company is already pending.");
