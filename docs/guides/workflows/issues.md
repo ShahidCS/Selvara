@@ -194,5 +194,5 @@ From the [gap report](../../rbac-gap-report.md):
 | ID | Risk | Status | Finding |
 |---|---|---|---|
 | GAP-027 | Medium | Fixed in v0.4.7 (#162) | Severity can be lowered on a closed High/Critical issue, then reopened and closed without verification |
-| GAP-028 | Low | Fixed in Unreleased (Low batch 4b: owners update what they own from My Work) | Employees can own issues and treatment actions they cannot update |
+| GAP-028 | Low | Fixed in v0.4.18 (#233) | Employees can own issues and treatment actions they cannot update |
 | GAP-029 | Low | Fixed in phase 3a (WS3) | Issue list export is not audit-logged |

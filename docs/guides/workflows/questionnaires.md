@@ -234,5 +234,5 @@ From the [gap report](../../rbac-gap-report.md):
 | ID | Risk | Status | Finding |
 |---|---|---|---|
 | GAP-051 | Medium | Fixed in v0.4.9 (#173) | The send review approves a count, not answers |
-| GAP-052 | Low | Fixed in Unreleased (Low batch 7a: members told of Trust Center updates in the app, findings follow their issue, library answers edited on screen) | Library answer edit exists on the server but not on the production screen |
+| GAP-052 | Low | Fixed in v0.4.18 (#238) | Library answer edit exists on the server but not on the production screen |
 | GAP-053 | Low | Fixed in phase 3a (WS3) | Questionnaire and answer-library exports are not audit-logged |

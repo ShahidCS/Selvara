@@ -257,6 +257,6 @@ From the [gap report](../../rbac-gap-report.md):
 | GAP-012 | Medium | Fixed in v0.4.10 (#182) (scanner adapter built; owner's decision D2 replaced the accepted risk; scanner configuration is a go-live item) | No anti-virus scanning of uploaded evidence |
 | GAP-013 | Low | Fixed in v0.4.17 (#223) | Matrix says analysts accept evidence; code gives it to admins and owners |
 | GAP-014 | Low | Fixed in phase 3a (WS3) | Register CSV exports are not recorded |
-| GAP-015 | Low | Fixed in Unreleased (Low batch 8: a new first admin for a company left without one; support sessions never read workspace records; redaction stays in the person's companies) | Database lets a support session read workspace records |
+| GAP-015 | Low | Fixed in v0.4.18 (#240) | Database lets a support session read workspace records |
 | GAP-090 | Low | Fixed in v0.4.9 (#170) | Approved evidence deletion does not check the retention minimum |
 | GAP-106 | Medium | Fixed in v0.4.13 (#202) | Evidence requests past the first 5,000 never went Overdue, got no reminder and could be asked twice |
