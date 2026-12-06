@@ -159,6 +159,18 @@
       "to": "Finding Closed",
       "action": "Close finding (reason)",
       "by": "an Admin or Owner"
+    },
+    {
+      "from": "Questionnaire Sent or Reopened",
+      "to": "Questionnaire Cancelled (kept, with who, when and why; the vendor can be sent another)",
+      "action": "Cancel questionnaire (reason of 10+ characters)",
+      "by": "an Admin or Owner"
+    },
+    {
+      "from": "Questionnaire Sent or Reopened (contact A)",
+      "to": "the same status (contact B)",
+      "action": "Change contact",
+      "by": "an Admin or Owner; a member contact becomes another Vendor-role member, an emailed contact another work address"
     }
   ],
   "steps": [
@@ -218,6 +230,16 @@
       "trigger": "A vendor's review date passes",
       "recipients": "nobody",
       "channel": "none (shown as Overdue on screen only; Not implemented)"
+    },
+    {
+      "trigger": "An open questionnaire sent to a Vendor-role member is cancelled, or given to another member",
+      "recipients": "the member contact (cancelled); the new contact and the earlier one (another contact)",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "An open questionnaire sent by email is given another address",
+      "recipients": "the new address (a new link)",
+      "channel": "email"
     }
   ],
   "auditEvents": [
@@ -275,12 +297,17 @@
       "event": "approval.<kind>.requested / .approval.recorded / .approved / .rejected / .withdrawn / .expired and <kind>.applied",
       "when": "every four-eyes step (kinds vendor.request.critical, vendor.gate, vendor.tier, vendor.waiver)",
       "fields": "actor (System for expiry), time, title, request id, reason, IP <IP>"
+    },
+    {
+      "event": "vendor.questionnaire.cancelled / vendor.questionnaire.contact_changed",
+      "when": "an open questionnaire is cancelled, or given another contact (GAP-047)",
+      "fields": "actor, time, vendor, questionnaire id, its status, the contact (before and after), reason (cancellation), IP <IP>"
     }
   ],
   "edgeCases": [
     {
       "case": "Owner leaves the company",
-      "behaviour": "Vendors have no owner. The leaver's user id stays in the vendor's requester or adder field, so they stay excluded from its approvals; others decide. Offboarding (people.ts offboardRecords) transfers controls, policies, risks, risk treatment actions, issues and AI systems, and changes nothing here. A four-eyes request the leaver raised stays decidable by others until it expires (24 h, or 72 h for Critical); nobody else can withdraw it. A Vendor-role contact who leaves cannot answer, and the open questionnaire cannot be cancelled or re-sent to someone else (see gaps)."
+      "behaviour": "Vendors have no owner. The leaver's user id stays in the vendor's requester or adder field, so they stay excluded from its approvals; others decide. Offboarding (people.ts offboardRecords) transfers controls, policies, risks, risk treatment actions, issues and AI systems, and changes nothing here. A four-eyes request the leaver raised stays decidable by others until it expires (24 h, or 72 h for Critical); nobody else can withdraw it. A Vendor-role contact who leaves cannot answer; an Admin or Owner gives the open questionnaire to another Vendor-role member, or cancels it with a reason and sends a new one (GAP-047)."
     },
     {
       "case": "Role downgraded mid-workflow",
@@ -288,7 +315,7 @@
     },
     {
       "case": "Record reassigned",
-      "behaviour": "Not implemented: a vendor has no owner or assignee, and a questionnaire's contact cannot be changed after sending."
+      "behaviour": "A vendor has no owner or assignee. An open questionnaire (Sent, or Reopened for a clarification) can be given another contact by an Admin or Owner before it is submitted: another Vendor-role member (the earlier contact no longer sees it), or by email a new work address (a new link; the earlier link and any open portal session stop working; the answers saved so far stay). How it was sent stays (GAP-047)."
     },
     {
       "case": "Plan limit reached",
@@ -1203,6 +1230,68 @@
       ]
     },
     {
+      "action": "Cancel open questionnaire",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Sent or Reopened only, with a reason of 10+ characters. Kept and marked Cancelled; a portal link and open portal sessions stop, a member contact no longer sees it; another can then be sent (GAP-047).",
+        "owner": "Sent or Reopened only, with a reason of 10+ characters. Kept and marked Cancelled; a portal link and open portal sessions stop, a member contact no longer sees it; another can then be sent (GAP-047)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/vendors.ts",
+          "find": "\"POST ws/vendor-questionnaires/:id/cancel\": cancelQ",
+          "what": "cancel route"
+        },
+        {
+          "file": "front-end/src/server/ws/vendors.ts",
+          "find": "if (q.portal) { q.portal.dead = true; delete q.portal.linkUsed; }",
+          "what": "the link stops"
+        }
+      ]
+    },
+    {
+      "action": "Change questionnaire contact",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "Before submission (Sent or Reopened). A member contact: another Vendor-role member. By email: another work address gets a new link and the earlier link stops; saved answers stay (GAP-047).",
+        "owner": "Before submission (Sent or Reopened). A member contact: another Vendor-role member. By email: another work address gets a new link and the earlier link stops; saved answers stay (GAP-047)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/vendors.ts",
+          "find": "\"POST ws/vendor-questionnaires/:id/contact\": contactQ",
+          "what": "contact route"
+        },
+        {
+          "file": "front-end/src/server/ws/vendors.ts",
+          "find": "const next = ms.find((m) => m.id === contactId && m.role === \"vendor\");",
+          "what": "a member contact must have the Vendor role"
+        }
+      ]
+    },
+    {
       "action": "Withdraw a four-eyes request",
       "extra": true,
       "cells": {
@@ -1285,21 +1374,42 @@
       "id": "GAP-047",
       "title": "An open vendor questionnaire can never be cancelled or reassigned",
       "category": "Not implemented",
-      "description": "A questionnaire stays Sent or Reopened until the contact submits. There is no route to cancel it or change its contact, and sending a new one is refused while one is open. If the Vendor-role contact leaves, or the emailed contact leaves the vendor, the company can never send that vendor another questionnaire (a new link goes only to the same address).",
+      "description": "Before this fix: A questionnaire stays Sent or Reopened until the contact submits. There is no route to cancel it or change its contact, and sending a new one is refused while one is open. If the Vendor-role contact leaves, or the emailed contact leaves the vendor, the company can never send that vendor another questionnaire (a new link goes only to the same address).",
       "evidence": [
         {
           "file": "front-end/src/server/ws/vendors.ts",
-          "find": "invalid(\"A questionnaire is already waiting for this vendor's answers.\")",
-          "what": "send refused while one is open"
+          "find": "const waitingFor = (t: WsTx, vendorId: string) => t.exists(\"vendor-questionnaire\", { vendorId, status: { in: [...OPEN_Q] } });",
+          "what": "only a Sent or Reopened questionnaire blocks sending another; a cancelled one does not"
         },
         {
           "file": "front-end/src/server/ws/vendors.ts",
-          "find": "\"GET ws/data/vendors\": data, \"POST ws/vendors\": create,",
-          "what": "the module's full route table: no delete, archive, restore, comment, import or owner routes"
+          "find": "\"POST ws/vendor-questionnaires/:id/cancel\": cancelQ, \"POST ws/vendor-questionnaires/:id/contact\": contactQ,",
+          "what": "the cancel and change-contact routes (admins and owners, vendorManageBlock)"
+        },
+        {
+          "file": "front-end/src/server/ws/vendors.ts",
+          "find": "if (q.portal) { q.portal.dead = true; delete q.portal.linkUsed; }",
+          "what": "a cancelled portal questionnaire's link and open sessions stop"
+        },
+        {
+          "file": "front-end/src/server/ws/vendors.ts",
+          "find": "p.email = email; p.tokenHash = fresh.portal.tokenHash; p.expiresAt = fresh.portal.expiresAt; p.fails = 0; p.dead = false; delete p.linkUsed; q.contact = email;",
+          "what": "a new address gets a new link; the earlier link and session stop (a session opens only its own address's questionnaire)"
+        },
+        {
+          "file": "front-end/src/server/ws/questionnaires.ts",
+          "find": "x.contactId === c.actor.id && x.status !== \"Cancelled\"",
+          "what": "a member contact no longer sees a cancelled questionnaire"
+        },
+        {
+          "file": "front-end/src/features/vendors/VendorDetail.tsx",
+          "find": "run: async (why) => { await svc.cancelVendorQuestionnaire(q.id, why);",
+          "what": "Cancel questionnaire and Change contact on the vendor's page"
         }
       ],
       "risk": "L",
-      "recommendation": "Add a cancel (with reason, audited) for an open questionnaire, or allow changing the contact before submission."
+      "recommendation": "Decided (owner): both. An Admin or Owner cancels an open questionnaire with a reason (kept, marked Cancelled; its link stops; another can be sent), or gives it another contact before submission: another Vendor-role member, or by email a new work address that gets a new link while the earlier link stops working.",
+      "fixed": "Unreleased (Low batch 6a: vendor questionnaires cancelled or given another contact, clarification links sign in)"
     },
     {
       "id": "GAP-048",
@@ -1396,7 +1506,7 @@
         },
         {
           "file": "front-end/src/server/ws/vendors.ts",
-          "find": "const waitingFor = (t: WsTx, vendorId: string) => t.exists(\"vendor-questionnaire\", { vendorId, status: { not: \"Submitted\" } });",
+          "find": "const waitingFor = (t: WsTx, vendorId: string) => t.exists(\"vendor-questionnaire\", { vendorId, status: { in: [...OPEN_Q] } });",
           "what": "a waiting questionnaire of the vendor"
         },
         {

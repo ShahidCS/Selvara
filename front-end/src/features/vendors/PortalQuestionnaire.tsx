@@ -48,6 +48,34 @@ export function SendQuestionnaire({ vendorId, mail, contacts, close }: { vendorI
   );
 }
 
+/** GAP-047: another contact for a questionnaire still waiting for answers. By email: a new work address gets a new link and the earlier link
+ *  stops working; to a member: another member with the Vendor role. The way it was sent stays. */
+export function ChangeContact({ q, contacts, close }: { q: WsVendorQ; contacts: { id: string; name: string }[]; close: () => void }) {
+  const L = useLayer(); const others = contacts.filter((c) => c.id !== q.contactId);
+  const [email, setEmail] = useState(""); const [contact, setContact] = useState(others[0]?.id ?? ""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const go = async () => {
+    if (busy) return; setBusy(true); setErr("");
+    try {
+      const r = await svc.changeVendorQuestionnaireContact(q.id, q.portal ? { email: email.trim() } : { contactId: contact }); close();
+      L.toast(q.portal ? (r.emailed ? `${r.contact} was emailed a new link; the earlier link no longer works` : "Contact changed, but the email could not be sent. Use Send a new link.") : `${r.contact} is now the contact`);
+    } catch (x) { setErr(apiMessage(x, "Could not change the contact")); setBusy(false); }
+  };
+  return (
+    <>
+      <p style={{ margin: "0 0 10px" }}><strong>{q.id}</strong> for {q.vendor} is waiting for answers from {q.contact}.</p>
+      {q.portal ? (
+        <div className="field"><label htmlFor="cc-email">New contact&apos;s work email</label><input className="input" id="cc-email" data-focus type="email" maxLength={254} autoComplete="off" value={email} onChange={(e) => { setEmail(e.target.value); setErr(""); }} />
+          <span className="field help">They get a new link and confirm their address with a code. The earlier link stops working; the answers saved so far stay.</span></div>
+      ) : others.length ? (
+        <div className="field"><label htmlFor="cc-contact">New contact</label><SelectList className="select" id="cc-contact" value={contact} onChange={(e) => setContact(e.target.value)}>{others.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</SelectList>
+          <span className="field help">The earlier contact no longer sees the questionnaire.</span></div>
+      ) : <Empty compact icon="team" title="No other member has the Vendor role">Invite the vendor&apos;s new contact in Team &amp; Rules with the Vendor role first.</Empty>}
+      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" disabled={busy || (!q.portal && !others.length)} onClick={go}>Change contact</button></LayerFoot>
+    </>
+  );
+}
+
 /** A portal questionnaire's answers, evidence and actions on the vendor's page. */
 export function PortalAnswers({ q, can }: { q: WsVendorQ; can: boolean }) {
   const L = useLayer(); const p = q.portal!;
@@ -56,11 +84,11 @@ export function PortalAnswers({ q, can }: { q: WsVendorQ; can: boolean }) {
     <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 8 }}>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", fontSize: ".78125rem", color: "var(--muted)" }}>
         <span>Vendor portal, due {p.due}{p.version ? `, version ${p.version}` : ""}.</span>
-        {q.status !== "Submitted" ? (p.linkLive ? <Chip cls="info" icon="clock">Link active</Chip> : <Chip cls="bad" icon="alert">Link ended</Chip>) : null}
-        {q.status !== "Submitted" && can ? <button className="btn btn-ghost sm" onClick={relink}><Icon name="ext" />Send a new link</button> : null}
+        {q.status === "Sent" || q.status === "Reopened" ? (p.linkLive ? <Chip cls="info" icon="clock">Link active</Chip> : <Chip cls="bad" icon="alert">Link ended</Chip>) : null}
+        {(q.status === "Sent" || q.status === "Reopened") && can ? <button className="btn btn-ghost sm" onClick={relink}><Icon name="ext" />Send a new link</button> : null}
         {q.status === "Submitted" && can ? <button className="btn btn-ghost sm" onClick={() => L.openModal("Ask for clarification", (close) => <Clarify q={q} close={close} />)}><Icon name="refresh" />Ask for clarification</button> : null}
       </div>
-      {q.status === "Sent" && !p.version ? <p className="field help" style={{ margin: 0 }}>{`Waiting for the answers: ${QS.length - p.readiness.unanswered} of ${QS.length} answered so far.`}</p> : (
+      {(q.status === "Sent" || q.status === "Cancelled") && !p.version ? <p className="field help" style={{ margin: 0 }}>{q.status === "Cancelled" ? "Cancelled before the vendor submitted any answers." : `Waiting for the answers: ${QS.length - p.readiness.unanswered} of ${QS.length} answered so far.`}</p> : (
         <div className="tbl-wrap"><table className="tbl"><thead><tr><th scope="col">Question</th><th scope="col">Answer</th><th scope="col">Evidence</th></tr></thead><tbody>
           {QS.map((x) => { const it = p.items[x.id]; return (
             <tr key={x.id}>
