@@ -104,15 +104,16 @@ export function dismissRequest(id: string, reason = "") {
 }
 
 /** Prototype: vendorSave. Fix: the source's `parseInt(..)||75` turned an entered 0 into 75. A blank score defaults to 75; anything else must be 0-100. */
-export function createVendor(input: { name: string; cat: string; tier: string; score: string }) {
+export function createVendor(input: { name: string; cat: string; tier: string; score: string; data?: boolean }) {
   return viaApi<Res<{ name: string; tier: string }>>(() => {
     gate();
     const name = clampText(input.name, 120); if (!name) return fail("Vendor name is required.");
     const sc = String(input.score ?? "").trim() === "" ? 75 : parseScore(input.score);
     if (sc === null) return fail("Enter a score between 0 and 100.");
+    if (typeof input.data !== "boolean") return fail("Say whether this vendor processes customer data."); // GAP-049, as the server
     const tier = pickOf(input.tier, VENDOR_TIERS, "Medium");
     const v = vInit({ name, cat: clampText(input.cat, 80) || "General", tier, score: sc, status: "Needs evidence", due: TIER_WINDOW[tier] });
-    v.addedBy = getActor().name; DATA.vendors.push(v);
+    v.addedBy = getActor().name; v.data = input.data; DATA.vendors.push(v);
     return { ok: true, name, tier };
   }, () => post<Res<{ name: string; tier: string }>>("/vendors", input));
 }
@@ -209,6 +210,21 @@ export function setVendorLogo(id: string, logo: string | null) {
     return { ok: true, name: v.name as string, logo };
   }, () => post<Res<{ name: string; logo: string | null }>>(`/vendors/${enc(id)}/logo`, { logo }));
 }
+/** GAP-049: an admin or owner changes whether the vendor processes customer data, with a reason, audited (as the server). An approved vendor
+ *  that processes customer data is listed as a sub-processor on the Trust Center, so the change can add it to or take it off that list. */
+export function setProcessesData(id: string, data: boolean, reason: string) {
+  return viaApi<Res<{ data: boolean }>>(() => {
+    gate();
+    const v = vFind(id); if (!v) return NOT_FOUND;
+    const was = v.data === true;
+    if (data === was) return fail(`${v.name} is already recorded as ${was ? "processing" : "not processing"} customer data.`);
+    const why = clampText(reason, 300); if (why.length < 10) return fail("Give a reason of at least 10 characters.");
+    v.data = data; v.dataChangedBy = getActor().name; v.dataChangedAt = nowStamp().slice(0, 10);
+    const listed = v.gate === "Approved" ? (data ? "; now listed as a sub-processor on the Trust Center" : "; no longer listed as a sub-processor on the Trust Center") : "";
+    wsLog("vendor.data.changed", `${v.name}: processes customer data ${was ? "yes" : "no"} → ${data ? "yes" : "no"}${listed}; reason: ${why}`, "Vendor");
+    return { ok: true, data };
+  }, () => post<Res<{ data: boolean }>>(`/vendors/${enc(id)}/data`, { data, reason }));
+}
 /** Prototype: vendorDoTier. A tier change is an approval: it is requested here and applied when a different admin/owner approves. */
 export function changeTier(id: string, tier: string) {
   return viaApi<Res<{ changed: boolean; pending: boolean; name: string; from: string; to: string }>>(() => {
@@ -260,4 +276,9 @@ export function reopenVendorQuestionnaire(id: string, note: string, questions?: 
 /** Production (group 8b): the assessment by email, answered in the standalone vendor portal. */
 export const sendQuestionnaireByEmail = (id: string, email: string, dueDays: number) => post<{ ok: boolean; id: string; name: string; emailed: boolean }>(`/vendors/${enc(id)}/questionnaire/email`, { email, dueDays });
 export const portalRelink = (qid: string) => post<{ ok: boolean }>(`/vendor-questionnaires/${enc(qid)}/link`, {});
+/** GAP-047 (production): cancel a questionnaire still waiting for answers, with a reason (it stays on record, marked Cancelled). */
+export const cancelVendorQuestionnaire = (qid: string, reason: string) => post<{ ok: boolean; name: string }>(`/vendor-questionnaires/${enc(qid)}/cancel`, { reason });
+/** GAP-047 (production): give an open questionnaire another contact: a new work address (a new link; the old one stops) or another Vendor-role member. */
+export const changeVendorQuestionnaireContact = (qid: string, to: { email: string } | { contactId: string }) =>
+  post<{ ok: boolean; contact: string; emailed?: boolean }>(`/vendor-questionnaires/${enc(qid)}/contact`, to);
 /** A 60-second link to a file the vendor attached (no workspace reload). */

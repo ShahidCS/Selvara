@@ -47,7 +47,9 @@ Generates draft report packs from the company's records on demand (executive pos
 | Internal schedule | Saved at once; no external recipient. |
 | Pending external request | A schedule with an external recipient waits for a different admin; nothing is saved until approved; expires after 24 h. |
 | Approved external schedule | Created or replaced when approved; shows who approved. |
+| Held | An internal schedule whose recipients are no longer all on a verified domain (a domain was removed); shown on Reports and never sent until scheduled again (GAP-092). |
 | Removed | Row kept with deleted_ms (no restore route). |
+| Company domain: pending / verified / removed | Asked by a Company Admin; verified when a different Company Admin approves (24 h); removed at once by a Company Admin with a reason (GAP-092). |
 
 ```mermaid
 stateDiagram-v2
@@ -55,16 +57,24 @@ stateDiagram-v2
     state "Internal schedule" as s0
     state "Pending external request" as s1
     state "Approved external schedule" as s2
-    state "Removed" as s3
-    state "—" as s4
-    state "Rejected / Withdrawn / Expired" as s5
-    state "Any schedule" as s6
-    s4 --> s0 : Save schedule (internal recipients) (Company Admin or Owner)
-    s4 --> s1 : Save schedule (any external recipient) (Company Admin or Owner)
+    state "Held" as s3
+    state "Removed" as s4
+    state "Company domain, pending / verified / removed" as s5
+    state "—" as s6
+    state "Rejected / Withdrawn / Expired" as s7
+    state "Any schedule" as s8
+    state "Company domain pending" as s9
+    state "Verified" as s10
+    state "Removed (schedules sent there held)" as s11
+    s6 --> s0 : Save schedule (internal recipients) (Company Admin or Owner)
+    s6 --> s1 : Save schedule (any external recipient) (Company Admin or Owner)
     s1 --> s2 : Approve (reason 10+) (a different Company Admin)
-    s1 --> s5 : Reject (different admin) / Withdraw (requester) / 24 h (Company Admin / requester / System)
+    s1 --> s7 : Reject (different admin) / Withdraw (requester) / 24 h (Company Admin / requester / System)
     s2 --> s0 : Replace with internal recipients (reason 10+) (Company Admin or Owner)
-    s6 --> s3 : Remove (reason 10+ if external) (Company Admin or Owner)
+    s8 --> s4 : Remove (reason 10+ if external) (Company Admin or Owner)
+    s6 --> s9 : Verify a domain (Company Admin)
+    s9 --> s10 : Approve (reason 10+) (a different Company Admin)
+    s10 --> s11 : Remove (reason 10+) (Company Admin)
 ```
 
 | From | To | Action | Who can do it |
@@ -75,6 +85,9 @@ stateDiagram-v2
 | Pending external request | Rejected / Withdrawn / Expired | Reject (different admin) / Withdraw (requester) / 24 h | Company Admin / requester / System |
 | Approved external schedule | Internal schedule | Replace with internal recipients (reason 10+) | Company Admin or Owner |
 | Any schedule | Removed | Remove (reason 10+ if external) | Company Admin or Owner |
+| — | Company domain pending | Verify a domain | Company Admin |
+| Company domain pending | Verified | Approve (reason 10+) | a different Company Admin |
+| Verified | Removed (schedules sent there held) | Remove (reason 10+) | Company Admin |
 
 ## 4. Step-by-step workflow
 
@@ -91,7 +104,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 |---|---|---|---|---|---|---|---|---|---|---|
 | View (list) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Risk Analyst: Reports is not in ROLE_MODS for this role. |
 | View (detail) | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Create | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: A schedule; with any external recipient (outside the email domains of the company's own people: auditors' and vendors' domains count as external) it becomes a four-eyes request instead of a schedule. |
+| Create | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: A schedule; with any external recipient (not a known internal group and not an address on one of the company's verified email domains, GAP-092) it becomes a four-eyes request instead of a schedule. With no verified domain, every address is external. |
 | Edit | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Saving the same pack again replaces its schedule (external recipients → new request). |
 | Edit after approval | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: An approved external schedule changes only by a new request (external) or by replacing it with internal recipients and a reason of 10+ characters. · Control, Policy & Risk Owner: As admin. |
 | Assign / reassign | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
@@ -109,14 +122,16 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Withdraw distribution request * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the requester, while pending. · Control, Policy & Risk Owner: As admin. |
-| Send scheduled pack by email * | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Company Admin: Delivery is not implemented. |
+| Verify a company email domain (four-eyes) * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Asks; a different Company Admin approves with a reason of 10+ characters within 24 h (the requester never). A real domain, never a public mail provider, at most 20 per company, one pending request per domain (GAP-092). · Control, Policy & Risk Owner: Refused: only a Company Admin asks for or approves a company domain. |
+| Remove a company email domain * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Reason of 10+ characters; immediate (it only makes more recipients external); schedules sent there are held until scheduled again (GAP-092). · Control, Policy & Risk Owner: Refused: only a Company Admin. |
+| Send scheduled pack by email * | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Company Admin: Delivery is not implemented. A schedule sent inside the company whose recipients are no longer all on a verified domain is marked held, and delivery must send none of it (GAP-092). |
 | View activity * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). |
 
 ## 6. Approval and segregation of duties
 
 - External distribution needs a different Company Admin (approver role admin only; Owners cannot approve); the requester cannot approve (server rule and database vote trigger); one pending request per pack; reason of 10+ characters to approve or reject; request expires after 24 h; only the requester withdraws.
 - Internal-only schedules, generation and removal are single-person actions by an Admin or Owner (removing or replacing an external schedule needs a reason).
-- "Internal" means a known internal group or an email domain of an active member with an internal role (Company Admin, Owner, Risk Analyst, Employee); an External Auditor's or Vendor Contact's domain is external, and public mail providers never count.
+- "Internal" means a known internal group or an address on one of the company's verified email domains (GAP-092): a Company Admin asks to verify a domain and a different Company Admin approves it (never a public mail provider). A member's address, whatever their role, never makes a domain internal. With none verified, every address is external.
 
 ## 7. Delete and retention
 
@@ -129,6 +144,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | External distribution approved | the requester | in-app |
 | External distribution rejected, withdrawn or expired | — | none |
 | Scheduled pack due | the schedule's recipients | none (email delivery not implemented) |
+| A company email domain is verified | the Company Admin who asked | in-app (opens Reports) |
 
 ## 9. Audit log events
 
@@ -139,9 +155,10 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | report.generated | pack generated | actor, time, pack name, category System, &lt;IP&gt; |
 | report.scheduled | schedule saved or applied after approval | actor, time, pack, frequency, replacement reason, approver and requester |
 | report.schedule_requested / approval.report.distribution.requested | external schedule requested | actor, time, pack, frequency, external recipients |
-| approval.report.distribution.approved / .rejected / .withdrawn / .expired | decision on the request | actor (or System), time, request id, reason |
+| approval.report.distribution.approved / .rejected / .withdrawn / .expired (approval.report.domain.* for domains) | decision on the request | actor (or System), time, request id, reason |
 | report.distribution.applied | approved schedule applied | actor, time, request |
 | report.unscheduled | schedule removed | actor, time, pack, reason |
+| report.domain.requested / report.domain.verified / report.domain.removed | a company email domain is asked for, verified by a different Company Admin, or removed (GAP-092) | actor, time, domain, requester and approver, reason and the schedules held (removal), &lt;IP&gt; |
 
 ## 10. Edge cases
 
@@ -165,15 +182,15 @@ A different Company Admin (not the requester), with a reason of 10+ characters, 
 
 **Is anything actually sent?**
 
-No: email delivery is not implemented; schedules show "Not sent until email is set up".
+No: email delivery is not implemented; schedules show "Not sent until email is set up". A schedule held because its recipients are no longer on a verified domain must not be sent when delivery is built (GAP-092).
 
 ## In the demonstration build
 
 The public demonstration runs on synthetic data in the browser. Where it differs from production:
 
 - Demo generation writes a placeholder text file; production builds the real pack.
-- Demo internal-domain check uses the demo tenant's users with internal roles; production uses the email domains of active members with internal roles on the server.
 - Demo approvals run in the browser engine.
+- The demonstration starts with its own company domain (northwind.example) already verified, by Jordan Avery and approved by Casey Morgan; production starts with none.
 
 ## Known gaps
 
@@ -182,4 +199,4 @@ From the [gap report](../../rbac-gap-report.md):
 | ID | Risk | Status | Finding |
 |---|---|---|---|
 | GAP-003 | Medium | Fixed in v0.4.7 (#162) | External recipients at an auditor's or vendor's domain skip the four-eyes check |
-| GAP-092 | Low | Open | One admin can make an outside domain internal by changing a member's role |
+| GAP-092 | Low | Fixed in Unreleased (Low batch 7b: whether a vendor processes customer data is asked and can be changed; company email domains verified by a second admin) | One admin can make an outside domain internal by changing a member's role |

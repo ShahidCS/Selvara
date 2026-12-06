@@ -89,6 +89,7 @@ test("forms: fill a vendor from a text document; filled fields are labelled unti
   await expect(box).toContainText("3 of 4 fields filled");
   await box.locator('input[type="file"]').setInputFiles({ name: "photo.png", mimeType: "image/png", buffer: Buffer.from("x") });
   await expect(box.getByRole("alert")).toContainText("Choose a PDF, Word (.docx) or text file.");
+  await p.getByRole("radio", { name: "Yes" }).check(); // GAP-049: asked, never filled from a document
   await p.getByRole("button", { name: "Add vendor" }).click();
   await expect(p).toHaveURL(/\/ws\/vendors\/.+/);
   await expect(p.getByRole("heading", { level: 1 })).toContainText("Nimbus Mail Test Ltd");

@@ -352,14 +352,18 @@ describe("reports", () => {
     const e = body<{ content: string }>(await call("POST", "ws/reports/generate", { name: "Executive security posture" }, owen.cookie));
     expect(e.content).toMatch(/1 open, 1 above appetite/);
     expect((await call("POST", "ws/reports/generate", { name: "Something else" }, owen.cookie)).status).toBe(400);
+    // GAP-092: acme.example is the company's own only once a different Company Admin verifies it
+    expect(body<{ pending: boolean }>(await call("POST", "ws/reports/domains", { domain: "acme.example" }, jordan.cookie)).pending).toBe(true);
+    const dom = body<{ approvals: { id: string; kind: string }[] }>(await call("GET", "ws/data/reports", {}, jordan.cookie)).approvals.find((x) => x.kind === "report.domain")!;
+    expect((await call("POST", `ws/report-approvals/${dom.id}/approve`, { reason: "Our own mail domain" }, casey.cookie)).body).toEqual({ status: "Approved" });
     // a pack scheduled to nobody is refused
     for (const recip of ["", "  ", "—", " , ;"]) expect((await call("POST", "ws/reports/schedules", { name: "Risk register export", freq: "Monthly", detail: "1st", recip }, owen.cookie)).body).toEqual({ error: "Add at least one recipient, such as Board or a work email address." });
     expect((await call("POST", "ws/reports/schedules", { name: "Risk register export", freq: "Monthly", detail: "1st", recip: "Board, jordan@acme.example" }, owen.cookie)).body).toMatchObject({ pending: false });
     const ext = body<{ pending: boolean }>(await call("POST", "ws/reports/schedules", { name: "Executive security posture", freq: "Quarterly", recip: "auditor@firm.example, someone@gmail.com" }, owen.cookie));
     expect(ext.pending).toBe(true);
     expect((await call("POST", "ws/reports/schedules", { name: "Executive security posture", freq: "Quarterly", recip: "auditor@firm.example" }, owen.cookie)).body).toEqual({ error: "A schedule for this pack is already awaiting approval." });
-    const data = async () => body<{ schedules: { id: string; name: string; external: boolean }[]; approvals: { id: string; status: string }[] }>(await call("GET", "ws/data/reports", {}, jordan.cookie));
-    const ap = (await data()).approvals[0];
+    const data = async () => body<{ schedules: { id: string; name: string; external: boolean }[]; approvals: { id: string; kind: string; status: string }[] }>(await call("GET", "ws/data/reports", {}, jordan.cookie));
+    const ap = (await data()).approvals.find((x) => x.kind === "report.distribution")!;
     expect((await call("POST", `ws/report-approvals/${ap.id}/approve`, { reason: "Auditor engagement signed" }, owen.cookie)).status).toBe(403); // owner, and the requester
     expect((await call("POST", `ws/report-approvals/${ap.id}/approve`, { reason: "Auditor engagement signed" }, jordan.cookie)).body).toEqual({ status: "Approved" });
     const sc = (await data()).schedules;

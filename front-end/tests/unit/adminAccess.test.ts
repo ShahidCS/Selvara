@@ -65,7 +65,7 @@ describe("SEC-9: no route reaches another company's records (IDOR)", () => {
   it("records created in one company are invisible and unchangeable from another company's admin", async () => {
     const acme = await member("jordan@acme.example", "admin", ACME); const other = await member("casey@other.example", "admin", OTHER);
     const made: string[] = [];
-    for (const [p, b] of [["ws/policies", { name: `${MARK} policy` }], ["ws/risks", { title: `${MARK} risk`, score: 12 }], ["ws/issues", { title: `${MARK} issue`, sev: "High" }], ["ws/vendors", { name: `${MARK} vendor` }]] as const) {
+    for (const [p, b] of [["ws/policies", { name: `${MARK} policy` }], ["ws/risks", { title: `${MARK} risk`, score: 12 }], ["ws/issues", { title: `${MARK} issue`, sev: "High" }], ["ws/vendors", { name: `${MARK} vendor`, data: false }]] as const) {
       const r = await call("POST", p.split("/"), b, acme); const id = (r.body as { id?: string })?.id; if (id) made.push(id);
     }
     expect(made.length).toBeGreaterThanOrEqual(3);

@@ -281,7 +281,7 @@ describe("paging phase 1b: uniqueness and one-open rules see record #5,001", () 
     newest("vendor", "V-LAST", { name: "Acme Cloud", cat: "SaaS", tier: "Low", status: "Active", gate: "Approved", certs: [], findings: [], monitoring: [], apps: [], reassessments: [], nextReview: "2027-06-01", score: 70 });
     newest("vendor", "V-ACCENT", { name: "Émile Systèmes", cat: "SaaS", tier: "Low", status: "Active", gate: "Approved", certs: [], findings: [], monitoring: [], apps: [], reassessments: [], nextReview: "2027-06-01", score: 70 });
     for (const name of ["ACME CLOUD", "émile systèmes"]) {
-      const r = await call("POST", "ws/vendors", { name, cat: "SaaS", tier: "Low" }, jordan.cookie);
+      const r = await call("POST", "ws/vendors", { name, cat: "SaaS", tier: "Low", data: false }, jordan.cookie);
       expect(r.status, name).toBe(400); expect(body<{ error: string }>(r).error).toMatch(/is already in the inventory/);
     }
     fill("vendor-request", WS_LIST_LIMIT + 1, (i) => ({ name: `Old ${i}`, cat: "SaaS", reason: "x", requester: "x", requesterId: "x", data: false, crit: "Low", at: "2026-01-01", status: "Rejected" }), "VR-OLD");

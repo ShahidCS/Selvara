@@ -99,6 +99,10 @@ stateDiagram-v2
     state "tier Y (next review reset)" as s15
     state "Finding Open" as s16
     state "Finding Closed" as s17
+    state "Questionnaire Sent or Reopened" as s18
+    state "Questionnaire Cancelled (kept, with who, when and why, the vendor can be sent another)" as s19
+    state "Questionnaire Sent or Reopened (contact A)" as s20
+    state "the same status (contact B)" as s21
     s0 --> s7 : Approve request (an Admin or Owner who is not the requester, Critical tier,…)
     s0 --> s8 : Dismiss (reason) (an Admin or Owner (not while its Critical approval is pendi…)
     s9 --> s10 : Approve gate (an Admin or Owner who did not request or add the vendor, Cr…)
@@ -109,6 +113,8 @@ stateDiagram-v2
     s13 --> s3 : Reassess (an Admin or Owner)
     s14 --> s15 : Change tier (four-eyes vendor.tier) (requested by an Admin or Owner, approved by a different Adm…)
     s16 --> s17 : Close finding (reason) (an Admin or Owner)
+    s18 --> s19 : Cancel questionnaire (reason of 10+ characters) (an Admin or Owner)
+    s20 --> s21 : Change contact (an Admin or Owner, a member contact becomes another Vendor-…)
 ```
 
 | From | To | Action | Who can do it |
@@ -121,6 +127,8 @@ stateDiagram-v2
 | any status | Active or In review | Reassess | an Admin or Owner |
 | tier X | tier Y (next review reset) | Change tier (four-eyes vendor.tier) | requested by an Admin or Owner, approved by a different Admin or Owner who did not request or add the vendor |
 | Finding Open | Finding Closed | Close finding (reason) | an Admin or Owner |
+| Questionnaire Sent or Reopened | Questionnaire Cancelled (kept, with who, when and why; the vendor can be sent another) | Cancel questionnaire (reason of 10+ characters) | an Admin or Owner |
+| Questionnaire Sent or Reopened (contact A) | the same status (contact B) | Change contact | an Admin or Owner; a member contact becomes another Vendor-role member, an emailed contact another work address |
 
 ## 4. Step-by-step workflow
 
@@ -139,8 +147,8 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 |---|---|---|---|---|---|---|---|---|---|---|
 | View (list) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff never open a company's workspace modules (wsRoute refuses a platform session); a support session reads only the company's members, sign-in setting and audit log (support.ts). · Platform Support: Platform staff never open a company's workspace modules (wsRoute refuses a platform session); a support session reads only the company's members, sign-in setting and audit log (support.ts). · Risk Analyst: Third Parties is not in their ROLE_MODS; the Overview shows them vendor counts by tier and status without names. · Employee: Third Parties is not in their ROLE_MODS; the Overview shows them vendor counts by tier and status without names. |
 | View (detail) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff never open a company's workspace modules (wsRoute refuses a platform session); a support session reads only the company's members, sign-in setting and audit log (support.ts). · Platform Support: Platform staff never open a company's workspace modules (wsRoute refuses a platform session); a support session reads only the company's members, sign-in setting and audit log (support.ts). |
-| Create | ❌ | ❌ | ✅ | ✅ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: Direct add: unique name, tier, score 0-100; starts Needs evidence with the gate Pending. · Control, Policy & Risk Owner: Direct add: unique name, tier, score 0-100; starts Needs evidence with the gate Pending. · Risk Analyst: Only by raising a vendor request from My Work; it becomes a vendor only when an admin or owner other than them approves it. At most 20 pending requests each, one pending request per vendor name. · Employee: Only by raising a vendor request from My Work; it becomes a vendor only when an admin or owner other than them approves it. At most 20 pending requests each, one pending request per vendor name. |
-| Edit | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only through the specific actions (certificates, findings, reassessment, logo, gate). Name and category cannot be changed after creation; the tier only through four-eyes. · Control, Policy & Risk Owner: Only through the specific actions (certificates, findings, reassessment, logo, gate). Name and category cannot be changed after creation; the tier only through four-eyes. |
+| Create | ❌ | ❌ | ✅ | ✅ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: Direct add: unique name, tier, score 0-100, and whether it processes customer or personal data (required, GAP-049); starts Needs evidence with the gate Pending. · Control, Policy & Risk Owner: Direct add: unique name, tier, score 0-100, and whether it processes customer or personal data (required, GAP-049); starts Needs evidence with the gate Pending. · Risk Analyst: Only by raising a vendor request from My Work; it becomes a vendor only when an admin or owner other than them approves it. At most 20 pending requests each, one pending request per vendor name. · Employee: Only by raising a vendor request from My Work; it becomes a vendor only when an admin or owner other than them approves it. At most 20 pending requests each, one pending request per vendor name. |
+| Edit | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only through the specific actions (certificates, findings, reassessment, logo, gate, whether it processes customer data). Name and category cannot be changed after creation; the tier only through four-eyes. · Control, Policy & Risk Owner: Only through the specific actions (certificates, findings, reassessment, logo, gate, whether it processes customer data). Name and category cannot be changed after creation; the tier only through four-eyes. |
 | Edit after approval | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: An approved gate does not lock the vendor: certificates, findings, reassessments and the logo still change directly, and the gate can be blocked. The tier still needs four-eyes. · Control, Policy & Risk Owner: An approved gate does not lock the vendor: certificates, findings, reassessments and the logo still change directly, and the gate can be blocked. The tier still needs four-eyes. |
 | Assign / reassign | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Company Admin: A vendor has no owner or assignee field. |
 | Submit for review | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: Raising a four-eyes request: tier change, certificate waiver, or the first approval of a Critical request or gate (one pending of each per vendor; the gate never by the vendor's requester or adder). · Control, Policy & Risk Owner: Raising a four-eyes request: tier change, certificate waiver, or the first approval of a Critical request or gate (one pending of each per vendor; the gate never by the vendor's requester or adder). · Risk Analyst: A vendor request from My Work goes to the admins' and owners' queue. · Employee: A vendor request from My Work goes to the admins' and owners' queue. |
@@ -158,6 +166,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Approve onboarding gate * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not the vendor's requester or adder; not when already approved or already awaiting approval. Critical tier: this person starts a four-eyes request (72 h) and a second admin or owner completes it. · Control, Policy & Risk Owner: Not the vendor's requester or adder; not when already approved or already awaiting approval. Critical tier: this person starts a four-eyes request (72 h) and a second admin or owner completes it. |
 | Block onboarding gate * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Reason of 10+ characters; immediate; withdraws a pending gate approval. · Control, Policy & Risk Owner: Reason of 10+ characters; immediate; withdraws a pending gate approval. |
+| Change whether it processes customer data * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Reason of 10+ characters; immediate; refused when unchanged; audited vendor.data.changed. An approved vendor that processes customer data is listed as a sub-processor on the Trust Center, so the change can add it or take it off (GAP-049). · Control, Policy & Risk Owner: Reason of 10+ characters; immediate; refused when unchanged; audited vendor.data.changed. An approved vendor that processes customer data is listed as a sub-processor on the Trust Center, so the change can add it or take it off (GAP-049). |
 | Change tier (four-eyes) * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Any admin or owner requests; it applies only when a different admin or owner who did not request or add the vendor approves within 24 h. · Control, Policy & Risk Owner: Any admin or owner requests; it applies only when a different admin or owner who did not request or add the vendor approves within 24 h. |
 | Request certificate waiver (four-eyes) * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Reason of 10+ characters, end date in the future and within 12 months; applies when a different admin or owner (not the vendor's requester or adder) approves within 24 h. · Control, Policy & Risk Owner: Reason of 10+ characters, end date in the future and within 12 months; applies when a different admin or owner (not the vendor's requester or adder) approves within 24 h. |
 | Add certificate * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Type and a real expiry date; state is worked out each day. · Control, Policy & Risk Owner: Type and a real expiry date; state is worked out each day. |
@@ -165,6 +174,8 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Reassess * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Score 0-100 and an outcome; resets the next review date from the tier; no second person. · Control, Policy & Risk Owner: Score 0-100 and an outcome; resets the next review date from the tier; no second person. |
 | Send security questionnaire * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: One open questionnaire per vendor. To a member with the Vendor role, or by email (email set up, a work address, due in 3 to 60 days). · Control, Policy & Risk Owner: One open questionnaire per vendor. To a member with the Vendor role, or by email (email set up, a work address, due in 3 to 60 days). |
 | Reopen questionnaire for clarification * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only a submitted questionnaire; a note of 10+ characters; portal: chosen questions only, new link emailed. · Control, Policy & Risk Owner: Only a submitted questionnaire; a note of 10+ characters; portal: chosen questions only, new link emailed. |
+| Cancel open questionnaire * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Sent or Reopened only, with a reason of 10+ characters. Kept and marked Cancelled; a portal link and open portal sessions stop, a member contact no longer sees it; another can then be sent (GAP-047). · Control, Policy & Risk Owner: Sent or Reopened only, with a reason of 10+ characters. Kept and marked Cancelled; a portal link and open portal sessions stop, a member contact no longer sees it; another can then be sent (GAP-047). |
+| Change questionnaire contact * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Before submission (Sent or Reopened). A member contact: another Vendor-role member. By email: another work address gets a new link and the earlier link stops; saved answers stay (GAP-047). · Control, Policy & Risk Owner: Before submission (Sent or Reopened). A member contact: another Vendor-role member. By email: another work address gets a new link and the earlier link stops; saved answers stay (GAP-047). |
 | Withdraw a four-eyes request * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only their own pending request. · Control, Policy & Risk Owner: Only their own pending request. |
 | View activity * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). |
 
@@ -195,6 +206,8 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | A questionnaire is sent by email, a new link is sent, or a clarification is asked (portal) | the vendor contact's work email | email |
 | The vendor submits a questionnaire or a clarification | the admin or owner who sent it | in-app |
 | A vendor's review date passes | nobody | none (shown as Overdue on screen only; Not implemented) |
+| An open questionnaire sent to a Vendor-role member is cancelled, or given to another member | the member contact (cancelled); the new contact and the earlier one (another contact) | in-app |
+| An open questionnaire sent by email is given another address | the new address (a new link) | email |
 
 ## 9. Audit log events
 
@@ -204,7 +217,8 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 |---|---|---|
 | vendor.requested | a request is raised from My Work | actor, time, vendor name and tier, IP &lt;IP&gt; |
 | vendor.request.approved / vendor.request.approval_requested / vendor.request.dismissed | a request is decided or its Critical approval starts | actor, time, vendor, approvers, requester, reason (dismissal), IP &lt;IP&gt; |
-| vendor.added | an admin or owner adds a vendor directly | actor, time, name, tier, IP &lt;IP&gt; |
+| vendor.added | an admin or owner adds a vendor directly | actor, time, name, tier, whether it processes customer data (GAP-049), IP &lt;IP&gt; |
+| vendor.data.changed | an admin or owner changes whether the vendor processes customer data (GAP-049) | actor, time, vendor, yes → no or no → yes, the Trust Center listing effect when the gate is approved, reason, IP &lt;IP&gt; |
 | vendor.gate.approved / vendor.gate.approval_requested / vendor.gate.blocked | the gate is decided | actor, time, vendor, approvers or block reason, IP &lt;IP&gt; |
 | vendor.cert.added / vendor.waiver.requested / vendor.waiver.approved | certificates and waivers | actor, time, type, vendor, expiry, approvers and approval id, IP &lt;IP&gt; |
 | vendor.finding.flagged / vendor.finding.closed | findings | actor, time, title, vendor, closing note, IP &lt;IP&gt; |
@@ -213,14 +227,15 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | vendor.logo.changed / vendor.logo.removed | the logo changes | actor, time, vendor, IP &lt;IP&gt; |
 | vendor.questionnaire.sent / vendor.questionnaire.reopened / vendor.portal.link_sent / file.viewed / file.downloaded | questionnaire actions from the vendor's page | actor, time, vendor, questionnaire id, contact (name or address), clarification note, file name, IP &lt;IP&gt; |
 | approval.&lt;kind&gt;.requested / .approval.recorded / .approved / .rejected / .withdrawn / .expired and &lt;kind&gt;.applied | every four-eyes step (kinds vendor.request.critical, vendor.gate, vendor.tier, vendor.waiver) | actor (System for expiry), time, title, request id, reason, IP &lt;IP&gt; |
+| vendor.questionnaire.cancelled / vendor.questionnaire.contact_changed | an open questionnaire is cancelled, or given another contact (GAP-047) | actor, time, vendor, questionnaire id, its status, the contact (before and after), reason (cancellation), IP &lt;IP&gt; |
 
 ## 10. Edge cases
 
 | Case | What happens |
 |---|---|
-| Owner leaves the company | Vendors have no owner. The leaver's user id stays in the vendor's requester or adder field, so they stay excluded from its approvals; others decide. Offboarding (people.ts offboardRecords) transfers controls, policies, risks, risk treatment actions, issues and AI systems, and changes nothing here. A four-eyes request the leaver raised stays decidable by others until it expires (24 h, or 72 h for Critical); nobody else can withdraw it. A Vendor-role contact who leaves cannot answer, and the open questionnaire cannot be cancelled or re-sent to someone else (see gaps). |
+| Owner leaves the company | Vendors have no owner. The leaver's user id stays in the vendor's requester or adder field, so they stay excluded from its approvals; others decide. Offboarding (people.ts offboardRecords) transfers controls, policies, risks, risk treatment actions, issues and AI systems, and changes nothing here. A four-eyes request the leaver raised stays decidable by others until it expires (24 h, or 72 h for Critical); nobody else can withdraw it. A Vendor-role contact who leaves cannot answer; an Admin or Owner gives the open questionnaire to another Vendor-role member, or cancels it with a reason and sends a new one (GAP-047). |
 | Role downgraded mid-workflow | The role is read from the membership on every request, so a downgraded admin or owner loses every vendor action at once (module not open). Requests they raised stay pending and can still be decided by others, but they can no longer withdraw them (the decision route needs the module). The approver's role is checked when they decide, not when the request was raised. |
-| Record reassigned | Not implemented: a vendor has no owner or assignee, and a questionnaire's contact cannot be changed after sending. |
+| Record reassigned | A vendor has no owner or assignee. An open questionnaire (Sent, or Reopened for a clarification) can be given another contact by an Admin or Owner before it is submitted: another Vendor-role member (the earlier contact no longer sees it), or by email a new work address (a new link; the earlier link and any open portal session stop working; the answers saved so far stay). How it was sent stays (GAP-047). |
 | Plan limit reached | No plan limit applies to Third Parties. Fixed caps: 20 pending vendor requests per requester, one pending request per vendor name, one open questionnaire per vendor, one pending tier change, waiver and gate approval per vendor; a list reads at most 5,000 records of a kind (store.ts). |
 | File upload rejected | The only upload here is the logo: a PNG data URL of at most 64 KB, checked again on the server (isLogoDataUrl); otherwise 400 "The logo must be a PNG image of at most 64 KB." and nothing changes. Certificates carry no file. Vendor portal evidence: see Vendor portal. |
 
@@ -270,8 +285,8 @@ From the [gap report](../../rbac-gap-report.md):
 
 | ID | Risk | Status | Finding |
 |---|---|---|---|
-| GAP-047 | Low | Open | An open vendor questionnaire can never be cancelled or reassigned |
+| GAP-047 | Low | Fixed in Unreleased (Low batch 6a: vendor questionnaires cancelled or given another contact, clarification links sign in) | An open vendor questionnaire can never be cancelled or reassigned |
 | GAP-048 | Low | Fixed in v0.4.17 (#221) | Screen says continuous monitoring is enabled for Critical vendors; production has none |
-| GAP-049 | Low | Open | Vendors added directly can never be listed as sub-processors |
+| GAP-049 | Low | Fixed in Unreleased (Low batch 7b: whether a vendor processes customer data is asked and can be changed; company email domains verified by a second admin) | Vendors added directly can never be listed as sub-processors |
 | GAP-050 | Low | Fixed in phase 3a (WS3) | Vendor register export is not audit-logged |
 | GAP-107 | Low | Fixed in v0.4.13 (#202) | Vendor names, waiting questionnaires and portal contacts past the first 5,000 were not seen |

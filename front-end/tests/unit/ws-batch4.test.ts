@@ -54,7 +54,7 @@ describe("vendor portal: an authenticator app before any questionnaire data (GAP
   const EMAIL = "contact@vendor.example";
   async function invite() {
     const jordan = await member("jordan@acme.example", "admin", "Jordan Avery");
-    await call("POST", "ws/vendors", { name: "Example Vendor Ltd", cat: "Cloud", tier: "High" }, jordan.c);
+    await call("POST", "ws/vendors", { name: "Example Vendor Ltd", cat: "Cloud", tier: "High", data: false }, jordan.c);
     const vendorId = body<{ vendors: { id: string }[] }>(await call("GET", "ws/data/vendors", {}, jordan.c)).vendors[0].id;
     const q = body<{ id: string }>(await call("POST", `ws/vendors/${vendorId}/questionnaire/email`, { email: EMAIL }, jordan.c));
     return { jordan, qid: q.id, token: tokenOf(last()) };

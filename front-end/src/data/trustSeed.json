@@ -281,7 +281,9 @@
    "freq": "On demand",
    "detail": "",
    "recip": "External auditor",
-   "next": "—"
+   "next": "—",
+   "external": true,
+   "approvedBy": "Casey Morgan"
   }
  ]
 }

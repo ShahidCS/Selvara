@@ -11,7 +11,9 @@
    retrospective approval or rejection of an emergency change, on its emergency version) is refused unless the server served that exact
    version (its label and content hash) to that person; the approval is bound to the hash it approved, and a change of content after it sends
    the version back to review. Rejecting needs a reason of at least 15 characters; staff never reject. The self-approval, named-approver,
-   delegation and emergency rules are unchanged (owner decision D14: one named approver; a second approver only on the emergency path). */
+   delegation and emergency rules are unchanged (owner decision D14: one named approver; a second approver only on the emergency path).
+   GAP-020: a Company Admin may name another approver for an Approved version waiting to be published, with a reason (never themselves, an
+   author or last editor, the owner or the submitter); the approval itself stays as given. */
 import {
   POLICY_CYCLES, POLICY_EMERGENCY_DAYS, addBusinessDaysIso, addMonthsIso, bumpMinor, endOfLocalDay, isoDayOf, policyApproveBlock, policyApproverBlock, policyDecideExceptionBlock,
   policyEditBlock, policyEffectiveBlock, policyEmergencyBlock, policyPublishBlock, policySubmitBlock, roleBlock, textBlock,
@@ -249,9 +251,9 @@ export function policyRoutes(h: WsHelpers) {
     // a decision and saving private draft remarks change nothing on the policy either
     if (!["acknowledge", "remind", "review", "defer"].includes(what)) await assertNotFrozen(d, me, "policy", id, `policy ${what}`);
     // people chosen in a dialog are resolved before the unit of work
-    const named = what === "submit" || what === "approver" ? await adminOrOwner(d, me, { id: r.body.approverId, name: r.body.approver }, "Choose an approver with the admin or owner role.")
+    const named = what === "submit" || what === "approver" || what === "approver-change" ? await adminOrOwner(d, me, { id: r.body.approverId, name: r.body.approver }, "Choose an approver with the admin or owner role.")
       : what === "owner" ? await adminOrOwner(d, me, { id: r.body.successorId, name: r.body.successor }, "Choose a successor with the admin or owner role.") : null;
-    const everyone = what === "remind" ? await membersOf(d, me) : []; // and the people a reminder goes to (connGuard.ts)
+    const everyone = what === "remind" || what === "approver-change" ? await membersOf(d, me) : []; // and the people a reminder or notice goes to (connGuard.ts)
     return tx(d, c, async (t) => {
       await lapseEmergencies(t);
       const rec = await policy(t, id); const p = rec.data; const w = work(p);
@@ -266,6 +268,25 @@ export function policyRoutes(h: WsHelpers) {
         await t.audit(what === "submit" ? "policy.submitted" : "policy.approver.named", what === "submit" ? `${p.id} v${w!.ver} → approver ${named!.name}` : `${p.id} v${w!.ver} → ${named!.name}`, "Policy");
         await t.notify(named!.id, `${me.name} asked you to approve policy ${p.id} ${w!.name} v${w!.ver}.`);
         return ok({ ver: w!.ver });
+      }
+      /* GAP-020: an Approved version waits for its named approver to publish it. If that person left, lost the admin or owner role or cannot
+         act, a Company Admin names another approver for the publication, with a reason: never themselves, an author or last editor, the owner
+         or the submitter. The approval stays as it was given (who approved it, when, and the content it approved); only who publishes changes. */
+      if (what === "approver-change") {
+        if (!w || w.status !== "Approved") invalid("Only an approved version waiting to be published has its approver changed here. While a version is in review, its owner names the approver.");
+        refuse(roleBlock(me.role, "changing the approver of an approved version", "admin"));
+        const reason = txt(r.body.reason, 500); const bad = textBlock(reason, 10); if (bad) invalid(bad);
+        if (named!.id === me.id) refuse("Segregation of duties: you cannot name yourself as the approver.");
+        if (named!.id === w!.approverId) invalid(`${named!.name} is already the approver.`);
+        const sod = policyApproverBlock(editorIds(w!).has(named!.id), named!.id === p.ownerId || named!.id === w!.submittedById); if (sod) refuse(sod);
+        const was = w!.approver || "nobody"; const wasId = w!.approverId;
+        w!.approver = named!.name; w!.approverId = named!.id; w!.approverRole = named!.role === "admin" ? "Company Admin" : "Control, Policy and Risk Owner";
+        log(t, p, w!.ver, "Approver changed", `${was} → ${named!.name}: ${reason}`);
+        await save(t, rec);
+        await t.audit("policy.approver.changed", `${p.id} v${w!.ver}, approved by ${w!.approvedBy ?? "an earlier approver"}: ${was} → ${named!.name}; reason: ${reason}`, "Policy");
+        await t.notify(named!.id, `${me.name} named you the approver of policy ${p.id} ${w!.name} v${w!.ver}, approved and waiting to be published.`, `/ws/policies/${p.id}`);
+        if (wasId && wasId !== me.id && everyone.some((m) => m.id === wasId)) await t.notify(wasId, `${me.name} named ${named!.name} the approver of policy ${p.id} v${w!.ver} in your place: ${reason}`, `/ws/policies/${p.id}`);
+        return ok({ ver: w!.ver, approver: named!.name });
       }
       /* WS6: an admin or owner opens the working version (in review, or approved and waiting to be published) for a decision: the server
          records that it served this exact version (label and content hash) to them, and sends the version before it for the changes, their

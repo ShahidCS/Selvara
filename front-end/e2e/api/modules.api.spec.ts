@@ -24,7 +24,7 @@ async function company(api: ApiServer) {
   await seed("ws/policies", { name: "Backup policy", body: "Back up daily" });
   await seed("ws/risks", { title: "Ransomware on file shares", ownerId: owner.id });
   await seed("ws/issues", { title: "Stale admin accounts", sev: "Medium", ownerId: owner.id });
-  await seed("ws/vendors", { name: "Example Vendor Ltd", cat: "Cloud", tier: "High" });
+  await seed("ws/vendors", { name: "Example Vendor Ltd", cat: "Cloud", tier: "High", data: false });
   await seed("ws/audits", { name: "ISO 27001 surveillance", fw: "ISO 27001" });
   return { admin, owner };
 }

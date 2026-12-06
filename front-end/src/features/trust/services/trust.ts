@@ -14,6 +14,8 @@ import { clampText, isEmail } from "@/lib/security";
 import { ANSWER_LIB, TRUST, TRUST_FAQ, viewersOf } from "@/lib/trustData";
 import { isNdaDoc, NDA_DOCS, sectionLabel, type TrustSection } from "@/lib/trustSections";
 import { viaApi } from "@/services/http";
+import { notifyDemo } from "@/lib/demoNotices";
+import { API_ON } from "@/lib/rbac";
 import { wsPost, wsUpload } from "@/services/ws";
 
 const enc = encodeURIComponent;
@@ -50,6 +52,7 @@ registerApprovalHandler("trust.publish", {
       t.access = "Public"; t.approvedBy = by; delete t.publishPending;
       wsLog("trust.visibility.changed", `${name} → Public (approved by ${by}; requested by ${ap.requestedBy})`, "Policy");
     }
+    tellSubscribers(name);
   },
   closed: (ap) => { const t = DATA.trust.find((x) => x.name === payloadStr(ap, "name")); if (t) delete t.publishPending; },
 });
@@ -183,8 +186,29 @@ export function askQuestion(q: string, domain: string) {
     return { ans, reply };
   }, () => wsPost<{ ans: string | null; reply: string }>("/ws/trust/questions", { q }));
 }
+/** GAP-062: who subscribed to updates in the demonstration (persona names; production keeps the subscription on the server and sends it as
+ *  `subscribed` on the member page). A document made public sends each of them an in-app notice while the page shows documents. */
+const DEMO_SUBS = new Set<string>();
 export function subscribeUpdates(email: string) {
-  return viaApi(() => email, async () => { await wsPost("/ws/trust/subscriptions", {}); return email; });
+  return viaApi(() => {
+    const me = getActor().name; if (DEMO_SUBS.has(me)) throw new SodError("You are already subscribed.");
+    DEMO_SUBS.add(me); return email;
+  }, async () => { await wsPost("/ws/trust/subscriptions", {}); return email; });
+}
+/** GAP-062: a member stops their own subscription to updates (audited). */
+export function unsubscribeUpdates() {
+  return viaApi(() => {
+    const me = getActor().name; if (!DEMO_SUBS.delete(me)) throw new SodError("You are not subscribed.");
+    wsLog("trust.unsubscribed", me, "Policy"); return { ok: true };
+  }, () => wsPost<{ ok: boolean }>("/ws/trust/subscriptions/cancel", {}));
+}
+/** Whether the person looking is subscribed to updates. */
+export const isSubscribed = (serverSays: boolean | undefined) => (API_ON ? !!serverSays : DEMO_SUBS.has(getActor().name));
+/** GAP-062: the in-app notice members who subscribed get when a document becomes public (demonstration; the server does the same). */
+function tellSubscribers(name: string) {
+  if (!TRUST.sections.documents) return;
+  for (const who of DEMO_SUBS) notifyDemo(who, `The Trust Center published "${name.slice(0, 120)}". Open it to read the document.`, "/ws/trust");
+  if (DEMO_SUBS.size) wsLog("trust.updates.members_told", `${name.slice(0, 120)}: ${DEMO_SUBS.size} member subscriber(s) told in the app`, "Policy");
 }
 /* Anonymous request-access: rate limited (per email and overall), reason stored clamped to 300 chars, enqueued for admins. The reply never reveals whether the
  * address is blocked or already queued (no enumeration). Limits follow docs/architecture/SPEC_BOARDS.md 9.G2 (sign-up style: 3 per hour per email). The real API must

@@ -299,7 +299,7 @@ describe("GAP-056: vendor draft saves and questionnaire views are recorded (ques
   const codeOf = (m: MailMessage) => /code for .* is (\d{6})/.exec(m.text)![1];
   const lastMail = () => sent[sent.length - 1];
   async function portalSession(admin: { c: Jar }) {
-    await call("POST", "ws/vendors", { name: "Example Vendor Ltd", cat: "Cloud", tier: "High" }, admin.c);
+    await call("POST", "ws/vendors", { name: "Example Vendor Ltd", cat: "Cloud", tier: "High", data: false }, admin.c);
     const vendorId = body<{ vendors: { id: string }[] }>(await call("GET", "ws/data/vendors", {}, admin.c)).vendors[0].id;
     const qid = body<{ id: string }>(await call("POST", `ws/vendors/${vendorId}/questionnaire/email`, { email: EMAIL }, admin.c)).id;
     const token = tokenOf(lastMail());
@@ -343,7 +343,7 @@ describe("GAP-056: vendor draft saves and questionnaire views are recorded (ques
 
   it("follow-up: each wrong emailed code against the live code is recorded (attempt n of 5), never the code typed; the fifth ends the code", async () => {
     const jordan = await member("jordan@acme.example", "admin", "Jordan Avery");
-    await call("POST", "ws/vendors", { name: "Example Vendor Ltd", cat: "Cloud", tier: "High" }, jordan.c);
+    await call("POST", "ws/vendors", { name: "Example Vendor Ltd", cat: "Cloud", tier: "High", data: false }, jordan.c);
     const vendorId = body<{ vendors: { id: string }[] }>(await call("GET", "ws/data/vendors", {}, jordan.c)).vendors[0].id;
     const qid = body<{ id: string }>(await call("POST", `ws/vendors/${vendorId}/questionnaire/email`, { email: EMAIL }, jordan.c)).id;
     const token = tokenOf(lastMail());
@@ -378,7 +378,7 @@ describe("GAP-056: vendor draft saves and questionnaire views are recorded (ques
 
   it("a member vendor contact: opening Questionnaires is recorded with the questionnaire, and a draft save with the question numbers only", async () => {
     const jordan = await member("jordan@acme.example", "admin", "Jordan Avery"); const vic = await member("vic@vendor.example", "vendor", "Vic Contact");
-    await call("POST", "ws/vendors", { name: "Example Vendor Ltd", cat: "Cloud", tier: "High" }, jordan.c);
+    await call("POST", "ws/vendors", { name: "Example Vendor Ltd", cat: "Cloud", tier: "High", data: false }, jordan.c);
     const vendorId = body<{ vendors: { id: string }[] }>(await call("GET", "ws/data/vendors", {}, jordan.c)).vendors[0].id;
     const sentQ = await call("POST", `ws/vendors/${vendorId}/questionnaire`, { contactId: vic.id }, jordan.c); expect(sentQ.status).toBe(200);
     expect(log("vendor.questionnaire.viewed")).toHaveLength(0);

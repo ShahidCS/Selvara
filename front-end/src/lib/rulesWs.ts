@@ -457,6 +457,23 @@ export function externalRecipientsOf(recip: string, ownDomains: Set<string>): st
   });
 }
 
+/** GAP-092: the company's own email domains are the ones a Company Admin asked to verify and a different Company Admin approved; nothing else
+ *  (not a member's address, whatever their role) makes a domain internal. Public mail providers are never a company domain. */
+export const PUBLIC_MAIL_DOMAINS: readonly string[] = ["gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "yahoo.com", "icloud.com", "me.com", "aol.com", "proton.me", "protonmail.com", "gmx.com", "zoho.com", "mail.com"];
+export const COMPANY_DOMAIN_MAX = 20;
+/** "@Example.COM " → "example.com". */
+export const normalDomain = (v: unknown) => String(v ?? "").trim().toLowerCase().replace(/^@/, "").slice(0, 260);
+/** Why this cannot be a company domain (null when it can): the shape, and never a public mail provider. */
+export function companyDomainBlock(domain: string): string | null {
+  if (!DOMAIN_RE.test(domain)) return "Enter a domain such as example.com (no @, spaces or path).";
+  if (PUBLIC_MAIL_DOMAINS.includes(domain)) return "A public mail provider is never a company domain.";
+  return null;
+}
+export const reportDomainBlock = (role: string) => (role === "admin" ? null : "Only a Company Admin can verify or remove a company email domain.");
+/** A schedule sent only inside the company is re-checked against the verified domains as they are now: the recipients that would be held
+ *  (the delivery that email set-up starts must send none of a held schedule). An approved external distribution was approved for all its recipients. */
+export const heldRecipientsOf = (s: { recip: string; external?: boolean }, verified: Set<string>): string[] => (s.external ? [] : externalRecipientsOf(s.recip, verified));
+
 /* ---------- vendors, questionnaires, trust, commitments (group 4) ---------- */
 export const VENDOR_TIER_LIST = ["Critical", "Medium", "Low"] as const;
 export const VENDOR_TIER_MONTHS: Record<string, number> = { Critical: 12, Medium: 24, Low: 36 };

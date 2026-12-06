@@ -178,7 +178,20 @@ registerFourEyes("trust.publish", { mod: "trust", apply: async (_d, t, a, by) =>
   rec.data.access = "Public"; rec.data.approvedBy = by; await t.update("trust-resource", rec.id, rec.data, rec.version);
   await history(t, `${rec.data.name} made public (approved by ${by})`);
   await t.audit("trust.visibility.changed", `${rec.data.name} → Public (approved by ${by}; requested by ${a.requestedByName})`, "Policy");
+  await tellMembers(t, rec.data.name);
 } });
+/** GAP-062: members who subscribed to updates in the workspace (Viewer and Vendor roles, who see the page there) get an in-app notice when a
+ *  document becomes public, while the page shows documents (visitors on the public page are emailed instead: server/trustpublic.ts). The
+ *  members' subscriptions are read a batch at a time; the number told is audited (never who). */
+async function tellMembers(t: WsTx, name: string) {
+  if (!sectionsOf((await settings(t)).data.sections).documents) return;
+  let n = 0;
+  await t.scan<{ userId: string }>("trust-sub", { userId: { gt: "" } }, async (b) => {
+    for (const x of b) { await t.notify(x.data.userId, `The Trust Center published "${name.slice(0, 120)}". Open it to read the document.`, "/ws/trust"); n++; }
+    return true;
+  }, { batch: 100 });
+  if (n) await t.audit("trust.updates.members_told", `${name.slice(0, 120)}: ${n} member subscriber(s) told in the app`, "Policy", true);
+}
 registerFourEyes("trust.public-page", { mod: "trust", apply: async (_d, t, a, by) => {
   const rec = await settings(t); const p = a.payload as { name: string; ref: string };
   rec.data.publicPage = { on: true, name: String(p.name), ref: String(p.ref), since: isoDayOf(t.now), by }; await t.update("trust-settings", rec.id, rec.data, rec.version);
@@ -458,6 +471,13 @@ export function trustRoutes(h: WsHelpers) {
     await t.audit("trust.subscribed", me.name, "Policy");
     return { ok: true };
   });
+  /** GAP-062: a member stops their own subscription to updates. */
+  const unsubscribe = visitor(async (_d, t, _b, _p, me) => {
+    const rec = await t.get("trust-sub", me.id); if (!rec) invalid("You are not subscribed.");
+    await t.remove("trust-sub", rec!.id, rec!.version);
+    await t.audit("trust.unsubscribed", me.name, "Policy");
+    return { ok: true };
+  });
   const ask = visitor(async (_d, t, b, _p, me) => {
     const q = txt(b.q, 1000); if (!q) invalid("Enter a question first");
     // paging phase 1b: the person's questions of the last hour are counted (questions are never pruned)
@@ -475,7 +495,7 @@ export function trustRoutes(h: WsHelpers) {
     "POST ws/trust/requests/:id/approve": approve, "POST ws/trust/requests/:id/deny": deny, "POST ws/trust/accounts/:id/revoke": revoke,
     "POST ws/trust/blocked-domains": block, "POST ws/trust/blocked-domains/:domain/delete": unblock, "POST ws/trust/chatbot": chatbot, "POST ws/trust/public-page": publicPage, "POST ws/trust/sections": sections,
     "POST ws/trust/resources": publish, "POST ws/trust/resources/:id/visibility": visibility, "POST ws/trust/resources/:id/file": upload,
-    "POST ws/trust/access-requests": requestAccess, "POST ws/trust/nda": nda, "POST ws/trust/subscriptions": subscribe, "POST ws/trust/questions": ask,
+    "POST ws/trust/access-requests": requestAccess, "POST ws/trust/nda": nda, "POST ws/trust/subscriptions": subscribe, "POST ws/trust/subscriptions/cancel": unsubscribe, "POST ws/trust/questions": ask,
   };
 }
 
