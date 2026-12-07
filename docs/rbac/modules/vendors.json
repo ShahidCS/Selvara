@@ -379,7 +379,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Platform staff never open a company's workspace modules (wsRoute refuses a platform session); a support session reads only the company's members, sign-in setting and audit log (support.ts).",
@@ -421,7 +422,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Platform staff never open a company's workspace modules (wsRoute refuses a platform session); a support session reads only the company's members, sign-in setting and audit log (support.ts).",
@@ -446,13 +448,15 @@
         "employee": "C",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "C"
       },
       "notes": {
         "admin": "Direct add: unique name, tier, score 0-100, and whether it processes customer or personal data (required, GAP-049); starts Needs evidence with the gate Pending.",
         "owner": "Direct add: unique name, tier, score 0-100, and whether it processes customer or personal data (required, GAP-049); starts Needs evidence with the gate Pending.",
         "employee": "Only by raising a vendor request from My Work; it becomes a vendor only when an admin or owner other than them approves it. At most 20 pending requests each, one pending request per vendor name.",
-        "analyst": "Only by raising a vendor request from My Work; it becomes a vendor only when an admin or owner other than them approves it. At most 20 pending requests each, one pending request per vendor name."
+        "analyst": "Only by raising a vendor request from My Work; it becomes a vendor only when an admin or owner other than them approves it. At most 20 pending requests each, one pending request per vendor name.",
+        "billing": "Only by raising a vendor request from My Work; it becomes a vendor only when an admin or owner other than them approves it. At most 20 pending requests each, one pending request per vendor name."
       },
       "sources": [
         {
@@ -493,7 +497,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Only through the specific actions (certificates, findings, reassessment, logo, gate, whether it processes customer data). Name and category cannot be changed after creation; the tier only through four-eyes.",
@@ -523,7 +528,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "An approved gate does not lock the vendor: certificates, findings, reassessments and the logo still change directly, and the gate can be blocked. The tier still needs four-eyes.",
@@ -548,7 +554,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {
         "admin": "A vendor has no owner or assignee field."
@@ -572,13 +579,15 @@
         "employee": "C",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "C"
       },
       "notes": {
         "admin": "Raising a four-eyes request: tier change, certificate waiver, or the first approval of a Critical request or gate (one pending of each per vendor; the gate never by the vendor's requester or adder).",
         "owner": "Raising a four-eyes request: tier change, certificate waiver, or the first approval of a Critical request or gate (one pending of each per vendor; the gate never by the vendor's requester or adder).",
         "employee": "A vendor request from My Work goes to the admins' and owners' queue.",
-        "analyst": "A vendor request from My Work goes to the admins' and owners' queue."
+        "analyst": "A vendor request from My Work goes to the admins' and owners' queue.",
+        "billing": "A vendor request from My Work goes to the admins' and owners' queue."
       },
       "sources": [
         {
@@ -614,7 +623,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Approve a vendor request (not its requester), approve the onboarding gate (not the vendor's requester or adder), or approve a four-eyes request (not its requester, not the vendor's requester or adder, reason of 10+ characters, before it expires). Critical tier takes the company's number of people (default 3: the initiator and two other approvers), each a different person.",
@@ -664,7 +674,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Dismiss a vendor request (reason of 10+ characters; not while its Critical approval is pending), block the gate (reason), or reject a four-eyes request (not its requester or a forbidden person; reason of 10+ characters).",
@@ -699,7 +710,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -721,7 +733,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Only the vendor logo: a PNG data URL of at most 64 KB, checked again on the server; no approval. Certificates are metadata (type, expiry), not files.",
@@ -751,7 +764,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Export in the table toolbar: the server builds the file from the list (filters applied), audited data.exported.",
@@ -816,7 +830,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -838,7 +853,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -860,7 +876,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -887,7 +904,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -914,7 +932,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -936,7 +955,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -958,7 +978,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -981,7 +1002,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Not the vendor's requester or adder; not when already approved or already awaiting approval. Critical tier: this person starts a four-eyes request (72 h) and other admins or owners complete it (the company's number of people, default 3; a request keeps the number it started with).",
@@ -1022,7 +1044,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Reason of 10+ characters; immediate; withdraws a pending gate approval.",
@@ -1048,7 +1071,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Reason of 10+ characters; immediate; refused when unchanged; audited vendor.data.changed. An approved vendor that processes customer data is listed as a sub-processor on the Trust Center, so the change can add it or take it off (GAP-049).",
@@ -1084,7 +1108,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Any admin or owner requests; it applies only when a different admin or owner who did not request or add the vendor approves within 24 h.",
@@ -1115,7 +1140,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Reason of 10+ characters, end date in the future and within 12 months; applies when a different admin or owner (not the vendor's requester or adder) approves within 24 h.",
@@ -1146,7 +1172,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Type and a real expiry date; state is worked out each day.",
@@ -1172,7 +1199,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Closing needs a note of 10+ characters; the person who flagged it may close it.",
@@ -1203,7 +1231,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Score 0-100 and an outcome; resets the next review date from the company's cadence for the tier; no second person.",
@@ -1234,7 +1263,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "One open questionnaire per vendor, with a copy of its tier's preset (full for Critical and High, short for Medium and Low). To a member with the Vendor role, or by email (email set up, a work address, due in 3 to 60 days).",
@@ -1280,7 +1310,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Only a submitted questionnaire; a note of 10+ characters; portal: chosen questions only, new link emailed.",
@@ -1306,7 +1337,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Sent or Reopened only, with a reason of 10+ characters. Kept and marked Cancelled; a portal link and open portal sessions stop, a member contact no longer sees it; another can then be sent (GAP-047).",
@@ -1337,7 +1369,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Before submission (Sent or Reopened). A member contact: another Vendor-role member. By email: another work address gets a new link and the earlier link stops; saved answers stay (GAP-047).",
@@ -1368,7 +1401,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Only their own pending request.",
@@ -1394,7 +1428,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Platform staff are refused by every workspace route (no company in the session).",
@@ -1474,7 +1509,7 @@
       ],
       "risk": "L",
       "recommendation": "Decided (owner): both. An Admin or Owner cancels an open questionnaire with a reason (kept, marked Cancelled; its link stops; another can be sent), or gives it another contact before submission: another Vendor-role member, or by email a new work address that gets a new link while the earlier link stops working.",
-      "fixed": "Unreleased (Low batch 6a: vendor questionnaires cancelled or given another contact, clarification links sign in)"
+      "fixed": "v0.4.18 (#236)"
     },
     {
       "id": "GAP-048",
@@ -1526,7 +1561,7 @@
       ],
       "risk": "L",
       "recommendation": "Done: Add vendor asks whether the vendor processes customer or personal data (required, no default), and an admin or owner changes it from the vendor's page with a reason of 10+ characters, audited (vendor.data.changed, which says when the change adds the vendor to the Trust Center's sub-processor list or takes it off).",
-      "fixed": "Unreleased (Low batch 7b: whether a vendor processes customer data is asked and can be changed; company email domains verified by a second admin)"
+      "fixed": "v0.4.18 (#239)"
     },
     {
       "id": "GAP-050",

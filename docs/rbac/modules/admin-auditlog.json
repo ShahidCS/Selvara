@@ -273,7 +273,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "300 platform entries a page, newest first; older pages and a range of whole UTC days on request.",
@@ -328,7 +329,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {},
       "sources": [
@@ -355,7 +357,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -377,7 +380,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Never a free edit. Only an approved account erasure (two elevated super admins) redacts an erased person's name, email and address in version-2 entries through audit_redact_person; every other column is checked unchanged and the chain still verifies."
@@ -416,7 +420,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -438,7 +443,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -460,7 +466,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {
         "super": "Asking for an export (the log, the RoPA register or an evidence package) with a reason of 10 or more characters; no elevation; one open request per person and export; refused when no other super admin could approve. The requester may withdraw it.",
@@ -505,7 +512,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {
         "super": "An export request: elevated; never the requester; within 24 hours; refused if the requester is no longer platform staff. An approval grants the requester one download for 24 hours."
@@ -559,7 +567,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {
         "super": "An export request: elevated; never the requester; within 24 hours; refused if the requester is no longer platform staff. A rejection grants nothing."
@@ -608,7 +617,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -630,7 +640,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -652,7 +663,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Owner decision 2026-12-05: a request first (what, range of whole UTC days or format, reason; no elevation), approved by a different elevated super admin within 24 hours; then the requester downloads it once, within 24 hours of the approval. The log (every entry of the days, paged) is recorded as adminlog.exported with the range and row count, the evidence package as evidence.package.generated and the RoPA register as ropa.exported, when the file is made, and the download as platform.export.downloaded.",
@@ -712,7 +724,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -734,7 +747,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -756,7 +770,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -778,7 +793,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {},
       "sources": [
@@ -810,7 +826,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -832,7 +849,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -854,7 +872,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -876,7 +895,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Runs when the list's first page loads (result shown, not logged); 'Check an export' checks an exported head and is logged as adminlog.chain.verified.",
@@ -922,7 +942,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Read-only: the platform's register as the server keeps it (no route changes it). A JSON or CSV export is a request a second elevated super admin approves; the requester downloads it once within 24 hours, recorded then as ropa.exported. Viewing needs no elevation.",
@@ -968,7 +989,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "A range of whole UTC days with the RoPA register, SHA-256 digests, the chain's state and head. Asked for with a reason and approved by a second elevated super admin; the requester downloads it once within 24 hours and evidence.package.generated (reference, range, count, both digests) is recorded as the file is made. Not stored or signed: the log entry is its register.",
@@ -1015,7 +1037,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Lists and downloads the stored checkpoints (download logged) and verifies one: signature first, then every scope's head; logged as adminlog.checkpoint.verified. Made only by the daily job; no route makes, replaces or deletes one.",
@@ -1121,7 +1144,7 @@
       ],
       "risk": "L",
       "recommendation": "Serve the RoPA register and a paged, date-filtered platform log from the server, or mark these as demo-only in the checklist.",
-      "fixed": "Unreleased (Low batch 3b: the platform log, RoPA register and evidence package from the server)"
+      "fixed": "v0.4.18 (#230)"
     }
   ]
 }

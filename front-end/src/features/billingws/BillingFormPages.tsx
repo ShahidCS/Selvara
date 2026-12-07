@@ -12,7 +12,7 @@ import * as svc from "@/services/billing";
 
 const LIST = "/ws/billingws";
 const back = { href: LIST, label: "Billing & Invoices" };
-const Denied = ({ title }: { title: string }) => <Page title={title} back={back}><Empty icon="billing" title="You cannot do this">Only an admin or owner can change the plan or the payment method.</Empty></Page>;
+const Denied = ({ title }: { title: string }) => <Page title={title} back={back}><Empty icon="billing" title="You cannot do this">Only a company admin or a Billing admin can change the plan or the payment method.</Empty></Page>;
 
 /** `/ws/billingws/plan`: compare and change the plan. It takes effect next billing cycle. */
 export function PlanPage() {

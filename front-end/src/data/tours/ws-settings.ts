@@ -48,7 +48,7 @@ export const TOURS: Tours = {
       { target: "[data-tour=\"team-views\"]", title: "Sections", body: "Each tab is one area: members and invitations, then the settings your company keeps here, such as review cycles, rules, retention or sign-in protection." },
       { target: "[data-tour=\"team-body\"]", title: "Members", body: "On Members, search or filter by workspace role. Change someone's role from their row. Nobody changes their own role: another admin does." },
       { target: "[data-tour=\"team-invite\"]", title: "Invite people", body: "Invite a member by work email and role. The invitation link works once, for that email address only, and expires." },
-      { target: "[data-tour=\"team-approvals\"]", title: "Four-eyes approvals", body: "Granting or inviting an admin or owner needs a second admin's approval. Pending requests show here; nobody approves their own request." },
+      { target: "[data-tour=\"team-approvals\"]", title: "Four-eyes approvals", body: "Granting or inviting an admin, owner or Billing admin needs a second admin's approval. Pending requests show here; nobody approves their own request." },
       { title: "Changes are recorded", body: "Role changes and invitations are recorded in the Audit Logs with who made them." },
     ],
   },

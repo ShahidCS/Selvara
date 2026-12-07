@@ -196,7 +196,8 @@
         "employee": "N",
         "auditor": "C",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Only in a read-only support session the company allowed (live support grant ≤ 8 h; session names the company, ≤ 60 min, reason and ticket), from the Admin Console: newest 200 entries, time/actor/action/target only; each view is logged in the company's log.",
@@ -263,7 +264,8 @@
         "employee": "N",
         "auditor": "C",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "No separate detail view: every field of an entry (chain number, time, actor, action, target, category, hash, previous hash, version, PII hash, redacted) is in the list.",
@@ -315,7 +317,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {
         "admin": "Nobody writes entries by hand: the server writes them in the same transaction as each change; actor and time come from the session."
@@ -339,7 +342,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Only personal-data redaction of version 2 entries during an approved account erasure (Admin Console; requested by one elevated Super Admin, approved by a different one, completed after 14 days). The database function requires a live elevation; nothing else can change.",
@@ -380,7 +384,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -396,7 +401,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -412,7 +418,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -428,7 +435,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -444,7 +452,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -460,7 +469,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -476,7 +486,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -492,7 +503,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "JSON or CSV built by the server: newest 5,000 entries; at most 10 exports or packages per company per hour; each export is logged. WS3: needs the audit log's export permission and a fresh code from an authenticator app or a passkey (the step-up is used once, for that export).",
@@ -533,7 +545,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -549,7 +562,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -565,7 +579,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -581,7 +596,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "No route for anyone, and the database refuses it: the append-only trigger rejects every DELETE, Super Admin included; the retention purge counts audit entries but never deletes them."
@@ -615,7 +631,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -631,7 +648,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -647,7 +665,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -664,7 +683,8 @@
         "employee": "N",
         "auditor": "C",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "In the browser over the newest 500 entries loaded (category tabs, text search); no server-side filter.",
@@ -700,7 +720,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "The database recomputes the whole company chain and compares the newest entry with the head (company_audit_check also checks the caller is an active admin); an exported head can be checked too; result stored and logged."
@@ -740,7 +761,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Same hourly limit as exports (10 per company); newest 5,000 entries; manifest = SHA-256 of the entries JSON plus the database verification; package recorded (WEXP-nnn) and logged."
@@ -770,7 +792,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "The server verifies the checkpoint's signature against AUDIT_CHECKPOINT_PUBLIC_KEYS, then only this company's line (company_audit_check, admins only); other companies' lines are never checked or returned; logged as auditlog.checkpoint.verified."
@@ -850,7 +873,7 @@
       ],
       "risk": "L",
       "recommendation": "Done: audit_redact_person (0031) rewrites an entry the person acted in, and otherwise only entries of the companies they belonged to or were invited to, and of the platform log, that name them as a whole word; each log with redacted entries gets a privacy.audit.redacted entry listing their numbers.",
-      "fixed": "Unreleased (Low batch 8: a new first admin for a company left without one; support sessions never read workspace records; redaction stays in the person's companies)"
+      "fixed": "v0.4.18 (#240)"
     },
     {
       "id": "GAP-071",

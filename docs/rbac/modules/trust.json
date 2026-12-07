@@ -312,7 +312,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "C",
-        "viewer": "C"
+        "viewer": "C",
+        "billing": "N"
       },
       "notes": {
         "super": "Platform staff never open a company's workspace modules (wsRoute refuses a platform session); a support session reads only the company's members, sign-in setting and audit log (support.ts).",
@@ -359,7 +360,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "C",
-        "viewer": "C"
+        "viewer": "C",
+        "billing": "N"
       },
       "notes": {
         "admin": "Any document's details and file name.",
@@ -391,7 +393,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Publish a document (unique name): On request, NDA at once; Public only through four-eyes.",
@@ -421,7 +424,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Attach or replace a document's file (not while its publication awaits approval), sections, chatbot, blocklist. Document names cannot be changed.",
@@ -451,7 +455,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "A public document's new file sends it back to On request, NDA until a new publication approval; making it private is immediate.",
@@ -476,7 +481,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -498,7 +504,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Request to make a document public (not while one is pending), to turn the public page on, or to show the live control status (one pending each).",
@@ -533,7 +540,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Four-eyes: not the requester, not the document's last editor; reason of 10+ characters; within 24 h. Access requests: not the requester (or their own address), not a member's address from the public page, not the domain's unblocker, never a blocked domain; choose at least one document under NDA. Approving an access request grants the chosen documents to the requester only (held per person, GAP-061); colleagues on the same account receive nothing; each person accepts the NDA themselves.",
@@ -588,7 +596,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Deny an access request (any Admin or Owner, optional note) or reject a four-eyes request (not its requester or a forbidden person; reason of 10+ characters).",
@@ -618,7 +627,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -640,7 +650,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "A document's file: storage configured; name, type (documents, spreadsheets, presentations, email), the company's size limit, content, active content and encryption checked, and scanned when a scanner is configured; replaces (and deletes) the previous file.",
@@ -675,7 +686,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "C",
-        "viewer": "C"
+        "viewer": "C",
+        "billing": "N"
       },
       "notes": {
         "admin": "Any document that has a file, served by the server (audited when served).",
@@ -712,7 +724,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -734,7 +747,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {
         "admin": "A revoked account comes back only by approving a new request, starting with no access."
@@ -758,7 +772,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -785,7 +800,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {
         "admin": "No route; but attaching a new file deletes the previous file from storage."
@@ -814,7 +830,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -836,7 +853,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -858,7 +876,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -881,7 +900,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Only an active account; reason of 10+ characters; clears its people and access at once.",
@@ -912,7 +932,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Block: immediate. Unblock: reason of 10+ characters, and that person can then never approve the domain's requests.",
@@ -943,7 +964,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "On: a four-eyes request a different Admin or Owner approves; off: immediate.",
@@ -974,7 +996,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Immediate, except showing the live control status, which a different Admin or Owner approves.",
@@ -1000,7 +1023,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Immediate; answers come only from verified library answers.",
@@ -1026,7 +1050,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "C",
-        "viewer": "C"
+        "viewer": "C",
+        "billing": "N"
       },
       "notes": {
         "vendor": "Documents section published; reason of 10+ characters; 3 an hour; one pending; 200 pending overall; names no document.",
@@ -1064,7 +1089,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "C",
-        "viewer": "C"
+        "viewer": "C",
+        "billing": "N"
       },
       "notes": {
         "vendor": "Only as a person on an active account, for themselves.",
@@ -1097,7 +1123,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "Y",
-        "viewer": "Y"
+        "viewer": "Y",
+        "billing": "N"
       },
       "notes": {
         "admin": "An in-app notice each time a document is made public, while the page shows documents (GAP-062); unsubscribe on the same page.",
@@ -1130,7 +1157,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "Y",
-        "viewer": "Y"
+        "viewer": "Y",
+        "billing": "N"
       },
       "notes": {
         "admin": "20 questions an hour per member; answered only from verified answers, otherwise passed to the security team (the chat log).",
@@ -1158,7 +1186,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Shows what someone without access sees.",
@@ -1184,7 +1213,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Only their own pending request.",
@@ -1210,7 +1240,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Read only during the export window: opening and previewing documents still work; every change is refused (core.ts).",
@@ -1241,7 +1272,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "C",
-        "viewer": "C"
+        "viewer": "C",
+        "billing": "N"
       },
       "notes": {
         "admin": "Any document with a file: PDF drawn in the viewer, email, CSV and TXT as text previews, Office files: no preview. Audited file.viewed.",
@@ -1294,7 +1326,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "C",
-        "viewer": "C"
+        "viewer": "C",
+        "billing": "N"
       },
       "notes": {
         "admin": "The file's bytes as an attachment from the server; audited file.downloaded.",
@@ -1343,7 +1376,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Platform staff are refused by every workspace route (no company in the session).",
@@ -1446,7 +1480,7 @@
       ],
       "risk": "L",
       "recommendation": "Done: members who subscribe in the workspace get an in-app notice each time a document is made public (while the page shows documents), and unsubscribe on the same page. Public-page subscribers are still emailed.",
-      "fixed": "Unreleased (Low batch 7a: members told of Trust Center updates in the app, findings follow their issue, library answers edited on screen)"
+      "fixed": "v0.4.18 (#238)"
     },
     {
       "id": "GAP-113",

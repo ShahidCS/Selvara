@@ -15,7 +15,7 @@ import { checkPassword, POLICY } from "@/lib/credentials";
 import { IP_POLICY, LEVEL_LABEL, REPUTATION } from "@/lib/ipGuard";
 import { netCovers, trustedNetBlock, TRUSTED_NETS_MAX } from "@/lib/trustedNets";
 import { generateRecoveryCodes } from "@/lib/me";
-import { approvalBlock, normaliseName, INVITE_TTL_H, isAssignableRole, isPrivilegedRole, nameBlock, reasonBlock, ROLE_LABEL, ROLE_REQUEST_TTL_H, roleChangeBlock, secondAdminBlock } from "@/lib/rules";
+import { approvalBlock, normaliseName, INVITE_TTL_H, grantNeedsSecondAdmin, isAssignableRole, nameBlock, reasonBlock, ROLE_LABEL, ROLE_REQUEST_TTL_H, roleChangeBlock, roleChangeNeedsSecondAdmin, secondAdminBlock } from "@/lib/rules";
 import { isEmail } from "@/lib/security";
 import { domainAllowed, parseJoinDomains } from "@/lib/emailDomains";
 import { resolveRetention, retentionChange } from "@/lib/retention";
@@ -813,7 +813,8 @@ const outcome = (o: Outcome): Res => ("error" in o ? err(o.code, o.error) : ok({
 const logFor = (d: Deps, r: Req, c: Ctx): Log => (action, target) => entry(d, r, actorOf(c.p, c.a), action, target);
 /** Grants or changes a member's role. A change between employee-level roles applies at once; any change that gives or takes away admin or
  *  owner needs a second admin (SOD_MATRIX section 3, Team): otherwise one admin could demote the others alone, and a demoted person is no
- *  longer privileged when offboarded. */
+ *  longer privileged when offboarded. Giving the Billing admin role needs a second admin too (owner decision 2026-12-06); taking it away
+ *  follows the role given (rules.ts roleChangeNeedsSecondAdmin). */
 const roleChange = admin(async (d, r, c) => {
   const { p: me, company } = c; const id = s(r.path[2], 100); const to = s(r.body.role, 20);
   if (!UUID_RE.test(id)) return err(404, "Member not found.");
@@ -823,12 +824,12 @@ const roleChange = admin(async (d, r, c) => {
   const why = roleChangeBlock({ self: id === me.id, from: m.role, to, valid: isAssignableRole(to), fromIsAdmin: m.role === "admin", toIsAdmin: to === "admin", admins: admins.length,
     pending: await d.dir.pendingApproval(company.id, me.id, "team-role", id, d.now()) });
   if (why) return err(id === me.id ? 403 : isAssignableRole(to) ? 409 : 400, why);
-  if (!isPrivilegedRole(to) && !isPrivilegedRole(m.role)) {
+  if (!roleChangeNeedsSecondAdmin(m.role, to)) {
     const done = await d.dir.setRole(company.id, me.id, id, m.role, to, d.now(), entry(d, r, actorOf(me, c.a), "member.role.changed", `${who.person}: ${m.role} → ${to}`));
     return done ? ok({ pending: false }) : err(409, "The member's role changed meanwhile, or no admin would remain. Reload and try again.");
   }
   const none = secondAdminBlock(admins.filter((x) => x !== me.id && x !== id).length); if (none) return err(409, none);
-  const title = isPrivilegedRole(to) ? `Grant ${to} to ${who.person}` : `Change ${who.person} from ${m.role} to ${to}`;
+  const title = grantNeedsSecondAdmin(to) ? `Grant ${to} to ${who.person}` : `Change ${who.person} from ${m.role} to ${to}`;
   const ap = await d.dir.requestApproval(company.id, me.id, { kind: "team-role", title, subject: id, payload: { userId: id, name: who.person, from: m.role, to }, needs: 1, approverRoles: ["admin"], forbid: [id], ttlMs: ROLE_REQUEST_TTL_H * HOUR },
     d.now(), entry(d, r, actorOf(me, c.a), "approval.team-role.requested", title));
   return { status: 202, body: { pending: true, id: ap } };
@@ -859,8 +860,8 @@ const inviteList = admin(async (d, _r, { p: me, company }) => {
   const now = d.now();
   return ok((await d.dir.invitations(company.id, me.id)).map((i) => ({ ...i, status: i.status === "Pending" && i.expiresAt <= now ? "Expired" : i.status })));
 });
-/** Invites a person by email. The link is shown once, to the admin, who sends it to the person; only its hash is stored. An admin or owner
- *  invitation is created only when a second admin approves it, and then an admin creates its link. */
+/** Invites a person by email. The link is shown once, to the admin, who sends it to the person; only its hash is stored. An admin, owner or
+ *  Billing admin invitation is created only when a second admin approves it, and then an admin creates its link. */
 const inviteCreate = admin(async (d, r, c) => {
   const { p: me, company } = c; const email = norm(r.body.email); const role = s(r.body.role, 20); const now = d.now();
   if (!isEmail(email)) return err(400, "Enter a valid email address.");
@@ -869,7 +870,7 @@ const inviteCreate = admin(async (d, r, c) => {
   if (ex && (await d.dir.membership(company.id, ex.id))?.status === "Active") return err(409, "That person is already a member.");
   if ((await d.dir.pendingApproval(company.id, me.id, "team-invite", email, now)) || (await d.dir.invitations(company.id, me.id)).some((i) => i.email === email && i.status === "Pending" && i.expiresAt > now))
     return err(409, "An invitation for this email is already pending.");
-  if (isPrivilegedRole(role)) {
+  if (grantNeedsSecondAdmin(role)) {
     const none = secondAdminBlock((await d.dir.admins(company.id, me.id)).filter((x) => x !== me.id).length); if (none) return err(409, none);
     const title = `Invite ${email} as ${role}`;
     const id = await d.dir.requestApproval(company.id, me.id, { kind: "team-invite", title, subject: email, payload: { email, role }, needs: 1, approverRoles: ["admin"], forbid: [], ttlMs: INVITE_TTL_H * HOUR },

@@ -28,7 +28,7 @@ import type { Evidence } from "./evidence";
 import { requestsOfEvidence, type EvidenceRequest } from "./evidenceRequests";
 import { actsAs } from "./delegation";
 import { fourEyesKinds, fourEyesMod, pendingOf } from "./foureyes";
-import { policyWorkOf } from "./policies";
+import { acknowledgesPolicies, policyWorkOf } from "./policies";
 import { EXPORT_FLAG_KIND, type ExportFlag } from "@/lib/exportFlags";
 import { FLAGS_PAGE } from "./exportFlags";
 
@@ -117,7 +117,8 @@ export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[]): Pr
   for (const x of pol.decide) tasks.push({ id: x.requestId ? `approval:${x.requestId}` : `policy-${x.kind}:${x.id}`, kind: x.kind === "approve" ? "policy-approve" : "policy-publish", title: `${x.kind === "approve" ? "Approve" : "Publish"} ${x.name} v${x.ver}`,
     detail: x.kind === "approve" ? `You are the named approver${x.onBehalfOf ? ` (on behalf of ${x.onBehalfOf}, by delegation)` : ""}.${x.expiresAt ? " Open it, read it and decide before the request expires." : ""}` : "Approved and ready to publish.",
     path: `/ws/policies/${x.id}`, due: x.expiresAt ? dayOfMs(x.expiresAt - 1, me.tz) : null, decision: true, sev: "Medium" });
-  const acks: AckItem[] = pol.acks.map((p) => ({ id: `ack-${p.id}`, policyId: p.id, title: `${p.name} v${p.ver}`, ver: p.ver }));
+  const acks: AckItem[] = acknowledgesPolicies(role) ? pol.acks.map((p) => ({ id: `ack-${p.id}`, policyId: p.id, title: `${p.name} v${p.ver}`, ver: p.ver })) : [];
+
   // WS4: evidence requests assigned to the person, waiting for them
   for (const { data: x } of await t.list<EvidenceRequest>("evidence-request")) {
     const st = erStatusNow(x, t.now);

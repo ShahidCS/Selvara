@@ -62,7 +62,7 @@ test("menus are boxes, not pills: small fixed radius, first and last options unc
     expect(m.rad).toBeGreaterThanOrEqual(6); expect(m.rad).toBeLessThanOrEqual(12);
     expect(m.optRad).toBeLessThan(m.rad);
     expect(m.inset).toBeGreaterThanOrEqual(0); expect(m.firstTop).toBeGreaterThanOrEqual(0); expect(m.lastBottom).toBeGreaterThanOrEqual(0);
-    expect(m.firstText).toBe("Company Admin"); expect(m.n).toBe(6);
+    expect(m.firstText).toBe("Company Admin"); expect(m.n).toBe(7); // the six company roles and the Billing admin (owner decision 2026-12-06)
     expect(m.btnRad).toBeGreaterThan(100); // pill stays on buttons
     await s.page.keyboard.press("ArrowDown"); await s.page.keyboard.press("Escape");
     await expect(dlg.getByRole("listbox")).toBeHidden(); await expect(dlg).toBeVisible();

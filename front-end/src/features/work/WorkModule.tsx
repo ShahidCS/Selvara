@@ -85,7 +85,8 @@ function WorkHome() {
       <>
         <button className="btn btn-secondary" onClick={() => L.openModal("Request access", (close) => <AccessRequestForm close={close} />)}><Icon name="access" />Request access</button>
         <button className="btn btn-secondary" onClick={() => L.openModal("Request a new vendor", (close) => <VendorRequestForm close={close} />)}><Icon name="vendors" />Request a new vendor</button>
-        <button className="btn btn-primary" onClick={() => go("/ws/overview")}><Icon name="overview" />Overview</button>
+        {/* a role without the Overview (a Billing admin) is not offered a page it cannot open */}
+        {modAllowed(role, "ws", "overview") ? <button className="btn btn-primary" onClick={() => go("/ws/overview")}><Icon name="overview" />Overview</button> : null}
       </>}>
       {member ? (
         <div className="banner info">

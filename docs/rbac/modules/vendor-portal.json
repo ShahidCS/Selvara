@@ -286,7 +286,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "C",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Platform staff never open a company's workspace modules (wsRoute refuses a platform session); a support session reads only the company's members, sign-in setting and audit log (support.ts).",
@@ -325,7 +326,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "C",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Answers, comments, evidence names, readiness, versions.",
@@ -361,7 +363,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Sending creates the questionnaire: one open per vendor; to a Vendor-role member, or by email (email set up, a work address, due in 3 to 60 days).",
@@ -401,7 +404,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "C",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "vendor": "Two ways in: a Vendor-role member in Questionnaires, or an account-less visitor of /vendor-portal (not a separate column). Answers while Sent; after a clarification the member may change answers, the visitor only the reopened questions.",
@@ -443,7 +447,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "C",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "vendor": "Submitted answers lock; an Admin or Owner reopens chosen questions as a new version, and the newly emailed link starts a new sign-in (GAP-054). The link the submission used stays refused.",
@@ -474,7 +479,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {
         "admin": "The contact or invited address is chosen when sending and cannot be changed."
@@ -498,7 +504,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "C",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "vendor": "Two ways in: a Vendor-role member in Questionnaires, or an account-less visitor of /vendor-portal (not a separate column). Every question answered, evidence on every required Yes, and a new comment (and new evidence for Yes) on each reopened question.",
@@ -528,7 +535,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {
         "admin": "There is no accept step for the vendor's answers; the result is recorded as a reassessment in Third Parties."
@@ -552,7 +560,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Ask for a clarification on a submitted questionnaire: note of 10+ characters; portal: chosen questions, a new link is emailed.",
@@ -582,7 +591,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -604,7 +614,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "C",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "vendor": "Only the account-less portal visitor, on questions still editable: documents, spreadsheets, presentations and email (no pictures); the company's limit, 4 MB at most; name, content, active content and encryption checked, and the malware scan when configured; 60 an hour. Vendor-role members answer in text without files."
@@ -643,7 +654,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "C",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Evidence viewed or downloaded through the server, each audited when served (file.viewed / file.downloaded).",
@@ -684,7 +696,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -706,7 +719,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -728,7 +742,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -755,7 +770,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -782,7 +798,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -804,7 +821,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -826,7 +844,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -849,7 +868,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Only for an emailed questionnaire not yet submitted; email set up; the old link stops working and the wrong-address count resets.",
@@ -880,7 +900,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "C",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "vendor": "Account-less visitor only: a live link, the invited work address, a 6-digit code (10 minutes, 5 tries); session 15 minutes idle, 8 hours at most."
@@ -915,7 +936,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Asks: the contact's address as the company holds it (a questionnaire was emailed to it), a reason of 10+ characters, the password confirmed; the contact must have an app; one open request per contact. May approve another admin's request (password confirmed), never their own.",
@@ -966,7 +988,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "vendor": "Refused with \"not available\" while the company is suspended, closing or otherwise not Active, open sessions included; back when it is reactivated or the closure cancelled."
@@ -995,7 +1018,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "C",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Any portal evidence file: PDF drawn in the viewer, email, CSV and TXT as text previews, Office files: no preview. Audited file.viewed.",
@@ -1042,7 +1066,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "C",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "The file's bytes as an attachment from the server; audited file.downloaded.",
@@ -1109,7 +1134,7 @@
       ],
       "risk": "L",
       "recommendation": "Clear linkUsed when a clarification is asked and on a new link for a reopened questionnaire (done), with a test that opens the clarification link in a new session.",
-      "fixed": "Unreleased (Low batch 6a: vendor questionnaires cancelled or given another contact, clarification links sign in)"
+      "fixed": "v0.4.18 (#236)"
     },
     {
       "id": "GAP-055",
@@ -1170,7 +1195,7 @@
       ],
       "risk": "L",
       "recommendation": "Audit draft saves (question ids only) and questionnaire views, or record the decision not to.",
-      "fixed": "Unreleased (Low batch 3a: what runs out is recorded, and vendor views and drafts are audited)"
+      "fixed": "v0.4.18 (#229, #231)"
     },
     {
       "id": "GAP-057",
@@ -1196,7 +1221,7 @@
       ],
       "risk": "L",
       "recommendation": "Also require the Vendor role when answering, or close the questionnaire when the contact's role changes.",
-      "fixed": "Unreleased (Low batch 4a: answering a vendor questionnaire needs the Vendor role)"
+      "fixed": "v0.4.18 (#232)"
     },
     {
       "id": "GAP-093",

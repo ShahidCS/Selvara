@@ -163,14 +163,16 @@
         "employee": "C",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "C"
       },
       "notes": {
         "admin": "Only what is assigned to them and the decisions they may take now (GET ws/data/actionable, WS9).",
         "owner": "As admin.",
         "analyst": "As admin; risk titles only where the role opens Risk.",
         "employee": "As admin; in practice acknowledgements and own items (no decisions).",
-        "auditor": "Neither work nor me is in ROLE_MODS for this role."
+        "auditor": "Neither work nor me is in ROLE_MODS for this role.",
+        "billing": "Only what is assigned to them (GET ws/data/actionable, WS9): never a policy to acknowledge (the role has no My Account, GAP-018) and never a decision (no decision kind lists the role)."
       },
       "sources": [
         {
@@ -206,7 +208,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {
         "admin": "Each item opens in its own module."
@@ -224,13 +227,15 @@
         "employee": "C",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "C"
       },
       "notes": {
         "admin": "A vendor request: name and purpose required; at most 20 waiting per requester; one waiting request per vendor name. (Request access uses the Access module's route.)",
         "owner": "As admin.",
         "analyst": "As admin.",
-        "employee": "As admin."
+        "employee": "As admin.",
+        "billing": "As admin: a vendor request (name and purpose; at most 20 waiting; one waiting request per vendor name). Request access only for themselves (the Access module's route)."
       },
       "sources": [
         {
@@ -261,7 +266,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -277,7 +283,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -293,7 +300,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -309,7 +317,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -325,13 +334,15 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Listed here, decided in the module's route: only kinds whose approver roles include admin, not their own request, not the subject or owner, one vote, reason of 10+ characters, not expired; named-approver kinds need the named person or a live delegate.",
         "owner": "As admin, for kinds that list owner (not report distribution or risk imports).",
         "analyst": "Issue closure verification only (approver roles admin, owner, analyst; not the issue owner or proposer).",
-        "employee": "No decision kind lists the Member role."
+        "employee": "No decision kind lists the Member role.",
+        "billing": "No decision kind lists the Billing admin role."
       },
       "sources": [
         {
@@ -372,13 +383,15 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Same rules as Approve; a reason of 10+ characters is required.",
         "owner": "As admin.",
         "analyst": "Issue closure only.",
-        "employee": "No decision kind lists the Member role."
+        "employee": "No decision kind lists the Member role.",
+        "billing": "No decision kind lists the Billing admin role."
       },
       "sources": [
         {
@@ -399,7 +412,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -415,7 +429,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -431,7 +446,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -447,7 +463,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -463,7 +480,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -479,7 +497,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -495,7 +514,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -511,7 +531,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -527,7 +548,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -543,7 +565,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -560,14 +583,16 @@
         "employee": "C",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Only the live published version, read first (WS6: the server must have served that exact version and content hash to the person); once per version; user and time from the session and server. A new published version starts a new acknowledgement; earlier ones are kept.",
         "owner": "As admin.",
         "analyst": "As admin (through POST ws/me/acknowledgements).",
         "employee": "As admin.",
-        "auditor": "Refused: acknowledgement is for the company's own members."
+        "auditor": "Refused: acknowledgement is for the company's own members.",
+        "billing": "The role has no My Account: no policy is put to a Billing admin for acknowledgement (GAP-018, server/ws/insight.ts; the demonstration too)."
       },
       "sources": [
         {
@@ -584,6 +609,11 @@
           "file": "front-end/src/server/ws/policies.ts",
           "find": "if (what === \"acknowledge\" && !acknowledgesPolicies(me.role)) refuse(",
           "what": "roles that cannot acknowledge refused"
+        },
+        {
+          "file": "front-end/src/server/ws/insight.ts",
+          "find": "const acks: AckItem[] = acknowledgesPolicies(role) ?",
+          "what": "a role without My Account (the Billing admin) is put no policy to acknowledge"
         }
       ]
     },
@@ -599,14 +629,16 @@
         "employee": "C",
         "auditor": "C",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Every request of the company (the Evidence library). Phase 4c follow-up: a company admin may cancel an external auditor's engagement-level request whose engagement is no longer live.",
         "owner": "Same as admin.",
         "analyst": "Only a request assigned to them, with their own uploads only; anything else is 404.",
         "employee": "Same as analyst.",
-        "auditor": "Phase 4c: only the requests they made or (follow-up) joined as a co-requester, in their live scope; their pages are under Evidence (/ws/evidence/ER-n), as they have no My Work. A co-requester may withdraw with a reason; never reassigns or cancels."
+        "auditor": "Phase 4c: only the requests they made or (follow-up) joined as a co-requester, in their live scope; their pages are under Evidence (/ws/evidence/ER-n), as they have no My Work. A co-requester may withdraw with a reason; never reassigns or cancels.",
+        "billing": "A Billing admin is neither asked for evidence nor shown evidence requests (ER_ASSIGNEE_ROLES, ER_VIEW_ROLES)."
       },
       "sources": [
         {
@@ -628,14 +660,16 @@
         "employee": "C",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "C"
       },
       "notes": {
         "admin": "Their own only: one list for the header, the cards, My tasks, the pill and the badge (WS9). An evidence request joined by co-requesters is still one task for its assignee.",
         "owner": "Same as admin.",
         "analyst": "Same as admin.",
         "employee": "Same as admin.",
-        "auditor": "Refused (403): no My Work."
+        "auditor": "Refused (403): no My Work.",
+        "billing": "Their own only, as admin: open tasks; never a policy to acknowledge or a decision."
       },
       "sources": [
         {
@@ -662,14 +696,16 @@
         "employee": "C",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "C"
       },
       "notes": {
         "admin": "Refused (\"You can open Issues: update it there.\"): admins open every module and update records there.",
         "owner": "As admin.",
         "analyst": "Low batch 4b (in the demonstration too, owner decision 2026-12-06): an AI system they own (AI governance is closed to them): name, purpose, basis and signal triage. Their issues and treatment actions open in Issues and Risk.",
         "employee": "Low batch 4b (in the demonstration too, owner decision 2026-12-06): their issues (progress notes, closure proposal or its withdrawal), treatment actions (notes, done) and AI systems (description, signals). Another person's record is not found (404 in production) and an archived system is read-only.",
-        "auditor": "No My Work (403)."
+        "auditor": "No My Work (403).",
+        "billing": "Low batch 4b (in the demonstration too, owner decision 2026-12-06): their issues (progress notes, closure proposal or its withdrawal), treatment actions (notes, done) and AI systems (description, signals). Another person's record is not found (404 in production) and an archived system is read-only."
       },
       "sources": [
         {
