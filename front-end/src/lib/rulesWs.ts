@@ -89,6 +89,38 @@ export function logPeriodBlock(from: string, to: string, today: string): string 
 /** Whether an audit log entry names an engagement other than `id` (an External Auditor never sees another engagement, so such entries are
  *  left out of what they read). Engagement ids are "AUD-" and a number. */
 export const namesOtherEngagement = (text: string, id: string): boolean => (text.match(/\bAUD-\d+\b/g) ?? []).some((x) => x !== id);
+/* Owner decision 2026-12-06 (item 8): an engagement has one lead External Auditor (the member auditor access is granted to) and may have more
+   assigned auditors, members with the Auditor role, all inside the engagement's one access window. While access is live any of them sees the
+   engagement and what is shared with it, raises information requests and evidence requests and drafts findings. Closing an information
+   request and the engagement report stay with the lead; completing the engagement stays with management. Belonging to the audit firm grants
+   nothing: only an assignment does. The server checks every rule again. */
+/** The most auditors assigned to one engagement besides its lead. */
+export const AUDIT_TEAM_MAX = 20;
+/** Why any role but an assigned External Auditor is refused the auditor's own actions. */
+export const AUDITOR_ACTS_ONLY = "Only an external auditor assigned to the engagement raises information requests and drafts findings.";
+/** Why an External Auditor is refused an engagement they are not assigned to (the demonstration; the server answers "not found"). */
+export const AUDITOR_NOT_ASSIGNED = "You are not assigned to this engagement.";
+/** The auditor actions only the engagement's lead takes, as the refusal says them. */
+export const AUDIT_LEAD_ONLY = { closeIr: "closes information requests", report: "generates the engagement report" } as const;
+export type AuditLeadAction = keyof typeof AUDIT_LEAD_ONLY;
+/** Why an assigned auditor who is not the lead is refused a lead-only action (`lead`: the lead's name, when known). */
+export const leadOnlyBlock = (what: AuditLeadAction, lead: string): string => `Only the engagement's lead auditor${lead ? ` (${lead})` : ""} ${AUDIT_LEAD_ONLY[what]}.`;
+/** Why this person cannot be assigned to the engagement now, or null. `accessLive`: the engagement's access is granted and live; `auditor`:
+ *  an active member with the Auditor role; `lead`: they are its lead already; `assigned`: assigned already; `count`: auditors assigned now. */
+export function assignAuditorBlock(x: { accessLive: boolean; auditor: boolean; name: string; lead: boolean; assigned: boolean; count: number }): string | null {
+  if (!x.accessLive) return "Grant auditor access first: assigned auditors share the engagement's access window.";
+  if (!x.auditor) return "Choose a member with the Auditor role. Invite them in Team & Rules first.";
+  if (x.lead) return `${x.name} is the engagement's lead auditor.`;
+  if (x.assigned) return `${x.name} is already assigned to this engagement.`;
+  if (x.count >= AUDIT_TEAM_MAX) return `At most ${AUDIT_TEAM_MAX} auditors can be assigned to one engagement besides its lead.`;
+  return null;
+}
+/** Why the lead cannot be removed on their own: their access is the engagement's. */
+export const AUDIT_REMOVE_LEAD = "The lead auditor's access is the engagement's access. Revoke auditor access to end it for everyone.";
+/** Why removing someone who is not assigned (any more) is refused. */
+export const AUDIT_REMOVE_NOT_ASSIGNED = "This auditor is not assigned to this engagement.";
+/** What the reason for removing an assigned auditor is called in its refusal (at least 10 characters). */
+export const AUDIT_REMOVE_REASON = "A reason for removing the auditor";
 export const runTestsBlock = (role: string) => roleBlock(role, "running tests", "admin", "owner", "analyst");
 export const ticketBlock = (role: string) => roleBlock(role, "creating tickets", "admin", "owner", "analyst");
 export const attestBlock = (role: string, isOwner: boolean, owner: string) =>
