@@ -77,6 +77,7 @@ const OTHER_STORES: Readonly<Record<string, Readonly<Record<string, Readonly<Rec
   "src/server/platform.ts": { t: { "company-closure": 1 } },
   "src/server/purge.ts": { t: { "purge-run": 1 } },
   "src/server/closing.ts": { v: { "company-closure": 1 } },
+  "src/server/ws/vendorQuestions.ts": { v: { "billing-account": 1 } },
   "src/server/ws/billingws.ts": { v: { "billing-account": 2, "billing-invoice": 2, "billing-plan-answer": 2, "billing-entry": 1, "billing-plan-request": 2, "billing-checkout": 1 } },
   "src/server/core.ts": { "d.csp": { "?": 1 } },
   "src/server/checkpoint.ts": { "d.files": { "platform/audit-checkpoints": 1 } },

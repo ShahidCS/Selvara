@@ -26,6 +26,8 @@ import { isLogoDataUrl, LOGO_MAX_BYTES } from "@/lib/logoImage";
 import { cleanLogo } from "../upload";
 import { MFA_RESET_TTL_H, VENDOR_CRITICAL_TTL_H, VENDOR_FINDING_SEVS, VENDOR_OUTCOMES, addMonthsIso, certStateOf, isoDayOf, roleBlock, vendorAnswerBlock, vendorManageBlock, vendorScore } from "@/lib/rulesWs";
 import { PRESET_LABEL, approvalsNeeded, isVendorTier, monthsFor, presetFor, presetQuestions, type VendorPreset } from "@/lib/vendorPolicy";
+import { customText } from "@/lib/vendorQuestions";
+import { addedQuestions, vendorQuestionsOn } from "./vendorQuestions";
 import { reasonBlock } from "@/lib/rules";
 import type { Deps } from "../types";
 import { approvalsView, invalid, membersOf, missing, nameTakenIn, namesOf, needsOf, ok, refuse, stepUp, str, sweepApprovals, txt, wsRoute, type Member, type WsHelpers } from "./common";
@@ -63,6 +65,7 @@ export interface VendorQuestionnaire {
   id: string; vendorId: string; vendor: string; contact: string; contactId: string; customer: string; questions: { q: string; required: boolean }[]; answers: string[];
   status: "Sent" | "Submitted" | "Reopened" | "Cancelled"; sentBy: string; sentById: string; at: string; submittedAt?: string; note?: string;
   /** Owner decision of 2026-12-06: the preset of the vendor's tier when it was sent, and that tier (missing on one sent before the presets). */ preset?: VendorPreset; tier?: string;
+  /** How many of the company's own questions (custom vendor questions add-on) it was sent with, after the preset's; missing: none. */ custom?: number;
   /** GAP-047: an open questionnaire cancelled by an admin or owner (kept, never deleted), with who, when and why. */ cancelledBy?: string; cancelledAt?: string; cancelReason?: string;
 }
 /** GAP-047: a questionnaire still waiting for the contact's answers (it can be cancelled or given another contact). */
@@ -181,9 +184,10 @@ const companyName = async (d: Deps, a: Actor) => (await d.dir.companiesOf(a.id))
 export function vendorRoutes(h: WsHelpers) {
   const tx = <T,>(d: Deps, c: { actor: Actor }, w: (t: WsTx) => Promise<T>) => d.ws.tx(c.actor, d.now(), w);
   /** `people`: the company's members and its name (`pre`), read before the unit of work (connGuard.ts) for the actions that need them. */
-  const manage = (fn: (d: Deps, t: WsTx, rec: Rec<Vendor>, b: Record<string, unknown>, p: string[], pre: { ms: Member[]; company: string }) => Promise<unknown>, opts: { people?: boolean } = {}) => wsRoute(h, "vendors", async (d, r, c) => {
+  const manage = (fn: (d: Deps, t: WsTx, rec: Rec<Vendor>, b: Record<string, unknown>, p: string[], pre: { ms: Member[]; company: string; custom: boolean }) => Promise<unknown>, opts: { people?: boolean } = {}) => wsRoute(h, "vendors", async (d, r, c) => {
     refuse(vendorManageBlock(c.actor.role));
-    const pre = opts.people ? { ms: await membersOf(d, c.actor), company: await companyName(d, c.actor) } : { ms: [], company: "" };
+    // `custom`: whether the company's own questions are added (the custom vendor questions add-on, read from its billing account)
+    const pre = opts.people ? { ms: await membersOf(d, c.actor), company: await companyName(d, c.actor), custom: await vendorQuestionsOn(d, c.actor) } : { ms: [], company: "", custom: false };
     return tx(d, c, async (t) => { await sweepApprovals(t, VENDOR_KINDS); const rec = await load(t, r.path[2]); return ok({ ok: true, ...((await fn(d, t, rec, r.body, r.path, pre)) as object) }); });
   });
 
@@ -356,17 +360,19 @@ export function vendorRoutes(h: WsHelpers) {
     return { changed: true, pending: true, name: v.name, from: v.tier, to };
   });
   /** Sends the company's vendor questionnaire to the vendor's contact (a member with the Vendor role). */
-  const sendQ = manage(async (_d, t, rec, b, _p, { ms, company }) => {
+  const sendQ = manage(async (_d, t, rec, b, _p, { ms, company, custom }) => {
     const v = rec.data;
     const contact = ms.find((m) => m.id === str(b.contactId, 100) && m.role === "vendor");
     if (!contact) invalid("Choose the vendor's contact. Invite them in Team & Rules with the Vendor role first.");
     if (await waitingFor(t, v.id)) invalid("A questionnaire is already waiting for this vendor's answers.");
-    const id = `VQ-${await t.next("vendor-questionnaire", 0)}`; const qs = presetQuestions(v.tier); const preset = presetFor(v.tier);
-    // the tier's preset, copied: every question needs an answer (as in the vendor portal), and a later tier change never touches it
+    const id = `VQ-${await t.next("vendor-questionnaire", 0)}`; const preset = presetFor(v.tier);
+    // the tier's preset and then the company's own questions (add-on), copied: every question needs an answer (as in the vendor portal), and a
+    // later tier change, question edit or retirement never touches it
+    const added = await addedQuestions(t, custom); const qs = [...presetQuestions(v.tier), ...added];
     await t.insert("vendor-questionnaire", id, { id, vendorId: v.id, vendor: v.name, contact: contact!.name, contactId: contact!.id, customer: company,
-      questions: qs.map((x) => ({ q: x.text, required: true })), answers: qs.map(() => ""), status: "Sent", sentBy: t.actor.name, sentById: t.actor.id, at: day(t.now), preset, tier: v.tier } satisfies VendorQuestionnaire);
+      questions: qs.map((x) => ({ q: x.text, required: true })), answers: qs.map(() => ""), status: "Sent", sentBy: t.actor.name, sentById: t.actor.id, at: day(t.now), preset, tier: v.tier, ...(added.length ? { custom: added.length } : {}) } satisfies VendorQuestionnaire);
     v.status = "In review"; await save(t, rec);
-    await t.audit("vendor.questionnaire.sent", `${v.name} to ${contact!.name} (${id}): ${PRESET_LABEL[preset]}, ${v.tier} tier`, "Vendor");
+    await t.audit("vendor.questionnaire.sent", `${v.name} to ${contact!.name} (${id}): ${PRESET_LABEL[preset]}${customText(added.length)}, ${v.tier} tier`, "Vendor");
     await t.notify(contact!.id, `${t.actor.name} sent you the security questionnaire for ${v.name}.`);
     return { name: v.name, id };
   }, { people: true });
@@ -377,17 +383,18 @@ export function vendorRoutes(h: WsHelpers) {
     const email = str(r.body.email, 254).toLowerCase(); if (!isEmail(email)) invalid("Enter the contact's work email.");
     const block = workEmailBlock(email); if (block) invalid(block);
     const dueIn = Math.round(Number(r.body.dueDays ?? 14)); if (!(dueIn >= 3 && dueIn <= 60)) invalid("Choose a due date 3 to 60 days ahead.");
-    const company = await companyName(d, c.actor); // read before the unit of work (connGuard.ts)
+    const company = await companyName(d, c.actor); const custom = await vendorQuestionsOn(d, c.actor); // read before the unit of work (connGuard.ts)
     const out = await tx(d, c, async (t) => {
       const rec = await load(t, r.path[2]); const v = rec.data;
       if (await waitingFor(t, v.id)) invalid("A questionnaire is already waiting for this vendor's answers.");
-      const id = `VQ-${await t.next("vendor-questionnaire", 0)}`; const qs = presetQuestions(v.tier); const preset = presetFor(v.tier);
-      const { portal, token } = newPortal(email, day(t.now + dueIn * 86_400_000), t.now, qs, preset); // the tier's preset, copied
+      const id = `VQ-${await t.next("vendor-questionnaire", 0)}`; const preset = presetFor(v.tier);
+      const added = await addedQuestions(t, custom); const qs = [...presetQuestions(v.tier), ...added];
+      const { portal, token } = newPortal(email, day(t.now + dueIn * 86_400_000), t.now, qs, preset); // the tier's preset and the company's questions, copied
       const q: PortalQuestionnaire = { id, vendorId: v.id, vendor: v.name, contact: email, contactId: "", customer: company, questions: qs.map((x) => ({ q: x.text, required: x.critical })),
-        answers: qs.map(() => ""), status: "Sent", sentBy: t.actor.name, sentById: t.actor.id, at: day(t.now), portal, preset, tier: v.tier };
+        answers: qs.map(() => ""), status: "Sent", sentBy: t.actor.name, sentById: t.actor.id, at: day(t.now), portal, preset, tier: v.tier, ...(added.length ? { custom: added.length } : {}) };
       await t.insert("vendor-questionnaire", id, q);
       v.status = "In review"; await save(t, rec);
-      await t.audit("vendor.questionnaire.sent", `${v.name} to ${email} through the vendor portal (${id}), due ${portal.due}: ${PRESET_LABEL[preset]}, ${v.tier} tier`, "Vendor");
+      await t.audit("vendor.questionnaire.sent", `${v.name} to ${email} through the vendor portal (${id}), due ${portal.due}: ${PRESET_LABEL[preset]}${customText(added.length)}, ${v.tier} tier`, "Vendor");
       return { q, token };
     });
     const m = await mailPortal(d, r, c.actor, out.q, out.token);

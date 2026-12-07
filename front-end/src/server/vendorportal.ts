@@ -38,6 +38,7 @@
 import { scalarText } from "@/server/text";
 import { createHash, randomBytes } from "node:crypto";
 import { FULL_QUESTIONS, SHORT_QUESTIONS, type VendorPreset, type VendorQuestion } from "@/lib/vendorPolicy";
+import { QUESTION_ID } from "@/lib/vendorQuestions";
 import type { Req, Res } from "./core";
 import { mailConfigured, maskEmail, sendMail } from "./mail";
 import type { Deps } from "./types";
@@ -60,6 +61,9 @@ export type PortalQuestion = VendorQuestion;
 export const PORTAL_QUESTIONS: readonly PortalQuestion[] = SHORT_QUESTIONS;
 /** Every question id of any set, for a first check before the questionnaire is read (the questionnaire's own list decides). */
 const ANY_QID = new Set([...FULL_QUESTIONS, ...SHORT_QUESTIONS].map((q) => q.id));
+/** A question id a questionnaire can have: one of the question sets', or one of the company's own (CQ-n, custom vendor questions). Which
+ *  questions this questionnaire really has is checked against its own copy (editable). */
+const knownQid = (id: string) => ANY_QID.has(id) || QUESTION_ID.test(id);
 export type PortalAnswer = "" | "Y" | "P" | "N" | "NA";
 export interface PortalItem { answer: PortalAnswer; comment: string; file?: { name: string; path: string; at: number; /** WS5 */ size?: number; sha256?: string; scan?: ScanRecord } }
 export interface Portal {
@@ -333,7 +337,7 @@ const draft = signedIn(async (d, r, v) => {
 });
 const upload = signedIn(async (d, r, v) => {
   if (!d.files.configured) return err(409, "File uploads are not set up yet. Describe the evidence in the comment instead.");
-  const qid = s(r.path[2], 10); if (!ANY_QID.has(qid)) return err(404, "Question not found.");
+  const qid = s(r.path[2], 10); if (!knownQid(qid)) return err(404, "Question not found.");
   if (!(await under(d, `vupload-${v.tenantId}`, h(v.email).slice(0, 32), 60))) return err(429, "Too many files in the last hour. Please wait, then try again.");
   // WS5: the platform's upload check for the vendor portal surface (documents, spreadsheets, presentations and email; no pictures). A
   // refusal is recorded in the customer's audit log, attributed to the vendor contact, and answered 422 (also a security event, core.ts).
@@ -357,7 +361,7 @@ const upload = signedIn(async (d, r, v) => {
  *  before submission is gone). At most 120 opens an hour per contact. Each view and download is audited, attributed to the contact. */
 const ownFile = signedIn(async (d, r, v) => {
   const as = r.path[3] as FileAs; if (!FILE_AS.includes(as)) return err(404, "Not found.");
-  const qid = s(r.path[2], 10); if (!ANY_QID.has(qid)) return err(404, "Question not found.");
+  const qid = s(r.path[2], 10); if (!knownQid(qid)) return err(404, "Question not found.");
   if (!(await under(d, `vopen-${v.tenantId}`, h(v.email).slice(0, 32), 120))) return err(429, "Too many files opened in the last hour. Please wait, then try again.");
   const out = await withQ(d, v.tenantId, v.subject, visitorActor(v.tenantId, v.email, r.ip), async (t, rec, p) => {
     if (!live(p, t.now) || p.email !== v.email) return null;

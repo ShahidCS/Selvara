@@ -33,7 +33,7 @@ export interface WsMember { id: string; name: string; role: string; /** the sign
 /** The company's active members (owner and assignee pickers), and what the server says about optional services. */
 /** Group 4 data the screens read beside DATA: the vendor's contacts and questionnaires, what was sent to a Vendor-role member, the Trust
  *  Center's public page and the incident history. */
-export interface WsVendorQ { id: string; vendorId: string; vendor: string; contact: string; contactId: string; customer: string; questions: { q: string; required: boolean }[]; answers: string[]; status: string; sentBy: string; at: string; submittedAt?: string; note?: string;
+export interface WsVendorQ { id: string; vendorId: string; vendor: string; contact: string; contactId: string; customer: string; questions: { q: string; required: boolean }[]; answers: string[]; status: string; sentBy: string; at: string; submittedAt?: string; note?: string; /** how many of the company's own questions (custom vendor questions add-on) it was sent with */ custom?: number;
   /** GAP-047: cancelled by an admin or owner, with a reason. */ cancelledBy?: string; cancelledAt?: string; cancelReason?: string;
   /** The preset of the vendor's tier when it was sent, and that tier (owner decision of 2026-12-06; missing on one sent before). */ preset?: VendorPreset; tier?: string;
   /** Sent by email and answered in the standalone vendor portal (group 8b). `questions`: its own copy of the questions it was sent with. */
