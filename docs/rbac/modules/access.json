@@ -225,7 +225,8 @@
         "employee": "C",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Platform staff are refused by every workspace route (wsRoute: platform sessions have no company). A support session reads only a company's members, sign-in setting and audit log, never this module.",
@@ -277,7 +278,8 @@
         "employee": "C",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "employee": "Own grants and own requests (as beneficiary or requester) only; no reviews or approvals."
@@ -301,13 +303,15 @@
         "employee": "C",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "C"
       },
       "notes": {
         "admin": "Raise a request for themselves or any member or contractor; Admin level needs a reason of 10+ characters; the same pending request cannot be raised twice.",
         "owner": "As Company Admin.",
         "analyst": "For themselves only, from My Work.",
-        "employee": "For themselves only."
+        "employee": "For themselves only.",
+        "billing": "For themselves only, from My Work (the role does not open Access; a request for someone else is refused)."
       },
       "sources": [
         {
@@ -333,7 +337,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -355,7 +360,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -377,7 +383,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -399,13 +406,15 @@
         "employee": "C",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "C"
       },
       "notes": {
         "admin": "Raising a request submits it for decision (no draft).",
         "owner": "As Company Admin.",
         "analyst": "For themselves only, from My Work.",
-        "employee": "For themselves only."
+        "employee": "For themselves only.",
+        "billing": "For themselves only, from My Work: the request goes to the admins and owners."
       },
       "sources": [
         {
@@ -426,7 +435,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Not the requester, not the beneficiary; reason of 10+ characters. Privileged access (Admin level, a privileged system, or a system where an admin grant exists) needs a second, different admin or owner (not the first approver, requester or beneficiary) within 72 h.",
@@ -461,7 +471,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Deny at either stage with the same people rules and a reason; the requester is told at the first stage only.",
@@ -491,7 +502,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -513,7 +525,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -535,7 +548,8 @@
         "employee": "C",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Export in the table toolbar: the server builds the file from the list (filters applied), audited data.exported; a fresh code from an authenticator app or a passkey is asked first (personal data). An employee given it gets only their own grants (what the list shows them).",
@@ -611,7 +625,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -633,7 +648,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -655,7 +671,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Revoke a grant: not their own; reason of 10+ characters; the grant row is kept with deleted_ms; removal in the source system is a manual follow-up.",
@@ -690,7 +707,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {
         "super": "No role hard-deletes. The retention purge removes completed access reviews after the retention period (draft 3 years) when platform deletion is switched on with super-admin four-eyes."
@@ -719,7 +737,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -741,7 +760,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -763,7 +783,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Start recertification on the selected accounts: one access review holding them (POST ws/access/recertifications), each grant reported and audited access.recertification.started; a grant already in an open review is refused.",
@@ -798,7 +819,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "For another member or contractor only (not themselves), with a reason of 10+ characters. Read or Write on an ordinary system is recorded at once; Admin level or a privileged system becomes an access request awaiting a second admin or owner (not the recorder, not the person), and needs one to exist. A rejected or expired recording leaves the access out of the inventory: remove it in the source system, or record it again.",
@@ -834,7 +856,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Scope all accounts or privileged only; freezes the current grants; refused when the scope is empty."
@@ -859,7 +882,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Not their own account; open review; each item decided once.",
@@ -890,7 +914,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Every item decided. The creator cannot complete a review that contains a privileged account (Admin level, or any level on a privileged system: the same test as the review's privileged scope). Revocations apply on completion.",
@@ -921,7 +946,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Only the first approver (who raised the second-approval request), while pending; the access request then shows Expired.",
@@ -948,7 +974,8 @@
         "employee": "C",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Platform staff are refused by every workspace route (no company in the session).",

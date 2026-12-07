@@ -1,6 +1,6 @@
 /* A PDF drawn by PDF.js (pdfjs-dist, owner decision D5) for the attachment viewer (WS2, phase 1b). The file is untrusted, so PDF.js runs
    with everything that can execute or fetch switched off, and only draws pages onto a canvas:
-   - no eval (isEvalSupported: false; the site's CSP has no 'unsafe-eval' either), no WebAssembly (useWasm: false), no XFA forms, no
+   - no eval (PDF.js 6 has no eval or new Function path, and the site's CSP has no 'unsafe-eval' either), no WebAssembly (useWasm: false), no XFA forms, no
      scripting (the viewer layer that runs PDF JavaScript is not used at all), no annotation or form layer (annotationMode DISABLE), no text
      layer; no fonts, character maps, colour profiles or wasm fetched from anywhere (no URLs given);
    - the worker is PDF.js's own, bundled into the app and served from the app's origin (worker-src 'self'); pdf.js is loaded only when a
@@ -33,11 +33,12 @@ export function PdfView({ data, name, onError }: { data: ArrayBuffer; name: stri
     let live = true; let opened: PDFDocumentProxy | null = null;
     pdfjs().then(async (m) => {
       // a copy: PDF.js takes ownership of the buffer it is given
-      const loadingTask = m.getDocument({ data: new Uint8Array(data.slice(0)), isEvalSupported: false, enableXfa: false, useWasm: false, useSystemFonts: true, verbosity: m.VerbosityLevel.ERRORS, stopAtErrors: false });
+      // PDF.js 6 has no eval or new Function path left (its isEvalSupported option was removed); the CSP forbids eval as well
+      const loadingTask = m.getDocument({ data: new Uint8Array(data.slice(0)), enableXfa: false, useWasm: false, useSystemFonts: true, verbosity: m.VerbosityLevel.ERRORS, stopAtErrors: false });
       opened = await loadingTask.promise;
-      if (live) setDoc(opened); else void opened.destroy();
+      if (live) setDoc(opened); else void opened.loadingTask.destroy();
     }).catch(() => { if (live) onError("This PDF could not be shown. Download it to open it."); });
-    return () => { live = false; task.current?.cancel(); void opened?.destroy(); };
+    return () => { live = false; task.current?.cancel(); void opened?.loadingTask.destroy(); }; // PDF.js 6: a document is closed through its loading task
   }, [data, onError]);
 
   const draw = useCallback(async () => {

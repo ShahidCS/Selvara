@@ -119,6 +119,16 @@
     "ws"
    ],
    "tenant": "cust-101"
+  },
+  {
+   "id": "billing",
+   "name": "Billing admin",
+   "person": "Robin Vale",
+   "initials": "RV",
+   "spaces": [
+    "ws"
+   ],
+   "tenant": "cust-101"
   }
  ],
  "ROLE_MODS": {
@@ -203,6 +213,12 @@
     "issues",
     "controls",
     "evidence"
+   ]
+  },
+  "billing": {
+   "ws": [
+    "billingws",
+    "work"
    ]
   },
   "super2": {

@@ -9,16 +9,27 @@ export const REASON_MIN = 10;
 export const INVITE_TTL_H = 72;
 export const ROLE_REQUEST_TTL_H = 72;
 
-/** Company roles a membership can hold (migration 0003, memberships.role). */
-export const COMPANY_ROLES = ["admin", "owner", "analyst", "employee", "auditor", "vendor", "viewer"] as const;
+/** Company roles a membership can hold (migration 0003, memberships.role; 0033 adds `billing`, the Billing admin). */
+export const COMPANY_ROLES = ["admin", "owner", "analyst", "employee", "auditor", "vendor", "viewer", "billing"] as const;
 export type CompanyRole = (typeof COMPANY_ROLES)[number];
 export const isCompanyRole = (r: unknown): r is CompanyRole => typeof r === "string" && (COMPANY_ROLES as readonly string[]).includes(r);
 /** Roles a company admin may grant or invite to (the Trust Center visitor is not a team role). */
-export const ASSIGNABLE_ROLES = ["admin", "owner", "analyst", "employee", "auditor", "vendor"] as const;
+export const ASSIGNABLE_ROLES = ["admin", "owner", "analyst", "employee", "auditor", "vendor", "billing"] as const;
 export const isAssignableRole = (r: unknown): boolean => typeof r === "string" && (ASSIGNABLE_ROLES as readonly string[]).includes(r);
-export const ROLE_LABEL: Record<string, string> = { admin: "Company Admin", owner: "Control, Policy and Risk Owner", analyst: "Risk Analyst", employee: "Member", auditor: "External Auditor", vendor: "Vendor Contact", viewer: "Trust Center Visitor" };
-/** Admin, owner and super roles need a second admin to be granted (SOD_MATRIX section 3, Team). Works for role ids and role names. */
-export const isPrivilegedRole = (role: string): boolean => /admin|owner|super/i.test(role);
+export const ROLE_LABEL: Record<string, string> = { admin: "Company Admin", owner: "Control, Policy and Risk Owner", analyst: "Risk Analyst", employee: "Member", auditor: "External Auditor", vendor: "Vendor Contact", viewer: "Trust Center Visitor", billing: "Billing admin" };
+/** The Billing admin role (owner decision 2026-12-06): the id `billing` on the server, the name "Billing admin" in the demonstration. */
+export const isBillingRole = (role: string): boolean => role === "billing" || role.trim().toLowerCase() === "billing admin";
+/** Admin, owner and super roles need a second admin to be granted (SOD_MATRIX section 3, Team). Works for role ids and role names. The Billing
+ *  admin is not one of them (its name contains "admin"): only granting it needs a second admin (grantNeedsSecondAdmin), and a Billing admin is
+ *  not a privileged person for offboarding or MFA resets. */
+export const isPrivilegedRole = (role: string): boolean => !isBillingRole(role) && /admin|owner|super/i.test(role);
+/** Whether giving this role, by invitation or role change, needs a second company admin: a privileged role, or the Billing admin (owner decision
+ *  2026-12-06; SOD_MATRIX section 3, Team). */
+export const grantNeedsSecondAdmin = (role: string): boolean => isPrivilegedRole(role) || isBillingRole(role);
+/** Whether changing a member's role from `from` to `to` needs a second company admin: giving a role that needs one, or taking away admin or owner
+ *  (so one admin cannot demote the others alone). Taking the Billing admin role away follows the role given: at once to Member, a request to
+ *  admin or owner. */
+export const roleChangeNeedsSecondAdmin = (from: string, to: string): boolean => from !== to && (grantNeedsSecondAdmin(to) || isPrivilegedRole(from));
 
 const same = (a: string | null | undefined, b: string | null | undefined) => !!a && !!b && a === b;
 

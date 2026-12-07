@@ -253,7 +253,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "analyst": "Reports is not in ROLE_MODS for this role."
@@ -282,7 +283,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -298,7 +300,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "A schedule; with any external recipient (not a known internal group and not an address on one of the company's verified email domains, GAP-092) it becomes a four-eyes request instead of a schedule. With no verified domain, every address is external."
@@ -332,7 +335,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Saving the same pack again replaces its schedule (external recipients → new request)."
@@ -356,7 +360,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "An approved external schedule changes only by a new request (external) or by replacing it with internal recipients and a reason of 10+ characters.",
@@ -381,7 +386,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -397,7 +403,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Automatic when any recipient is external; one pending request per pack; expires after 24 h.",
@@ -422,7 +429,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Not their own request (server rule and database trigger); pending and not expired; reason of 10+ characters.",
@@ -452,7 +460,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Same checks as Approve; reason of 10+ characters; the requester is not notified.",
@@ -477,7 +486,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -493,7 +503,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -509,7 +520,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Generate a catalogue pack (CSV or text, draft)."
@@ -533,7 +545,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -549,7 +562,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -565,7 +579,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Remove a schedule (row kept with deleted_ms, no restore); a schedule that sends outside the company needs a reason of 10+ characters.",
@@ -600,7 +615,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -616,7 +632,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -632,7 +649,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -648,7 +666,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -665,7 +684,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Only the requester, while pending.",
@@ -691,7 +711,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Asks; a different Company Admin approves with a reason of 10+ characters within 24 h (the requester never). A real domain, never a public mail provider, at most 20 per company, one pending request per domain (GAP-092).",
@@ -732,7 +753,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Reason of 10+ characters; immediate (it only makes more recipients external); schedules sent there are held until scheduled again (GAP-092).",
@@ -758,7 +780,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {
         "admin": "Delivery is not implemented. A schedule sent inside the company whose recipients are no longer all on a verified domain is marked held, and delivery must send none of it (GAP-092)."
@@ -783,7 +806,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Platform staff are refused by every workspace route (no company in the session).",
@@ -864,7 +888,7 @@
       ],
       "risk": "L",
       "recommendation": "Done: the company's own email domains are only those a Company Admin asked to verify and a different Company Admin approved (four-eyes request report.domain); no member's address makes a domain internal, whatever their role. Removing a domain is immediate. A schedule sent inside the company is re-checked against the verified domains as they are now, and is held (never sent) when its recipients are no longer all inside.",
-      "fixed": "Unreleased (Low batch 7b: whether a vendor processes customer data is asked and can be changed; company email domains verified by a second admin)"
+      "fixed": "v0.4.18 (#239)"
     }
   ]
 }

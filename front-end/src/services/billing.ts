@@ -4,6 +4,8 @@
 import seed from "@/data/billingWsSeed.json";
 import plans from "@/data/plans.json";
 import { modAllowed } from "@/lib/rbac";
+import { SodError } from "@/lib/sod";
+import { appStore } from "@/lib/store";
 import { apiFetch, viaApi } from "./http";
 
 export interface Plan { seats: number; price: number; modules: string[]; limits: { screenings: number; idv: number; storageGB: number } }
@@ -18,12 +20,16 @@ export const CARD_BRANDS = ["Visa", "Mastercard", "Amex"];
 export const SUBSCRIPTION: Subscription = JSON.parse(JSON.stringify(seed.SUBSCRIPTION));
 const post = <T,>(path: string, body: unknown) => apiFetch<T>(path, { method: "POST", body: JSON.stringify(body) });
 
-/** UI gate only. The source had no per-action gate (module access only); deny by default = same rule as module access. */
+/** Deny by default = same rule as module access: a company admin or a Billing admin (owner decision 2026-12-06). The UI uses it to show the
+ *  actions; the changes below check it again, as the server checks its own list (server/ws/billingws.ts BILLING_ROLES). */
 export const billingCanManage = (roleId: string) => modAllowed(roleId, "ws", "billingws");
+const assertBilling = () => { if (!billingCanManage(appStore.get().role)) throw new SodError(BILLING_ONLY); };
+export const BILLING_ONLY = "Only a company admin or a Billing admin can see and change billing.";
 
 /** Prototype: billwsSavePayment (blank fields keep the old value; last4 = digits only, max 4). */
 export function savePayment(input: { brand: string; last4: string; exp: string; name: string }) {
   return viaApi<Subscription["payment"]>(() => {
+    assertBilling();
     const p = SUBSCRIPTION.payment;
     p.brand = CARD_BRANDS.includes(input.brand) ? input.brand : p.brand;
     p.last4 = (input.last4 || "").replace(/\D/g, "").slice(0, 4) || p.last4;
@@ -35,6 +41,7 @@ export function savePayment(input: { brand: string; last4: string; exp: string; 
 /** Prototype: billwsDoChangePlan. Returns null when the plan is unknown, `{ changed:false }` when it is already the current plan. */
 export function changePlan(plan: string) {
   return viaApi<{ changed: boolean; plan: string } | null>(() => {
+    assertBilling();
     if (!Object.prototype.hasOwnProperty.call(PLANS, plan)) return null;
     const s = SUBSCRIPTION; if (plan === s.plan) return { changed: false, plan };
     s.plan = plan; s.seatLimit = PLANS[plan].seats; s.amount = PLANS[plan].price * (s.cycle === "Annual" ? 12 : 1);

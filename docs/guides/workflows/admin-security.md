@@ -105,32 +105,32 @@ stateDiagram-v2
 
 Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌ denied · N/I not implemented. Columns are the roles that exist in the code; a rule about one record (its owner, its last editor, an engagement) is a condition, not a role. The rule behind each row, with the file and line, is in the [source map](../../rbac-source-map.md#platform-security). Actions marked * are specific to this module.
 
-| Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Viewer | Notes / conditions |
-|---|---|---|---|---|---|---|---|---|---|---|
-| View (list) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
-| View (detail) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
-| Create | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Ask to erase an account: elevated, reason &gt;= 15 and ticket; the person left every company, is not platform staff and is not the requester; a second elevated super admin approves. |
-| Edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Edit after approval | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Assign / reassign | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Submit for review | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Account erasure and switching retention deletion on are platform requests (24 h) to a second elevated super admin. |
-| Approve | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated; not the requester and, for an erasure, not the person; reason &gt;= 10; eligibility re-checked when applied; for deletion the database also requires a vote by someone other than the requester. |
-| Reject / return | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated; not the requester; reason &gt;= 10. |
-| Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Download / export | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Soft delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Hard delete | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Erase now: only a scheduled erasure (approved by a second super admin) after its 14 days, by any elevated super admin; eligibility re-checked; irreversible (erase_person). The database checks the scheduled erasure, the second super admin's approval and the 14 days itself (migration 0018). Three steps: marked Completing (version-checked), erased, then recorded Completed with its entry; a completion that stopped half way is finished by completing again (when the counts are not known, the record and the entry say so). |
-| Change owner | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Lift a sign-in block * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated, single person, reason &gt;= 15; the level resets. |
-| Cancel a scheduled erasure * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated, single person (any super admin, including the requester), reason &gt;= 15, during the 14 days; unblocks the account. Refused once a completion has started (Completing). |
-| Switch retention deletion on (four-eyes) * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated request with reason &gt;= 15 and ticket, refused during the first 30 days of report-only runs; a second elevated super admin approves; the database re-checks before deleting. |
-| Switch retention deletion off * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated, single person, reason &gt;= 15 (safe direction). |
-| Run the retention purge * | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
+| Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Viewer | Billing admin | Notes / conditions |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| View (list) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
+| View (detail) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
+| Create | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Ask to erase an account: elevated, reason &gt;= 15 and ticket; the person left every company, is not platform staff and is not the requester; a second elevated super admin approves. |
+| Edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Edit after approval | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Assign / reassign | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Submit for review | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Account erasure and switching retention deletion on are platform requests (24 h) to a second elevated super admin. |
+| Approve | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated; not the requester and, for an erasure, not the person; reason &gt;= 10; eligibility re-checked when applied; for deletion the database also requires a vote by someone other than the requester. |
+| Reject / return | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated; not the requester; reason &gt;= 10. |
+| Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Download / export | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Soft delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Hard delete | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Erase now: only a scheduled erasure (approved by a second super admin) after its 14 days, by any elevated super admin; eligibility re-checked; irreversible (erase_person). The database checks the scheduled erasure, the second super admin's approval and the 14 days itself (migration 0018). Three steps: marked Completing (version-checked), erased, then recorded Completed with its entry; a completion that stopped half way is finished by completing again (when the counts are not known, the record and the entry say so). |
+| Change owner | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Lift a sign-in block * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated, single person, reason &gt;= 15; the level resets. |
+| Cancel a scheduled erasure * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated, single person (any super admin, including the requester), reason &gt;= 15, during the 14 days; unblocks the account. Refused once a completion has started (Completing). |
+| Switch retention deletion on (four-eyes) * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated request with reason &gt;= 15 and ticket, refused during the first 30 days of report-only runs; a second elevated super admin approves; the database re-checks before deleting. |
+| Switch retention deletion off * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated, single person, reason &gt;= 15 (safe direction). |
+| Run the retention purge * | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
 
 ## 6. Approval and segregation of duties
 
@@ -203,5 +203,5 @@ From the [gap report](../../rbac-gap-report.md):
 
 | ID | Risk | Status | Finding |
 |---|---|---|---|
-| GAP-087 | Low | Fixed in Unreleased (Low batch 3a: what runs out is recorded, and vendor views and drafts are audited) | Lifting a sign-in block is logged without the elevation ticket |
+| GAP-087 | Low | Fixed in v0.4.18 (#229) | Lifting a sign-in block is logged without the elevation ticket |
 | GAP-088 | Low | Fixed in v0.4.8 (#167) | The database does not check four-eyes before erasing a person |

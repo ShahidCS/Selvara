@@ -91,31 +91,31 @@ stateDiagram-v2
 
 Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌ denied · N/I not implemented. Columns are the roles that exist in the code; a rule about one record (its owner, its last editor, an engagement) is a condition, not a role. The rule behind each row, with the file and line, is in the [source map](../../rbac-source-map.md#people--devices). Actions marked * are specific to this module.
 
-| Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Viewer | Notes / conditions |
-|---|---|---|---|---|---|---|---|---|---|---|
-| View (list) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (wsRoute: platform sessions have no company). A support session reads only a company's members, sign-in setting and audit log, never this module. · Platform Support: Same as Platform Super Admin: no workspace module access; a support session does not open this module. |
-| View (detail) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
-| Create | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Add a contractor (name, role, department). Members join through Team, not here. |
-| Edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Edit after approval | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Assign / reassign | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Submit for review | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Request a member MFA reset (not for themselves; MFA enrolled; three identity checks, reason, ticket, named approver; password confirmed in the last few minutes) or offboard a privileged person (request for a second approver). · Control, Policy & Risk Owner: Offboarding of a privileged person only; cannot request an MFA reset. |
-| Approve | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not the requester or the subject; one vote each; reason of 10+ characters; password re-confirmed. MFA reset: the named approver or their live delegate decides; a privileged member needs two approvers including the named one. Offboarding: any other admin or owner. · Control, Policy & Risk Owner: As Company Admin. |
-| Reject / return | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Same people rules as approving (no step-up); reason of 10+ characters. · Control, Policy & Risk Owner: As Company Admin. |
-| Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Download / export | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Export in the table toolbar: the server builds the file from the list (filters applied), audited data.exported; a fresh code from an authenticator app or a passkey is asked first (personal data). · Control, Policy & Risk Owner: As Company Admin (default; a company admin may remove it at once). |
-| Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Soft delete | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Offboarding: not themselves; password re-confirmed; owned controls, policies, risks (not closed ones), open risk treatment actions, open issues and AI systems go to another admin or owner in the same unit of work (a policy version naming them as approver returns to draft; an approved risk returns to Draft); never the last admin; a privileged person needs a second admin or owner. Membership ends (row kept), grants and contractor record are soft-removed. · Control, Policy & Risk Owner: As Company Admin. |
-| Hard delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Platform Super Admin: Account erasure is a platform action in the Admin Console (two super admins), not part of this module. |
-| Change owner | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Company Admin: Not applicable to people; offboarding transfers the leaver's controls, policies, risks, risk treatment actions, issues and AI systems (see extra action). |
-| Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Request member MFA reset * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not for themselves; member must have MFA; three identity checks, reason from the list, details, ticket such as SEC-1234, named approver among other admins/owners; 24 h; two approvers for a privileged member. |
-| Offboard * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Immediate for a non-privileged person; a privileged person (admin/owner role or Admin-level grant) needs a second admin or owner within 72 h. The leaver's pending access requests are denied and any second approval still waiting on them is closed, so it cannot grant access later. Owned controls, policies, risks, open risk treatment actions, open issues and AI systems move to the chosen admin or owner in the same unit of work, counted in person.offboarded (GAP-037). · Control, Policy & Risk Owner: As Company Admin. |
-| Withdraw own MFA reset or offboarding request * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the requester, while pending. · Control, Policy & Risk Owner: Only the requester (offboarding requests), while pending. |
-| View activity * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). |
+| Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Viewer | Billing admin | Notes / conditions |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| View (list) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (wsRoute: platform sessions have no company). A support session reads only a company's members, sign-in setting and audit log, never this module. · Platform Support: Same as Platform Super Admin: no workspace module access; a support session does not open this module. |
+| View (detail) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
+| Create | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Add a contractor (name, role, department). Members join through Team, not here. |
+| Edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Edit after approval | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Assign / reassign | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Submit for review | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Request a member MFA reset (not for themselves; MFA enrolled; three identity checks, reason, ticket, named approver; password confirmed in the last few minutes) or offboard a privileged person (request for a second approver). · Control, Policy & Risk Owner: Offboarding of a privileged person only; cannot request an MFA reset. |
+| Approve | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not the requester or the subject; one vote each; reason of 10+ characters; password re-confirmed. MFA reset: the named approver or their live delegate decides; a privileged member needs two approvers including the named one. Offboarding: any other admin or owner. · Control, Policy & Risk Owner: As Company Admin. |
+| Reject / return | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Same people rules as approving (no step-up); reason of 10+ characters. · Control, Policy & Risk Owner: As Company Admin. |
+| Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Download / export | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Export in the table toolbar: the server builds the file from the list (filters applied), audited data.exported; a fresh code from an authenticator app or a passkey is asked first (personal data). · Control, Policy & Risk Owner: As Company Admin (default; a company admin may remove it at once). |
+| Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Soft delete | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Offboarding: not themselves; password re-confirmed; owned controls, policies, risks (not closed ones), open risk treatment actions, open issues and AI systems go to another admin or owner in the same unit of work (a policy version naming them as approver returns to draft; an approved risk returns to Draft); never the last admin; a privileged person needs a second admin or owner. Membership ends (row kept), grants and contractor record are soft-removed. · Control, Policy & Risk Owner: As Company Admin. |
+| Hard delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Platform Super Admin: Account erasure is a platform action in the Admin Console (two super admins), not part of this module. |
+| Change owner | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Company Admin: Not applicable to people; offboarding transfers the leaver's controls, policies, risks, risk treatment actions, issues and AI systems (see extra action). |
+| Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Request member MFA reset * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not for themselves; member must have MFA; three identity checks, reason from the list, details, ticket such as SEC-1234, named approver among other admins/owners; 24 h; two approvers for a privileged member. |
+| Offboard * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Immediate for a non-privileged person; a privileged person (admin/owner role or Admin-level grant) needs a second admin or owner within 72 h. The leaver's pending access requests are denied and any second approval still waiting on them is closed, so it cannot grant access later. Owned controls, policies, risks, open risk treatment actions, open issues and AI systems move to the chosen admin or owner in the same unit of work, counted in person.offboarded (GAP-037). · Control, Policy & Risk Owner: As Company Admin. |
+| Withdraw own MFA reset or offboarding request * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the requester, while pending. · Control, Policy & Risk Owner: Only the requester (offboarding requests), while pending. |
+| View activity * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). |
 
 ## 6. Approval and segregation of duties
 
