@@ -41,5 +41,6 @@ export const audienceOf = (role: string | null | undefined): TourAudience | null
 export function tourFor(mod: string, role: string | null | undefined): { key: string; version: number; title: string; steps: TourStep[] } | null {
   const t: ModuleTour | undefined = Object.hasOwn(MODULE_TOURS, mod) ? MODULE_TOURS[mod] : undefined; if (!t) return null;
   const a = audienceOf(role); const v = a ? t.variants?.[a] : undefined;
-  return v ? { key: `${mod}.${a}`, version: v.version, title: v.title ?? t.title, steps: v.steps } : { key: mod, version: t.version, title: t.title, steps: t.steps };
+  const base = role?.replace(/\d+$/, "") ?? ""; const mine = (steps: TourStep[]) => steps.some((s) => s.roles) ? steps.filter((s) => !s.roles || s.roles.includes(base)) : steps;
+  return v ? { key: `${mod}.${a}`, version: v.version, title: v.title ?? t.title, steps: mine(v.steps) } : { key: mod, version: t.version, title: t.title, steps: mine(t.steps) };
 }
