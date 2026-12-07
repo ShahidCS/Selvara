@@ -1104,7 +1104,7 @@
       ],
       "risk": "L",
       "recommendation": "Clear linkUsed when a clarification is asked and on a new link for a reopened questionnaire (done), with a test that opens the clarification link in a new session.",
-      "fixed": "Unreleased (Low batch 6a: vendor questionnaires cancelled or given another contact, clarification links sign in)"
+      "fixed": "v0.4.18 (#236)"
     },
     {
       "id": "GAP-055",
@@ -1165,7 +1165,7 @@
       ],
       "risk": "L",
       "recommendation": "Audit draft saves (question ids only) and questionnaire views, or record the decision not to.",
-      "fixed": "Unreleased (Low batch 3a: what runs out is recorded, and vendor views and drafts are audited)"
+      "fixed": "v0.4.18 (#229, #231)"
     },
     {
       "id": "GAP-057",
@@ -1191,7 +1191,7 @@
       ],
       "risk": "L",
       "recommendation": "Also require the Vendor role when answering, or close the questionnaire when the contact's role changes.",
-      "fixed": "Unreleased (Low batch 4a: answering a vendor questionnaire needs the Vendor role)"
+      "fixed": "v0.4.18 (#232)"
     },
     {
       "id": "GAP-093",

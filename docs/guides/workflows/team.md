@@ -319,6 +319,6 @@ From the [gap report](../../rbac-gap-report.md):
 |---|---|---|---|
 | GAP-063 | High | Fixed in v0.4.6 (#158) | One admin can demote, then offboard, another admin or owner without a second person |
 | GAP-064 | Low | Fixed in v0.4.17 (#225) | Trusted office networks are documented as server-enforced but exist only in the demonstration |
-| GAP-065 | Low | Fixed in Unreleased (Low batch 3a: what runs out is recorded, and vendor views and drafts are audited) | Expiry of invitations and Team requests is not audited |
+| GAP-065 | Low | Fixed in v0.4.18 (#229) | Expiry of invitations and Team requests is not audited |
 | GAP-066 | Medium | Fixed in v0.4.9 (#170) | Member list CSV export is not audit-logged |
 | GAP-112 | Low | Fixed in v0.4.15 (#207) | An export's "Allow once" past the first 5,000 flags was not found and did not expire |

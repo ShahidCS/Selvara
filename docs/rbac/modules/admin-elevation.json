@@ -775,7 +775,7 @@
       ],
       "risk": "L",
       "recommendation": "Write platform.elevation.expired when an elevation passes its end time (on the next request or by a sweep).",
-      "fixed": "Unreleased (Low batch 3a: what runs out is recorded, and vendor views and drafts are audited)"
+      "fixed": "v0.4.18 (#229, #231)"
     }
   ]
 }

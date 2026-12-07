@@ -1360,7 +1360,7 @@
       ],
       "risk": "L",
       "recommendation": "Done: an elevated super admin asks to invite a new first admin to an active company with no active admin, no open admin invitation and no open invitation for that address, with a reason (Invite first admin in Customers); a different elevated super admin approves (platform-company-admin-invite, 24 h), the database checks it all again (0031 platform_reinvite_first_admin), creates the admin invitation (72 h, sent with Email first admin), and both the company's log (tenant.admin_invited) and the platform log (platform.company.admin_invited) record it. Owner decision (2026-12-06, migration 0032): an open invitation of another role for another address no longer stops it; Customers counts open admin invitations and says why the action is unavailable while one is open.",
-      "fixed": "Unreleased (Low batch 8: a new first admin for a company left without one; support sessions never read workspace records; redaction stays in the person's companies)"
+      "fixed": "v0.4.18 (#240, #245)"
     },
     {
       "id": "GAP-079",

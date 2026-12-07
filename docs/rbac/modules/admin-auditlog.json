@@ -1121,7 +1121,7 @@
       ],
       "risk": "L",
       "recommendation": "Serve the RoPA register and a paged, date-filtered platform log from the server, or mark these as demo-only in the checklist.",
-      "fixed": "Unreleased (Low batch 3b: the platform log, RoPA register and evidence package from the server)"
+      "fixed": "v0.4.18 (#230)"
     }
   ]
 }

@@ -1776,7 +1776,7 @@
       ],
       "risk": "L",
       "recommendation": "Done: a finding accepted as an issue is Closed when its issue is closed (moved to Closed, or verified for High and Critical) and Open again when the issue is reopened, audited; the Findings tab shows when, how and by whom. A completed engagement's finding follows too.",
-      "fixed": "Unreleased (Low batch 7a: members told of Trust Center updates in the app, findings follow their issue, library answers edited on screen)"
+      "fixed": "v0.4.18 (#238)"
     },
     {
       "id": "GAP-024",
@@ -1812,7 +1812,7 @@
       ],
       "risk": "L",
       "recommendation": "Decided (gap report's recommendation): a separate \"Revoke auditor access\" (reason of 10+ characters, audited, immediate) that does not complete the engagement. Drafted findings and open requests stay for management; access can be granted again.",
-      "fixed": "Unreleased (Low batch 6b: an admin names another approver for an approved policy, auditor access revoked without completing the engagement)"
+      "fixed": "v0.4.18 (#237)"
     },
     {
       "id": "GAP-025",

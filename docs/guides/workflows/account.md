@@ -246,4 +246,4 @@ From the [gap report](../../rbac-gap-report.md):
 | ID | Risk | Status | Finding |
 |---|---|---|---|
 | GAP-075 | Medium | Open | The breached-password check is not implemented on the server |
-| GAP-076 | Low | Fixed in Unreleased (Low batch 4a: a passkey instead of the authenticator code for everyone who adds one) | Any account can add passkeys through the API, but only super admins use them |
+| GAP-076 | Low | Fixed in v0.4.18 (#232) | Any account can add passkeys through the API, but only super admins use them |
