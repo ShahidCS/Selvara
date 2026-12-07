@@ -22,7 +22,7 @@ export function DelegationSection() {
   const me = getActor(); const mine = givenBy(me.name); const received = givenTo(me.name);
   return (
     <CardGrid cols={2} label="Out of office & delegation">
-      <section className="card" aria-labelledby="deleg-h">
+      <section className="card" aria-labelledby="deleg-h" data-tour="account-delegation">
         <div className="c-head"><h2 id="deleg-h">Delegate your approvals</h2></div>
         <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           <p className="field help" style={{ margin: 0 }}>

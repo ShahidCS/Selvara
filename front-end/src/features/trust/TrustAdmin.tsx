@@ -240,7 +240,7 @@ function SectionsCard({ canAct, noRole, preview }: { canAct: boolean; noRole?: s
     wsLog("trust.section.changed", `${label} → ${on ? "shown" : "hidden"}`, "Policy"); L.toast(`${label} ${on ? "shown to" : "hidden from"} visitors`); bumpData();
   });
   return (
-    <section className="card" aria-labelledby="trust-sections-h" style={{ marginBottom: 12 }}>
+    <section className="card" data-tour="trust-sections" aria-labelledby="trust-sections-h" style={{ marginBottom: 12 }}>
       <div className="c-head"><h2 id="trust-sections-h">What visitors can see</h2></div>
       <div className="c-body" title={noRole || undefined}>
         <p className="field help" style={{ margin: "0 0 8px" }}>Applies to the public page and to customers and vendors in the workspace. A hidden section is not sent to them at all. Documents under NDA are never named to anyone they were not shared with.</p>

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import nav from "@/data/nav.json";
-import { MODULE_TOURS } from "@/data/tours";
+import { MODULE_TOURS, TOUR_AUDIENCES, audienceOf, tourFor, type TourStep } from "@/data/tours";
+import { TOUR_KEY } from "@/lib/tours";
 
 /* Every module in the sidebar has a guided tour, and every tour is short, plain and well formed. */
 /** No DOM in unit tests: a structural check (allowed characters, balanced brackets, parentheses and quotes). The e2e tour test runs real ones. */
@@ -14,13 +15,54 @@ describe("guided tours", () => {
   it("cover every module in the sidebar", () => {
     expect(MODS.filter((m) => !MODULE_TOURS[m])).toEqual([]);
   });
-  it.each(Object.entries(MODULE_TOURS))("%s: 3 to 12 steps, short text, valid selectors", (_mod, t) => {
-    expect(Number.isInteger(t.version) && t.version >= 1).toBe(true);
-    expect(t.steps.length).toBeGreaterThanOrEqual(3); expect(t.steps.length).toBeLessThanOrEqual(12);
-    for (const s of t.steps) {
+  const wellFormed = (version: number, steps: TourStep[]) => {
+    expect(Number.isInteger(version) && version >= 1).toBe(true);
+    expect(steps.length).toBeGreaterThanOrEqual(3); expect(steps.length).toBeLessThanOrEqual(12);
+    for (const s of steps) {
       expect(s.title.length).toBeGreaterThan(0); expect(s.title.length).toBeLessThanOrEqual(60);
       expect(s.body.length).toBeGreaterThan(0); expect(s.body.length).toBeLessThanOrEqual(260);
       if (s.target) expect(selectorLooksValid(s.target), s.target).toBe(true);
     }
+  };
+  it.each(Object.entries(MODULE_TOURS))("%s: 3 to 12 steps, short text, valid selectors", (mod, t) => {
+    expect(TOUR_KEY.test(mod), mod).toBe(true);
+    wellFormed(t.version, t.steps);
+    for (const [aud, v] of Object.entries(t.variants ?? {})) {
+      expect(TOUR_AUDIENCES, `${mod}.${aud}`).toContain(aud);
+      expect(TOUR_KEY.test(`${mod}.${aud}`)).toBe(true);
+      wellFormed(v!.version, v!.steps);
+      if (v!.title) expect(v!.title.length).toBeLessThanOrEqual(60);
+    }
+  });
+});
+
+describe("tour for a role", () => {
+  it("maps each role, numbered demo ids included, to its audience", () => {
+    expect(audienceOf("admin")).toBe("manage"); expect(audienceOf("owner")).toBe("manage"); expect(audienceOf("admin2")).toBe("manage");
+    expect(audienceOf("analyst")).toBe("contribute"); expect(audienceOf("employee")).toBe("contribute");
+    expect(audienceOf("viewer")).toBe("readonly"); expect(audienceOf("auditor")).toBe("readonly");
+    expect(audienceOf("vendor")).toBe("vendor"); expect(audienceOf("billing")).toBe("billing");
+    expect(audienceOf("super2")).toBe("super"); expect(audienceOf("support")).toBe("support");
+    expect(audienceOf("stranger")).toBeNull(); expect(audienceOf("")).toBeNull(); expect(audienceOf("constructor")).toBeNull(); expect(audienceOf(null)).toBeNull();
+  });
+  it("gives the module's general tour, under the module key, when the role has no variant", () => {
+    const t = tourFor("overview", "stranger")!;
+    expect(t.key).toBe("overview"); expect(t.steps).toBe(MODULE_TOURS.overview.steps); expect(t.version).toBe(MODULE_TOURS.overview.version);
+    for (const [mod, m] of Object.entries(MODULE_TOURS)) for (const aud of TOUR_AUDIENCES) {
+      const role = { manage: "admin", contribute: "analyst", readonly: "viewer", vendor: "vendor", billing: "billing", super: "super", support: "support" }[aud];
+      const r = tourFor(mod, role)!; const v = m.variants?.[aud];
+      expect(r.key).toBe(v ? `${mod}.${aud}` : mod);
+      expect(r.steps).toBe(v ? v.steps : m.steps);
+      expect(r.version).toBe(v ? v.version : m.version);
+    }
+  });
+  it("has nothing for an unknown module or an inherited property name", () => {
+    expect(tourFor("nope", "admin")).toBeNull();
+    expect(tourFor("constructor", "admin")).toBeNull();
+    expect(tourFor("__proto__", "admin")).toBeNull();
+  });
+  it("accepts module and variant keys only", () => {
+    for (const k of ["risk", "vendors.manage", "auditlog.readonly"]) expect(TOUR_KEY.test(k), k).toBe(true);
+    for (const k of ["vendors.", ".manage", "Vendors.Manage", "a", "../x", "risk.manage.x", "risk manage"]) expect(TOUR_KEY.test(k), k).toBe(false);
   });
 });

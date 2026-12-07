@@ -123,7 +123,7 @@ export default function ReportsModule() {
               </Table>
             </div></div>
         </div>
-        <div className="card"><div className="c-head"><h2>Company email domains</h2><button className="btn btn-ghost sm" style={{ marginLeft: "auto" }} disabled={!canDomains} title={domainsWhy} onClick={() => L.openModal("Verify a company email domain", <DomainRequestForm L={L} />)}><Icon name="plus" />Verify a domain</button></div>
+        <div className="card" data-tour="reports-domains"><div className="c-head"><h2>Company email domains</h2><button className="btn btn-ghost sm" style={{ marginLeft: "auto" }} disabled={!canDomains} title={domainsWhy} onClick={() => L.openModal("Verify a company email domain", <DomainRequestForm L={L} />)}><Icon name="plus" />Verify a domain</button></div>
           <div className="c-body flush scroll" style={{ padding: 0 }}>
             <p className="field help" style={{ margin: "0 16px 8px" }}>A pack sent only to addresses on these domains, or to groups such as Board, starts at once. Any other recipient needs a different admin&apos;s approval. A Company Admin asks to verify a domain, and a different Company Admin approves it.</p>
             <Table cols={[{ t: "Domain" }, { t: "Verified" }, { t: "" }]}>

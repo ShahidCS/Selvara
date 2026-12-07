@@ -16,6 +16,8 @@ import { approveVersion, createPolicy, findPolicy, openForReview, polInit, polic
    (tests/unit/policy-window.test.ts) on the in-browser records and approvals engine. Synthetic personas and policies only. */
 const as = (role: string) => appStore.set({ role });
 const H = 3600_000;
+/** lib/approvals.ts reads the clock twice (createdAt, then expiresAt), so the span can be a millisecond or two over the window. */
+const expectSpan = (r: { createdAt: number; expiresAt: number }, hours: number) => { const d = r.expiresAt - r.createdAt - hours * H; expect(d >= 0 && d < 50, `${d} ms off ${hours} h`).toBe(true); };
 const logged = (action: string) => WS_AUDIT.filter((e) => e.action === action);
 const winReqs = () => approvals.get().list.filter((a) => a.kind === POLICY_WINDOW_KIND);
 const reqOf = (id: string) => approvals.get().list.filter((a) => a.kind === POLICY_APPROVE_KIND && a.subject === id)[0];
@@ -52,7 +54,7 @@ describe("demonstration: the policy approval window (owner decision A)", () => {
     const a = winReqs()[0];
     expect(a).toMatchObject({ id: r.pending, status: "Pending", requestedBy: "Jordan Avery", needs: 1, approverRoles: ["admin"], title: "Lengthen the policy approval window: 24 hours → 7 days",
       payload: { hours: 168, from: 24, reason } });
-    expect(a.expiresAt - a.createdAt).toBe(72 * H);
+    expectSpan(a, 72);
     expect(logged("approval.policy.window.lengthen.requested").some((e) => e.target.includes(a.id))).toBe(true);
     expect((await getPolicyWindow()).requests).toEqual([expect.objectContaining({ id: a.id, mine: true, block: "You asked for this: another company admin decides." })]);
     await expect(setPolicyWindow(336, "Approvers travel even more")).rejects.toThrow(POLICY_WINDOW_WAITING);
@@ -91,9 +93,9 @@ describe("demonstration: the policy approval window (owner decision A)", () => {
     const a = await inReview("Window demo before");
     await lengthen(72);
     const b = await inReview("Window demo after");
-    expect(reqOf(a).expiresAt - reqOf(a).createdAt).toBe(24 * H); expect(requestWindowH(reqOf(a))).toBe(24);
-    expect(reqOf(b).expiresAt - reqOf(b).createdAt).toBe(72 * H); expect(requestWindowH(reqOf(b))).toBe(72);
-    await setPolicyWindow(24); expect(reqOf(b).expiresAt - reqOf(b).createdAt).toBe(72 * H);
+    expectSpan(reqOf(a), 24); expect(requestWindowH(reqOf(a))).toBe(24);
+    expectSpan(reqOf(b), 72); expect(requestWindowH(reqOf(b))).toBe(72);
+    await setPolicyWindow(24); expectSpan(reqOf(b), 72);
     as("owner"); const r = await openForReview(b);
     reqOf(b).expiresAt = Date.now() - 1; // its 72 hours have passed
     await expect(approveVersion(b, { reason: "Reviewed against ISO A.5.10", hash: r.hash })).rejects.toThrow(policyReviewExpired(72));

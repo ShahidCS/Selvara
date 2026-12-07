@@ -55,6 +55,7 @@ test("the ring and bubble follow their element when the sidebar collapses or exp
 test("Off stops tours from starting by themselves; Show all tours again brings them back", async ({ browser }, ti) => {
   const s = await openAs(browser, ti, "admin"); const p = s.page; await optIn(p);
   await gotoModule(p, "/auth/profile");
+  await bubble(p).getByRole("button", { name: "Skip tour" }).click(); // Your account has its own tour, first visit
   const set = p.getByRole("radiogroup", { name: "Start tours" });
   await set.getByRole("radio", { name: "Off" }).click();
   await gotoModule(p, "/ws/controls"); await p.waitForTimeout(1200);
@@ -71,6 +72,19 @@ test("Off stops tours from starting by themselves; Show all tours again brings t
   await p.getByRole("button", { name: "Show all tours again" }).click();
   await gotoModule(p, "/ws/controls");
   await expect(bubble(p)).toBeVisible();
+  expect(s.errors).toEqual([]);
+  await s.close();
+});
+
+test("Your account and the Help centre have their own tours, each seen once", async ({ browser }, ti) => {
+  const s = await openAs(browser, ti, "analyst"); const p = s.page; await optIn(p);
+  for (const [path, name] of [["/auth/security", "Your account"], ["/help", "Help centre"]] as const) {
+    await gotoModule(p, path);
+    const b = bubble(p); await expect(b).toBeVisible(); await expect(b).toContainText(name);
+    await b.getByRole("button", { name: "Skip tour" }).click(); await expect(b).toBeHidden();
+  }
+  await gotoModule(p, "/auth/profile"); await p.waitForTimeout(1200);
+  await expect(bubble(p)).toBeHidden(); // one tour for every section of Your account
   expect(s.errors).toEqual([]);
   await s.close();
 });

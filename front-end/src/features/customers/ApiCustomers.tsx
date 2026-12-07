@@ -58,7 +58,7 @@ function Companies({ s }: { s: ElevationState }) {
     { key: "invAdmin", header: "Open admin invitations", value: (c) => c.pendingAdminInvites, render: (c) => <span className="num">{c.pendingAdminInvites}</span> },
     { key: "inv", header: "All open invitations", value: (c) => c.pendingInvites, render: (c) => <span className="num">{c.pendingInvites}</span> },
     { key: "act", header: "Actions", render: (c) => (
-      <RowActions of={c.name} actions={[
+      <RowActions of={c.name} tour="customers-row-actions" actions={[
         c.admins === 0 && c.pendingAdminInvites > 0 && { label: "Email first admin", icon: "user", name: `Email the first admin invitation: ${c.name}`, whyNot: s.locked ? gate || "Not available" : null, run: () => link(c) },
         // GAP-078 (owner decision 2026-12-06): only an open admin invitation stops it; the server also refuses an open invitation for the address
         c.admins === 0 && c.status === "Active" && { label: "Invite first admin", icon: "user", name: `Invite a new first admin: ${c.name}`, whyNot: c.pendingAdminInvites > 0 ? ADMIN_INVITE_OPEN : s.locked ? gate || "Not available" : null, run: () => L.openModal(`Invite a new first admin to ${c.name}`, (close) => <ReinviteForm c={c} close={close} />) },

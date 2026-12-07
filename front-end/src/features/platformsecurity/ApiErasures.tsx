@@ -29,7 +29,7 @@ export function ApiErasures({ s }: { s: ElevationState }) {
     intro: <><p style={{ margin: "0 0 8px" }}>{x.completing ? `${x.completing.by} started this erasure on ${utcMin(x.completing.at)}` : "This erasure was started"} and it did not finish. It can no longer be cancelled.</p><EraseSummary x={x} /></>,
     run: async () => { await apiFetch(`/admin/erasures/${encodeURIComponent(x.userId)}/complete`, { method: "POST", body: "{}" }); return `${x.pseudonym}: erased`; } });
   return (
-    <section className="card" aria-labelledby="era-h">
+    <section className="card" aria-labelledby="era-h" data-tour="security-erasures">
       <div className="c-head"><h2 id="era-h">Account erasure</h2>
         <div className="r">{s.canElevate ? <button className="btn btn-secondary sm" disabled={!!lock} title={lock} onClick={() => L.openModal("Ask to erase an account", (close) => <Ask close={close} />)}><Icon name="plus" />Ask to erase</button> : null}</div></div>
       <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>

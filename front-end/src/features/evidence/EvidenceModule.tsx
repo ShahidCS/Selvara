@@ -87,7 +87,7 @@ function EvidenceList() {
 
 function ViewSeg({ view, setView }: { view: "evidence" | "requests"; setView: (v: "evidence" | "requests") => void }) {
   return (
-    <div className="seg" role="tablist" aria-label="Evidence views" style={{ alignSelf: "flex-start" }}>
+    <div className="seg" role="tablist" aria-label="Evidence views" data-tour="evidence-views" style={{ alignSelf: "flex-start" }}>
       <button role="tab" aria-selected={view === "evidence"} onClick={() => setView("evidence")}>Evidence</button>
       <button role="tab" aria-selected={view === "requests"} onClick={() => setView("requests")}>Requests</button>
     </div>
