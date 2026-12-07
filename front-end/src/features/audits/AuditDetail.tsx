@@ -16,6 +16,7 @@ import { AddPbcForm, AuditReportBody, openDraftFinding, openEndAccess, openRaise
 import { hasRole } from "@/lib/sod";
 import { attempt } from "./util";
 import { SharedTab } from "./SharedTab";
+import { AssignedAuditors } from "./AssignedAuditors";
 import { ActivityPanel, useCanSeeActivity } from "@/components/kit/ActivityPanel";
 import { RecordStamps } from "@/components/ui";
 import { stampsOf } from "@/services/activity";
@@ -47,11 +48,14 @@ export function AuditDetail({ id }: { id: string }) {
   const auditors = useSyncExternalStore(g4Meta.subscribe, () => g4Meta.get().auditors, () => g4Meta.get().auditors);
   const [tab, setTab] = useModState("audits.tab", "over"); const history = useCanSeeActivity("audit");
   const a = svc.findAudit(id);
-  if (!a || (!API_ON && role === "auditor" && !/External/.test(a.lead))) return <AuditNotFound />; // auditors only see external engagements (the API must scope per engagement)
+  if (!a || !svc.auditorMaySee(a)) return <AuditNotFound />; // an auditor sees only the engagements they lead or are assigned to (production: the server sends no other)
   svc.auditInit(a);
   const canManage = auditCanManage(role);
   const manageWhy = svc.whyCannotManage() || svc.whyLocked(a); // GAP-026: the lock reason once complete
   const audWhy = svc.whyCannotAuditorAct(a);
+  // owner decision 2026-12-06: closing an information request and the report stay with the engagement's lead auditor
+  const closeWhy = hasRole(role, "auditor") ? svc.whyCannotLeadAct(a, "closeIr") : audWhy;
+  const reportWhy = svc.whyCannotReport(a);
   const completeWhy = svc.whyCannotComplete(a);
   const dis = (why: string | null) => ({ disabled: !!why, title: why || undefined });
   const open = a.findings.filter(svc.isOpenFinding).length;
@@ -60,7 +64,7 @@ export function AuditDetail({ id }: { id: string }) {
   const askEvidence = () => openRequestEvidence(L, { engagementId: a.id, label: `${a.id} ${a.name}` }, (rid) => go(requestPath(encodeURIComponent(rid))));
 
   const grant = () => API_ON ? askReason(L, { title: "Send to auditor", label: "Access ends on", textType: "date", min: 10, confirm: "Grant access", select: auditors, selectLabel: "External auditor",
-    intro: auditors.length ? "The auditor sees this engagement only, until the end date, and can raise requests and draft findings. Access ends by itself." : "Invite the external auditor in Team & Rules with the Auditor role first.",
+    intro: auditors.length ? "The auditor leads this engagement: they see it only, until the end date, raise requests, draft findings, close requests and generate the report. You can then assign more auditors to the same access window. Access ends by itself." : "Invite the external auditor in Team & Rules with the Auditor role first.",
     run: async (until, auditorId) => { await svc.grantAuditorAccess(id, auditorId, until); return "Auditor access granted"; } }) : attempt(L, async () => {
     await svc.grantAuditorAccess(id);
     wsLog("audit.auditor.access.granted", a.name + " → " + a.auditor, "Audit"); L.toast("Auditor access granted for " + a.auditor); bumpData();
@@ -123,6 +127,7 @@ export function AuditDetail({ id }: { id: string }) {
             {a.populationsFrozen ? <Chip cls="ok" icon="check">Populations frozen</Chip> : <Chip cls="neutral" icon="dot">Populations live</Chip>}
           </div>
           {API_ON && a.access?.auditor ? <p className="field help" style={{ margin: "0 0 8px" }}>{a.access.auditor}, {a.access.from} to {a.access.until}{a.access.endedAt ? ` (${a.access.revokeReason ? "revoked" : "ended"} ${a.access.endedAt} by ${a.access.endedBy}${a.access.revokeReason ? `: ${a.access.revokeReason}` : ""})` : ""}.{a.frozenAt ? ` Populations frozen ${String(a.frozenAt).slice(0, 10)} by ${a.frozenBy}.` : ""}</p> : null}
+          <AssignedAuditors L={L} a={a} canManage={canManage} manageWhy={manageWhy} />
           {API_ON && a.snapshots?.length ? <div style={{ margin: "0 0 10px" }}><div className="sectitle" style={{ margin: "0 0 6px" }}>Risk register snapshots shared with the auditor</div>
             {a.snapshots.map((s: any) => <div key={s.id} style={{ display: "flex", gap: 8, alignItems: "center", fontSize: ".8125rem" }}><span className="num strong">{s.id}</span> {s.at} · {s.count} risks · SHA-256 {s.hash}
               <button className="btn btn-ghost sm" {...dis(svc.whyCannotReadSnapshot())} onClick={() => attempt(L, async () => { downloadText(safeFileName(`${s.id}.json`), await svc.sharedSnapshot(id, s.id)); })}>Download</button></div>)}</div> : null}
@@ -138,7 +143,7 @@ export function AuditDetail({ id }: { id: string }) {
               {a.auditorAccess === "granted" && a.stage !== "Complete" && completeWhy ? <p className="field help" style={{ margin: "8px 0 0" }}>Cannot complete yet: {completeWhy}</p> : null}
               <p className="field help" style={{ margin: "8px 0 0" }}>{a.populationsFrozen ? "Populations are frozen: the controls, evidence and policies shared with this engagement cannot be changed or deleted until it is complete. " : "Freezing populations locks the controls, evidence and policies shared with this engagement until it is complete, so the sampled records cannot change mid-audit. "}{API_ON ? "Complete & end auditor access completes the engagement and ends the auditor's access to it, including its framework and the items shared with them." : "Complete & end auditor access completes the engagement and revokes the external auditor’s read access, including the items shared with them."} Revoke auditor access ends it now without completing the engagement.</p>
             </>
-          ) : <p className="field help" style={{ margin: 0 }}>Read-only for your role. Management (admin/owner) manages auditor access, populations, stages and requests. Auditors may raise information requests and draft findings.</p>}
+          ) : <p className="field help" style={{ margin: 0 }}>Read-only for your role. Management (admin/owner) manages auditor access, populations, stages and requests. Assigned auditors may raise information requests and draft findings; the lead auditor also closes requests and generates the report.</p>}
         </div></div>
       </div>
     );
@@ -167,7 +172,7 @@ export function AuditDetail({ id }: { id: string }) {
           <div className="sectitle" style={{ margin: 0 }}>Information requests</div>
           <button className="btn btn-secondary sm" style={{ marginLeft: "auto" }} {...dis(audWhy)} onClick={() => openRaiseIr(L, id, a.name)}><Icon name="plus" />Raise request</button>
         </div>
-        {audWhy && a.irs.length ? <p className="field help" role="note" style={{ margin: "0 0 8px" }}>{role === "auditor" ? `Raise request: ${audWhy}` : "Only the engagement's external auditor raises information requests. You respond to them here."}</p> : null}
+        {audWhy && a.irs.length ? <p className="field help" role="note" style={{ margin: "0 0 8px" }}>{role === "auditor" ? `Raise request: ${audWhy}` : "Only an external auditor assigned to the engagement raises information requests. You respond to them here."}</p> : null}
         {a.irs.length ? (
           <Table cols={[{ t: "ID" }, { t: "Request" }, { t: "Raised by" }, { t: "Status" }, { t: "Response" }, { t: "" }]}>
             {a.irs.map((r: any) => (
@@ -175,7 +180,7 @@ export function AuditDetail({ id }: { id: string }) {
                 <td><IrChip s={r.status} /></td><td>{r.response || "—"}</td>
                 <td className="r"><div className="btngrp" style={{ justifyContent: "flex-end" }}>
                   {r.status === "Open" ? <button className="btn btn-ghost sm" {...dis(manageWhy)} onClick={() => openRespondIr(L, id, r.id)}><Icon name="check" />Respond</button> : null}
-                  {r.status !== "Closed" ? <button className="btn btn-ghost sm" {...dis(svc.whyLocked(a) || (API_ON && canManage && r.status === "Answered" ? null : audWhy))} onClick={() => attempt(L, async () => { await svc.closeInformationRequest(id, r.id); L.toast("Request closed"); bumpData(); })}><Icon name="x" />Close</button> : null}
+                  {r.status !== "Closed" ? <button className="btn btn-ghost sm" {...dis(svc.whyLocked(a) || (API_ON && canManage && r.status === "Answered" ? null : closeWhy))} onClick={() => attempt(L, async () => { await svc.closeInformationRequest(id, r.id); L.toast("Request closed"); bumpData(); })}><Icon name="x" />Close</button> : null}
                 </div></td></tr>
             ))}
           </Table>
@@ -206,7 +211,7 @@ export function AuditDetail({ id }: { id: string }) {
           <div className="sectitle" style={{ margin: 0 }}>Findings</div>
           <button className="btn btn-secondary sm" style={{ marginLeft: "auto" }} {...dis(audWhy)} onClick={() => openDraftFinding(L, id, a.name)}><Icon name="plus" />Draft finding</button>
         </div>
-        {audWhy && a.findings.length ? <p className="field help" role="note" style={{ margin: "0 0 8px" }}>{role === "auditor" ? `Draft finding: ${audWhy}` : "Only the engagement's external auditor drafts findings. You accept or decline them here."}</p> : null}
+        {audWhy && a.findings.length ? <p className="field help" role="note" style={{ margin: "0 0 8px" }}>{role === "auditor" ? `Draft finding: ${audWhy}` : "Only an external auditor assigned to the engagement drafts findings. You accept or decline them here."}</p> : null}
         {a.findings.length ? (
           <Table cols={[{ t: "ID" }, { t: "Finding" }, { t: "Severity" }, { t: "Status" }, { t: "Linked issue" }, { t: "" }]}>
             {a.findings.map((f: any) => (
@@ -233,7 +238,7 @@ export function AuditDetail({ id }: { id: string }) {
       <>
         <StageChip st={a.stage} />
         {!askWhy ? <button className="btn btn-secondary" onClick={askEvidence}><Icon name="evidence" />Request evidence</button> : null}
-        <button className="btn btn-secondary" onClick={report}><Icon name="reports" />Generate report</button>
+        <button className="btn btn-secondary" {...dis(reportWhy)} onClick={report}><Icon name="reports" />Generate report</button>
         {a.stage !== "Complete" && next ? <button className="btn btn-primary" {...dis(manageWhy)} onClick={advance}><Icon name="check" />{nextIsComplete ? "Complete engagement" : `Move to ${next}`}</button> : null}
       </>}>
       <div className="card">

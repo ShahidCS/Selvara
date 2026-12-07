@@ -194,7 +194,7 @@ By ropaFor, a heuristic on action and category (not stored with the entry). In p
 The public demonstration runs on synthetic data in the browser. Where it differs from production:
 
 - The demonstration shows the 17 reference activities read-only, labelled as the product's reference template; there is no register to add to, edit or approve.
-- The demonstration Admin Console audit log has a RoPA tab and export (posting to /admin/audit/ropa/exports, which has no server route); production's Admin Console audit log (ApiAdminLog) has none.
+- The Admin Console audit log has a RoPA tab for the platform's own register in both builds; its JSON or CSV export is a request a second elevated super admin approves before the requester downloads it once (owner decision 2026-12-05). It is not this workspace register.
 - The demonstration evidence package includes the RoPA register; production packages contain only log entries.
 
 ## Known gaps

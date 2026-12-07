@@ -89,6 +89,38 @@ export function logPeriodBlock(from: string, to: string, today: string): string 
 /** Whether an audit log entry names an engagement other than `id` (an External Auditor never sees another engagement, so such entries are
  *  left out of what they read). Engagement ids are "AUD-" and a number. */
 export const namesOtherEngagement = (text: string, id: string): boolean => (text.match(/\bAUD-\d+\b/g) ?? []).some((x) => x !== id);
+/* Owner decision 2026-12-06 (item 8): an engagement has one lead External Auditor (the member auditor access is granted to) and may have more
+   assigned auditors, members with the Auditor role, all inside the engagement's one access window. While access is live any of them sees the
+   engagement and what is shared with it, raises information requests and evidence requests and drafts findings. Closing an information
+   request and the engagement report stay with the lead; completing the engagement stays with management. Belonging to the audit firm grants
+   nothing: only an assignment does. The server checks every rule again. */
+/** The most auditors assigned to one engagement besides its lead. */
+export const AUDIT_TEAM_MAX = 20;
+/** Why any role but an assigned External Auditor is refused the auditor's own actions. */
+export const AUDITOR_ACTS_ONLY = "Only an external auditor assigned to the engagement raises information requests and drafts findings.";
+/** Why an External Auditor is refused an engagement they are not assigned to (the demonstration; the server answers "not found"). */
+export const AUDITOR_NOT_ASSIGNED = "You are not assigned to this engagement.";
+/** The auditor actions only the engagement's lead takes, as the refusal says them. */
+export const AUDIT_LEAD_ONLY = { closeIr: "closes information requests", report: "generates the engagement report" } as const;
+export type AuditLeadAction = keyof typeof AUDIT_LEAD_ONLY;
+/** Why an assigned auditor who is not the lead is refused a lead-only action (`lead`: the lead's name, when known). */
+export const leadOnlyBlock = (what: AuditLeadAction, lead: string): string => `Only the engagement's lead auditor${lead ? ` (${lead})` : ""} ${AUDIT_LEAD_ONLY[what]}.`;
+/** Why this person cannot be assigned to the engagement now, or null. `accessLive`: the engagement's access is granted and live; `auditor`:
+ *  an active member with the Auditor role; `lead`: they are its lead already; `assigned`: assigned already; `count`: auditors assigned now. */
+export function assignAuditorBlock(x: { accessLive: boolean; auditor: boolean; name: string; lead: boolean; assigned: boolean; count: number }): string | null {
+  if (!x.accessLive) return "Grant auditor access first: assigned auditors share the engagement's access window.";
+  if (!x.auditor) return "Choose a member with the Auditor role. Invite them in Team & Rules first.";
+  if (x.lead) return `${x.name} is the engagement's lead auditor.`;
+  if (x.assigned) return `${x.name} is already assigned to this engagement.`;
+  if (x.count >= AUDIT_TEAM_MAX) return `At most ${AUDIT_TEAM_MAX} auditors can be assigned to one engagement besides its lead.`;
+  return null;
+}
+/** Why the lead cannot be removed on their own: their access is the engagement's. */
+export const AUDIT_REMOVE_LEAD = "The lead auditor's access is the engagement's access. Revoke auditor access to end it for everyone.";
+/** Why removing someone who is not assigned (any more) is refused. */
+export const AUDIT_REMOVE_NOT_ASSIGNED = "This auditor is not assigned to this engagement.";
+/** What the reason for removing an assigned auditor is called in its refusal (at least 10 characters). */
+export const AUDIT_REMOVE_REASON = "A reason for removing the auditor";
 export const runTestsBlock = (role: string) => roleBlock(role, "running tests", "admin", "owner", "analyst");
 export const ticketBlock = (role: string) => roleBlock(role, "creating tickets", "admin", "owner", "analyst");
 export const attestBlock = (role: string, isOwner: boolean, owner: string) =>
@@ -200,6 +232,18 @@ export const EVIDENCE_FILES_PER_ITEM = 20;
 export const POLICY_CYCLES = [6, 12, 24] as const;
 export const POLICY_EMERGENCY_DAYS = 5;
 export const POLICY_EFFECTIVE_MAX_DAYS = 90;
+/* Owner decision 2026-12-06 (item 7): policy approvals go through the approvals queue (one inbox, the same expiry and segregation-of-duties
+   checks); the version record keeps the outcome. Submitting a version opens one request of this kind addressed to the named approver. */
+export const POLICY_APPROVE_KIND = "policy.approve";
+/** The approvals queue's standard expiry (the engine's default in lib/approvals.ts `requestApproval`, and SOD_MATRIX section 1.7): not a
+ *  window of its own for policy reviews. */
+export const POLICY_APPROVE_TTL_H = 24;
+/** The request's title, as the inbox and the audit log show it. */
+export const policyApproveTitle = (name: string, ver: string) => `Approve policy: ${name.slice(0, 160)} v${ver}`;
+/** A decision on a review whose request ran out (the version returns to draft for its owner). */
+export const POLICY_REVIEW_EXPIRED = `The review request expired: it was not decided within ${POLICY_APPROVE_TTL_H} hours. The version returns to draft; its owner submits it again.`;
+/** What the change log and the owner's notice say when a review request runs out. */
+export const policyReviewExpiredText = (approver: string) => `${approver || "The named approver"} did not decide it within ${POLICY_APPROVE_TTL_H} hours; returned to draft. Submit it again to ask for a new decision`;
 /** Who may edit content: an admin or owner who owns the policy, and only while the working version is a draft. */
 export function policyEditBlock(role: string, isOwner: boolean, owner: string, workStatus: string | null): string | null {
   return roleBlock(role, "editing a policy", "admin", "owner")
@@ -530,7 +574,7 @@ export const assistantUseBlock = (role: string, what: string): string | null => 
 export const assistantDecideBlock = (role: string, what: string): string | null => roleBlock(role, what, ...ASSISTANT_DECIDER_ROLES);
 
 /** Four-eyes kinds the server owns in production: the browser's engine shows them but never decides or applies them there. */
-export const SERVER_KINDS = ["control.exception", "evidence.delete", "policy.emergency", "mfa-reset-member", "offboard", "access-request", "risk.board-evidence", "risk.import", "issue.close", "report.distribution",
+export const SERVER_KINDS = ["control.exception", "evidence.delete", "policy.emergency", "policy.approve", "mfa-reset-member", "offboard", "access-request", "risk.board-evidence", "risk.import", "issue.close", "report.distribution",
   "vendor.request.critical", "vendor.gate", "vendor.tier", "vendor.waiver", "vendor.portal.mfa-reset", "vendor.settings.critical-approvers", "trust.publish", "trust.public-page", "trust.section-controls", "q.send",
   "ai.guardrail", "ai.archive", "ai.enable", "ai.mask", "assistant.agent.enable", "assistant.agent.autonomy", "assistant.agent.recertify", "assistant.mcp.grant", "api.key", "api.webhook", "integration.connect", /* WS3 */ "export.permission.widen", /* phase 3c-1 */ "export.stepup.relax", /* phase 3c-1c */ "export.secret.unblock", /* GAP-072 */ "ropa.version", "ropa.retire"];
 /** GAP-028/GAP-045 (Low batch 4b): the owner path from My Work is for an owner whose role cannot open the module; anyone who can open it

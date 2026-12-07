@@ -55,6 +55,7 @@ The company's information security risk register on the ISO/IEC 27005 method: ea
 - new and update counts
 - importer
 - approval id
+- version of each risk it updates, when staged
 
 ## 3. Lifecycle states
 
@@ -154,6 +155,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Close risk * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Open risk only (an accepted or Expired risk must be reopened first), not while Submitted, no open treatment actions; not the last editor; not the risk owner when the risk has treatment actions. Closed is final. · Control, Policy & Risk Owner: As Company Admin. |
 | Reopen accepted risk * | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: Accepted or Expired risks only; optional reason; the acceptance is kept as invalidated (an expired one with "expired on &lt;date&gt;; reopened ..."), a pending Board acceptance on an Expired risk is withdrawn, treatment becomes Mitigate and the person becomes last editor. A Closed risk cannot be reopened. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
 | Approve or reject a staged import * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not the importer; reason of 10+ characters; within 72 hours. Approving applies the staged rows once, with the importer as last editor. |
+| See a staged import's changes * | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: An admin who could decide the request now (not its importer, pending, within 72 hours), or its importer. Row by row: each changed field's current and imported value, the unchanged count, changed since staging; every value of a new risk; people by name. Not audited (like the other approval details); the decision is. · Control, Policy & Risk Owner: Only the importer, while pending. · Risk Analyst: Only the importer, while pending. |
 | Withdraw a staged import * | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the importer, while pending. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
 | Take or download a register snapshot * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: SHA-256 sealed copy; downloads are audited. |
 | Manage interested parties * | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | — |
@@ -168,6 +170,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 - Accepting above 15: two people. A Company Admin records Board evidence; a different Company Admin or Owner (not the recorder, owner, last editor or submitter) verifies it. The database also refuses a vote by the requester or a forbidden person.
 - Closing: Company Admin or Owner, never the last editor, never the owner when the risk has treatment actions, never with open actions.
 - Import updates: staged until a Company Admin other than the importer approves (one approver, reason, 72 h). New-only files apply without approval.
+- Before deciding, the approver sees the import's changes row by row, computed by the server from the staged rows and the current register: for an updated risk each changed field's current and imported value (unchanged fields counted) and a flag when the risk changed after staging; for a new risk every imported value. Only an admin who could decide it, or its importer, can see them (owner decision 2026-12-06, item 5).
 - Segregation uses the last editor only: someone who edited earlier but is no longer the last editor is not excluded.
 - Approved risks do not lock: edits leave the review Approved. A score change re-checks an acceptance and withdraws it when the residual leaves the accepted band.
 
@@ -258,6 +261,10 @@ Append-only through the API: every change appends a dated line with the actor's 
 
 Company Admin, Owner and Risk Analyst. CSV or XLSX parsed in the browser (5 MB, 5,000 rows, 100 columns); the file picker offers .xlsx and .csv only, and an old .xls file dropped on it is refused with a message; the server re-validates each row: title required (500), category from the list (else Operational), treatment from the list (else Mitigate), scores clamped 1 to 5, id pattern, due date a real date 1900-2200, owner by exact unique member name whose role opens Risk or My Work (otherwise the owner is not set and the result and the audit entry count it, GAP-035), formula characters neutralised, status ignored (never closes or accepts). New ids apply at once as Open / Draft; any row that updates an existing id stages the whole file for a Company Admin other than the importer (reason, 72 h); the importer can withdraw.
 
+**What does the approver of a staged import see?**
+
+Review changes in Pending imports (GET ws/risk-imports/:id, 100 rows a page) shows the file name, who staged it and when, the expiry, the counts, and each row as approving would apply it: for an updated risk only the changed fields, each with its current and imported value, a count of the unchanged fields, and 'Changed since staging' with the current value when the risk's version differs from the one recorded at staging (a request staged before versions were kept says 'Not known'); for a new risk every imported value; closed risks and owners that cannot be set are noted. People are shown by name. Only an admin who could decide the request now (not its importer, pending, within 72 hours) or the importer can read it; others are refused and another company's request is not found. The read is not audited, like the other approval details; the decision is. Approving still applies the file as staged.
+
 ## In the demonstration build
 
 The public demonstration runs on synthetic data in the browser. Where it differs from production:
@@ -267,6 +274,7 @@ The public demonstration runs on synthetic data in the browser. Where it differs
 - The demo close has no admin/owner role check (any editing role). Acceptance applies the same role limits as production (an analyst up to Medium; GAP-034).
 - Demo snapshots use an FNV content hash in memory; production seals with SHA-256 and stores the frozen content.
 - Demo import applies new rows in the browser and forbids the importer by name; production re-validates rows on the server.
+- Demo staged-import changes are computed in the browser by the same rules (importDiffBlock, importChanges); 'changed since staging' compares a fingerprint of each risk taken at staging, where production compares the record version.
 - Demo risk owner is free text; production picks a member.
 - The demonstration makes an acceptance past its date Expired when the data loads, with a history line but no audit entry or notice; production's sweep records risk.acceptance.expired and tells the owner (GAP-033).
 - The owner path from My Work (Low batch 4b) works in the demonstration too (owner decision 2026-12-06), with the server's rules on the demo data and the action's owner matched by name.
