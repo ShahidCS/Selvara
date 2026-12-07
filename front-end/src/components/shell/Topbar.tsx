@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { articleById } from "@/data/helpArticles";
-import { hasTour, startTour } from "@/components/kit/Tour";
+import { startTour, tourHere } from "@/components/kit/Tour";
 import { ElevationChip, ServerElevationChip } from "@/components/kit/admin/ElevationChip";
 import { AiMark, Icon } from "@/components/ui";
 import { approvalsWaiting } from "@/lib/approvalsWaiting";
@@ -101,7 +101,7 @@ export function Topbar() {
     ));
   };
   const waiting = approvalsWaiting(roleId);
-  const showTour = route.space !== "auth" && !route.param && hasTour(route.mod);
+  const showTour = tourHere(route);
   /** R4: help for this page, the shortcuts and (from the Help centre release) searchable articles. */
   const helpMenu = (ev: React.MouseEvent) => L.popover(ev, (close) => (
     <>

@@ -6,25 +6,30 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExter
 import Link from "next/link";
 import { createStore } from "@/lib/store";
 import { markTourSeen } from "@/lib/tours";
-import { MODULE_TOURS, type TourStep } from "@/data/tours";
+import { MODULE_TOURS, tourFor, type TourStep } from "@/data/tours";
+import { appStore } from "@/lib/store";
 import { Icon } from "@/components/ui";
 import { useAnchorWatch } from "@/hooks/useAnchorWatch";
 
 const visible = (el: Element | null): el is HTMLElement => !!el && el instanceof HTMLElement && el.offsetParent !== null && el.getClientRects().length > 0;
 const find = (s: TourStep): HTMLElement | null => { if (!s.target) return null; try { const el = document.querySelector(s.target); return visible(el) ? el : null; } catch { return null; } };
 
-const tourStore = createStore<{ mod: string | null; steps: TourStep[]; i: number }>({ mod: null, steps: [], i: 0 });
+const tourStore = createStore<{ mod: string | null; key: string; version: number; title: string; steps: TourStep[]; i: number }>({ mod: null, key: "", version: 0, title: "", steps: [], i: 0 });
 let returnFocus: HTMLElement | null = null;
 /** Plays `mod`'s tour from the first step (replay or auto-start). Keeps the steps whose element is on the page now (or that need none).
  *  Returns false when the module has no tour. */
 export function startTour(mod: string): boolean {
-  const tour = MODULE_TOURS[mod]; if (!tour) return false;
+  const tour = tourFor(mod, appStore.get().role); if (!tour) return false; // the role group's variant, or the module's general tour
   const keep = tour.steps.filter((s) => !s.target || find(s));
   returnFocus = document.activeElement as HTMLElement | null;
-  tourStore.set({ mod, i: 0, steps: keep.length ? keep : [{ title: tour.title, body: "There is nothing to point at on this page yet. Add your first record to get started." }] });
+  tourStore.set({ mod, key: tour.key, version: tour.version, title: tour.title, i: 0, steps: keep.length ? keep : [{ title: tour.title, body: "There is nothing to point at on this page yet. Add your first record to get started." }] });
   return true;
 }
-export const hasTour = (mod: string) => !!MODULE_TOURS[mod];
+export const hasTour = (mod: string) => Object.hasOwn(MODULE_TOURS, mod);
+/** Whether the page at this route has a tour to play: a module's main page, any section of Your account (`auth`), or the Help centre's
+ *  front page. Record pages (a route with a parameter) have none. */
+export const tourHere = (r: { space: string; mod: string; param: string | null }) =>
+  hasTour(r.mod) && (r.space !== "auth" ? !r.param : r.mod === "auth" || (r.mod === "help" && !r.param));
 export const tourRunning = () => tourStore.get().mod !== null;
 
 const GAP = 12, EDGE = 16, W = 340;
@@ -55,18 +60,16 @@ const clip = (el: HTMLElement, r: DOMRect): DOMRect | null => {
 interface Pos { top: number; left: number; arrow: "up" | "down" | null; arrowX: number; ring: DOMRect | null; sheet: boolean }
 
 export function TourHost() {
-  const { mod, steps, i } = useSyncExternalStore(tourStore.subscribe, tourStore.get, tourStore.get);
+  const { mod, key, version, title, steps, i } = useSyncExternalStore(tourStore.subscribe, tourStore.get, tourStore.get);
   const setI = (n: number) => tourStore.set({ i: n });
   const [pos, setPos] = useState<Pos | null>(null);
   const box = useRef<HTMLDivElement>(null);
-  const tour = mod ? MODULE_TOURS[mod] : null;
-
   const end = useCallback((remember: boolean) => {
-    if (mod && tour && remember) void markTourSeen(mod, tour.version);
-    tourStore.set({ mod: null, steps: [], i: 0 }); setPos(null);
+    if (mod && key && remember) void markTourSeen(key, version);
+    tourStore.set({ mod: null, key: "", version: 0, title: "", steps: [], i: 0 }); setPos(null);
     const b = returnFocus; returnFocus = null;
     if (b && document.contains(b)) b.focus({ preventScroll: true });
-  }, [mod, tour]);
+  }, [mod, key, version]);
 
   const step = steps[i];
   const place = useCallback(() => {
@@ -127,7 +130,7 @@ export function TourHost() {
   // leaving the page ends the tour without marking it seen (it was not finished or skipped)
   useEffect(() => { if (!mod) return; const p = window.location.pathname; const iv = window.setInterval(() => { if (window.location.pathname !== p) end(false); }, 400); return () => window.clearInterval(iv); }, [mod, end]);
 
-  if (!tour || !step) return null;
+  if (!mod || !step) return null;
   const last = i === steps.length - 1;
   const next = () => (last ? end(true) : setI(i + 1));
   const onKey = (e: React.KeyboardEvent) => {
@@ -141,7 +144,7 @@ export function TourHost() {
       <div ref={box} className={`tour-bubble${pos?.sheet ? " sheet" : ""}`} role="dialog" aria-modal="false" aria-labelledby="tour-t" aria-describedby="tour-b" tabIndex={-1} onKeyDown={onKey}
         style={pos && !pos.sheet ? { top: pos.top, left: pos.left, width: Math.min(W, window.innerWidth - 2 * EDGE) } : pos ? undefined : { visibility: "hidden" }}>
         {pos?.arrow ? <span className={`tour-arrow ${pos.arrow}`} style={{ left: pos.arrowX }} aria-hidden="true" /> : null}
-        <div className="tour-top"><span className="tour-k">{tour.title}</span><span className="tour-n" aria-label={`Step ${i + 1} of ${steps.length}`}>{i + 1} / {steps.length}</span></div>
+        <div className="tour-top"><span className="tour-k">{title}</span><span className="tour-n" aria-label={`Step ${i + 1} of ${steps.length}`}>{i + 1} / {steps.length}</span></div>
         <h2 id="tour-t">{step.title}</h2>
         <p id="tour-b">{step.body}</p>
         <div className="tour-dots" aria-hidden="true">{steps.map((_, k) => <span key={k} className={k === i ? "on" : ""} />)}</div>

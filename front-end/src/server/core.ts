@@ -528,10 +528,10 @@ const putTours = signed(async (d, r, { p }) => {
   if (b.seen !== undefined) {
     if (!b.seen || typeof b.seen !== "object" || Array.isArray(b.seen)) return err(400, "Invalid tour progress.");
     for (const [k, v] of Object.entries(b.seen as Record<string, unknown>)) {
-      if (!/^[a-z]{2,20}$/.test(k) || !Number.isInteger(v) || (v as number) < 1 || (v as number) > 1000) return err(400, "Invalid tour progress.");
+      if (!/^[a-z]{2,20}(\.[a-z]{2,12})?$/.test(k) || !Number.isInteger(v) || (v as number) < 1 || (v as number) > 1000) return err(400, "Invalid tour progress.");
       cur.seen[k] = v as number;
     }
-    if (Object.keys(cur.seen).length > 80) return err(400, "Invalid tour progress.");
+    if (Object.keys(cur.seen).length > 200) return err(400, "Invalid tour progress."); // a module or a role group's variant of it (`vendors.manage`)
   }
   await d.store.kvSet("tours", p.id, cur); return ok(cur);
 });

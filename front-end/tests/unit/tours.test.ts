@@ -49,6 +49,8 @@ describe("guided tour preference", () => {
     expect((await call("PUT", "me/tours", { seen: { "../x": 1 } }, a.c)).status).toBe(400);
     expect((await call("PUT", "me/tours", { seen: { risk: 1.5 } }, a.c)).status).toBe(400);
     expect((await call("PUT", "me/tours", { seen: ["risk"] }, a.c)).status).toBe(400);
+    expect((await call("PUT", "me/tours", { seen: { "vendors.manage": 2 } }, a.c)).body).toEqual({ freq: "updates", seen: { frameworks: 2, risk: 1, "vendors.manage": 2 } }); // a role's own tour is remembered apart
+    for (const k of ["vendors.", "Vendors.Manage", "risk.manage.x"]) expect((await call("PUT", "me/tours", { seen: { [k]: 1 } }, a.c)).status, k).toBe(400);
     expect((await call("PUT", "me/tours", { reset: true, freq: "off" }, a.c)).body).toEqual({ freq: "off", seen: {} });
     expect(store.auditLog.some((x) => /tour/i.test(x.action))).toBe(false); // a display preference, not a record
   });

@@ -26,8 +26,8 @@ import { TabBar } from "./TabBar";
 import { LayerProvider, useLayer } from "./LayerProvider";
 import { Empty, Icon, PageSkeleton } from "@/components/ui";
 import { openShortcuts } from "./Shortcuts";
-import { TourHost, startTour, tourRunning } from "@/components/kit/Tour";
-import { MODULE_TOURS } from "@/data/tours";
+import { TourHost, startTour, tourHere, tourRunning } from "@/components/kit/Tour";
+import { tourFor } from "@/data/tours";
 import { loadTourPrefs, resetTourPrefs, shouldAutoStart, useTourPrefs } from "@/lib/tours";
 import { useLargeText } from "@/hooks/useLargeText";
 import { useOnline } from "@/hooks/useOnline";
@@ -104,18 +104,18 @@ function Frame({ children }: { children: ReactNode }) {
   const tours = useTourPrefs();
   useEffect(() => { if (s.hydrated && s.signedIn) void loadTourPrefs(); else resetTourPrefs(); }, [s.hydrated, s.signedIn, s.role, companyRef]);
   useEffect(() => {
-    if (!tours.loaded || !s.signedIn || route.space === "auth" || route.param) return;
-    const t = MODULE_TOURS[route.mod]; if (!t || !shouldAutoStart(route.mod, t.version)) return;
+    if (!tours.loaded || !s.signedIn || !tourHere(route)) return;
+    const t = tourFor(route.mod, appStore.get().role); if (!t || !shouldAutoStart(t.key, t.version)) return; // the role group's variant, seen once per group
     let automated = false; try { automated = navigator.webdriver && localStorage.getItem("selvara.tours.e2e") !== "1"; } catch { automated = navigator.webdriver; }
     if (automated) return;
     const at = window.location.pathname;
     const timer = window.setTimeout(() => {
       // never over a dialog, a drawer or another tour, and only if the person is still on the same page
       if (window.location.pathname !== at || tourRunning() || document.querySelector('[role="dialog"][aria-modal="true"]')) return;
-      if (allowedSpaces(appStore.get().role).includes(route.space) && modAllowed(appStore.get().role, route.space, route.mod)) startTour(route.mod);
+      if (route.space === "auth" || (allowedSpaces(appStore.get().role).includes(route.space) && modAllowed(appStore.get().role, route.space, route.mod))) startTour(route.mod);
     }, 800);
     return () => window.clearTimeout(timer);
-  }, [tours.loaded, s.signedIn, route.space, route.mod, route.param]);
+  }, [tours.loaded, s.signedIn, s.role, route.space, route.mod, route.param]);
   // after sign-in: when and where the previous sign-in was, and failed attempts since (shown once; also on the account page)
   useEffect(() => {
     const w = getWelcome(); if (!s.signedIn || !w || w.shown) return;

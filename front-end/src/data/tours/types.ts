@@ -6,6 +6,13 @@ export interface TourStep {
   title: string;
   body: string;
 }
+/** Who a tour variant is written for (owner decision 2026-12-07: grouped variants). Workspace: `manage` (Company Admin, Owner),
+ *  `contribute` (Risk Analyst, Member), `readonly` (Viewer, Auditor), `vendor` (Vendor), `billing` (Billing admin). Admin Console: `super`
+ *  (Platform Super Admin), `support` (Platform Support). A role without a variant for a module sees the module's general tour. */
+export type TourAudience = "manage" | "contribute" | "readonly" | "vendor" | "billing" | "super" | "support";
+export const TOUR_AUDIENCES: readonly TourAudience[] = ["manage", "contribute", "readonly", "vendor", "billing", "super", "support"];
+/** A role group's own tour of a module. `version`: as the module tour's, for this variant alone. */
+export interface TourVariant { version: number; title?: string; steps: TourStep[] }
 /** `version`: raise it whenever the steps change in a way people should see again ("Again after updates"). */
-export interface ModuleTour { version: number; title: string; steps: TourStep[] }
+export interface ModuleTour { version: number; title: string; steps: TourStep[]; variants?: Partial<Record<TourAudience, TourVariant>> }
 export type Tours = Record<string, ModuleTour>;
