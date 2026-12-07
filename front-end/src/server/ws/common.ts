@@ -97,11 +97,16 @@ export async function stepUp(d: Deps, c: { s: { idHash: string } }) {
   if (!at || d.now() - at >= REAUTH_MS) throw new WsRefused(STEP_UP, 403);
 }
 export const STEP_UP = "Confirm your password first.";
+/** Owner decision 2 (2026-12-06): a request can need more approvals than the approvals.needs column holds (it allows 1 or 2, migration 0003).
+ *  The server writes the full count in the request's payload (`needsTotal`, 1 to 5); it only ever raises the count, never lowers it. */
+export const needsOf = (a: { needs: number; payload: Record<string, unknown> }): number => {
+  const n = a.payload?.needsTotal; return typeof n === "number" && Number.isInteger(n) && n > a.needs && n <= 5 ? n : a.needs;
+};
 /** Four-eyes requests as the browser's engine shows them (names, not ids). */
 export async function approvalsView(t: WsTx, kinds: string[], names: Map<string, string>) {
   return (await t.approvals(kinds)).map((x) => ({
     id: x.id, kind: x.kind, title: x.title, subject: x.subject ?? undefined, requestedBy: x.requestedByName, requestedById: x.requestedBy, requestedByRole: "", payload: x.payload,
-    needs: x.needs, approverRoles: x.approverRoles, forbid: x.forbid.map((f) => names.get(f) ?? f), approvals: x.votes.map((v) => ({ by: v.byName, at: new Date(v.at).toISOString(), reason: v.reason })),
+    needs: needsOf(x), approverRoles: x.approverRoles, forbid: x.forbid.map((f) => names.get(f) ?? f), approvals: x.votes.map((v) => ({ by: v.byName, at: new Date(v.at).toISOString(), reason: v.reason })),
     status: x.status === "Pending" && x.expiresAt <= t.now ? "Expired" : x.status, createdAt: x.createdAt, expiresAt: x.expiresAt, decidedReason: x.decidedReason, domain: "ws" as const,
   }));
 }

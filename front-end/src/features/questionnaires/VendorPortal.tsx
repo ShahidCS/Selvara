@@ -3,7 +3,8 @@ import { Empty, FormMessage, Icon, Page, StatusChip } from "@/components/ui";
 import type { LayerApi } from "@/components/shell/LayerProvider";
 import { wsLog } from "@/lib/audit";
 import { clampText } from "@/lib/security";
-import { VENDOR_Q, setVendorAnswer } from "@/lib/trustData";
+import { DEMO_VENDOR_Q_TIER, VENDOR_Q, setVendorAnswer } from "@/lib/trustData";
+import { presetText } from "@/lib/vendorPolicy";
 import * as svc from "@/features/questionnaires/services/questionnaires";
 import { API_ON } from "@/lib/rbac";
 import { uiMessage } from "@/lib/grcSod";
@@ -97,7 +98,7 @@ function VendorPortalDemo({ L }: { L: LayerApi }) {
       <div className="scroll" style={{ overflow: "auto" }}><div style={{ maxWidth: 760, margin: "0 auto" }}>
         <div className="card" data-tour="questionnaires-portal" style={{ background: "var(--accent-weak)", borderColor: "transparent", marginBottom: 14 }}><div className="c-body" style={{ padding: 18 }}>
           <div style={{ fontWeight: 600, fontSize: "1.0625rem" }}>Security questionnaire — ACME Ltd</div>
-          <div style={{ fontSize: ".78125rem", color: "var(--muted)", marginTop: 2 }}>Requested from your organisation. {answered}/{total} answered.</div>
+          <div style={{ fontSize: ".78125rem", color: "var(--muted)", marginTop: 2 }}>Requested from your organisation: {presetText(DEMO_VENDOR_Q_TIER)}. {answered}/{total} answered.</div>
           <div className="bar-track" style={{ marginTop: 10 }}>{answered > 0 ? <span className="bar-fill" style={{ width: `${Math.round((answered / total) * 100)}%`, background: "var(--accent)" }}></span> : null}</div>
         </div></div>
         {VENDOR_Q.map((q, i) => (

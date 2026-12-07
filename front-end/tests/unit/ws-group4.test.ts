@@ -65,8 +65,8 @@ const vdata = async (cookie: string) => body<{ vendors: Record<string, unknown>[
 const vendor = async (cookie: string, id: string) => (await vdata(cookie)).vendors.find((v) => v.id === id) as Record<string, unknown> & { certs: { status: string }[]; findings: { id: string; status: string }[] };
 
 describe("vendors", () => {
-  it("requests from My Work: another person approves; Critical needs two approvers; dismiss needs a reason and the requester is told", async () => {
-    const { jordan, casey, owen, priya } = await team();
+  it("requests from My Work: another person approves; Critical takes the initiator and two other approvers; dismiss needs a reason and the requester is told", async () => {
+    const { jordan, casey, owen, priya } = await team(); const taylor = await member("taylor@acme.example", "owner", "Taylor Reed");
     await call("POST", "ws/vendor-requests", { name: "Northstar Analytics", reason: "Marketing attribution", crit: "Medium" }, priya.cookie);
     await call("POST", "ws/vendor-requests", { name: "Core Ledger", reason: "Payments ledger", crit: "Critical" }, jordan.cookie);
     await call("POST", "ws/vendor-requests", { name: "Spam Tools", reason: "Not needed really", crit: "Low" }, priya.cookie);
@@ -77,14 +77,18 @@ describe("vendors", () => {
     const v = await vendor(jordan.cookie, "V-001");
     expect(v).toMatchObject({ name: "Northstar Analytics", tier: "Medium", gate: "Pending", status: "Needs evidence", certs: [], findings: [], monitoring: [], apps: [] }); // nothing fabricated
     expect(v.due).toMatch(/^\d{2} \w{3} \d{4}$/);
-    // Critical: the requester cannot start it; two others approve
+    // Critical: the requester cannot start it; the initiator starts it and two others approve (the company's count, default 3 people)
     expect((await call("POST", `ws/vendor-requests/${core.id}/approve`, {}, jordan.cookie)).status).toBe(403);
-    expect((await call("POST", `ws/vendor-requests/${core.id}/approve`, {}, casey.cookie)).body).toMatchObject({ pending: true });
-    const ap = (await vdata(casey.cookie)).approvals.find((a) => a.kind === "vendor.request.critical")!;
+    expect((await call("POST", `ws/vendor-requests/${core.id}/approve`, {}, casey.cookie)).body).toMatchObject({ pending: true, people: 3 });
+    const ap = (await vdata(casey.cookie)).approvals.find((a) => a.kind === "vendor.request.critical")! as { id: string; needs?: number };
+    expect(ap.needs).toBe(2);
     expect((await four(jordan.cookie, ap.id, "approve")).status).toBe(403); // the requester of the vendor
-    expect((await four(casey.cookie, ap.id, "approve")).status).toBe(403); // already the first approver
-    expect((await four(owen.cookie, ap.id, "approve")).body).toEqual({ status: "Approved" });
-    expect(log("vendor.request.approved").at(-1)!.target).toMatch(/approved by Casey Morgan, Owen Hart/);
+    expect((await four(casey.cookie, ap.id, "approve")).status).toBe(403); // the initiator
+    expect((await four(owen.cookie, ap.id, "approve")).body).toEqual({ status: "Pending", votes: 1, needs: 2 });
+    expect((await four(owen.cookie, ap.id, "approve")).status).toBe(403); // one vote each
+    expect((await vdata(casey.cookie)).vendors.map((x) => x.name)).toEqual(["Northstar Analytics"]); // not yet
+    expect((await four(taylor.cookie, ap.id, "approve")).body).toEqual({ status: "Approved" });
+    expect(log("vendor.request.approved").at(-1)!.target).toMatch(/3 people: approved by Casey Morgan, Owen Hart, Taylor Reed/);
     expect((await vdata(casey.cookie)).vendors.map((x) => x.name)).toEqual(["Northstar Analytics", "Core Ledger"]);
     expect((await four(owen.cookie, ap.id, "approve")).status).toBe(403); // applied once
     expect((await call("POST", `ws/vendor-requests/${spam.id}/dismiss`, { reason: "short" }, casey.cookie)).status).toBe(400);
@@ -96,7 +100,7 @@ describe("vendors", () => {
   });
 
   it("gate, tier, waiver, certificates and findings follow the rules; nothing is self-approved", async () => {
-    const { jordan, casey, owen } = await team();
+    const { jordan, casey, owen } = await team(); const taylor = await member("taylor@acme.example", "owner", "Taylor Reed");
     expect((await call("POST", "ws/vendors", { name: "Ledgerly", tier: "Critical", score: "101", data: false }, jordan.cookie)).status).toBe(400);
     expect((await call("POST", "ws/vendors", { name: "Ledgerly", tier: "Critical", score: "82.5", data: false }, jordan.cookie)).body).toMatchObject({ id: "V-001" });
     expect((await call("POST", "ws/vendors", { name: "ledgerly", data: false }, casey.cookie)).status).toBe(400); // unique names
@@ -106,7 +110,10 @@ describe("vendors", () => {
     expect((await vendor(casey.cookie, "V-001")).gatePending).toBe(gate.id);
     expect((await four(jordan.cookie, gate.id, "approve")).status).toBe(403);
     await four(owen.cookie, gate.id, "approve");
+    expect((await vendor(casey.cookie, "V-001")).gate).toBe("Pending"); // the gate takes the same count: the initiator and two others
+    await four(taylor.cookie, gate.id, "approve");
     expect(await vendor(casey.cookie, "V-001")).toMatchObject({ gate: "Approved", status: "Active" });
+    expect(log("vendor.gate.approved").at(-1)!.target).toMatch(/Critical, 3 people: approved by Casey Morgan, Owen Hart, Taylor Reed/);
     // tier change
     await call("POST", "ws/vendors/V-001/tier", { tier: "Low" }, casey.cookie);
     expect((await call("POST", "ws/vendors/V-001/tier", { tier: "Medium" }, casey.cookie)).status).toBe(400); // one pending
@@ -148,13 +155,16 @@ describe("vendors", () => {
     expect((await call("POST", "ws/vendors/V-001/questionnaire", { contactId: vee.id }, jordan.cookie)).status).toBe(200);
     expect(store.notices.some((n) => n.userId === vee.id && /security questionnaire for VendorCo/.test(n.text))).toBe(true);
     const mine = async (cookie: string) => body<{ assigned: { id: string; status: string; questions: unknown[] }[]; questionnaires: unknown[] }>(await call("GET", "ws/data/questionnaires", {}, cookie));
-    const q = (await mine(vee.cookie)).assigned[0]; expect(q.questions).toHaveLength(5); expect((await mine(vee.cookie)).questionnaires).toEqual([]);
+    // a Medium vendor gets the short preset (12 questions, owner decision of 2026-12-06); every question needs an answer
+    const q = (await mine(vee.cookie)).assigned[0]; expect(q.questions).toHaveLength(12); expect((await mine(vee.cookie)).questionnaires).toEqual([]);
     expect((await mine(priya.cookie)).assigned).toEqual([]); // nobody else sees it
-    expect((await call("POST", `ws/vendor-questionnaires/${q.id}/submit`, { answers: ["Yes", "", "", "", ""] }, vee.cookie)).body).toEqual({ error: "3 required questions still need answers" });
+    const blank = Array.from({ length: 12 }, () => "");
+    expect((await call("POST", `ws/vendor-questionnaires/${q.id}/submit`, { answers: ["Yes", ...blank.slice(1)] }, vee.cookie)).body).toEqual({ error: "11 required questions still need answers" });
     expect((await call("POST", `ws/vendor-questionnaires/${q.id}/answers`, { answers: ["Yes"] }, priya.cookie)).status).toBe(403); // GAP-057: not the Vendor role, refused first
-    expect((await call("POST", `ws/vendor-questionnaires/${q.id}/submit`, { answers: ["AES-256", "Yes, all staff", "ISO 27001", "Within 24 hours", ""] }, vee.cookie)).status).toBe(200);
+    const full = blank.map((_, i) => `Answer ${i + 1}`);
+    expect((await call("POST", `ws/vendor-questionnaires/${q.id}/submit`, { answers: full }, vee.cookie)).status).toBe(200);
     expect((await call("POST", `ws/vendor-questionnaires/${q.id}/answers`, { answers: ["x"] }, vee.cookie)).status).toBe(400); // locked
-    expect((await vdata(casey.cookie)).questionnaires[0]).toMatchObject({ status: "Submitted", answers: ["AES-256", "Yes, all staff", "ISO 27001", "Within 24 hours", ""] });
+    expect((await vdata(casey.cookie)).questionnaires[0]).toMatchObject({ status: "Submitted", answers: full, preset: "short", tier: "Medium" });
     expect((await call("POST", `ws/vendor-questionnaires/${q.id}/reopen`, { note: "Attach the ISO certificate please" }, casey.cookie)).status).toBe(200);
     expect((await mine(vee.cookie)).assigned[0].status).toBe("Reopened");
     expect((await call("GET", "ws/data/vendors", {}, vee.cookie)).status).toBe(403);

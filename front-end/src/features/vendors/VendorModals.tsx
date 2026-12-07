@@ -6,7 +6,8 @@ import { LayerFoot, useLayer } from "@/components/shell/LayerProvider";
 import type { LayerApi } from "@/components/shell/LayerProvider";
 import { bumpData } from "@/lib/store";
 import { wsLog } from "@/lib/audit";
-import { FINDING_SEVS, VENDOR_TIERS, vFind } from "@/features/vendors/lib/vendors";
+import { FINDING_SEVS, VENDOR_TIERS, tierCadence, vFind } from "@/features/vendors/lib/vendors";
+import { presetText } from "@/lib/vendorPolicy";
 import * as svc from "@/features/vendors/services/vendors";
 import { attempt } from "@/components/kit/sodKit";
 import { reasonBlock } from "@/lib/rules";
@@ -97,7 +98,7 @@ function TierForm({ id }: { id: string }) {
       <div>
         <p style={{ margin: "0 0 10px" }}><strong>{v.name}</strong> is {v.tier ? `in the ${v.tier} tier` : "not tiered yet"}.</p>
         <div className="field"><label htmlFor="vt-tier">Tier</label><SelectList className="select" id="vt-tier" data-focus value={VENDOR_TIERS.includes(t) ? t : VENDOR_TIERS[0]} onChange={(e) => setT(e.target.value)}>{VENDOR_TIERS.map((x) => <option key={x}>{x}</option>)}</SelectList></div>
-        <p className="field help">Tier drives the reassessment cadence and the depth of due diligence required. A tier change is applied only after a different admin or owner approves it.</p>
+        <p className="field help">Tier drives the reassessment cadence ({tierCadence(VENDOR_TIERS.includes(t) ? t : VENDOR_TIERS[0]).toLowerCase()}) and the questionnaire ({presetText(t)}). A tier change is applied only after a different admin or owner approves it. A questionnaire already sent keeps its questions.</p>
       </div>
       <Foot L={L} label="Request tier change" onSave={save} />
     </>

@@ -7664,7 +7664,7 @@
   },
   {
    "name": "Sanctions data provider",
-   "tier": "Critical",
+   "tier": "High",
    "score": 74,
    "status": "In review",
    "due": "Overdue 9d",
@@ -7672,7 +7672,7 @@
   },
   {
    "name": "Bastion Edge",
-   "tier": "Critical",
+   "tier": "High",
    "score": 86,
    "status": "Active",
    "due": "11 Apr 2027",

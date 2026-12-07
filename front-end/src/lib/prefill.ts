@@ -4,13 +4,15 @@
      returns values that are checked against these rules again on the server.
    Filled fields are tinted until the person edits them; nothing is saved until they submit the form. */
 
+import { VENDOR_TIER_LIST } from "./vendorPolicy";
+
 export type PrefillKind = { type: "text"; max: number } | { type: "choice"; options: readonly string[] } | { type: "number"; min: number; max: number } | { type: "scale" };
 export interface PrefillField { key: string; label: string; aliases: string[]; kind: PrefillKind }
 export const PREFILL_FORMS: Record<"vendor" | "risk", PrefillField[]> = {
   vendor: [
     { key: "name", label: "Vendor name", aliases: ["vendor name", "vendor", "supplier name", "supplier", "company name", "company", "legal name", "organisation name", "organization name", "provider"], kind: { type: "text", max: 120 } },
     { key: "cat", label: "Category", aliases: ["category", "service category", "service type", "type of service", "service", "services provided"], kind: { type: "text", max: 80 } },
-    { key: "tier", label: "Tier", aliases: ["tier", "criticality", "risk tier", "vendor tier", "classification"], kind: { type: "choice", options: ["Critical", "Medium", "Low"] } },
+    { key: "tier", label: "Tier", aliases: ["tier", "criticality", "risk tier", "vendor tier", "classification"], kind: { type: "choice", options: [...VENDOR_TIER_LIST] } },
     { key: "score", label: "Initial risk score (0-100)", aliases: ["risk score", "score", "initial risk score", "inherent risk score", "assessment score"], kind: { type: "number", min: 0, max: 100 } },
   ],
   risk: [

@@ -8,7 +8,7 @@
 
 ## 1. Purpose
 
-Company admins manage who belongs to the company and how they sign in: members and their roles, invitations, requests to join and the email domains they may come from, the account lockout preset, data retention periods and legal holds, and read-only support access grants to Selvara support. Granting admin, owner or Billing admin, shortening a retention period and releasing a legal hold need a second company admin. In production only the Company Admin opens it; the server checks the role on every request.
+Company admins manage who belongs to the company and how they sign in: members and their roles, invitations, requests to join and the email domains they may come from, the account lockout preset, data retention periods and legal holds, read-only support access grants to Selvara support, and the vendor rules (the reassessment cadence by vendor tier and how many people a Critical vendor's onboarding takes). Granting admin, owner or Billing admin, shortening a retention period, releasing a legal hold and lowering the number of people a Critical vendor's onboarding takes need a second company admin. In production only the Company Admin opens it; the server checks the role on every request.
 
 ## 2. Key objects and fields
 
@@ -107,6 +107,8 @@ stateDiagram-v2
     state "Legal hold, none" as s20
     state "Legal hold, Held" as s21
     state "Legal hold, Released" as s22
+    state "Critical vendor onboarding, N people" as s23
+    state "fewer people" as s24
     [*] --> s0 : Ask to join (signed out, with the company code) (a person who is not platform staff)
     s0 --> s8 : Approve or reject request to join (reason of 10+ characters) (a Company Admin other than the applicant)
     [*] --> s9 : Invite (a Company Admin, for admin, owner or Billing admin only aft…)
@@ -120,6 +122,7 @@ stateDiagram-v2
     s18 --> s19 : Revoke now (any Company Admin)
     s20 --> s21 : Place legal hold (reason) (any Company Admin)
     s21 --> s22 : Approve the team-hold request (a Company Admin who is neither the requester nor the admin…)
+    s23 --> s24 : Approve the vendor.settings.critical-approvers request (a Company Admin who is not the requester)
 ```
 
 | From | To | Action | Who can do it |
@@ -137,6 +140,7 @@ stateDiagram-v2
 | Support grant: Live | Support grant: Revoked | Revoke now | any Company Admin |
 | Legal hold: none | Legal hold: Held | Place legal hold (reason) | any Company Admin |
 | Legal hold: Held | Legal hold: Released | Approve the team-hold request | a Company Admin who is neither the requester nor the admin who placed the hold |
+| Critical vendor onboarding: N people | fewer people | Approve the vendor.settings.critical-approvers request | a Company Admin who is not the requester |
 
 ## 4. Step-by-step workflow
 
@@ -147,6 +151,7 @@ stateDiagram-v2
 5. **Company Admin** changes a member between analyst, employee, auditor and vendor, or from Billing admin to one of them → applied at once (never their own role) and audited. A change that gives admin, owner or Billing admin, or takes away admin or owner → a team-role request → **a different Company Admin** (not the member) approves within 72 hours → applied and audited.
 6. **Company Admin** sets the lockout preset, the email domains, a longer retention period or a legal hold → applied at once and audited; a shorter period or a hold release becomes a request for another admin.
 7. **Company Admin** gives Selvara support a read-only grant (reason, 1 to 8 hours) → **Platform Super Admin or Support** opens a support session in the Admin Console (reason, ticket, at most 60 minutes) and reads members, the lockout preset and the audit log → every start, view and end is in the company's audit log → any Company Admin can revoke the grant, which ends the session at once.
+8. **Company Admin** sets the vendor rules in Team & Rules › Vendor rules: the reassessment cadence by tier (whole months 1 to 60, a higher tier never longer than a lower one; applied at once and audited) and how many people a Critical vendor's onboarding takes (2 to 5, default 3; raising applies at once, lowering becomes a request a different **Company Admin** approves with a reason).
 
 ## 5. Permissions
 
@@ -193,6 +198,8 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Decide a flagged export: allow once, refuse, block the person or the company (Export permissions) * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Phase 3c-1c (owner decision 1): an export holding a secret-looking value is refused and flagged (export-flag record, export.secret.flagged, a notice and a My Work decision for every other company admin; never the value). A company admin other than the person who asked decides, never their own flag: allow once (the same dataset and filters, once within 24 hours, values included; export.secret.allowed, export.secret.used), refuse, block this person or block for the whole company (their or everyone's flagged exports then refused at once). |
 | Lift a block on flagged exports (Export permissions) * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Phase 3c-1c: a request (export.secret.unblock, 72 hours, a reason, one per block) a different company admin approves; never the requester, an owner or the blocked person; applied only on approval (export.secret.unblocked, the blocks before and after). Nobody asks to lift a block on their own exports. |
 | Set the policy approval window (Policy approvals) * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). · Company Admin: Whole hours from 24 to 336 (the screen offers 24 h, 48 h, 72 h, 7 days, 14 days). A shorter window applies at once; a longer one needs a reason and a different company admin's approval (policy.window.lengthen, 72 hours), never the requester's, one request at a time. Applies to policy approval requests opened from then on. · Control, Policy & Risk Owner: Refused (403): only a company admin reads or changes it. |
+| Set the reassessment cadence by vendor tier (Vendor rules) * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). · Company Admin: Whole months from 1 to 60 for each of Critical, High, Medium and Low; a higher tier never longer than a lower one; applied at once to the review dates set from then on (dates already set stay); audited with each tier before and after. Default 6, 12, 24 and 36. · Control, Policy & Risk Owner: Reads the cadence through the Third Parties data (a vendor's review date); only a company admin changes it. |
+| Change how many people a Critical vendor's onboarding takes (Vendor rules) * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). · Company Admin: 2 to 5 people, default 3 (the initiator and two other approvers). Raising applies at once (vendor.settings.critical_approvers.raised). Lowering needs a reason of 10+ characters and becomes a request a different company admin approves (vendor.settings.critical-approvers, 72 h); the requester never approves; when lowered, the initiator counts as the first approver. A Critical request already open keeps its number. |
 
 ## 6. Approval and segregation of duties
 
@@ -203,6 +210,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 - Any change that gives or takes away admin or owner needs a second admin (not the requester, not the member), since v0.4.6. Before, a demotion applied at once, and the demoted person could then be offboarded by one admin (GAP-063, fixed).
 - Only the requester withdraws a pending request.
 - Policy approval window (owner decision 2026-12-06, evening): only a Company Admin changes it; a shorter window applies at once; a longer one is a four-eyes request (policy.window.lengthen) a different Company Admin approves with a reason, never the requester, one at a time, refused when no other Company Admin exists.
+- Lowering the number of people a Critical vendor's onboarding takes (vendor.settings.critical-approvers, owner decision of 2026-12-06): a different Company Admin approves, never the requester; a reason of 10+ characters; 72 hours; one pending at a time; refused when no other Company Admin exists. A Critical request already open keeps the number it started with. Raising it and changing the reassessment cadence apply at once and are audited.
 - Billing admin (owner decision 2026-12-06): granting it, by invitation or by role change, needs a second, different Company Admin (the requester and the member never approve; an owner, analyst or Billing admin cannot open Team). Taking it away follows the role given: to admin or owner with a second admin, to any other role at once. A Billing admin approves nothing, anywhere.
 
 ## 7. Delete and retention
@@ -242,6 +250,9 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | uploads.limit.changed | a company admin changes the company's upload size limit (Team & Rules &gt; Uploads) | actor, time, the limit before and after (for example 4 MB to 2 MB), category Security |
 | member.invitation.expired | an invitation past its 72 hours, when Team & Rules reads the requests or invitations (production) | actor System (no actor id, address system), email, role, invitation id |
 | policy.settings.window.changed | a company admin shortens the policy approval window, or a second company admin approves a longer one (Team & Rules &gt; Policy approvals) | actor, time, the window before and after (for example 24 hours to 7 days) as changes (policyApprovalWindowH), who asked and approved and the reason, category Policy; the request is approval.policy.window.lengthen.requested / approved / rejected / withdrawn / expired |
+| vendor.settings.cadence.changed | a company admin changes the reassessment cadence by vendor tier (Team & Rules &gt; Vendor rules) | actor, time, each tier that changed before and after (months), the settings record, category Vendor |
+| vendor.settings.critical_approvers.raised | a company admin raises the number of people a Critical vendor's onboarding takes (applied at once) | actor, time, the number before and after, category Vendor |
+| vendor.settings.critical_approvers.lowering_requested / lowered / lowering_rejected / lowering_withdrawn | a lowering is asked for, approved by a second company admin and applied, rejected, or withdrawn (with the approval.vendor.settings.critical-approvers.* entries of the four-eyes engine) | actor, time, the number before and after, the requester and the approver, the reason, the request id, category Vendor |
 
 ## 10. Edge cases
 

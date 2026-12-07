@@ -65,6 +65,7 @@ describe("prefill rules (lib/prefill.ts)", () => {
     expect(v).toEqual({ title: "Legacy VPN without MFA", l: "4", i: "5", rl: "2", ri: "2", treat: "Mitigate" });
     expect(checkValue(PREFILL_FORMS.vendor[3], "score 82 of 100")).toBe("82");
     expect(checkValue(PREFILL_FORMS.vendor[3], "140")).toBeNull();
-    expect(checkValues(PREFILL_FORMS.vendor, { name: "  Acme   Cloud ", tier: "high", other: "x" })).toEqual({ name: "Acme Cloud" });
+    expect(checkValues(PREFILL_FORMS.vendor, { name: "  Acme   Cloud ", tier: "high", other: "x" })).toEqual({ name: "Acme Cloud", tier: "High" });
+    expect(checkValues(PREFILL_FORMS.vendor, { tier: "severe" })).toEqual({});
   });
 });

@@ -1,17 +1,27 @@
-/* Third-party (vendor) helpers ported from the prototype (source lines 3246-3325). */
+/* Third-party (vendor) helpers ported from the prototype (source lines 3246-3325). Owner decisions of 2026-12-06: four tiers, and the
+   reassessment cadence by tier is the company's setting (Team & Rules › Vendor rules; services/vendorSettings.ts, lib/vendorPolicy.ts). */
 import { DATA } from "@/lib/data";
 import { appStore } from "@/lib/store";
 import { hasRole } from "@/lib/sod";
 import { API_ON } from "@/lib/rbac";
+import { VENDOR_TIER_LIST, monthsFor, tierWeight } from "@/lib/vendorPolicy";
+import { vendorRules } from "@/services/vendorSettings";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-export const VENDOR_TIERS = ["Critical", "Medium", "Low"];
-/** GAP-048: production collects no monitoring signals for any vendor, so its Critical cadence says annual review only; the demonstration
- *  shows synthetic signals and keeps the longer wording. */
+export const VENDOR_TIERS: string[] = [...VENDOR_TIER_LIST];
+/** GAP-048: production collects no monitoring signals for any vendor, so its cadence says the review only; the demonstration shows synthetic
+ *  signals for Critical vendors and says so. */
 export const MONITORING_ON = !API_ON;
-export const TIER_CADENCE: Record<string, string> = { Critical: MONITORING_ON ? "Annual review + continuous monitoring" : "Annual review", Medium: "Reassessment every 2 years", Low: "Reassessment every 3 years or on material change" };
-export const TIER_WINDOW: Record<string, string> = { Critical: "Due in 12 months", Medium: "Due in 24 months", Low: "Due in 36 months" };
-export const TIER_TONE: Record<string, string> = { Critical: "bad", Medium: "warn", Low: "good" };
+const monthsText = (n: number) => `${n} month${n === 1 ? "" : "s"}`;
+/** The months between reviews for a tier under the company's cadence as it is now. */
+export const tierMonths = (tier: string) => monthsFor(vendorRules.get().cadence, tier);
+/** "Reassessment every 6 months + continuous monitoring" (the company's cadence). */
+export const tierCadence = (tier: string) => `Reassessment every ${monthsText(tierMonths(tier))}${tier === "Critical" && MONITORING_ON ? " + continuous monitoring" : ""}`;
+/** The demonstration's review window for a tier: "Due in 6 months" (the company's cadence). */
+export const tierWindow = (tier: string) => `Due in ${monthsText(tierMonths(tier))}`;
+export const TIER_TONE: Record<string, string> = { Critical: "bad", High: "warn", Medium: "warn", Low: "good" };
+/** A tier's 6.G3 weight (Critical 4, High 3, Medium 2, Low 1): Critical and High vendors are the important ones. */
+export const highTier = (tier: unknown) => tierWeight(tier) >= 3;
 export const REASSESS_OUTCOMES = ["Approved, continue", "Approved with conditions", "Escalate, remediation required"];
 export const FINDING_SEVS = ["High", "Medium", "Low"];
 
@@ -38,8 +48,8 @@ export function vInit(v: any) {
     v.id = id;
   }
   if (!v.reassessments) v.reassessments = [];
-  if (!v.certs) v.certs = v.tier === "Critical" ? [{ type: "SOC 2 Type II", expires: "30 Jun 2027", status: "Valid" }, { type: "ISO 27001", expires: "14 Mar 2027", status: "Valid" }] : v.tier === "Medium" ? [{ type: "ISO 27001", expires: "20 Nov 2026", status: "Expiring" }] : [];
-  if (!v.findings) v.findings = v.score < 75 ? [{ id: "VF-" + v.id.slice(2, 5), title: v.tier === "Critical" ? "No recent independent pen-test on file" : "DPA not countersigned", sev: v.score < 65 ? "High" : "Medium", status: "Open" }] : [];
+  if (!v.certs) v.certs = highTier(v.tier) ? [{ type: "SOC 2 Type II", expires: "30 Jun 2027", status: "Valid" }, { type: "ISO 27001", expires: "14 Mar 2027", status: "Valid" }] : v.tier === "Medium" ? [{ type: "ISO 27001", expires: "20 Nov 2026", status: "Expiring" }] : [];
+  if (!v.findings) v.findings = v.score < 75 ? [{ id: "VF-" + v.id.slice(2, 5), title: highTier(v.tier) ? "No recent independent pen-test on file" : "DPA not countersigned", sev: v.score < 65 ? "High" : "Medium", status: "Open" }] : [];
   if (!v.monitoring) v.monitoring = v.tier === "Critical" ? [{ at: "Today", signal: "TLS certificate renewed", level: "Info" }, { at: "3d ago", signal: "New sub-processor disclosed", level: "Review" }] : [];
   if (!v.gate) v.gate = v.status === "Needs evidence" ? "Pending" : "Approved";
   if (!v.apps) v.apps = v.tier !== "Low" ? [{ name: v.name + " connector", users: 12, sanctioned: true }] : [{ name: v.name + " (shadow)", users: 3, sanctioned: false }];

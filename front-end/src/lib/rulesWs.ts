@@ -563,8 +563,8 @@ export const reportDomainBlock = (role: string) => (role === "admin" ? null : "O
 export const heldRecipientsOf = (s: { recip: string; external?: boolean }, verified: Set<string>): string[] => (s.external ? [] : externalRecipientsOf(s.recip, verified));
 
 /* ---------- vendors, questionnaires, trust, commitments (group 4) ---------- */
-export const VENDOR_TIER_LIST = ["Critical", "Medium", "Low"] as const;
-export const VENDOR_TIER_MONTHS: Record<string, number> = { Critical: 12, Medium: 24, Low: 36 };
+/** Owner decision of 2026-12-06 (item 12): four tiers, with High. The tiers, their weights and the reassessment cadence live in lib/vendorPolicy.ts. */
+export { VENDOR_TIER_LIST } from "./vendorPolicy";
 export const VENDOR_OUTCOMES = ["Approved, continue", "Approved with conditions", "Escalate, remediation required"] as const;
 export const VENDOR_FINDING_SEVS = ["High", "Medium", "Low"] as const;
 export const VENDOR_CRITICAL_TTL_H = 72;
@@ -610,7 +610,7 @@ export const assistantDecideBlock = (role: string, what: string): string | null 
 
 /** Four-eyes kinds the server owns in production: the browser's engine shows them but never decides or applies them there. */
 export const SERVER_KINDS = ["control.exception", "evidence.delete", "policy.emergency", "policy.approve", "mfa-reset-member", "offboard", "access-request", "risk.board-evidence", "risk.import", "issue.close", "report.distribution",
-  "vendor.request.critical", "vendor.gate", "vendor.tier", "vendor.waiver", "vendor.portal.mfa-reset", "trust.publish", "trust.public-page", "trust.section-controls", "q.send",
+  "vendor.request.critical", "vendor.gate", "vendor.tier", "vendor.waiver", "vendor.portal.mfa-reset", "vendor.settings.critical-approvers", "trust.publish", "trust.public-page", "trust.section-controls", "q.send",
   "ai.guardrail", "ai.archive", "ai.enable", "ai.mask", "assistant.agent.enable", "assistant.agent.autonomy", "assistant.agent.recertify", "assistant.mcp.grant", "api.key", "api.webhook", "integration.connect", /* WS3 */ "export.permission.widen", /* phase 3c-1 */ "export.stepup.relax", /* phase 3c-1c */ "export.secret.unblock", /* GAP-072 */ "ropa.version", "ropa.retire", /* the policy approval window */ "policy.window.lengthen"];
 /** GAP-028/GAP-045 (Low batch 4b): the owner path from My Work is for an owner whose role cannot open the module; anyone who can open it
  *  updates the record there, with that module's rules. */
