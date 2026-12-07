@@ -16,6 +16,7 @@ import { httpsNet, type Net } from "./integrations/net";
 import type { PRec, PTx } from "./platstore";
 import { WsRefused } from "./ws/store";
 import { CLOSURE_KIND } from "./closing";
+import { addOnName, isAddOn } from "@/lib/vendorQuestions";
 
 export const DAY = 86_400_000;
 export const FINANCE_DUAL_USD_CENTS = 100_000; // above USD 1,000 a second super admin approves (SOD_MATRIX, finance)
@@ -24,8 +25,11 @@ export const METHODS = ["Invoice and bank transfer", "Card (Stripe)"];
 export const DUE_DAYS = 30;
 
 /* ---------------- price list ---------------- */
-export interface PriceList { version: number; plans: Record<string, { monthly: number; seats: number }>; at: number; by: string }
-export const REFERENCE_PRICES: PriceList = { version: 1, at: 0, by: "Reference catalogue", plans: Object.fromEntries(Object.entries((plans as unknown as { PLANS: Record<string, { price: number; seats: number }> }).PLANS).map(([k, v]) => [k, { monthly: Math.round(v.price * 100), seats: v.seats }])) };
+export interface PriceList {
+  version: number; plans: Record<string, { monthly: number; seats: number }>; at: number; by: string;
+  /** Add-ons by id (lib/vendorQuestions.ts ADDONS), monthly in USD cents; an add-on without a price cannot be turned on. */ addOns?: Record<string, { monthly: number }>;
+}
+export const REFERENCE_PRICES: PriceList = { version: 1, at: 0, by: "Reference catalogue", addOns: {}, plans: Object.fromEntries(Object.entries((plans as unknown as { PLANS: Record<string, { price: number; seats: number }> }).PLANS).map(([k, v]) => [k, { monthly: Math.round(v.price * 100), seats: v.seats }])) };
 export async function priceList(t: PTx): Promise<PRec<PriceList> | { id: string; tenantId: null; data: PriceList; version: 0 }> {
   return (await t.get<PriceList>("billing-price", "current")) ?? { id: "current", tenantId: null, data: REFERENCE_PRICES, version: 0 };
 }
@@ -95,6 +99,7 @@ export function judge(cur: Rate, f: FeedResult, now: number): { apply: number | 
 export interface Account {
   tenantId: string; ref: string; company: string; plan: string; cycle: string; currency: string; country: string; contact: { name: string; email: string }; address: string; method: string;
   status: "Active" | "Trial"; trialEnds?: string; nextPeriod: string; pendingPlan?: { plan: string; requestedBy: string; at: number; source: string }; createdBy: string; at: number;
+  /** The add-ons turned on for the company (ids from lib/vendorQuestions.ts ADDONS), billed on its invoices issued from then on. */ addOns?: string[];
 }
 export interface Invoice {
   id: string; tenantId: string; ref: string; company: string; from: string; to: string; issuedAt: number; dueAt: number; currency: string;
@@ -135,16 +140,22 @@ export async function issueFor(t: PTx, acc: PRec<Account>, upTo: string, by: str
   if (a.nextPeriod > upTo) return { skipped: "not due yet" };
   const prices = (await priceList(t)).data; const plan = a.pendingPlan?.plan && prices.plans[a.pendingPlan.plan] ? a.pendingPlan.plan : a.plan;
   const p = prices.plans[plan]; if (!p) return { skipped: `plan ${plan} has no price` };
+  // every add-on turned on is billed; one without a price stops the invoice rather than leave it out (a person sets the price)
+  const addOns = (Array.isArray(a.addOns) ? a.addOns : []).filter(isAddOn);
+  const unpriced = addOns.find((id) => !(Number.isFinite(prices.addOns?.[id]?.monthly) && prices.addOns![id].monthly >= 0)); if (unpriced) return { skipped: `add-on ${addOnName(unpriced)} has no price` };
   const months = CYCLES[a.cycle] ?? 1; const rate = await appliedRate(t, a.currency);
   if (!rate) return { skipped: `no applied exchange rate for ${a.currency}` };
   const tax = (await ratesOf(t)).all.find((x) => x.code === a.country);
   if (!tax) return { skipped: `no tax rule for country ${a.country}` };
-  const unit = Math.round(p.monthly * rate); const subtotal = unit * months; const taxMinor = Math.round((subtotal * tax.taxRate) / 100);
   const from = a.nextPeriod; const to = dayBefore(addMonths(from, months));
+  const unit = Math.round(p.monthly * rate);
+  const lines: Invoice["lines"] = [{ text: `${plan} plan, ${a.cycle.toLowerCase()} (${from} to ${to})`, qty: months, unit, amount: unit * months },
+    ...addOns.map((id) => { const u = Math.round(prices.addOns![id].monthly * rate); return { text: `${addOnName(id)} add-on, ${a.cycle.toLowerCase()} (${from} to ${to})`, qty: months, unit: u, amount: u * months }; })];
+  const subtotal = lines.reduce((n, l) => n + l.amount, 0); const taxMinor = Math.round((subtotal * tax.taxRate) / 100);
   const year = from.slice(0, 4); const id = `INV-${year}-${String(await t.next(`invoice-${year}`, 0)).padStart(5, "0")}`;
   const inv: Invoice = {
     id, tenantId: a.tenantId, ref: a.ref, company: a.company, from, to, issuedAt: t.now, dueAt: t.now + DUE_DAYS * DAY, currency: a.currency,
-    lines: [{ text: `${plan} plan, ${a.cycle.toLowerCase()} (${from} to ${to})`, qty: months, unit, amount: subtotal }], subtotal, taxType: tax.taxType, taxRate: tax.taxRate, tax: taxMinor, total: subtotal + taxMinor,
+    lines, subtotal, taxType: tax.taxType, taxRate: tax.taxRate, tax: taxMinor, total: subtotal + taxMinor,
     rate: { perUsd: rate, source: a.currency === "USD" ? "Base currency" : "Applied rate", lockedAt: t.now }, status: "Open", paid: 0, credited: 0, refunded: 0, writtenOff: 0, providerPaid: 0,
   };
   await t.insert("billing-invoice", id, a.tenantId, inv);

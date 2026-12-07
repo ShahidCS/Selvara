@@ -28,6 +28,7 @@ import { applyCancelClose, applyClose, CANCEL_CLOSE_KIND, CLOSE_KIND, EXPORT_WIN
 import { recordRanOut, sweepPlatform } from "./expiry";
 import { removePasskeysOnReset, resetKeepsPasskeys } from "./mfaReset";
 import { EXPORT_GRANT, EXPORT_KIND, type ExportGrant } from "./adminlog";
+import { addOnName, addOnOn, isAddOn } from "@/lib/vendorQuestions";
 
 type H = (d: Deps, r: Req) => Promise<Res>;
 export interface Admin8Helpers { signed: (h: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => H; entry: (d: Deps, r: Req, p: Ctx["p"], a: Ctx["a"], action: string, target: string) => AuditRow }
@@ -36,6 +37,7 @@ const err = (status: number, error: string): Res => ({ status, body: { error } }
 const s = (v: unknown, max = 300) => scalarText(v).slice(0, max).trim();
 const TICKET = /^[A-Z]{2,6}-\d{1,6}$/; const HOUR = 3600_000; const MIN_REASON = 15;
 const ELEVATE = "Elevate to make changes.";
+const addOnText = (a: PriceList["addOns"]) => (a && Object.keys(a).length ? `; add-ons: ${Object.entries(a).map(([k, v]) => `${addOnName(k)} ${money(v.monthly, "USD")}/month`).join(", ")}` : "");
 const FINANCE_TITLE: Record<FinanceKind, string> = { credit: "Credit", refund: "Refund", markpaid: "Mark paid", writeoff: "Write off", void: "Void" };
 export const MFA_CHECKS = ["call-back", "sponsor", "id"]; export const MFA_REASONS = ["Lost or replaced phone", "Authenticator app removed", "Security key lost", "Locked out after device reset"];
 const pstoreOf = (d: Deps): PlatStore => closurePstore(d);
@@ -97,9 +99,11 @@ export async function applyGroup8(d: Deps, q: Tx | null, a: ApprovalRow, approve
     });
   } else if (a.kind === "billing.pricing") {
     await within(d, q, decider, async (t) => {
-      const cur = await priceList(t); const next: PriceList = { version: cur.data.version + 1, plans: p.plans as PriceList["plans"], at: t.now, by };
+      // add-on prices: those in the request, or (a request without them) the ones in force when it is applied
+      const cur = await priceList(t); const addOns = (p.addOns as PriceList["addOns"] | undefined) ?? cur.data.addOns ?? {};
+      const next: PriceList = { version: cur.data.version + 1, plans: p.plans as PriceList["plans"], addOns, at: t.now, by };
       if (cur.version === 0) await t.insert("billing-price", "current", null, next); else await t.update("billing-price", "current", next, cur.version);
-      await t.audit("pricing.updated", `version ${next.version}: ${Object.entries(next.plans).map(([k, v]) => `${k} ${money(v.monthly, "USD")}/month, ${v.seats} seats`).join("; ")}; reason: ${p.reason}; ticket ${p.ticket}; ${by}`);
+      await t.audit("pricing.updated", `version ${next.version}: ${Object.entries(next.plans).map(([k, v]) => `${k} ${money(v.monthly, "USD")}/month, ${v.seats} seats`).join("; ")}${addOnText(addOns)}; reason: ${p.reason}; ticket ${p.ticket}; ${by}`);
     });
   } else if (a.kind === "rates.release" || a.kind === "rates.override") {
     await within(d, q, decider, async (t) => {
@@ -223,7 +227,19 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
       plans[name] = { monthly, seats };
     }
     if (!Object.keys(plans).length) return err(400, "Give at least one plan.");
-    return request(d, r, c, "billing.pricing", "price-list", `Change the price list: ${Object.entries(plans).map(([k, v]) => `${k} ${money(v.monthly, "USD")}/month`).join(", ")}`, { plans, reason: m.reason, ticket: m.ticket });
+    // add-on prices (lib/vendorQuestions.ts ADDONS): only known add-ons; left out, the ones in force are kept when the change is applied
+    let addOns: PriceList["addOns"] | undefined;
+    if (r.body.addOns !== undefined) {
+      if (!r.body.addOns || typeof r.body.addOns !== "object" || Array.isArray(r.body.addOns)) return err(400, "Give the add-on prices as a list by add-on.");
+      addOns = {};
+      for (const [k, v] of Object.entries(r.body.addOns as Record<string, { monthly?: unknown }>).slice(0, 10)) {
+        const monthly = Math.round(Number(v?.monthly) * 100);
+        if (!isAddOn(k)) return err(400, "Unknown add-on.");
+        if (!(monthly >= 0 && monthly <= 1e8)) return err(400, "Each add-on needs a monthly price (0 to 1,000,000).");
+        addOns[k] = { monthly };
+      }
+    }
+    return request(d, r, c, "billing.pricing", "price-list", `Change the price list: ${Object.entries(plans).map(([k, v]) => `${k} ${money(v.monthly, "USD")}/month`).join(", ")}${addOns ? addOnText(addOns) : ""}`, { plans, ...(addOns ? { addOns } : {}), reason: m.reason, ticket: m.ticket });
   });
   /** Issues every invoice due up to a day (each account's next period), locking today's rates and tax. */
   const issue = elevated(async (d, r, c) => {
@@ -294,6 +310,34 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
       rec.data.checkout = { id: ses.id, url: ses.url, at: t.now }; await t.update("billing-invoice", rec.id, rec.data, rec.version);
       await t.audit("invoice.payment_link.created", `${rec.id} ${rec.data.ref}: ${money(due, rec.data.currency)} (${p.mode})`, "Billing", rec.data.tenantId);
       return ok({ url: ses.url });
+    });
+  });
+  /** Turns a paid add-on on or off for one company (owner decision 2026-12-06, DECISIONS evening item 10): one elevated super admin, with a
+   *  reason and a ticket, in the platform's log and the company's own. On needs the company's billing account, an Active company and a
+   *  price for the add-on on the price list in force (no price, no add-on: deny by default); it is billed from the next invoice. Off stops
+   *  it from the next invoice; what the add-on made stays (custom vendor questions are kept and stop being added to new questionnaires). */
+  const addOnSwitch = elevated(async (d, r, c) => {
+    const action = r.path[5]; if (action !== "on" && action !== "off") return err(404, "Not found.");
+    const addOn = s(r.body.addOn, 40); if (!isAddOn(addOn)) return err(400, "Choose an add-on.");
+    const m = meta(r); if (m.bad) return err(400, m.bad);
+    const tenantId = s(r.path[3], 40); const statusOf = await companyStatuses(d, c);
+    return pstoreOf(d).tx(actorOf(c, r), d.now(), async (t) => {
+      const rec = await t.get<Account>("billing-account", tenantId); if (!rec) return err(404, "This company has no billing account yet. Set it up first.");
+      const a = rec.data; const on = addOnOn(a, addOn);
+      if (action === "on" && on) return err(409, `${addOnName(addOn)} is already on for ${a.ref}.`);
+      if (action === "off" && !on) return err(409, `${addOnName(addOn)} is not on for ${a.ref}.`);
+      let price = "";
+      if (action === "on") {
+        if (statusOf.get(tenantId) !== "Active") return err(409, "Add-ons can be turned on only for an active company.");
+        const p = (await priceList(t)).data.addOns?.[addOn];
+        if (!p || !Number.isFinite(p.monthly) || p.monthly < 0) return err(409, `${addOnName(addOn)} has no price on the price list. Set its price first (a second elevated super admin approves it).`);
+        price = `, ${money(p.monthly, "USD")}/month from the next invoice`;
+      }
+      const list = (Array.isArray(a.addOns) ? a.addOns : []).filter((x) => x !== addOn);
+      const next: Account = { ...a, addOns: action === "on" ? [...list, addOn] : list };
+      await t.update("billing-account", rec.id, next, rec.version);
+      await t.audit(action === "on" ? "billing.addon.enabled" : "billing.addon.disabled", `${a.ref}: ${addOnName(addOn)} turned ${action}${price}; reason: ${m.reason}; ticket ${m.ticket}`, "Billing", tenantId);
+      return ok(next);
     });
   });
   /** A company admin asked for another plan from the next period: accepted (it applies at the next invoice) or declined. */
@@ -492,6 +536,7 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
   return {
     "GET admin/billing": billingData, "POST admin/billing/accounts": accountSave, "POST admin/billing/pricing": pricing, "POST admin/billing/issue": issue,
     "POST admin/billing/invoices/:id/:action": finance, "POST admin/billing/invoices/:id/payment-link/create": payLink, "POST admin/billing/invoices/:id/email/send": sendInvoice, "POST admin/billing/plan-requests/:id/:decision": planDecide,
+    "POST admin/billing/accounts/:id/add-ons/:action": addOnSwitch,
     "GET admin/rates": ratesData, "POST admin/rates/refresh": refresh, "POST admin/rates/:code/:action": rateAction,
     "GET admin/mfa": mfaData, "POST admin/mfa/requests": mfaRequest, "POST admin/mfa/requests/:id/withdraw": mfaWithdraw,
     "GET admin/security/blocks": blocks, "POST admin/security/blocks/:ip/lift": lift,
