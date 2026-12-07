@@ -1119,7 +1119,7 @@
       ],
       "risk": "L",
       "recommendation": "Decided (owner, batch 4): a narrow owner path from My Work for items they own when their role cannot open the module: progress notes, their own treatment actions marked done, and an issue's closure proposed (verified by someone else). Closing, approving and everything else stay with roles that open the module.",
-      "fixed": "Unreleased (Low batch 4b: owners update what they own from My Work)"
+      "fixed": "v0.4.18 (#233)"
     },
     {
       "id": "GAP-029",

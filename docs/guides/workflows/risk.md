@@ -286,11 +286,11 @@ From the [gap report](../../rbac-gap-report.md):
 | ID | Risk | Status | Finding |
 |---|---|---|---|
 | GAP-030 | Medium | Fixed in v0.4.9 (#171) | Edits after approval keep the risk 'Approved' |
-| GAP-031 | Low | Fixed in Unreleased (Low batch 5a: risk acceptance, Expired status, named recorder, Accept only through the workflow) | A new risk can be created with treatment 'Accept' and no acceptance |
+| GAP-031 | Low | Fixed in v0.4.18 (#234) | A new risk can be created with treatment 'Accept' and no acceptance |
 | GAP-032 | Medium | Fixed in v0.4.9 (#170) | 'Export selected' bypasses the audited register export |
-| GAP-033 | Low | Fixed in Unreleased (Low batch 5a: risk acceptance, Expired status, named recorder, Accept only through the workflow) | An expired acceptance leaves the risk 'Accepted' |
-| GAP-034 | Low | Fixed in Unreleased (Low batch 5a: risk acceptance, Expired status, named recorder, Accept only through the workflow) | Recorded accepting authority is a free label |
-| GAP-035 | Low | Fixed in Unreleased (Low batch 4a: import owners need a role that can work on risks) | Import assigns owners without the role check used elsewhere |
+| GAP-033 | Low | Fixed in v0.4.18 (#234) | An expired acceptance leaves the risk 'Accepted' |
+| GAP-034 | Low | Fixed in v0.4.18 (#234) | Recorded accepting authority is a free label |
+| GAP-035 | Low | Fixed in v0.4.18 (#232) | Import assigns owners without the role check used elsewhere |
 | GAP-036 | Low | Fixed in v0.4.17 (#223) | SOD matrix names analyst/admin as importers; owners can import too |
 | GAP-094 | High | Fixed in v0.4.12 (#197, #198) | A risk import updated risks past the first 5,000 without the second admin |
 | GAP-095 | Medium | Fixed in v0.4.12 (#197, #198) | A pending Board acceptance was cancelled when 200 newer requests existed |

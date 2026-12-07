@@ -873,7 +873,7 @@
       ],
       "risk": "L",
       "recommendation": "Done: audit_redact_person (0031) rewrites an entry the person acted in, and otherwise only entries of the companies they belonged to or were invited to, and of the platform log, that name them as a whole word; each log with redacted entries gets a privacy.audit.redacted entry listing their numbers.",
-      "fixed": "Unreleased (Low batch 8: a new first admin for a company left without one; support sessions never read workspace records; redaction stays in the person's companies)"
+      "fixed": "v0.4.18 (#240)"
     },
     {
       "id": "GAP-071",

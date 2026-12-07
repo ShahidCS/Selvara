@@ -1010,7 +1010,7 @@
       ],
       "risk": "L",
       "recommendation": "Include the live elevation's ticket in the auth.ip.unblocked entry.",
-      "fixed": "Unreleased (Low batch 3a: what runs out is recorded, and vendor views and drafts are audited)"
+      "fixed": "v0.4.18 (#229)"
     },
     {
       "id": "GAP-088",

@@ -1560,7 +1560,7 @@
       ],
       "risk": "L",
       "recommendation": "Decided (owner, batch 5): treatment Accept is set only by recording an acceptance. Add risk refuses it (400, \"Accept is recorded through the acceptance workflow\"), the form no longer offers it, and an import never sets it (new rows start Mitigate; an update keeps the treatment and notes the request in the risk's history).",
-      "fixed": "Unreleased (Low batch 5a: risk acceptance, Expired status, named recorder, Accept only through the workflow)"
+      "fixed": "v0.4.18 (#234)"
     },
     {
       "id": "GAP-032",
@@ -1642,7 +1642,7 @@
       ],
       "risk": "L",
       "recommendation": "Decided (owner, batch 5): an Expired state everywhere status is shown. It counts as open; the risk is accepted again (the expired acceptance kept as invalidated) or reopened, and is not submitted or closed as it stands.",
-      "fixed": "Unreleased (Low batch 5a: risk acceptance, Expired status, named recorder, Accept only through the workflow)"
+      "fixed": "v0.4.18 (#234)"
     },
     {
       "id": "GAP-034",
@@ -1673,7 +1673,7 @@
       ],
       "risk": "L",
       "recommendation": "Decided (owner, batch 5): record and show the recorder's name and app role (for example \"Jane Doe, Company Admin\"). The limits stay (an analyst records up to a Medium residual, an Owner or admin up to High); the ladder title (Department head, CISO) appears only as what the band requires.",
-      "fixed": "Unreleased (Low batch 5a: risk acceptance, Expired status, named recorder, Accept only through the workflow)"
+      "fixed": "v0.4.18 (#234)"
     },
     {
       "id": "GAP-035",
@@ -1699,7 +1699,7 @@
       ],
       "risk": "L",
       "recommendation": "Apply workOwner's role rule to import owners.",
-      "fixed": "Unreleased (Low batch 4a: import owners need a role that can work on risks)"
+      "fixed": "v0.4.18 (#232)"
     },
     {
       "id": "GAP-036",

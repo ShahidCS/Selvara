@@ -13,7 +13,7 @@
 | Node.js used by CI, builds and releases | 22 |
 | CI runner image | `ubuntu-latest` |
 | Package manager | npm (`package-lock.json`; installs use `--ignore-scripts`) |
-| Application name / version | `selvara-front-end` 0.4.17 (private, not published) |
+| Application name / version | `selvara-front-end` 0.4.18 (private, not published) |
 | TypeScript `strict` | **off** (`front-end/tsconfig.json`); `noImplicitAny`: off |
 | TypeScript target / module resolution | `es2020` / `bundler` |
 | Browser support (`browserslist`) | `last 2 Chrome versions`, `last 2 Edge versions`, `last 2 Firefox versions`, `last 2 Safari versions`, `last 2 iOS versions` |
@@ -27,7 +27,7 @@
 | `@supabase/supabase-js` | Server-side client for Supabase Auth (and the sign-in tables), used only by the authentication API in src/server (never shipped to the browser) | `2.119.2` | `2.119.2` |
 | `jpeg-js` | Decodes and encodes uploaded JPEG pictures again on the server, dropping EXIF and other metadata (src/server/upload/image.ts; pure JavaScript, pinned; CONTROLS DATA-09) | `0.4.4` | `0.4.4` |
 | `next` | Web framework: Pages Router, server rendering, build and dev server | `^16.4.6` | `16.4.6` |
-| `pdfjs-dist` | Renders PDF attachments in the browser viewer (src/components/kit/PdfView.tsx) onto a canvas only: no eval, no scripting, no XFA, no annotation or form layer; the worker is served from the app's own origin (pinned, Apache-2.0; CONTROLS DATA-10) | `5.5.207` | `5.5.207` |
+| `pdfjs-dist` | Renders PDF attachments in the browser viewer (src/components/kit/PdfView.tsx) onto a canvas only: no eval, no scripting, no XFA, no annotation or form layer; the worker is served from the app's own origin (pinned, Apache-2.0; CONTROLS DATA-10) | `6.5.438` | `6.5.438` |
 | `pg` | Server-side Postgres driver for the module APIs, connecting as the row-level-security-bound selvara_app role (src/server/db.ts; never shipped to the browser) | `8.23.1` | `8.23.1` |
 | `pngjs` | Decodes and encodes uploaded PNG pictures and vendor logos again on the server, so only pixels are stored (src/server/upload/image.ts; pure JavaScript, pinned; CONTROLS DATA-09) | `7.0.0` | `7.0.0` |
 | `react` | UI library | `^19.3.1` | `19.3.1` |
@@ -40,20 +40,20 @@
 
 | Package | Used for | Declared | Installed |
 | --- | --- | --- | --- |
-| `@axe-core/playwright` | Runs the axe accessibility rules against rendered pages in the end-to-end suite (development only; MPL-2.0 is allowed for dev dependencies) | `4.14.0` | `4.14.0` |
+| `@axe-core/playwright` | Runs the axe accessibility rules against rendered pages in the end-to-end suite (development only; MPL-2.0 is allowed for dev dependencies) | `4.14.1` | `4.14.1` |
 | `@playwright/test` | End-to-end browser tests (Chromium) | `1.65.1` | `1.65.1` |
 | `@tailwindcss/postcss` | Runs Tailwind as a PostCSS plugin; its production optimiser also adds vendor prefixes, so autoprefixer is not used | `4.3.5` | `4.3.5` |
-| `@types/node` | Type definitions for Node.js APIs | `22.20.5` | `22.20.5` |
+| `@types/node` | Type definitions for Node.js APIs | `22.20.7` | `22.20.7` |
 | `@types/pg` | Type definitions for pg (development only) | `8.23.1` | `8.23.1` |
-| `@types/react` | Type definitions for React | `^19.3.0` | `19.3.0` |
+| `@types/react` | Type definitions for React | `^19.3.3` | `19.3.3` |
 | `@types/react-dom` | Type definitions for React DOM | `^19.3.0` | `19.3.0` |
 | `cfb` | Builds OLE compound files (doc, xls, ppt, msg samples) for the upload tests only (development only; uploads are read by the bounded reader in src/server/upload/cfb.ts) | `1.2.2` | `1.2.2` |
-| `eslint` | Linting (flat config; see the lint script for the warning limit) | `^10.15.0` | `10.15.0` |
+| `eslint` | Linting (flat config; see the lint script for the warning limit) | `^10.16.0` | `10.16.0` |
 | `eslint-config-next` | Next.js, React and React Hooks lint rules | `^16.4.6` | `16.4.6` |
-| `postcss` | CSS processing engine that the Tailwind plugin runs on | `8.5.33` | `8.5.33` |
+| `postcss` | CSS processing engine that the Tailwind plugin runs on | `8.5.34` | `8.5.34` |
 | `tailwindcss` | Utility CSS (v4), mapped to the original design tokens; utilities only, no reset (preflight is not imported) | `4.3.5` | `4.3.5` |
 | `typescript` | Type checking (tsc --noEmit); the build does not emit with it | `5.9.3` | `5.9.3` |
-| `vitest` | Unit tests | `5.1.1` | `5.1.1` |
+| `vitest` | Unit tests | `5.1.2` | `5.1.2` |
 
 ## Deploy tooling
 

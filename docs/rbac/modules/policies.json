@@ -1641,7 +1641,7 @@
       ],
       "risk": "L",
       "recommendation": "Done (batch 5b, as recommended): the count and the reminders cover only the roles that acknowledge (admin, owner, analyst, employee: the roles that open My Account). External auditors, vendor contacts and viewers are neither counted nor reminded.",
-      "fixed": "Unreleased (Low batch 5b: test result times, AI reclassification, policy acknowledgement counts)"
+      "fixed": "v0.4.18 (#235)"
     },
     {
       "id": "GAP-019",
@@ -1698,7 +1698,7 @@
       ],
       "risk": "L",
       "recommendation": "Decided (owner): a Company Admin changes the approver of an Approved version with a reason; they cannot name themselves or the author. The approval stays as given; only who publishes changes. Audited, and the new and earlier approvers are told.",
-      "fixed": "Unreleased (Low batch 6b: an admin names another approver for an approved policy, auditor access revoked without completing the engagement)"
+      "fixed": "v0.4.18 (#237)"
     },
     {
       "id": "GAP-108",

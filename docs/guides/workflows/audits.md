@@ -352,7 +352,7 @@ From the [gap report](../../rbac-gap-report.md):
 |---|---|---|---|
 | GAP-021 | Medium | Fixed in v0.4.9 (#171) | Risk register snapshots go to every auditor with live access |
 | GAP-022 | Low | Fixed in v0.4.17 (#222) | Owners download risk snapshots through Audits though Risk limits them to admins |
-| GAP-023 | Low | Fixed in Unreleased (Low batch 7a: members told of Trust Center updates in the app, findings follow their issue, library answers edited on screen) | Findings never reach Closed when remediation is done |
-| GAP-024 | Low | Fixed in Unreleased (Low batch 6b: an admin names another approver for an approved policy, auditor access revoked without completing the engagement) | Auditor access cannot be ended without completing the engagement |
+| GAP-023 | Low | Fixed in v0.4.18 (#238) | Findings never reach Closed when remediation is done |
+| GAP-024 | Low | Fixed in v0.4.18 (#237) | Auditor access cannot be ended without completing the engagement |
 | GAP-025 | Medium | Fixed in v0.4.9 (#171) | Frozen populations are a label, not a lock |
 | GAP-026 | Low | Fixed in v0.4.17 (#221) | Management buttons stay enabled on a completed engagement |

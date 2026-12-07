@@ -248,5 +248,5 @@ From the [gap report](../../rbac-gap-report.md):
 | ID | Risk | Status | Finding |
 |---|---|---|---|
 | GAP-077 | Medium | Fixed in v0.4.9 (#173) | A company can never be closed or deleted; end-of-contract deletion is not built |
-| GAP-078 | Low | Fixed in Unreleased (Low batch 8: a new first admin for a company left without one; support sessions never read workspace records; redaction stays in the person's companies) | No way to re-issue an expired first-admin invitation |
+| GAP-078 | Low | Fixed in v0.4.18 (#240, #245) | No way to re-issue an expired first-admin invitation |
 | GAP-079 | Medium | Fixed in v0.4.9 (#172) | Database lets any platform-flagged transaction write companies and platform staff without the elevation check |

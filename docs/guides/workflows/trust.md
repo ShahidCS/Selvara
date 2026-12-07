@@ -256,5 +256,5 @@ From the [gap report](../../rbac-gap-report.md):
 | ID | Risk | Status | Finding |
 |---|---|---|---|
 | GAP-061 | Medium | Fixed in v0.4.9 (#171) | Approving one request grants everything the customer account already holds |
-| GAP-062 | Low | Fixed in Unreleased (Low batch 7a: members told of Trust Center updates in the app, findings follow their issue, library answers edited on screen) | Subscribing to updates in the workspace never sends anything |
+| GAP-062 | Low | Fixed in v0.4.18 (#238) | Subscribing to updates in the workspace never sends anything |
 | GAP-113 | Low | Fixed in v0.4.15 (#207) | A Trust Center viewer's account past the first 5,000 was not found |

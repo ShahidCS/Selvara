@@ -200,6 +200,6 @@ From the [gap report](../../rbac-gap-report.md):
 | ID | Risk | Status | Finding |
 |---|---|---|---|
 | GAP-043 | Medium | Fixed in v0.4.7 (#162) | System-owner exclusion can be removed by reassigning ownership |
-| GAP-044 | Low | Fixed in Unreleased (Low batch 5b: test result times, AI reclassification, policy acknowledgement counts) | Reclassification after approval keeps the system Approved |
-| GAP-045 | Low | Fixed in Unreleased (Low batch 4b: owners update what they own from My Work) | System-owner rule is unreachable and owners need not hold a usable role |
+| GAP-044 | Low | Fixed in v0.4.18 (#235) | Reclassification after approval keeps the system Approved |
+| GAP-045 | Low | Fixed in v0.4.18 (#233) | System-owner rule is unreachable and owners need not hold a usable role |
 | GAP-046 | Low | Fixed in phase 3a (WS3) | AI inventory export is not audit-logged |

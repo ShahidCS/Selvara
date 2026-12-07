@@ -1090,7 +1090,7 @@
       ],
       "risk": "L",
       "recommendation": "Done (batch 5b, as recommended): a confirmed class that asks more of an Approved system (a heavier class, or a High tier it did not have) sends it back to In review, audited as ai.review.started and the owner told. A lighter class keeps it Approved; the guardrail is still only ever tightened.",
-      "fixed": "Unreleased (Low batch 5b: test result times, AI reclassification, policy acknowledgement counts)"
+      "fixed": "v0.4.18 (#235)"
     },
     {
       "id": "GAP-045",
@@ -1131,7 +1131,7 @@
       ],
       "risk": "L",
       "recommendation": "Decided (owner, batch 4): an AI system owner whose role cannot open AI governance edits the system's description fields and triages its signals from My Work; owners need a role that opens AI governance or My Work. Classification, assessments, reviews, guardrails and archiving stay with admins and owners.",
-      "fixed": "Unreleased (Low batch 4b: owners update what they own from My Work)"
+      "fixed": "v0.4.18 (#233)"
     },
     {
       "id": "GAP-046",

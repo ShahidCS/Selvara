@@ -225,8 +225,8 @@ From the [gap report](../../rbac-gap-report.md):
 
 | ID | Risk | Status | Finding |
 |---|---|---|---|
-| GAP-054 | Low | Fixed in Unreleased (Low batch 6a: vendor questionnaires cancelled or given another contact, clarification links sign in) | A clarification link can never start a sign-in |
+| GAP-054 | Low | Fixed in v0.4.18 (#236) | A clarification link can never start a sign-in |
 | GAP-055 | Medium | Fixed in v0.4.9 (#173) (authenticator app built); v0.4.10 (#182) (malware scanning through the owner's scanner; configuring it is a go-live item) | Vendor portal has no MFA and no malware signature scan, which its checklist requires |
-| GAP-056 | Low | Fixed in Unreleased (Low batch 3a: what runs out is recorded, and vendor views and drafts are audited) | Draft answers and views in the portal are not audit-logged |
-| GAP-057 | Low | Fixed in Unreleased (Low batch 4a: answering a vendor questionnaire needs the Vendor role) | Answer rights follow the user id, not the Vendor role |
+| GAP-056 | Low | Fixed in v0.4.18 (#229, #231) | Draft answers and views in the portal are not audit-logged |
+| GAP-057 | Low | Fixed in v0.4.18 (#232) | Answer rights follow the user id, not the Vendor role |
 | GAP-093 | Low | Fixed in v0.4.10 (#181) | An ordinary suspension leaves the vendor portal open |

@@ -1490,7 +1490,7 @@
       ],
       "risk": "L",
       "recommendation": "Decided (owner): both. An Admin or Owner cancels an open questionnaire with a reason (kept, marked Cancelled; its link stops; another can be sent), or gives it another contact before submission: another Vendor-role member, or by email a new work address that gets a new link while the earlier link stops working.",
-      "fixed": "Unreleased (Low batch 6a: vendor questionnaires cancelled or given another contact, clarification links sign in)"
+      "fixed": "v0.4.18 (#236)"
     },
     {
       "id": "GAP-048",
@@ -1542,7 +1542,7 @@
       ],
       "risk": "L",
       "recommendation": "Done: Add vendor asks whether the vendor processes customer or personal data (required, no default), and an admin or owner changes it from the vendor's page with a reason of 10+ characters, audited (vendor.data.changed, which says when the change adds the vendor to the Trust Center's sub-processor list or takes it off).",
-      "fixed": "Unreleased (Low batch 7b: whether a vendor processes customer data is asked and can be changed; company email domains verified by a second admin)"
+      "fixed": "v0.4.18 (#239)"
     },
     {
       "id": "GAP-050",

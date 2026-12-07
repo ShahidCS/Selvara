@@ -1480,7 +1480,7 @@
       ],
       "risk": "L",
       "recommendation": "Done: members who subscribe in the workspace get an in-app notice each time a document is made public (while the page shows documents), and unsubscribe on the same page. Public-page subscribers are still emailed.",
-      "fixed": "Unreleased (Low batch 7a: members told of Trust Center updates in the app, findings follow their issue, library answers edited on screen)"
+      "fixed": "v0.4.18 (#238)"
     },
     {
       "id": "GAP-113",

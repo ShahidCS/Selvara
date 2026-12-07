@@ -156,4 +156,4 @@ From the [gap report](../../rbac-gap-report.md):
 |---|---|---|---|
 | GAP-084 | Medium | Fixed in v0.4.9 (#172) | Starting an elevation asks for no passkey or other step-up |
 | GAP-085 | Medium | Open | Deputy alert and combined-role controls are not implemented |
-| GAP-086 | Low | Fixed in Unreleased (Low batch 3a: what runs out is recorded, and vendor views and drafts are audited) | An elevation that runs out is not recorded as expired |
+| GAP-086 | Low | Fixed in v0.4.18 (#229, #231) | An elevation that runs out is not recorded as expired |

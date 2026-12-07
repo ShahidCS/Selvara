@@ -203,5 +203,5 @@ From the [gap report](../../rbac-gap-report.md):
 
 | ID | Risk | Status | Finding |
 |---|---|---|---|
-| GAP-087 | Low | Fixed in Unreleased (Low batch 3a: what runs out is recorded, and vendor views and drafts are audited) | Lifting a sign-in block is logged without the elevation ticket |
+| GAP-087 | Low | Fixed in v0.4.18 (#229) | Lifting a sign-in block is logged without the elevation ticket |
 | GAP-088 | Low | Fixed in v0.4.8 (#167) | The database does not check four-eyes before erasing a person |
