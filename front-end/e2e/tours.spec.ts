@@ -102,3 +102,26 @@ test("a role group with its own tour sees it; another role sees the module's gen
   await expect(g).not.toContainText("As an external auditor");
   expect(m.errors).toEqual([]); await m.close();
 });
+
+/* Every role-group variant plays to the end as a role of its group, with no page errors. */
+const VARIANT_WALKS: [role: string, paths: string[]][] = [
+  ["analyst", ["/ws/overview", "/ws/work", "/ws/risk", "/ws/issues", "/ws/controls", "/ws/evidence"]],
+  ["employee", ["/ws/overview", "/ws/work", "/ws/policies", "/ws/access", "/ws/questionnaires"]],
+  ["auditor", ["/ws/overview", "/ws/audits", "/ws/controls", "/ws/evidence", "/ws/policies", "/ws/frameworks"]],
+  ["viewer", ["/ws/trust"]], ["vendor", ["/ws/questionnaires", "/ws/trust"]], ["billing", ["/ws/billingws", "/ws/work"]],
+  ["support", ["/admin/customers", "/admin/billing", "/admin/rates", "/admin/mfa", "/admin/adminlog", "/admin/security"]],
+];
+for (const [role, paths] of VARIANT_WALKS) {
+  test(`${role}: each of its tours plays to the end`, async ({ browser }, ti) => {
+    const s = await openAs(browser, ti, role); const p = s.page;
+    for (const path of paths) {
+      await gotoModule(p, path);
+      await p.getByRole("button", { name: "Help", exact: true }).click(); await p.getByRole("menuitem", { name: "Take the tour of this page" }).click();
+      const b = bubble(p); await expect(b, path).toBeVisible();
+      for (let k = 0; k < 12 && await b.getByRole("button", { name: /Next/ }).isVisible(); k++) await b.getByRole("button", { name: /Next/ }).click();
+      await b.getByRole("button", { name: /Done/ }).click(); await expect(b).toBeHidden();
+    }
+    expect(s.errors).toEqual([]);
+    await s.close();
+  });
+}
