@@ -17,6 +17,8 @@ import { clampText, isIsoDate } from "@/lib/security";
 import { VENDOR_REQS } from "@/lib/requests";
 import { FINDING_SEVS, REASSESS_OUTCOMES, VENDOR_TIERS, parseScore, personOnly, tierWindow, vFind, vInit } from "@/features/vendors/lib/vendors";
 import { PRESET_LABEL, approvalsNeeded, presetFor, presetQuestions, type VendorPreset, type VendorQuestion } from "@/lib/vendorPolicy";
+import { customText } from "@/lib/vendorQuestions";
+import { demoAddedQuestions } from "@/services/vendorQuestions";
 import { viaApi } from "@/services/http";
 import { vendorRules } from "@/services/vendorSettings";
 import { wsPost } from "@/services/ws";
@@ -203,9 +205,11 @@ export function sendQuestionnaire(id: string, contactId = "") {
     gate();
     const v = vFind(id); if (!v) return NOT_FOUND;
     const preset = presetFor(v.tier); const list: DemoVendorQ[] = Array.isArray(v.questionnaires) ? v.questionnaires : (v.questionnaires = []);
-    const q: DemoVendorQ = { id: `VQ-${list.length + 1}`, preset, tier: String(v.tier), questions: presetQuestions(v.tier), sentBy: getActor().name, at: nowStamp().slice(0, 10) };
+    // the tier's set, then the company's own questions while the custom vendor questions add-on is on (services/vendorQuestions.ts), copied
+    const added = demoAddedQuestions();
+    const q: DemoVendorQ = { id: `VQ-${list.length + 1}`, preset, tier: String(v.tier), questions: [...presetQuestions(v.tier), ...added], sentBy: getActor().name, at: nowStamp().slice(0, 10) };
     list.push(q); v.status = "In review";
-    wsLog("vendor.questionnaire.sent", `${v.name} (${q.id}): ${PRESET_LABEL[preset]}, ${v.tier} tier`, "Vendor");
+    wsLog("vendor.questionnaire.sent", `${v.name} (${q.id}): ${PRESET_LABEL[preset]}${customText(added.length)}, ${v.tier} tier`, "Vendor");
     return { ok: true, name: v.name as string, preset };
   }, () => post<Res<{ name: string; preset: VendorPreset }>>(`/vendors/${enc(id)}/questionnaire`, { contactId }));
 }

@@ -12,6 +12,7 @@ import { getApproval } from "@/lib/approvals";
 import { sodReason } from "@/lib/sod";
 import { MONITORING_ON, personOnly, tierCadence, vFind, vInit, vInitAll, vendorCanManage } from "@/features/vendors/lib/vendors";
 import { PRESET_LABEL, awaitingText, othersText, peopleText, presetText } from "@/lib/vendorPolicy";
+import { CUSTOM_DOMAIN, customText } from "@/lib/vendorQuestions";
 import { vendorRules } from "@/services/vendorSettings";
 import * as svc from "@/features/vendors/services/vendors";
 import { WhyNot, attempt } from "@/components/kit/sodKit";
@@ -115,7 +116,7 @@ export function VendorDetail({ id }: { id: string }) {
                   <div key={q.id} style={{ borderTop: "1px solid var(--line)", padding: "10px 0" }}>
                     <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                       <span className="strong num">{q.id}</span><StatusChip s={q.status === "Submitted" ? "Complete" : q.status === "Reopened" ? "Review" : q.status === "Cancelled" ? "Cancelled" : "Pending"} />
-                      <span className="sub">to {q.contact}, sent <When at={q.at} /> by {q.sentBy}{q.submittedAt ? <>, submitted <When at={q.submittedAt} /></> : ""}; {PRESET_LABEL[q.preset ?? "short"]}{q.tier ? `, ${q.tier} tier` : ""}</span>
+                      <span className="sub">to {q.contact}, sent <When at={q.at} /> by {q.sentBy}{q.submittedAt ? <>, submitted <When at={q.submittedAt} /></> : ""}; {PRESET_LABEL[q.preset ?? "short"]}{customText(q.custom ?? 0)}{q.tier ? `, ${q.tier} tier` : ""}</span>
                       {q.status === "Submitted" && can && !q.portal ? <button className="btn btn-ghost sm" style={{ marginLeft: "auto" }} onClick={() => askReason(L, { title: "Ask for clarification", label: "What needs clarifying?", max: 500, confirm: "Reopen",
                         run: async (note) => { await svc.reopenVendorQuestionnaire(q.id, note); return "Questionnaire reopened for clarification"; } })}><Icon name="refresh" />Reopen</button> : null}
                       {(q.status === "Sent" || q.status === "Reopened") && can ? <span style={{ marginLeft: "auto", display: "flex", gap: 6, flexWrap: "wrap" }}>
@@ -138,7 +139,7 @@ export function VendorDetail({ id }: { id: string }) {
                 {(v.questionnaires ?? []).slice().reverse().map((q: svc.DemoVendorQ) => (
                   <div key={q.id} style={{ borderTop: "1px solid var(--line)", padding: "8px 0", display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                     <span className="strong num">{q.id}</span><StatusChip s="Sent" />
-                    <span className="sub">sent <When at={q.at} /> by {q.sentBy}; {PRESET_LABEL[q.preset]}, {q.tier} tier</span>
+                    <span className="sub">sent <When at={q.at} /> by {q.sentBy}; {PRESET_LABEL[q.preset]}{customText(q.questions.filter((x) => x.domain === CUSTOM_DOMAIN).length)}, {q.tier} tier</span>
                   </div>
                 ))}
               </div></div>

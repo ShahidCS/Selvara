@@ -12,6 +12,7 @@ import { safeFileName } from "@/lib/security";
 import { bumpData, useData, useModState } from "@/lib/store";
 import * as platform from "@/services/platform";
 import * as api from "./services/api";
+import { ADDONS, addOnOn } from "@/lib/vendorQuestions";
 
 /* Billing in production (programme group 8a): the platform's own ledger. Accounts (plan, cycle, currency, tax country, contact, method),
    invoices the server issues with the rate and tax in force locked in, and every payment, credit, refund, write-off and void as a ledger
@@ -110,6 +111,7 @@ function AccountDetail({ b, acc, lock }: { b: api.Billing; acc: api.Account; loc
           <dl className="meta-grid"><dt>Billing contact</dt><dd>{acc.contact.name}</dd><dt>Email</dt><dd>{acc.contact.email}</dd><dt>Address</dt><dd>{acc.address || "—"}</dd><dt>Method</dt><dd>{acc.method}</dd><dt>Balance</dt><dd><span style={{ display: "inline-flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}><span className="num" style={{ color: acc.balance ? "var(--bad-ink)" : "var(--ink)" }}>{minorMoney(acc.balance, acc.currency)}</span>{acc.pastDue ? <Chip cls="bad" icon="alert">Past due</Chip> : acc.balance ? <Chip cls="warn" icon="clock">Due</Chip> : <Chip cls="ok" icon="check">Paid up</Chip>}</span></dd></dl>
         </div>
         {acc.pastDue ? <div className="banner warn" role="status" style={{ marginTop: 12, display: "flex", gap: 8, alignItems: "center" }}><Icon name="alert" />{acc.pastDue} invoice{acc.pastDue > 1 ? "s are" : " is"} past due.</div> : null}
+        <AddOns b={b} acc={acc} lock={lock} />
         <div className="tabs" role="tablist" style={{ marginTop: 14 }}>{["Invoices", "Ledger"].map((t) => <button key={t} className="tab" role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>{t}</button>)}</div>
         <div role="tabpanel" style={{ marginTop: 8 }}>
           {tab === "Invoices" ? <Invoices b={b} rows={inv} lock={lock} /> : <Ledger b={b} rows={b.entries.filter((e) => ids.has(e.invoiceId))} />}
@@ -191,6 +193,50 @@ function PlanRequests({ b, lock }: { b: api.Billing; lock?: string }) {
     </div>
   );
 }
+/** The paid add-ons of one company (owner decision 2026-12-06): one elevated super admin turns each on or off with a reason and a ticket,
+ *  in the platform's log and the company's. On needs a price on the price list; billed from the company's next invoice. */
+function AddOns({ b, acc, lock }: { b: api.Billing; acc: api.Account; lock?: string }) {
+  const L = useLayer();
+  return (
+    <div style={{ marginTop: 14 }} data-testid="account-addons">
+      <div className="sectitle" style={{ marginTop: 0 }}>Add-ons</div>
+      <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 8 }}>
+        {Object.entries(ADDONS).map(([id, name]) => {
+          const on = addOnOn(acc, id); const price = b.prices.addOns?.[id];
+          const why = lock ?? (!on && !price ? "Set its price in the price list first." : undefined);
+          return (
+            <li key={id} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+              <span className="strong" style={{ flex: "1 1 200px" }}>{name}<span className="field help" style={{ display: "block", margin: 0 }}>{price ? `${minorMoney(price.monthly, "USD")} a month` : "No price yet"}</span></span>
+              {on ? <Chip cls="ok" icon="check">On</Chip> : <Chip cls="neutral" icon="pause">Off</Chip>}
+              <button className="btn btn-secondary sm" disabled={!!why} title={why} onClick={() => L.openModal(on ? `Turn off ${name}` : `Turn on ${name}`, (close) => <AddOnForm acc={acc} id={id} name={name} on={!on} price={price?.monthly} close={close} />)}>{on ? "Turn off" : "Turn on"}</button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+function AddOnForm({ acc, id, name, on, price, close }: { acc: api.Account; id: string; name: string; on: boolean; price?: number; close: () => void }) {
+  const L = useLayer(); const [reason, setReason] = useState(""); const [ticket, setTicket] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const go = async () => {
+    if (busy) return; if (!reasonTicketOk(reason, ticket)) { setErr("Give a reason of at least 15 characters and a ticket such as FIN-1234."); return; }
+    setBusy(true);
+    try { await api.switchAddOn(acc.tenantId, id, on, reason, ticket); bumpData(); close(); L.toast(on ? `${name} turned on for ${acc.company}` : `${name} turned off for ${acc.company}`); }
+    catch (x) { setErr(apiMessage(x, on ? "Could not turn the add-on on" : "Could not turn the add-on off")); setBusy(false); }
+  };
+  return (
+    <>
+      <p style={{ marginTop: 0 }}>For <strong>{acc.company}</strong> ({acc.ref}).</p>
+      <p className="field help" style={{ marginTop: 0 }}>{on
+        ? `Billed from the company's next invoice${price !== undefined ? ` at ${minorMoney(price, "USD")} a month` : ""}. Its company admins can then add their own vendor questions, asked in every questionnaire sent from then on.`
+        : "Not billed from the company's next invoice. The company's questions are kept but no longer added to questionnaires, and they cannot be changed. Questionnaires already sent keep theirs."}</p>
+      <ReasonTicket p="ao" reason={reason} setReason={(x) => { setReason(x); setErr(""); }} ticket={ticket} setTicket={(x) => { setTicket(x); setErr(""); }} />
+      <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
+      <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className={`btn ${on ? "btn-primary" : "btn-danger"}`} disabled={busy} onClick={go}>{on ? "Turn on" : "Turn off"}</button></LayerFoot>
+    </>
+  );
+}
+
 function PlanDecide({ id, accept, close }: { id: string; accept: boolean; close: () => void }) {
   const L = useLayer(); const [reason, setReason] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const go = async () => {
@@ -214,6 +260,8 @@ function Prices({ b, lock }: { b: api.Billing; lock?: string }) {
       <p className="field help" style={{ margin: 0 }}>Monthly prices in US dollars; an invoice converts them with the rate in force on its issue day and adds the tax of the account&apos;s country. Version {b.prices.version}{b.prices.at ? `, changed ${utcMin(b.prices.at)} (${b.prices.by})` : " (reference catalogue)"}.</p>
       <div className="tbl-wrap"><table className="tbl"><thead><tr><th scope="col">Plan</th><th scope="col" className="r">Per month</th><th scope="col" className="r">Seats</th></tr></thead>
         <tbody>{Object.entries(b.prices.plans).map(([k, p]) => <tr key={k}><td className="strong">{k}</td><td className="r num">{minorMoney(p.monthly, "USD")}</td><td className="r num">{p.seats}</td></tr>)}</tbody></table></div>
+      <div className="tbl-wrap"><table className="tbl"><thead><tr><th scope="col">Add-on</th><th scope="col" className="r">Per month</th></tr></thead>
+        <tbody>{Object.entries(ADDONS).map(([id, name]) => { const p = b.prices.addOns?.[id]; return <tr key={id}><td className="strong">{name}</td><td className="r num">{p ? minorMoney(p.monthly, "USD") : <span className="field help" style={{ margin: 0 }}>No price yet: it cannot be turned on</span>}</td></tr>; })}</tbody></table></div>
       <div><button className="btn btn-secondary" disabled={!!lock} title={lock} onClick={() => L.openModal("Change the price list", (close) => <PriceForm b={b} close={close} />)}><Icon name="edit" />Change the price list</button></div>
       <p className="field help" style={{ margin: 0 }}>A change is a request a second platform super admin approves. It applies to invoices issued afterwards; issued invoices never change.</p>
     </div>
@@ -222,12 +270,17 @@ function Prices({ b, lock }: { b: api.Billing; lock?: string }) {
 function PriceForm({ b, close }: { b: api.Billing; close: () => void }) {
   const L = useLayer();
   const [rows, setRows] = useState(() => Object.entries(b.prices.plans).map(([name, p]) => ({ name, monthly: String(p.monthly / 100), seats: String(p.seats) })));
+  // add-on prices: empty means no price (an add-on without a price cannot be turned on); a price in force cannot be removed here
+  const [extras, setExtras] = useState<Record<string, string>>(() => Object.fromEntries(Object.keys(ADDONS).map((id) => [id, b.prices.addOns?.[id] ? String(b.prices.addOns[id].monthly / 100) : ""])));
   const [reason, setReason] = useState(""); const [ticket, setTicket] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const set = (i: number, k: "name" | "monthly" | "seats", v: string) => setRows(rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
   const go = async () => {
     if (busy) return; if (!reasonTicketOk(reason, ticket)) { setErr("Give a reason of at least 15 characters and a ticket such as FIN-1234."); return; }
+    const cleared = Object.keys(ADDONS).find((id) => b.prices.addOns?.[id] && !extras[id].trim());
+    if (cleared) { setErr(`${ADDONS[cleared]} has a price in force: give it a price (0 or more).`); return; }
+    const addOns = Object.fromEntries(Object.entries(extras).filter(([, v]) => v.trim()).map(([id, v]) => [id, { monthly: Number(v) }]));
     setBusy(true);
-    try { await api.changePrices(Object.fromEntries(rows.filter((r) => r.name.trim()).map((r) => [r.name.trim(), { monthly: Number(r.monthly), seats: Number(r.seats) }])), reason, ticket); bumpData(); close(); L.toast("Sent for approval by a second super admin"); }
+    try { await api.changePrices(Object.fromEntries(rows.filter((r) => r.name.trim()).map((r) => [r.name.trim(), { monthly: Number(r.monthly), seats: Number(r.seats) }])), reason, ticket, Object.keys(addOns).length ? addOns : undefined); bumpData(); close(); L.toast("Sent for approval by a second super admin"); }
     catch (x) { setErr(apiMessage(x, "Could not send the change")); setBusy(false); }
   };
   return (
@@ -243,6 +296,10 @@ function PriceForm({ b, close }: { b: api.Billing; close: () => void }) {
         ))}
       </tbody></table></div>
       <button className="btn btn-ghost sm" disabled={rows.length >= 10} onClick={() => setRows([...rows, { name: "", monthly: "0", seats: "1" }])}><Icon name="plus" />Add a plan</button>
+      {Object.entries(ADDONS).map(([id, name]) => (
+        <div className="field" key={id}><label htmlFor={`pf-addon-${id}`}>{name} add-on, USD per month{b.prices.addOns?.[id] ? "" : " (empty: no price, it cannot be turned on)"}</label>
+          <input className="input num" id={`pf-addon-${id}`} type="number" min={0} max={1000000} step="0.01" inputMode="decimal" value={extras[id]} onChange={(e) => { setExtras({ ...extras, [id]: e.target.value }); setErr(""); }} style={{ width: 160 }} /></div>
+      ))}
       <ReasonTicket p="pf" reason={reason} setReason={(x) => { setReason(x); setErr(""); }} ticket={ticket} setTicket={(x) => { setTicket(x); setErr(""); }} />
       <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" disabled={busy} onClick={go}>Send for approval</button></LayerFoot>

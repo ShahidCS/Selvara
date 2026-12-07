@@ -6,6 +6,7 @@ import { CADENCE_DEFAULTS, CADENCE_MAX, CADENCE_MIN, CRITICAL_PEOPLE, VENDOR_TIE
 import { REASON_MIN } from "@/lib/rules";
 import { useData } from "@/lib/store";
 import * as svc from "@/services/vendorSettings";
+import { CompanyQuestions } from "./CompanyQuestions";
 
 /* Owner decisions of 2026-12-06, in Team & Rules (company admins): the reassessment cadence by vendor tier, and how many people a Critical
    vendor's onboarding takes. A cadence change applies at once. Raising the number of people applies at once; lowering it waits for a second
@@ -58,6 +59,7 @@ export function VendorRules({ manage }: { manage: boolean }) {
           ))}
         </ul>
       ) : <p className="field help" style={{ margin: 0 }}>No requests yet. A request to lower the number of people a Critical vendor&apos;s onboarding takes appears here for a second company admin.</p>}
+      {manage ? <CompanyQuestions /> : null}
     </div>
   );
 }

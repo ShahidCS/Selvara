@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { COOKIE, handle, type Req, type Res } from "@/server/core";
 import { MemoryAuth, MemoryStore } from "@/server/memory";
 import { MemoryDirectory } from "@/server/directory";
@@ -17,6 +17,11 @@ import {
   type CustomQuestion,
 } from "@/lib/vendorQuestions";
 import { testAuthenticator, type TestKey } from "./passkeyHelper";
+import { appStore } from "@/lib/store";
+import { DATA } from "@/lib/data";
+import { WS_AUDIT } from "@/lib/audit";
+import { addVendorQuestion, editVendorQuestion, getVendorQuestions, resetDemoVendorQuestions, retireVendorQuestion, setDemoAddOn } from "@/services/vendorQuestions";
+import { createVendor, sendQuestionnaire } from "@/features/vendors/services/vendors";
 
 /* Custom vendor questions, a paid add-on (owner decision of 2026-12-06, evening answers 4 and 10), through `handle`, as /api runs it, against
    the in-memory stand-ins:
@@ -278,5 +283,47 @@ describe("the company's questions (server/ws/vendorQuestions.ts)", () => {
     expect((await call("POST", "vendor-portal/files/CQ-1", { name: "register.pdf" }, vc, new TextEncoder().encode("%PDF-1.7\n1 0 obj<<>>endobj\n"))).status).toBe(200);
     expect((await call("POST", "vendor-portal/submit", {}, vc)).status).toBe(200);
     expect((await vq(jordan.cookie)).find((x) => x.vendorId === v)!.questions).toHaveLength(14);
+  });
+});
+
+/* The demonstration build applies the same rules to this tab's state (services/vendorQuestions.ts): the demonstration company has the add-on
+   on; Jordan Avery (admin) changes the questions, every other persona is refused; turned off, every change is refused and nothing is added. */
+describe("demonstration (services/vendorQuestions.ts)", () => {
+  const as = (role: string) => appStore.set({ role });
+  const logged = (action: string) => WS_AUDIT.filter((e) => e.action === action);
+  beforeEach(() => { resetDemoVendorQuestions(); as("admin"); });
+  afterEach(() => { resetDemoVendorQuestions(); as("admin"); });
+  it("a company admin adds, edits and retires questions, recorded; other roles and the add-on turned off are refused", async () => {
+    expect(await getVendorQuestions()).toMatchObject({ on: true, questions: [], limits: { min: 10, max: 500, evidenceMax: 200, active: MAX_ACTIVE } });
+    as("owner"); await expect(addVendorQuestion(Q1)).rejects.toThrow(ADMIN_ONLY); await expect(getVendorQuestions()).rejects.toThrow(ADMIN_ONLY);
+    as("admin");
+    await expect(addVendorQuestion("Too short")).rejects.toThrow(/at least 10 characters/);
+    const before = logged("vendor.question.added").length;
+    expect(await addVendorQuestion(Q1, "The current subprocessor register")).toMatchObject({ id: "CQ-1", status: "Active", addedBy: "Jordan Avery" });
+    await expect(addVendorQuestion(` ${Q1.toLowerCase()} `)).rejects.toThrow(DUPLICATE);
+    expect(await addVendorQuestion(Q2)).toMatchObject({ id: "CQ-2", evidence: "" });
+    expect(logged("vendor.question.added")).toHaveLength(before + 2);
+    await expect(editVendorQuestion("CQ-2", Q2)).rejects.toThrow(/Nothing changed/);
+    await expect(editVendorQuestion("CQ-2", Q1)).rejects.toThrow(DUPLICATE);
+    expect(await editVendorQuestion("CQ-2", Q2, "The last restore test report")).toMatchObject({ evidence: "The last restore test report", changedBy: "Jordan Avery" });
+    expect(logged("vendor.question.changed").at(-1)!.target).toMatch(/^CQ-2: ".*" → ".*" \(evidence when Yes: The last restore test report\) by Jordan Avery$/);
+    // the demonstration's questionnaire adds the active ones after the tier's set
+    expect(await createVendor({ name: "Demo Questions Ltd", cat: "Cloud", tier: "Low", score: "70", data: false })).toMatchObject({ ok: true });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const v = DATA.vendors.find((x: any) => x.name === "Demo Questions Ltd") as any;
+    await sendQuestionnaire(v.id);
+    expect(v.questionnaires.at(-1).questions.slice(12).map((q: { id: string; domain: string }) => [q.id, q.domain])).toEqual([["CQ-1", CUSTOM_DOMAIN], ["CQ-2", CUSTOM_DOMAIN]]);
+    expect(logged("vendor.questionnaire.sent").at(-1)!.target).toMatch(/and 2 company questions, Low tier$/);
+    expect(await retireVendorQuestion("CQ-1")).toMatchObject({ status: "Retired", retiredBy: "Jordan Avery" });
+    await expect(retireVendorQuestion("CQ-1")).rejects.toThrow(/already retired/);
+    await expect(editVendorQuestion("CQ-1", Q1)).rejects.toThrow(/retired question cannot be edited/);
+    await expect(editVendorQuestion("CQ-9", Q1)).rejects.toThrow(/not found/);
+    // off: kept, refused, and not added; the questionnaire already sent keeps its own
+    setDemoAddOn(false);
+    expect((await getVendorQuestions()).questions).toHaveLength(2);
+    await expect(addVendorQuestion("Do you scan your code for known vulnerabilities?")).rejects.toThrow(ADDON_OFF);
+    await expect(retireVendorQuestion("CQ-2")).rejects.toThrow(ADDON_OFF);
+    await sendQuestionnaire(v.id);
+    expect(v.questionnaires.at(-1).questions).toHaveLength(12); expect(v.questionnaires.at(-2).questions).toHaveLength(14);
   });
 });
