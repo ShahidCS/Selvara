@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Chip, Icon, Table } from "@/components/ui";
 import { LayerFoot, useLayer } from "@/hooks/useLayer";
-import { decideApproval, handlerFor, hoursLeft, myRequest, settle, sodMessage, whyCannotDecide, withdrawApproval } from "@/lib/approvalFlow";
+import { decideApproval, handlerFor, hoursLeft, myRequest, settle, sodMessage, whyCannotDecide, withdrawApproval, withdrawNeedsElevation } from "@/lib/approvalFlow";
 import { approvals } from "@/lib/approvals";
 import type { Approval } from "@/lib/approvals";
 import { useElevation } from "@/lib/elevation";
@@ -59,7 +59,7 @@ export function PendingApprovals({ kinds, title = "Pending approval", subjectLab
         <Table cols={[{ t: "Request" }, { t: subjectLabel }, { t: "Details" }, { t: "Requested by" }, { t: "Approvals" }, { t: "Status" }, { t: "" }]}>
           {pending.concat(recent).map((a) => {
             const mine = myRequest(a); const live = a.status === "Pending";
-            const why = live ? whyCannotDecide(a) : null; const adminLocked = a.domain === "admin" && !elev.active;
+            const why = live ? whyCannotDecide(a) : null; const adminLocked = withdrawNeedsElevation(a) && !elev.active;
             const named = a.payload.approver ? String(a.payload.approver) : "";
             return (
               <tr key={a.id}>

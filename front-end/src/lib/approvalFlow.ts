@@ -20,6 +20,9 @@ export interface KindHandler {
   apply: (a: Approval) => void;
   /** Runs once when the request ends without approval. */
   closed?: (a: Approval) => void;
+  /** The requester may withdraw an admin-domain request of this kind without an elevation (the safe direction; production does the same,
+   *  for example the MFA withdraw route). Only the requester still: the engine's withdraw refuses anyone else. */
+  withdrawUnelevated?: boolean;
 }
 const handlers = new Map<string, KindHandler>();
 const settled = new Set<string>();
@@ -87,9 +90,11 @@ export function decideApproval(id: string, ok: boolean, reason: string): Approva
   settle();
   return out;
 }
+/** Whether withdrawing this request needs a live elevation: admin-domain requests do, unless their kind says the requester may withdraw without. */
+export const withdrawNeedsElevation = (a: Approval): boolean => a.domain === "admin" && !handlers.get(a.kind)?.withdrawUnelevated;
 export function withdrawApproval(id: string): Approval {
   const a = approvals.get().list.find((x) => x.id === id); if (!a) throw new SodError("Request not found.");
-  if (a.domain === "admin") assertElevated();
+  if (withdrawNeedsElevation(a)) assertElevated();
   const out = withdraw(id); settle(); return out;
 }
 /** Message for a toast: SodError text only; anything else gets the generic fallback (never raw exception text). */

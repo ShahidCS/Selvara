@@ -99,6 +99,7 @@ export function syncMfa(): void { ensureSeed(); settle(); }
 
 const stamp = () => nowStamp().slice(0, 10);
 registerKind(KIND_ADMIN, {
+  withdrawUnelevated: true, // as production (admin8.ts mfaWithdraw): the requester, support included, withdraws without an elevation; nobody else can
   describe: (a) => `${a.payload.reason} · ticket ${a.ticket}`,
   apply: (a) => {
     const row = MFA_REQUESTS.find((x) => x.id === a.payload.mrId); const adm = TENANT_ADMINS.find((x) => x.id === a.payload.adminId);

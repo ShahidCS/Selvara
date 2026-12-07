@@ -3,7 +3,7 @@ import { Icon, Table } from "@/components/ui";
 import { LayerFoot } from "@/components/shell/LayerProvider";
 import { useLayer } from "@/hooks/useLayer";
 import { APPROVAL_REASON_MIN, approvalBlockReason, isRequester, pendingAdminApprovals } from "@/lib/adminApprovals";
-import { sweepExpired, type Approval } from "@/lib/approvals";
+import { sweepExpired, whyCannotApprove, type Approval } from "@/lib/approvals";
 import { fmtUtc, sodMessage, useElevation } from "@/lib/elevation";
 import { useData } from "@/lib/store";
 
@@ -25,8 +25,9 @@ function DecideForm({ a, ok, run, close }: { a: Approval; ok: boolean; run: (id:
   );
 }
 
-/** Pending four-eyes requests of one family. Approve/Reject are for a different elevated super admin and are disabled with the reason otherwise
- *  (engine `whyCannotApprove`, then "Elevate to make changes"); the requester sees Withdraw instead. Rendered only when something is pending. UI is not the control. */
+/** Pending four-eyes requests of one family. Approve/Reject are for a different elevated super admin. Someone who can never decide it (engine
+ *  `whyCannotApprove`: a role such as Platform Support, the subject) sees the reason as text and no buttons, as the production RequestsTable does;
+ *  a super admin who has only to elevate sees them disabled with "Elevate to make changes"; the requester sees Withdraw instead. Rendered only when something is pending. UI is not the control. */
 export function PendingApprovals({ prefix, title, run, withdraw }: {
   prefix: string; title: string; run: (id: string, ok: boolean, reason: string) => Promise<unknown>; withdraw: (id: string) => Promise<unknown>;
 }) {
@@ -44,13 +45,14 @@ export function PendingApprovals({ prefix, title, run, withdraw }: {
       <div className="c-body flush" style={{ padding: 0 }}>
         <Table cols={[{ t: "Request" }, { t: "Requested by" }, { t: "Ticket" }, { t: "Expires" }, { t: "" }]}>
           {list.map((a) => {
-            const mine = isRequester(a); const block = approvalBlockReason(a);
+            const mine = isRequester(a); const block = approvalBlockReason(a); const never = mine ? null : whyCannotApprove(a);
             return (
               <tr key={a.id}>
                 <td><div className="strong">{a.title}</div><div className="meta num">{a.id}</div></td>
                 <td>{a.requestedBy}</td><td className="num">{a.ticket || "-"}</td><td className="num">{fmtUtc(a.expiresAt)}</td>
                 <td className="r" style={{ whiteSpace: "nowrap" }}>
-                  {mine ? <button className="btn btn-ghost sm" disabled={!el.active} title={el.active ? undefined : "Elevate to make changes"} onClick={() => doWithdraw(a)}><Icon name="x" />Withdraw</button> : <>
+                  {mine ? <button className="btn btn-ghost sm" disabled={!el.active} title={el.active ? undefined : "Elevate to make changes"} onClick={() => doWithdraw(a)}><Icon name="x" />Withdraw</button>
+                    : never ? <span className="field help" style={{ margin: 0, whiteSpace: "normal" }}>{never}</span> : <>
                     <button className="btn btn-primary btn-decide sm" aria-label={`Approve ${a.id}`} disabled={!!block} title={block || undefined} onClick={() => open(a, true)}><Icon name="check" />Approve</button>
                     <button className="btn btn-ghost sm" aria-label={`Reject ${a.id}`} disabled={!!block} title={block || undefined} onClick={() => open(a, false)}><Icon name="x" />Reject</button></>}
                 </td>

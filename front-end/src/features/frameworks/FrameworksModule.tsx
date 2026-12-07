@@ -38,7 +38,9 @@ function FwAddPage() {
   const go = useGo();
   return (
     <Page title="Add a regulation, standard or guideline" back={{ href: "/ws/frameworks", label: "Frameworks" }}>
-      <div className="scroll rec-scroll"><FwAdd onAdded={(id) => { resetReqView(); go(`/ws/frameworks/${encodeURIComponent(id)}`); }} /></div>
+      {/* only who may add one gets the form (the service refuses anyone else); a typed or bookmarked address says why instead */}
+      <div className="scroll rec-scroll">{fwCanAdmin() ? <FwAdd onAdded={(id) => { resetReqView(); go(`/ws/frameworks/${encodeURIComponent(id)}`); }} />
+        : <p className="banner info" role="note"><Icon name="eye" />Only a company admin or control owner can add a framework. Your role can view the library.</p>}</div>
     </Page>
   );
 }
@@ -104,7 +106,7 @@ function FrameworksList() {
   ];
 
   return (
-    <Page mod="frameworks" acts={<button className="btn btn-primary" data-tour="frameworks-add" onClick={() => go("/ws/frameworks/new")}><Icon name="plus" />Add framework</button>}>
+    <Page mod="frameworks" acts={admin ? <button className="btn btn-primary" data-tour="frameworks-add" onClick={() => go("/ws/frameworks/new")}><Icon name="plus" />Add framework</button> : undefined}>
       <KpiStrip label="Library summary">
         <KpiTile label="In the library" value={frameworks.length} caption={`${inScope.length} in scope`} />
         <KpiTile label="Average readiness" value={avg === null ? "—" : avg + "%"} caption={avg === null ? "Not assessed yet" : `${assessed.length} assessed frameworks in scope`} />
