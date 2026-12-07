@@ -46,7 +46,7 @@
 | Raw "could not ..." toasts | Toast shows the `SodError` message only (`sodMessage`), generic text otherwise | all forms |
 
 ## Open questions (added)
-9. Changing a tenant user's role (for example to Company Admin) is done here by ONE elevated super admin. SOD_MATRIX "Team: grant/change a role" asks a different admin to approve inside a customer workspace; for platform staff acting on a tenant, should this need the approvals engine too? Not built (not listed in section 3 for this module).
+9. Changing a tenant user's role (for example to Company Admin) is done here by ONE elevated super admin. SOD_MATRIX "Team: grant/change a role" asks a different admin to approve inside a customer workspace; for platform staff acting on a tenant, should this need the approvals engine too? Not built (not listed in section 3 for this module). Answered by the owner on 2026-12-06: yes. Change role is now a request (`customer.user-role`, reason of 10+ characters, 24 hours) that a different elevated super admin approves; the role is checked again at approval, and Edit no longer changes it. Production has no such action (platform staff cannot change a company member's role).
 10. Seat changes: there is no separate seat editor; seats follow the plan. The downgrade block compares plan seats with `usage.seatsUsed`.
 11. Module toggles need elevation and audit but no reason (no form in the source).
 12. Remove user / suspend (single and bulk) are elevation + audit only, no second approver.

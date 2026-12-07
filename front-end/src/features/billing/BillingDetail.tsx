@@ -1,10 +1,12 @@
+import { useState } from "react";
 import { Chip, Empty, Icon, StatusChip, Table } from "@/components/ui";
 import { LayerFoot } from "@/components/shell/LayerProvider";
+import { ReasonTicket, reasonTicketWhy } from "@/components/kit/admin/ReasonTicket";
 import { useLayer } from "@/hooks/useLayer";
 import { sodMessage } from "@/lib/elevation";
 import { money } from "@/lib/format";
 import { useGo } from "@/lib/route";
-import { useModState } from "@/lib/store";
+import { bumpData, useModState } from "@/lib/store";
 import { findCustomer } from "@/services/customers";
 import * as svc from "@/features/billing/services/billing-admin";
 import { useGate } from "@/components/kit/admin/ElevateGate";
@@ -22,7 +24,7 @@ export function BillingDetail({ id }: { id: string }) {
   const act = async (invId: string, action: svc.InvoiceAction) => {
     try {
       const r = await svc.invoiceAction(id, invId, action); // the service writes the audit entry
-      L.toast(action === "Retry" ? "Payment retry queued for " + r.id : r.id + " voided");
+      L.toast("Payment retry queued for " + r.id);
     } catch (e) { L.toast(sodMessage(e, "That invoice action could not be completed"), false); }
   };
   const fin = (invId: string, kind: svc.FinanceKind) => L.openModal(FINANCE_TITLE[kind], (close) => <><p style={{ margin: "0 0 10px" }}>Invoice <strong>{invId}</strong>{kind === "markpaid" ? ", marked paid by hand (manual override)" : ""}.</p><FinanceForm cid={id} invId={invId} kind={kind} close={close} /></>);
@@ -32,7 +34,10 @@ export function BillingDetail({ id }: { id: string }) {
   };
   const chip = c.status === "Past due" ? "Past due" : c.status === "Trial" ? "Trial" : "Active";
   const lock = gate.locked ? gate.title || null : null;
-  const voidIt = (invId: string) => L.openModal("Void " + invId + "?", (close) => <VoidConfirm invId={invId} name={c.name} locked={gate.locked} title={gate.title} close={close} run={async () => { close(); await act(invId, "Void"); }} />);
+  const voidIt = (invId: string) => L.openModal("Void " + invId + "?", (close) => <VoidConfirm invId={invId} name={c.name} locked={gate.locked} title={gate.title} close={close} run={async (reason, ticket) => {
+    try { const r = await svc.requestVoid(id, invId, reason, ticket); close(); bumpData(); L.toast(r.message); } // the service writes the audit entry
+    catch (e) { L.toast(sodMessage(e, "Could not send the void for approval"), false); }
+  }} />);
   // One primary action per status stays in the row; the rest are in the row menu, each disabled with its reason when locked.
   const more = (ev: React.MouseEvent, iv: any) => {
     const items: [string, string, () => void, boolean][] = [];
@@ -100,13 +105,18 @@ export function BalanceFigure({ balance, currency, big }: { balance: number; cur
   );
 }
 
-/** Voiding cancels an invoice: confirm first. The service records the audit entry. */
-function VoidConfirm({ invId, name, locked, title, close, run }: { invId: string; name: string; locked: boolean; title?: string; close: () => void; run: () => void }) {
+/** Voiding cancels an invoice. Owner decision 2026-12-06: every void is a request (reason and ticket) that a DIFFERENT elevated super admin
+ *  approves under Pending approvals on the Billing page; nothing changes until then. The service checks every rule and records each step. */
+function VoidConfirm({ invId, name, locked, title, close, run }: { invId: string; name: string; locked: boolean; title?: string; close: () => void; run: (reason: string, ticket: string) => Promise<void> }) {
+  const [reason, setReason] = useState(""); const [ticket, setTicket] = useState("");
+  const why = locked ? "Elevate to make changes: this needs an active elevated session." : reasonTicketWhy(reason, ticket, "Send for approval");
   return (
     <>
-      <p style={{ margin: "0 0 8px" }}>Void <b className="num">{invId}</b> for {name}? The invoice is cancelled and can no longer be paid, credited or refunded.</p>
-      <p className="field help" style={{ margin: 0 }}>It stays in the invoice history, and the void is written to the Admin Console Audit Logs.</p>
-      <LayerFoot><button className="btn btn-secondary" data-focus onClick={close}>Keep invoice</button><button className="btn btn-danger" disabled={locked} title={title} onClick={run}><Icon name="x" />Void invoice</button></LayerFoot>
+      <p style={{ margin: "0 0 8px" }}>Void <b className="num">{invId}</b> for {name}? Once approved, the invoice is cancelled and can no longer be paid, credited or refunded.</p>
+      <p className="field help" style={{ margin: "0 0 10px" }}>Every void needs a second elevated super admin to approve it, whatever the amount, as every write-off does. The invoice stays in the history, and the request, the decision and the void are written to the Admin Console Audit Logs.</p>
+      <ReasonTicket p="v" reason={reason} setReason={setReason} ticket={ticket} setTicket={setTicket} />
+      {why ? <p className="field help" id="vWhy" style={{ margin: "10px 0 0" }}>{why}</p> : null}
+      <LayerFoot><button className="btn btn-secondary" data-focus onClick={close}>Keep invoice</button><button className="btn btn-danger" disabled={!!why} aria-describedby={why ? "vWhy" : undefined} title={title} onClick={() => void run(reason, ticket)}><Icon name="x" />Send for approval</button></LayerFoot>
     </>
   );
 }

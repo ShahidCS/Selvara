@@ -5,7 +5,7 @@
   "routes": [
     "/admin/adminlog"
   ],
-  "purpose": "The platform's own audit log (entries with no company): sign-ins of platform staff, elevations, platform requests and decisions, billing, rates, MFA resets, erasures and purge runs. It is append-only and SHA-256 hash-chained in the database, and the chain is verified each time the list's first page loads. Production serves the whole log a page at a time (optionally for a range of days), the platform's RoPA register and evidence packages from the server (GAP-083). Each company's own log stays in that company's workspace. Once a day the purge job signs the head of every audit chain (platform and companies) with a key outside the database and stores the signed checkpoint outside the database (CONTROLS LOG-05); staff list, download and verify those checkpoints here.",
+  "purpose": "The platform's own audit log (entries with no company): sign-ins of platform staff, elevations, platform requests and decisions, billing, rates, MFA resets, erasures and purge runs. It is append-only and SHA-256 hash-chained in the database, and the chain is verified each time the list's first page loads. Production serves the whole log a page at a time (optionally for a range of days), the platform's RoPA register and evidence packages from the server (GAP-083). Every export (the log for a range of days, the RoPA register as JSON or CSV, an evidence package) is a request that a different elevated platform super admin approves; the requester then downloads it once, within 24 hours of the approval (owner decision 2026-12-05). Each company's own log stays in that company's workspace. Once a day the purge job signs the head of every audit chain (platform and companies) with a key outside the database and stores the signed checkpoint outside the database (CONTROLS LOG-05); staff list, download and verify those checkpoints here.",
   "objects": [
     {
       "name": "Platform audit entry",
@@ -63,12 +63,29 @@
         "security measures"
       ],
       "ownedBy": "the data protection officer, through a reviewed release: kept with the code (src/data/platform.json ROPA); no route changes it"
+    },
+    {
+      "name": "Export request",
+      "fields": [
+        "what (the log, the RoPA register or an evidence package)",
+        "range of whole UTC days, or format (JSON or CSV) for the register",
+        "reason (10 or more characters)",
+        "requester",
+        "status (Pending, Approved, Rejected, Withdrawn, Expired)",
+        "approver and time",
+        "download (Ready, Downloaded, Window ended)"
+      ],
+      "ownedBy": "the requester; a platform request (kind platform-audit-export, 24 hours to decide) with a single-use download grant for 24 hours after the approval"
     }
   ],
   "states": [
     {
       "name": "Recorded (append-only)",
       "meaning": "No lifecycle; an entry is never changed except a personal-data redaction by an approved account erasure (version-2 entries)."
+    },
+    {
+      "name": "Export request Pending / Approved / Rejected / Withdrawn / Expired",
+      "meaning": "A request to export; after Approved the requester may download it once within 24 hours (Ready, then Downloaded or Window ended)."
     }
   ],
   "transitions": [
@@ -77,20 +94,59 @@
       "to": "Recorded (redacted)",
       "action": "Account erasure completes",
       "by": "an elevated Platform Super Admin after a second super admin approved the erasure (audit_redact_person)"
+    },
+    {
+      "from": "(none)",
+      "to": "Pending",
+      "action": "Ask for an export",
+      "by": "Platform Super Admin or Platform Support (no elevation), with a reason"
+    },
+    {
+      "from": "Pending",
+      "to": "Approved",
+      "action": "Approve",
+      "by": "a different elevated Platform Super Admin, within 24 hours; never the requester"
+    },
+    {
+      "from": "Pending",
+      "to": "Rejected",
+      "action": "Reject",
+      "by": "a different elevated Platform Super Admin, within 24 hours; never the requester"
+    },
+    {
+      "from": "Pending",
+      "to": "Withdrawn",
+      "action": "Withdraw",
+      "by": "the requester"
+    },
+    {
+      "from": "Pending",
+      "to": "Expired",
+      "action": "24 hours pass without a decision",
+      "by": "nobody (recorded when the requests are next read)"
+    },
+    {
+      "from": "Approved",
+      "to": "Downloaded",
+      "action": "Download",
+      "by": "the requester only, once, within 24 hours of the approval"
     }
   ],
   "steps": [
     "**Platform Support or Super Admin** opens Audit Logs → the server verifies the whole platform chain in the database and returns the newest 300 entries, with older pages on request (Load older entries) and, if chosen, only a range of whole UTC days (GAP-083) → the page shows 'Chain verified' or the first entry that does not verify",
-    "**Platform Support or Super Admin** chooses Export and a range of days → the server pages through every platform entry of those days, records adminlog.exported (range, row count and the chain's head), and the browser saves the CSV, whose last line is the platform chain's head (GAP-069)",
+    "**Platform Support or Super Admin** chooses Ask for an export, a range of days and a reason → the server records approval.platform-audit-export.requested; nothing is exported yet (owner decision 2026-12-05)",
+    "**A different Platform Super Admin** (elevated) approves or rejects the request under Requests within 24 hours (never the requester; the requester must still be platform staff) → an approval lets the requester download it once within 24 hours",
+    "**The requester** chooses Download under Export requests → the server reads the request again (approved by someone else, within 24 hours, not downloaded), makes the file and records its entry (the log: adminlog.exported with the range, row count and the chain's head; the register: ropa.exported; a package: evidence.package.generated) and platform.export.downloaded; the browser saves the CSV, whose last line is the platform chain's head (GAP-069), or the JSON; a second download is refused",
     "**Platform Support or Super Admin** chooses Check an export and enters the head an earlier export recorded → the server verifies the platform chain (the newest entry against the head included) and whether it still contains that entry with that hash, and records adminlog.chain.verified",
-    "**Platform Support or Super Admin** opens RoPA register → the server returns the platform's register, read-only (kept with the code; a draft for the data protection officer's review); JSON or CSV records ropa.exported with the format before the register goes back (GAP-083)",
-    "**Platform Support or Super Admin** opens Evidence package and chooses a range of days → the server pages through every platform entry of those days (at most 50,000), adds the RoPA register, the SHA-256 of each, the chain's verification and its head, records evidence.package.generated (reference, range, count and both digests in full), and the browser saves the JSON; the packages made so far are listed from those entries (GAP-083)",
+    "**Platform Support or Super Admin** opens RoPA register → the server returns the platform's register, read-only (kept with the code; a draft for the data protection officer's review); a JSON or CSV export is asked for, approved and downloaded as above, and ropa.exported is recorded when the file is made (GAP-083)",
+    "**Platform Support or Super Admin** opens Evidence package and asks for a package of a range of days → once approved, the requester's download pages through every platform entry of those days (at most 50,000), adds the RoPA register, the SHA-256 of each, the chain's verification and its head, records evidence.package.generated (reference, range, count and both digests in full), and the browser saves the JSON; the packages made so far are listed from those entries (GAP-083)",
     "**Vercel Cron (purge job, no person)** runs daily → after the purge the server reads every chain's head (audit_checkpoint_heads, the job only), signs them with AUDIT_CHECKPOINT_SIGNING_KEY, stores platform/audit-checkpoints/<day>.json (refused if that day's exists), emails a copy to AUDIT_CHECKPOINT_EMAIL and records platform.audit.checkpoint; without the key it skips with one warning (LOG-05)",
     "**Platform Support or Super Admin** opens Checkpoints → the server lists the stored checkpoints and the key ids; Download returns one checkpoint's JSON, read by the server (no signed link) and recorded as adminlog.checkpoint.downloaded",
     "**Platform Support or Super Admin** chooses Verify a checkpoint and gives the JSON → the server checks the signature against AUDIT_CHECKPOINT_PUBLIC_KEYS (unknown key, bad signature, other environment or malformed: refused, nothing else read), then every head in the database (platform_audit_checkpoint_check) → intact, missing, differs, beyond head, broken or deleted per scope; recorded as adminlog.checkpoint.verified"
   ],
   "sod": [
     "Read-only for every role; no route writes, edits or deletes entries; reading needs no elevation.",
+    "Exports need a second step (owner decision 2026-12-05): any platform staff asks (what, range or format, reason of 10 or more characters; no elevation); a different elevated platform super admin approves under Requests within 24 hours, never the requester, and the requester must still be platform staff then; only the requester downloads, once, within 24 hours of the approval. The request, the decision and the download are audited.",
     "The database refuses UPDATE and DELETE on audit_log (append-only trigger; the application role has only SELECT and INSERT). The only exception is audit_redact_person, run inside a four-eyes account erasure by an elevated super admin, which may change only the actor name, target and address of version-2 entries.",
     "The checkpoint is made by the purge job only (audit_checkpoint_heads checks app.platform and app.system = 'retention-purge'); no person can make, replace or delete one through the application: storage refuses an overwrite, and the file store refuses links to and removal of the platform/ prefix. The signing key is in the hosting environment only, never in the database."
   ],
@@ -107,8 +163,8 @@
   "auditEvents": [
     {
       "event": "adminlog.exported",
-      "when": "Export (a range of days)",
-      "fields": "actor, number of entries, range, chain head"
+      "when": "An approved log export is downloaded (the file is made then)",
+      "fields": "actor (the requester), number of entries, range, chain head"
     },
     {
       "event": "adminlog.chain.verified",
@@ -132,13 +188,23 @@
     },
     {
       "event": "ropa.exported",
-      "when": "RoPA register, JSON or CSV (POST admin/audit/ropa/export)",
-      "fields": "actor, number of activities, format"
+      "when": "An approved RoPA export is downloaded (POST admin/audit/export-requests/:id/download)",
+      "fields": "actor (the requester), number of activities, format"
     },
     {
       "event": "evidence.package.generated",
-      "when": "Evidence package (POST admin/audit/packages)",
-      "fields": "actor, reference, number of entries, range, number of RoPA activities, SHA-256 of the entries and of the register (in full), chain verified or broken, chain head"
+      "when": "An approved evidence package is downloaded (POST admin/audit/export-requests/:id/download)",
+      "fields": "actor (the requester), reference, number of entries, range, number of RoPA activities, SHA-256 of the entries and of the register (in full), chain verified or broken, chain head"
+    },
+    {
+      "event": "approval.platform-audit-export.requested / approved / rejected / withdrawn / expired",
+      "when": "An export is asked for, decided, withdrawn or runs out (POST admin/audit/export-requests, the Requests decision)",
+      "fields": "actor, title (what and range or format), reason"
+    },
+    {
+      "event": "platform.export.downloaded",
+      "when": "The requester downloads an approved export",
+      "fields": "actor, title and request id, requester, approver"
     },
     {
       "event": "(none)",
@@ -153,7 +219,7 @@
     },
     {
       "case": "Role downgraded mid-workflow",
-      "behaviour": "A person who stops being platform staff loses access at their next request; platform_audit_verify and the row policy require the platform flag."
+      "behaviour": "A person who stops being platform staff loses access at their next request; platform_audit_verify and the row policy require the platform flag. An export request whose requester is no longer platform staff cannot be approved (the approver is told to reject it), and only the requester can download an approved export."
     },
     {
       "case": "Record reassigned",
@@ -161,7 +227,7 @@
     },
     {
       "case": "Plan limit reached",
-      "behaviour": "The list shows 300 entries a page, newest first, with older pages on request and an optional range of whole UTC days (GAP-083). The export and the evidence package return every entry of a range of days, at most 50,000, and are audited."
+      "behaviour": "The list shows 300 entries a page, newest first, with older pages on request and an optional range of whole UTC days (GAP-083). The export and the evidence package return every entry of a range of days, at most 50,000; each is asked for, approved by a second super admin and downloaded once, all audited."
     },
     {
       "case": "File upload rejected",
@@ -171,7 +237,7 @@
   "specific": [
     {
       "q": "Who views and exports the platform audit log?",
-      "a": "Platform Super Admins and Platform Support, without elevation. The server returns the platform log 300 entries a page (newest first, older pages on request, optionally for a range of whole UTC days); export is a server export of a range of days (every entry, paged) recorded as adminlog.exported with the range and row count. Company roles cannot open it (the route refuses company sessions); they see their own company's log in the workspace, which also receives platform entries about them (tenant.*, billing, support access)."
+      "a": "Platform Super Admins and Platform Support, without elevation. The server returns the platform log 300 entries a page (newest first, older pages on request, optionally for a range of whole UTC days); an export (owner decision 2026-12-05) is a request (range of days and reason) that a different elevated Platform Super Admin approves; the requester then downloads it once within 24 hours, a server export of every entry of those days (paged) recorded as adminlog.exported with the range and row count, and platform.export.downloaded. Company roles cannot open it (the route refuses company sessions); they see their own company's log in the workspace, which also receives platform entries about them (tenant.*, billing, support access)."
     },
     {
       "q": "Can anyone, including a Super Admin, edit or delete entries?",
@@ -183,7 +249,7 @@
     },
     {
       "q": "Is there a RoPA tab?",
-      "a": "Yes, in both builds. In production (GAP-083) the server serves the platform's RoPA register read-only: it is kept with the code (src/data/platform.json, ROPA) and changes only by a reviewed release, and it is a draft for the data protection officer's review. JSON and CSV exports are recorded as ropa.exported. An Evidence package tab builds a package of a range of days on the server. Production has no separate chain-integrity tab: the chain chip, Check an export, Checkpoints and Verify a checkpoint cover it."
+      "a": "Yes, in both builds. In production (GAP-083) the server serves the platform's RoPA register read-only: it is kept with the code (src/data/platform.json, ROPA) and changes only by a reviewed release, and it is a draft for the data protection officer's review. A JSON or CSV export is a request that a second elevated super admin approves; the requester downloads it once within 24 hours, recorded as ropa.exported. An Evidence package tab builds a package of a range of days on the server. Production has no separate chain-integrity tab: the chain chip, Check an export, Checkpoints and Verify a checkpoint cover it."
     },
     {
       "q": "What protects the audit logs against someone who controls the database (LOG-05)?",
@@ -191,7 +257,7 @@
     }
   ],
   "demoDifferences": [
-    "The demo has tabs for the log, chain integrity (Verify writes an entry), RoPA register and evidence export packages, plus tenant and lawful-basis filters; exports and verification are audited; the chain is a 32-bit FNV-1a demonstration and 'Reset demo data' needs elevation.",
+    "The demo has tabs for the log, chain integrity (Verify writes an entry), RoPA register and evidence export packages, plus tenant and lawful-basis filters; exports follow the same second step (a second super admin approves under Export requests; the requester downloads once within 24 hours) and the request, decision, download and verification are audited; the chain is a 32-bit FNV-1a demonstration and 'Reset demo data' needs elevation.",
     "Production shows the platform log 300 entries a page (older pages on request, optionally a range of whole UTC days) with the database's SHA-256 chain status, a server export that carries the chain's head, a check of an exported head, the platform's RoPA register (read-only, from the server) and server-built evidence packages (SHA-256 digests and the chain head; not signed). It has no chain-integrity tab, no tenant or lawful-basis filters and no RoPA activity per entry (GAP-083).",
     "Signed checkpoints exist only in production: the demonstration build has no server and no signing key, and says so under Chain integrity instead of imitating one."
   ],
@@ -392,8 +458,8 @@
     {
       "action": "Submit for review",
       "cells": {
-        "super": "NI",
-        "support": "NI",
+        "super": "C",
+        "support": "C",
         "admin": "NI",
         "owner": "NI",
         "analyst": "NI",
@@ -403,19 +469,42 @@
         "viewer": "NI",
         "billing": "NI"
       },
-      "notes": {},
+      "notes": {
+        "super": "Asking for an export (the log, the RoPA register or an evidence package) with a reason of 10 or more characters; no elevation; one open request per person and export; refused when no other super admin could approve. The requester may withdraw it.",
+        "support": "Same."
+      },
       "sources": [
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "\"GET admin/approvals\": approvalList, \"POST admin/approvals/:id/:decision\": approvalDecide, \"GET admin/audit\": auditList,",
-          "what": "the platform audit log has one read route only"
+          "find": "const exportRequest = staff(async (d, r, c) => {",
+          "what": "asking: any platform staff, no elevation; refused when no second super admin could approve"
+        },
+        {
+          "file": "front-end/src/server/adminlog.ts",
+          "find": "export const EXPORT_KIND = \"platform-audit-export\";",
+          "what": "the request kind"
+        },
+        {
+          "file": "front-end/src/features/adminlog/ApiAdminViews.tsx",
+          "find": "await svc.requestPlatformExport(days ? { what, from, to, reason } : { what, format, reason });",
+          "what": "the page asks; nothing is downloaded until approved"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const exportWithdraw = staff(async (d, r, c) => {",
+          "what": "the requester withdraws a pending request (no elevation)"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "if (!c.a.platform) return err(403, \"Not permitted.\");",
+          "what": "Admin Console routes (admin.ts): platform staff only, 403 for any company session"
         }
       ]
     },
     {
       "action": "Approve",
       "cells": {
-        "super": "NI",
+        "super": "C",
         "support": "NI",
         "admin": "NI",
         "owner": "NI",
@@ -426,19 +515,51 @@
         "viewer": "NI",
         "billing": "NI"
       },
-      "notes": {},
+      "notes": {
+        "super": "An export request: elevated; never the requester; within 24 hours; refused if the requester is no longer platform staff. An approval grants the requester one download for 24 hours."
+      },
       "sources": [
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "\"GET admin/approvals\": approvalList, \"POST admin/approvals/:id/:decision\": approvalDecide, \"GET admin/audit\": auditList,",
-          "what": "the platform audit log has one read route only"
+          "find": "const approvalDecide = elevated(async (d, r, c) => {",
+          "what": "every platform request decision goes through the elevated wrapper"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "if (a.kind === EXPORT_KIND) return { id: a.id, block: (await d.dir.platformRole(a.requestedBy))",
+          "what": "checked again at approval: the requester must still be platform staff"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "await d.store.kvSet(EXPORT_GRANT.NS, a.id, { requestedBy: a.requestedBy, approvedAt: d.now() } satisfies ExportGrant, EXPORT_GRANT.MS);",
+          "what": "the approval grants one download for 24 hours"
+        },
+        {
+          "file": "front-end/src/lib/rules.ts",
+          "find": "if (same(d.key, a.requestedBy)) return \"Segregation of duties: you cannot approve your own request.\";",
+          "what": "the requester can never approve or reject their own request"
+        },
+        {
+          "file": "supabase/migrations/0003_tenancy_foundation.sql",
+          "find": "create trigger approval_vote_guard before insert on public.approval_votes",
+          "what": "database trigger: the requester can never vote"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "if (c.a.role !== \"super\") return err(403, \"Not permitted.\");",
+          "what": "decisions: platform super admin only (support refused)"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "if (!c.a.platform) return err(403, \"Not permitted.\");",
+          "what": "Admin Console routes (admin.ts): platform staff only, 403 for any company session"
         }
       ]
     },
     {
       "action": "Reject / return",
       "cells": {
-        "super": "NI",
+        "super": "C",
         "support": "NI",
         "admin": "NI",
         "owner": "NI",
@@ -449,12 +570,39 @@
         "viewer": "NI",
         "billing": "NI"
       },
-      "notes": {},
+      "notes": {
+        "super": "An export request: elevated; never the requester; within 24 hours; refused if the requester is no longer platform staff. A rejection grants nothing."
+      },
       "sources": [
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "\"GET admin/approvals\": approvalList, \"POST admin/approvals/:id/:decision\": approvalDecide, \"GET admin/audit\": auditList,",
-          "what": "the platform audit log has one read route only"
+          "find": "const approvalDecide = elevated(async (d, r, c) => {",
+          "what": "every platform request decision goes through the elevated wrapper"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "if (a.kind === EXPORT_KIND) return { id: a.id, block: (await d.dir.platformRole(a.requestedBy))",
+          "what": "checked again at approval: the requester must still be platform staff"
+        },
+        {
+          "file": "front-end/src/lib/rules.ts",
+          "find": "if (same(d.key, a.requestedBy)) return \"Segregation of duties: you cannot approve your own request.\";",
+          "what": "the requester can never approve or reject their own request"
+        },
+        {
+          "file": "supabase/migrations/0003_tenancy_foundation.sql",
+          "find": "create trigger approval_vote_guard before insert on public.approval_votes",
+          "what": "database trigger: the requester can never vote"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "if (c.a.role !== \"super\") return err(403, \"Not permitted.\");",
+          "what": "decisions: platform super admin only (support refused)"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "if (!c.a.platform) return err(403, \"Not permitted.\");",
+          "what": "Admin Console routes (admin.ts): platform staff only, 403 for any company session"
         }
       ]
     },
@@ -507,8 +655,8 @@
     {
       "action": "Download / export",
       "cells": {
-        "super": "Y",
-        "support": "Y",
+        "super": "C",
+        "support": "C",
         "admin": "N",
         "owner": "N",
         "analyst": "N",
@@ -519,14 +667,14 @@
         "billing": "N"
       },
       "notes": {
-        "super": "Server export of every platform entry of a range of days (paged, not only the newest page), recorded as adminlog.exported with the range and row count; the evidence package (the same range rules, with the RoPA register and SHA-256 digests) is recorded as evidence.package.generated; the RoPA register export as ropa.exported. No elevation.",
-        "support": "Same."
+        "super": "Owner decision 2026-12-05: a request first (what, range of whole UTC days or format, reason; no elevation), approved by a different elevated super admin within 24 hours; then the requester downloads it once, within 24 hours of the approval. The log (every entry of the days, paged) is recorded as adminlog.exported with the range and row count, the evidence package as evidence.package.generated and the RoPA register as ropa.exported, when the file is made, and the download as platform.export.downloaded.",
+        "support": "Same: asks and downloads their own approved export; cannot approve."
       },
       "sources": [
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "const auditExport = staff(async (d, r, c) => {",
-          "what": "the export route (platform staff, no elevation)"
+          "find": "const exportRequest = staff(async (d, r, c) => {",
+          "what": "asking: any platform staff, no elevation; refused when no second super admin could approve"
         },
         {
           "file": "front-end/src/server/admin.ts",
@@ -535,13 +683,13 @@
         },
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "await d.store.audit(h.entry(d, r, c.p, c.a, \"adminlog.exported\", `${rows.length} entries, ${from} to ${to} (UTC), CSV; chain head ${chainHead.n} ${chainHead.hash.slice(0, 16)}`));",
-          "what": "the entry: range and row count"
+          "find": "action: \"adminlog.exported\", target: `${rows.length} entries, ${p.from} to ${p.to} (UTC), CSV; chain head ${chainHead.n} ${chainHead.hash.slice(0, 16)}`",
+          "what": "the entry when the file is made: range, row count and chain head"
         },
         {
           "file": "front-end/src/features/adminlog/ApiAdminLog.tsx",
-          "find": "const { entries, chainHead } = await svc.exportPlatformAudit(from, to);",
-          "what": "the page exports through the server"
+          "find": "<AskExport what=\"log\" close={close} />",
+          "what": "the log's Export button opens the request"
         },
         {
           "file": "front-end/src/server/admin.ts",
@@ -550,8 +698,18 @@
         },
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "const packageCreate = staff(async (d, r, c) => {",
-          "what": "the evidence package route (platform staff, no elevation)"
+          "find": "const exportDownload = staff(async (d, r, c) => {",
+          "what": "the download: the requester only, approved by someone else, once, within 24 hours of the approval"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const taken = await d.store.kvTake<ExportGrant>(EXPORT_GRANT.NS, id);",
+          "what": "single use: the grant is taken once"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "\"platform.export.downloaded\"",
+          "what": "the download is recorded with the requester and the approver"
         }
       ]
     },
@@ -788,7 +946,7 @@
         "billing": "N"
       },
       "notes": {
-        "super": "Read-only: the platform's register as the server keeps it (no route changes it). JSON and CSV exports are recorded as ropa.exported first. No elevation.",
+        "super": "Read-only: the platform's register as the server keeps it (no route changes it). A JSON or CSV export is a request a second elevated super admin approves; the requester downloads it once within 24 hours, recorded then as ropa.exported. Viewing needs no elevation.",
         "support": "Same."
       },
       "sources": [
@@ -799,8 +957,8 @@
         },
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "await d.store.audit(h.entry(d, r, c.p, c.a, \"ropa.exported\", `${PLATFORM_ROPA.length} activities, ${format.toUpperCase()}`));",
-          "what": "the export is recorded first"
+          "find": "if (p.what === \"ropa\") return { body: { what: \"ropa\", format: p.format, activities: PLATFORM_ROPA }, action: \"ropa.exported\"",
+          "what": "the register's file and its entry, made at the download"
         },
         {
           "file": "front-end/src/server/adminlog.ts",
@@ -809,7 +967,7 @@
         },
         {
           "file": "front-end/src/features/adminlog/ApiAdminViews.tsx",
-          "find": "export const API_VIEWS: [string, string][] = [[\"log\", \"Platform log\"], [\"ropa\", \"RoPA register\"], [\"exp\", \"Evidence package\"]];",
+          "find": "export const API_VIEWS: [string, string][] = [[\"log\", \"Platform log\"], [\"ropa\", \"RoPA register\"], [\"exp\", \"Evidence package\"], [\"req\", \"Export requests\"]];",
           "what": "production tabs"
         },
         {
@@ -835,19 +993,19 @@
         "billing": "N"
       },
       "notes": {
-        "super": "A range of whole UTC days with the RoPA register, SHA-256 digests, the chain's state and head; recorded as evidence.package.generated (reference, range, count, both digests) before the file goes back. Not stored or signed: the log entry is its register. No elevation.",
+        "super": "A range of whole UTC days with the RoPA register, SHA-256 digests, the chain's state and head. Asked for with a reason and approved by a second elevated super admin; the requester downloads it once within 24 hours and evidence.package.generated (reference, range, count, both digests) is recorded as the file is made. Not stored or signed: the log entry is its register.",
         "support": "Same."
       },
       "sources": [
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "const packageCreate = staff(async (d, r, c) => {",
-          "what": "the route (GAP-083)"
+          "find": "return { body: { what: \"package\", id, fileName: `${id}.json`",
+          "what": "the evidence package, made at the download"
         },
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "await d.store.audit(h.entry(d, r, c.p, c.a, \"evidence.package.generated\",",
-          "what": "recorded first, with both digests"
+          "find": "action: \"evidence.package.generated\",",
+          "what": "recorded when the file is made, with both digests"
         },
         {
           "file": "front-end/src/server/adminlog.ts",
@@ -856,8 +1014,8 @@
         },
         {
           "file": "front-end/src/features/adminlog/ApiAdminViews.tsx",
-          "find": "const p = await svc.platformPackage(from, to);",
-          "what": "the page asks the server"
+          "find": "await svc.requestPlatformExport(days ? { what, from, to, reason } : { what, format, reason });",
+          "what": "the page asks; nothing is downloaded until approved"
         },
         {
           "file": "front-end/src/server/admin.ts",
@@ -929,8 +1087,8 @@
       "evidence": [
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "const auditExport = staff(async (d, r, c) => {",
-          "what": "the export route (platform staff, no elevation)"
+          "find": "const exportDownload = staff(async (d, r, c) => {",
+          "what": "the server makes the export (since 2026-12-05 after a second approver)"
         },
         {
           "file": "front-end/src/server/admin.ts",
@@ -939,12 +1097,12 @@
         },
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "await d.store.audit(h.entry(d, r, c.p, c.a, \"adminlog.exported\", `${rows.length} entries, ${from} to ${to} (UTC), CSV; chain head ${chainHead.n} ${chainHead.hash.slice(0, 16)}`));",
-          "what": "the entry: range and row count"
+          "find": "action: \"adminlog.exported\", target: `${rows.length} entries, ${p.from} to ${p.to} (UTC), CSV; chain head ${chainHead.n} ${chainHead.hash.slice(0, 16)}`",
+          "what": "the entry when the file is made: range, row count and chain head"
         },
         {
           "file": "front-end/src/features/adminlog/ApiAdminLog.tsx",
-          "find": "const { entries, chainHead } = await svc.exportPlatformAudit(from, to);",
+          "find": "<AskExport what=\"log\" close={close} />",
           "what": "the page exports through the server"
         }
       ],
@@ -975,7 +1133,7 @@
         },
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "const packageCreate = staff(async (d, r, c) => {",
+          "find": "return { body: { what: \"package\", id, fileName: `${id}.json`",
           "what": "the evidence package from the server"
         },
         {

@@ -150,6 +150,11 @@
       "fields": "actor \"Visitor <masked address>\", time, masked address, IP <IP>"
     },
     {
+      "event": "trust.visitor.code_failed",
+      "when": "a wrong emailed code is tried against the address's live code (owner decision 2026-12-05, as the vendor portal)",
+      "fields": "actor \"Visitor <masked address>\", time, \"Public page: emailed code not accepted (attempt n of 5)\" and, on the fifth, that the code no longer works, IP <IP>; never the code typed; the security log keeps a hash instead of the address"
+    },
+    {
       "event": "trust.access.requested",
       "when": "a request from the page",
       "fields": "actor (masked address), time, request id, \"(public page)\", whether the domain is blocked, IP <IP>"
@@ -208,7 +213,7 @@
     },
     {
       "q": "What can a verified visitor do?",
-      "a": "After proving a work address with a 6-digit code (personal and temporary domains refused; code valid 10 minutes, 5 tries; session 15 minutes idle, 8 hours at most, for this company only): request documents under NDA with a reason, see their own requests, accept the NDA for themselves once they are on an account, open the documents granted to their account after accepting it, subscribe to update emails, sign out. Because access is held per email-domain account, a verified visitor whose request is approved also gets the documents granted earlier to colleagues at the same domain (see the gap in Trust Center admin)."
+      "a": "After proving a work address with a 6-digit code (personal and temporary domains refused; code valid 10 minutes, 5 tries, each wrong try recorded in the company's log as trust.visitor.code_failed; session 15 minutes idle, 8 hours at most, for this company only): request documents under NDA with a reason, see their own requests, accept the NDA for themselves once they are on an account, open the documents granted to their account after accepting it, subscribe to update emails, sign out. Because access is held per email-domain account, a verified visitor whose request is approved also gets the documents granted earlier to colleagues at the same domain (see the gap in Trust Center admin)."
     },
     {
       "q": "Who approves NDA or access for visitors?",
@@ -759,16 +764,16 @@
         "billing": "C"
       },
       "notes": {
-        "super": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Email must be set up; personal and temporary domains refused; 5 codes an hour per address and 30 per network address; code 10 minutes, 5 tries; session for this company only, 15 minutes idle, 8 hours at most.",
-        "support": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Email must be set up; personal and temporary domains refused; 5 codes an hour per address and 30 per network address; code 10 minutes, 5 tries; session for this company only, 15 minutes idle, 8 hours at most.",
-        "admin": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Email must be set up; personal and temporary domains refused; 5 codes an hour per address and 30 per network address; code 10 minutes, 5 tries; session for this company only, 15 minutes idle, 8 hours at most.",
-        "owner": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Email must be set up; personal and temporary domains refused; 5 codes an hour per address and 30 per network address; code 10 minutes, 5 tries; session for this company only, 15 minutes idle, 8 hours at most.",
-        "analyst": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Email must be set up; personal and temporary domains refused; 5 codes an hour per address and 30 per network address; code 10 minutes, 5 tries; session for this company only, 15 minutes idle, 8 hours at most.",
-        "employee": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Email must be set up; personal and temporary domains refused; 5 codes an hour per address and 30 per network address; code 10 minutes, 5 tries; session for this company only, 15 minutes idle, 8 hours at most.",
-        "auditor": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Email must be set up; personal and temporary domains refused; 5 codes an hour per address and 30 per network address; code 10 minutes, 5 tries; session for this company only, 15 minutes idle, 8 hours at most.",
-        "vendor": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Email must be set up; personal and temporary domains refused; 5 codes an hour per address and 30 per network address; code 10 minutes, 5 tries; session for this company only, 15 minutes idle, 8 hours at most.",
-        "viewer": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Email must be set up; personal and temporary domains refused; 5 codes an hour per address and 30 per network address; code 10 minutes, 5 tries; session for this company only, 15 minutes idle, 8 hours at most.",
-        "billing": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Email must be set up; personal and temporary domains refused; 5 codes an hour per address and 30 per network address; code 10 minutes, 5 tries; session for this company only, 15 minutes idle, 8 hours at most."
+        "super": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Email must be set up; personal and temporary domains refused; 5 codes an hour per address and 30 per network address; code 10 minutes, 5 tries, each wrong try recorded as trust.visitor.code_failed; session for this company only, 15 minutes idle, 8 hours at most.",
+        "support": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Email must be set up; personal and temporary domains refused; 5 codes an hour per address and 30 per network address; code 10 minutes, 5 tries, each wrong try recorded as trust.visitor.code_failed; session for this company only, 15 minutes idle, 8 hours at most.",
+        "admin": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Email must be set up; personal and temporary domains refused; 5 codes an hour per address and 30 per network address; code 10 minutes, 5 tries, each wrong try recorded as trust.visitor.code_failed; session for this company only, 15 minutes idle, 8 hours at most.",
+        "owner": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Email must be set up; personal and temporary domains refused; 5 codes an hour per address and 30 per network address; code 10 minutes, 5 tries, each wrong try recorded as trust.visitor.code_failed; session for this company only, 15 minutes idle, 8 hours at most.",
+        "analyst": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Email must be set up; personal and temporary domains refused; 5 codes an hour per address and 30 per network address; code 10 minutes, 5 tries, each wrong try recorded as trust.visitor.code_failed; session for this company only, 15 minutes idle, 8 hours at most.",
+        "employee": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Email must be set up; personal and temporary domains refused; 5 codes an hour per address and 30 per network address; code 10 minutes, 5 tries, each wrong try recorded as trust.visitor.code_failed; session for this company only, 15 minutes idle, 8 hours at most.",
+        "auditor": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Email must be set up; personal and temporary domains refused; 5 codes an hour per address and 30 per network address; code 10 minutes, 5 tries, each wrong try recorded as trust.visitor.code_failed; session for this company only, 15 minutes idle, 8 hours at most.",
+        "vendor": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Email must be set up; personal and temporary domains refused; 5 codes an hour per address and 30 per network address; code 10 minutes, 5 tries, each wrong try recorded as trust.visitor.code_failed; session for this company only, 15 minutes idle, 8 hours at most.",
+        "viewer": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Email must be set up; personal and temporary domains refused; 5 codes an hour per address and 30 per network address; code 10 minutes, 5 tries, each wrong try recorded as trust.visitor.code_failed; session for this company only, 15 minutes idle, 8 hours at most.",
+        "billing": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Email must be set up; personal and temporary domains refused; 5 codes an hour per address and 30 per network address; code 10 minutes, 5 tries, each wrong try recorded as trust.visitor.code_failed; session for this company only, 15 minutes idle, 8 hours at most."
       },
       "sources": [
         {
@@ -790,6 +795,11 @@
           "file": "front-end/src/server/visitor.ts",
           "find": "if (!v || v.purpose !== purpose || now - v.last > IDLE_MS || now - v.created > MAX_MS) return null;",
           "what": "session limits"
+        },
+        {
+          "file": "front-end/src/server/trustpublic.ts",
+          "find": "async function wrongCode(d: Deps, r: Req, tenantId: string, email: string, w: WrongCode) {",
+          "what": "a wrong code is recorded in the company's log as trust.visitor.code_failed (attempt n of 5), never the code"
         }
       ]
     },
