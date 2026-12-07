@@ -5,7 +5,7 @@
   "routes": [
     "/admin/customers"
   ],
-  "purpose": "Platform staff see the companies (tenants) on the platform with member, admin and open-invitation counts only, never member names. Elevated platform super admins ask to create, suspend or reactivate a company, which a second elevated super admin approves under Requests (the same queue lists every platform request). The page also holds read-only support sessions on a company's live support grant and the Help-centre support inbox where staff answer questions companies send.",
+  "purpose": "Platform staff see the companies (tenants) on the platform with member, admin, open admin-invitation and open-invitation counts only, never member names. Elevated platform super admins ask to create, suspend or reactivate a company, which a second elevated super admin approves under Requests (the same queue lists every platform request). The page also holds read-only support sessions on a company's live support grant and the Help-centre support inbox where staff answer questions companies send.",
   "objects": [
     {
       "name": "Company (tenant)",
@@ -14,7 +14,7 @@
         "name (required, 2-120 characters)",
         "status (Active, Suspended, Closed)",
         "created time",
-        "members, admins, open invitations (counts only)",
+        "members, admins, open admin invitations, all open invitations (counts only)",
         "first admin's work email (required at creation; becomes a pending admin invitation, 72 h)"
       ],
       "ownedBy": "the platform; no owner field (created by the approving super admin's transaction)"
@@ -159,7 +159,7 @@
     "**Platform Super Admin** starts an elevation (reason, ticket, <= 60 min) → asks to create a company (code, name, first admin's work email) → the server checks the code is free, the email is not platform staff and another active super admin exists → a platform request (24 h) appears under Requests",
     "**A second Platform Super Admin**, elevated, approves with a reason (>= 10 characters) → in the same transaction `platform_create_company` (which re-checks the approver's elevation in the database) creates the company, its settings and a pending admin invitation (72 h) → `platform.company.created` (platform log) and `tenant.created` (company log)",
     "**An elevated Platform Super Admin** presses Email first admin → a one-time link is emailed to the invited address only (never shown in the browser) → the first admin accepts and becomes the company's admin",
-    "**Platform Super Admin** (elevated) asks to invite a new first admin to an active company with no active admin and no open invitation, with a reason → **a second elevated super admin** approves → `platform_reinvite_first_admin` checks it all again and creates the admin invitation (72 h) → Email first admin sends it; the company's log (`tenant.admin_invited`) and the platform log (`platform.company.admin_invited`) record it (GAP-078)",
+    "**Platform Super Admin** (elevated) asks to invite a new first admin to an active company with no active admin, no open admin invitation and no open invitation for that address (an open invitation of another role for another address does not stop it: owner decision 2026-12-06), with a reason → **a second elevated super admin** approves → `platform_reinvite_first_admin` checks it all again and creates the admin invitation (72 h) → Email first admin sends it; the company's log (`tenant.admin_invited`) and the platform log (`platform.company.admin_invited`) record it (GAP-078)",
     "**Platform Super Admin** (elevated) asks to suspend or reactivate with a reason → **a second elevated super admin** approves → `platform_set_company_status` changes the status → members lose (or regain) access at their next request; the company's own log records it",
     "**Company Admin** gives a support grant in Team & Rules (reason, <= 8 h) → **Platform Support or Super Admin** opens a support session (reason >= 15, ticket, <= 60 min, never beyond the grant) → reads members, sign-in setting or audit log; each view is written to the company's log → the session ends at expiry, on close, at sign-out or when the grant is revoked",
     "**Any company member** asks a question in the Help centre → staff see it under Support questions → **Platform Support or Super Admin** answers, closes or reopens (no elevation) → the asker is told in the app and by email when email is set up"
@@ -254,7 +254,7 @@
   "edgeCases": [
     {
       "case": "Owner leaves the company",
-      "behaviour": "Companies have no owner field. If the invited first admin never accepts within 72 hours, or the company is left with no active admin, an elevated super admin asks to invite a new first admin (Invite first admin, with a reason) and a second elevated super admin approves (GAP-078). A super admin who leaves (staff row not Active) loses access at their next request; their pending requests stay until another super admin decides them or they expire (24 h)."
+      "behaviour": "Companies have no owner field. If the invited first admin never accepts within 72 hours, or the company is left with no active admin, an elevated super admin asks to invite a new first admin (Invite first admin, with a reason) and a second elevated super admin approves (GAP-078). Only an open admin invitation, or an open invitation for the same address, stops it; an open employee invitation does not (owner decision 2026-12-06). A super admin who leaves (staff row not Active) loses access at their next request; their pending requests stay until another super admin decides them or they expire (24 h)."
     },
     {
       "case": "Role downgraded mid-workflow",
@@ -288,7 +288,7 @@
     },
     {
       "q": "What does 'usage' show?",
-      "a": "In production only member, admin and open-invitation counts per company (platform_companies); no member names, seats or metering. The demonstration's usage meters, plan and module toggles and tenant user management do not exist in production."
+      "a": "In production only member, admin, open admin-invitation and open-invitation counts per company (platform_companies); no member names, seats or metering. The demonstration's usage meters, plan and module toggles and tenant user management do not exist in production."
     },
     {
       "q": "Who runs the Help-centre support inbox?",
@@ -300,7 +300,7 @@
     }
   ],
   "demoDifferences": [
-    "The demonstration's Customers screen lets one elevated super admin onboard a customer, change its plan and modules, and add, edit, change the role of, suspend, remove (removal deletes the row) or force sign-out tenant users, with a reason; none of this exists in production, where only four-eyes create, suspend and reactivate exist.",
+    "The demonstration's Customers screen lets one elevated super admin onboard a customer, change its plan and modules, and add, edit, suspend, remove (removal deletes the row) or force sign-out tenant users, with a reason. A tenant user's role change is a request (customer.user-role: reason of 10 or more characters, 24 hours) that a second elevated super admin approves, never the requester; the user's role is checked again at approval, and the request, approval, rejection and expiry are audited (owner decision 2026-12-06). None of this exists in production, where platform staff cannot change a company member's role at all (company admins do that under Team with their own rules) and only four-eyes create, suspend and reactivate exist.",
     "Demo usage meters, seat checks and module entitlements are synthetic; production shows counts only.",
     "Demo support grants are a synthetic read-only list on Elevated Access; production has real customer grants and read-only support sessions here.",
     "In the demo support passes the role check for customer changes but cannot elevate; in production the server refuses support outright."
@@ -1062,7 +1062,7 @@
         "viewer": "N"
       },
       "notes": {
-        "super": "Elevated; reason of 10+ characters; only an Active company with no active admin and no open invitation; the address must not be platform staff; one pending request per company; applied when a different elevated super admin approves (never the requester), and the database checks all of it again then (0031). The new admin invitation works for 72 hours and is sent with Email first admin; the company's own log and the platform log record it (GAP-078)."
+        "super": "Elevated; reason of 10+ characters; only an Active company with no active admin, no open admin invitation and no open invitation for that address (an open invitation of another role for another address does not stop it: owner decision 2026-12-06, 0032); the address must not be platform staff; one pending request per company; applied when a different elevated super admin approves (never the requester), and the database checks all of it again then (0031). The new admin invitation works for 72 hours and is sent with Email first admin; the company's own log and the platform log record it (GAP-078)."
       },
       "sources": [
         {
@@ -1072,8 +1072,8 @@
         },
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "if (co.pendingInvites > 0) return err(409, \"This company has an open invitation (each runs out after 72 hours). If it is the first admin's, use Email first admin.\");",
-          "what": "and no open invitation"
+          "find": "const open = await d.plat.reinviteOpenInvite(c.p.id, co.id, adminEmail, now); if (open) return err(409, REINVITE_OPEN[open]);",
+          "what": "no open admin invitation, and no open invitation for that address (owner decision 2026-12-06)"
         },
         {
           "file": "front-end/src/server/admin.ts",
@@ -1084,6 +1084,11 @@
           "file": "supabase/migrations/0031_reinvite_support_redaction.sql",
           "find": "create or replace function public.platform_reinvite_first_admin(approval uuid) returns text",
           "what": "database: elevated super admin, an approved request with a second super admin's vote, the company checked again, the invitation and the company's log entry"
+        },
+        {
+          "file": "supabase/migrations/0032_first_admin_invite_rule.sql",
+          "find": "create or replace function public.platform_reinvite_open_invite(company uuid, address text) returns text",
+          "what": "database: which open invitation stops it (an admin invitation, or one for the address), for an elevated super admin only (0032)"
         }
       ],
       "extra": true
@@ -1339,8 +1344,8 @@
         },
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "if (co.pendingInvites > 0) return err(409, \"This company has an open invitation (each runs out after 72 hours). If it is the first admin's, use Email first admin.\");",
-          "what": "and no open invitation"
+          "find": "const open = await d.plat.reinviteOpenInvite(c.p.id, co.id, adminEmail, now); if (open) return err(409, REINVITE_OPEN[open]);",
+          "what": "no open admin invitation, and no open invitation for that address (owner decision 2026-12-06)"
         },
         {
           "file": "supabase/migrations/0031_reinvite_support_redaction.sql",
@@ -1354,7 +1359,7 @@
         }
       ],
       "risk": "L",
-      "recommendation": "Done: an elevated super admin asks to invite a new first admin to an active company with no active admin and no open invitation, with a reason (Invite first admin in Customers); a different elevated super admin approves (platform-company-admin-invite, 24 h), the database checks it all again (0031 platform_reinvite_first_admin), creates the admin invitation (72 h, sent with Email first admin), and both the company's log (tenant.admin_invited) and the platform log (platform.company.admin_invited) record it.",
+      "recommendation": "Done: an elevated super admin asks to invite a new first admin to an active company with no active admin, no open admin invitation and no open invitation for that address, with a reason (Invite first admin in Customers); a different elevated super admin approves (platform-company-admin-invite, 24 h), the database checks it all again (0031 platform_reinvite_first_admin), creates the admin invitation (72 h, sent with Email first admin), and both the company's log (tenant.admin_invited) and the platform log (platform.company.admin_invited) record it. Owner decision (2026-12-06, migration 0032): an open invitation of another role for another address no longer stops it; Customers counts open admin invitations and says why the action is unavailable while one is open.",
       "fixed": "Unreleased (Low batch 8: a new first admin for a company left without one; support sessions never read workspace records; redaction stays in the person's companies)"
     },
     {

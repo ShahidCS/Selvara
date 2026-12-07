@@ -359,7 +359,7 @@ function JoinForm({ onBack, invite = "" }: { onBack: () => void; invite?: string
   if (sent) return (
     <>
       <h1 className="auth-h" style={{ fontSize: "1.25rem" }} tabIndex={-1} ref={doneRef}>Request sent</h1>
-      <p className="sub" style={{ margin: "0 0 16px" }}>If you can join, a company admin will review your request. You can sign in once it is approved. You join as an Employee; an admin can change your role later.</p>
+      <p className="sub" style={{ margin: "0 0 16px" }}>If you can join, a company admin will review your request. You can sign in once it is approved. You join as a Member; an admin can change your role later.</p>
       <button type="button" className="btn btn-secondary" style={full} onClick={onBack}>Back to sign in</button>
     </>
   );

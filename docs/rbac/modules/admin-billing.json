@@ -6,7 +6,7 @@
     "/admin/billing",
     "/admin/billing/[tenantId]"
   ],
-  "purpose": "The platform's billing ledger: each company's billing account, invoices issued with the exchange rate and tax locked in, and every payment, credit, refund, write-off and void as a ledger entry with a reason and ticket. Elevated platform super admins make changes; large or sensitive ones (price list, amounts above USD 1,000, write-offs) need a second elevated super admin. Card payments arrive only through the payment provider's signed webhook.",
+  "purpose": "The platform's billing ledger: each company's billing account, invoices issued with the exchange rate and tax locked in, and every payment, credit, refund, write-off and void as a ledger entry with a reason and ticket. Elevated platform super admins make changes; large or sensitive ones (price list, amounts above USD 1,000, every write-off and every void) need a second elevated super admin. Card payments arrive only through the payment provider's signed webhook.",
   "objects": [
     {
       "name": "Billing account",
@@ -86,7 +86,7 @@
     },
     {
       "name": "Invoice Void",
-      "meaning": "Cancelled while unpaid."
+      "meaning": "Cancelled while unpaid (always four-eyes)."
     },
     {
       "name": "Invoice Written off",
@@ -114,7 +114,7 @@
       "from": "Open",
       "to": "Void",
       "action": "Void",
-      "by": "elevated super admin; second elevated super admin above USD 1,000 or without an applied rate"
+      "by": "elevated super admin asks; a second elevated super admin always approves (owner decision 2026-12-06)"
     },
     {
       "from": "Open",
@@ -132,14 +132,14 @@
   "steps": [
     "**Platform Super Admin** (elevated) sets up a company's billing account with a reason and ticket → the server checks plan, country, currency and method against the price list and rates → billing.account.created goes to the platform log and the company's log",
     "**Platform Super Admin** (elevated) issues invoices up to a day at most a month ahead → each due account gets an invoice with today's applied rate and its country's tax locked in → billing contacts are emailed when email is set up",
-    "**Platform Super Admin** (elevated) credits, refunds, marks paid or voids with a reason (>= 15) and ticket → at or below USD 1,000 (counting earlier single-person amounts on that invoice) it applies at once; above it, without an applied rate, or for any write-off, it becomes a request → **a second elevated super admin** approves and the invoice is checked again before the ledger entry is written (card refunds go to the provider last)",
+    "**Platform Super Admin** (elevated) credits, refunds, marks paid, voids or writes off with a reason (>= 15) and ticket → a credit, refund or mark paid at or below USD 1,000 (counting earlier single-person amounts on that invoice) applies at once; above it, without an applied rate, and for every write-off and every void, it becomes a request → **a second elevated super admin** approves and the invoice is checked again before the ledger entry is written (card refunds go to the provider last)",
     "**Platform Super Admin** (elevated) proposes a new price list → **a second elevated super admin** approves → a new price-list version applies to invoices issued afterwards",
     "**Company Admin** asks for another plan in workspace Billing → **an elevated super admin** accepts (applies from the next invoice) or declines with a reason",
     "**Payment provider** confirms a card payment through its signed webhook → the payment is recorded once per event; money that does not fit the invoice is kept apart for review"
   ],
   "sod": [
     "Every change needs a live elevation of a platform super admin; support reads only.",
-    "Four-eyes (a second, different elevated super admin; never the requester; reason >= 10): every price-list change; credit, refund, mark paid and void above USD 1,000 or in a currency without an applied rate (the threshold includes earlier single-person amounts on the same invoice, so amounts cannot be split); every write-off.",
+    "Four-eyes (a second, different elevated super admin; never the requester; reason >= 10): every price-list change; credit, refund and mark paid above USD 1,000 or in a currency without an applied rate (the threshold includes earlier single-person amounts on the same invoice, so amounts cannot be split); every write-off; every void, whatever the amount (owner decision 2026-12-06).",
     "Single elevated super admin (audited, reason >= 15 and ticket where applicable): set up or change a billing account, issue invoices, finance actions at or below the threshold, payment links, resend an invoice, accept or decline a company's plan change.",
     "The database refuses every write to platform_records unless the caller is an elevated super admin or the verified webhook (payments only); a company writes only its own plan-change and checkout requests through company_billing_request.",
     "Approved requests are re-checked against the current invoice when applied."
@@ -232,7 +232,7 @@
     },
     {
       "q": "What is the four-eyes rule?",
-      "a": "A second elevated platform super admin (never the requester, reason >= 10, within 24 h) approves: every price-list change; every write-off; credits, refunds, mark-paid and voids above USD 1,000 (converted with the invoice's locked rate and counting earlier single-person amounts on the same invoice) or in a currency without an applied rate. Below that, one elevated super admin applies it with a reason (>= 15) and ticket. The invoice is checked again when an approved request is applied."
+      "a": "A second elevated platform super admin (never the requester, reason >= 10, within 24 h) approves: every price-list change; every write-off; every void (owner decision 2026-12-06); credits, refunds and mark-paid above USD 1,000 (converted with the invoice's locked rate and counting earlier single-person amounts on the same invoice) or in a currency without an applied rate. Below that, one elevated super admin applies it with a reason (>= 15) and ticket. The invoice is checked again when an approved request is applied."
     },
     {
       "q": "Who issues invoices or credits?",
@@ -475,7 +475,7 @@
         "viewer": "N"
       },
       "notes": {
-        "super": "Price-list changes always; credit, refund, mark paid and void above USD 1,000 (counting earlier single-person amounts on the invoice) or without an applied rate; every write-off: a platform request (24 h) to a second elevated super admin."
+        "super": "Price-list changes always; credit, refund and mark paid above USD 1,000 (counting earlier single-person amounts on the invoice) or without an applied rate; every write-off and every void: a platform request (24 h) to a second elevated super admin."
       },
       "sources": [
         {
@@ -485,7 +485,7 @@
         },
         {
           "file": "front-end/src/server/admin8.ts",
-          "find": "const dual = kind === \"writeoff\" || usd === null || usd > FINANCE_DUAL_USD_CENTS || (inv.currency !== \"USD\" && !(await appliedRate(t, inv.currency)));",
+          "find": "const dual = kind === \"writeoff\" || kind === \"void\" || usd === null || usd > FINANCE_DUAL_USD_CENTS || (inv.currency !== \"USD\" && !(await appliedRate(t, inv.currency)));",
           "what": "finance threshold"
         },
         {
@@ -897,7 +897,7 @@
       "extra": true
     },
     {
-      "action": "Credit, refund, mark paid or void at or below USD 1,000",
+      "action": "Credit, refund or mark paid at or below USD 1,000",
       "cells": {
         "super": "C",
         "support": "N",
@@ -910,7 +910,7 @@
         "viewer": "N"
       },
       "notes": {
-        "super": "Elevated, single person, reason >= 15 and ticket; anything above the threshold (or without an applied rate) becomes a four-eyes request."
+        "super": "Elevated, single person, reason >= 15 and ticket; anything above the threshold (or without an applied rate) becomes a four-eyes request. A void is never single-person (see Void an invoice)."
       },
       "sources": [
         {
@@ -950,8 +950,48 @@
       "sources": [
         {
           "file": "front-end/src/server/admin8.ts",
-          "find": "const dual = kind === \"writeoff\" || usd === null || usd > FINANCE_DUAL_USD_CENTS || (inv.currency !== \"USD\" && !(await appliedRate(t, inv.currency)));",
+          "find": "const dual = kind === \"writeoff\" || kind === \"void\" || usd === null || usd > FINANCE_DUAL_USD_CENTS || (inv.currency !== \"USD\" && !(await appliedRate(t, inv.currency)));",
           "what": "write-off always dual"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "if (!c.a.platform) return err(403, \"Not permitted.\");",
+          "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Void an invoice",
+      "cells": {
+        "super": "C",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "super": "Always a four-eyes request (owner decision 2026-12-06), like a write-off: the requester gives a reason (>= 15) and ticket in an elevated session; a second, different elevated super admin approves within 24 hours (reason >= 10); the invoice is checked again (still open, not void) before invoice.void.applied is written."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const dual = kind === \"writeoff\" || kind === \"void\" || usd === null || usd > FINANCE_DUAL_USD_CENTS || (inv.currency !== \"USD\" && !(await appliedRate(t, inv.currency)));",
+          "what": "void always dual, whatever the amount"
+        },
+        {
+          "file": "front-end/src/features/billing/ApiBilling.tsx",
+          "find": "const second = kind === \"writeoff\" || kind === \"void\" || usd > b.thresholdUsd;",
+          "what": "the page says before sending that a void goes to a second approver"
+        },
+        {
+          "file": "front-end/src/features/billing/services/billing-admin.ts",
+          "find": "export function requestVoid(",
+          "what": "demonstration build: a void is a request to a second elevated super admin"
         },
         {
           "file": "front-end/src/server/admin8.ts",

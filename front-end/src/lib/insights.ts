@@ -4,6 +4,7 @@
 import { getApproval } from "./approvals";
 import { DATA } from "./data";
 import { RISK_APPETITE, riskOpen, risksAboveAppetite, sCur, sRes, vendorsDue } from "./metrics";
+import { RISK_BOARD_LABEL, RISK_BOARD_THRESHOLD } from "./rulesWs";
 
 export const APPETITE = RISK_APPETITE; // one threshold: lib/riskData.ts
 type Row = Record<string, unknown>;
@@ -37,7 +38,7 @@ export function postureBrief(can: (mod: string) => boolean): Brief {
 
   const risks = can("risk") ? (DATA.risks as Row[]).filter((r) => riskOpen(r as never)) : [];
   const above: Row[] = can("risk") ? risksAboveAppetite() : [];
-  if (above.length) causes.push({ label: `${plural(above.length, "risk")} above appetite`, count: above.length, weight: above.length * 2, to: { path: "/ws/risk" } });
+  if (above.length) causes.push({ label: `${plural(above.length, "risk")} above appetite (watch level)`, count: above.length, weight: above.length * 2, to: { path: "/ws/risk" } });
 
   const vendors: Row[] = can("vendors") ? vendorsDue() : [];
   if (vendors.length) causes.push({ label: `${plural(vendors.length, "vendor review")} overdue or open`, count: vendors.length, weight: vendors.length, to: { path: "/ws/vendors" } });
@@ -50,12 +51,12 @@ export function postureBrief(can: (mod: string) => boolean): Brief {
   const fc = failing[0];
   if (fc) steps.push({ text: `Fix failing control ${s(fc.id)}, ${s(fc.title)}`, why: `Failing in ${s(fc.domain) || "its domain"}`, to: { path: `/ws/controls/${encodeURIComponent(s(fc.id))}` } });
   const tr = above[0];
-  if (tr) steps.push({ text: `Review the treatment of ${s(tr.id)}, ${s(tr.title)}`, why: `Current score ${sCur(tr as never)}, appetite ${APPETITE}`, to: { risk: s(tr.id) } });
+  if (tr) steps.push({ text: `Review the treatment of ${s(tr.id)}, ${s(tr.title)}`, why: `Current score ${sCur(tr as never)}, risk appetite (watch level) ${APPETITE}`, to: { risk: s(tr.id) } });
 
   const facts = [
     controls.length ? `${failing.length} of ${controls.length} controls failing, ${evid.length} waiting for evidence` : "",
     issues.length ? `${issues.length} open issues, ${late.length} overdue` : "",
-    risks.length ? `${risks.length} open risks, ${above.length} above appetite (${APPETITE})` : "",
+    risks.length ? `${risks.length} open risks, ${above.length} above appetite (watch level ${APPETITE})` : "",
     vendors.length ? `${vendors.length} vendor reviews overdue or open` : "",
     ...top.map((c) => `Cause: ${c.label}`),
   ].filter(Boolean);
@@ -87,7 +88,7 @@ export function riskNextStep(r: Row): string {
   const cur = sCur(r as never); const res = sRes(r as never);
   if (r.review === "Draft" || r.review === "Changes requested") return "Submit the assessment for review";
   if (r.review === "Submitted") return "Approve or return the assessment";
-  if (cur >= APPETITE && s(r.treat) === "Accept") return "Accepting above appetite: confirm authority";
+  if (cur >= APPETITE && s(r.treat) === "Accept") return "Accepting above appetite (watch level): confirm authority";
   if (cur >= APPETITE && !(Array.isArray(r.actions) && r.actions.length)) return "Add treatment actions";
   if (cur >= APPETITE) return "Track the treatment actions";
   if (res < APPETITE && s(r.treat) === "Accept") return "Record the acceptance";
@@ -116,10 +117,11 @@ export function explainRisk(r: Row): { happened: string; why: string; next: stri
   const cur = sCur(r as never); const res = sRes(r as never); const inh = n(r.l) * n(r.i);
   const happened = `${s(r.title)}. ${s(r.cat) ? `${s(r.cat)} risk, ` : ""}${s(r.status).toLowerCase()}, treatment ${s(r.treat).toLowerCase() || "not set"}.`;
   const why = [
-    `Inherent score ${inh}, current ${cur}, residual ${res}; appetite is ${APPETITE}.`,
-    cur >= APPETITE ? "The current score is above appetite." : "The current score is within appetite.",
+    `Inherent score ${inh}, current ${cur}, residual ${res}; the risk appetite (watch level) is ${APPETITE}.`,
+    cur >= APPETITE ? "The current score is at or above appetite, so the risk needs treatment." : "The current score is below appetite.",
+    res > RISK_BOARD_THRESHOLD ? `The residual is above ${RISK_BOARD_THRESHOLD}, so accepting it needs Board approval.` : "",
     s(r.reviewed) ? `Last reviewed ${s(r.reviewed)}.` : "",
   ].filter(Boolean).join(" ");
-  const facts = [`Risk ${s(r.id)}: ${s(r.title)}`, `Scores: inherent ${inh}, current ${cur}, residual ${res}, appetite ${APPETITE}`, `Status ${s(r.status)}, treatment ${s(r.treat)}`, s(r.desc) ? `Description: ${s(r.desc).slice(0, 400)}` : ""].filter(Boolean);
+  const facts = [`Risk ${s(r.id)}: ${s(r.title)}`, `Scores: inherent ${inh}, current ${cur}, residual ${res}, risk appetite (watch level) ${APPETITE}, ${RISK_BOARD_LABEL}`, `Status ${s(r.status)}, treatment ${s(r.treat)}`, s(r.desc) ? `Description: ${s(r.desc).slice(0, 400)}` : ""].filter(Boolean);
   return { happened, why, next: riskNextStep(r) || "Nothing: the risk is accepted or closed.", facts };
 }

@@ -51,7 +51,7 @@ It is designed for **regulated sectors** (banks and financial institutions, crit
 | Control, policy and risk owners | Attest controls, supply evidence, own policies and risks, work their task list |
 | External auditors | Engagements, information requests, findings (engagement-scoped, read-only on records) |
 | Procurement and third-party risk | Vendor assessments, certificates, questionnaires |
-| Employees | Read and acknowledge policies, request access, manage account security |
+| Members (all staff) | Read and acknowledge policies, request access, manage account security; they land on My Work |
 | Platform operators (SaaS provider) | Onboard companies, billing and rates, MFA resets under dual control |
 | Vendors and customers (external) | Answer an assessment; browse a Trust Center |
 
@@ -156,7 +156,7 @@ flowchart LR
 |---|---|
 | Web app | One Next.js 16 application (Pages Router, React 19, TypeScript) in `front-end/`. The browser code only mirrors the rules; the server enforces them. |
 | Server API | Next.js API routes under `front-end/src/server`, one entry point (`src/pages/api/[...path].ts`). Every write is checked for the site's origin; every response passes a guard that strips credential fields. Without its required settings the API answers 503 and the demonstration is unaffected. |
-| Database | Supabase Postgres. Migrations <!-- generated:migrations -->`supabase/migrations/0001` to `0031`<!-- /generated:migrations -->. Workspace records live in one generic table (`ws_records`, per company), platform records in `platform_records`. The server refuses to run on an older schema. |
+| Database | Supabase Postgres. Migrations <!-- generated:migrations -->`supabase/migrations/0001` to `0032`<!-- /generated:migrations -->. Workspace records live in one generic table (`ws_records`, per company), platform records in `platform_records`. The server refuses to run on an older schema. |
 | Authentication | Supabase Auth for passwords and TOTP; passkeys (WebAuthn) for platform super admins, asked again to start every elevation; an authenticator app (TOTP) for vendor portal contacts after their emailed code; sessions in an HttpOnly, Secure, SameSite=Strict `__Host-` cookie. |
 | File storage | One private Supabase Storage bucket. Paths start with the company's id; files are viewed and downloaded only through the server, after the same checks as their record, and each view and download is audited (no signed storage links; CONTROLS DATA-10). The platform's signed audit checkpoints are kept under `platform/audit-checkpoints/`, which no company path, signed link or removal reaches. |
 | Background jobs | The daily retention purge (`/api/cron/purge`, Vercel Cron, `CRON_SECRET`). It is report-only for its first 30 days; switching deletion on needs two platform super admins. It also deletes companies whose approved closure has passed its 30-day export window (section 3.5), even while retention deletion is off, makes the day's signed audit checkpoint (section 2, LOG-05) and runs the evidence request reminders. The reminder job also has its own route (`/api/cron/reminders`, `CRON_SECRET`, safe hourly), not scheduled until the owner decides (docs/guides/SUPABASE.md 4l). Agent schedules, integration syncs, automatic invoicing, rate refresh and email digests are **not implemented**. |
@@ -227,7 +227,7 @@ The full list with comments is [`front-end/.env.example`](front-end/.env.example
 ### 3.4 Database
 
 - **One database per environment**, shared by all companies, with row level security per company (section 1). There are no per-tenant databases to migrate.
-- **Migrations:** run <!-- generated:migrations -->`supabase/migrations/0001` to `0031`<!-- /generated:migrations --> in order (SQL editor, or `supabase db push`). A release that needs a new migration says so in its CHANGELOG deploy notes; run it **before** approving that release.
+- **Migrations:** run <!-- generated:migrations -->`supabase/migrations/0001` to `0032`<!-- /generated:migrations --> in order (SQL editor, or `supabase db push`). A release that needs a new migration says so in its CHANGELOG deploy notes; run it **before** approving that release.
 - **Schema check:** the server reads the schema version and answers 503 (`SCHEMA_OUTDATED`) if the database is older than it needs.
 - **Least privilege:** the app connects as `selvara_app`, which cannot bypass row level security; platform writes to company data are refused by restrictive policies.
 - **Connection pooling:** connect through the provider's transaction pooler (port 6543), as `selvara_app.<project-ref>`.
@@ -331,7 +331,7 @@ More cases: [SUPABASE.md](docs/guides/SUPABASE.md), "Troubleshooting".
 | Company Admin (`admin`) | Company | The customer's administrators | First admin at company creation; later by invitation or role change approved by a second admin; at least one admin always remains | One role per company membership; a person may hold different roles in different companies |
 | Control, Policy and Risk Owner (`owner`) | Company | Compliance leads, control and policy owners | Invitation or role change approved by a second admin | As above |
 | Risk Analyst (`analyst`) | Company | Risk and GRC analysts | Invitation or role change (at once) | As above |
-| Employee (`employee`) | Company | All staff | Approved request to join (default), invitation or role change | As above |
+| Member (`employee`) | Company | All staff | Approved request to join (default), invitation or role change | As above |
 | External Auditor (`auditor`) | Company, limited to engagements management grants, until the grant expires | Audit firms | Invitation or role change, then engagement access | As above |
 | Vendor Contact (`vendor`) | Only the questionnaires sent to them | Suppliers | Invitation or role change; also account-less portal visitors | As above |
 | Trust Center Viewer (`viewer`) | Trust Center only | Customers | Allowed by the database but not assignable in the app | As above |
@@ -352,7 +352,7 @@ Platform staff never see company data, except a **read-only support session** (m
 | Compliance Manager | Control, Policy and Risk Owner | Coarser (one role for controls, policies and risks) |
 | Risk Manager | Risk Analyst (accepts up to Medium) with Company Admin | Coarser |
 | Risk Owner / Control Owner | the record's owner field | Exact as a record rule; acting on a control also needs the Admin or Owner role |
-| Contributor | Risk Analyst and Employee | Coarser (no per-record contributor grant) |
+| Contributor | Risk Analyst and Member | Coarser (no per-record contributor grant) |
 | Internal / External Auditor | External Auditor | External exact; no internal auditor role |
 | Viewer (read-only) | none (`viewer` is the Trust Center role) | Missing |
 | Vendor Contact | `vendor`, and portal visitors | Exact |
@@ -363,7 +363,7 @@ Platform staff never see company data, except a **read-only support session** (m
 ✅ allowed · ⚠️ conditional · ❌ denied · N/I not implemented. This is the "View (list)" row of each module; the full matrix has every action.
 
 <!-- generated:module-access -->
-| Module | Super Admin | Support | Company Admin | Owner | Risk Analyst | Employee | Auditor | Vendor | Viewer |
+| Module | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Viewer |
 |---|---|---|---|---|---|---|---|---|---|
 | [Overview](docs/guides/workflows/overview.md) | ❌ | ❌ | ✅ | ✅ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ |
 | [My Work](docs/guides/workflows/work.md) | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ |
@@ -500,7 +500,7 @@ Demonstration accounts exist only in the demonstration build (`NEXT_PUBLIC_API_M
 | Jordan Avery, Casey Morgan | Company Admin | `jordan.avery@demo.selvara.test`, `casey.morgan@demo.selvara.test` |
 | Owen Hart, Taylor Reed | Control, Policy and Risk Owner | `owen.hart@demo.selvara.test`, `taylor.reed@demo.selvara.test` |
 | Sam Lee | Risk Analyst | `sam.lee@demo.selvara.test` |
-| Priya Nair | Employee | `priya.nair@demo.selvara.test` |
+| Priya Nair | Member | `priya.nair@demo.selvara.test` |
 | Morgan Blake | External Auditor | `morgan.blake@demo.selvara.test` |
 | Grace Lin | Vendor Contact | `grace.lin@demo.selvara.test` |
 | Lee Park | Trust Center Visitor | `lee.park@demo.selvara.test` |

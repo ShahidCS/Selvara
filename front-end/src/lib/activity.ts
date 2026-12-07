@@ -67,7 +67,7 @@ const LABELS: Record<string, string> = {
   files: "Files", mappedControls: "Mapped controls", approverId: "Approver", effective: "Effective date", linkedControls: "Linked controls", linkedRisks: "Linked risks",
   l: "Likelihood", i: "Impact", cl: "Current likelihood", ci: "Current impact", rl: "Residual likelihood", ri: "Residual impact", treat: "Treatment", linked: "Linked controls",
   planned: "Planned", score: "Score", gate: "Gate", nextReview: "Next review", populationsFrozen: "Populations frozen", "access.status": "Auditor access",
-  "access.auditorId": "Auditor", "access.until": "Access until", progress: "Progress", scope: "In scope", snooze: "Snoozed", access: "Access", answered: "Answered",
+  "access.auditorId": "Auditor", assignedAuditorIds: "Assigned auditors", "access.until": "Access until", progress: "Progress", scope: "In scope", snooze: "Snoozed", access: "Access", answered: "Answered",
   verified: "Verified", euClass: "EU AI Act class", autonomy: "Autonomy", guardrail: "Guardrail", level: "Level", userId: "Person", crit: "Criticality",
   closedAt: "Closed", certifiedUntil: "Certified until", expiresAt: "Expires", until: "Until", revokedAt: "Ended", role: "Role", dept: "Department", freq: "Frequency",
   next: "Next run", cadence: "Cadence", evidenceIds: "Evidence", types: "Expected file types", notApplicable: "Not applicable", acknowledgedVersion: "Acknowledged version", file: "File", fileId: "File id", note: "Note",

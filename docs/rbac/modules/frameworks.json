@@ -180,6 +180,10 @@
     {
       "q": "Can a framework be deleted while controls map to it?",
       "a": "There is no framework deletion at all (not implemented), so nothing checks linked controls. Taking a framework out of scope keeps all requirement mappings and the controls' own mappings; a mapping is removed only by unmapping it requirement by requirement (admin or owner)."
+    },
+    {
+      "q": "How is a readiness percentage banded?",
+      "a": "Five compliance status bands (owner decision 2026-12-06, the overview board's bands): Compliant 85% and above, Largely compliant 75 to 84, Partially compliant 65 to 74, Non-compliant 50 to 64, Critically non-compliant under 50. One definition (lib/frameworks.ts FW_BANDS, fwBand, fwBandLabel) colours the Frameworks list, a framework's group bars and the readiness charts on the Overview and Reports, and every band colour comes with its label and icon (status is never colour alone). A framework with nothing assessed shows Not assessed, never a band. Display only: the bands decide nothing."
     }
   ],
   "demoDifferences": [

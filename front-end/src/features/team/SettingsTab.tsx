@@ -5,6 +5,7 @@ import { useLayer } from "@/hooks/useLayer";
 import { wsLog } from "@/lib/audit";
 import { bumpData } from "@/lib/store";
 import { clampText } from "@/lib/security";
+import { RISK_APPETITE_SCORE, RISK_BOARD_LABEL } from "@/lib/rulesWs";
 import * as svc from "@/services/team";
 import { CredentialPolicy } from "./CredentialPolicy";
 import { SignInProtection } from "./SignInProtection";
@@ -42,16 +43,16 @@ export function SettingsTab({ manage }: { manage: boolean }) {
     <div className="fields-cap">
       {/* R38: read first; Edit opens the same fields, each applying as it changes */}
       {!editing ? (
-        <KvCard id="ts-kv" title="Review cycles, appetite and SLAs" note="Used for review reminders, the risk appetite line and remediation due dates."
+        <KvCard id="ts-kv" title="Review cycles, appetite and SLAs" note={`Used for review reminders and remediation due dates. The risk appetite statement is descriptive: the risk register's risk appetite (watch level, ${RISK_APPETITE_SCORE}) and its Board limit (${RISK_BOARD_LABEL}) do not change with it.`}
           onEdit={manage ? () => setEditing(true) : undefined}
-          items={[{ k: "Access/control review cycle", v: T.reviewCycle }, { k: "Risk appetite", v: T.appetite }, { k: "Standard remediation SLA", v: T.controlSla }, { k: "Critical remediation SLA", v: T.critSla }]} />
+          items={[{ k: "Access/control review cycle", v: T.reviewCycle }, { k: "Risk appetite statement", v: T.appetite }, { k: "Standard remediation SLA", v: T.controlSla }, { k: "Critical remediation SLA", v: T.critSla }]} />
       ) : (
         <div className="kv-edit">
       <div className="sectitle" style={{ marginTop: 0 }}>Review cycles, appetite and SLAs</div>
       {manage ? <p className="field help" style={{ margin: "0 0 8px" }}>Each setting on this tab applies as soon as you change it (text fields when you leave them or press Enter).</p> : null}
       <div className="grid2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
         <div className="field"><label htmlFor="ts-cycle">Access/control review cycle</label><Select id="ts-cycle" disabled={!manage} value={T.reviewCycle} onChange={(e) => pick("reviewCycle", e.target.value, svc.REVIEW_CYCLES, "Review cycle")}>{svc.REVIEW_CYCLES.map((x) => <option key={x}>{x}</option>)}</Select></div>
-        <div className="field"><label htmlFor="ts-app">Risk appetite</label><Select id="ts-app" disabled={!manage} value={T.appetite} onChange={(e) => pick("appetite", e.target.value, svc.APPETITES, "Appetite")}>{svc.APPETITES.map((x) => <option key={x}>{x}</option>)}</Select></div>
+        <div className="field"><label htmlFor="ts-app">Risk appetite statement</label><Select id="ts-app" disabled={!manage} value={T.appetite} onChange={(e) => pick("appetite", e.target.value, svc.APPETITES, "Risk appetite statement")}>{svc.APPETITES.map((x) => <option key={x}>{x}</option>)}</Select></div>
         <div className="field"><label htmlFor="ts-sla">Standard remediation SLA</label><input className="input" id="ts-sla" maxLength={40} readOnly={!manage} value={sla} onChange={(e) => setSla(e.target.value)} onBlur={() => commit("controlSla", sla)} onKeyDown={enter("controlSla", sla)} /></div>
         <div className="field"><label htmlFor="ts-crit">Critical remediation SLA</label><input className="input" id="ts-crit" maxLength={40} readOnly={!manage} value={crit} onChange={(e) => setCrit(e.target.value)} onBlur={() => commit("critSla", crit)} onKeyDown={enter("critSla", crit)} /></div>
       </div>

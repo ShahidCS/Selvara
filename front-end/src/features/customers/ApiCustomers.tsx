@@ -15,6 +15,8 @@ import { SupportQuestions } from "./SupportQuestions";
    new company's first admin joins with a link the platform creates once the company exists. Support access (slice 3b): read-only sessions in a
    company that gave a support grant. Billing, plans and usage are later slices. */
 const VIEWS: [string, string][] = [["companies", "Companies"], ["requests", "Requests"], ["closures", "Closures"], ["support", "Support access"], ["questions", "Support questions"]];
+/** GAP-078: why Invite first admin is unavailable while the company has an open admin invitation. */
+const ADMIN_INVITE_OPEN = "An admin invitation is open: send it with Email first admin. A new first admin can be invited once it runs out, 72 hours after it was created.";
 
 export function ApiCustomers() {
   const s = useServerElevation();
@@ -53,11 +55,13 @@ function Companies({ s }: { s: ElevationState }) {
     { key: "status", header: "Status", value: (c) => c.status, render: (c) => <StatusChip s={c.status} /> },
     { key: "members", header: "Members", value: (c) => c.members, render: (c) => <span className="num">{c.members}</span> },
     { key: "admins", header: "Admins", value: (c) => c.admins, render: (c) => <span className="num">{c.admins}</span> },
-    { key: "inv", header: "Open invitations", value: (c) => c.pendingInvites, render: (c) => <span className="num">{c.pendingInvites}</span> },
+    { key: "invAdmin", header: "Open admin invitations", value: (c) => c.pendingAdminInvites, render: (c) => <span className="num">{c.pendingAdminInvites}</span> },
+    { key: "inv", header: "All open invitations", value: (c) => c.pendingInvites, render: (c) => <span className="num">{c.pendingInvites}</span> },
     { key: "act", header: "Actions", render: (c) => (
       <RowActions of={c.name} actions={[
-        c.admins === 0 && c.pendingInvites > 0 && { label: "Email first admin", icon: "user", name: `Email the first admin invitation: ${c.name}`, whyNot: s.locked ? gate || "Not available" : null, run: () => link(c) },
-        c.admins === 0 && c.pendingInvites === 0 && c.status === "Active" && { label: "Invite first admin", icon: "user", name: `Invite a new first admin: ${c.name}`, whyNot: s.locked ? gate || "Not available" : null, run: () => L.openModal(`Invite a new first admin to ${c.name}`, (close) => <ReinviteForm c={c} close={close} />) },
+        c.admins === 0 && c.pendingAdminInvites > 0 && { label: "Email first admin", icon: "user", name: `Email the first admin invitation: ${c.name}`, whyNot: s.locked ? gate || "Not available" : null, run: () => link(c) },
+        // GAP-078 (owner decision 2026-12-06): only an open admin invitation stops it; the server also refuses an open invitation for the address
+        c.admins === 0 && c.status === "Active" && { label: "Invite first admin", icon: "user", name: `Invite a new first admin: ${c.name}`, whyNot: c.pendingAdminInvites > 0 ? ADMIN_INVITE_OPEN : s.locked ? gate || "Not available" : null, run: () => L.openModal(`Invite a new first admin to ${c.name}`, (close) => <ReinviteForm c={c} close={close} />) },
         c.status === "Active" && { label: "Suspend", icon: "x", name: `Suspend: ${c.name}`, whyNot: s.locked ? gate || "Not available" : null, run: () => L.openModal(`Suspend ${c.name}`, (close) => <StatusForm c={c} action="suspend" close={close} />) },
         c.status === "Suspended" && { label: "Reactivate", icon: "check", name: `Reactivate: ${c.name}`, whyNot: s.locked ? gate || "Not available" : null, run: () => L.openModal(`Reactivate ${c.name}`, (close) => <StatusForm c={c} action="reactivate" close={close} />) },
         c.status !== "Closed" && { label: "Close company", icon: "trash", name: `Close: ${c.name}`, whyNot: s.locked ? gate || "Not available" : null, run: () => L.openModal(`Close ${c.name}`, (close) => <CloseForm c={c} close={close} />) },
@@ -160,8 +164,9 @@ function CancelCloseForm({ c, close }: { c: svc.CompanyClosure; close: () => voi
     intro={`When another platform super admin approves, ${c.name} gets its access back (status ${c.status === "Window" ? "as before the closure" : c.status}) and nothing is deleted.`} />;
 }
 
-/** GAP-078: a company with no active admin and no open invitation (its first admin's invitation ran out, or its admins left) gets a new first
- *  admin by invitation, through a request another elevated platform super admin approves. Recorded in the platform's log and the company's. */
+/** GAP-078: a company with no active admin and no open admin invitation (its first admin's invitation ran out, or its admins left) gets a new
+ *  first admin by invitation, through a request another elevated platform super admin approves. An open invitation of another role does not
+ *  stop it, unless it is for the same address (owner decision 2026-12-06; the server decides). Recorded in the platform's log and the company's. */
 function ReinviteForm({ c, close }: { c: svc.PlatformCompany; close: () => void }) {
   const L = useLayer();
   const [email, setEmail] = useState(""); const [reason, setReason] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
@@ -176,7 +181,7 @@ function ReinviteForm({ c, close }: { c: svc.PlatformCompany; close: () => void 
   };
   return (
     <>
-      <p className="field help" style={{ marginTop: 0 }}>{c.name} has no active admin and no open invitation. When another platform super admin approves, an admin invitation for this address is created (it works for 72 hours); then use Email first admin to send it. The company&apos;s own audit log records it.</p>
+      <p className="field help" style={{ marginTop: 0 }}>{c.name} has no active admin and no open admin invitation. When another platform super admin approves, an admin invitation for this address is created (it works for 72 hours); then use Email first admin to send it. Use an address that has no open invitation to {c.name} for another role. The company&apos;s own audit log records it.</p>
       <div className="field"><label htmlFor="ri-email">New first admin&apos;s work email</label><input className="input" id="ri-email" data-focus type="email" maxLength={254} autoComplete="off" value={email} onChange={(e) => { setEmail(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "ri-err" : undefined} /></div>
       <div className="field"><label htmlFor="ri-reason">Reason (at least {REASON_MIN} characters)</label><textarea className="input" id="ri-reason" rows={3} maxLength={300} style={{ resize: "vertical" }} placeholder="e.g. The first admin's invitation ran out; the customer named a new admin in ticket OPS-1234" value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "ri-err" : undefined} /></div>
       <p className="field help" id="ri-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
