@@ -5,14 +5,14 @@
   "routes": [
     "/ws/policies"
   ],
-  "purpose": "The company's policy register with a versioned lifecycle: the policy owner drafts and submits to a named approver, who approves with an effective date and then publishes; a company admin can make an emergency change that needs retrospective approval. Members read the published version in the policy viewer and acknowledge it, add a remark or raise a concern with its owner, from Policies or from My Work; acknowledgements and decisions count only on the version the server served to that person (WS6). Since owner decision 2026-12-06 (item 7) a version's approval goes through the approvals queue: submitting opens one request addressed to the named approver, listed in their My Work (the one inbox) and decided with the queue's expiry and segregation-of-duties checks on top of the policy rules; the version keeps the outcome.",
+  "purpose": "The company's policy register with a versioned lifecycle: the policy owner drafts and submits to a named approver, who approves with an effective date and then publishes; a company admin can make an emergency change that needs retrospective approval. Members read the published version in the policy viewer and acknowledge it, add a remark or raise a concern with its owner, from Policies or from My Work; acknowledgements and decisions count only on the version the server served to that person (WS6). Since owner decision 2026-12-06 (item 7) a version's approval goes through the approvals queue: submitting opens one request addressed to the named approver, listed in their My Work (the one inbox) and decided with the queue's expiry and segregation-of-duties checks on top of the policy rules; the version keeps the outcome. Since the evening decisions of 2026-12-06 the request stays open for the company's policy approval window (a Company Admin setting, 24 hours by default) and statuses use the spec boards' words: Draft, In review, Awaiting approval, Approved, Review due, Overdue.",
   "objects": [
     {
       "name": "Policy",
       "fields": [
         "id P-nnn",
         "name (required, max 160)",
-        "status (Draft, In review, Approved, Active)",
+        "status as stored: Draft, In review, Awaiting approval or Approved (\"Active\" before owner decision F of 2026-12-06, read as Approved); shown as Draft, In review, Awaiting approval, Approved, Review due or Overdue (lib/policyStatus.ts; Review due and Overdue are derived from the next review date, never stored)",
         "version",
         "owner and ownerId",
         "creator",
@@ -56,7 +56,7 @@
         "approver roles admin and owner, one approval needed",
         "status (Pending, Approved, Rejected, Withdrawn, Expired) and the reason it was closed",
         "the approver's vote (who, when, reason)",
-        "created, and expires 24 hours later (the queue's standard expiry)"
+        "created, and expires after the policy approval window in force when it opened (payload windowH; the company's policy approval window (24 hours by default; a Company Admin setting in Team & Rules › Policy approvals)); a later change of the setting never moves it"
       ],
       "ownedBy": "the approvals queue (the approvals table); opened, decided and closed only by the policy routes, never by the generic approval routes"
     },
@@ -132,15 +132,15 @@
     },
     {
       "name": "In review",
-      "meaning": "Submitted with a named approver; content locked. Its approval request in the approvals queue is open for 24 hours (the queue's standard expiry); not decided by then, the version returns to draft. A version in review from before owner decision 2026-12-06, or sent back to review because its approval no longer matched the text, has no request: it is decided on its record with the policy rules and does not expire."
+      "meaning": "Submitted with a named approver; content locked. Its approval request in the approvals queue is open for the company's policy approval window (24 hours by default; a Company Admin setting in Team & Rules › Policy approvals), as it was when the request opened; not decided by then, the version returns to draft. Shown as Awaiting approval while its request is open. A version in review from before owner decision 2026-12-06, or sent back to review because its approval no longer matched the text, has no request: it is decided on its record with the policy rules and does not expire."
     },
     {
       "name": "Approved",
       "meaning": "Immutable, with an effective date (today to 90 days ahead); becomes 1.0 if it was 0.x; waits for publication."
     },
     {
-      "name": "Published (policy Active)",
-      "meaning": "The live version members acknowledge; next review = effective date + cycle."
+      "name": "Published (policy shown as Approved)",
+      "meaning": "The live version members acknowledge; next review = effective date + cycle. The policy is shown as Approved, Review due (the next review date within 30 days) or Overdue (past it); \"Active\" before owner decision F, read as Approved."
     },
     {
       "name": "Superseded",
@@ -167,7 +167,7 @@
     {
       "from": "Draft",
       "to": "In review",
-      "action": "Submit for review, naming an approver; opens the version's one approval request (policy.approve) in the approvals queue, addressed to that approver (24 hours)",
+      "action": "Submit for review, naming an approver; opens the version's one approval request (policy.approve) in the approvals queue, addressed to that approver, open for the company's policy approval window (24 hours by default; a Company Admin setting in Team & Rules › Policy approvals)",
       "by": "the policy owner"
     },
     {
@@ -191,7 +191,7 @@
     {
       "from": "In review",
       "to": "Draft",
-      "action": "The approval request expires: not decided within 24 hours (the queue's standard expiry); the request is Expired, the change log reads 'Review request expired' and the owner is told",
+      "action": "The approval request expires: not decided within the window it was opened with (the company's policy approval window (24 hours by default; a Company Admin setting in Team & Rules › Policy approvals)); the request is Expired, the change log reads 'Review request expired' and the owner is told",
       "by": "System (checked whenever policies are read or changed)"
     },
     {
@@ -245,7 +245,7 @@
   ],
   "steps": [
     "**Company Admin or Owner** creates a policy (they become its owner; v0.1 draft) and edits it",
-    "**The policy owner** submits it, naming an approver (an admin or owner who is not an editor, not the owner and not themselves) → one approval request in the approvals queue (24 hours) addressed to the approver, their item in My Work → in-app notice to the approver",
+    "**The policy owner** submits it, naming an approver (an admin or owner who is not an editor, not the owner and not themselves) → one approval request in the approvals queue (open for the company's policy approval window, 24 hours by default) addressed to the approver; the policy is Awaiting approval, their item in My Work → in-app notice to the approver",
     "**The named approver** (or their live delegate) opens the request from My Work (or the policy page), opens the version in the policy viewer (with the changes against the previous version; the server records that it served it) and, once read to the end, approves with a reason and an effective date, rejects (reason of at least 15 characters), requests changes, or saves private remarks to decide later → content locked, the approval bound to the content hash → on or after the effective date publishes it → the previous version is superseded; next review = effective date + review cycle → `policy.published` webhook → the decision also decides the request (the queue's checks: open, not expired, not the requester, the owner, the submitter or an author or editor); not decided within 24 hours, the request expires and the version returns to draft for its owner",
     "**Admins, owners and employees (Policies) and risk analysts (My Work)** open the live version in the policy viewer and, once read to the end, acknowledge it (once per version and content hash), add a remark, or raise a concern instead (the owner is told and responds); **admins and owners** see the counts and send a reminder (at most once a day per policy) to members who have not acknowledged",
     "**Company Admin** may emergency-publish a draft; **a different admin or owner** opens the emergency version in the policy viewer (with the changes against the version it replaced; the server records that it served it) and, once read to the end, approves or rejects it retrospectively within 5 business days → a rejected or lapsed change stops being the live version"
@@ -257,7 +257,7 @@
     "Emergency change: one admin publishes immediately; retrospective approval by one different admin or owner (not the publisher, not an author or editor), also enforced by the database vote guard, within 5 business days, on the emergency version the server served to them (WS6). A rejection, or no decision by the deadline (the request expires then), takes the emergency version out of force.",
     "Return to draft needs a reason and notifies the owner when the approver asked for changes.",
     "WS6 read before deciding: an acknowledgement, a remark, a concern, and every decision (approve, reject, request changes, publish, save and decide later, and the retrospective approval or rejection of an emergency change, on its emergency version) name the content hash shown; the server refuses it unless it served that exact version (label and hash) to that person (deny by default). Staff never reject a published policy; they raise a concern. Who may decide is unchanged (owner decision D14): one named approver, a second person only on the emergency path.",
-    "Owner decision 2026-12-06 (item 7): the approval is a request in the approvals queue (kind policy.approve): requested by the person submitting the version or renaming its approver, forbidden to the policy owner, the submitter and every author or editor, one approval by an admin or owner, expiring after 24 hours (the queue's standard expiry). Every decision on it runs the queue's checks (the shared approvalBlock rule; the database's vote guard on the approval) on top of every policy rule above and WS6, through the policy routes only (the generic approval routes do not decide it); one request is open per version. A named approver who lost the admin or owner role may still request changes (the queue's role check aside), never approve."
+    "Owner decision 2026-12-06 (item 7): the approval is a request in the approvals queue (kind policy.approve): requested by the person submitting the version or renaming its approver, forbidden to the policy owner, the submitter and every author or editor, one approval by an admin or owner, expiring after the company's policy approval window (24 hours by default; a Company Admin setting in Team & Rules › Policy approvals); a longer window only through a second, different Company Admin. Every decision on it runs the queue's checks (the shared approvalBlock rule; the database's vote guard on the approval) on top of every policy rule above and WS6, through the policy routes only (the generic approval routes do not decide it); one request is open per version. A named approver who lost the admin or owner role may still request changes (the queue's role check aside), never approve."
   ],
   "deletion": [
     "No delete, archive or restore of policies or versions (no route). Superseded versions stay in the version history.",
@@ -271,7 +271,7 @@
       "channel": "in-app"
     },
     {
-      "trigger": "The review's approval request expired (24 hours) and the version returned to draft (owner decision 2026-12-06)",
+      "trigger": "The review's approval request expired (after the company's policy approval window) and the version returned to draft (owner decision 2026-12-06)",
       "recipients": "the policy owner",
       "channel": "in-app"
     },
@@ -376,6 +376,11 @@
       "event": "approval.policy.approve.requested / approved / rejected / withdrawn / expired, policy.review.expired (owner decision 2026-12-06)",
       "when": "A version's approval request opened (submit, approver named again), approved, rejected (also changes requested), withdrawn or superseded (the owner's withdrawal, another approver, an emergency change, offboarding), expired; the version returned to draft when it expired",
       "fields": "actor (System for an expiry), on-behalf-of delegator for a decision, time, target '<request title> (<request id>)' with the reason, record (the policy), IP <IP>; policy.review.expired: '<id> v<n> (<request id>): <what happened>'"
+    },
+    {
+      "event": "policy.settings.window.changed, approval.policy.window.lengthen.requested / approved / rejected / withdrawn / expired, policy.window.lengthen.applied (owner decision 2026-12-06, evening)",
+      "when": "The policy approval window changed (a shorter one at once, a longer one when a second Company Admin approves), and the request to lengthen it (Team & Rules › Policy approvals)",
+      "fields": "actor, time, target 'Policy approval window: <before> → <after> (for requests opened from now on)' with who asked and approved and the reason, the value before and after as changes (policyApprovalWindowH), category Policy"
     }
   ],
   "edgeCases": [
@@ -420,6 +425,10 @@
     {
       "q": "What does a reader (an employee or an External Auditor) see of a policy's history?",
       "a": "The text of the published and superseded versions, never a draft's text, change note or approval reason on the version itself. The policy's change log (who approved, returned or made an emergency change, with their reasons, and draft change notes, by name) and its emergency exceptions stay visible to readers as the record of how the policy came to be (owner decision, GAP-019). An External Auditor sees only the policies shared with their engagement, with member ids removed."
+    },
+    {
+      "q": "How long does the named approver have, and what are the status names?",
+      "a": "As long as the company's policy approval window (owner decision 2026-12-06, evening): 24 hours by default; a Company Admin chooses whole hours from 24 to 336 in Team & Rules › Policy approvals (a shorter window at once, a longer one only when a second, different Company Admin approves). The request stores its expiry when it opens, so a change applies to requests opened from then on; the policy page says when the request lapses. Statuses follow the spec boards (owner decision F): Draft, In review (no request), Awaiting approval (its request is open), Approved (in force, or approved and not yet published), Review due (the next review date within 30 days) and Overdue (past it); each with an icon and a label. A record stored as \"Active\" is read as Approved; no migration."
     }
   ],
   "demoDifferences": [
@@ -427,7 +436,8 @@
     "Demonstration 'Remind outstanding' sends nothing; production sends in-app notices, once a day per policy.",
     "The demonstration excludes only the author and editors as approver; production also excludes the owner and the submitter.",
     "The demonstration compares people by name; production by user id. Dates come from the browser there and from the server (UTC) here.",
-    "The demonstration's policy approval requests live in the browser's approvals engine (lib/approvals.ts) and compare people by name; an expired request returns its version to draft when the Policies screens are shown or a decision is tried. Production keeps them in the approvals table, by user id, checked whenever policies are read or changed."
+    "The demonstration's policy approval requests live in the browser's approvals engine (lib/approvals.ts) and compare people by name; an expired request returns its version to draft when the Policies screens are shown or a decision is tried. Production keeps them in the approvals table, by user id, checked whenever policies are read or changed.",
+    "The demonstration keeps the policy approval window in the browser tab (back to 24 hours on reload) and looks up another company admin in its synthetic people list; production keeps it per company (a company-settings record) and checks the company's memberships."
   ],
   "actions": [
     {
@@ -441,7 +451,8 @@
         "employee": "Y",
         "auditor": "C",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "employee": "All policies, but draft and approved-unpublished versions have body, note and approval reason blanked; the change log and emergency exceptions are included.",
@@ -492,7 +503,8 @@
         "employee": "Y",
         "auditor": "C",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "employee": "All policies, but draft and approved-unpublished versions have body, note and approval reason blanked; the change log and emergency exceptions are included.",
@@ -528,7 +540,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "The creator becomes the policy owner.",
@@ -553,7 +566,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Only the policy owner, and only while the working version is a draft.",
@@ -583,7 +597,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Only the policy owner, only as a new draft version of the published one (change reason of at least 10 characters); an Approved version is locked.",
@@ -613,7 +628,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Naming or renaming the approver: only the policy owner, version in review; the approver must be an admin or owner who is not an editor, the owner or themselves. Naming the approver again closes the open approval request (superseded, with the reason) and opens one for the person named (owner decision 2026-12-06).",
@@ -648,10 +664,11 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
-        "admin": "Only the policy owner, with a draft; names an eligible approver. Opens the version's one approval request in the approvals queue (24 hours, the queue's standard expiry), addressed to the approver (owner decision 2026-12-06).",
+        "admin": "Only the policy owner, with a draft; names an eligible approver. Opens the version's one approval request in the approvals queue (open for the company's policy approval window, 24 hours by default), addressed to the approver (owner decision 2026-12-06).",
         "owner": "Same as admin."
       },
       "sources": [
@@ -669,6 +686,11 @@
           "file": "front-end/src/server/ws/policies.ts",
           "find": "async function openReview(t: WsTx, p: Policy, w: Version): Promise<ApprovalRow> {",
           "what": "the version's approval request in the approvals queue, addressed to the named approver"
+        },
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "const hours = await policyWindowIn(t);",
+          "what": "the request expires after the company's policy approval window as it is when it opens"
         }
       ]
     },
@@ -683,7 +705,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Only the named approver or their live delegate, version in review, not an author or editor and never the policy owner; reason of at least 10 characters and an effective date. WS6: only on the version the server served to them (label and content hash); the approval is bound to that hash. Owner decision 2026-12-06: also the approvals queue's checks on the version's request (open, not expired, not the requester or a forbidden person, an admin or owner); the approver's vote approves it, and it is their item in My Work.",
@@ -733,7 +756,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Request changes: the named approver or delegate (not an author or editor), on the version the server served to them, comment of at least 10 characters. Reject (WS6): the same people, reason of at least 15 characters, the version returns to draft. Withdraw: the policy owner, reason of at least 10 characters. Version in review. The version's approval request is closed with the outcome: Rejected (a rejection, or changes requested), Withdrawn (the owner's withdrawal) (owner decision 2026-12-06).",
@@ -779,7 +803,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -801,7 +826,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -823,7 +849,8 @@
         "employee": "C",
         "auditor": "C",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Export in the table toolbar: the server builds the file from the list (filters applied), audited data.exported.",
@@ -895,7 +922,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -917,7 +945,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -939,7 +968,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -961,7 +991,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -983,7 +1014,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Change owner: to another admin or owner, not themselves, not the named approver of a version in review; reason of at least 10 characters. An approved version that names the successor as its approver returns to draft. Offboarding the current owner moves the policy to the admin or owner the offboarder picks, with the same return to draft.",
@@ -1023,7 +1055,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -1045,7 +1078,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -1067,7 +1101,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Only the named approver or their live delegate, approved version, effective date reached, not an author or editor and never the policy owner. WS6: only on the version the server served to them; if the text changed after the approval, the approval no longer counts and the version returns to review (409).",
@@ -1109,7 +1144,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Approved version waiting to be published only, with a reason of 10+ characters. The new approver is an admin or owner who is not the person changing it, an author or last editor, the policy owner or the submitter, nor the current approver. The approval (who, when, the content approved) stays; the new approver or their delegate publishes it (GAP-020).",
@@ -1139,7 +1175,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Any company admin (not only the owner), draft or in-review version, justification of at least 20 characters; creates a retrospective approval request."
@@ -1164,7 +1201,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Not the admin who published it and not an author or editor of the version; reason of at least 10 characters; by the end of the 5th business day (the request expires then). A rejection takes the emergency version out of force. WS6: only on the emergency version the server served to them (label and content hash); the decision's entry carries that hash.",
@@ -1205,7 +1243,8 @@
         "employee": "Y",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Published version only, and only the version the server served to them in the policy viewer (its label and content hash, WS6); once per version, never overwritten.",
@@ -1258,7 +1297,8 @@
         "employee": "Y",
         "auditor": "C",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Counts only (acknowledged / active members whose role acknowledges: admin, owner, analyst, employee, GAP-018); no list of who has or has not.",
@@ -1292,7 +1332,8 @@
         "employee": "Y",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "WS6: the live (published) version only, with its version, owner and approval date; the server records once that it served that version and content hash to the person (policy.viewed).",
@@ -1325,7 +1366,8 @@
         "employee": "Y",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "WS6: on the live version the server served to them; a concern (at least 10 characters) instead of acknowledging sets their status to 'Concern raised'; the policy owner is notified. Visible only to the writer and the policy's current owner; the text stays out of the audit log.",
@@ -1358,7 +1400,8 @@
         "employee": "C",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "WS6: the policy's current owner responds (the item is then Answered, its writer notified); the writer replies (Open again, the owner notified). Anyone else gets not found.",
@@ -1386,7 +1429,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "WS6: opening a version in review or approved, or the emergency version of a pending emergency change, records that the server served it (with the previous version, or the version the emergency change replaced, for the changes); it grants nothing. Save and decide later: the named approver or their live delegate only (not an editor or the owner), remarks private to them, bound to the hash read; the version stays in their queue.",
@@ -1422,7 +1466,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Published policy only, at most once per 24 hours per policy; only to members whose role acknowledges (GAP-018).",
@@ -1453,7 +1498,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "No unmap route.",
@@ -1480,7 +1526,8 @@
         "employee": "N",
         "auditor": "C",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Platform staff are refused by every workspace route (no company in the session).",
@@ -1609,7 +1656,7 @@
       ],
       "risk": "L",
       "recommendation": "Done (batch 5b, as recommended): the count and the reminders cover only the roles that acknowledge (admin, owner, analyst, employee: the roles that open My Account). External auditors, vendor contacts and viewers are neither counted nor reminded.",
-      "fixed": "Unreleased (Low batch 5b: test result times, AI reclassification, policy acknowledgement counts)"
+      "fixed": "v0.4.18 (#235)"
     },
     {
       "id": "GAP-019",
@@ -1666,7 +1713,7 @@
       ],
       "risk": "L",
       "recommendation": "Decided (owner): a Company Admin changes the approver of an Approved version with a reason; they cannot name themselves or the author. The approval stays as given; only who publishes changes. Audited, and the new and earlier approvers are told.",
-      "fixed": "Unreleased (Low batch 6b: an admin names another approver for an approved policy, auditor access revoked without completing the engagement)"
+      "fixed": "v0.4.18 (#237)"
     },
     {
       "id": "GAP-108",

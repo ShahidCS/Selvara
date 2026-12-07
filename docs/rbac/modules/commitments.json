@@ -196,7 +196,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Platform staff never open a company's workspace modules (wsRoute refuses a platform session); a support session reads only the company's members, sign-in setting and audit log (support.ts).",
@@ -231,7 +232,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "No separate detail page: the table and incident history show every field.",
@@ -256,7 +258,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Import a contract's key commitment (name required).",
@@ -286,7 +289,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -308,7 +312,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {
         "admin": "There is no edit route at all, so a reviewed commitment cannot change."
@@ -332,7 +337,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -354,7 +360,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {
         "admin": "An imported commitment starts in Review; there is no separate submit step."
@@ -378,7 +385,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Mark reviewed: not the importer; a note of 10+ characters; only while in Review.",
@@ -408,7 +416,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -430,7 +439,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -452,7 +462,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -474,7 +485,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Export in the table toolbar (phase 3c-1): the server builds the file from the module's list (filters applied), audited data.exported; no step-up by default (a company admin may add one at once).",
@@ -549,7 +561,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -571,7 +584,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -593,7 +607,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -620,7 +635,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -647,7 +663,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -669,7 +686,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -691,7 +709,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -714,7 +733,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Advisory comparison with the standard terms; audited.",
@@ -740,7 +760,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Only when no incident is active.",
@@ -771,7 +792,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "An active incident; outcome of 10+ characters; the starter may close it.",
@@ -802,7 +824,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Platform staff are refused by every workspace route (no company in the session).",

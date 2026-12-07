@@ -7,7 +7,7 @@ import { bumpData, useApp, useData } from "@/lib/store";
 import { useGo } from "@/lib/route";
 import { FAIL_MSG, uiMessage } from "@/lib/grcSod";
 import { DATA } from "@/lib/data";
-import { REASSESS_OUTCOMES, TIER_CADENCE, TIER_WINDOW, VENDOR_TIERS, vFind, vInitAll, vendorCanManage } from "@/features/vendors/lib/vendors";
+import { REASSESS_OUTCOMES, VENDOR_TIERS, tierCadence, tierWindow, vFind, vInitAll, vendorCanManage } from "@/features/vendors/lib/vendors";
 import * as svc from "@/features/vendors/services/vendors";
 import { Req } from "./VendorModals";
 import { PrefillBanner, usePrefilled } from "@/components/kit/PrefillBanner";
@@ -108,9 +108,9 @@ export function ReassessFormPage({ id }: { id: string }) {
   if (!v) return <Missing />;
   if (!vendorCanManage(role)) return <Denied title="Reassess vendor" back={back} />;
   return (
-    <Page title="Reassess vendor" sub={`${v.name}, ${v.tier} tier: ${TIER_CADENCE[v.tier]}`} back={back}>
+    <Page title="Reassess vendor" sub={`${v.name}, ${v.tier} tier: ${tierCadence(v.tier)}`} back={back}>
       <div className="scroll rec-scroll"><form className="rec-form" onSubmit={submit} noValidate>
-        <FormSection n={1} title="Result" note={`Sets the next review date from the tier cadence (${TIER_WINDOW[v.tier]}).`}>
+        <FormSection n={1} title="Result" note={`Sets the next review date from the company's cadence for the tier (${tierWindow(v.tier)}).`}>
           <div style={grid2}>
             <div className="field"><label htmlFor="vr-score">New risk score (0-100) <Req /></label><input ref={ref} className="input" id="vr-score" type="number" min={0} max={100} step="any" value={score} onChange={(e) => setScore(e.target.value)} aria-invalid={!!err} aria-describedby={err ? "vr-err" : undefined} /></div>
             <div className="field"><label htmlFor="vr-out">Outcome</label><Select id="vr-out" value={out} onChange={(e) => setOut(e.target.value)}>{REASSESS_OUTCOMES.map((o) => <option key={o}>{o}</option>)}</Select></div>

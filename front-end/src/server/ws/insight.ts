@@ -8,7 +8,8 @@
    of modules it may open. The posture of a module the person cannot open comes as figures only (scores and statuses without titles, owners
    or text), so a person never sees a risk, issue or control they could not open. */
 import { approvalBlock } from "@/lib/rules";
-import { accessDecideBlock, evidenceReviewBlock, isoDayOf, issueDueText, localDayOf, riskDecideBlock, riskStatusNow, roleBlock } from "@/lib/rulesWs";
+import { VENDOR_TIER_LIST } from "@/lib/vendorPolicy";
+import { POLICY_WINDOW_KIND, accessDecideBlock, evidenceReviewBlock, isoDayOf, issueDueText, localDayOf, riskDecideBlock, riskStatusNow, roleBlock } from "@/lib/rulesWs";
 import { actionable, type AckItem, type ActionItem, type Actionable, type Owned, type OwnedNote } from "@/lib/actionable";
 import { erStatusNow } from "@/lib/evidenceRequests";
 import type { Deps } from "../types";
@@ -27,12 +28,12 @@ import type { Evidence } from "./evidence";
 import { requestsOfEvidence, type EvidenceRequest } from "./evidenceRequests";
 import { actsAs } from "./delegation";
 import { fourEyesKinds, fourEyesMod, pendingOf } from "./foureyes";
-import { policyWorkOf } from "./policies";
+import { acknowledgesPolicies, policyWorkOf } from "./policies";
 import { EXPORT_FLAG_KIND, type ExportFlag } from "@/lib/exportFlags";
 import { FLAGS_PAGE } from "./exportFlags";
 
 export interface VendorRequest { id: string; name: string; cat: string; reason: string; requester: string; requesterId: string; data: boolean; crit: string; at: string; status: "Pending" | "Approved" | "Rejected" }
-const CRITS = ["Critical", "Medium", "Low"];
+const CRITS: readonly string[] = VENDOR_TIER_LIST; // owner decision of 2026-12-06: four tiers
 /** The four-eyes kinds of the workspace's own approval tables, with the module that decides each (the registered kinds name theirs). */
 const DECIDED_IN: Record<string, string> = {
   "risk.board-evidence": "risk", "risk.import": "risk", "issue.close": "issues", "report.distribution": "reports", "evidence.delete": "evidence", "control.exception": "controls",
@@ -42,6 +43,7 @@ const DECIDED_IN: Record<string, string> = {
 const approvalPath = (kind: string, mod: string, subject: string | null | undefined, payload: Record<string, unknown>) => {
   const id = String(payload.issueId ?? subject ?? "");
   if (kind === "issue.close" && id) return `/ws/issues/${id}`;
+  if (kind === POLICY_WINDOW_KIND) return "/ws/team/policies"; // a longer policy approval window: Team & Rules › Policy approvals
   if (kind.startsWith("export.")) return FLAGS_PAGE; // the export requests are decided on Team & Rules › Export permissions (phase 3c-1c)
   if ((kind === "control.exception" || kind === "evidence.delete" || kind === "policy.emergency") && subject) return `/ws/${mod === "controls" ? "controls" : mod === "evidence" ? "evidence" : "policies"}/${subject}`;
   return `/ws/${mod}`;
@@ -116,7 +118,8 @@ export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[]): Pr
   for (const x of pol.decide) tasks.push({ id: x.requestId ? `approval:${x.requestId}` : `policy-${x.kind}:${x.id}`, kind: x.kind === "approve" ? "policy-approve" : "policy-publish", title: `${x.kind === "approve" ? "Approve" : "Publish"} ${x.name} v${x.ver}`,
     detail: x.kind === "approve" ? `You are the named approver${x.onBehalfOf ? ` (on behalf of ${x.onBehalfOf}, by delegation)` : ""}.${x.expiresAt ? " Open it, read it and decide before the request expires." : ""}` : "Approved and ready to publish.",
     path: `/ws/policies/${x.id}`, due: x.expiresAt ? dayOfMs(x.expiresAt - 1, me.tz) : null, decision: true, sev: "Medium" });
-  const acks: AckItem[] = pol.acks.map((p) => ({ id: `ack-${p.id}`, policyId: p.id, title: `${p.name} v${p.ver}`, ver: p.ver }));
+  const acks: AckItem[] = acknowledgesPolicies(role) ? pol.acks.map((p) => ({ id: `ack-${p.id}`, policyId: p.id, title: `${p.name} v${p.ver}`, ver: p.ver })) : [];
+
   // WS4: evidence requests assigned to the person, waiting for them
   for (const { data: x } of await t.list<EvidenceRequest>("evidence-request")) {
     const st = erStatusNow(x, t.now);

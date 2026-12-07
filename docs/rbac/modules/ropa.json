@@ -252,7 +252,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "The company's register from the server (GET ws/ropa); every other role 403.",
@@ -288,7 +289,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "The version in force, the draft beside it, and every approved version (GET ws/ropa/<id>/versions)."
@@ -317,7 +319,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Blank, or a copy of a reference activity not already in the register; a draft; at most 200 not retired."
@@ -346,7 +349,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Any Company Admin edits the draft; each editor is recorded and may not approve it; refused while a request waits."
@@ -375,7 +379,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Changes are a draft beside the version in force, in force only once a second Company Admin approves them."
@@ -399,7 +404,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "The owner is part of the draft (an active member) and changes only with the version a second admin approves."
@@ -423,7 +429,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "With a change note (10 to 300 characters); refused when no other eligible Company Admin exists."
@@ -452,7 +459,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "A Company Admin other than the submitter and anyone who edited the draft (four-eyes ropa.version, 72 hours)."
@@ -486,7 +494,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "An eligible Company Admin rejects with a reason; the submitter may withdraw; the draft stays to edit."
@@ -510,7 +519,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -526,7 +536,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -542,7 +553,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Built by the server from the versions in force (dataset ropa, which reads GET ws/ropa as the person), with the audit log's export permission and a fresh code from an authenticator app or a passkey; audited data.exported."
@@ -606,7 +618,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Retire an activity in force with a reason; a different Company Admin approves (ropa.retire)."
@@ -635,7 +648,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -651,7 +665,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Only a draft that was never approved: discarded at once (the log keeps the record)."
@@ -680,7 +695,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Never: an activity in force is retired, and approved versions are never changed or deleted."
@@ -704,7 +720,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Through a draft approved by a second Company Admin."
@@ -728,7 +745,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -744,7 +762,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []

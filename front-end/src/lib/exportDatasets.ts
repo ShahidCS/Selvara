@@ -14,6 +14,7 @@ import FW_REQS_JSON from "@/data/frameworkReqs.json";
 import { rband, riskNormRows, sCur, sInh, sRes } from "./riskData";
 import { norm } from "./dataTable";
 import { ROLE_LABEL } from "./rules";
+import { policyStatusOf } from "./policyStatus";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Row = any;
@@ -45,15 +46,9 @@ export interface ExportFilter { tab?: string | null; q?: string; filters?: Recor
 
 const eq = (get: (r: Row) => unknown) => (r: Row, want: string) => String(get(r) ?? "") === want;
 const reviewStatus = (e: Row) => String(e?.review?.status ?? "Pending review");
-const DAY_RE = /^(\d{4})-(\d{2})-(\d{2})$/; const MON = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
-const dayMs = (s: unknown): number | null => {
-  const t = String(s ?? "").trim(); const d = DAY_RE.exec(t);
-  if (d) return Date.UTC(+d[1], +d[2] - 1, +d[3]);
-  const m = /^(\d{1,2}) ([A-Za-z]{3}) (\d{4})$/.exec(t); const mi = m ? MON.indexOf(m[2].toLowerCase()) : -1;
-  return m && mi >= 0 ? Date.UTC(+m[3], mi, +m[1]) : null;
-};
-/** A policy's state as the Policies list shows it: an active policy within 30 days of its review date is "Review due". */
-export const policyStateOf = (p: Row, now = Date.now()): string => { const d = dayMs(p.review); return p.status === "Active" && d !== null && d <= now + 30 * 86400_000 ? "Review due" : String(p.status ?? ""); };
+/** A policy's status as the Policies list shows it, in the spec boards' words (lib/policyStatus.ts): Draft, In review, Awaiting approval,
+ *  Approved, Review due (in force, the review date within 30 days) or Overdue (past it). A record stored as "Active" reads as Approved. */
+export const policyStateOf = (p: Row, now = Date.now()): string => policyStatusOf(p, now);
 const mapped = (c: Row) => Object.keys(c.map || {}).filter((k) => (c.map[k] || []).length).join(" ");
 const priority = (r: Row) => ({ Extreme: "P1", High: "P2", Medium: "P3", Low: "P4" } as Record<string, string>)[rband(sCur(r)).name];
 const board = (r: Row) => r.acceptance?.board || r.pendingAcceptance?.board || null;

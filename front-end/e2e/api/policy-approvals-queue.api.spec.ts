@@ -49,7 +49,7 @@ test("the named approver approves a policy version from My Work: the queue's req
   await row.getByRole("button", { name: "Open review" }).click();
   await expect(page).toHaveURL(new RegExp(`/ws/policies/${id}$`));
   await expect(page.locator("dt").filter({ hasText: /^Approval request$/ })).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator("dd", { hasText: before[0].id })).toContainText("decide by");
+  await expect(page.locator("dd", { hasText: before[0].id })).toContainText("lapses");
   await page.getByRole("button", { name: "Approve", exact: true }).click();
   const dlg = page.getByRole("dialog"); const doc = dlg.getByRole("document");
   await expect(doc).toContainText("Rule 1:", { timeout: 30_000 });

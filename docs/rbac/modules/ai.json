@@ -240,7 +240,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Platform staff are refused by every workspace route (wsRoute: platform sessions have no company). A support session reads only a company's members, sign-in setting and audit log, never this module.",
@@ -282,7 +283,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {},
       "sources": [
@@ -304,7 +306,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Register a system (owner: an active member whose role opens AI governance or My Work, so never a vendor, auditor or viewer account; default themselves); starts In review with no class. The AI Assistant registers itself (System) when AI is turned on."
@@ -338,13 +341,15 @@
         "employee": "C",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "C"
       },
       "notes": {
         "admin": "Name, purpose, basis, evidence link, bias test, oversight; not when archived. The code also lets the system's owner (by member id) use these routes, but only admins and owners open the module, so that exception does not apply.",
         "owner": "As Company Admin.",
         "analyst": "Low batch 4b (in the demonstration too, owner decision 2026-12-06): a system they own that is not archived, from My Work: name, purpose and basis (audited ai.updated \"; by the owner from My Work\").",
-        "employee": "As Risk Analyst."
+        "employee": "As Risk Analyst.",
+        "billing": "As Risk Analyst."
       },
       "sources": [
         {
@@ -375,7 +380,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "An Approved system is edited directly (no re-review); an approved impact assessment is kept as a version and a new draft starts; a new classification draft can be confirmed.",
@@ -400,7 +406,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "To an active member whose role opens AI governance or My Work (not a vendor, auditor or viewer account); the new owner is told; no approval.",
@@ -430,7 +437,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Submit a recorded impact assessment (with a summary) that is not already submitted or approved; or start a new review of an Approved system with a reason of 10+ characters.",
@@ -455,7 +463,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Confirm a classification (not the drafter, not the system owner); approve an impact assessment (not submitter, author or system owner); complete a review (not the registrant or system owner; class confirmed; approved assessment for High-risk or High tier; not Prohibited; bias not failing); approve a guardrail change or archiving (not the requester or system owner; reason; 24 h).",
@@ -500,7 +509,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Return an impact assessment (same people rules, reason of 10+ characters, submitter told); reject a guardrail or archive request (not requester or system owner, reason).",
@@ -530,7 +540,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -552,7 +563,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {
         "admin": "Evidence is linked to an existing evidence record, not uploaded here."
@@ -576,7 +588,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Export in the table toolbar (phase 3c-1): the server builds the file from the module's list (filters applied), audited data.exported; no step-up by default (a company admin may add one at once).",
@@ -652,7 +665,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Request archiving; it applies only when a different admin or owner (not the system owner) approves within 24 h; then read-only.",
@@ -682,7 +696,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -704,7 +719,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {
         "admin": "Archive is the end state; only discovered (shadow) AI entries are dismissed (see extra action)."
@@ -728,7 +744,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -755,7 +772,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Direct, no approval; an active member whose role opens AI governance or My Work; ai.owner.assigned is logged. The outgoing owner stays excluded from the decisions open at that moment (classification draft, impact assessment, review).",
@@ -785,7 +803,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -807,7 +826,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -829,7 +849,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "A proposal only; the class, tier and guardrail in force change when someone else confirms."
@@ -854,7 +875,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Must meet the class minimum (Prohibited: Blocked; High-risk: Restricted); one pending at a time; applied when a second admin or owner approves.",
@@ -880,13 +902,15 @@
         "employee": "C",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "C"
       },
       "notes": {
         "admin": "The risk or issue is owned by the AI system's owner, so it is refused when the owner's role cannot work on it (\"change the system's owner first\"); dismissing needs a reason of 10+ characters.",
         "owner": "As Company Admin.",
         "analyst": "Low batch 4b (in the demonstration too, owner decision 2026-12-06): a system they own that is not archived, from My Work; the same rules (audited with \"; by the owner from My Work\").",
-        "employee": "As Risk Analyst."
+        "employee": "As Risk Analyst.",
+        "billing": "As Risk Analyst."
       },
       "sources": [
         {
@@ -918,7 +942,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Reason of 10+ characters; remembered so a sync does not bring it back."
@@ -943,7 +968,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {},
       "sources": [
@@ -967,7 +993,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Platform staff are refused by every workspace route (no company in the session).",
@@ -1063,7 +1090,7 @@
       ],
       "risk": "L",
       "recommendation": "Done (batch 5b, as recommended): a confirmed class that asks more of an Approved system (a heavier class, or a High tier it did not have) sends it back to In review, audited as ai.review.started and the owner told. A lighter class keeps it Approved; the guardrail is still only ever tightened.",
-      "fixed": "Unreleased (Low batch 5b: test result times, AI reclassification, policy acknowledgement counts)"
+      "fixed": "v0.4.18 (#235)"
     },
     {
       "id": "GAP-045",
@@ -1104,7 +1131,7 @@
       ],
       "risk": "L",
       "recommendation": "Decided (owner, batch 4): an AI system owner whose role cannot open AI governance edits the system's description fields and triages its signals from My Work; owners need a role that opens AI governance or My Work. Classification, assessments, reviews, guardrails and archiving stay with admins and owners.",
-      "fixed": "Unreleased (Low batch 4b: owners update what they own from My Work)"
+      "fixed": "v0.4.18 (#233)"
     },
     {
       "id": "GAP-046",

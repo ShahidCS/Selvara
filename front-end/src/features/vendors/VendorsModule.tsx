@@ -8,6 +8,8 @@ import { bumpData, useApp, useData, useModState } from "@/lib/store";
 import { VENDOR_REQS } from "@/lib/requests";
 import { VENDOR_TIERS, personOnly, vInitAll, vendorCanManage } from "@/features/vendors/lib/vendors";
 import { getApproval } from "@/lib/approvals";
+import { awaitingText, othersText, peopleText } from "@/lib/vendorPolicy";
+import { vendorRules } from "@/services/vendorSettings";
 import { sodReason } from "@/lib/sod";
 import { useLayer } from "@/hooks/useLayer";
 import * as svc from "@/features/vendors/services/vendors";
@@ -21,7 +23,7 @@ import { useTableExport } from "@/components/kit/TableExport";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Vendor = any;
 /** Tier chip: the real tier word with a tone and an icon. */
-const TIER_CHIP: Record<string, [string, string]> = { Critical: ["bad", "alert"], Medium: ["warn", "dot"], Low: ["neutral", "dot"] };
+const TIER_CHIP: Record<string, [string, string]> = { Critical: ["bad", "alert"], High: ["warn", "alert"], Medium: ["warn", "dot"], Low: ["neutral", "dot"] };
 /** `/ws/vendors` is the register; `/new`, `/:id`, `/:id/reassess` and `/:id/waiver` are pages. */
 export default function VendorsModule() {
   const { param, sub } = useRoute();
@@ -42,7 +44,7 @@ function VendorsList() {
   const canManage = vendorCanManage(role);
   const approve = (id: string) => attempt(L, async () => {
     const r = await svc.approveRequest(id); if (r.ok === false) { L.toast(r.msg, false); return; }
-    if (r.pending) { wsLog("vendor.request.approval_requested", r.name + " (Critical tier, 2 approvers needed)", "Vendor"); L.toast(API_ON ? "Critical tier: a second admin or owner must confirm before " + r.name + " is added" : "Critical tier: two other approvers must confirm before " + r.name + " is added"); bumpData(); return; }
+    if (r.pending) { const n = r.people ?? vendorRules.get().criticalPeople; wsLog("vendor.request.approval_requested", `${r.name} (Critical tier, ${n} people: ${peopleText(n)})`, "Vendor"); L.toast(`Critical tier: ${othersText(n)} must confirm before ${r.name} is added`); bumpData(); return; }
     wsLog("vendor.request.approved", r.name + " → added to inventory", "Vendor"); L.toast(r.name + " added to the vendor inventory"); bumpData();
   });
   const dismiss = (id: string) => API_ON ? askReason(L, { title: "Dismiss vendor request", label: "Reason (the requester is told)", confirm: "Dismiss", danger: true,
@@ -80,7 +82,7 @@ function VendorsList() {
             <Table cols={[{ t: "Request" }, { t: "Vendor" }, { t: "Purpose" }, { t: "Requested by" }, { t: "" }]}>
               {VENDOR_REQS.map((r) => {
                 const waiting = getApproval(r.pendingApproval)?.status === "Pending";
-                const why = waiting ? (API_ON ? "Awaiting a second approver (Critical tier)." : "Awaiting two approvers (Critical tier).") : sodReason("you raised this request, so another admin or owner must approve it", personOnly(r.requester));
+                const why = waiting ? awaitingText(getApproval(r.pendingApproval)) : sodReason("you raised this request, so another admin or owner must approve it", personOnly(r.requester));
                 const crit = r.crit === "Critical";
                 return (
                   <tr key={r.id}>

@@ -104,27 +104,27 @@ stateDiagram-v2
 
 Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌ denied · N/I not implemented. Columns are the roles that exist in the code; a rule about one record (its owner, its last editor, an engagement) is a condition, not a role. The rule behind each row, with the file and line, is in the [source map](../../rbac-source-map.md#records-of-processing-ropa). Actions marked * are specific to this module.
 
-| Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Viewer | Notes / conditions |
-|---|---|---|---|---|---|---|---|---|---|---|
-| View (list) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: No RoPA tab in the production Admin Console; no workspace access. · Platform Support: As super. · Company Admin: The company's register from the server (GET ws/ropa); every other role 403. |
-| View (detail) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: The version in force, the draft beside it, and every approved version (GET ws/ropa/&lt;id&gt;/versions). |
-| Create | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Blank, or a copy of a reference activity not already in the register; a draft; at most 200 not retired. |
-| Edit | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Any Company Admin edits the draft; each editor is recorded and may not approve it; refused while a request waits. |
-| Edit after approval | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Changes are a draft beside the version in force, in force only once a second Company Admin approves them. |
-| Assign / reassign | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: The owner is part of the draft (an active member) and changes only with the version a second admin approves. |
-| Submit for review | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: With a change note (10 to 300 characters); refused when no other eligible Company Admin exists. |
-| Approve | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: A Company Admin other than the submitter and anyone who edited the draft (four-eyes ropa.version, 72 hours). |
-| Reject / return | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: An eligible Company Admin rejects with a reason; the submitter may withdraw; the draft stays to edit. |
-| Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Download / export | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Built by the server from the versions in force (dataset ropa, which reads GET ws/ropa as the person), with the audit log's export permission and a fresh code from an authenticator app or a passkey; audited data.exported. |
-| Archive | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Retire an activity in force with a reason; a different Company Admin approves (ropa.retire). |
-| Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Soft delete | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only a draft that was never approved: discarded at once (the log keeps the record). |
-| Hard delete | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Never: an activity in force is retired, and approved versions are never changed or deleted. |
-| Change owner | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Through a draft approved by a second Company Admin. |
-| Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Viewer | Billing admin | Notes / conditions |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| View (list) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: No RoPA tab in the production Admin Console; no workspace access. · Platform Support: As super. · Company Admin: The company's register from the server (GET ws/ropa); every other role 403. |
+| View (detail) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: The version in force, the draft beside it, and every approved version (GET ws/ropa/&lt;id&gt;/versions). |
+| Create | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Blank, or a copy of a reference activity not already in the register; a draft; at most 200 not retired. |
+| Edit | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Any Company Admin edits the draft; each editor is recorded and may not approve it; refused while a request waits. |
+| Edit after approval | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Changes are a draft beside the version in force, in force only once a second Company Admin approves them. |
+| Assign / reassign | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: The owner is part of the draft (an active member) and changes only with the version a second admin approves. |
+| Submit for review | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: With a change note (10 to 300 characters); refused when no other eligible Company Admin exists. |
+| Approve | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: A Company Admin other than the submitter and anyone who edited the draft (four-eyes ropa.version, 72 hours). |
+| Reject / return | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: An eligible Company Admin rejects with a reason; the submitter may withdraw; the draft stays to edit. |
+| Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Download / export | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Built by the server from the versions in force (dataset ropa, which reads GET ws/ropa as the person), with the audit log's export permission and a fresh code from an authenticator app or a passkey; audited data.exported. |
+| Archive | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Retire an activity in force with a reason; a different Company Admin approves (ropa.retire). |
+| Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Soft delete | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only a draft that was never approved: discarded at once (the log keeps the record). |
+| Hard delete | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Never: an activity in force is retired, and approved versions are never changed or deleted. |
+| Change owner | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Through a draft approved by a second Company Admin. |
+| Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 
 ## 6. Approval and segregation of duties
 

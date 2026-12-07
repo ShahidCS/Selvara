@@ -18,6 +18,7 @@ import { sectionsOf } from "@/lib/trustSections";
 import { ANSWER_LIB, COMPANY_DOMAINS, INCIDENT, KB_DOCS, SCHED_PACKS, STANDARD_TERMS, TRUST, TRUST_FAQ, TRUST_SUBPROC, TRUST_UPDATES } from "@/lib/trustData";
 import { API_ON, TITLE, allowedSpaces, modAllowed } from "@/lib/rbac";
 import { SERVER_KINDS } from "@/lib/rulesWs";
+import type { VendorPreset, VendorQuestion } from "@/lib/vendorPolicy";
 import { ROPA_KINDS } from "@/lib/ropaRegister";
 import { appStore, bumpData, createStore } from "@/lib/store";
 import { clearG6, G6, g6Settings } from "@/lib/g6";
@@ -25,6 +26,7 @@ import { clearG7, g7 } from "@/lib/g7";
 import { ApiError, apiFetch, API_BASE, netFetch, UPLOAD_TIMEOUT_MS } from "./http";
 import { clearNotices, refreshNotices } from "./notices";
 import { erMeta } from "./evidenceRequests";
+import { resetVendorRules, setVendorRulesFromServer } from "./vendorSettings";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export interface WsMember { id: string; name: string; role: string; /** the signed-in person (GET ws/members) */ self?: boolean }
@@ -33,8 +35,9 @@ export interface WsMember { id: string; name: string; role: string; /** the sign
  *  Center's public page and the incident history. */
 export interface WsVendorQ { id: string; vendorId: string; vendor: string; contact: string; contactId: string; customer: string; questions: { q: string; required: boolean }[]; answers: string[]; status: string; sentBy: string; at: string; submittedAt?: string; note?: string;
   /** GAP-047: cancelled by an admin or owner, with a reason. */ cancelledBy?: string; cancelledAt?: string; cancelReason?: string;
-  /** Sent by email and answered in the standalone vendor portal (group 8b). */
-  portal?: { email: string; due: string; expiresAt: number; linkLive: boolean; version: number; clarify: string[]; history: { version: number; at: number }[];
+  /** The preset of the vendor's tier when it was sent, and that tier (owner decision of 2026-12-06; missing on one sent before). */ preset?: VendorPreset; tier?: string;
+  /** Sent by email and answered in the standalone vendor portal (group 8b). `questions`: its own copy of the questions it was sent with. */
+  portal?: { email: string; due: string; expiresAt: number; linkLive: boolean; version: number; clarify: string[]; history: { version: number; at: number }[]; questions?: VendorQuestion[]; preset?: VendorPreset;
     readiness: { unanswered: number; noEvidence: number; clar: number; ready: boolean }; items: Record<string, { answer: string; comment: string; file: { name: string; /** WS2 */ can?: import("@/lib/fileAccess").FileCan } | null }> } }
 /** The Trust Center as a member outside administration sees it (an admin's copy is the preview). A section the company does not publish is
  *  absent (security fix F1-02); documents under NDA are only counted until granted. */
@@ -104,7 +107,7 @@ const LOADERS: Record<string, (b: any) => void> = {
   reports(b) { DATA.reports = b.reports.map((x: any) => ({ ...x })); fill(SCHED_PACKS, b.schedules); fill(COMPANY_DOMAINS, b.domains ?? []); setApprovals(["report.distribution", "report.domain"], b.approvals); },
   /** WS9: GET ws/data/actionable (see PATHS). */
   work(b) { wsMeta.set({ actionable: b }); },
-  vendors(b) { DATA.vendors = b.vendors; fill(VENDOR_REQS, b.requests); setApprovals(["vendor.request.critical", "vendor.gate", "vendor.tier", "vendor.waiver", "vendor.portal.mfa-reset"], b.approvals); g4Meta.set({ contacts: b.contacts, vendorQs: b.questionnaires, mail: !!b.mail, portalContacts: b.portalContacts ?? [] }); },
+  vendors(b) { DATA.vendors = b.vendors; fill(VENDOR_REQS, b.requests); setApprovals(["vendor.request.critical", "vendor.gate", "vendor.tier", "vendor.waiver", "vendor.portal.mfa-reset"], b.approvals); g4Meta.set({ contacts: b.contacts, vendorQs: b.questionnaires, mail: !!b.mail, portalContacts: b.portalContacts ?? [] }); setVendorRulesFromServer(b.settings); },
   questionnaires(b) {
     DATA.questionnaires = b.questionnaires; fill(ANSWER_LIB, b.answers); fill(KB_DOCS, b.docs); setApprovals(["q.send"], b.approvals);
     g4Meta.set({ assigned: b.assigned }); if (b.filesConfigured) wsMeta.set({ filesConfigured: true, ...(b.uploadMax ? { uploadMax: b.uploadMax } : {}) });
@@ -174,7 +177,7 @@ function clearAll() {
   TRUST.accounts = []; TRUST.requests = []; TRUST.decisions = []; TRUST.blocked = []; TRUST.chats = []; TRUST.activity = []; TRUST.modeHist = [];
   g4Meta.set({ contacts: [], vendorQs: [], portalContacts: [], assigned: [], trustPublic: null, incidents: [], subscribers: 0, auditors: [], auditlog: { firstBad: null, verifiedAt: null, packages: [] } });
   fill(ACCESS_REQUESTS, []); fill(ACCESS_REVIEWS, []); setAcks("", {}); setFeedback([]); delegations.set({ list: [] });
-  fill(RISK_PARTIES, []); fill(RISK_SNAPSHOTS, []); fill(RISK_ENT, []); fill(RISK_LIVE_AUDITS, []); fill(SCHED_PACKS, []); fill(COMPANY_DOMAINS, []); fill(VENDOR_REQS, []);
+  fill(RISK_PARTIES, []); fill(RISK_SNAPSHOTS, []); fill(RISK_ENT, []); fill(RISK_LIVE_AUDITS, []); fill(SCHED_PACKS, []); fill(COMPANY_DOMAINS, []); fill(VENDOR_REQS, []); resetVendorRules();
   approvals.set((s) => ({ list: s.list.filter((a) => !SERVER_KINDS.includes(a.kind)) }));
   wsMeta.set({ members: [], library: [], loaded: {}, actionable: null });
   clearNotices();

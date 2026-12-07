@@ -10,7 +10,7 @@ import { sha256Hex } from "@/server/crypto";
 import type { Deps } from "@/server/types";
 import { totpAt } from "@/lib/totp";
 import { NOT_READ, policyContentText, type PolicyReading } from "@/lib/policyReading";
-import { POLICY_APPROVE_KIND, POLICY_APPROVE_TTL_H, POLICY_REVIEW_EXPIRED } from "@/lib/rulesWs";
+import { POLICY_APPROVE_KIND, POLICY_APPROVE_TTL_H, policyReviewExpired } from "@/lib/rulesWs";
 
 /* Owner decision 2026-12-06 (item 7): a policy version's approval goes through the approvals queue (one inbox, the same expiry and
    segregation-of-duties checks), and the version record keeps the outcome. Through `handle` as /api runs it, against the in-memory
@@ -159,7 +159,7 @@ describe("Policy approvals through the approvals queue (owner decision 2026-12-0
     expect((await tasks(t.owen.cookie)).some((x) => x.kind === "policy-approve")).toBe(false); // not decidable: not in the inbox
     // the lapse found while acting is kept (committed) and the action answered with the reason
     const res = await approve(t.owen.cookie, id, r.hash);
-    expect(res.status).toBe(409); expect(err(res)).toBe(POLICY_REVIEW_EXPIRED);
+    expect(res.status).toBe(409); expect(err(res)).toBe(policyReviewExpired());
     expect(reqOf(a.id).status).toBe("Expired"); expect(reqOf(a.id).votes).toEqual([]);
     expect(work(id)).toMatchObject({ status: "Draft" }); expect(work(id).approver).toBeUndefined(); expect(work(id).requestId).toBeUndefined();
     expect(pol(id).changeLog.at(-1)).toMatchObject({ by: "Deadline passed", action: "Review request expired" });

@@ -10,7 +10,9 @@ import { bumpData, useApp, useData } from "@/lib/store";
 import { useGo } from "@/lib/route";
 import { getApproval } from "@/lib/approvals";
 import { sodReason } from "@/lib/sod";
-import { MONITORING_ON, TIER_CADENCE, personOnly, vFind, vInit, vInitAll, vendorCanManage } from "@/features/vendors/lib/vendors";
+import { MONITORING_ON, personOnly, tierCadence, vFind, vInit, vInitAll, vendorCanManage } from "@/features/vendors/lib/vendors";
+import { PRESET_LABEL, awaitingText, othersText, peopleText, presetText } from "@/lib/vendorPolicy";
+import { vendorRules } from "@/services/vendorSettings";
 import * as svc from "@/features/vendors/services/vendors";
 import { WhyNot, attempt } from "@/components/kit/sodKit";
 import { openAddCert, openAddFinding, openChangeData, openChangeTier } from "./VendorModals";
@@ -34,7 +36,7 @@ export const ScoreChip = ({ s }: { s: number }) => s >= 80 ? <Chip cls="ok" icon
 const dayText = (s: unknown) => { const d = parseDay(s); return d ? fmtDay(d) : String(s ?? ""); };
 /** After a reassessment the service stores the tier window ("Due in 12 months"): show the date it means, counted from the last reassessment. */
 const dueText = (v: any) => {
-  const m = /^Due in (\d+) months$/.exec(String(v.due ?? "")); const last = v.reassessments?.[v.reassessments.length - 1];
+  const m = /^Due in (\d+) months?$/.exec(String(v.due ?? "")); const last = v.reassessments?.[v.reassessments.length - 1];
   const from = m && last ? parseDay(last.at) : null;
   return from ? fmtDay(addMonths(from, Number(m![1]))) : String(v.due ?? "");
 };
@@ -56,12 +58,12 @@ export function VendorDetail({ id }: { id: string }) {
   const myQs = g4.vendorQs.filter((q) => q.vendorId === id).slice().reverse();
   const gate = (decision: "Approved" | "Blocked") => API_ON && decision === "Blocked" ? askReason(L, { title: "Block procurement gate", label: "Reason for blocking", confirm: "Block", danger: true,
     run: async (why) => { await must(svc.setGate(id, "Blocked", why)); return "Procurement gate blocked"; } }) : act(() => svc.setGate(id, decision), (r) => {
-    if (r.pending) { wsLog("vendor.gate.approval_requested", r.name + " (Critical tier, 2 approvers needed)", "Vendor"); L.toast(API_ON ? "Critical tier: a second admin or owner must confirm the gate" : "Critical tier: two other approvers must confirm the gate"); bumpData(); return; }
+    if (r.pending) { const n = r.people ?? vendorRules.get().criticalPeople; wsLog("vendor.gate.approval_requested", `${r.name} (Critical tier, ${n} people: ${peopleText(n)})`, "Vendor"); L.toast(`Critical tier: ${othersText(n)} must confirm the gate`); bumpData(); return; }
     wsLog("vendor.gate." + decision.toLowerCase(), r.name, "Vendor"); L.toast("Procurement gate " + decision.toLowerCase()); bumpData();
   });
-  const sendQ = () => API_ON ? L.openModal("Send security questionnaire", (close) => <SendQuestionnaire vendorId={id} mail={!!g4.mail} contacts={g4.contacts} close={close} />) : act(() => svc.sendQuestionnaire(id), (r) => { wsLog("vendor.questionnaire.sent", r.name, "Vendor"); L.toast("Security questionnaire sent to " + r.name); bumpData(); });
+  const sendQ = () => API_ON ? L.openModal("Send security questionnaire", (close) => <SendQuestionnaire vendorId={id} mail={!!g4.mail} contacts={g4.contacts} close={close} />) : act(() => svc.sendQuestionnaire(id), (r) => { L.toast(`Security questionnaire sent to ${r.name}: ${PRESET_LABEL[r.preset as keyof typeof PRESET_LABEL] ?? ""}`); bumpData(); });
   const gatePend = pendingOf(v.gatePending);
-  const gateWhy = !can ? "Read-only: only admin or owner can decide the procurement gate." : gatePend ? (API_ON ? "Awaiting a second approver (Critical tier)." : "Awaiting two approvers (Critical tier).") : sodReason("you requested or added this vendor, so another admin or owner must approve its gate", personOnly(v.requestedBy), personOnly(v.addedBy));
+  const gateWhy = !can ? "Read-only: only admin or owner can decide the procurement gate." : gatePend ? awaitingText(getApproval(String(v.gatePending))) : sodReason("you requested or added this vendor, so another admin or owner must approve its gate", personOnly(v.requestedBy), personOnly(v.addedBy));
   const manageTitle = can ? undefined : "Only admin or owner can do this";
   const openFindings = v.findings.filter((f: any) => f.status !== "Closed").length;
   const head = (title: string, extra?: ReactNode) => <div className="c-head" style={{ flexWrap: "wrap" }}><h2>{title}</h2>{extra}</div>;
@@ -82,7 +84,7 @@ export function VendorDetail({ id }: { id: string }) {
               <div style={{ display: "flex", gap: 16, alignItems: "center", marginBottom: 12 }}>
                 <div><div style={{ fontSize: ".8125rem", color: "var(--muted)" }}>Risk score <span style={{ fontSize: ".75rem" }}>(higher is better)</span></div><div style={{ fontSize: "1.375rem", fontWeight: 600 }}>{v.score}/100</div><div style={{ marginTop: 4, display: "flex", gap: 6, flexWrap: "wrap" }}><ScoreChip s={v.score} /><StatusChip s={v.status} /></div></div>
               </div>
-              <dl className="meta-grid"><dt>Category</dt><dd>{v.cat}</dd><dt>Tier</dt><dd>{v.tier}</dd><dt>Reassessment cadence</dt><dd>{TIER_CADENCE[v.tier]}</dd><dt>Review due</dt><dd>{dueText(v)}</dd>{API_ON ? null : <><dt>DPA</dt><dd>{v.tier === "Low" ? "Missing" : "On file"}</dd></>}<dt>Procurement gate</dt><dd><Chip cls={GATE_CHIP[gateVal][0]} icon={GATE_CHIP[gateVal][1]}>{gateVal}</Chip></dd>
+              <dl className="meta-grid"><dt>Category</dt><dd>{v.cat}</dd><dt>Tier</dt><dd>{v.tier}</dd><dt>Reassessment cadence</dt><dd>{tierCadence(v.tier)}</dd><dt>Review due</dt><dd>{dueText(v)}</dd>{API_ON ? null : <><dt>DPA</dt><dd>{v.tier === "Low" ? "Missing" : "On file"}</dd></>}<dt>Procurement gate</dt><dd><Chip cls={GATE_CHIP[gateVal][0]} icon={GATE_CHIP[gateVal][1]}>{gateVal}</Chip></dd>
                 <dt>Customer data</dt><dd><span>{v.data === true ? "Processes customer or personal data" : "Does not process customer data"}{v.data === true && v.gate === "Approved" ? ", listed as a sub-processor on the Trust Center" : ""}{v.dataChangedBy ? ` (changed by ${v.dataChangedBy}, ${v.dataChangedAt})` : ""}</span> <button className="btn btn-ghost sm" disabled={!can} title={manageTitle} onClick={() => openChangeData(L, id)}>Change</button></dd></dl>
               <div className="btngrp" style={{ marginTop: 12 }}>
                 {v.gate === "Approved" ? null : <button className="btn btn-secondary sm" disabled={!!gateWhy} aria-describedby={gateWhy ? "vg-why" : undefined} onClick={() => gate("Approved")}><Icon name="check" />{v.tier === "Critical" ? "Request approval" : "Approve gate"}</button>}
@@ -107,12 +109,13 @@ export function VendorDetail({ id }: { id: string }) {
 
             {API_ON ? (
               <div className="card">{head("Security questionnaire")}<div className="c-body">
+                <p className="field help" style={{ margin: "0 0 6px" }}>The next questionnaire: {presetText(v.tier)}. One already sent keeps its questions.</p>
                 {!myQs.length ? <p className="field help" style={{ margin: 0 }}>{"No questionnaire sent yet. Use Send questionnaire to ask the vendor's contact."}</p> : null}
                 {myQs.map((q) => (
                   <div key={q.id} style={{ borderTop: "1px solid var(--line)", padding: "10px 0" }}>
                     <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                       <span className="strong num">{q.id}</span><StatusChip s={q.status === "Submitted" ? "Complete" : q.status === "Reopened" ? "Review" : q.status === "Cancelled" ? "Cancelled" : "Pending"} />
-                      <span className="sub">to {q.contact}, sent <When at={q.at} /> by {q.sentBy}{q.submittedAt ? <>, submitted <When at={q.submittedAt} /></> : ""}</span>
+                      <span className="sub">to {q.contact}, sent <When at={q.at} /> by {q.sentBy}{q.submittedAt ? <>, submitted <When at={q.submittedAt} /></> : ""}; {PRESET_LABEL[q.preset ?? "short"]}{q.tier ? `, ${q.tier} tier` : ""}</span>
                       {q.status === "Submitted" && can && !q.portal ? <button className="btn btn-ghost sm" style={{ marginLeft: "auto" }} onClick={() => askReason(L, { title: "Ask for clarification", label: "What needs clarifying?", max: 500, confirm: "Reopen",
                         run: async (note) => { await svc.reopenVendorQuestionnaire(q.id, note); return "Questionnaire reopened for clarification"; } })}><Icon name="refresh" />Reopen</button> : null}
                       {(q.status === "Sent" || q.status === "Reopened") && can ? <span style={{ marginLeft: "auto", display: "flex", gap: 6, flexWrap: "wrap" }}>
@@ -128,7 +131,18 @@ export function VendorDetail({ id }: { id: string }) {
                   </div>
                 ))}
               </div></div>
-            ) : null}
+            ) : (
+              <div className="card">{head("Security questionnaire")}<div className="c-body">
+                <p className="field help" style={{ margin: "0 0 6px" }}>The next questionnaire: {presetText(v.tier)}. One already sent keeps its questions.</p>
+                {!(v.questionnaires ?? []).length ? <p className="field help" style={{ margin: 0 }}>No questionnaire sent yet.</p> : null}
+                {(v.questionnaires ?? []).slice().reverse().map((q: svc.DemoVendorQ) => (
+                  <div key={q.id} style={{ borderTop: "1px solid var(--line)", padding: "8px 0", display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                    <span className="strong num">{q.id}</span><StatusChip s="Sent" />
+                    <span className="sub">sent <When at={q.at} /> by {q.sentBy}; {PRESET_LABEL[q.preset]}, {q.tier} tier</span>
+                  </div>
+                ))}
+              </div></div>
+            )}
 
             <div className="card">{head("Findings", <><span className="sub">{openFindings} open</span><button className="btn btn-secondary sm" style={{ marginLeft: "auto" }} disabled={!can} title={manageTitle} onClick={() => openAddFinding(L, id)}><Icon name="plus" />Flag finding</button></>)}
               <div className="c-body flush" style={{ padding: 0 }}>

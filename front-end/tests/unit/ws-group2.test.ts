@@ -76,7 +76,7 @@ describe("policies", () => {
     expect((await call("PATCH", `ws/policies/${id}`, { name: "x", body: "y" }, jordan.cookie)).body).toEqual({ error: "Content is locked while the version is approved." });
     expect((await call("POST", `ws/policies/${id}/publish`, { hash: h }, owen.cookie)).status).toBe(200);
     const pol = () => call("GET", "ws/data/policies", {}, jordan.cookie).then((r) => body<{ policies: { status: string; acceptance: { required: number; done: number } }[] }>(r).policies[0]);
-    expect((await pol()).status).toBe("Active"); expect((await pol()).acceptance).toEqual({ required: 4, done: 0 });
+    expect((await pol()).status).toBe("Approved"); expect((await pol()).acceptance).toEqual({ required: 4, done: 0 });
     expect((await call("POST", "ws/me/acknowledgements", { policyId: id, hash: await seen(priya.cookie, id) }, priya.cookie)).status).toBe(200);
     expect((await pol()).acceptance.done).toBe(1);
     expect(body<{ outstanding?: number } | number>(await call("POST", `ws/policies/${id}/remind`, {}, jordan.cookie))).toBe(3);

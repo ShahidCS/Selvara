@@ -53,6 +53,14 @@ test("policies: KPI strip, search, owner filter, row opens the policy page", asy
   const p = s.page;
   await gotoModule(p, "/ws/policies");
   await expect(p.getByRole("group", { name: "Policy summary" })).toContainText("Policies");
+  // the spec boards' status names (owner decision F): a tab for each, in lifecycle order; "Active" is gone
+  const tabs = p.getByRole("tablist", { name: "Policies status" });
+  for (const t of ["Draft", "In review", "Awaiting approval", "Approved", "Review due", "Overdue"]) await expect(tabs.getByRole("tab", { name: new RegExp(`^${t} \\d+$`) })).toBeVisible();
+  await expect(tabs.getByRole("tab", { name: /^Active/ })).toHaveCount(0);
+  await expect(p.getByRole("group", { name: "Policy summary" })).toContainText("Awaiting approval");
+  await tabs.getByRole("tab", { name: /^In review \d+$/ }).click(); // the seed's two versions in review were submitted before the approvals queue
+  await expect(rows(p, "Policies").first()).toContainText("In review");
+  await tabs.getByRole("tab", { name: /^All \d+$/ }).click();
   await searchNarrows(p, "Policies", "access");
   await rows(p, "Policies").first().locator("td").nth(2).click();
   await expect(p).toHaveURL(/\/ws\/policies\/P-/);

@@ -50,7 +50,7 @@ describe("module access in production (API mode) and in the demonstration", () =
     const want: Record<string, string> = {
       super: "/admin/customers", super2: "/admin/customers", support: "/admin/customers",
       admin: "/ws/overview", admin2: "/ws/overview", owner: "/ws/overview", owner2: "/ws/overview", analyst: "/ws/overview", auditor: "/ws/overview",
-      employee: "/ws/work", vendor: "/ws/questionnaires", viewer: "/ws/trust",
+      employee: "/ws/work", vendor: "/ws/questionnaires", viewer: "/ws/trust", billing: "/ws/billingws",
     };
     expect(Object.keys(want).sort()).toEqual(ROLES.map((r) => r.id).sort()); // a new persona needs its landing page stated here
     for (const r of ROLES) for (const apiOn of [false, true]) for (const space of ["ws", "admin"]) expect(`${r.id} ${apiOn} ${space} ${landingPath(r.id, space, apiOn)}`).toBe(`${r.id} ${apiOn} ${space} ${want[r.id]}`);

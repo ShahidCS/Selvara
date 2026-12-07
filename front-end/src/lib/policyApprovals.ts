@@ -1,5 +1,6 @@
 /* Policy approvals in the approvals queue, in the demonstration build (owner decision 2026-12-06, item 7; SOD_MATRIX section 5). Submitting a
-   version for review opens one `policy.approve` request addressed to the named approver, with the queue's standard expiry; the decision runs
+   version for review opens one `policy.approve` request addressed to the named approver, expiring after the company's policy approval window
+   (services/policyWindow.ts; the expiry is stored on the request); the decision runs
    the queue's checks (lib/approvals.ts `whyCannotApprove`, the shared rule: not the requester, not a forbidden person, an approver role, not
    expired, one vote) on top of every policy rule, and the version record keeps the outcome. Shared by the policies store
    (features/policies/services/policies.ts), which opens, decides and closes the requests, and the one inbox (lib/approvalsWaiting.ts: My Work
@@ -12,7 +13,7 @@ import { baseRole, getActor, personKey } from "./sod";
 import { approvalBlock } from "./rules";
 import { modAllowed } from "./rbac";
 import { iAm, roleReason, samePerson, selfReason } from "./grcSod";
-import { POLICY_APPROVE_KIND, POLICY_REVIEW_EXPIRED } from "./rulesWs";
+import { POLICY_APPROVE_KIND, policyReviewExpired, requestWindowH } from "./rulesWs";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /** A working version as far as its review goes. */
@@ -34,7 +35,7 @@ export function queueReason(w: ReviewVersion | undefined, changes = false): stri
   if (!w?.requestId || w.status !== "In review") return null;
   const a = getApproval(w.requestId); if (!a) return "The approval request of this version was not found.";
   const why = changes ? changesWhy(a) : engineWhy(a);
-  return why && expired(a, Date.now()) ? POLICY_REVIEW_EXPIRED : why;
+  return why && expired(a, Date.now()) ? policyReviewExpired(requestWindowH(a)) : why;
 }
 function changesWhy(a: Approval): string | null {
   const me = getActor(); const base = baseRole(me.roleId);

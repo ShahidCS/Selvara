@@ -8,7 +8,7 @@
 import { approvalBlock, reasonBlock } from "@/lib/rules";
 import type { ApprovalRow } from "../directory";
 import type { Deps } from "../types";
-import { invalid, missing, modAllowed, ok, refuse, stepUp, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
+import { invalid, missing, modAllowed, needsOf, ok, refuse, stepUp, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
 import { PENDING_APPROVALS_MAX, WsTooLarge, type WsTx } from "./store";
 import { approvalRecord } from "./structured";
 
@@ -58,8 +58,8 @@ export function fourEyesRoutes(h: WsHelpers) {
         await t.notify(a.requestedBy, `${me.name} rejected: ${a.title.slice(0, 120)}`);
         return ok({ status: "Rejected" });
       }
-      await t.vote(a.id, reason);
-      if (a.votes.length + 1 < a.needs) { await t.audit(`approval.${a.kind}.approval.recorded`, `${a.title} (${a.id})`, "Approval", false, rec); return ok({ status: "Pending", votes: a.votes.length + 1, needs: a.needs }); }
+      await t.vote(a.id, reason); const needs = needsOf(a); // a Critical vendor request can need up to four approvals (owner decision 2)
+      if (a.votes.length + 1 < needs) { await t.audit(`approval.${a.kind}.approval.recorded`, `${a.title} (${a.id})`, "Approval", false, rec); return ok({ status: "Pending", votes: a.votes.length + 1, needs }); }
       await t.setApproval(a.id, "Approved", reason); await t.audit(`approval.${a.kind}.approved`, `${a.title} (${a.id}); reason: ${reason}`, "Approval", false, rec);
       after = (await k.apply(d, t, a, [...a.votes.map((v) => v.byName), me.name].join(", "))) || null;
       await t.audit(`${a.kind}.applied`, `${a.title} (${a.id})`, "Approval", false, rec);

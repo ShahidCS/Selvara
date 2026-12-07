@@ -236,7 +236,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Platform staff are refused by every workspace route (wsRoute: platform sessions have no company). A support session reads only a company's members, sign-in setting and audit log, never this module.",
@@ -288,7 +289,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "employee": "Not in the Issues module. Issues they own are listed in My Work, where Update (Low batch 4b; in the demonstration too since 2026-12-06) opens a dialog for progress notes and a closure proposal, not the issue's page."
@@ -312,7 +314,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {},
       "sources": [
@@ -339,7 +342,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Owner, due date and severity are refused while a closure awaits verification; a High/Critical issue cannot be lowered, open or closed.",
@@ -375,7 +379,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "A Closed (verified) issue is not locked: it can be edited (not lowered from High/Critical) and reopened, which clears the verification.",
@@ -401,7 +406,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "To a member whose role opens Issues or My Work; not while a closure awaits verification; the new owner is told.",
@@ -432,13 +438,15 @@
         "employee": "C",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "C"
       },
       "notes": {
         "admin": "Propose closure of a High or Critical issue that is not closed and has no pending proposal, with a fix description of 10+ characters.",
         "owner": "As Company Admin.",
         "analyst": "As Company Admin.",
-        "employee": "Low batch 4b (in the demonstration too, owner decision 2026-12-06): an issue they own, from My Work, at any severity (their role cannot move the status); a fix description of 10+ characters; someone other than them verifies it in Issues."
+        "employee": "Low batch 4b (in the demonstration too, owner decision 2026-12-06): an issue they own, from My Work, at any severity (their role cannot move the status); a fix description of 10+ characters; someone other than them verifies it in Issues.",
+        "billing": "Low batch 4b (in the demonstration too, owner decision 2026-12-06): an issue they own, from My Work, at any severity (their role cannot move the status); a fix description of 10+ characters; someone other than them verifies it in Issues."
       },
       "sources": [
         {
@@ -469,7 +477,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Verify the closure: not the issue owner, not the proposer; note of 10+ characters; within 14 days.",
@@ -505,7 +514,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Reject the proposed closure: same people rules and note as verifying; the proposer is told.",
@@ -531,7 +541,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -553,7 +564,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -575,7 +587,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Export in the table toolbar: the server builds the file from the list (filters applied), audited data.exported.",
@@ -641,7 +654,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -663,7 +677,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -685,7 +700,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Not an open High/Critical issue; not an issue referenced by an audit finding. The row stays (deleted_ms) and a pending closure is withdrawn.",
@@ -720,7 +736,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {
         "super": "No role hard-deletes an issue. The retention purge removes closed and removed issues after the retention period (draft 3 years) when platform deletion is switched on with a second super admin's approval."
@@ -749,7 +766,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Not while a closure awaits verification; new owner must be a member whose role opens Issues or My Work.",
@@ -774,7 +792,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -796,7 +815,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Assign owner to the selected issues: each through POST ws/issues/<id>/owner (admin or owner; not while a closure waits; an owner whose role works on issues), each audited issue.owner.changed.",
@@ -831,7 +851,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Medium or Low only, no pending closure; the closer may be the creator or owner (logged as '(closer is the creator)').",
@@ -863,7 +884,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "The earlier verification is cleared (it stays in the audit log), so a High/Critical issue is verified again before it closes.",
@@ -894,13 +916,15 @@
         "employee": "C",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "C"
       },
       "notes": {
         "admin": "Only the proposer, while pending.",
         "owner": "As Company Admin.",
         "analyst": "As Company Admin.",
-        "employee": "Their own proposal on an issue they own, from My Work (Low batch 4b; in the demonstration too)."
+        "employee": "Their own proposal on an issue they own, from My Work (Low batch 4b; in the demonstration too).",
+        "billing": "Their own proposal on an issue they own, from My Work (Low batch 4b; in the demonstration too)."
       },
       "sources": [
         {
@@ -927,7 +951,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {},
       "sources": [
@@ -951,14 +976,16 @@
         "employee": "C",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "C"
       },
       "notes": {
         "admin": "Refused (\"You can open Issues: update it there.\"): the owner path is only for roles that cannot open Issues; in the module they record root cause, tasks and links.",
         "owner": "As Company Admin.",
         "analyst": "As Company Admin.",
         "employee": "Low batch 4b (in the demonstration too, owner decision 2026-12-06): an open issue they own; 1 to 1,000 characters; at most 100 notes; shown on the issue's page as Progress notes and audited issue.progress.noted. Another person's issue is not found (404 in production).",
-        "auditor": "No My Work."
+        "auditor": "No My Work.",
+        "billing": "Low batch 4b (in the demonstration too, owner decision 2026-12-06): an open issue they own; 1 to 1,000 characters; at most 100 notes; shown on the issue's page as Progress notes and audited issue.progress.noted. Another person's issue is not found (404 in production)."
       },
       "sources": [
         {
@@ -990,7 +1017,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Platform staff are refused by every workspace route (no company in the session).",
@@ -1091,7 +1119,7 @@
       ],
       "risk": "L",
       "recommendation": "Decided (owner, batch 4): a narrow owner path from My Work for items they own when their role cannot open the module: progress notes, their own treatment actions marked done, and an issue's closure proposed (verified by someone else). Closing, approving and everything else stay with roles that open the module.",
-      "fixed": "Unreleased (Low batch 4b: owners update what they own from My Work)"
+      "fixed": "v0.4.18 (#233)"
     },
     {
       "id": "GAP-029",

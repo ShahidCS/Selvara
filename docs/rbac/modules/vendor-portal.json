@@ -18,6 +18,7 @@
         "link token (only its hash is stored)",
         "link expiry (30 days)",
         "wrong-address count (3 ends the link)",
+        "the questions it was sent with, its own copy: the preset of the vendor's tier (Critical and High: the full assessment, 40 questions in 10 domains, 9 required items; Medium and Low: the short one, 12 questions, 9 required items)",
         "per question: answer (Yes, Partially, No, Not applicable), comment (2,000), evidence file",
         "version and history",
         "questions reopened for clarification and the note"
@@ -28,7 +29,7 @@
       "name": "Member questionnaire",
       "fields": [
         "id VQ-n",
-        "5 free-text questions (4 required), answers of 4,000 characters",
+        "the preset of the vendor's tier as free-text questions (Critical and High: 40; Medium and Low: 12), every one required, answers of 4,000 characters; the preset and tier it was sent with",
         "contactId (a Vendor-role member)",
         "status",
         "clarification note"
@@ -109,7 +110,7 @@
   "steps": [
     "**Admin or Owner** sends the assessment by email from the vendor's page (work address, due in 3 to 60 days) → the link is emailed; only the token's hash is stored.",
     "**Vendor Contact** opens the link → confirms the invited address (a wrong address gets the same answer and counts; three end the link) → receives a 6-digit code → enters it (10 minutes, 5 tries) → adds an authenticator app at the first sign-in (scan the key, confirm a code, save 10 recovery codes shown once) or enters its code (or a recovery code) → a session for that one questionnaire (15 minutes idle, 8 hours at most). Nothing of the questionnaire is shown before the authenticator step.",
-    "**Vendor Contact** answers the 12 questions (answer and comment), attaches evidence (pdf, docx, xlsx, png, jpg; 4 MB; content checked) → submits when every question is answered and every required Yes has evidence → answers lock (version 1) and the sender is told in-app.",
+    "**Vendor Contact** answers the questions of the vendor's tier's preset (40 or 12; answer and comment), attaches evidence (pdf, docx, xlsx, png, jpg; 4 MB; content checked) → submits when every question is answered and every required Yes has evidence → answers lock (version 1) and the sender is told in-app.",
     "**Admin or Owner** reads the answers and views or downloads evidence through the server (audited when served, WS2) → may ask for a clarification on chosen questions → a new link is emailed → the vendor changes only those questions → version 2.",
     "Member path: **Admin or Owner** sends to a member with the Vendor role → in-app notice → the **Vendor Contact** answers 5 questions in Questionnaires and submits → the Admin or Owner may reopen it with a note.",
     "**Company Admin** (Vendors › Vendor portal contacts) asks to reset the authenticator app of a contact who lost both the app and the recovery codes: the address the company sent a questionnaire to, a reason of 10+ characters, the password confirmed → the company's other admins and owners are told in-app → **a different Admin or Owner** approves in Vendor approvals (password confirmed; never the requester) → the key and every recovery code are removed in the same unit of work, every open portal session of the contact ends, the contact is emailed (no secret) → at their next sign-in they add an app again.",
@@ -262,11 +263,15 @@
     {
       "q": "What happens while the company is suspended or closing?",
       "a": "While the company is suspended (owner decision), during the 30-day export window of an approved closure, and for any company that is not Active, the link, the address check, the emailed code, the authenticator steps and every questionnaire route answer \"not available\" (403), open sessions included. Reactivating the company, or cancelling the closure, gives everything back."
+    },
+    {
+      "q": "Which questions does the vendor answer?",
+      "a": "The preset of the vendor's tier when the questionnaire is sent (Owner decision of 2026-12-06): the full assessment (40 questions in 10 domains, 9 required items) for Critical and High vendors, the short one (12 questions, 9 required items) for Medium and Low. The questionnaire keeps its own copy: a tier change affects the next questionnaire, never one in progress, and a clarification can reopen only questions of its own set. The CAIQ and SIG references are marked \"Not mapped\". A company cannot add its own questions yet (the paid add-on \"Custom vendor questions\" is a later step)."
     }
   ],
   "demoDifferences": [
     "The demonstration portal checks a real authenticator code in the browser (and shows the code an app would show, since a demo has no phone), has 25 MB uploads with a simulated type check, a CAIQ/SIG prefill stub and client-side attempt counters; production checks everything on the server, with 4 MB uploads.",
-    "The demonstration's in-workspace Vendor view answers one global questionnaire for \"ACME Ltd\"; production shows the questionnaires actually sent to the member.",
+    "The demonstration's in-workspace Vendor view answers one global questionnaire for \"ACME Ltd\" (the short preset, as for a Medium vendor), and the demonstration portal's invitation is for a Critical vendor (the full preset); production shows the questionnaires actually sent to the member.",
     "The demonstration's authenticator reset covers its one portal contact, keeps the four-eyes rules (an admin asks, a different admin or owner approves) and asks for no password confirmation."
   ],
   "actions": [
@@ -281,7 +286,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "C",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Platform staff never open a company's workspace modules (wsRoute refuses a platform session); a support session reads only the company's members, sign-in setting and audit log (support.ts).",
@@ -320,7 +326,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "C",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Answers, comments, evidence names, readiness, versions.",
@@ -356,7 +363,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Sending creates the questionnaire: one open per vendor; to a Vendor-role member, or by email (email set up, a work address, due in 3 to 60 days).",
@@ -396,7 +404,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "C",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "vendor": "Two ways in: a Vendor-role member in Questionnaires, or an account-less visitor of /vendor-portal (not a separate column). Answers while Sent; after a clarification the member may change answers, the visitor only the reopened questions.",
@@ -438,7 +447,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "C",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "vendor": "Submitted answers lock; an Admin or Owner reopens chosen questions as a new version, and the newly emailed link starts a new sign-in (GAP-054). The link the submission used stays refused.",
@@ -469,7 +479,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {
         "admin": "The contact or invited address is chosen when sending and cannot be changed."
@@ -493,7 +504,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "C",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "vendor": "Two ways in: a Vendor-role member in Questionnaires, or an account-less visitor of /vendor-portal (not a separate column). Every question answered, evidence on every required Yes, and a new comment (and new evidence for Yes) on each reopened question.",
@@ -523,7 +535,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {
         "admin": "There is no accept step for the vendor's answers; the result is recorded as a reassessment in Third Parties."
@@ -547,7 +560,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Ask for a clarification on a submitted questionnaire: note of 10+ characters; portal: chosen questions, a new link is emailed.",
@@ -577,7 +591,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -599,7 +614,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "C",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "vendor": "Only the account-less portal visitor, on questions still editable: documents, spreadsheets, presentations and email (no pictures); the company's limit, 4 MB at most; name, content, active content and encryption checked, and the malware scan when configured; 60 an hour. Vendor-role members answer in text without files."
@@ -638,7 +654,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "C",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Evidence viewed or downloaded through the server, each audited when served (file.viewed / file.downloaded).",
@@ -679,7 +696,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -701,7 +719,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -723,7 +742,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -750,7 +770,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -777,7 +798,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -799,7 +821,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -821,7 +844,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -844,7 +868,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Only for an emailed questionnaire not yet submitted; email set up; the old link stops working and the wrong-address count resets.",
@@ -875,7 +900,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "C",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "vendor": "Account-less visitor only: a live link, the invited work address, a 6-digit code (10 minutes, 5 tries); session 15 minutes idle, 8 hours at most."
@@ -910,7 +936,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Asks: the contact's address as the company holds it (a questionnaire was emailed to it), a reason of 10+ characters, the password confirmed; the contact must have an app; one open request per contact. May approve another admin's request (password confirmed), never their own.",
@@ -961,7 +988,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "vendor": "Refused with \"not available\" while the company is suspended, closing or otherwise not Active, open sessions included; back when it is reactivated or the closure cancelled."
@@ -990,7 +1018,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "C",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Any portal evidence file: PDF drawn in the viewer, email, CSV and TXT as text previews, Office files: no preview. Audited file.viewed.",
@@ -1037,7 +1066,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "C",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "The file's bytes as an attachment from the server; audited file.downloaded.",
@@ -1104,7 +1134,7 @@
       ],
       "risk": "L",
       "recommendation": "Clear linkUsed when a clarification is asked and on a new link for a reopened questionnaire (done), with a test that opens the clarification link in a new session.",
-      "fixed": "Unreleased (Low batch 6a: vendor questionnaires cancelled or given another contact, clarification links sign in)"
+      "fixed": "v0.4.18 (#236)"
     },
     {
       "id": "GAP-055",
@@ -1165,7 +1195,7 @@
       ],
       "risk": "L",
       "recommendation": "Audit draft saves (question ids only) and questionnaire views, or record the decision not to.",
-      "fixed": "Unreleased (Low batch 3a: what runs out is recorded, and vendor views and drafts are audited)"
+      "fixed": "v0.4.18 (#229, #231)"
     },
     {
       "id": "GAP-057",
@@ -1191,7 +1221,7 @@
       ],
       "risk": "L",
       "recommendation": "Also require the Vendor role when answering, or close the questionnaire when the contact's role changes.",
-      "fixed": "Unreleased (Low batch 4a: answering a vendor questionnaire needs the Vendor role)"
+      "fixed": "v0.4.18 (#232)"
     },
     {
       "id": "GAP-093",

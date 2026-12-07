@@ -1,13 +1,18 @@
 /* Server-only. Third parties on the server (production programme group 4; inventory group 4, sections 0.8, 1 and 2A). Admins and owners keep
    the vendor inventory; a request raised from My Work becomes a vendor when a person other than the requester approves it, and a Critical one
-   needs a second approver (four-eyes `vendor.request.critical`); so does the onboarding gate of a Critical vendor (`vendor.gate`); a
+   needs more approvers (four-eyes `vendor.request.critical`); so does the onboarding gate of a Critical vendor (`vendor.gate`); a
    tier change and a certificate waiver need an approver other than the person who requested or added the vendor (`vendor.tier`,
    `vendor.waiver`). Deliberate differences from the demonstration, decided for production: nothing is fabricated (a vendor starts with no
    certificates, findings, monitoring signals or applications); the next review is a real date (overdue worked out each day); certificates
    carry a real expiry date and become Expiring or Expired by themselves, a waiver ends on its date; findings have ids and closing one needs a
    reason, as does blocking the gate or dismissing a request; vendor names are unique; a decided request is kept with its outcome and the
-   requester is told; for a Critical vendor the admin or owner who starts the approval is its first approver and a second, different
-   person completes it (SOD_MATRIX: "Critical needs a second approver"; the demonstration needed three people). "Send questionnaire" sends the company's vendor questionnaire to a member with the Vendor role (the vendor's contact);
+   requester is told.
+   Owner decisions of 2026-12-06 (lib/vendorPolicy.ts, server/ws/vendorSettings.ts): four tiers (Critical, High, Medium, Low); the next review
+   follows the company's reassessment cadence for the tier (default 6, 12, 24 and 36 months); a Critical vendor's onboarding (the request and
+   the gate) takes the number of people the company set (default 3: the admin or owner who starts the approval, then two other approvers,
+   each different; never the requester or the person who added the vendor). The request carries its own count, so changing the setting never
+   changes a request already open. A questionnaire is sent with its own copy of the questions of the vendor's tier at that time (Critical and
+   High the full assessment, Medium and Low the short one). "Send questionnaire" sends the company's vendor questionnaire to a member with the Vendor role (the vendor's contact);
    they answer it in their own workspace, and it locks when submitted until an admin or owner reopens it with a note. People are compared by
    user id. GAP-047 (owner's decision): an admin or owner cancels a questionnaire still waiting for answers (a reason; it stays on record as
    Cancelled and another can be sent) or gives it another contact before it is submitted (another Vendor-role member, or by email another work
@@ -19,18 +24,19 @@
    once it committed, without any secret. */
 import { isLogoDataUrl, LOGO_MAX_BYTES } from "@/lib/logoImage";
 import { cleanLogo } from "../upload";
-import { MFA_RESET_TTL_H, VENDOR_CRITICAL_TTL_H, VENDOR_FINDING_SEVS, VENDOR_OUTCOMES, VENDOR_TIER_LIST, VENDOR_TIER_MONTHS, addMonthsIso, certStateOf, isoDayOf, roleBlock, vendorAnswerBlock, vendorManageBlock, vendorScore } from "@/lib/rulesWs";
+import { MFA_RESET_TTL_H, VENDOR_CRITICAL_TTL_H, VENDOR_FINDING_SEVS, VENDOR_OUTCOMES, addMonthsIso, certStateOf, isoDayOf, roleBlock, vendorAnswerBlock, vendorManageBlock, vendorScore } from "@/lib/rulesWs";
+import { PRESET_LABEL, approvalsNeeded, isVendorTier, monthsFor, presetFor, presetQuestions, type VendorPreset } from "@/lib/vendorPolicy";
 import { reasonBlock } from "@/lib/rules";
-import seed from "@/data/trustSeed.json";
 import type { Deps } from "../types";
-import { approvalsView, invalid, membersOf, missing, nameTakenIn, namesOf, ok, refuse, stepUp, str, sweepApprovals, txt, wsRoute, type Member, type WsHelpers } from "./common";
+import { approvalsView, invalid, membersOf, missing, nameTakenIn, namesOf, needsOf, ok, refuse, stepUp, str, sweepApprovals, txt, wsRoute, type Member, type WsHelpers } from "./common";
 import { pendingOf, registerFourEyes } from "./foureyes";
+import { vendorSettingsOf } from "./vendorSettings";
 import type { VendorRequest } from "./insight";
 import type { Actor, Rec, WsTx } from "./store";
 import { isEmail } from "@/lib/security";
 import { mailConfigured, maskEmail, sendMail } from "../mail";
 import { workEmailBlock } from "../visitor";
-import { idList, mailPortal, mfaId, mfaNow, newPortal, PORTAL_QUESTIONS, portalReadiness, resetContactMfa, type PortalQuestionnaire } from "../vendorportal";
+import { idList, mailPortal, mfaId, mfaNow, newPortal, portalReadiness, questionsOf, resetContactMfa, type PortalQuestionnaire } from "../vendorportal";
 import { fileCan } from "@/lib/fileAccess";
 import type { FileSurfaceDef } from "../files/routes";
 
@@ -40,6 +46,7 @@ const portalView = (q: PortalQuestionnaire, now: number, role: string) => {
   if (!q.portal) return q;
   const p = q.portal; const can = fileCan("vendor-q", role);
   return { ...q, portal: { email: p.email, due: p.due, expiresAt: p.expiresAt, linkLive: !p.dead && p.expiresAt > now, version: p.version, clarify: p.clarify, history: p.history, readiness: portalReadiness(p),
+    questions: questionsOf(p), preset: p.preset ?? "short",
     items: Object.fromEntries(Object.entries(p.items).map(([k, i]) => [k, { answer: i.answer, comment: i.comment, file: i.file ? { name: i.file.name, can } : null }])) } };
 };
 
@@ -55,12 +62,22 @@ export interface Vendor {
 export interface VendorQuestionnaire {
   id: string; vendorId: string; vendor: string; contact: string; contactId: string; customer: string; questions: { q: string; required: boolean }[]; answers: string[];
   status: "Sent" | "Submitted" | "Reopened" | "Cancelled"; sentBy: string; sentById: string; at: string; submittedAt?: string; note?: string;
+  /** Owner decision of 2026-12-06: the preset of the vendor's tier when it was sent, and that tier (missing on one sent before the presets). */ preset?: VendorPreset; tier?: string;
   /** GAP-047: an open questionnaire cancelled by an admin or owner (kept, never deleted), with who, when and why. */ cancelledBy?: string; cancelledAt?: string; cancelReason?: string;
 }
 /** GAP-047: a questionnaire still waiting for the contact's answers (it can be cancelled or given another contact). */
 export const OPEN_Q: readonly VendorQuestionnaire["status"][] = ["Sent", "Reopened"];
 export const VENDOR_MFA_RESET = "vendor.portal.mfa-reset";
 export const VENDOR_KINDS = ["vendor.request.critical", "vendor.gate", "vendor.tier", "vendor.waiver", VENDOR_MFA_RESET];
+/** The next review day for a tier under the company's cadence, counted from today. */
+const nextReviewOf = async (t: WsTx, tier: string) => addMonthsIso(day(t.now), monthsFor((await vendorSettingsOf(t)).cadence, tier));
+/** A Critical onboarding approval with the company's count as it is now (owner decision 2): the initiator starts it and `people - 1` others
+ *  approve. The approvals.needs column holds 1 or 2 (migration 0003), so the full count goes in the request's payload (needsTotal: common.ts
+ *  needsOf); the request keeps it whatever the setting becomes. */
+async function criticalNeeds(t: WsTx) {
+  const people = (await vendorSettingsOf(t)).criticalPeople; const approvals = approvalsNeeded(people);
+  return { people, approvals, needs: (approvals >= 2 ? 2 : 1) as 1 | 2, more: approvals === 1 ? "one more approver is needed" : `${approvals} more approvers are needed` };
+}
 /** The questionnaires this company sent to a portal contact's address (how the company holds the contact). Paging phase 1b: every one, read
  *  by the address (never the oldest 5,000 of a list). */
 const portalQs = async (t: WsTx, email: string) => {
@@ -102,9 +119,9 @@ export function vendorView(v: Vendor, today: string, pending: { kind: string; id
 }
 async function onboard(t: WsTx, r: VendorRequest, approvedBy: string): Promise<Vendor> {
   if (await nameTaken(t, r.name)) invalid(`A vendor named ${r.name} is already in the inventory.`);
-  const tier = (VENDOR_TIER_LIST as readonly string[]).includes(r.crit) ? r.crit : "Medium";
+  const tier = isVendorTier(r.crit) ? r.crit : "Medium";
   const id = `V-${String(await t.next("vendor", 0)).padStart(3, "0")}`;
-  const v: Vendor = { id, name: r.name, cat: r.cat || "General", tier, score: 70, status: "Needs evidence", gate: "Pending", nextReview: addMonthsIso(day(t.now), VENDOR_TIER_MONTHS[tier]),
+  const v: Vendor = { id, name: r.name, cat: r.cat || "General", tier, score: 70, status: "Needs evidence", gate: "Pending", nextReview: await nextReviewOf(t, tier),
     certs: [], findings: [], monitoring: [], apps: [], reassessments: [], requestedBy: r.requester, requestedById: r.requesterId, approvedBy, data: r.data, requestId: r.id };
   await t.insert("vendor", id, v);
   return v;
@@ -117,20 +134,21 @@ const closeRequest = async (t: WsTx, rec: Rec<VendorRequest>, status: "Approved"
 registerFourEyes("vendor.request.critical", { mod: "vendors", apply: async (_d, t, a, by) => {
   const rec = (await t.get<VendorRequest>("vendor-request", String(a.payload.reqId))) ?? missing("Vendor request");
   if (rec.data.status !== "Pending") invalid("The vendor request was already decided.");
-  const both = `${a.requestedByName}, ${by}`; // the person who started the approval is the first approver
-  const v = await onboard(t, rec.data, both); await closeRequest(t, rec, "Approved", "");
-  await t.audit("vendor.request.approved", `${v.name} → added to inventory (Critical, approved by ${both}; requested by ${rec.data.requester})`, "Vendor");
+  const all = `${a.requestedByName}, ${by}`; // the person who started the approval, then each approver
+  const v = await onboard(t, rec.data, all); await closeRequest(t, rec, "Approved", "");
+  await t.audit("vendor.request.approved", `${v.name} → added to inventory (Critical, ${needsOf(a) + 1} people: approved by ${all}; requested by ${rec.data.requester})`, "Vendor");
 } });
 registerFourEyes("vendor.gate", { mod: "vendors", apply: async (_d, t, a, by) => {
   const rec = await load(t, String(a.payload.vendorId)); const v = rec.data;
   if (v.gate !== "Pending") invalid(`The gate is ${v.gate.toLowerCase()} now; this approval no longer applies.`);
   v.gate = "Approved"; if (v.status === "Needs evidence") v.status = "Active"; await save(t, rec);
-  await t.audit("vendor.gate.approved", `${v.name} (Critical, approved by ${a.requestedByName}, ${by})`, "Vendor");
+  await t.audit("vendor.gate.approved", `${v.name} (Critical, ${needsOf(a) + 1} people: approved by ${a.requestedByName}, ${by})`, "Vendor");
 } });
 registerFourEyes("vendor.tier", { mod: "vendors", apply: async (_d, t, a, by) => {
   const rec = await load(t, String(a.payload.vendorId)); const v = rec.data; const to = String(a.payload.to);
-  if (!(VENDOR_TIER_LIST as readonly string[]).includes(to)) invalid("Invalid tier.");
-  const from = v.tier; v.tier = to; v.nextReview = addMonthsIso(day(t.now), VENDOR_TIER_MONTHS[to]); await save(t, rec);
+  if (!isVendorTier(to)) invalid("Invalid tier.");
+  // a questionnaire already sent keeps the questions it was sent with; the next one gets the new tier's preset
+  const from = v.tier; v.tier = to; v.nextReview = await nextReviewOf(t, to); await save(t, rec);
   await t.audit("vendor.tier.changed", `${v.name}: ${from} → ${to} (approved by ${by}; requested by ${a.requestedByName})`, "Vendor");
 } });
 registerFourEyes("vendor.waiver", { mod: "vendors", apply: async (_d, t, a, by) => {
@@ -183,6 +201,7 @@ export function vendorRoutes(h: WsHelpers) {
       contacts: ms.filter((m) => m.role === "vendor").map((m) => ({ id: m.id, name: m.name })),
       portalContacts: manager ? await portalContacts(t, pending) : [],
       approvals: await approvalsView(t, VENDOR_KINDS, names),
+      settings: await vendorSettingsOf(t), // the company's cadence and Critical approver count (Team & Rules › Vendor rules)
     };
   })); });
   const reqApprove = wsRoute(h, "vendors", async (d, r, c) => {
@@ -194,10 +213,11 @@ export function vendorRoutes(h: WsHelpers) {
       if ((await pendingOf(t, ["vendor.request.critical"])).some((a) => a.payload.reqId === q.id)) invalid("This request is already awaiting approval");
       if (q.requesterId === c.actor.id) refuse("Segregation of duties: you cannot approve a vendor request you raised.");
       if (q.crit === "Critical") {
-        await t.request({ kind: "vendor.request.critical", title: `Onboard Critical-tier vendor ${q.name.slice(0, 80)} (${q.id})`, subject: q.id, payload: { reqId: q.id, firstApprover: c.actor.name }, needs: 1,
+        const n = await criticalNeeds(t);
+        await t.request({ kind: "vendor.request.critical", title: `Onboard Critical-tier vendor ${q.name.slice(0, 80)} (${q.id})`, subject: q.id, payload: { reqId: q.id, firstApprover: c.actor.name, people: n.people, needsTotal: n.approvals }, needs: n.needs,
           approverRoles: ["admin", "owner"], forbid: [q.requesterId], ttlMs: VENDOR_CRITICAL_TTL_H * 3600_000 });
-        await t.audit("vendor.request.approval_requested", `${q.name} (Critical tier, first approval by ${c.actor.name}; a second approver is needed)`, "Vendor", false, { record: { kind: "vendor-request", id: q.id } });
-        return ok({ ok: true, name: q.name, pending: true });
+        await t.audit("vendor.request.approval_requested", `${q.name} (Critical tier, ${n.people} people: started by ${c.actor.name}; ${n.more})`, "Vendor", false, { record: { kind: "vendor-request", id: q.id } });
+        return ok({ ok: true, name: q.name, pending: true, people: n.people });
       }
       const v = await onboard(t, q, c.actor.name); await closeRequest(t, rec, "Approved", "");
       await t.audit("vendor.request.approved", `${v.name} → added to inventory (approved by ${c.actor.name}; requested by ${q.requester})`, "Vendor");
@@ -220,14 +240,14 @@ export function vendorRoutes(h: WsHelpers) {
     refuse(vendorManageBlock(c.actor.role));
     const name = txt(r.body.name, 120); if (!name) invalid("Vendor name is required.");
     const sc = String(r.body.score ?? "").trim() === "" ? 75 : vendorScore(r.body.score); if (sc === null) invalid("Enter a score between 0 and 100.");
-    const tier = (VENDOR_TIER_LIST as readonly string[]).includes(String(r.body.tier)) ? String(r.body.tier) : "Medium";
+    const tier = isVendorTier(r.body.tier) ? r.body.tier : "Medium";
     // GAP-049: asked when the vendor is added (as a My Work request asks): the Trust Center lists approved vendors that process customer data
     if (typeof r.body.data !== "boolean") invalid("Say whether this vendor processes customer data.");
     const processes = r.body.data === true;
     return tx(d, c, async (t) => {
       if (await nameTaken(t, name)) invalid(`A vendor named ${name} is already in the inventory.`);
       const id = `V-${String(await t.next("vendor", 0)).padStart(3, "0")}`;
-      await t.insert("vendor", id, { id, name, cat: txt(r.body.cat, 80) || "General", tier, score: sc!, status: "Needs evidence", gate: "Pending", nextReview: addMonthsIso(day(t.now), VENDOR_TIER_MONTHS[tier]),
+      await t.insert("vendor", id, { id, name, cat: txt(r.body.cat, 80) || "General", tier, score: sc!, status: "Needs evidence", gate: "Pending", nextReview: await nextReviewOf(t, tier),
         certs: [], findings: [], monitoring: [], apps: [], reassessments: [], addedBy: c.actor.name, addedById: c.actor.id, data: processes } satisfies Vendor);
       await t.audit("vendor.added", `${name}, ${tier} tier, ${processes ? "processes" : "does not process"} customer data`, "Vendor");
       return ok({ ok: true, name, tier, id });
@@ -262,10 +282,11 @@ export function vendorRoutes(h: WsHelpers) {
     if (forbidOf(v).includes(t.actor.id)) refuse("Segregation of duties: you requested or added this vendor, so you cannot approve its onboarding gate.");
     if ((await pendingOf(t, ["vendor.gate"])).some((a) => a.payload.vendorId === v.id)) invalid("The onboarding gate is already awaiting approval");
     if (v.tier === "Critical") {
-      await t.request({ kind: "vendor.gate", title: `Approve onboarding gate for Critical-tier vendor ${v.name.slice(0, 80)}`, subject: v.id, payload: { vendorId: v.id, firstApprover: t.actor.name }, needs: 1,
+      const n = await criticalNeeds(t);
+      await t.request({ kind: "vendor.gate", title: `Approve onboarding gate for Critical-tier vendor ${v.name.slice(0, 80)}`, subject: v.id, payload: { vendorId: v.id, firstApprover: t.actor.name, people: n.people, needsTotal: n.approvals }, needs: n.needs,
         approverRoles: ["admin", "owner"], forbid: forbidOf(v), ttlMs: VENDOR_CRITICAL_TTL_H * 3600_000 });
-      await t.audit("vendor.gate.approval_requested", `${v.name} (Critical tier, first approval by ${t.actor.name}; a second approver is needed)`, "Vendor", false, { record: { kind: "vendor", id: v.id } });
-      return { name: v.name, pending: true };
+      await t.audit("vendor.gate.approval_requested", `${v.name} (Critical tier, ${n.people} people: started by ${t.actor.name}; ${n.more})`, "Vendor", false, { record: { kind: "vendor", id: v.id } });
+      return { name: v.name, pending: true, people: n.people };
     }
     v.gate = "Approved"; delete v.gateReason; if (v.status === "Needs evidence") v.status = "Active"; await save(t, rec);
     await t.audit("vendor.gate.approved", v.name, "Vendor");
@@ -307,7 +328,7 @@ export function vendorRoutes(h: WsHelpers) {
   const reassess = manage(async (_d, t, rec, b) => {
     const v = rec.data; const sc = vendorScore(b.score); if (sc === null) invalid("Enter a score between 0 and 100.");
     const out = (VENDOR_OUTCOMES as readonly string[]).includes(String(b.outcome)) ? String(b.outcome) : VENDOR_OUTCOMES[0];
-    v.score = sc!; v.status = out.startsWith("Escalate") ? "In review" : "Active"; v.nextReview = addMonthsIso(day(t.now), VENDOR_TIER_MONTHS[v.tier] ?? 12);
+    v.score = sc!; v.status = out.startsWith("Escalate") ? "In review" : "Active"; v.nextReview = await nextReviewOf(t, v.tier);
     v.reassessments.push({ at: day(t.now), by: txt(b.by, 80) || t.actor.name, recordedBy: t.actor.name, score: sc!, outcome: out }); await save(t, rec);
     await t.audit("vendor.reassessed", `${v.name}, score ${sc}, ${out}`, "Vendor");
     return { name: v.name, score: sc, outcome: out };
@@ -326,7 +347,7 @@ export function vendorRoutes(h: WsHelpers) {
   });
   const tier = manage(async (_d, t, rec, b) => {
     const v = rec.data; const to = str(b.tier, 20);
-    if (!(VENDOR_TIER_LIST as readonly string[]).includes(to)) invalid("Choose a tier from the list");
+    if (!isVendorTier(to)) invalid("Choose a tier from the list");
     if (to === v.tier) return { changed: false, pending: false, name: v.name, from: v.tier, to };
     if ((await pendingOf(t, ["vendor.tier"])).some((a) => a.payload.vendorId === v.id)) invalid("A tier change is already awaiting approval for this vendor");
     await t.request({ kind: "vendor.tier", title: `Change tier of ${v.name.slice(0, 80)}: ${v.tier} → ${to}`, subject: v.id, payload: { vendorId: v.id, from: v.tier, to }, needs: 1,
@@ -340,11 +361,12 @@ export function vendorRoutes(h: WsHelpers) {
     const contact = ms.find((m) => m.id === str(b.contactId, 100) && m.role === "vendor");
     if (!contact) invalid("Choose the vendor's contact. Invite them in Team & Rules with the Vendor role first.");
     if (await waitingFor(t, v.id)) invalid("A questionnaire is already waiting for this vendor's answers.");
-    const id = `VQ-${await t.next("vendor-questionnaire", 0)}`;
+    const id = `VQ-${await t.next("vendor-questionnaire", 0)}`; const qs = presetQuestions(v.tier); const preset = presetFor(v.tier);
+    // the tier's preset, copied: every question needs an answer (as in the vendor portal), and a later tier change never touches it
     await t.insert("vendor-questionnaire", id, { id, vendorId: v.id, vendor: v.name, contact: contact!.name, contactId: contact!.id, customer: company,
-      questions: seed.VENDOR_Q.map((x) => ({ q: x.q, required: x.required })), answers: seed.VENDOR_Q.map(() => ""), status: "Sent", sentBy: t.actor.name, sentById: t.actor.id, at: day(t.now) } satisfies VendorQuestionnaire);
+      questions: qs.map((x) => ({ q: x.text, required: true })), answers: qs.map(() => ""), status: "Sent", sentBy: t.actor.name, sentById: t.actor.id, at: day(t.now), preset, tier: v.tier } satisfies VendorQuestionnaire);
     v.status = "In review"; await save(t, rec);
-    await t.audit("vendor.questionnaire.sent", `${v.name} to ${contact!.name} (${id})`, "Vendor");
+    await t.audit("vendor.questionnaire.sent", `${v.name} to ${contact!.name} (${id}): ${PRESET_LABEL[preset]}, ${v.tier} tier`, "Vendor");
     await t.notify(contact!.id, `${t.actor.name} sent you the security questionnaire for ${v.name}.`);
     return { name: v.name, id };
   }, { people: true });
@@ -359,12 +381,13 @@ export function vendorRoutes(h: WsHelpers) {
     const out = await tx(d, c, async (t) => {
       const rec = await load(t, r.path[2]); const v = rec.data;
       if (await waitingFor(t, v.id)) invalid("A questionnaire is already waiting for this vendor's answers.");
-      const id = `VQ-${await t.next("vendor-questionnaire", 0)}`; const { portal, token } = newPortal(email, day(t.now + dueIn * 86_400_000), t.now);
-      const q: PortalQuestionnaire = { id, vendorId: v.id, vendor: v.name, contact: email, contactId: "", customer: company, questions: PORTAL_QUESTIONS.map((x) => ({ q: x.text, required: x.critical })),
-        answers: PORTAL_QUESTIONS.map(() => ""), status: "Sent", sentBy: t.actor.name, sentById: t.actor.id, at: day(t.now), portal };
+      const id = `VQ-${await t.next("vendor-questionnaire", 0)}`; const qs = presetQuestions(v.tier); const preset = presetFor(v.tier);
+      const { portal, token } = newPortal(email, day(t.now + dueIn * 86_400_000), t.now, qs, preset); // the tier's preset, copied
+      const q: PortalQuestionnaire = { id, vendorId: v.id, vendor: v.name, contact: email, contactId: "", customer: company, questions: qs.map((x) => ({ q: x.text, required: x.critical })),
+        answers: qs.map(() => ""), status: "Sent", sentBy: t.actor.name, sentById: t.actor.id, at: day(t.now), portal, preset, tier: v.tier };
       await t.insert("vendor-questionnaire", id, q);
       v.status = "In review"; await save(t, rec);
-      await t.audit("vendor.questionnaire.sent", `${v.name} to ${email} through the vendor portal (${id}), due ${portal.due}`, "Vendor");
+      await t.audit("vendor.questionnaire.sent", `${v.name} to ${email} through the vendor portal (${id}), due ${portal.due}: ${PRESET_LABEL[preset]}, ${v.tier} tier`, "Vendor");
       return { q, token };
     });
     const m = await mailPortal(d, r, c.actor, out.q, out.token);
@@ -397,7 +420,7 @@ export function vendorRoutes(h: WsHelpers) {
       if (rec.data.status !== "Submitted") invalid("Only a submitted questionnaire can be reopened.");
       let token = ""; const p = rec.data.portal;
       if (p) {
-        const ids = (Array.isArray(r.body.questions) ? (r.body.questions as unknown[]) : []).map((x) => str(x, 10)).filter((x) => PORTAL_QUESTIONS.some((q) => q.id === x));
+        const ids = (Array.isArray(r.body.questions) ? (r.body.questions as unknown[]) : []).map((x) => str(x, 10)).filter((x) => questionsOf(p).some((q) => q.id === x));
         if (!ids.length) invalid("Choose the questions that need a clarification.");
         p.clarify = [...new Set(ids)]; p.clarifyNote = note; p.base = Object.fromEntries(p.clarify.map((id) => [id, { ...p.items[id] }]));
         const fresh = newPortal(p.email, p.due, t.now); p.tokenHash = fresh.portal.tokenHash; p.expiresAt = fresh.portal.expiresAt; p.fails = 0; p.dead = false; token = fresh.token;

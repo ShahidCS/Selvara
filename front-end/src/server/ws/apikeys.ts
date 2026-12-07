@@ -12,6 +12,7 @@
    - Deleting a webhook or revoking a key withdraws its pending approval. Everything is in the company's audit log. */
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { isSafeWebhookUrl, logSafeUrl } from "@/lib/security";
+import { policyBaseStatus } from "@/lib/policyStatus";
 import type { Req, Res } from "../core";
 import type { Deps } from "../types";
 import { approvalsView, err, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
@@ -303,7 +304,8 @@ export function v1Routes() {
     return retryable(() => d.ws.tx(a.actor, d.now(), async (t) => {
       if (!(await used(t, a.key))) return err(429, `At most ${V1_PER_HOUR} calls an hour per key.`);
       if (kind === "policy") await lapseEmergencies(t); // a lapsed emergency change is never served as the live version
-      const data = (await t.list<Record<string, unknown>>(kind)).map((x) => strip(x.data));
+      // a policy's status in the spec boards' words, whatever it was stored with ("Active" before is Approved; lib/policyStatus.ts)
+      const data = (await t.list<Record<string, unknown>>(kind)).map((x) => (kind === "policy" ? { ...strip(x.data), status: policyBaseStatus(x.data) } : strip(x.data)));
       await recordRead(t, a.key, str(r.path[1], 30), data.length);
       return ok({ data });
     }));

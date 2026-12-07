@@ -10,6 +10,7 @@ import { getMe, wsLog } from "@/lib/audit";
 import { bumpData } from "@/lib/store";
 import { nowStamp } from "@/lib/format";
 import { VENDOR_REQS } from "@/lib/requests";
+import { VENDOR_TIER_LIST } from "@/lib/vendorPolicy";
 import { setModState } from "@/lib/store";
 import { useGo, useRoute } from "@/lib/route";
 import { sodMessage } from "@/lib/approvalFlow";
@@ -24,7 +25,7 @@ export function AccessRequestForm({ close }: { close: () => void }) {
   const L = useLayer(); const go = useGo(); const route = useRoute();
   const [sys, setSys] = useState(""); const [lvl, setLvl] = useState("Read"); const [user, setUser] = useState(getMe().name); const [reason, setReason] = useState("");
   const [err, setErr] = useState(false);
-  const employee = hasRole(useApp((x) => x.role), "employee");
+  const role = useApp((x) => x.role); const employee = hasRole(role, "employee", "billing"); // for themselves only (services/access.ts, the server)
   const submit = async () => {
     const s = sys.trim();
     if (!s) { setErr(true); document.getElementById("arq-sys")?.focus(); return; }
@@ -42,7 +43,7 @@ export function AccessRequestForm({ close }: { close: () => void }) {
           {err ? <p className="field help" id="arq-err" role="alert" style={{ color: "var(--bad-ink)" }}>Enter the system you need access to.</p> : null}</div>
         <div className="grid2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
           <div className="field"><label htmlFor="arq-lvl">Level</label><SelectList className="select" id="arq-lvl" value={lvl} onChange={(e) => setLvl(e.target.value)}>{accessSvc.LEVELS.map((x) => <option key={x}>{x}</option>)}</SelectList></div>
-          <div className="field"><label htmlFor="arq-user">User</label><input className="input" id="arq-user" value={user} readOnly={employee} maxLength={100} onChange={(e) => setUser(e.target.value)} />{employee ? <span className="help">Members can request access for themselves only.</span> : null}</div>
+          <div className="field"><label htmlFor="arq-user">User</label><input className="input" id="arq-user" value={user} readOnly={employee} maxLength={100} onChange={(e) => setUser(e.target.value)} />{employee ? <span className="help">{hasRole(role, "billing") ? "You can request access for yourself only." : "Members can request access for themselves only."}</span> : null}</div>
         </div>
         <div className="field"><label htmlFor="arq-reason">Reason{lvl === "Admin" ? <> <Req /></> : null}</label><input className="input" id="arq-reason" maxLength={300} placeholder="Why is this access needed?" value={reason} onChange={(e) => setReason(e.target.value)} aria-describedby={lvl === "Admin" ? "arq-reason-help" : undefined} />
           {lvl === "Admin" ? <p className="field help" id="arq-reason-help">Required for Admin access: at least 10 characters.</p> : null}</div>
@@ -77,7 +78,7 @@ export function VendorRequestForm({ close }: { close: () => void }) {
         {err.name ? <p className="field help" id="vr-name-err" role="alert" style={{ color: "var(--bad-ink)" }}>Enter the vendor name.</p> : null}</div>
       <div className="grid2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
         <div className="field"><label htmlFor="vr-cat">Category</label><input className="input" id="vr-cat" maxLength={60} placeholder="e.g. Analytics" value={cat} onChange={(e) => setCat(e.target.value)} /></div>
-        <div className="field"><label htmlFor="vr-crit">Business criticality</label><SelectList className="select" id="vr-crit" value={crit} onChange={(e) => setCrit(e.target.value)}><option>Critical</option><option>Medium</option><option>Low</option></SelectList></div>
+        <div className="field"><label htmlFor="vr-crit">Business criticality</label><SelectList className="select" id="vr-crit" value={crit} onChange={(e) => setCrit(e.target.value)}>{VENDOR_TIER_LIST.map((x) => <option key={x}>{x}</option>)}</SelectList></div>
       </div>
       <div className={err.reason ? "field err" : "field"}><label htmlFor="vr-reason">What will it be used for? <Req /></label><input className="input" id="vr-reason" maxLength={500} placeholder="e.g. Marketing attribution" value={reason} onChange={(e) => setReason(e.target.value)} aria-invalid={err.reason} aria-describedby={err.reason ? "vr-reason-err" : undefined} />
         {err.reason ? <p className="field help" id="vr-reason-err" role="alert" style={{ color: "var(--bad-ink)" }}>Say what the vendor will be used for.</p> : null}</div>

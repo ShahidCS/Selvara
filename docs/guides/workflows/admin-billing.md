@@ -113,36 +113,36 @@ stateDiagram-v2
 
 Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌ denied · N/I not implemented. Columns are the roles that exist in the code; a rule about one record (its owner, its last editor, an engagement) is a condition, not a role. The rule behind each row, with the file and line, is in the [source map](../../rbac-source-map.md#billing-platform). Actions marked * are specific to this module.
 
-| Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Viewer | Notes / conditions |
-|---|---|---|---|---|---|---|---|---|---|---|
-| View (list) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
-| View (detail) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
-| Create | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Set up a billing account: live elevation, single person, reason &gt;= 15 and ticket; plan, country, currency and method validated; optional trial up to 90 days. |
-| Edit | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Change a billing account (plan, cycle, currency, tax country, contact, method): live elevation, single person, reason &gt;= 15 and ticket; applies from the next invoice. |
-| Edit after approval | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Issued invoices are never edited: corrections are ledger entries (credit, refund, mark paid, void, write-off) under the same thresholds; a price change is a new price-list version for later invoices. |
-| Assign / reassign | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Submit for review | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Price-list changes always; credit, refund and mark paid above USD 1,000 (counting earlier single-person amounts on the invoice) or without an applied rate; every write-off and every void: a platform request (24 h) to a second elevated super admin. |
-| Approve | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated; not the requester; reason &gt;= 10; the invoice is checked again when applied and a card refund goes to the provider last; the database re-checks the elevation on the write. |
-| Reject / return | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated; not the requester (who withdraws instead); reason &gt;= 10. |
-| Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Download / export | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: An invoice as a text file, built in the browser; not audited. The tables have no export (WS3 removed the per-selection export; a server-built one is not built yet). · Platform Support: Same. |
-| Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Soft delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Hard delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Change owner | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Change the price list (four-eyes) * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated; reason &gt;= 15 and ticket; up to 10 plans; applied (new version) only when a second elevated super admin approves. |
-| Issue invoices * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated, single person; every due invoice up to a chosen day at most a month ahead; today's applied rate and the country's tax locked in. |
-| Credit, refund or mark paid at or below USD 1,000 * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated, single person, reason &gt;= 15 and ticket; anything above the threshold (or without an applied rate) becomes a four-eyes request. A void is never single-person (see Void an invoice). |
-| Write off an invoice * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Always a four-eyes request to a second elevated super admin. |
-| Void an invoice * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Always a four-eyes request (owner decision 2026-12-06), like a write-off: the requester gives a reason (&gt;= 15) and ticket in an elevated session; a second, different elevated super admin approves within 24 hours (reason &gt;= 10); the invoice is checked again (still open, not void) before invoice.void.applied is written. |
-| Create a payment link or email an invoice again * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated, single person; payment link only when the provider is configured and something is due (earlier pages are closed). |
-| Accept or decline a company's plan change * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated, single person, reason &gt;= 10; an accepted plan applies from the next invoice. |
-| Ask for a plan change or pay an invoice (company side, workspace Billing) * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Company Admin of the session's company only, through company_billing_request; one waiting plan request; nothing changes until the platform accepts; a payment counts only when the provider confirms it. |
-| Issue an invoice or a payment link for a suspended, closing or closed company * | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Refused even when elevated: skipped by the issue run and refused for payment links, both audited. |
+| Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Viewer | Billing admin | Notes / conditions |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| View (list) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
+| View (detail) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
+| Create | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Set up a billing account: live elevation, single person, reason &gt;= 15 and ticket; plan, country, currency and method validated; optional trial up to 90 days. |
+| Edit | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Change a billing account (plan, cycle, currency, tax country, contact, method): live elevation, single person, reason &gt;= 15 and ticket; applies from the next invoice. |
+| Edit after approval | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Issued invoices are never edited: corrections are ledger entries (credit, refund, mark paid, void, write-off) under the same thresholds; a price change is a new price-list version for later invoices. |
+| Assign / reassign | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Submit for review | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Price-list changes always; credit, refund and mark paid above USD 1,000 (counting earlier single-person amounts on the invoice) or without an applied rate; every write-off and every void: a platform request (24 h) to a second elevated super admin. |
+| Approve | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated; not the requester; reason &gt;= 10; the invoice is checked again when applied and a card refund goes to the provider last; the database re-checks the elevation on the write. |
+| Reject / return | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated; not the requester (who withdraws instead); reason &gt;= 10. |
+| Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Download / export | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: An invoice as a text file, built in the browser; not audited. The tables have no export (WS3 removed the per-selection export; a server-built one is not built yet). · Platform Support: Same. |
+| Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Soft delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Hard delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Change owner | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Change the price list (four-eyes) * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated; reason &gt;= 15 and ticket; up to 10 plans; applied (new version) only when a second elevated super admin approves. |
+| Issue invoices * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated, single person; every due invoice up to a chosen day at most a month ahead; today's applied rate and the country's tax locked in. |
+| Credit, refund or mark paid at or below USD 1,000 * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated, single person, reason &gt;= 15 and ticket; anything above the threshold (or without an applied rate) becomes a four-eyes request. A void is never single-person (see Void an invoice). |
+| Write off an invoice * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Always a four-eyes request to a second elevated super admin. |
+| Void an invoice * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Always a four-eyes request (owner decision 2026-12-06), like a write-off: the requester gives a reason (&gt;= 15) and ticket in an elevated session; a second, different elevated super admin approves within 24 hours (reason &gt;= 10); the invoice is checked again (still open, not void) before invoice.void.applied is written. |
+| Create a payment link or email an invoice again * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated, single person; payment link only when the provider is configured and something is due (earlier pages are closed). |
+| Accept or decline a company's plan change * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated, single person, reason &gt;= 10; an accepted plan applies from the next invoice. |
+| Ask for a plan change or pay an invoice (company side, workspace Billing) * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Company Admin of the session's company only, through company_billing_request; one waiting plan request; nothing changes until the platform accepts; a payment counts only when the provider confirms it. |
+| Issue an invoice or a payment link for a suspended, closing or closed company * | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Refused even when elevated: skipped by the issue run and refused for payment links, both audited. |
 
 ## 6. Approval and segregation of duties
 

@@ -8,7 +8,7 @@
 
 ## 1. Purpose
 
-Company admins manage who belongs to the company and how they sign in: members and their roles, invitations, requests to join and the email domains they may come from, the account lockout preset, data retention periods and legal holds, and read-only support access grants to Selvara support. Granting admin or owner, shortening a retention period and releasing a legal hold need a second company admin. In production only the Company Admin opens it; the server checks the role on every request.
+Company admins manage who belongs to the company and how they sign in: members and their roles, invitations, requests to join and the email domains they may come from, the account lockout preset, data retention periods and legal holds, read-only support access grants to Selvara support, and the vendor rules (the reassessment cadence by vendor tier and how many people a Critical vendor's onboarding takes). Granting admin, owner or Billing admin, shortening a retention period, releasing a legal hold and lowering the number of people a Critical vendor's onboarding takes need a second company admin. In production only the Company Admin opens it; the server checks the role on every request.
 
 ## 2. Key objects and fields
 
@@ -30,7 +30,7 @@ Company admins manage who belongs to the company and how they sign in: members a
 - status (Pending, Accepted, Revoked, Expired)
 - token_hash (SHA-256 of a 256-bit single-use link token)
 - invited_by
-- approval_id (admin or owner invitations)
+- approval_id (admin, owner and Billing admin invitations)
 - expires_ms (72 hours)
 - link_ms
 
@@ -61,6 +61,12 @@ Company admins manage who belongs to the company and how they sign in: members a
 - created_ms
 - expires_ms (1, 4 or 8 hours, at most 8)
 - revoked_ms and revoked_by
+
+**Policy approval window (company-settings record policy-approval-window; owner decision 2026-12-06, evening)** (owned by the company; changed by a Company Admin (a longer window only through a policy.window.lengthen request a second Company Admin approves, 72 hours))
+
+- hours (whole hours from 24 to 336; 24 when never set)
+- changed by
+- changed at
 
 ## 3. Lifecycle states
 
@@ -101,12 +107,14 @@ stateDiagram-v2
     state "Legal hold, none" as s20
     state "Legal hold, Held" as s21
     state "Legal hold, Released" as s22
+    state "Critical vendor onboarding, N people" as s23
+    state "fewer people" as s24
     [*] --> s0 : Ask to join (signed out, with the company code) (a person who is not platform staff)
     s0 --> s8 : Approve or reject request to join (reason of 10+ characters) (a Company Admin other than the applicant)
-    [*] --> s9 : Invite (a Company Admin, for admin or owner only after a second Com…)
+    [*] --> s9 : Invite (a Company Admin, for admin, owner or Billing admin only aft…)
     s9 --> s10 : Accept invitation (the invited person (the invited email, an existing account…)
     s9 --> s11 : Revoke invitation (any Company Admin)
-    s12 --> s13 : Change role (a Company Admin, never for their own role, admin or owner o…)
+    s12 --> s13 : Change role (a Company Admin, never for their own role, granting admin,…)
     s1 --> s2 : Offboard (People module) (a Company Admin or Control, Policy and Risk Owner (not them…)
     s14 --> s15 : Approve or reject (reason of 10+ characters) (a Company Admin other than the requester, the member concer…)
     s14 --> s16 : Withdraw (the requester only)
@@ -114,16 +122,17 @@ stateDiagram-v2
     s18 --> s19 : Revoke now (any Company Admin)
     s20 --> s21 : Place legal hold (reason) (any Company Admin)
     s21 --> s22 : Approve the team-hold request (a Company Admin who is neither the requester nor the admin…)
+    s23 --> s24 : Approve the vendor.settings.critical-approvers request (a Company Admin who is not the requester)
 ```
 
 | From | To | Action | Who can do it |
 |---|---|---|---|
 | (none) | Membership: Pending | Ask to join (signed out, with the company code) | a person who is not platform staff |
 | Membership: Pending | Membership: Active (Member) or Removed | Approve or reject request to join (reason of 10+ characters) | a Company Admin other than the applicant |
-| (none) | Invitation: Pending | Invite | a Company Admin; for admin or owner only after a second Company Admin approves the team-invite request |
+| (none) | Invitation: Pending | Invite | a Company Admin; for admin, owner or Billing admin only after a second Company Admin approves the team-invite request |
 | Invitation: Pending | Membership: Active (invited role); Invitation: Accepted | Accept invitation | the invited person (the invited email; an existing account proves its own password) |
 | Invitation: Pending | Invitation: Revoked | Revoke invitation | any Company Admin |
-| Membership: Active (role A) | Membership: Active (role B) | Change role | a Company Admin, never for their own role; admin or owner only through a team-role request approved by another admin who is not the member |
+| Membership: Active (role A) | Membership: Active (role B) | Change role | a Company Admin, never for their own role; granting admin, owner or Billing admin, or taking away admin or owner, only through a team-role request approved by another admin who is not the member |
 | Membership: Active | Membership: Removed | Offboard (People module) | a Company Admin or Control, Policy and Risk Owner (not themselves; second admin or owner for a privileged person; never the last admin) |
 | Team request: Pending | Approved or Rejected | Approve or reject (reason of 10+ characters) | a Company Admin other than the requester, the member concerned and, for a hold release, the admin who placed the hold |
 | Team request: Pending | Withdrawn | Withdraw | the requester only |
@@ -131,70 +140,78 @@ stateDiagram-v2
 | Support grant: Live | Support grant: Revoked | Revoke now | any Company Admin |
 | Legal hold: none | Legal hold: Held | Place legal hold (reason) | any Company Admin |
 | Legal hold: Held | Legal hold: Released | Approve the team-hold request | a Company Admin who is neither the requester nor the admin who placed the hold |
+| Critical vendor onboarding: N people | fewer people | Approve the vendor.settings.critical-approvers request | a Company Admin who is not the requester |
 
 ## 4. Step-by-step workflow
 
 1. **Person** (signed out) asks to join with name, work email, password and the company code → the server answers 202 whatever happens (codes and emails cannot be probed); a disposable address is refused and an address outside the company's email domains is told by email to ask for an invitation → a pending request appears in Team & Rules, Members.
 2. **Company Admin** approves or rejects with a reason of 10+ characters (a request that matches an earlier rejection or removal is flagged) → the person becomes an active Member or the membership is marked Removed → the person is emailed the outcome when email is set up.
 3. **Company Admin** invites an email as analyst, employee, auditor or vendor → the invitation (72 hours, single use, only its hash stored) is emailed; the link is never shown in the browser.
-4. **Company Admin** invites as admin or owner, or changes a member's role to admin or owner → a Team request appears under Requests → **another Company Admin** (not the requester, not the member) approves with a reason → the role changes, or the invitation is created and an admin sends it, in the same transaction.
-5. **Company Admin** changes a member between analyst, employee, auditor and vendor → applied at once (never their own role) and audited. A change that gives or takes away admin or owner → a team-role request → **a different Company Admin** (not the member) approves within 72 hours → applied and audited.
+4. **Company Admin** invites as admin, owner or Billing admin, or changes a member's role to one of them → a Team request appears under Requests → **another Company Admin** (not the requester, not the member) approves with a reason → the role changes, or the invitation is created and an admin sends it, in the same transaction.
+5. **Company Admin** changes a member between analyst, employee, auditor and vendor, or from Billing admin to one of them → applied at once (never their own role) and audited. A change that gives admin, owner or Billing admin, or takes away admin or owner → a team-role request → **a different Company Admin** (not the member) approves within 72 hours → applied and audited.
 6. **Company Admin** sets the lockout preset, the email domains, a longer retention period or a legal hold → applied at once and audited; a shorter period or a hold release becomes a request for another admin.
 7. **Company Admin** gives Selvara support a read-only grant (reason, 1 to 8 hours) → **Platform Super Admin or Support** opens a support session in the Admin Console (reason, ticket, at most 60 minutes) and reads members, the lockout preset and the audit log → every start, view and end is in the company's audit log → any Company Admin can revoke the grant, which ends the session at once.
+8. **Company Admin** sets the vendor rules in Team & Rules › Vendor rules: the reassessment cadence by tier (whole months 1 to 60, a higher tier never longer than a lower one; applied at once and audited) and how many people a Critical vendor's onboarding takes (2 to 5, default 3; raising applies at once, lowering becomes a request a different **Company Admin** approves with a reason).
 
 ## 5. Permissions
 
 Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌ denied · N/I not implemented. Columns are the roles that exist in the code; a rule about one record (its owner, its last editor, an engagement) is a condition, not a role. The rule behind each row, with the file and line, is in the [source map](../../rbac-source-map.md#team--rules-users-and-company-administration). Actions marked * are specific to this module.
 
-| Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Viewer | Notes / conditions |
-|---|---|---|---|---|---|---|---|---|---|---|
-| View (list) | ⚠️ | ⚠️ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Read-only, from the Admin Console, only during a live support session (reason, ticket, at most 60 minutes) on the company's live support grant (at most 8 hours): the members list (including pending people and work emails) and the lockout preset. Not invitations, requests, email domains, retention or grants. Every view is written to the company's audit log. · Platform Support: Read-only, from the Admin Console, only during a live support session (reason, ticket, at most 60 minutes) on the company's live support grant (at most 8 hours): the members list (including pending people and work emails) and the lockout preset. Not invitations, requests, email domains, retention or grants. Every view is written to the company's audit log. |
-| View (detail) | ⚠️ | ⚠️ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Read-only, from the Admin Console, only during a live support session (reason, ticket, at most 60 minutes) on the company's live support grant (at most 8 hours): the members list (including pending people and work emails) and the lockout preset. Not invitations, requests, email domains, retention or grants. Every view is written to the company's audit log. · Platform Support: Read-only, from the Admin Console, only during a live support session (reason, ticket, at most 60 minutes) on the company's live support grant (at most 8 hours): the members list (including pending people and work emails) and the lockout preset. Not invitations, requests, email domains, retention or grants. Every view is written to the company's audit log. · Company Admin: No separate detail route: the lists return every field the admin sees. |
-| Create | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Invite a person by email. Analyst, employee, auditor and vendor at once; admin or owner only after another Company Admin approves (refused if there is no eligible second admin); one pending invitation per email; the viewer role cannot be invited. |
-| Edit | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Company settings: the lockout preset and the email domains apply at once; a longer retention period applies at once, a shorter one waits for another admin and never goes below the minimum. Every change is audited. |
-| Edit after approval | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: An applied role or retention period can only be changed by a new change (four-eyes again when the new role is admin or owner or the period is shorter); approved requests are never edited in place. |
-| Assign / reassign | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Change a member's role: never their own; one open request per member. Any change that gives or takes away admin or owner needs another admin (not the member) to approve; changes between other roles apply at once. At least one admin always remains. |
-| Submit for review | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Created automatically for admin or owner invitations and role grants, shorter retention periods and legal hold releases; the requester must have an eligible second admin. |
-| Approve | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not the requester, not the member concerned, not the admin who placed a hold being released, one vote each, before the 72-hour expiry, with a reason of 10+ characters. The database trigger also refuses the requester and forbidden people. |
-| Reject / return | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Same people rules as approving (the requester cannot reject their own request; they withdraw it); a reason of 10+ characters; a rejection ends the request. |
-| Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Download / export | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Export on the member and invitation tables: built by the server from GET team/members and team/invitations (company admins only), a fresh code from an authenticator app or a passkey first, audited data.exported. Phase 3c-1: the four-eyes requests (Requests tab) export too, under their own export permission (Four-eyes requests; company admins only) with a step-up by default: request, kind, title, requested by, status, requested, expires, decided by (names; never the reasons). |
-| Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Soft delete | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Revoke a pending, unexpired invitation (kept as Revoked, token hash cleared). Removing a member is People › Offboard (extra action below). |
-| Hard delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Change owner | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Decide a request to join * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Approve (joins as Member) or reject, with a reason of 10+ characters; never their own request; a request matching an earlier rejection or removal is flagged. |
-| Send an invitation link again * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only for a pending, unexpired invitation; the old link stops working; the new link is emailed, never shown. |
-| Withdraw own Team request * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the requester, while the request is pending. |
-| Change the account lockout preset * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
-| Change email domains for requests to join * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
-| Request a trusted office network * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Request only; a different Company Admin approves it under Requests, and only then is it trusted; refused when no other admin exists. An exact IPv4 address or one /24, at most 20 per company. |
-| Remove a trusted office network * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
-| Change the upload size limit * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Lower (or raise back) the company's upload limit, 1 to 4 MB in whole megabytes, never above 4 MB (owner's decision D3, WS5); applies to every upload surface of the company; audited with before and after. |
-| Change a retention period * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Reason of 10+ characters; longer at once; shorter through a team-retention request approved by a different admin; never below the minimum or above 240 months. |
-| Place a legal hold * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
-| Release a legal hold * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Request only; a Company Admin other than the requester and the admin who placed the hold approves; refused if no such admin exists. |
-| Give a support access grant * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Reason of 10+ characters; 1 to 8 hours; one live grant at a time. |
-| Revoke a support access grant * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
-| Remove a member (People › Offboard) * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: In the People module: not themselves; password confirmed in the last 5 minutes; owned items transferred to another admin or owner; a privileged person needs a second admin or owner; never the last admin. · Control, Policy & Risk Owner: Same rules as a Company Admin (Control, Policy and Risk Owner can offboard in People). |
-| Set company time zone * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). · Control, Policy & Risk Owner: Sees the company's default (with the session and on Team & Rules); only a company admin sets it. · Risk Analyst: Sees the company's default with the session; cannot set it. · Member: Sees the company's default with the session; cannot set it. · External Auditor: Sees the company's default with the session; cannot set it. · Vendor Contact: Sees the company's default with the session; cannot set it. · Trust Center Viewer: Sees the company's default with the session; cannot set it. |
-| Change who may export (Export permissions) * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Removing a role applies at once (export.permission.narrowed); adding one is a request a different company admin approves (export.permission.widened); the requester never approves; company admins always keep it. |
-| Change which exports need a step-up (Export permissions) * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Phase 3c-1 (owner decision D1 of phase 3): adding an export to the step-up list applies at once (export.stepup.tightened); taking one off is a request a different company admin approves (export.stepup.relax, export.stepup.relaxed); the requester never approves. Default: personal data and the workspace's configuration. The server decides every export from the setting. |
-| Decide a flagged export: allow once, refuse, block the person or the company (Export permissions) * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Phase 3c-1c (owner decision 1): an export holding a secret-looking value is refused and flagged (export-flag record, export.secret.flagged, a notice and a My Work decision for every other company admin; never the value). A company admin other than the person who asked decides, never their own flag: allow once (the same dataset and filters, once within 24 hours, values included; export.secret.allowed, export.secret.used), refuse, block this person or block for the whole company (their or everyone's flagged exports then refused at once). |
-| Lift a block on flagged exports (Export permissions) * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Phase 3c-1c: a request (export.secret.unblock, 72 hours, a reason, one per block) a different company admin approves; never the requester, an owner or the blocked person; applied only on approval (export.secret.unblocked, the blocks before and after). Nobody asks to lift a block on their own exports. |
+| Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Viewer | Billing admin | Notes / conditions |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| View (list) | ⚠️ | ⚠️ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Read-only, from the Admin Console, only during a live support session (reason, ticket, at most 60 minutes) on the company's live support grant (at most 8 hours): the members list (including pending people and work emails) and the lockout preset. Not invitations, requests, email domains, retention or grants. Every view is written to the company's audit log. · Platform Support: Read-only, from the Admin Console, only during a live support session (reason, ticket, at most 60 minutes) on the company's live support grant (at most 8 hours): the members list (including pending people and work emails) and the lockout preset. Not invitations, requests, email domains, retention or grants. Every view is written to the company's audit log. |
+| View (detail) | ⚠️ | ⚠️ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Read-only, from the Admin Console, only during a live support session (reason, ticket, at most 60 minutes) on the company's live support grant (at most 8 hours): the members list (including pending people and work emails) and the lockout preset. Not invitations, requests, email domains, retention or grants. Every view is written to the company's audit log. · Platform Support: Read-only, from the Admin Console, only during a live support session (reason, ticket, at most 60 minutes) on the company's live support grant (at most 8 hours): the members list (including pending people and work emails) and the lockout preset. Not invitations, requests, email domains, retention or grants. Every view is written to the company's audit log. · Company Admin: No separate detail route: the lists return every field the admin sees. |
+| Create | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Invite a person by email. Analyst, employee, auditor and vendor at once; admin, owner or Billing admin only after another Company Admin approves (refused if there is no eligible second admin); one pending invitation per email; the viewer role cannot be invited. |
+| Edit | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Company settings: the lockout preset and the email domains apply at once; a longer retention period applies at once, a shorter one waits for another admin and never goes below the minimum. Every change is audited. |
+| Edit after approval | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: An applied role or retention period can only be changed by a new change (four-eyes again when the new role is admin, owner or Billing admin or the period is shorter); approved requests are never edited in place. |
+| Assign / reassign | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Change a member's role: never their own; one open request per member. Any change that gives admin, owner or Billing admin, or takes away admin or owner, needs another admin (not the member) to approve; changes between other roles (and from Billing admin to them) apply at once. At least one admin always remains. |
+| Submit for review | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Created automatically for admin, owner and Billing admin invitations and role grants, shorter retention periods and legal hold releases; the requester must have an eligible second admin. |
+| Approve | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not the requester, not the member concerned, not the admin who placed a hold being released, one vote each, before the 72-hour expiry, with a reason of 10+ characters. The database trigger also refuses the requester and forbidden people. |
+| Reject / return | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Same people rules as approving (the requester cannot reject their own request; they withdraw it); a reason of 10+ characters; a rejection ends the request. |
+| Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Download / export | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Export on the member and invitation tables: built by the server from GET team/members and team/invitations (company admins only), a fresh code from an authenticator app or a passkey first, audited data.exported. Phase 3c-1: the four-eyes requests (Requests tab) export too, under their own export permission (Four-eyes requests; company admins only) with a step-up by default: request, kind, title, requested by, status, requested, expires, decided by (names; never the reasons). |
+| Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Soft delete | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Revoke a pending, unexpired invitation (kept as Revoked, token hash cleared). Removing a member is People › Offboard (extra action below). |
+| Hard delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Change owner | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Decide a request to join * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Approve (joins as Member) or reject, with a reason of 10+ characters; never their own request; a request matching an earlier rejection or removal is flagged. |
+| Send an invitation link again * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only for a pending, unexpired invitation; the old link stops working; the new link is emailed, never shown. |
+| Withdraw own Team request * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the requester, while the request is pending. |
+| Change the account lockout preset * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
+| Change email domains for requests to join * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
+| Request a trusted office network * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Request only; a different Company Admin approves it under Requests, and only then is it trusted; refused when no other admin exists. An exact IPv4 address or one /24, at most 20 per company. |
+| Remove a trusted office network * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
+| Change the upload size limit * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Lower (or raise back) the company's upload limit, 1 to 4 MB in whole megabytes, never above 4 MB (owner's decision D3, WS5); applies to every upload surface of the company; audited with before and after. |
+| Change a retention period * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Reason of 10+ characters; longer at once; shorter through a team-retention request approved by a different admin; never below the minimum or above 240 months. |
+| Place a legal hold * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
+| Release a legal hold * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Request only; a Company Admin other than the requester and the admin who placed the hold approves; refused if no such admin exists. |
+| Give a support access grant * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Reason of 10+ characters; 1 to 8 hours; one live grant at a time. |
+| Revoke a support access grant * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
+| Remove a member (People › Offboard) * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: In the People module: not themselves; password confirmed in the last 5 minutes; owned items transferred to another admin or owner; a privileged person needs a second admin or owner; never the last admin. · Control, Policy & Risk Owner: Same rules as a Company Admin (Control, Policy and Risk Owner can offboard in People). |
+| Set company time zone * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). · Control, Policy & Risk Owner: Sees the company's default (with the session and on Team & Rules); only a company admin sets it. · Risk Analyst: Sees the company's default with the session; cannot set it. · Member: Sees the company's default with the session; cannot set it. · External Auditor: Sees the company's default with the session; cannot set it. · Vendor Contact: Sees the company's default with the session; cannot set it. · Trust Center Viewer: Sees the company's default with the session; cannot set it. |
+| Change who may export (Export permissions) * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Removing a role applies at once (export.permission.narrowed); adding one is a request a different company admin approves (export.permission.widened); the requester never approves; company admins always keep it. |
+| Change which exports need a step-up (Export permissions) * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Phase 3c-1 (owner decision D1 of phase 3): adding an export to the step-up list applies at once (export.stepup.tightened); taking one off is a request a different company admin approves (export.stepup.relax, export.stepup.relaxed); the requester never approves. Default: personal data and the workspace's configuration. The server decides every export from the setting. |
+| Decide a flagged export: allow once, refuse, block the person or the company (Export permissions) * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Phase 3c-1c (owner decision 1): an export holding a secret-looking value is refused and flagged (export-flag record, export.secret.flagged, a notice and a My Work decision for every other company admin; never the value). A company admin other than the person who asked decides, never their own flag: allow once (the same dataset and filters, once within 24 hours, values included; export.secret.allowed, export.secret.used), refuse, block this person or block for the whole company (their or everyone's flagged exports then refused at once). |
+| Lift a block on flagged exports (Export permissions) * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Phase 3c-1c: a request (export.secret.unblock, 72 hours, a reason, one per block) a different company admin approves; never the requester, an owner or the blocked person; applied only on approval (export.secret.unblocked, the blocks before and after). Nobody asks to lift a block on their own exports. |
+| Set the policy approval window (Policy approvals) * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). · Company Admin: Whole hours from 24 to 336 (the screen offers 24 h, 48 h, 72 h, 7 days, 14 days). A shorter window applies at once; a longer one needs a reason and a different company admin's approval (policy.window.lengthen, 72 hours), never the requester's, one request at a time. Applies to policy approval requests opened from then on. · Control, Policy & Risk Owner: Refused (403): only a company admin reads or changes it. |
+| Set the reassessment cadence by vendor tier (Vendor rules) * | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). · Company Admin: Whole months from 1 to 60 for each of Critical, High, Medium and Low; a higher tier never longer than a lower one; applied at once to the review dates set from then on (dates already set stay); audited with each tier before and after. Default 6, 12, 24 and 36. · Control, Policy & Risk Owner: Reads the cadence through the Third Parties data (a vendor's review date); only a company admin changes it. |
+| Change how many people a Critical vendor's onboarding takes (Vendor rules) * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). · Company Admin: 2 to 5 people, default 3 (the initiator and two other approvers). Raising applies at once (vendor.settings.critical_approvers.raised). Lowering needs a reason of 10+ characters and becomes a request a different company admin approves (vendor.settings.critical-approvers, 72 h); the requester never approves; when lowered, the initiator counts as the first approver. A Critical request already open keeps its number. |
 
 ## 6. Approval and segregation of duties
 
 - Nobody changes their own role, decides their own request to join, or approves or rejects their own Team request (rules.ts approvalBlock, roleChangeBlock); the database trigger approval_vote_guard also refuses a vote by the requester or a forbidden person.
-- Granting or inviting admin or owner needs one approval by another Company Admin who is neither the requester nor the member; with no eligible second admin the request is refused. The platform owner's SQL function add_company_admin is the documented out-of-band way to add a second admin (audited as 'Platform owner').
+- Granting or inviting admin, owner or Billing admin needs one approval by another Company Admin who is neither the requester nor the member; with no eligible second admin the request is refused. The platform owner's SQL function add_company_admin is the documented out-of-band way to add a second admin (audited as 'Platform owner').
 - Shortening a retention period needs a different admin; releasing a legal hold needs an admin other than the requester and the admin who placed it.
 - One approval completes a request; a rejection ends it (ask again); requests expire after 72 hours. The approved change is re-checked when applied: a role or setting that changed meanwhile rolls the vote back (409).
 - Any change that gives or takes away admin or owner needs a second admin (not the requester, not the member), since v0.4.6. Before, a demotion applied at once, and the demoted person could then be offboarded by one admin (GAP-063, fixed).
 - Only the requester withdraws a pending request.
+- Policy approval window (owner decision 2026-12-06, evening): only a Company Admin changes it; a shorter window applies at once; a longer one is a four-eyes request (policy.window.lengthen) a different Company Admin approves with a reason, never the requester, one at a time, refused when no other Company Admin exists.
+- Lowering the number of people a Critical vendor's onboarding takes (vendor.settings.critical-approvers, owner decision of 2026-12-06): a different Company Admin approves, never the requester; a reason of 10+ characters; 72 hours; one pending at a time; refused when no other Company Admin exists. A Critical request already open keeps the number it started with. Raising it and changing the reassessment cadence apply at once and are audited.
+- Billing admin (owner decision 2026-12-06): granting it, by invitation or by role change, needs a second, different Company Admin (the requester and the member never approve; an owner, analyst or Billing admin cannot open Team). Taking it away follows the role given: to admin or owner with a second admin, to any other role at once. A Billing admin approves nothing, anywhere.
 
 ## 7. Delete and retention
 
@@ -232,6 +249,10 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | member.removed | a member is offboarded in People | actor, member, IP &lt;IP&gt; |
 | uploads.limit.changed | a company admin changes the company's upload size limit (Team & Rules &gt; Uploads) | actor, time, the limit before and after (for example 4 MB to 2 MB), category Security |
 | member.invitation.expired | an invitation past its 72 hours, when Team & Rules reads the requests or invitations (production) | actor System (no actor id, address system), email, role, invitation id |
+| policy.settings.window.changed | a company admin shortens the policy approval window, or a second company admin approves a longer one (Team & Rules &gt; Policy approvals) | actor, time, the window before and after (for example 24 hours to 7 days) as changes (policyApprovalWindowH), who asked and approved and the reason, category Policy; the request is approval.policy.window.lengthen.requested / approved / rejected / withdrawn / expired |
+| vendor.settings.cadence.changed | a company admin changes the reassessment cadence by vendor tier (Team & Rules &gt; Vendor rules) | actor, time, each tier that changed before and after (months), the settings record, category Vendor |
+| vendor.settings.critical_approvers.raised | a company admin raises the number of people a Critical vendor's onboarding takes (applied at once) | actor, time, the number before and after, category Vendor |
+| vendor.settings.critical_approvers.lowering_requested / lowered / lowering_rejected / lowering_withdrawn | a lowering is asked for, approved by a second company admin and applied, rejected, or withdrawn (with the approval.vendor.settings.critical-approvers.* entries of the four-eyes engine) | actor, time, the number before and after, the requester and the approver, the reason, the request id, category Vendor |
 
 ## 10. Edge cases
 
@@ -255,7 +276,7 @@ Not in Team & Rules: production has no deactivate, suspend or remove action here
 
 **Role change: when is four-eyes required?**
 
-When the change gives or takes away admin or owner (the old or the new role is privileged): a team-role request approved by another Company Admin who is neither the requester nor the member (since v0.4.6; before, only granting needed it). Changes between analyst, employee, auditor and vendor apply at once. Nobody changes their own role; one open request per member; requests expire after 72 hours. In a company with exactly two admins neither can demote the other without a third admin to approve.
+When the change gives admin, owner or Billing admin, or takes away admin or owner: a team-role request approved by another Company Admin who is neither the requester nor the member (since v0.4.6; before, only granting needed it). Changes between analyst, employee, auditor and vendor, and from Billing admin to one of them, apply at once. Nobody changes their own role; one open request per member; requests expire after 72 hours. In a company with exactly two admins neither can demote the other without a third admin to approve.
 
 **What is the last-admin rule?**
 
@@ -310,6 +331,7 @@ The public demonstration runs on synthetic data in the browser. Where it differs
 - Demo invitations create no token and send no email; production emails a single-use hashed link.
 - The demo Data retention tab only previews what is past its period; production stores periods and holds per company and the purge job applies them.
 - The demo member table shows an MFA chip from seed data; production shows no MFA column in Team (People shows real MFA status).
+- The demonstration keeps the policy approval window in the browser tab (back to 24 hours on reload) and checks for another company admin in its synthetic people list.
 
 ## Known gaps
 
@@ -319,6 +341,6 @@ From the [gap report](../../rbac-gap-report.md):
 |---|---|---|---|
 | GAP-063 | High | Fixed in v0.4.6 (#158) | One admin can demote, then offboard, another admin or owner without a second person |
 | GAP-064 | Low | Fixed in v0.4.17 (#225) | Trusted office networks are documented as server-enforced but exist only in the demonstration |
-| GAP-065 | Low | Fixed in Unreleased (Low batch 3a: what runs out is recorded, and vendor views and drafts are audited) | Expiry of invitations and Team requests is not audited |
+| GAP-065 | Low | Fixed in v0.4.18 (#229) | Expiry of invitations and Team requests is not audited |
 | GAP-066 | Medium | Fixed in v0.4.9 (#170) | Member list CSV export is not audit-logged |
 | GAP-112 | Low | Fixed in v0.4.15 (#207) | An export's "Allow once" past the first 5,000 flags was not found and did not expire |

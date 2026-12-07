@@ -12,9 +12,16 @@
    fingerprint of the answers (SHA-256 over question, answer and source, in order); the approval sends exactly that content and is refused if
    the answers differ from it. Answers cannot change while the review is pending or after the send. A request made before answers were kept
    (no fingerprint) is refused when someone tries to approve it: it is rejected and submitted again (deny by default). A questionnaire
-   answered before this release has no stored answers, so its progress starts again from the first question. */
+   answered before this release has no stored answers, so its progress starts again from the first question.
+   Send gate (owner decision of 2026-12-06, item 10; lib/questionnaireGate.ts, the same in the demonstration build): it is submitted for
+   review, and the review sends it, only when every question is answered or marked N/A with a note, and every question marked mandatory
+   has a real answer (N/A is not enough). No role overrides it. N/A without a note can be saved (people work in steps) but counts as
+   missing. The people who work on questionnaires mark a drafted question mandatory or unmark it (audited, naming the question; they
+   become editors, so they never review the send), never while the review is pending, and a sent questionnaire's questions are never
+   unmarked. A questionnaire already sent is not changed; one still in progress meets the gate at its next submission. */
 import { createHash } from "node:crypto";
 import { answerVerifyBlock, isoDayOf, questionnaireWorkBlock, vendorAnswerBlock } from "@/lib/rulesWs";
+import { gateMessage, MANDATORY_NA, NA_NOTE_MAX, questionnaireGate, UNMARK_SENT } from "@/lib/questionnaireGate";
 import type { Deps } from "../types";
 import { approvalsView, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
 import { acceptUpload, uploadLimitMb, type ScanRecord } from "../upload";
@@ -29,7 +36,9 @@ import { idList } from "../vendorportal";
 /** GAP-051: where an answer came from: a library answer (its id, the version of the library record copied and whether it was verified then),
  *  typed by a person, or nothing found yet. */
 export type QSource = { kind: "library"; id: string; version: number; verified: boolean } | { kind: "written"; by: string; byId: string } | { kind: "none" };
-export interface QAnswer { n: number; q: string; a: string; source: QSource; at: number }
+export interface QAnswer { n: number; q: string; a: string; source: QSource; at: number;
+  /** Marked not applicable (the answer is then empty); `note` says why. Owner decision of 2026-12-06 (item 10). */ na?: boolean; note?: string;
+  /** The question needs a real answer: N/A does not count for it. */ mandatory?: boolean }
 export interface Questionnaire { qid: string; name: string; total: number; answered: number; status: "Not started" | "In progress" | "Complete"; dueDate: string; author: string; authorId: string; editors: { id: string; name: string }[]; sentBy?: string; reviewedBy?: string;
   /** The questionnaire's own questions, when they were given at import (one per line); otherwise the library's questions stand in. */ questions?: string[];
   /** GAP-051: the answers, question by question (absent on questionnaires created before this release). */ answers?: QAnswer[];
@@ -38,15 +47,21 @@ export interface Answer { id: string; q: string; a: string; verified: boolean; u
 export interface KbDoc { id: string; name: string; type: string; size: number; path: string; by: string; at: string; /** WS5 */ sha256?: string; scan?: ScanRecord }
 export const Q_KINDS = ["q.send"];
 const sourceTag = (x: QSource) => (x.kind === "library" ? `library:${x.id}@${x.version}` : x.kind === "written" ? `written:${x.byId}` : "none");
-/** GAP-051: the fingerprint the review binds to: every answer's number, question, text and source, in order. */
-export const answersHash = (list: QAnswer[]) => createHash("sha256").update(JSON.stringify(list.map((x) => [x.n, x.q, x.a, sourceTag(x.source)]))).digest("hex");
+/** GAP-051: the fingerprint the review binds to: every answer's number, question, text and source, in order, and an N/A with its note
+ *  (only for N/A answers, so the fingerprint of an answer set without N/A is the one it had before N/A existed). */
+export const answersHash = (list: QAnswer[]) => createHash("sha256").update(JSON.stringify(list.map((x) => (x.na ? [x.n, x.q, x.a, sourceTag(x.source), "N/A", x.note ?? ""] : [x.n, x.q, x.a, sourceTag(x.source)])))).digest("hex");
 /** The answers kept for a questionnaire (a questionnaire not yet sent from before this release has none: its progress starts again). */
 const answersOf = (q: Questionnaire): QAnswer[] => { if (!Array.isArray(q.answers)) { q.answers = []; if (q.status !== "Complete") { q.answered = 0; if (q.status === "In progress") q.status = "Not started"; } } return q.answers; };
-const countAnswered = (q: Questionnaire) => { q.answered = answersOf(q).filter((x) => x.a.trim()).length; };
+const countAnswered = (q: Questionnaire) => { q.answered = answersOf(q).filter((x) => !x.na && x.a.trim()).length; };
+/** The send gate over the answers kept (item 10): what still needs an answer, and why. */
+const gateOf = (q: Questionnaire) => questionnaireGate(answersOf(q), q.total);
 const norm = (v: string) => v.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const fmt = (iso: string) => (/^\d{4}-\d{2}-\d{2}$/.test(iso) ? new Date(iso + "T00:00:00Z").toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" }) : iso || "TBD");
+/** `prog` counts the questions that count for the send: answered, or N/A with a note (not mandatory). A questionnaire sent before answers
+ *  were kept has none: its count is the one it was sent with. */
+const progOf = (q: Questionnaire) => `${q.status === "Complete" && !answersOf(q).length ? q.answered : q.total - gateOf(q).missing} / ${q.total}`;
 export const qView = (q: Questionnaire, pending: { id: string; payload: Record<string, unknown> }[]) => (answersOf(q), {
-  ...q, prog: `${q.answered} / ${q.total}`, due: q.status === "Complete" ? "Submitted" : fmt(q.dueDate), editors: q.editors.map((e) => e.name),
+  ...q, prog: progOf(q), due: q.status === "Complete" ? "Submitted" : fmt(q.dueDate), editors: q.editors.map((e) => e.name),
   pendingSend: pending.find((a) => a.payload.qid === q.qid)?.id,
 });
 async function load(t: WsTx, id: string): Promise<Rec<Questionnaire>> { return (await t.get<Questionnaire>("questionnaire", str(id, 20))) ?? missing("Questionnaire"); }
@@ -60,9 +75,11 @@ registerFourEyes("q.send", { mod: "questionnaires", apply: async (_d, t, a, by) 
   if (!hash) throw new WsRefused("This request was made before answers were kept question by question, so there is nothing to approve. Reject it; the author submits it for review again.", 409);
   const list = answersOf(q);
   if (answersHash(list) !== hash) throw new WsRefused("The answers changed after this review was requested. Reject it; the author submits it for review again.", 409);
-  if (list.length < q.total || list.some((x) => !x.a.trim())) throw new WsRefused("Not every question has an answer. Reject this request.", 409);
+  const why = gateMessage(questionnaireGate(list, q.total)); // item 10: the gate again at the send, deny by default
+  if (why) throw new WsRefused(`${why}. Reject this request.`, 409);
   q.status = "Complete"; q.sentBy = a.requestedByName; q.reviewedBy = by; q.sentHash = hash; await t.update("questionnaire", rec.id, q, rec.version);
-  await t.audit("questionnaire.completed", `${q.name} (sent externally; ${list.length} answers, content ${hash.slice(0, 12)}; author ${q.author}; reviewed by ${by})`, "Vendor");
+  const naSent = list.filter((x) => x.na).length;
+  await t.audit("questionnaire.completed", `${q.name} (sent externally; ${list.length} answers${naSent ? ` (${naSent} N/A with a note)` : ""}, content ${hash.slice(0, 12)}; author ${q.author}; reviewed by ${by})`, "Vendor");
 } });
 
 export function questionnaireRoutes(h: WsHelpers) {
@@ -129,35 +146,59 @@ export function questionnaireRoutes(h: WsHelpers) {
     await t.audit("questionnaire.updated", `${q.name}: ${list.length} of ${q.total} drafted, ${q.answered} answered`, "Vendor");
     return { a: q.answered, b: q.total };
   });
-  /** GAP-051: one answer, typed (source: written by this person) or taken from a library answer (source: that answer and its version). */
+  /** GAP-051: one answer, typed (source: written by this person) or taken from a library answer (source: that answer and its version).
+   *  Item 10: or marked N/A (`na: true`) with a note saying why; the answer is then empty and the source is this person. N/A without a
+   *  note is saved but counts as missing; a mandatory question cannot be marked N/A. */
   const answer = work(async (_d, t, rec, b, path) => {
     const q = rec.data; await editable(t, q);
     const list = answersOf(q); const n = Math.trunc(Number(str(path[4], 6))); const x = list.find((y) => y.n === n); if (!x) missing("Answer");
-    const libId = str(b.libraryId, 20);
-    if (libId) {
+    const libId = str(b.libraryId, 20); const na = b.na === true; let note = "";
+    if (na) {
+      if (x!.mandatory) invalid(MANDATORY_NA(n));
+      note = txt(b.note, NA_NOTE_MAX);
+      x!.a = ""; x!.na = true; if (note) x!.note = note; else delete x!.note; x!.source = { kind: "written", by: t.actor.name, byId: t.actor.id };
+    } else if (libId) {
       const l = (await t.get<Answer>("answer", libId)) ?? missing("Library answer");
-      x!.a = l.data.a; x!.source = { kind: "library", id: l.id, version: l.version, verified: l.data.verified };
+      x!.a = l.data.a; x!.source = { kind: "library", id: l.id, version: l.version, verified: l.data.verified }; delete x!.na; delete x!.note;
     } else {
       const a = txt(b.a, 4000); if (!a) invalid("Write the answer, or choose one from the library.");
-      x!.a = a; x!.source = { kind: "written", by: t.actor.name, byId: t.actor.id };
+      x!.a = a; x!.source = { kind: "written", by: t.actor.name, byId: t.actor.id }; delete x!.na; delete x!.note;
     }
     x!.at = t.now; countAnswered(q); editor(q, t.actor);
     await t.update("questionnaire", rec.id, q, rec.version);
-    await t.audit("questionnaire.answer.changed", `${q.name} Q${n}: ${x!.source.kind === "library" ? `from library answer ${libId} (version ${(x!.source as { version: number }).version})` : `written by ${t.actor.name}`}`, "Vendor");
+    await t.audit("questionnaire.answer.changed", `${q.name} Q${n}: ${na ? `marked N/A by ${t.actor.name} (${note ? "with a note" : "no note yet"})` : x!.source.kind === "library" ? `from library answer ${libId} (version ${(x!.source as { version: number }).version})` : `written by ${t.actor.name}`}`, "Vendor");
     return { n, answered: q.answered, total: q.total };
+  });
+  /** Item 10: marks a drafted question mandatory (it then needs a real answer; N/A is not enough) or unmarks it. The people who work on
+   *  questionnaires do it (no one edits the questions themselves); they become editors, so they never review the send. Refused while the
+   *  review is pending and once the questionnaire is sent (unmarking a sent questionnaire's question is never allowed). Audited, naming
+   *  the question. */
+  const mandatory = work(async (_d, t, rec, b, path) => {
+    const q = rec.data; const on = b.mandatory;
+    if (typeof on !== "boolean") invalid("Say whether the question is mandatory.");
+    if (q.status === "Complete") invalid(on ? "This questionnaire has already been sent." : UNMARK_SENT);
+    await editable(t, q);
+    const n = Math.trunc(Number(str(path[4], 6))); const x = answersOf(q).find((y) => y.n === n); if (!x) missing("Question");
+    if (!!x!.mandatory === on) invalid(on ? `Question ${n} is already mandatory.` : `Question ${n} is not mandatory.`);
+    if (on) x!.mandatory = true; else delete x!.mandatory;
+    editor(q, t.actor);
+    await t.update("questionnaire", rec.id, q, rec.version);
+    await t.audit(on ? "questionnaire.mandatory.marked" : "questionnaire.mandatory.unmarked", `${q.name} Q${n}: "${x!.q.slice(0, 120)}" ${on ? "marked mandatory" : "no longer mandatory"} by ${t.actor.name}`, "Vendor");
+    return { n, mandatory: on };
   });
   const send = work(async (_d, t, rec) => {
     const q = rec.data;
     if (q.status === "Complete") invalid("This questionnaire has already been sent.");
     if ((await pendingOf(t, Q_KINDS)).some((a) => a.payload.qid === q.qid)) invalid("This questionnaire is already awaiting review.");
     const list = answersOf(q); countAnswered(q);
-    if (list.length < q.total || q.answered < q.total) invalid("Answer every question before submitting it for review.");
+    const g = questionnaireGate(list, q.total); const why = gateMessage(g); if (why) invalid(why); // item 10: no override for any role
     const hash = answersHash(list); // GAP-051: the review approves this content
+    const na = g.naNoted ? `, ${g.naNoted} N/A with a note` : "";
     editor(q, t.actor); await t.update("questionnaire", rec.id, q, rec.version);
-    await t.request({ kind: "q.send", title: `Send questionnaire "${q.name.slice(0, 100)}" externally (${q.answered} answers, content ${hash.slice(0, 12)})`, subject: q.qid, payload: { qid: q.qid, hash, answers: list.length }, needs: 1,
+    await t.request({ kind: "q.send", title: `Send questionnaire "${q.name.slice(0, 100)}" externally (${q.answered} answers${na}, content ${hash.slice(0, 12)})`, subject: q.qid, payload: { qid: q.qid, hash, answers: list.length }, needs: 1,
       approverRoles: ["admin", "owner"], forbid: [q.authorId, ...q.editors.map((e) => e.id)], ttlMs: 24 * 3600_000 });
-    await t.audit("questionnaire.send_requested", `${q.name} (${q.answered} / ${q.total}; content ${hash.slice(0, 12)})`, "Vendor", false, { record: { kind: "questionnaire", id: q.qid } });
-    return { name: q.name, prog: `${q.answered} / ${q.total}` };
+    await t.audit("questionnaire.send_requested", `${q.name} (${q.answered} / ${q.total}${na}; content ${hash.slice(0, 12)})`, "Vendor", false, { record: { kind: "questionnaire", id: q.qid } });
+    return { name: q.name, prog: `${q.total - g.missing} / ${q.total}` };
   });
   const addAnswer = wsRoute(h, "questionnaires", async (d, r, c) => {
     refuse(questionnaireWorkBlock(c.actor.role));
@@ -203,7 +244,8 @@ export function questionnaireRoutes(h: WsHelpers) {
     });
   });
   return {
-    "GET ws/data/questionnaires": data, "POST ws/questionnaires": create, "POST ws/questionnaires/:id/advance": advance, "POST ws/questionnaires/:id/answers/:n": answer, "POST ws/questionnaires/:id/send-for-review": send,
+    "GET ws/data/questionnaires": data, "POST ws/questionnaires": create, "POST ws/questionnaires/:id/advance": advance, "POST ws/questionnaires/:id/answers/:n": answer, "POST ws/questionnaires/:id/questions/:n/mandatory": mandatory,
+    "POST ws/questionnaires/:id/send-for-review": send,
     "POST ws/answer-library": addAnswer, "POST ws/answer-library/:id": editAnswer, "POST ws/answer-library/:id/verify": verify,
     "POST ws/kb-docs": upload,
   };
