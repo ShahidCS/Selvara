@@ -103,8 +103,9 @@ function Frame({ children }: { children: ReactNode }) {
   // preference says so. Not under browser automation (end-to-end tests), unless a test opts in.
   const tours = useTourPrefs();
   useEffect(() => { if (s.hydrated && s.signedIn) void loadTourPrefs(); else resetTourPrefs(); }, [s.hydrated, s.signedIn, s.role, companyRef]);
+  const tourPage = tourHere(route);
   useEffect(() => {
-    if (!tours.loaded || !s.signedIn || !tourHere(route)) return;
+    if (!tours.loaded || !s.signedIn || !tourPage) return;
     const t = tourFor(route.mod, appStore.get().role); if (!t || !shouldAutoStart(t.key, t.version)) return; // the role group's variant, seen once per group
     let automated = false; try { automated = navigator.webdriver && localStorage.getItem("selvara.tours.e2e") !== "1"; } catch { automated = navigator.webdriver; }
     if (automated) return;
@@ -115,7 +116,7 @@ function Frame({ children }: { children: ReactNode }) {
       if (route.space === "auth" || (allowedSpaces(appStore.get().role).includes(route.space) && modAllowed(appStore.get().role, route.space, route.mod))) startTour(route.mod);
     }, 800);
     return () => window.clearTimeout(timer);
-  }, [tours.loaded, s.signedIn, s.role, route.space, route.mod, route.param]);
+  }, [tours.loaded, s.signedIn, s.role, tourPage, route.space, route.mod, route.param]);
   // after sign-in: when and where the previous sign-in was, and failed attempts since (shown once; also on the account page)
   useEffect(() => {
     const w = getWelcome(); if (!s.signedIn || !w || w.shown) return;

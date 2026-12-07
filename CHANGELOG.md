@@ -4,6 +4,16 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Guided tours: every module refreshed, tours by role
+
+Every walkthrough was checked against the current screens and rules of both builds and corrected where it had fallen behind (for example the four vendor tiers and cadence, the questionnaire send gate, assigned auditors, approval thresholds in Admin Console billing). A tour whose content changed materially has a higher version, so people who chose **Again after updates** see it again; wording-only changes keep their version. Same tours in the demonstration and production builds. No migration, no dependency change.
+
+- **New tours:** Your account (each section shows its own steps) and the Help centre. Team & Rules covers Vendor rules, the company's own vendor questions and Policy approvals; Audit Logs covers the RoPA register.
+- **Tours by role (engine):** a module's tour can have a variant for a role group: manage (Company Admin, Owner), contribute (Risk Analyst, Member), readonly (Viewer, Auditor), vendor, billing (Billing admin), and in the Admin Console super and support. A role without a variant sees the general tour. "Seen" is kept per module and variant, so after a role change the new group's tour starts once. The account's saved progress (`PUT /api/me/tours`) accepts `<module>.<group>` keys, up to 200. Variant content follows in a separate pull request.
+- New `data-tour` hooks on the screens the new steps point at (attributes only).
+- `docs/architecture/DESIGN_SYSTEM.md` (Guided tours) describes the role groups and where tours start.
+- Tests: unit `tours-content.test.ts` (variants well formed, role groups, fallback, keys) and `tours.test.ts` (variant keys stored and malformed keys refused); end-to-end `e2e/tours.spec.ts` (Your account and Help centre tours, each seen once).
+
 ### Vendors: custom vendor questions (paid add-on)
 
 Owner decision of 2026-12-06 (evening, item 10), built as designed. A company can add its own questions to every vendor questionnaire it sends, as a paid add-on. The server and the demonstration build apply the same rules and messages.
