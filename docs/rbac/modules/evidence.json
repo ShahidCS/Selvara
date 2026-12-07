@@ -138,7 +138,7 @@
     "Review: the collector and every contributor (each person who versioned it or attached a file), compared by user id, can never accept or reject it; one reviewer suffices. Company Admins, Owners and Risk Analysts review (GAP-013, owner decision 13).",
     "Accepted evidence is not locked: any change by an admin, owner or risk analyst sends it back to Pending review (audited), which forces a new review.",
     "Deletion of an item: four-eyes between two different Company Admins (request reason of at least 15 characters, decision reason of at least 10, 72 hours), also enforced by the database trigger on approval votes. The approving admin may be the collector.",
-    "A single file can be removed by one admin or owner only before the evidence is accepted (it is deleted from storage at once); accepted evidence keeps its files, since v0.4.6 (GAP-010, fixed).",
+    "Removing a single file (one Company Admin, Owner or Risk Analyst, with a note of 10 to 300 characters) deletes nothing: it makes a new version without the file, which goes back to review and which the remover cannot accept; the file stays viewable and downloadable from the version history (WS10, phase 3b; both builds, the demonstration keeps the bytes in the tab). Allowed on accepted evidence too, since nothing is destroyed (GAP-010, fixed).",
     "WS4 evidence requests: the requester is never the assignee; the evidence a request produces is reviewed by someone who neither contributed to it (the existing rule) nor is the request's assignee (also refused when assigning a reviewer); only the requester reassigns or cancels it, with a reason.",
     "Phase 4c: an External Auditor who requests evidence is never its reviewer and never accepts or returns it (independence); the reviewer is the control's owner when that person may review evidence and is neither a contributor nor the assignee, otherwise a company admin assigns one. The auditor requests only within their live engagement scope and sees only their own requests.",
     "Phase 4c follow-up: a co-requester (an External Auditor) is never the reviewer and never reassigns or cancels the request; for an auditor's engagement-level request no control owner exists, so no reviewer is named until a Company Admin assigns one.",
@@ -146,8 +146,8 @@
   ],
   "deletion": [
     "Evidence item: soft delete only, through four-eyes; the row keeps deleted_ms and the database refuses any later change (no restore); a tombstone records requester, approver, reason and each file's name, size and SHA-256.",
-    "Files: hard-deleted from storage when the item's deletion is approved, and immediately when an admin or owner removes one attachment from evidence not yet accepted (no approval, no tombstone). Accepted evidence keeps its files.",
-    "Retention purge (database job, off until two super admins switch deletion on) hard-deletes removed evidence and tombstones older than the evidence period (default 84 months, minimum 60), skipping kinds under legal hold. Since v0.4.6 a legal hold on evidence also refuses deletion requests, their approval and file removal (GAP-011, fixed). Since GAP-090 an approved deletion is refused while the item is younger than the company's evidence period (request and approval both checked), with the day it becomes deletable; an item uploaded by mistake (deletion asked within 30 days of upload, as uploaded in error or as data that must not be kept) still goes through the second admin and is audited as evidence.deleted.uploaded_in_error.",
+    "Files: hard-deleted from storage only when the item's deletion is approved (every version's files) or by the retention purge. Removing one attachment never deletes it: the file is kept with the version it left (WS10).",
+    "Retention purge (database job, off until two super admins switch deletion on) hard-deletes removed evidence and tombstones older than the evidence period (default 84 months, minimum 60), skipping kinds under legal hold. Since v0.4.6 a legal hold on evidence also refuses deletion requests and their approval (GAP-011, fixed); since WS10 file removal is not refused under a hold, because it deletes nothing. Since GAP-090 an approved deletion is refused while the item is younger than the company's evidence period (request and approval both checked), with the day it becomes deletable; an item uploaded by mistake (deletion asked within 30 days of upload, as uploaded in error or as data that must not be kept) still goes through the second admin and is audited as evidence.deleted.uploaded_in_error.",
     "Restore: not implemented."
   ],
   "notifications": [
@@ -277,7 +277,7 @@
     },
     {
       "q": "Can accepted evidence be replaced or only versioned?",
-      "a": "Replaced in place. Admins, owners and risk analysts can edit its name, type and note, add files, or add a 'new version', which is only a numbered note in the history: files are one cumulative list and earlier content is not kept. A file can be removed only before the evidence is accepted; accepted evidence keeps its files (attach a corrected file instead). Every change resets the review to Pending review (audited). Deleting the whole item needs a second admin; nothing is deleted while a legal hold covers evidence."
+      "a": "Replaced in place. Admins, owners and risk analysts can edit its name, type and note, add files, or add a 'new version', which is only a numbered note in the history: files are one cumulative list and earlier names and notes are not kept. Removing a file (also from accepted evidence) makes a new version without it, with a note; the file is not deleted and stays viewable and downloadable from the version history. Every change resets the review to Pending review (audited). Deleting the whole item needs a second admin; nothing is deleted while a legal hold covers evidence."
     },
     {
       "q": "Expiry and re-collection?",
@@ -479,7 +479,7 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Allowed directly (edit, new version or add a file), but the acceptance is withdrawn and a new review is needed; earlier content is not kept. Removing a file from accepted evidence is refused.",
+        "admin": "Allowed directly (edit, new version or add a file), but the acceptance is withdrawn and a new review is needed; earlier names and notes are not kept. Removing a file is allowed too (WS10): it makes a new version without the file, which is kept in the version history, and the review starts again.",
         "owner": "Same as admin.",
         "analyst": "Same as admin."
       },

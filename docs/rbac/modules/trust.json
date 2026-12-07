@@ -6,7 +6,7 @@
     "/ws/trust",
     "/ws/trust/preview"
   ],
-  "purpose": "Administration of the company's Trust Center: documents and their files, which page sections outsiders see, access requests for documents under NDA, customer accounts and their viewers, the domain blocklist, the chatbot, the anonymous public page switch and a preview. Members with the Viewer or Vendor role open the same address and see the member page: published sections, public documents and the documents under NDA granted to them.",
+  "purpose": "Administration of the company's Trust Center: documents and their files, which page sections outsiders see, access requests for documents under NDA, customer accounts and their viewers, the domain blocklist, the chatbot, the anonymous public page switch and a preview. Members with the Trust Center Visitor or Vendor Contact role open the same address and see the member page: published sections, public documents and the documents under NDA granted to them.",
   "objects": [
     {
       "name": "Resource (document)",
@@ -146,7 +146,7 @@
     "**Admin or Owner** publishes a document (name; On request, NDA at once, or Public through a four-eyes request) and attaches its file (checked, stored privately).",
     "To make a document public, an **Admin or Owner** requests it → a different **Admin or Owner** who did not last edit it approves with a reason within 24 h → Public; subscribers of the public page are emailed.",
     "**Admin or Owner** chooses which sections outsiders see (immediate; showing the live control status needs a second Admin or Owner) and asks to turn the anonymous page on (a second Admin or Owner approves).",
-    "A **Viewer or Vendor** member, or a verified visitor of the public page, asks for \"Documents under NDA\" with a reason → an **Admin or Owner** who is not the requester chooses which documents under NDA to grant and approves, or denies → the requester is told (in-app for members, email for visitors).",
+    "A **Trust Center Visitor or Vendor Contact** member, or a verified visitor of the public page, asks for \"Documents under NDA\" with a reason → an **Admin or Owner** who is not the requester chooses which documents under NDA to grant and approves, or denies → the requester is told (in-app for members, email for visitors).",
     "The requester accepts the NDA for themselves → views or downloads the granted documents through the server (audited when served, WS2).",
     "**Admin or Owner** revokes an account with a reason, blocks or unblocks domains, switches the chatbot, reads the chat log, viewer activity and history."
   ],
@@ -271,7 +271,7 @@
     },
     {
       "q": "Gated document access requests: who can ask and how?",
-      "a": "Members with the Viewer or Vendor role on the member page (and Admins or Owners through the preview, since these routes have no role check) ask for \"Documents under NDA\" with a reason of 10+ characters, at most 3 an hour, one pending at a time, 200 pending overall. Verified visitors of the public page ask the same way (3 an hour per address, one pending, 10 pending per email domain). A request never names a document under NDA."
+      "a": "Members with the Trust Center Visitor or Vendor Contact role on the member page (and Admins or Owners through the preview, since these routes have no role check) ask for \"Documents under NDA\" with a reason of 10+ characters, at most 3 an hour, one pending at a time, 200 pending overall. Verified visitors of the public page ask the same way (3 an hour per address, one pending, 10 pending per email domain). A request never names a document under NDA."
     },
     {
       "q": "Who approves NDA or access, and what must they choose?",
@@ -287,11 +287,11 @@
     },
     {
       "q": "Customer viewer accounts?",
-      "a": "Created automatically when the first request from an email domain is approved: one account per domain, holding document ids and its people (members by user id, visitors by a keyed hash of the address), each with their own NDA acceptance. Admins and Owners see them with their viewers and NDA state, and can revoke an account with a reason (people and access cleared at once). The Viewer company role exists in the database but cannot be given in-app (invitations and role changes accept only admin, owner, analyst, employee, auditor, vendor; join requests are Member), so customers normally use the public page as verified visitors."
+      "a": "Created automatically when the first request from an email domain is approved: one account per domain, holding document ids and its people (members by user id, visitors by a keyed hash of the address), each with their own NDA acceptance. Admins and Owners see them with their viewers and NDA state, and can revoke an account with a reason (people and access cleared at once). The Trust Center Visitor company role (code id viewer) exists in the database but cannot be given in-app (invitations and role changes accept only admin, owner, analyst, employee, auditor, vendor; join requests are Member), so customers normally use the public page as verified visitors."
     },
     {
       "q": "Documents while the company is closing?",
-      "a": "Members outside administration (Viewer, Vendor and others who see the page) cannot open documents, request documents, accept the NDA, subscribe or ask during the closure's export window (\"not available\"). Admins and Owners keep reading (and previewing) as the window allows: read and export only."
+      "a": "Members outside administration (Trust Center Visitor, Vendor Contact and others who see the page) cannot open documents, request documents, accept the NDA, subscribe or ask during the closure's export window (\"not available\"). Admins and Owners keep reading (and previewing) as the window allows: read and export only."
     }
   ],
   "demoDifferences": [
@@ -320,8 +320,8 @@
         "support": "Platform staff never open a company's workspace modules (wsRoute refuses a platform session); a support session reads only the company's members, sign-in setting and audit log (support.ts).",
         "admin": "Everything: documents, requests, decisions, accounts, blocklist, chats, activity, history, approvals; plus a preview of what someone without access sees.",
         "owner": "Everything: documents, requests, decisions, accounts, blocklist, chats, activity, history, approvals; plus a preview of what someone without access sees.",
-        "vendor": "Viewer and Vendor roles see the member page of the Trust Center (not the administration). The Viewer role cannot be given in-app (not an assignable role; invitations, role changes and join requests never produce it). They get only the published sections, public documents, documents under NDA by name once granted to their account (otherwise a count), and their own requests.",
-        "viewer": "Viewer and Vendor roles see the member page of the Trust Center (not the administration). The Viewer role cannot be given in-app (not an assignable role; invitations, role changes and join requests never produce it). They get only the published sections, public documents, documents under NDA by name once granted to their account (otherwise a count), and their own requests.",
+        "vendor": "Trust Center Visitor and Vendor Contact roles see the member page of the Trust Center (not the administration). The Trust Center Visitor role cannot be given in-app (not an assignable role; invitations, role changes and join requests never produce it). They get only the published sections, public documents, documents under NDA by name once granted to their account (otherwise a count), and their own requests.",
+        "viewer": "Trust Center Visitor and Vendor Contact roles see the member page of the Trust Center (not the administration). The Trust Center Visitor role cannot be given in-app (not an assignable role; invitations, role changes and join requests never produce it). They get only the published sections, public documents, documents under NDA by name once granted to their account (otherwise a count), and their own requests.",
         "analyst": "Trust is not in their ROLE_MODS.",
         "employee": "Trust is not in their ROLE_MODS.",
         "auditor": "Trust is not in their ROLE_MODS."
@@ -345,7 +345,7 @@
         {
           "file": "front-end/src/data/roles.json",
           "find": "\"viewer\": {\n   \"ws\": [\n    \"trust\"",
-          "what": "Viewer: Trust only"
+          "what": "Trust Center Visitor: Trust only"
         }
       ]
     },

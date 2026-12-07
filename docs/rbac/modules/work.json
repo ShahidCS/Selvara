@@ -27,7 +27,7 @@
         "name (required, 120)",
         "cat (60)",
         "reason (required, 500)",
-        "crit Critical | Medium | Low",
+        "crit Critical | High | Medium | Low (VENDOR_TIER_LIST)",
         "data (personal data)",
         "requester / requesterId",
         "status Pending"
@@ -142,14 +142,14 @@
     },
     {
       "q": "Who lands on My Work after signing in?",
-      "a": "A Member (role id employee) lands on My Work, in the demonstration and in production (owner decision 2026-12-06; lib/rbac.ts landingPath). Every other company role still lands on the Overview, a Vendor Contact on Questionnaires, a Trust Center Viewer on the Trust Center and platform staff on Customers & Usage. The Overview stays open to Members."
+      "a": "A Member (role id employee) lands on My Work, in the demonstration and in production (owner decision 2026-12-06; lib/rbac.ts landingPath). Every other company role still lands on the Overview, a Vendor Contact on Questionnaires, a Trust Center Visitor on the Trust Center and platform staff on Customers & Usage. The Overview stays open to Members."
     }
   ],
   "demoDifferences": [
     "The demonstration shows seeded reviews and remarks; production shows server-computed items.",
     "WS6: in the demonstration the record of what was shown to whom, the remarks and concerns and the private decision drafts live in browser memory and compare people by name; production stores them on the server (ws_records) and compares user ids.",
     "Demo vendor requests live in browser memory and compare people by name; production stores them and compares user ids.",
-    "The owner path (Low batch 4b) works in the demonstration too (owner decision 2026-12-06): the same dialogs and the server's rules on the demo data in browser memory, with the owner matched by name; production compares user ids. A closure the owner proposes is not listed in the verifier's My Work in the demonstration; the verifier finds it on the issue's page."
+    "The owner path (Low batch 4b) works in the demonstration too (owner decision 2026-12-06): the same dialogs and the server's rules on the demo data in browser memory, with the owner matched by name; production compares user ids. A closure the owner proposes is listed in the verifier's My Work as in production; the demonstration lists only the issue.close four-eyes requests there, not the other four-eyes kinds production lists (risk Board evidence, risk import, report distribution, evidence deletion, control exceptions)."
   ],
   "actions": [
     {

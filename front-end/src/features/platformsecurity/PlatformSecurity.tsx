@@ -39,7 +39,7 @@ export const PRIV_RULES: Rule[] = [
   { text: "Super admins have the Admin Console only (no workspace access); support can browse and request, never elevate or approve" },
   { text: "Dual control: credits, refunds and manual paid marks above USD 1,000, every write-off and every rate or tax override need a second, different elevated super admin" },
   { text: "MFA resets need identity checks and a second approver" },
-  { text: "No standing access to customer content: customer-approved support grants (read-only, expiring) are the only route" },
+  { text: "No standing access to customer content: no Selvara staff role reads workspace records. A support session on a company's own grant (reason, ticket, 60 minutes at most, within the grant) reads its members, sign-in setting and audit log only, read-only, and each view goes to the company's audit log" },
   { text: "Platform audit log kept as a hash chain, so a changed or removed entry shows" },
   { text: "Console reachable only from allow-listed networks", planned: true },
   { text: "Every platform action streamed to a security monitoring service (SIEM) and reviewed weekly", planned: true },

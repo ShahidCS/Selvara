@@ -31,7 +31,7 @@ export const VARIANTS: Record<string, TourVariant> = {
       { target: KPIS, title: "Billing at a glance", body: "The tiles sum up the accounts and invoices, and what still needs attention. A past-due count means an invoice is unpaid and needs follow-up." },
       { target: '[data-tour="billing-table"]', title: "Open a customer", body: "Search the list and open a customer to see its plan, contact, currency, tax, balance and invoices. You can download an invoice to answer a customer's question about it." },
       { target: '[data-tour="billing-views"]', title: "Invoices, ledger, prices", body: "Switch to invoices, the ledger of payments and credits, plan requests from company admins, the price list or Requests. You can read each view; super admins act on plan requests and decide Requests." },
-      { title: "Changes go to a super admin", body: "Credits, refunds and manual paid marks above USD 1,000, and every write-off, void and price change, need two elevated super admins. When a customer asks for one, pass it to a platform super admin with the ticket." },
+      { title: "Changes go to a super admin", body: "Credits, refunds and manual paid marks above USD 1,000, and every write-off, void and price change, need two elevated super admins. When a customer asks for one, ask a platform super admin." },
     ],
   },
   rates: {

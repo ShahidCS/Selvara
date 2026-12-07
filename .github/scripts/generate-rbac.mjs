@@ -25,10 +25,10 @@ const WORKFLOWS = "docs/guides/workflows";
 /** The 10 role columns, always in this order. */
 export const ROLES = [
   ["super", "Platform Super Admin"], ["support", "Platform Support"], ["admin", "Company Admin"], ["owner", "Control, Policy & Risk Owner"],
-  ["analyst", "Risk Analyst"], ["employee", "Member"], ["auditor", "External Auditor"], ["vendor", "Vendor Contact"], ["viewer", "Trust Center Viewer"], ["billing", "Billing admin"],
+  ["analyst", "Risk Analyst"], ["employee", "Member"], ["auditor", "External Auditor"], ["vendor", "Vendor Contact"], ["viewer", "Trust Center Visitor"], ["billing", "Billing admin"],
 ];
 /** Short column headings for the wide tables. */
-const SHORT = { super: "Super Admin", support: "Support", admin: "Company Admin", owner: "Owner", analyst: "Risk Analyst", employee: "Member", auditor: "Auditor", vendor: "Vendor", viewer: "Viewer", billing: "Billing admin" };
+const SHORT = { super: "Super Admin", support: "Support", admin: "Company Admin", owner: "Owner", analyst: "Risk Analyst", employee: "Member", auditor: "Auditor", vendor: "Vendor", viewer: "Visitor", billing: "Billing admin" };
 export const STANDARD = ["View (list)", "View (detail)", "Create", "Edit", "Edit after approval", "Assign / reassign", "Submit for review", "Approve",
   "Reject / return", "Comment", "Upload attachment", "Download / export", "Archive", "Restore", "Soft delete", "Hard delete", "Change owner", "Bulk import", "Bulk edit"];
 export const SYMBOL = { Y: "✅", C: "⚠️", N: "❌", NI: "N/I" };
