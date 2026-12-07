@@ -62,6 +62,12 @@ Company admins manage who belongs to the company and how they sign in: members a
 - expires_ms (1, 4 or 8 hours, at most 8)
 - revoked_ms and revoked_by
 
+**Policy approval window (company-settings record policy-approval-window; owner decision 2026-12-06, evening)** (owned by the company; changed by a Company Admin (a longer window only through a policy.window.lengthen request a second Company Admin approves, 72 hours))
+
+- hours (whole hours from 24 to 336; 24 when never set)
+- changed by
+- changed at
+
 ## 3. Lifecycle states
 
 | State | Meaning |
@@ -186,6 +192,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Change which exports need a step-up (Export permissions) * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Phase 3c-1 (owner decision D1 of phase 3): adding an export to the step-up list applies at once (export.stepup.tightened); taking one off is a request a different company admin approves (export.stepup.relax, export.stepup.relaxed); the requester never approves. Default: personal data and the workspace's configuration. The server decides every export from the setting. |
 | Decide a flagged export: allow once, refuse, block the person or the company (Export permissions) * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Phase 3c-1c (owner decision 1): an export holding a secret-looking value is refused and flagged (export-flag record, export.secret.flagged, a notice and a My Work decision for every other company admin; never the value). A company admin other than the person who asked decides, never their own flag: allow once (the same dataset and filters, once within 24 hours, values included; export.secret.allowed, export.secret.used), refuse, block this person or block for the whole company (their or everyone's flagged exports then refused at once). |
 | Lift a block on flagged exports (Export permissions) * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Phase 3c-1c: a request (export.secret.unblock, 72 hours, a reason, one per block) a different company admin approves; never the requester, an owner or the blocked person; applied only on approval (export.secret.unblocked, the blocks before and after). Nobody asks to lift a block on their own exports. |
+| Set the policy approval window (Policy approvals) * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). · Company Admin: Whole hours from 24 to 336 (the screen offers 24 h, 48 h, 72 h, 7 days, 14 days). A shorter window applies at once; a longer one needs a reason and a different company admin's approval (policy.window.lengthen, 72 hours), never the requester's, one request at a time. Applies to policy approval requests opened from then on. · Control, Policy & Risk Owner: Refused (403): only a company admin reads or changes it. |
 
 ## 6. Approval and segregation of duties
 
@@ -195,6 +202,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 - One approval completes a request; a rejection ends it (ask again); requests expire after 72 hours. The approved change is re-checked when applied: a role or setting that changed meanwhile rolls the vote back (409).
 - Any change that gives or takes away admin or owner needs a second admin (not the requester, not the member), since v0.4.6. Before, a demotion applied at once, and the demoted person could then be offboarded by one admin (GAP-063, fixed).
 - Only the requester withdraws a pending request.
+- Policy approval window (owner decision 2026-12-06, evening): only a Company Admin changes it; a shorter window applies at once; a longer one is a four-eyes request (policy.window.lengthen) a different Company Admin approves with a reason, never the requester, one at a time, refused when no other Company Admin exists.
 
 ## 7. Delete and retention
 
@@ -232,6 +240,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | member.removed | a member is offboarded in People | actor, member, IP &lt;IP&gt; |
 | uploads.limit.changed | a company admin changes the company's upload size limit (Team & Rules &gt; Uploads) | actor, time, the limit before and after (for example 4 MB to 2 MB), category Security |
 | member.invitation.expired | an invitation past its 72 hours, when Team & Rules reads the requests or invitations (production) | actor System (no actor id, address system), email, role, invitation id |
+| policy.settings.window.changed | a company admin shortens the policy approval window, or a second company admin approves a longer one (Team & Rules &gt; Policy approvals) | actor, time, the window before and after (for example 24 hours to 7 days) as changes (policyApprovalWindowH), who asked and approved and the reason, category Policy; the request is approval.policy.window.lengthen.requested / approved / rejected / withdrawn / expired |
 
 ## 10. Edge cases
 
@@ -310,6 +319,7 @@ The public demonstration runs on synthetic data in the browser. Where it differs
 - Demo invitations create no token and send no email; production emails a single-use hashed link.
 - The demo Data retention tab only previews what is past its period; production stores periods and holds per company and the purge job applies them.
 - The demo member table shows an MFA chip from seed data; production shows no MFA column in Team (People shows real MFA status).
+- The demonstration keeps the policy approval window in the browser tab (back to 24 hours on reload) and checks for another company admin in its synthetic people list.
 
 ## Known gaps
 

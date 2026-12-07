@@ -31,6 +31,7 @@ import { uploadSettingsRoutes } from "./uploads";
 import { fileRoutes } from "../files/routes";
 import { activityRoutes } from "./activity";
 import { timeZoneRoutes } from "./timezone";
+import { policyWindowRoutes } from "./policyWindow";
 import { queryRoutes } from "./query";
 import { ropaRoutes } from "./ropa";
 
@@ -71,5 +72,5 @@ export function workspaceRoutes(h: WsHelpers) {
   return { "GET ws/members": members, "POST ws/exports": exported, ...exportRoutes(h), ...assuranceRoutes(h), ...evidenceRoutes(h), ...evidenceRequestRoutes(h), ...policyRoutes(h), ...policyReadingRoutes(h), ...delegationRoutes(h), ...peopleRoutes(h), ...accessRoutes(h), ...flowRoutes(h),
     ...riskRoutes(h), ...issueRoutes(h), ...reportRoutes(h), ...insightRoutes(h), ...ownedRoutes(h),
     ...fourEyesRoutes(h), ...vendorRoutes(h), ...questionnaireRoutes(h), ...trustRoutes(h), ...commitmentRoutes(h), ...auditRoutes(h),
-    ...aiRoutes(h), ...assistantRoutes(h), ...apiRoutes(h), ...integrationRoutes(h), ...billingWsRoutes(h), ...uploadSettingsRoutes(h), ...fileRoutes(h), ...activityRoutes(h), ...timeZoneRoutes(h), ...queryRoutes(h), ...ropaRoutes(h) };
+    ...aiRoutes(h), ...assistantRoutes(h), ...apiRoutes(h), ...integrationRoutes(h), ...billingWsRoutes(h), ...uploadSettingsRoutes(h), ...fileRoutes(h), ...activityRoutes(h), ...timeZoneRoutes(h), ...policyWindowRoutes(h), ...queryRoutes(h), ...ropaRoutes(h) };
 }

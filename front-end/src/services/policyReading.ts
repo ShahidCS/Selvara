@@ -10,6 +10,7 @@ import { ROLES, modAllowed } from "@/lib/rbac";
 import { appStore } from "@/lib/store";
 import { getActor, isSamePerson, SodError } from "@/lib/sod";
 import { ackOf, approvedOn, feedbackStore } from "@/lib/me";
+import { isPolicyInForce } from "@/lib/policyStatus";
 import {
   CONCERN_MIN, HASH_RE, NOT_READ, REMARK_MIN, STALE_READ, ackStatusOf, noteBlock, policyContentText,
   type AckStatus, type FeedbackType, type PolicyFeedback, type PolicyReading,
@@ -53,7 +54,7 @@ export function assertReadDemo(policyId: string, ver: string, current: string, s
 
 /** The live (published) version as a reader gets it: the published version, else the register's copy (a member without Policies). */
 export function liveText(p: any): (VersionText & Record<string, any>) | null {
-  if (!p || p.status !== "Active") return null;
+  if (!p || !isPolicyInForce(p)) return null; // in force: Approved ("Active" before, read as Approved)
   const l = (p.versions || []).find((v: any) => v.status === "Published");
   return l ? l : { ver: String(p.ver), name: String(p.name ?? ""), body: String(p.body ?? "") };
 }

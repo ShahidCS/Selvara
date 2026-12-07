@@ -235,15 +235,50 @@ export const POLICY_EFFECTIVE_MAX_DAYS = 90;
 /* Owner decision 2026-12-06 (item 7): policy approvals go through the approvals queue (one inbox, the same expiry and segregation-of-duties
    checks); the version record keeps the outcome. Submitting a version opens one request of this kind addressed to the named approver. */
 export const POLICY_APPROVE_KIND = "policy.approve";
-/** The approvals queue's standard expiry (the engine's default in lib/approvals.ts `requestApproval`, and SOD_MATRIX section 1.7): not a
- *  window of its own for policy reviews. */
+/** The default policy approval window: the approvals queue's standard expiry (the engine's default in lib/approvals.ts `requestApproval`,
+ *  and SOD_MATRIX section 1.7). Owner decision 2026-12-06 (evening, "make it configurable"): a company admin may choose a longer window
+ *  (POLICY_WINDOW_*); a request keeps the expiry it was opened with. */
 export const POLICY_APPROVE_TTL_H = 24;
 /** The request's title, as the inbox and the audit log show it. */
 export const policyApproveTitle = (name: string, ver: string) => `Approve policy: ${name.slice(0, 160)} v${ver}`;
-/** A decision on a review whose request ran out (the version returns to draft for its owner). */
-export const POLICY_REVIEW_EXPIRED = `The review request expired: it was not decided within ${POLICY_APPROVE_TTL_H} hours. The version returns to draft; its owner submits it again.`;
+
+/* Owner decision 2026-12-06 (evening): the policy approval window is a company setting (Team & Rules › Policy approvals). Whole hours from
+   24 to 336 (14 days); 24 by default. Only a company admin changes it. A shorter window applies at once; a longer one keeps an unreviewed
+   request open longer (a weaker control), so a different company admin approves it through the four-eyes requests (one waiting at a time).
+   A change applies to requests opened from then on: an open request keeps the expiry it was opened with. Server and demonstration alike. */
+export const POLICY_WINDOW_MIN_H = POLICY_APPROVE_TTL_H;
+export const POLICY_WINDOW_MAX_H = 336;
+/** The common choices the screen offers: 24 hours, 48 hours, 72 hours, 7 days, 14 days. */
+export const POLICY_WINDOW_CHOICES = [24, 48, 72, 168, 336] as const;
+/** The four-eyes request that lengthens the window (a different company admin approves it). */
+export const POLICY_WINDOW_KIND = "policy.window.lengthen";
+/** How long a request to lengthen the window waits for the second company admin (as the other Team & Rules requests). */
+export const POLICY_WINDOW_REQUEST_TTL_H = 72;
+export const POLICY_WINDOW_BAD = `Choose whole hours from ${POLICY_WINDOW_MIN_H} to ${POLICY_WINDOW_MAX_H} (14 days).`;
+export const POLICY_WINDOW_ADMIN_ONLY = "Only a company admin can change the policy approval window.";
+export const POLICY_WINDOW_WAITING = "A request to lengthen the policy approval window is already waiting. Withdraw it or wait for the decision.";
+export const POLICY_WINDOW_NO_SECOND = "No other company admin can approve this. Invite a second company admin first.";
+/** A window as people read it: whole weeks and days from 7 days up ("7 days", "14 days"), hours below or between ("48 hours", "100 hours"). */
+export const policyWindowText = (h: number): string => (h >= 168 && h % 24 === 0 ? `${h / 24} days` : `${h} hour${h === 1 ? "" : "s"}`);
+/** Why a requested window is refused (null: whole hours from 24 to 336). */
+export const policyWindowBlock = (v: unknown): string | null =>
+  typeof v === "number" && Number.isInteger(v) && v >= POLICY_WINDOW_MIN_H && v <= POLICY_WINDOW_MAX_H ? null : POLICY_WINDOW_BAD;
+/** The window as stored, read: a valid value, else the default (deny by default: never longer than asked for). */
+export const policyWindowOf = (v: unknown): number => (policyWindowBlock(v) ? POLICY_APPROVE_TTL_H : (v as number));
+/** The four-eyes request's title. */
+export const policyWindowTitle = (from: number, to: number) => `Lengthen the policy approval window: ${policyWindowText(from)} → ${policyWindowText(to)}`;
+/** The window a request was opened with, in hours (its own expiry: a later change of the setting does not move it): the one recorded on the
+ *  request when it was opened, else the time from its opening to its expiry (requests opened before the window was a setting: 24 hours). */
+export const requestWindowH = (a: { createdAt: number; expiresAt: number; payload?: Record<string, unknown> }): number => {
+  const h = a.payload?.windowH;
+  return typeof h === "number" && Number.isInteger(h) && h > 0 ? h : Math.max(1, Math.round((a.expiresAt - a.createdAt) / 3_600_000));
+};
+/** A decision on a review whose request ran out (the version returns to draft for its owner), in the window the request was opened with. */
+export const policyReviewExpired = (hours: number = POLICY_APPROVE_TTL_H) =>
+  `The review request expired: it was not decided within ${policyWindowText(hours)}. The version returns to draft; its owner submits it again.`;
 /** What the change log and the owner's notice say when a review request runs out. */
-export const policyReviewExpiredText = (approver: string) => `${approver || "The named approver"} did not decide it within ${POLICY_APPROVE_TTL_H} hours; returned to draft. Submit it again to ask for a new decision`;
+export const policyReviewExpiredText = (approver: string, hours: number = POLICY_APPROVE_TTL_H) =>
+  `${approver || "The named approver"} did not decide it within ${policyWindowText(hours)}; returned to draft. Submit it again to ask for a new decision`;
 /** Who may edit content: an admin or owner who owns the policy, and only while the working version is a draft. */
 export function policyEditBlock(role: string, isOwner: boolean, owner: string, workStatus: string | null): string | null {
   return roleBlock(role, "editing a policy", "admin", "owner")
@@ -576,7 +611,7 @@ export const assistantDecideBlock = (role: string, what: string): string | null 
 /** Four-eyes kinds the server owns in production: the browser's engine shows them but never decides or applies them there. */
 export const SERVER_KINDS = ["control.exception", "evidence.delete", "policy.emergency", "policy.approve", "mfa-reset-member", "offboard", "access-request", "risk.board-evidence", "risk.import", "issue.close", "report.distribution",
   "vendor.request.critical", "vendor.gate", "vendor.tier", "vendor.waiver", "vendor.portal.mfa-reset", "trust.publish", "trust.public-page", "trust.section-controls", "q.send",
-  "ai.guardrail", "ai.archive", "ai.enable", "ai.mask", "assistant.agent.enable", "assistant.agent.autonomy", "assistant.agent.recertify", "assistant.mcp.grant", "api.key", "api.webhook", "integration.connect", /* WS3 */ "export.permission.widen", /* phase 3c-1 */ "export.stepup.relax", /* phase 3c-1c */ "export.secret.unblock", /* GAP-072 */ "ropa.version", "ropa.retire"];
+  "ai.guardrail", "ai.archive", "ai.enable", "ai.mask", "assistant.agent.enable", "assistant.agent.autonomy", "assistant.agent.recertify", "assistant.mcp.grant", "api.key", "api.webhook", "integration.connect", /* WS3 */ "export.permission.widen", /* phase 3c-1 */ "export.stepup.relax", /* phase 3c-1c */ "export.secret.unblock", /* GAP-072 */ "ropa.version", "ropa.retire", /* the policy approval window */ "policy.window.lengthen"];
 /** GAP-028/GAP-045 (Low batch 4b): the owner path from My Work is for an owner whose role cannot open the module; anyone who can open it
  *  updates the record there, with that module's rules. */
 export const ownerPathBlock = (opensModule: boolean, where: string): string | null => (opensModule ? `You can open ${where}: update it there.` : null);
