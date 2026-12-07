@@ -134,7 +134,8 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Change owner | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Change the price list (four-eyes) * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated; reason &gt;= 15 and ticket; up to 10 plans; applied (new version) only when a second elevated super admin approves. |
+| Change the price list (four-eyes) * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated; reason &gt;= 15 and ticket; up to 10 plans and the add-on prices (known add-ons only; left out, the prices in force are kept); applied (new version) only when a second elevated super admin approves. |
+| Turn a paid add-on on or off for a company (custom vendor questions) * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: One elevated super admin, reason &gt;= 15 and ticket; audited in the platform's log and the company's own (billing.addon.enabled / disabled). On needs the company's billing account, an Active company and a price for the add-on on the price list in force (set through the four-eyes price change); it is billed from the company's next invoice. Off stops it from the next invoice; the company's questions are kept and stop being added. · Platform Support: Reads the account and its add-ons; refused any change (403). |
 | Issue invoices * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated, single person; every due invoice up to a chosen day at most a month ahead; today's applied rate and the country's tax locked in. |
 | Credit, refund or mark paid at or below USD 1,000 * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated, single person, reason &gt;= 15 and ticket; anything above the threshold (or without an applied rate) becomes a four-eyes request. A void is never single-person (see Void an invoice). |
 | Write off an invoice * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Always a four-eyes request to a second elevated super admin. |
@@ -177,7 +178,8 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | invoice.issued / invoices.issued | invoices issued | invoice id, company, total, period, rate, tax; summary with skipped accounts |
 | invoice.&lt;kind&gt;.applied (credit, refund, markpaid, writeoff, void) | a finance action is applied | invoice, amount, reason, ticket, approval id, by (single super admin or requester and approver) |
 | approval.billing.&lt;kind&gt;.requested / approved / rejected / withdrawn / expired; approval.billing.pricing.* | four-eyes steps | actor, title, reason |
-| pricing.updated | a price-list request is approved | version, plans and prices, reason, ticket, requester and approver |
+| pricing.updated | a price-list request is approved | version, plans and prices, add-on prices, reason, ticket, requester and approver |
+| billing.addon.enabled / billing.addon.disabled | an elevated super admin turns a paid add-on (custom vendor questions) on or off for a company | the company's reference, the add-on, its monthly price (on), reason, ticket; in the platform's log and the company's own |
 | invoice.payment_link.created; invoice.payment.received / invoice.payment.review; billing.plan_change.accepted / declined; email.sent | payment link, provider payment, plan decision, emails | invoice, amount, mode, reason; masked address for email |
 
 ## 10. Edge cases

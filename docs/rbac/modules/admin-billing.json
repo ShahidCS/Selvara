@@ -195,7 +195,12 @@
     {
       "event": "pricing.updated",
       "when": "a price-list request is approved",
-      "fields": "version, plans and prices, reason, ticket, requester and approver"
+      "fields": "version, plans and prices, add-on prices, reason, ticket, requester and approver"
+    },
+    {
+      "event": "billing.addon.enabled / billing.addon.disabled",
+      "when": "an elevated super admin turns a paid add-on (custom vendor questions) on or off for a company",
+      "fields": "the company's reference, the add-on, its monthly price (on), reason, ticket; in the platform's log and the company's own"
     },
     {
       "event": "invoice.payment_link.created; invoice.payment.received / invoice.payment.review; billing.plan_change.accepted / declined; email.sent",
@@ -860,7 +865,7 @@
         "billing": "N"
       },
       "notes": {
-        "super": "Elevated; reason >= 15 and ticket; up to 10 plans; applied (new version) only when a second elevated super admin approves."
+        "super": "Elevated; reason >= 15 and ticket; up to 10 plans and the add-on prices (known add-ons only; left out, the prices in force are kept); applied (new version) only when a second elevated super admin approves."
       },
       "sources": [
         {
@@ -877,6 +882,48 @@
           "file": "front-end/src/server/admin8.ts",
           "find": "if (!c.a.platform) return err(403, \"Not permitted.\");",
           "what": "billing, rates, MFA, security routes (admin8.ts): platform staff only, 403 for any company session"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Turn a paid add-on on or off for a company (custom vendor questions)",
+      "cells": {
+        "super": "C",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "super": "One elevated super admin, reason >= 15 and ticket; audited in the platform's log and the company's own (billing.addon.enabled / disabled). On needs the company's billing account, an Active company and a price for the add-on on the price list in force (set through the four-eyes price change); it is billed from the company's next invoice. Off stops it from the next invoice; the company's questions are kept and stop being added.",
+        "support": "Reads the account and its add-ons; refused any change (403)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const addOnSwitch = elevated(async (d, r, c) => {",
+          "what": "one elevated super admin"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "has no price on the price list. Set its price first (a second elevated super admin approves it).",
+          "what": "no price, no add-on (deny by default)"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "await t.audit(action === \"on\" ? \"billing.addon.enabled\" : \"billing.addon.disabled\",",
+          "what": "audited to the platform's log and the company's"
+        },
+        {
+          "file": "front-end/src/server/billing.ts",
+          "find": "if (unpriced) return { skipped: `add-on ${addOnName(unpriced)} has no price` };",
+          "what": "an invoice is never issued without an add-on that is on"
         }
       ],
       "extra": true

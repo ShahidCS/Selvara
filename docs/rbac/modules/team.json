@@ -5,7 +5,7 @@
   "routes": [
     "/ws/team"
   ],
-  "purpose": "Company admins manage who belongs to the company and how they sign in: members and their roles, invitations, requests to join and the email domains they may come from, the account lockout preset, data retention periods and legal holds, read-only support access grants to Selvara support, and the vendor rules (the reassessment cadence by vendor tier and how many people a Critical vendor's onboarding takes). Granting admin, owner or Billing admin, shortening a retention period, releasing a legal hold and lowering the number of people a Critical vendor's onboarding takes need a second company admin. In production only the Company Admin opens it; the server checks the role on every request.",
+  "purpose": "Company admins manage who belongs to the company and how they sign in: members and their roles, invitations, requests to join and the email domains they may come from, the account lockout preset, data retention periods and legal holds, read-only support access grants to Selvara support, and the vendor rules (the reassessment cadence by vendor tier, how many people a Critical vendor's onboarding takes and, with the custom vendor questions add-on, the company's own vendor questions). Granting admin, owner or Billing admin, shortening a retention period, releasing a legal hold and lowering the number of people a Critical vendor's onboarding takes need a second company admin. In production only the Company Admin opens it; the server checks the role on every request.",
   "objects": [
     {
       "name": "Membership",
@@ -210,7 +210,8 @@
     "**Company Admin** changes a member between analyst, employee, auditor and vendor, or from Billing admin to one of them → applied at once (never their own role) and audited. A change that gives admin, owner or Billing admin, or takes away admin or owner → a team-role request → **a different Company Admin** (not the member) approves within 72 hours → applied and audited.",
     "**Company Admin** sets the lockout preset, the email domains, a longer retention period or a legal hold → applied at once and audited; a shorter period or a hold release becomes a request for another admin.",
     "**Company Admin** gives Selvara support a read-only grant (reason, 1 to 8 hours) → **Platform Super Admin or Support** opens a support session in the Admin Console (reason, ticket, at most 60 minutes) and reads members, the lockout preset and the audit log → every start, view and end is in the company's audit log → any Company Admin can revoke the grant, which ends the session at once.",
-    "**Company Admin** sets the vendor rules in Team & Rules › Vendor rules: the reassessment cadence by tier (whole months 1 to 60, a higher tier never longer than a lower one; applied at once and audited) and how many people a Critical vendor's onboarding takes (2 to 5, default 3; raising applies at once, lowering becomes a request a different **Company Admin** approves with a reason)."
+    "**Company Admin** sets the vendor rules in Team & Rules › Vendor rules: the reassessment cadence by tier (whole months 1 to 60, a higher tier never longer than a lower one; applied at once and audited) and how many people a Critical vendor's onboarding takes (2 to 5, default 3; raising applies at once, lowering becomes a request a different **Company Admin** approves with a reason).",
+    "**Company Admin** adds, edits or retires the company's own vendor questions in Team & Rules › Vendor rules › Company questions while the custom vendor questions add-on is on (the Selvara team turns it on in the Admin Console). They are asked after the tier's question set in every questionnaire sent from then on; questionnaires already sent keep theirs. Without the add-on every change is refused and the questions are kept."
   ],
   "sod": [
     "Nobody changes their own role, decides their own request to join, or approves or rejects their own Team request (rules.ts approvalBlock, roleChangeBlock); the database trigger approval_vote_guard also refuses a vote by the requester or a forbidden person.",
@@ -337,6 +338,11 @@
       "event": "vendor.settings.critical_approvers.lowering_requested / lowered / lowering_rejected / lowering_withdrawn",
       "when": "a lowering is asked for, approved by a second company admin and applied, rejected, or withdrawn (with the approval.vendor.settings.critical-approvers.* entries of the four-eyes engine)",
       "fields": "actor, time, the number before and after, the requester and the approver, the reason, the request id, category Vendor"
+    },
+    {
+      "event": "vendor.question.added / vendor.question.changed / vendor.question.retired",
+      "when": "a company admin adds, edits or retires one of the company's own vendor questions (custom vendor questions add-on; Team & Rules > Vendor rules > Company questions)",
+      "fields": "actor, time, the question's id (CQ-n), its text and evidence (before and after for an edit, as changes), the question record, category Vendor"
     }
   ],
   "edgeCases": [
@@ -1832,6 +1838,55 @@
           "file": "front-end/src/server/ws/vendorSettings.ts",
           "find": "payload: { from, to: n, reason }, needs: 1, approverRoles: [\"admin\"], forbid: [], ttlMs: CRITICAL_APPROVERS_TTL_H * 3600_000",
           "what": "a second company admin"
+        }
+      ]
+    },
+    {
+      "action": "Add, edit or retire the company's own vendor questions (custom vendor questions add-on)",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "super": "Platform staff are refused by every workspace route (no company in the session).",
+        "support": "Platform staff are refused by every workspace route (no company in the session).",
+        "admin": "Only while the company's custom vendor questions add-on is on (its billing account, read from the platform's records; deny by default). Text 10 to 500 characters, optional evidence to ask for when the answer is Yes (at most 200); at most 50 active; never the same text as another active question; a retired question is kept and cannot be edited. Each change audited (vendor.question.added / changed / retired). The active questions are added after the tier's set to every questionnaire sent from then on, in the workspace and through the vendor portal; a questionnaire keeps its own copy.",
+        "owner": "Refused, like every role but the company admin (Only a company admin can change the company's vendor questions). Questionnaires an owner sends add the questions while the add-on is on."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/vendorQuestions.ts",
+          "find": "const adminOnly = (role: string) => (role === \"admin\" ? null : ADMIN_ONLY);",
+          "what": "company admins only"
+        },
+        {
+          "file": "front-end/src/server/ws/vendorQuestions.ts",
+          "find": "refuse((await vendorQuestionsOn(d, c.actor)) ? null : ADDON_OFF);",
+          "what": "refused unless the add-on is on (deny by default)"
+        },
+        {
+          "file": "front-end/src/lib/vendorQuestions.ts",
+          "find": "export function questionInput(raw: { text?: unknown; evidence?: unknown })",
+          "what": "the input rules, shared with the demonstration and the screen"
+        },
+        {
+          "file": "front-end/src/server/ws/vendorQuestions.ts",
+          "find": "if (active.length >= MAX_ACTIVE) invalid(TOO_MANY);",
+          "what": "at most 50 active"
+        },
+        {
+          "file": "front-end/src/server/ws/vendors.ts",
+          "find": "const added = await addedQuestions(t, custom); const qs = [...presetQuestions(v.tier), ...added];",
+          "what": "added to the questionnaires sent while it is on"
         }
       ]
     }

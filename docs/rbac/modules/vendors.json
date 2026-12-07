@@ -1267,8 +1267,8 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "One open questionnaire per vendor, with a copy of its tier's preset (full for Critical and High, short for Medium and Low). To a member with the Vendor role, or by email (email set up, a work address, due in 3 to 60 days).",
-        "owner": "One open questionnaire per vendor, with a copy of its tier's preset (full for Critical and High, short for Medium and Low). To a member with the Vendor role, or by email (email set up, a work address, due in 3 to 60 days)."
+        "admin": "One open questionnaire per vendor, with a copy of its tier's preset (full for Critical and High, short for Medium and Low), then the company's own questions while the custom vendor questions add-on is on. To a member with the Vendor role, or by email (email set up, a work address, due in 3 to 60 days).",
+        "owner": "One open questionnaire per vendor, with a copy of its tier's preset (full for Critical and High, short for Medium and Low), then the company's own questions while the custom vendor questions add-on is on. To a member with the Vendor role, or by email (email set up, a work address, due in 3 to 60 days)."
       },
       "sources": [
         {
@@ -1288,8 +1288,8 @@
         },
         {
           "file": "front-end/src/server/ws/vendors.ts",
-          "find": "const qs = presetQuestions(v.tier); const preset = presetFor(v.tier);",
-          "what": "the tier's preset, copied into the questionnaire"
+          "find": "const added = await addedQuestions(t, custom); const qs = [...presetQuestions(v.tier), ...added];",
+          "what": "the tier's preset, copied into the questionnaire; then the company's own questions while the custom vendor questions add-on is on"
         },
         {
           "file": "front-end/src/lib/vendorPolicy.ts",
