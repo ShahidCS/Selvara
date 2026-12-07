@@ -451,7 +451,8 @@
         "employee": "Y",
         "auditor": "C",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "employee": "All policies, but draft and approved-unpublished versions have body, note and approval reason blanked; the change log and emergency exceptions are included.",
@@ -502,7 +503,8 @@
         "employee": "Y",
         "auditor": "C",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "employee": "All policies, but draft and approved-unpublished versions have body, note and approval reason blanked; the change log and emergency exceptions are included.",
@@ -538,7 +540,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "The creator becomes the policy owner.",
@@ -563,7 +566,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Only the policy owner, and only while the working version is a draft.",
@@ -593,7 +597,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Only the policy owner, only as a new draft version of the published one (change reason of at least 10 characters); an Approved version is locked.",
@@ -623,7 +628,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Naming or renaming the approver: only the policy owner, version in review; the approver must be an admin or owner who is not an editor, the owner or themselves. Naming the approver again closes the open approval request (superseded, with the reason) and opens one for the person named (owner decision 2026-12-06).",
@@ -658,7 +664,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Only the policy owner, with a draft; names an eligible approver. Opens the version's one approval request in the approvals queue (open for the company's policy approval window, 24 hours by default), addressed to the approver (owner decision 2026-12-06).",
@@ -698,7 +705,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Only the named approver or their live delegate, version in review, not an author or editor and never the policy owner; reason of at least 10 characters and an effective date. WS6: only on the version the server served to them (label and content hash); the approval is bound to that hash. Owner decision 2026-12-06: also the approvals queue's checks on the version's request (open, not expired, not the requester or a forbidden person, an admin or owner); the approver's vote approves it, and it is their item in My Work.",
@@ -748,7 +756,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Request changes: the named approver or delegate (not an author or editor), on the version the server served to them, comment of at least 10 characters. Reject (WS6): the same people, reason of at least 15 characters, the version returns to draft. Withdraw: the policy owner, reason of at least 10 characters. Version in review. The version's approval request is closed with the outcome: Rejected (a rejection, or changes requested), Withdrawn (the owner's withdrawal) (owner decision 2026-12-06).",
@@ -794,7 +803,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -816,7 +826,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -838,7 +849,8 @@
         "employee": "C",
         "auditor": "C",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Export in the table toolbar: the server builds the file from the list (filters applied), audited data.exported.",
@@ -910,7 +922,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -932,7 +945,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -954,7 +968,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -976,7 +991,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -998,7 +1014,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Change owner: to another admin or owner, not themselves, not the named approver of a version in review; reason of at least 10 characters. An approved version that names the successor as its approver returns to draft. Offboarding the current owner moves the policy to the admin or owner the offboarder picks, with the same return to draft.",
@@ -1038,7 +1055,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -1060,7 +1078,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -1082,7 +1101,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Only the named approver or their live delegate, approved version, effective date reached, not an author or editor and never the policy owner. WS6: only on the version the server served to them; if the text changed after the approval, the approval no longer counts and the version returns to review (409).",
@@ -1124,7 +1144,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Approved version waiting to be published only, with a reason of 10+ characters. The new approver is an admin or owner who is not the person changing it, an author or last editor, the policy owner or the submitter, nor the current approver. The approval (who, when, the content approved) stays; the new approver or their delegate publishes it (GAP-020).",
@@ -1154,7 +1175,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Any company admin (not only the owner), draft or in-review version, justification of at least 20 characters; creates a retrospective approval request."
@@ -1179,7 +1201,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Not the admin who published it and not an author or editor of the version; reason of at least 10 characters; by the end of the 5th business day (the request expires then). A rejection takes the emergency version out of force. WS6: only on the emergency version the server served to them (label and content hash); the decision's entry carries that hash.",
@@ -1220,7 +1243,8 @@
         "employee": "Y",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Published version only, and only the version the server served to them in the policy viewer (its label and content hash, WS6); once per version, never overwritten.",
@@ -1273,7 +1297,8 @@
         "employee": "Y",
         "auditor": "C",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Counts only (acknowledged / active members whose role acknowledges: admin, owner, analyst, employee, GAP-018); no list of who has or has not.",
@@ -1307,7 +1332,8 @@
         "employee": "Y",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "WS6: the live (published) version only, with its version, owner and approval date; the server records once that it served that version and content hash to the person (policy.viewed).",
@@ -1340,7 +1366,8 @@
         "employee": "Y",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "WS6: on the live version the server served to them; a concern (at least 10 characters) instead of acknowledging sets their status to 'Concern raised'; the policy owner is notified. Visible only to the writer and the policy's current owner; the text stays out of the audit log.",
@@ -1373,7 +1400,8 @@
         "employee": "C",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "WS6: the policy's current owner responds (the item is then Answered, its writer notified); the writer replies (Open again, the owner notified). Anyone else gets not found.",
@@ -1401,7 +1429,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "WS6: opening a version in review or approved, or the emergency version of a pending emergency change, records that the server served it (with the previous version, or the version the emergency change replaced, for the changes); it grants nothing. Save and decide later: the named approver or their live delegate only (not an editor or the owner), remarks private to them, bound to the hash read; the version stays in their queue.",
@@ -1437,7 +1466,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "Published policy only, at most once per 24 hours per policy; only to members whose role acknowledges (GAP-018).",
@@ -1468,7 +1498,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "admin": "No unmap route.",
@@ -1495,7 +1526,8 @@
         "employee": "N",
         "auditor": "C",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Platform staff are refused by every workspace route (no company in the session).",
@@ -1624,7 +1656,7 @@
       ],
       "risk": "L",
       "recommendation": "Done (batch 5b, as recommended): the count and the reminders cover only the roles that acknowledge (admin, owner, analyst, employee: the roles that open My Account). External auditors, vendor contacts and viewers are neither counted nor reminded.",
-      "fixed": "Unreleased (Low batch 5b: test result times, AI reclassification, policy acknowledgement counts)"
+      "fixed": "v0.4.18 (#235)"
     },
     {
       "id": "GAP-019",
@@ -1681,7 +1713,7 @@
       ],
       "risk": "L",
       "recommendation": "Decided (owner): a Company Admin changes the approver of an Approved version with a reason; they cannot name themselves or the author. The approval stays as given; only who publishes changes. Audited, and the new and earlier approvers are told.",
-      "fixed": "Unreleased (Low batch 6b: an admin names another approver for an approved policy, auditor access revoked without completing the engagement)"
+      "fixed": "v0.4.18 (#237)"
     },
     {
       "id": "GAP-108",

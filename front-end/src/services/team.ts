@@ -12,7 +12,7 @@ import { registerKind, settle } from "@/lib/approvalFlow";
 import { approvals, requestApproval } from "@/lib/approvals";
 import { wsLog } from "@/lib/audit";
 import { clampText, isEmail, secureHex } from "@/lib/security";
-import { roleChangeBlock, secondAdminBlock } from "@/lib/rules";
+import { grantNeedsSecondAdmin, roleChangeBlock, roleChangeNeedsSecondAdmin, secondAdminBlock } from "@/lib/rules";
 import { assertRole, getActor, hasRole, isSamePerson, SodError, SOD } from "@/lib/sod";
 import { bumpData } from "@/lib/store";
 import { ADMIN_ROLE, adminCount, isPrivilegedRoleName, memberRole } from "@/lib/teamRoles";
@@ -119,7 +119,8 @@ registerKind("team-role", {
   closed: (a) => { wsLog("member.role." + a.status.toLowerCase(), `${a.subject} → ${a.payload.role}${a.decidedReason ? "; reason: " + a.decidedReason : ""}`, "Access"); },
 });
 
-/** Invite a member. Privileged roles (admin, owner, super*) need a second admin; others are issued now. The role must be a known role (no silent fallback). */
+/** Invite a member. Privileged roles (admin, owner, super*) and the Billing admin need a second admin; others are issued now. The role must be a
+ *  known role (no silent fallback). */
 export function inviteMember(input: { email: string; role: string }) {
   return viaApi<{ email: string; role: string; pending: boolean; expiresAt: number }>(() => {
     settle(); sweepInvites();
@@ -128,7 +129,7 @@ export function inviteMember(input: { email: string; role: string }) {
     if (!isEmail(email)) throw new SodError("Enter a valid email address.");
     if (!USER_ROLES.includes(input.role)) throw new SodError("Choose a valid role.");
     if (INVITATIONS.some((v) => v.status === "Pending" && v.email === email) || approvals.get().list.some((a) => a.status === "Pending" && a.kind === "team-invite" && a.payload.email === email)) throw new SodError("An invitation for this email is already pending.");
-    if (isPrivilegedRoleName(input.role)) {
+    if (grantNeedsSecondAdmin(input.role)) {
       if (!eligibleApprovers(["admin"]).length) throw new SodError("No eligible second admin to approve a privileged invitation.");
       requestApproval({ kind: "team-invite", title: `Invite ${email} as ${input.role}`, subject: email, needs: 1, approverRoles: ["admin"], ttlHours: SOD.INVITE_TTL_H, domain: "ws", payload: { email, role: input.role } });
       wsLog("member.invite.requested", `${email} (${input.role}); second admin approval required`, "Access");
@@ -147,7 +148,8 @@ export function revokeInvitation(id: string) {
 }
 
 /** Grant/change a member's workspace role. Nobody changes their own; the last admin cannot be demoted; any change that gives or takes away a
- *  privileged role (admin, owner) needs a second admin, so one admin cannot demote the others alone. */
+ *  privileged role (admin, owner) needs a second admin, so one admin cannot demote the others alone. Giving the Billing admin role needs one
+ *  too; taking it away follows the role given (rules.ts roleChangeNeedsSecondAdmin, as the server). */
 export function changeMemberRole(personId: string, role: string) {
   return viaApi<{ name: string; pending: boolean }>(() => {
     settle();
@@ -157,9 +159,9 @@ export function changeMemberRole(personId: string, role: string) {
     const why = roleChangeBlock({ self: isSamePerson(getActor().name, p.name), from, to: role, valid: USER_ROLES.includes(role), fromIsAdmin: from === ADMIN_ROLE, toIsAdmin: role === ADMIN_ROLE, admins: adminCount(),
       pending: approvals.get().list.some((a) => a.status === "Pending" && a.kind === "team-role" && isSamePerson(a.subject, p.name)) });
     if (why) throw new SodError(why);
-    if (isPrivilegedRoleName(role) || isPrivilegedRoleName(from)) {
+    if (roleChangeNeedsSecondAdmin(from, role)) {
       const none = secondAdminBlock(eligibleApprovers(["admin"], p.name).length); if (none) throw new SodError(none);
-      const ap = requestApproval({ kind: "team-role", title: isPrivilegedRoleName(role) ? `Grant ${role} to ${p.name}` : `Change ${p.name} from ${from} to ${role}`, subject: p.name, needs: 1, approverRoles: ["admin"], forbid: [p.name], ttlHours: 72, domain: "ws", payload: { personId: p.id, role, from } });
+      const ap = requestApproval({ kind: "team-role", title: grantNeedsSecondAdmin(role) ? `Grant ${role} to ${p.name}` : `Change ${p.name} from ${from} to ${role}`, subject: p.name, needs: 1, approverRoles: ["admin"], forbid: [p.name], ttlHours: 72, domain: "ws", payload: { personId: p.id, role, from } });
       wsLog("member.role.requested", `${p.name}: ${from} → ${role}; second admin approval required (${ap.id})`, "Access");
       return { name: p.name as string, pending: true };
     }

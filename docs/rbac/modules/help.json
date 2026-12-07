@@ -176,7 +176,8 @@
         "employee": "C",
         "auditor": "C",
         "vendor": "C",
-        "viewer": "C"
+        "viewer": "C",
+        "billing": "C"
       },
       "notes": {
         "super": "Guides only. Company questions are listed in the Admin Console support inbox (admin-customers).",
@@ -187,7 +188,8 @@
         "employee": "Every guide; under My questions only their own questions in the current company.",
         "auditor": "Every guide; under My questions only their own questions in the current company.",
         "vendor": "Every guide; under My questions only their own questions in the current company.",
-        "viewer": "Every guide; under My questions only their own questions in the current company."
+        "viewer": "Every guide; under My questions only their own questions in the current company.",
+        "billing": "Every guide; under My questions only their own questions in the current company."
       },
       "sources": [
         {
@@ -218,7 +220,8 @@
         "employee": "C",
         "auditor": "C",
         "vendor": "C",
-        "viewer": "C"
+        "viewer": "C",
+        "billing": "C"
       },
       "notes": {
         "super": "Articles only here; question threads in the Admin Console.",
@@ -229,7 +232,8 @@
         "employee": "An article, or one of their own questions with its messages.",
         "auditor": "An article, or one of their own questions with its messages.",
         "vendor": "An article, or one of their own questions with its messages.",
-        "viewer": "An article, or one of their own questions with its messages."
+        "viewer": "An article, or one of their own questions with its messages.",
+        "billing": "An article, or one of their own questions with its messages."
       },
       "sources": [
         {
@@ -250,7 +254,8 @@
         "employee": "C",
         "auditor": "C",
         "vendor": "C",
-        "viewer": "C"
+        "viewer": "C",
+        "billing": "C"
       },
       "notes": {
         "super": "Refused: questions are asked from a company workspace.",
@@ -261,7 +266,8 @@
         "employee": "Ask from their own company session: a topic from the list, a subject of 5-160 characters, text up to 4,000 characters; at most 10 open questions.",
         "auditor": "Ask from their own company session: a topic from the list, a subject of 5-160 characters, text up to 4,000 characters; at most 10 open questions.",
         "vendor": "Ask from their own company session: a topic from the list, a subject of 5-160 characters, text up to 4,000 characters; at most 10 open questions.",
-        "viewer": "Ask from their own company session: a topic from the list, a subject of 5-160 characters, text up to 4,000 characters; at most 10 open questions."
+        "viewer": "Ask from their own company session: a topic from the list, a subject of 5-160 characters, text up to 4,000 characters; at most 10 open questions.",
+        "billing": "Ask from their own company session: a topic from the list, a subject of 5-160 characters, text up to 4,000 characters; at most 10 open questions."
       },
       "sources": [
         {
@@ -297,7 +303,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -319,7 +326,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -335,7 +343,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -351,7 +360,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -367,7 +377,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -383,7 +394,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -399,7 +411,8 @@
         "employee": "C",
         "auditor": "C",
         "vendor": "C",
-        "viewer": "C"
+        "viewer": "C",
+        "billing": "C"
       },
       "notes": {
         "super": "Answers in the Admin Console support inbox (Customers, Support questions; the admin-customers module), not in the Help centre. No elevation is needed; staff see the question and the copied asker and company names, nothing else of the company.",
@@ -410,7 +423,8 @@
         "employee": "Follow up on their own question while it is not closed (it opens again).",
         "auditor": "Follow up on their own question while it is not closed (it opens again).",
         "vendor": "Follow up on their own question while it is not closed (it opens again).",
-        "viewer": "Follow up on their own question while it is not closed (it opens again)."
+        "viewer": "Follow up on their own question while it is not closed (it opens again).",
+        "billing": "Follow up on their own question while it is not closed (it opens again)."
       },
       "sources": [
         {
@@ -446,7 +460,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -462,7 +477,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -478,7 +494,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -494,7 +511,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -510,7 +528,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -526,7 +545,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -548,7 +568,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -564,7 +585,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -580,7 +602,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -597,7 +620,8 @@
         "employee": "C",
         "auditor": "C",
         "vendor": "C",
-        "viewer": "C"
+        "viewer": "C",
+        "billing": "C"
       },
       "notes": {
         "super": "In the Admin Console support inbox.",
@@ -608,7 +632,8 @@
         "employee": "Only their own question, if not already closed.",
         "auditor": "Only their own question, if not already closed.",
         "vendor": "Only their own question, if not already closed.",
-        "viewer": "Only their own question, if not already closed."
+        "viewer": "Only their own question, if not already closed.",
+        "billing": "Only their own question, if not already closed."
       },
       "sources": [
         {
@@ -635,7 +660,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "In the Admin Console support inbox only.",

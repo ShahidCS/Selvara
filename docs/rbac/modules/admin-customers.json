@@ -317,7 +317,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Companies with counts only, the platform request queue, live support grants and the help inbox.",
@@ -372,7 +373,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "No company detail page. A company's members, sign-in setting and audit log are readable only inside a read-only support session on that company's live grant (reason >= 15, ticket, <= 60 min); each view is logged in the company's log. Help questions show their full thread.",
@@ -412,7 +414,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Live elevation; asks to create (code, name, first admin's email, not platform staff); the company exists only after a second elevated super admin approves; refused if no second active super admin exists."
@@ -461,7 +464,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -483,7 +487,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -505,7 +510,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -527,7 +533,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Create, suspend, reactivate and inviting a new first admin are each submitted as a platform request (24 h, one pending per company and kind) to a second super admin; live elevation required."
@@ -566,7 +573,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Elevated; never the requester (server rule and database trigger); one vote with a reason >= 10 characters within 24 h; the database re-checks the approver's elevation when it applies the change."
@@ -615,7 +623,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Elevated; not the requester (the requester withdraws instead); reason >= 10 characters."
@@ -659,7 +668,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Answering a Help-centre question (no elevation); the asker is told in the app and by email.",
@@ -694,7 +704,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -716,7 +727,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {},
       "sources": [
@@ -743,7 +755,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -765,7 +778,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -787,7 +801,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -809,7 +824,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Only through a closure (Close company, four-eyes between elevated super admins); the deletion itself is done by the purge job after the 30-day export window, and the database checks the approval and the 30 days."
@@ -843,7 +859,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -865,7 +882,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -887,7 +905,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -914,7 +933,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Elevated; reason >= 10 characters; only an Active company; applied when a second elevated super admin approves; members lose access at their next request. While suspended the company's vendor portal answers \"not available\", its public Trust Center and API keys are refused, and no invoice or payment link is issued; reactivation restores them."
@@ -974,7 +994,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Elevated; reason >= 10 characters; only a Suspended company; applied when a second elevated super admin approves."
@@ -1014,7 +1035,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Elevated, single person; only while the platform's first-admin invitation is pending (72 h from creation), or a new first admin's invitation asked for with Invite first admin (GAP-078); the link goes only by email."
@@ -1059,7 +1081,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Elevated; reason of 10+ characters; only an Active company with no active admin, no open admin invitation and no open invitation for that address (an open invitation of another role for another address does not stop it: owner decision 2026-12-06, 0032); the address must not be platform staff; one pending request per company; applied when a different elevated super admin approves (never the requester), and the database checks all of it again then (0031). The new admin invitation works for 72 hours and is sent with Email first admin; the company's own log and the platform log record it (GAP-078)."
@@ -1104,7 +1127,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Only the requester, only while pending, in a live elevation."
@@ -1144,7 +1168,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Only on a live support grant the company's admin gave (<= 8 h); reason >= 15, ticket, <= 60 min and never beyond the grant; one live elevation or session at a time; read-only (database refuses every platform write to company data).",
@@ -1185,7 +1210,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {},
       "sources": [
@@ -1213,7 +1239,8 @@
         "employee": "C",
         "auditor": "C",
         "vendor": "C",
-        "viewer": "C"
+        "viewer": "C",
+        "billing": "C"
       },
       "notes": {
         "admin": "Any active member of an active company, from their own company session; reads and follows up only their own questions; at most 10 open questions.",
@@ -1222,7 +1249,8 @@
         "employee": "Any active member of an active company, from their own company session; reads and follows up only their own questions; at most 10 open questions.",
         "auditor": "Any active member of an active company, from their own company session; reads and follows up only their own questions; at most 10 open questions.",
         "vendor": "Any active member of an active company, from their own company session; reads and follows up only their own questions; at most 10 open questions. Needs a signed-in vendor membership (not the account-less vendor-portal visitor).",
-        "viewer": "Any active member of an active company, from their own company session; reads and follows up only their own questions; at most 10 open questions. Only if a viewer membership exists (not assignable in-app)."
+        "viewer": "Any active member of an active company, from their own company session; reads and follows up only their own questions; at most 10 open questions. Only if a viewer membership exists (not assignable in-app).",
+        "billing": "Any active member of an active company, from their own company session; reads and follows up only their own questions; at most 10 open questions."
       },
       "sources": [
         {
@@ -1254,7 +1282,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "Elevated; reason of 15+ characters and a ticket; Active or Suspended company with no open closure (cancel: only during the 30 days); applied when a different elevated super admin approves (never the requester); suspends at once, or restores the earlier status. During the export window the company's vendor portal, public Trust Center, API keys and webhooks answer \"not available\" and billing stops; cancelling gives everything back."
@@ -1360,7 +1389,7 @@
       ],
       "risk": "L",
       "recommendation": "Done: an elevated super admin asks to invite a new first admin to an active company with no active admin, no open admin invitation and no open invitation for that address, with a reason (Invite first admin in Customers); a different elevated super admin approves (platform-company-admin-invite, 24 h), the database checks it all again (0031 platform_reinvite_first_admin), creates the admin invitation (72 h, sent with Email first admin), and both the company's log (tenant.admin_invited) and the platform log (platform.company.admin_invited) record it. Owner decision (2026-12-06, migration 0032): an open invitation of another role for another address no longer stops it; Customers counts open admin invitations and says why the action is unavailable while one is open.",
-      "fixed": "Unreleased (Low batch 8: a new first admin for a company left without one; support sessions never read workspace records; redaction stays in the person's companies)"
+      "fixed": "v0.4.18 (#240, #245)"
     },
     {
       "id": "GAP-079",

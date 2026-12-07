@@ -123,31 +123,31 @@ stateDiagram-v2
 
 Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌ denied · N/I not implemented. Columns are the roles that exist in the code; a rule about one record (its owner, its last editor, an engagement) is a condition, not a role. The rule behind each row, with the file and line, is in the [source map](../../rbac-source-map.md#audit-logs-platform). Actions marked * are specific to this module.
 
-| Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Viewer | Notes / conditions |
-|---|---|---|---|---|---|---|---|---|---|---|
-| View (list) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: 300 platform entries a page, newest first; older pages and a range of whole UTC days on request. · Platform Support: Same. |
-| View (detail) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
-| Create | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Edit | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Never a free edit. Only an approved account erasure (two elevated super admins) redacts an erased person's name, email and address in version-2 entries through audit_redact_person; every other column is checked unchanged and the chain still verifies. |
-| Edit after approval | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Assign / reassign | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Submit for review | ⚠️ | ⚠️ | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Platform Super Admin: Asking for an export (the log, the RoPA register or an evidence package) with a reason of 10 or more characters; no elevation; one open request per person and export; refused when no other super admin could approve. The requester may withdraw it. · Platform Support: Same. |
-| Approve | ⚠️ | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Platform Super Admin: An export request: elevated; never the requester; within 24 hours; refused if the requester is no longer platform staff. An approval grants the requester one download for 24 hours. |
-| Reject / return | ⚠️ | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Platform Super Admin: An export request: elevated; never the requester; within 24 hours; refused if the requester is no longer platform staff. A rejection grants nothing. |
-| Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Download / export | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Owner decision 2026-12-05: a request first (what, range of whole UTC days or format, reason; no elevation), approved by a different elevated super admin within 24 hours; then the requester downloads it once, within 24 hours of the approval. The log (every entry of the days, paged) is recorded as adminlog.exported with the range and row count, the evidence package as evidence.package.generated and the RoPA register as ropa.exported, when the file is made, and the download as platform.export.downloaded. · Platform Support: Same: asks and downloads their own approved export; cannot approve. |
-| Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Soft delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Hard delete | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
-| Change owner | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Verify the platform chain * | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Runs when the list's first page loads (result shown, not logged); 'Check an export' checks an exported head and is logged as adminlog.chain.verified. · Platform Support: Same. |
-| RoPA register (tab) * | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Read-only: the platform's register as the server keeps it (no route changes it). A JSON or CSV export is a request a second elevated super admin approves; the requester downloads it once within 24 hours, recorded then as ropa.exported. Viewing needs no elevation. · Platform Support: Same. |
-| Evidence package * | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: A range of whole UTC days with the RoPA register, SHA-256 digests, the chain's state and head. Asked for with a reason and approved by a second elevated super admin; the requester downloads it once within 24 hours and evidence.package.generated (reference, range, count, both digests) is recorded as the file is made. Not stored or signed: the log entry is its register. · Platform Support: Same. |
-| Signed checkpoints (list, download, verify) * | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Lists and downloads the stored checkpoints (download logged) and verifies one: signature first, then every scope's head; logged as adminlog.checkpoint.verified. Made only by the daily job; no route makes, replaces or deletes one. · Platform Support: Same. |
+| Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Viewer | Billing admin | Notes / conditions |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| View (list) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: 300 platform entries a page, newest first; older pages and a range of whole UTC days on request. · Platform Support: Same. |
+| View (detail) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
+| Create | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Edit | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Never a free edit. Only an approved account erasure (two elevated super admins) redacts an erased person's name, email and address in version-2 entries through audit_redact_person; every other column is checked unchanged and the chain still verifies. |
+| Edit after approval | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Assign / reassign | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Submit for review | ⚠️ | ⚠️ | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Platform Super Admin: Asking for an export (the log, the RoPA register or an evidence package) with a reason of 10 or more characters; no elevation; one open request per person and export; refused when no other super admin could approve. The requester may withdraw it. · Platform Support: Same. |
+| Approve | ⚠️ | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Platform Super Admin: An export request: elevated; never the requester; within 24 hours; refused if the requester is no longer platform staff. An approval grants the requester one download for 24 hours. |
+| Reject / return | ⚠️ | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Platform Super Admin: An export request: elevated; never the requester; within 24 hours; refused if the requester is no longer platform staff. A rejection grants nothing. |
+| Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Download / export | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Owner decision 2026-12-05: a request first (what, range of whole UTC days or format, reason; no elevation), approved by a different elevated super admin within 24 hours; then the requester downloads it once, within 24 hours of the approval. The log (every entry of the days, paged) is recorded as adminlog.exported with the range and row count, the evidence package as evidence.package.generated and the RoPA register as ropa.exported, when the file is made, and the download as platform.export.downloaded. · Platform Support: Same: asks and downloads their own approved export; cannot approve. |
+| Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Soft delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Hard delete | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
+| Change owner | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Verify the platform chain * | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Runs when the list's first page loads (result shown, not logged); 'Check an export' checks an exported head and is logged as adminlog.chain.verified. · Platform Support: Same. |
+| RoPA register (tab) * | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Read-only: the platform's register as the server keeps it (no route changes it). A JSON or CSV export is a request a second elevated super admin approves; the requester downloads it once within 24 hours, recorded then as ropa.exported. Viewing needs no elevation. · Platform Support: Same. |
+| Evidence package * | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: A range of whole UTC days with the RoPA register, SHA-256 digests, the chain's state and head. Asked for with a reason and approved by a second elevated super admin; the requester downloads it once within 24 hours and evidence.package.generated (reference, range, count, both digests) is recorded as the file is made. Not stored or signed: the log entry is its register. · Platform Support: Same. |
+| Signed checkpoints (list, download, verify) * | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Lists and downloads the stored checkpoints (download logged) and verifies one: signature first, then every scope's head; logged as adminlog.checkpoint.verified. Made only by the daily job; no route makes, replaces or deletes one. · Platform Support: Same. |
 
 ## 6. Approval and segregation of duties
 
@@ -230,4 +230,4 @@ From the [gap report](../../rbac-gap-report.md):
 | ID | Risk | Status | Finding |
 |---|---|---|---|
 | GAP-082 | Medium | Fixed in v0.4.9 (#170) | Exporting the platform audit log is not audited and covers only the newest 300 entries |
-| GAP-083 | Low | Fixed in Unreleased (Low batch 3b: the platform log, RoPA register and evidence package from the server) | Production has no RoPA register, evidence package or full-history view of the platform log |
+| GAP-083 | Low | Fixed in v0.4.18 (#230) | Production has no RoPA register, evidence package or full-history view of the platform log |

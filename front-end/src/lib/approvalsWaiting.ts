@@ -100,9 +100,9 @@ export function actionableFor(role: string): Actionable {
       path: null, due: null, decision: false, sev: open.some((x) => x.s.sev === "Alert") ? "High" : "Medium", own: `ai:${a.id}` });
   }
   for (const d of decisionsFor(role)) tasks.push({ id: `approval:${d.id}`, kind: d.kind ?? (d.mod === "access" ? "access-request" : "approval"), title: d.title, detail: d.detail, path: d.path, due: d.due ?? (d.overdue ? dayPlus(-1) : d.week ? dayPlus(3) : null), decision: true, sev: d.sev === "High" ? "High" : d.sev === "Low" ? "Low" : "Medium" });
-  const acks: AckItem[] = [];
+  const acks: AckItem[] = []; const acknowledges = opens("me"); // GAP-018, as the server: a Billing admin opens My Work without My Account
   for (const t of tasksFor(role, me)) {
-    if (t.kind === "Acknowledge") { if (t.ack && !ackOf(me, t.ack)) acks.push({ id: t.id, policyId: t.ack, title: t.title, ver: "" }); continue; }
+    if (t.kind === "Acknowledge") { if (acknowledges && t.ack && !ackOf(me, t.ack)) acks.push({ id: t.id, policyId: t.ack, title: t.title, ver: "" }); continue; }
     tasks.push({ id: `policy-review:${t.id}`, kind: "policy-review", title: t.title, detail: t.detail, path: t.policyId ? `/ws/policies/${encodeURIComponent(t.policyId)}` : null, due: demoDue(t.due), decision: false });
   }
   for (const x of ((DATA as any).evidenceRequests ?? []) as { id: string; title: string; assignee: string; requester: string; status: ErStatus; dueAt: number; due: string }[]) {

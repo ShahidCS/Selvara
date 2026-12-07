@@ -5,7 +5,7 @@
   "routes": [
     "/ws/billingws"
   ],
-  "purpose": "A company admin sees the company's billing account, invoices and payments as the platform's ledger keeps them, asks for a different plan from the next period, and pays an open invoice on the payment provider's own page when card payment is set up. Everything else about billing (accounts, prices, invoices, credits and refunds) is the platform's, in the Admin Console.",
+  "purpose": "A company admin or a Billing admin (a company role that opens only this module, My Work, Help and their own account; owner decision 2026-12-06) sees the company's billing account, invoices and payments as the platform's ledger keeps them, asks for a different plan from the next period, and pays an open invoice on the payment provider's own page when card payment is set up. Everything else about billing (accounts, prices, invoices, credits and refunds) is the platform's, in the Admin Console.",
   "objects": [
     {
       "name": "Billing account",
@@ -43,7 +43,7 @@
         "byName",
         "answer (accepted, by, reason)"
       ],
-      "ownedBy": "the requesting company admin; answered by the platform"
+      "ownedBy": "the requesting company admin or Billing admin; answered by the platform"
     },
     {
       "name": "Checkout session",
@@ -53,7 +53,7 @@
         "at",
         "byName"
       ],
-      "ownedBy": "the company admin who opened it"
+      "ownedBy": "the company admin or Billing admin who opened it"
     }
   ],
   "states": [
@@ -75,7 +75,7 @@
       "from": "(none)",
       "to": "Plan request: Waiting",
       "action": "Ask for another plan",
-      "by": "a Company Admin (billing account exists; plan on the price list; none waiting)"
+      "by": "a Company Admin or Billing admin (billing account exists; plan on the price list; none waiting)"
     },
     {
       "from": "Plan request: Waiting",
@@ -87,18 +87,19 @@
       "from": "Invoice: Open or Past due",
       "to": "Invoice: Paid",
       "action": "Pay on the provider page; the provider confirms through its signed webhook",
-      "by": "a Company Admin starts it; the payment provider confirms"
+      "by": "a Company Admin or Billing admin starts it; the payment provider confirms"
     }
   ],
   "steps": [
-    "**Company Admin** opens Billing & Invoices → sees the plan, seats used against the plan, invoices, payments and earlier plan requests.",
-    "**Company Admin** asks for another plan → the request waits for the Selvara team → **Platform Super Admin** (elevated, Admin Console) accepts or declines with a reason → an accepted plan applies from the next invoice.",
-    "**Company Admin** selects Pay on an open invoice (when card payment is configured) → is sent to the provider's hosted page (no card data reaches Selvara) → the invoice shows as paid only when the provider's signed webhook confirms the payment. Otherwise the invoice is paid by bank transfer."
+    "**Company Admin** or **Billing admin** opens Billing & Invoices → sees the plan, seats used against the plan, invoices, payments and earlier plan requests.",
+    "**Company Admin** or **Billing admin** asks for another plan → the request waits for the Selvara team → **Platform Super Admin** (elevated, Admin Console) accepts or declines with a reason → an accepted plan applies from the next invoice.",
+    "**Company Admin** or **Billing admin** selects Pay on an open invoice (when card payment is configured) → is sent to the provider's hosted page (no card data reaches Selvara) → the invoice shows as paid only when the provider's signed webhook confirms the payment. Otherwise the invoice is paid by bank transfer."
   ],
   "sod": [
-    "The company cannot change its own plan: a Company Admin only asks; the decision is the platform's (one elevated super admin, no second approver per SOD_MATRIX).",
+    "The company cannot change its own plan: a Company Admin or Billing admin only asks; the decision is the platform's (one elevated super admin, no second approver per SOD_MATRIX).",
     "A payment counts only when the payment provider confirms it; credits, refunds, write-offs and manual paid marks are platform-only and need a second super admin above USD 1,000.",
-    "Nothing on the company side needs a second company admin."
+    "Nothing on the company side needs a second company admin.",
+    "A Billing admin does here exactly what a Company Admin does and nothing more: the role opens Billing & Invoices, My Work, Help and their own account only, is granted under Team only when a second, different Company Admin approves, and is listed by no decision kind, so it never approves."
   ],
   "deletion": [
     "Nothing can be edited or deleted from the company side. Invoices are voided or credited by the platform, never deleted; plan requests and answers are kept."
@@ -123,12 +124,12 @@
   "auditEvents": [
     {
       "event": "billing.plan_change.requested",
-      "when": "a company admin asks for another plan (company log)",
+      "when": "a company admin or Billing admin asks for another plan (company log)",
       "fields": "actor, current → requested plan, request id, IP <IP>"
     },
     {
       "event": "invoice.payment_started",
-      "when": "a company admin opens the provider payment page (company log)",
+      "when": "a company admin or Billing admin opens the provider payment page (company log)",
       "fields": "actor, invoice id, provider mode"
     },
     {
@@ -149,7 +150,7 @@
     },
     {
       "case": "Role downgraded mid-workflow",
-      "behaviour": "A demoted admin loses Billing & Invoices at their next request."
+      "behaviour": "A demoted admin or Billing admin loses Billing & Invoices at their next request."
     },
     {
       "case": "Record reassigned",
@@ -167,15 +168,15 @@
   "specific": [
     {
       "q": "Who views invoices?",
-      "a": "In the workspace, only Company Admins (all other company roles are refused). Platform staff see every company's invoices in the Admin Console, Billing (support read-only)."
+      "a": "In the workspace, only Company Admins and Billing admins (every other company role is refused by the server, and the database's company_billing_request accepts the same two, migration 0033). Platform staff see every company's invoices in the Admin Console, Billing (support read-only)."
     },
     {
       "q": "Who changes the plan?",
-      "a": "A Company Admin can only ask for another plan from the next period (one request at a time). A Platform Super Admin with a live elevation accepts or declines it in the Admin Console, alone, with a reason. Setting up or changing the billing account itself (plan, cycle, currency, tax country, contact, method) is done only by an elevated platform super admin, with a reason and ticket."
+      "a": "A Company Admin or Billing admin can only ask for another plan from the next period (one request at a time). A Platform Super Admin with a live elevation accepts or declines it in the Admin Console, alone, with a reason. Setting up or changing the billing account itself (plan, cycle, currency, tax country, contact, method) is done only by an elevated platform super admin, with a reason and ticket."
     },
     {
       "q": "Who updates the payment method?",
-      "a": "Not implemented in production: there is no 'update payment method' form. The method shown is the one the platform set on the billing account; when Stripe is configured, a Company Admin pays an open invoice on Stripe's hosted page and no card data reaches Selvara. Without it, invoices are paid by bank transfer."
+      "a": "Not implemented in production: there is no 'update payment method' form. The method shown is the one the platform set on the billing account; when Stripe is configured, a Company Admin or Billing admin pays an open invoice on Stripe's hosted page and no card data reaches Selvara. Without it, invoices are paid by bank transfer."
     },
     {
       "q": "Does anything need a second person?",
@@ -184,11 +185,16 @@
     {
       "q": "Paying while the company is suspended or closing?",
       "a": "Refused (\"Billing has stopped for this company\"), audited as invoice.payment_refused; a suspended company's members cannot sign in and a closing company's admins can only read and export anyway. Issued invoices stay visible."
+    },
+    {
+      "q": "What can a Billing admin do?",
+      "a": "Everything a Company Admin does in Billing & Invoices (see the account, invoices and payments; ask for another plan; pay an open invoice on the provider's page), except the table export, which export permissions cannot give to the role. Outside it, only My Work (their own tasks; no policy to acknowledge, no decision), the Help centre and their own account. Signing in needs an authenticator app, as for every company role. A company admin grants the role under Team, and a second, different company admin approves it."
     }
   ],
   "demoDifferences": [
     "The demonstration changes the plan at once and has an 'Update payment method' page that edits display values (brand, last four digits, expiry); production only sends a plan request and has no payment-method form.",
-    "Demo invoice downloads are logged (invoice.downloaded); in production the download is built in the browser and is not audited."
+    "Demo invoice downloads are logged (invoice.downloaded); in production the download is built in the browser and is not audited.",
+    "The demonstration has a Billing admin persona (Robin Vale), who lands on Billing & Invoices and changes the plan like the company admin; the plan and payment-method changes refuse every other role in the service, not only on the screen."
   ],
   "actions": [
     {
@@ -202,7 +208,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "Y"
       },
       "notes": {
         "super": "Not in the workspace. Platform staff see every company's billing account and invoices in the Admin Console, Billing (support read-only; an elevated super admin changes accounts) - the admin-billing module.",
@@ -216,8 +223,8 @@
         },
         {
           "file": "front-end/src/server/ws/billingws.ts",
-          "find": "Only a company admin can see and change billing.",
-          "what": "every route refuses anyone but a company admin"
+          "find": "Only a company admin or a Billing admin can see and change billing.",
+          "what": "every route refuses anyone but a company admin or a Billing admin"
         },
         {
           "file": "front-end/src/server/admin8.ts",
@@ -237,16 +244,18 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "Y"
       },
       "notes": {
-        "admin": "Invoice lines and amounts come in the same data route; no separate detail route."
+        "admin": "Invoice lines and amounts come in the same data route; no separate detail route.",
+        "billing": "Invoice lines and amounts come in the same data route; no separate detail route."
       },
       "sources": [
         {
           "file": "front-end/src/server/ws/billingws.ts",
-          "find": "Only a company admin can see and change billing.",
-          "what": "every route refuses anyone but a company admin"
+          "find": "Only a company admin or a Billing admin can see and change billing.",
+          "what": "every route refuses anyone but a company admin or a Billing admin"
         }
       ]
     },
@@ -261,10 +270,12 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "C"
       },
       "notes": {
-        "admin": "Ask for another plan: the company must have a billing account, the plan must be on the price list and no other request may be waiting. It is the only record the company creates here."
+        "admin": "Ask for another plan: the company must have a billing account, the plan must be on the price list and no other request may be waiting. It is the only record the company creates here.",
+        "billing": "Ask for another plan: the company must have a billing account, the plan must be on the price list and no other request may be waiting. It is the only record the company creates here."
       },
       "sources": [
         {
@@ -276,6 +287,11 @@
           "file": "front-end/src/server/ws/billingws.ts",
           "find": "A plan change is already waiting for the Selvara team.",
           "what": "one at a time"
+        },
+        {
+          "file": "supabase/migrations/0033_billing_admin_role.sql",
+          "find": "m.role in ('admin', 'billing')",
+          "what": "database: a plan request or a payment started only from an active company admin or Billing admin of the session's company (0033)"
         }
       ]
     },
@@ -290,7 +306,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -312,10 +329,12 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "C"
       },
       "notes": {
-        "admin": "Only by a new plan request after the previous one was answered."
+        "admin": "Only by a new plan request after the previous one was answered.",
+        "billing": "Only by a new plan request after the previous one was answered."
       },
       "sources": [
         {
@@ -336,7 +355,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -352,10 +372,12 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "C"
       },
       "notes": {
-        "admin": "Creating the plan request sends it to the Selvara team for a decision."
+        "admin": "Creating the plan request sends it to the Selvara team for a decision.",
+        "billing": "Creating the plan request sends it to the Selvara team for a decision."
       },
       "sources": [
         {
@@ -376,12 +398,14 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "In the Admin Console, Billing (not in the workspace): a platform super admin with a live elevation accepts or declines the company's plan request alone, with a reason of 10+ characters; it applies from the next invoice.",
         "support": "Refused: only a super admin with a live elevation decides.",
-        "admin": "Refused: the company cannot decide its own plan request."
+        "admin": "Refused: the company cannot decide its own plan request.",
+        "billing": "Refused: the company cannot decide its own plan request."
       },
       "sources": [
         {
@@ -407,7 +431,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "super": "In the Admin Console, Billing (not in the workspace): a platform super admin with a live elevation accepts or declines the company's plan request alone, with a reason of 10+ characters; it applies from the next invoice.",
@@ -432,7 +457,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -448,7 +474,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -464,10 +491,12 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "C"
       },
       "notes": {
-        "admin": "Export in the table toolbar (phase 3c-1): built by the server from the module's list, a fresh code from an authenticator app or a passkey first (the company's step-up setting; on by default), audited data.exported. Invoices: invoice, issued, period, due, currency, total, still due, status. An invoice as a text file is still built in the browser from data already shown (not audit-logged)."
+        "admin": "Export in the table toolbar (phase 3c-1): built by the server from the module's list, a fresh code from an authenticator app or a passkey first (the company's step-up setting; on by default), audited data.exported. Invoices: invoice, issued, period, due, currency, total, still due, status. An invoice as a text file is still built in the browser from data already shown (not audit-logged).",
+        "billing": "Not the table export: export permissions can name only admin, owner, auditor, analyst and Member (lib/exportPolicy.ts EXPORT_ROLES), so no company admin can give it to a Billing admin. An invoice as a text file is still built in the browser from data already shown (not audit-logged)."
       },
       "sources": [
         {
@@ -514,6 +543,11 @@
           "file": "front-end/src/features/billingws/ApiBillingWs.tsx",
           "find": "const download = (i: Inv) =>",
           "what": "client-side invoice download"
+        },
+        {
+          "file": "front-end/src/lib/exportPolicy.ts",
+          "find": "export const EXPORT_ROLES: readonly string[] = [\"admin\", \"owner\", \"auditor\", \"analyst\", \"employee\"];",
+          "what": "the roles export permissions can name (a Billing admin is not one)"
         }
       ]
     },
@@ -528,7 +562,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -544,7 +579,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -560,7 +596,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -576,7 +613,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -592,7 +630,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -608,7 +647,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -624,7 +664,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": []
@@ -641,10 +682,12 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "C"
       },
       "notes": {
-        "admin": "Only when card payment is configured and something is still due; the payment counts only when the provider confirms it."
+        "admin": "Only when card payment is configured and something is still due; the payment counts only when the provider confirms it.",
+        "billing": "Only when card payment is configured and something is still due; the payment counts only when the provider confirms it."
       },
       "sources": [
         {
@@ -675,7 +718,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -698,7 +742,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [],
@@ -716,10 +761,12 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
-        "admin": "Refused while the company is suspended, closing or otherwise not Active; issued invoices stay readable."
+        "admin": "Refused while the company is suspended, closing or otherwise not Active; issued invoices stay readable.",
+        "billing": "Refused while the company is suspended, closing or otherwise not Active; issued invoices stay readable."
       },
       "sources": [
         {

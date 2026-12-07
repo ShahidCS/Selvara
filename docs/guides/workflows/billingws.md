@@ -4,11 +4,11 @@
 > Draft for review: this describes the code as built and requires technical, security and management review before it is relied on.
 
 **Where:** Workspace › Settings · `/ws/billingws`  
-**Who can open it:** Company Admin.
+**Who can open it:** Company Admin, Billing admin.
 
 ## 1. Purpose
 
-A company admin sees the company's billing account, invoices and payments as the platform's ledger keeps them, asks for a different plan from the next period, and pays an open invoice on the payment provider's own page when card payment is set up. Everything else about billing (accounts, prices, invoices, credits and refunds) is the platform's, in the Admin Console.
+A company admin or a Billing admin (a company role that opens only this module, My Work, Help and their own account; owner decision 2026-12-06) sees the company's billing account, invoices and payments as the platform's ledger keeps them, asks for a different plan from the next period, and pays an open invoice on the payment provider's own page when card payment is set up. Everything else about billing (accounts, prices, invoices, credits and refunds) is the platform's, in the Admin Console.
 
 ## 2. Key objects and fields
 
@@ -34,14 +34,14 @@ A company admin sees the company's billing account, invoices and payments as the
 - paid, credited, refunded, outstanding
 - status (Open, Past due, Paid, Void)
 
-**Plan change request** (owned by the requesting company admin; answered by the platform)
+**Plan change request** (owned by the requesting company admin or Billing admin; answered by the platform)
 
 - plan (from the price list)
 - at
 - byName
 - answer (accepted, by, reason)
 
-**Checkout session** (owned by the company admin who opened it)
+**Checkout session** (owned by the company admin or Billing admin who opened it)
 
 - invoiceId
 - provider session id
@@ -65,58 +65,59 @@ stateDiagram-v2
     state "Accepted or Declined" as s3
     state "Invoice, Open or Past due" as s4
     state "Invoice, Paid" as s5
-    [*] --> s0 : Ask for another plan (a Company Admin (billing account exists, plan on the price…)
+    [*] --> s0 : Ask for another plan (a Company Admin or Billing admin (billing account exists, p…)
     s0 --> s3 : Accept or decline (reason) (a Platform Super Admin with a live elevation, in the Admin…)
-    s4 --> s5 : Pay on the provider page, the provider confirms through its… (a Company Admin starts it, the payment provider confirms)
+    s4 --> s5 : Pay on the provider page, the provider confirms through its… (a Company Admin or Billing admin starts it, the payment pro…)
 ```
 
 | From | To | Action | Who can do it |
 |---|---|---|---|
-| (none) | Plan request: Waiting | Ask for another plan | a Company Admin (billing account exists; plan on the price list; none waiting) |
+| (none) | Plan request: Waiting | Ask for another plan | a Company Admin or Billing admin (billing account exists; plan on the price list; none waiting) |
 | Plan request: Waiting | Accepted or Declined | Accept or decline (reason) | a Platform Super Admin with a live elevation, in the Admin Console |
-| Invoice: Open or Past due | Invoice: Paid | Pay on the provider page; the provider confirms through its signed webhook | a Company Admin starts it; the payment provider confirms |
+| Invoice: Open or Past due | Invoice: Paid | Pay on the provider page; the provider confirms through its signed webhook | a Company Admin or Billing admin starts it; the payment provider confirms |
 
 ## 4. Step-by-step workflow
 
-1. **Company Admin** opens Billing & Invoices → sees the plan, seats used against the plan, invoices, payments and earlier plan requests.
-2. **Company Admin** asks for another plan → the request waits for the Selvara team → **Platform Super Admin** (elevated, Admin Console) accepts or declines with a reason → an accepted plan applies from the next invoice.
-3. **Company Admin** selects Pay on an open invoice (when card payment is configured) → is sent to the provider's hosted page (no card data reaches Selvara) → the invoice shows as paid only when the provider's signed webhook confirms the payment. Otherwise the invoice is paid by bank transfer.
+1. **Company Admin** or **Billing admin** opens Billing & Invoices → sees the plan, seats used against the plan, invoices, payments and earlier plan requests.
+2. **Company Admin** or **Billing admin** asks for another plan → the request waits for the Selvara team → **Platform Super Admin** (elevated, Admin Console) accepts or declines with a reason → an accepted plan applies from the next invoice.
+3. **Company Admin** or **Billing admin** selects Pay on an open invoice (when card payment is configured) → is sent to the provider's hosted page (no card data reaches Selvara) → the invoice shows as paid only when the provider's signed webhook confirms the payment. Otherwise the invoice is paid by bank transfer.
 
 ## 5. Permissions
 
 Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌ denied · N/I not implemented. Columns are the roles that exist in the code; a rule about one record (its owner, its last editor, an engagement) is a condition, not a role. The rule behind each row, with the file and line, is in the [source map](../../rbac-source-map.md#billing--invoices). Actions marked * are specific to this module.
 
-| Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Viewer | Notes / conditions |
-|---|---|---|---|---|---|---|---|---|---|---|
-| View (list) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Not in the workspace. Platform staff see every company's billing account and invoices in the Admin Console, Billing (support read-only; an elevated super admin changes accounts) - the admin-billing module. · Platform Support: Not in the workspace. Platform staff see every company's billing account and invoices in the Admin Console, Billing (support read-only; an elevated super admin changes accounts) - the admin-billing module. |
-| View (detail) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Invoice lines and amounts come in the same data route; no separate detail route. |
-| Create | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Ask for another plan: the company must have a billing account, the plan must be on the price list and no other request may be waiting. It is the only record the company creates here. |
-| Edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Edit after approval | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only by a new plan request after the previous one was answered. |
-| Assign / reassign | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Submit for review | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Creating the plan request sends it to the Selvara team for a decision. |
-| Approve | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: In the Admin Console, Billing (not in the workspace): a platform super admin with a live elevation accepts or declines the company's plan request alone, with a reason of 10+ characters; it applies from the next invoice. · Platform Support: Refused: only a super admin with a live elevation decides. · Company Admin: Refused: the company cannot decide its own plan request. |
-| Reject / return | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: In the Admin Console, Billing (not in the workspace): a platform super admin with a live elevation accepts or declines the company's plan request alone, with a reason of 10+ characters; it applies from the next invoice. · Platform Support: Refused: only a super admin with a live elevation decides. |
-| Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Download / export | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Export in the table toolbar (phase 3c-1): built by the server from the module's list, a fresh code from an authenticator app or a passkey first (the company's step-up setting; on by default), audited data.exported. Invoices: invoice, issued, period, due, currency, total, still due, status. An invoice as a text file is still built in the browser from data already shown (not audit-logged). |
-| Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Soft delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Hard delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Change owner | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Pay an invoice on the provider's page * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only when card payment is configured and something is still due; the payment counts only when the provider confirms it. |
-| Update the payment method * | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Withdraw a plan change request * | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Pay an invoice while the company is suspended or closing * | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Refused while the company is suspended, closing or otherwise not Active; issued invoices stay readable. |
+| Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Viewer | Billing admin | Notes / conditions |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| View (list) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | Platform Super Admin: Not in the workspace. Platform staff see every company's billing account and invoices in the Admin Console, Billing (support read-only; an elevated super admin changes accounts) - the admin-billing module. · Platform Support: Not in the workspace. Platform staff see every company's billing account and invoices in the Admin Console, Billing (support read-only; an elevated super admin changes accounts) - the admin-billing module. |
+| View (detail) | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | Company Admin: Invoice lines and amounts come in the same data route; no separate detail route. · Billing admin: Invoice lines and amounts come in the same data route; no separate detail route. |
+| Create | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ⚠️ | Company Admin: Ask for another plan: the company must have a billing account, the plan must be on the price list and no other request may be waiting. It is the only record the company creates here. · Billing admin: Ask for another plan: the company must have a billing account, the plan must be on the price list and no other request may be waiting. It is the only record the company creates here. |
+| Edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Edit after approval | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ⚠️ | Company Admin: Only by a new plan request after the previous one was answered. · Billing admin: Only by a new plan request after the previous one was answered. |
+| Assign / reassign | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Submit for review | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ⚠️ | Company Admin: Creating the plan request sends it to the Selvara team for a decision. · Billing admin: Creating the plan request sends it to the Selvara team for a decision. |
+| Approve | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: In the Admin Console, Billing (not in the workspace): a platform super admin with a live elevation accepts or declines the company's plan request alone, with a reason of 10+ characters; it applies from the next invoice. · Platform Support: Refused: only a super admin with a live elevation decides. · Company Admin: Refused: the company cannot decide its own plan request. · Billing admin: Refused: the company cannot decide its own plan request. |
+| Reject / return | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: In the Admin Console, Billing (not in the workspace): a platform super admin with a live elevation accepts or declines the company's plan request alone, with a reason of 10+ characters; it applies from the next invoice. · Platform Support: Refused: only a super admin with a live elevation decides. |
+| Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Download / export | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ⚠️ | Company Admin: Export in the table toolbar (phase 3c-1): built by the server from the module's list, a fresh code from an authenticator app or a passkey first (the company's step-up setting; on by default), audited data.exported. Invoices: invoice, issued, period, due, currency, total, still due, status. An invoice as a text file is still built in the browser from data already shown (not audit-logged). · Billing admin: Not the table export: export permissions can name only admin, owner, auditor, analyst and Member (lib/exportPolicy.ts EXPORT_ROLES), so no company admin can give it to a Billing admin. An invoice as a text file is still built in the browser from data already shown (not audit-logged). |
+| Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Soft delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Hard delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Change owner | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Pay an invoice on the provider's page * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ⚠️ | Company Admin: Only when card payment is configured and something is still due; the payment counts only when the provider confirms it. · Billing admin: Only when card payment is configured and something is still due; the payment counts only when the provider confirms it. |
+| Update the payment method * | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Withdraw a plan change request * | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Pay an invoice while the company is suspended or closing * | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Refused while the company is suspended, closing or otherwise not Active; issued invoices stay readable. · Billing admin: Refused while the company is suspended, closing or otherwise not Active; issued invoices stay readable. |
 
 ## 6. Approval and segregation of duties
 
-- The company cannot change its own plan: a Company Admin only asks; the decision is the platform's (one elevated super admin, no second approver per SOD_MATRIX).
+- The company cannot change its own plan: a Company Admin or Billing admin only asks; the decision is the platform's (one elevated super admin, no second approver per SOD_MATRIX).
 - A payment counts only when the payment provider confirms it; credits, refunds, write-offs and manual paid marks are platform-only and need a second super admin above USD 1,000.
 - Nothing on the company side needs a second company admin.
+- A Billing admin does here exactly what a Company Admin does and nothing more: the role opens Billing & Invoices, My Work, Help and their own account only, is granted under Team only when a second, different Company Admin approves, and is listed by no decision kind, so it never approves.
 
 ## 7. Delete and retention
 
@@ -136,8 +137,8 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 
 | Event | When | Fields captured |
 |---|---|---|
-| billing.plan_change.requested | a company admin asks for another plan (company log) | actor, current → requested plan, request id, IP &lt;IP&gt; |
-| invoice.payment_started | a company admin opens the provider payment page (company log) | actor, invoice id, provider mode |
+| billing.plan_change.requested | a company admin or Billing admin asks for another plan (company log) | actor, current → requested plan, request id, IP &lt;IP&gt; |
+| invoice.payment_started | a company admin or Billing admin opens the provider payment page (company log) | actor, invoice id, provider mode |
 | billing.plan_change.accepted / billing.plan_change.declined | the platform decides (platform log, also the company log) | super admin, company, plan, reason |
 | invoice.payment.received / invoice.payment.review | the provider webhook confirms a payment | Payment provider, invoice, amount |
 
@@ -146,7 +147,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | Case | What happens |
 |---|---|
 | Owner leaves the company | A plan request made by an admin who leaves stays waiting and can still be decided by the platform; there is no withdraw route. |
-| Role downgraded mid-workflow | A demoted admin loses Billing & Invoices at their next request. |
+| Role downgraded mid-workflow | A demoted admin or Billing admin loses Billing & Invoices at their next request. |
 | Record reassigned | Not applicable. |
 | Plan limit reached | Seats used are shown against the plan's seat count, but nothing enforces it: invitations, requests to join and role changes are not limited by the plan. |
 | File upload rejected | No uploads in this module. |
@@ -155,15 +156,15 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 
 **Who views invoices?**
 
-In the workspace, only Company Admins (all other company roles are refused). Platform staff see every company's invoices in the Admin Console, Billing (support read-only).
+In the workspace, only Company Admins and Billing admins (every other company role is refused by the server, and the database's company_billing_request accepts the same two, migration 0033). Platform staff see every company's invoices in the Admin Console, Billing (support read-only).
 
 **Who changes the plan?**
 
-A Company Admin can only ask for another plan from the next period (one request at a time). A Platform Super Admin with a live elevation accepts or declines it in the Admin Console, alone, with a reason. Setting up or changing the billing account itself (plan, cycle, currency, tax country, contact, method) is done only by an elevated platform super admin, with a reason and ticket.
+A Company Admin or Billing admin can only ask for another plan from the next period (one request at a time). A Platform Super Admin with a live elevation accepts or declines it in the Admin Console, alone, with a reason. Setting up or changing the billing account itself (plan, cycle, currency, tax country, contact, method) is done only by an elevated platform super admin, with a reason and ticket.
 
 **Who updates the payment method?**
 
-Not implemented in production: there is no 'update payment method' form. The method shown is the one the platform set on the billing account; when Stripe is configured, a Company Admin pays an open invoice on Stripe's hosted page and no card data reaches Selvara. Without it, invoices are paid by bank transfer.
+Not implemented in production: there is no 'update payment method' form. The method shown is the one the platform set on the billing account; when Stripe is configured, a Company Admin or Billing admin pays an open invoice on Stripe's hosted page and no card data reaches Selvara. Without it, invoices are paid by bank transfer.
 
 **Does anything need a second person?**
 
@@ -173,12 +174,17 @@ Nothing on the company side. A plan decision is one elevated super admin. On the
 
 Refused ("Billing has stopped for this company"), audited as invoice.payment_refused; a suspended company's members cannot sign in and a closing company's admins can only read and export anyway. Issued invoices stay visible.
 
+**What can a Billing admin do?**
+
+Everything a Company Admin does in Billing & Invoices (see the account, invoices and payments; ask for another plan; pay an open invoice on the provider's page), except the table export, which export permissions cannot give to the role. Outside it, only My Work (their own tasks; no policy to acknowledge, no decision), the Help centre and their own account. Signing in needs an authenticator app, as for every company role. A company admin grants the role under Team, and a second, different company admin approves it.
+
 ## In the demonstration build
 
 The public demonstration runs on synthetic data in the browser. Where it differs from production:
 
 - The demonstration changes the plan at once and has an 'Update payment method' page that edits display values (brand, last four digits, expiry); production only sends a plan request and has no payment-method form.
 - Demo invoice downloads are logged (invoice.downloaded); in production the download is built in the browser and is not audited.
+- The demonstration has a Billing admin persona (Robin Vale), who lands on Billing & Invoices and changes the plan like the company admin; the plan and payment-method changes refuse every other role in the service, not only on the screen.
 
 ## Known gaps
 

@@ -4,7 +4,7 @@ import { DATA } from "@/lib/data";
 import { SodError } from "@/lib/sod";
 import { appStore } from "@/lib/store";
 import { ANSWER_LIB } from "@/lib/trustData";
-import { advanceQuestionnaire, answersOf, requestSend } from "@/features/questionnaires/services/questionnaires";
+import { advanceQuestionnaire, answersOf, gateOf, requestSend } from "@/features/questionnaires/services/questionnaires";
 import { decide } from "@/services/sodApprovals";
 
 /* B3 (D2-27): every answered question has an answer the author and the reviewer can read, with its library source; what is sent is what the
@@ -36,13 +36,15 @@ describe("questionnaire answers", () => {
     as("employee");
     const i = DATA.questionnaires.findIndex((q) => q.name === "Globex, vendor due diligence"); const q = DATA.questionnaires[i];
     await advanceQuestionnaire(i);
+    await expect(requestSend(i)).rejects.toThrow("116 questions still need an answer: 116 unanswered"); // item 10: every question first
+    while (gateOf(q).undrafted) await advanceQuestionnaire(i);
     await requestSend(i);
     const seen = JSON.stringify(answersOf(q));
     await expect(decide(q.pendingSend, "approve", "Read every answer, fine to send")).rejects.toBeInstanceOf(SodError); // the author cannot approve
     as("admin");
     await decide(q.pendingSend, "approve", "Read every answer, fine to send");
     expect(q.status).toBe("Complete");
-    expect(q.prog).toBe("28 / 144");
+    expect(q.prog).toBe("144 / 144");
     expect(JSON.stringify(answersOf(q))).toBe(seen);
   });
 });
