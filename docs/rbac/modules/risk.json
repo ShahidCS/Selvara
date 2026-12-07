@@ -59,7 +59,8 @@
         "validated rows",
         "new and update counts",
         "importer",
-        "approval id"
+        "approval id",
+        "version of each risk it updates, when staged"
       ],
       "ownedBy": "the importer"
     }
@@ -181,6 +182,7 @@
     "Accepting above 15: two people. A Company Admin records Board evidence; a different Company Admin or Owner (not the recorder, owner, last editor or submitter) verifies it. The database also refuses a vote by the requester or a forbidden person.",
     "Closing: Company Admin or Owner, never the last editor, never the owner when the risk has treatment actions, never with open actions.",
     "Import updates: staged until a Company Admin other than the importer approves (one approver, reason, 72 h). New-only files apply without approval.",
+    "Before deciding, the approver sees the import's changes row by row, computed by the server from the staged rows and the current register: for an updated risk each changed field's current and imported value (unchanged fields counted) and a flag when the risk changed after staging; for a new risk every imported value. Only an admin who could decide it, or its importer, can see them (owner decision 2026-12-06, item 5).",
     "Segregation uses the last editor only: someone who edited earlier but is no longer the last editor is not excluded.",
     "Approved risks do not lock: edits leave the review Approved. A score change re-checks an acceptance and withdraws it when the residual leaves the accepted band."
   ],
@@ -314,7 +316,11 @@
     },
     {
       "q": "Who approves risk acceptance and at what risk level?",
-      "a": "Residual 15 or less: the person recording it accepts (single person), within their role's limit: Risk Analyst up to Medium (10 or less), Owner and Company Admin up to High (15). The acceptance names them and their app role (\"Jane Doe, Company Admin\", GAP-034); the ladder title (Low = Risk owner, Medium = Department head, High = CISO) is shown only as what the band requires. Never the risk owner, last editor or submitter; not while Submitted; rationale required; expiry optional, at most 12 months, default 12 months. Residual above 15: only a Company Admin records it with Board evidence (BRD-YYYY-NN, decision date not in the future and at most 90 days old, Board of Directors or Board Risk Committee, minutes reference), reason of 20+ characters and an expiry of at most 12 months; it becomes effective only when a different Company Admin or Owner (not the recorder, owner, last editor or submitter) verifies it within 72 hours. Expiry (GAP-033): the sweep makes the risk Expired once (risk.acceptance.expired), tells the owner and adds a My Work item; it is then accepted again or reopened."
+      "a": "Residual 15 or less: the person recording it accepts (single person), within their role's limit: Risk Analyst up to Medium (10 or less), Owner and Company Admin up to High (15). The acceptance names them and their app role (\"Jane Doe, Company Admin\", GAP-034); the ladder title (Low = Risk owner, Medium = Department head, High = CISO) is shown only as what the band requires. \"Risk owner\" is an authority level, shown as \"Risk owner level (anyone with risk-owner authority except this risk's owner)\": the risk's own owner never accepts it (owner decision 2026-12-06). Never the risk owner, last editor or submitter; not while Submitted; rationale required; expiry optional, at most 12 months, default 12 months. Residual above 15: only a Company Admin records it with Board evidence (BRD-YYYY-NN, decision date not in the future and at most 90 days old, Board of Directors or Board Risk Committee, minutes reference), reason of 20+ characters and an expiry of at most 12 months; it becomes effective only when a different Company Admin or Owner (not the recorder, owner, last editor or submitter) verifies it within 72 hours. Expiry (GAP-033): the sweep makes the risk Expired once (risk.acceptance.expired), tells the owner and adds a My Work item; it is then accepted again or reopened."
+    },
+    {
+      "q": "What are the risk appetite and the Board threshold?",
+      "a": "Two separate limits, named apart on every screen and in every report (owner decision 2026-12-06; neither number changed). Risk appetite (watch level) is 11: an open risk whose current score is 11 or more is counted above appetite and needs treatment (the dashboard, Overview, Reports, the board pack and the posture brief use one count). The Board threshold is 15: \"Board approval needed above 15\" means a residual score of 15 or less can be accepted without the Board; above it the acceptance needs Board approval evidence verified by a second person."
     },
     {
       "q": "Who closes a risk?",
@@ -334,7 +340,11 @@
     },
     {
       "q": "What does the import accept and who may import?",
-      "a": "Company Admin, Owner and Risk Analyst. CSV or XLSX parsed in the browser (5 MB, 5,000 rows, 100 columns); the server re-validates each row: title required (500), category from the list (else Operational), treatment from the list (else Mitigate), scores clamped 1 to 5, id pattern, due date a real date 1900-2200, owner by exact unique member name whose role opens Risk or My Work (otherwise the owner is not set and the result and the audit entry count it, GAP-035), formula characters neutralised, status ignored (never closes or accepts). New ids apply at once as Open / Draft; any row that updates an existing id stages the whole file for a Company Admin other than the importer (reason, 72 h); the importer can withdraw."
+      "a": "Company Admin, Owner and Risk Analyst. CSV or XLSX parsed in the browser (5 MB, 5,000 rows, 100 columns); the file picker offers .xlsx and .csv only, and an old .xls file dropped on it is refused with a message; the server re-validates each row: title required (500), category from the list (else Operational), treatment from the list (else Mitigate), scores clamped 1 to 5, id pattern, due date a real date 1900-2200, owner by exact unique member name whose role opens Risk or My Work (otherwise the owner is not set and the result and the audit entry count it, GAP-035), formula characters neutralised, status ignored (never closes or accepts). New ids apply at once as Open / Draft; any row that updates an existing id stages the whole file for a Company Admin other than the importer (reason, 72 h); the importer can withdraw."
+    },
+    {
+      "q": "What does the approver of a staged import see?",
+      "a": "Review changes in Pending imports (GET ws/risk-imports/:id, 100 rows a page) shows the file name, who staged it and when, the expiry, the counts, and each row as approving would apply it: for an updated risk only the changed fields, each with its current and imported value, a count of the unchanged fields, and 'Changed since staging' with the current value when the risk's version differs from the one recorded at staging (a request staged before versions were kept says 'Not known'); for a new risk every imported value; closed risks and owners that cannot be set are noted. People are shown by name. Only an admin who could decide the request now (not its importer, pending, within 72 hours) or the importer can read it; others are refused and another company's request is not found. The read is not audited, like the other approval details; the decision is. Approving still applies the file as staged."
     }
   ],
   "demoDifferences": [
@@ -343,6 +353,7 @@
     "The demo close has no admin/owner role check (any editing role). Acceptance applies the same role limits as production (an analyst up to Medium; GAP-034).",
     "Demo snapshots use an FNV content hash in memory; production seals with SHA-256 and stores the frozen content.",
     "Demo import applies new rows in the browser and forbids the importer by name; production re-validates rows on the server.",
+    "Demo staged-import changes are computed in the browser by the same rules (importDiffBlock, importChanges); 'changed since staging' compares a fingerprint of each risk taken at staging, where production compares the record version.",
     "Demo risk owner is free text; production picks a member.",
     "The demonstration makes an acceptance past its date Expired when the data loads, with a history line but no audit entry or notice; production's sweep records risk.acceptance.expired and tells the owner (GAP-033).",
     "The owner path from My Work (Low batch 4b) works in the demonstration too (owner decision 2026-12-06), with the server's rules on the demo data and the action's owner matched by name."
@@ -1217,6 +1228,43 @@
       "extra": true
     },
     {
+      "action": "See a staged import's changes",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "C",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N"
+      },
+      "notes": {
+        "admin": "An admin who could decide the request now (not its importer, pending, within 72 hours), or its importer. Row by row: each changed field's current and imported value, the unchanged count, changed since staging; every value of a new risk; people by name. Not audited (like the other approval details); the decision is.",
+        "owner": "Only the importer, while pending.",
+        "analyst": "Only the importer, while pending."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/risk.ts",
+          "find": "\"GET ws/risk-imports/:id\": impDiff",
+          "what": "the diff route"
+        },
+        {
+          "file": "front-end/src/lib/riskImportDiff.ts",
+          "find": "export function importDiffBlock(",
+          "what": "a decider or the importer, deny by default"
+        },
+        {
+          "file": "front-end/tests/unit/riskImportDiff.test.ts",
+          "find": "refuses everyone else, deny by default, and another company's request is not found",
+          "what": "test"
+        }
+      ],
+      "extra": true
+    },
+    {
       "action": "Withdraw a staged import",
       "cells": {
         "super": "N",
@@ -1648,7 +1696,7 @@
       "evidence": [
         {
           "file": "front-end/src/server/ws/risk.ts",
-          "find": "const existing = new Set((await t.getMany<Risk>(\"risk\", rows.map((x) => x.id).filter(Boolean))).map((x) => x.id));",
+          "find": "const found = await t.getMany<Risk>(\"risk\", rows.map((x) => x.id).filter(Boolean));",
           "what": "the rows' own ids are looked up"
         },
         {

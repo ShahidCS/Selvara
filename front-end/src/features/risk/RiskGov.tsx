@@ -3,7 +3,8 @@ import { Chip, Empty, Icon } from "@/components/ui";
 import { useLayer } from "@/components/shell/LayerProvider";
 import { DATA } from "@/lib/data";
 import { wsLog } from "@/lib/audit";
-import { RISK_ENT, RISK_SNAPSHOTS, expiresSoon, liveAudits, riskCanApprove, riskFindR, riskOpen, sCur, sRes, snapshotSharedWith, todayIso } from "@/lib/risk";
+import { RISK_APPETITE, RISK_ENT, RISK_SNAPSHOTS, expiresSoon, liveAudits, riskCanApprove, riskFindR, riskOpen, sCur, sRes, snapshotSharedWith, todayIso } from "@/lib/risk";
+import { RISK_APPETITE_LABEL, RISK_BOARD_LABEL, riskAuthorityText } from "@/lib/rulesWs";
 import { askReason } from "@/components/kit/ReasonDialog";
 import { bumpData, useApp } from "@/lib/store";
 import { API_ON } from "@/lib/rbac";
@@ -35,7 +36,7 @@ export default function RiskGov() {
   const accs = DATA.risks.filter((r) => r.acceptance);
   /* production: the last review date is the newest one on the register, not today; the register owner is not recorded yet */
   const lastReviewed = API_ON ? DATA.risks.map((r) => String(r.reviewed || "")).sort().pop() || "—" : todayIso();
-  const meta: [string, string | number][] = [["Register", "Information Security Risk Register"], ["Method", "ISO/IEC 27005:2022"], ["Scale", "5 × 5 (likelihood × impact)"], ...(API_ON ? [] : [["Owner", "J. Avery, CISO"] as [string, string]]), ["Risks", DATA.risks.length], ["Open", DATA.risks.filter(riskOpen).length], ["Last reviewed", lastReviewed], ["Appetite", "Residual Medium or below"]];
+  const meta: [string, string | number][] = [["Register", "Information Security Risk Register"], ["Method", "ISO/IEC 27005:2022"], ["Scale", "5 × 5 (likelihood × impact)"], ...(API_ON ? [] : [["Owner", "J. Avery, CISO"] as [string, string]]), ["Risks", DATA.risks.length], ["Open", DATA.risks.filter(riskOpen).length], ["Last reviewed", lastReviewed], [RISK_APPETITE_LABEL, `${RISK_APPETITE}: an open risk at or above it needs treatment (target: residual Medium or below)`], ["Acceptance limit", `${RISK_BOARD_LABEL} (residual score)`]];
   return (
     <div className="rcaps">
       <section className="card"><div className="c-body"><h3 style={{ margin: "0 0 10px" }}>Register details</h3>
@@ -77,7 +78,7 @@ export default function RiskGov() {
           {accs.length ? accs.map((r) => (
             <button key={r.id} className="linkbtn" onClick={() => riskOpenDetail(r.id)} style={row}>
               <span style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}><span className="strong">{r.id} {r.title}</span>{r.status === "Expired" ? <RiskStatusChip s="Expired" /> : expiresSoon(r.acceptance.until) ? <Chip cls="warn" icon="clock">Expires &lt;60d</Chip> : <Chip cls="ok" icon="check">Valid</Chip>}</span>
-              <span style={{ fontSize: ".75rem", color: "var(--muted)" }}>By {r.acceptance.by}{r.acceptance.board ? " (Board approved " + r.acceptance.board.ref + ", " + r.acceptance.board.date + ")" : ""}{r.acceptance.required && !r.acceptance.board ? " · the rating requires " + r.acceptance.required : ""} · residual {sRes(r)} · {r.status === "Expired" ? "expired on" : "valid until"} {r.acceptance.until || "—"}</span>
+              <span style={{ fontSize: ".75rem", color: "var(--muted)" }}>By {r.acceptance.by}{r.acceptance.board ? " (Board approved " + r.acceptance.board.ref + ", " + r.acceptance.board.date + ")" : ""}{r.acceptance.required && !r.acceptance.board ? " · the rating requires " + riskAuthorityText(r.acceptance.required) : ""} · residual {sRes(r)} · {r.status === "Expired" ? "expired on" : "valid until"} {r.acceptance.until || "—"}</span>
             </button>
           )) : <Empty compact icon="risk" title="No accepted risks" />}
         </div></section>

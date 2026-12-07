@@ -15,7 +15,7 @@ import { checkPassword, POLICY } from "@/lib/credentials";
 import { IP_POLICY, LEVEL_LABEL, REPUTATION } from "@/lib/ipGuard";
 import { netCovers, trustedNetBlock, TRUSTED_NETS_MAX } from "@/lib/trustedNets";
 import { generateRecoveryCodes } from "@/lib/me";
-import { approvalBlock, normaliseName, INVITE_TTL_H, isAssignableRole, isPrivilegedRole, nameBlock, reasonBlock, ROLE_REQUEST_TTL_H, roleChangeBlock, secondAdminBlock } from "@/lib/rules";
+import { approvalBlock, normaliseName, INVITE_TTL_H, isAssignableRole, isPrivilegedRole, nameBlock, reasonBlock, ROLE_LABEL, ROLE_REQUEST_TTL_H, roleChangeBlock, secondAdminBlock } from "@/lib/rules";
 import { isEmail } from "@/lib/security";
 import { domainAllowed, parseJoinDomains } from "@/lib/emailDomains";
 import { resolveRetention, retentionChange } from "@/lib/retention";
@@ -689,7 +689,7 @@ const joinDecide = admin(async (d, r, { p: me, a, company }) => {
   const match = approve ? await findMatch(d, company.id, p.email) : null;
   const flagged = match ? `; matches a ${match.kind === "rejected" ? "request rejected" : "member removed"} on ${new Date(match.at).toISOString().slice(0, 10)}` : "";
   const done = await d.dir.decide(company.id, me.id, id, approve ? "Active" : "Removed", why, d.now(),
-    entry(d, r, actorOf(me, a), approve ? "team.join.approved" : "team.join.rejected", `${p.person} <${p.email}> as Employee; reason: ${why}${flagged}`));
+    entry(d, r, actorOf(me, a), approve ? "team.join.approved" : "team.join.rejected", `${p.person} <${p.email}> as Member; reason: ${why}${flagged}`));
   if (!done) return err(409, "That request has already been decided.");
   if (!approve) await recordMatch(d, company.id, p.email, "rejected", why);
   // A new person's account becomes usable with their first approval; a rejection leaves it unconfirmed (it still cannot sign in).
@@ -802,10 +802,10 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const HOUR = 3600_000;
 const inviteLink = (d: Deps, token: string) => `${d.site.origin}/login#invite=${token}`;
 /** With email configured, the invitation goes to the person and the link is not shown to the admin; otherwise (or if sending failed) the
- *  admin gets the link once, to send themselves, as before. */
+ *  admin gets the link once, to send themselves, as before. The email names the role by its display name (Member, not the id `employee`). */
 async function inviteOut(d: Deps, r: Req, c: { p: Profile; company: Company }, email: string, role: string, token: string, expiresAt: number) {
   const link = inviteLink(d, token);
-  const m = await sendMail(d, email, { t: "invite", company: c.company.name, role, link, expires: new Date(expiresAt).toISOString().slice(0, 16).replace("T", " ") + " UTC" }, { tenantId: c.company.id, actor: c.p.person, ip: r.ip });
+  const m = await sendMail(d, email, { t: "invite", company: c.company.name, role: ROLE_LABEL[role] ?? role, link, expires: new Date(expiresAt).toISOString().slice(0, 16).replace("T", " ") + " UTC" }, { tenantId: c.company.id, actor: c.p.person, ip: r.ip });
   // The link goes only by email (owner decision 2026-11-24; design ruling DA-09): it is never returned to the inviter's browser.
   return m.sent ? { emailed: true, email, expiresAt } : { emailed: false, mail: m.reason, expiresAt };
 }

@@ -72,7 +72,7 @@ export const TOURS: Tours = {
     steps: [
       { target: "main#content h1", title: "Your risk register", body: "Identify, score and treat your company's information security risks. Each risk is scored three times: inherent, current and residual." },
       { target: '[data-tour="risk-tabs"]', title: "Five sections", body: "Dashboard shows exposure, Register lists every risk, Scoring Criteria sets the scales, Interested Parties records stakeholders, and Governance holds acceptances and register snapshots." },
-      { target: '[data-tour="risk-dash"] .kpi-strip', title: "Risk summary", body: "Open risks, those above appetite, those awaiting approval, valid acceptances and open risks with no control mapped." },
+      { target: '[data-tour="risk-dash"] .kpi-strip', title: "Risk summary", body: "Open risks, those above the risk appetite (watch level), those awaiting approval, valid acceptances and open risks with no control mapped." },
       { target: '[data-tour="risk-heatmap"]', title: "Heat map", body: "Switch between inherent, current and residual ratings. Click a cell to open the register filtered to the risks in it." },
       { target: '[data-tour="risk-treatment"]', title: "Treatment plan", body: "Open treatments by earliest action due date. Click a row to open that risk in the register." },
       { target: '[data-tour="risk-filters"]', title: "Search and filter", body: "Search by ID, title or team, filter by rating, status, category, team or jurisdiction, or show only the risks you own." },

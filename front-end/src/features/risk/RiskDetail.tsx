@@ -20,7 +20,7 @@ import { useUnsavedGuard } from "@/hooks/useUnsavedGuard";
 import { bumpData, setModState, useApp, useData } from "@/lib/store";
 import { SOD, getActor, hasRole, isMe, sodReason } from "@/lib/sod";
 import { ROLE_LABEL } from "@/lib/rules";
-import { RISK_EXPIRED_SUBMIT } from "@/lib/rulesWs";
+import { RISK_BOARD_LABEL, RISK_EXPIRED_SUBMIT, riskAuthorityText } from "@/lib/rulesWs";
 import { BOARD_BODIES, riskNeedsBoard } from "@/lib/riskBoard";
 import { safeFileName } from "@/lib/security";
 import { useOpenControl } from "@/features/controls";
@@ -53,7 +53,7 @@ function AcceptForm({ id, needAuth, scRes, block, onDone }: { id: string; needAu
     <div style={{ display: "flex", flexDirection: "column", gap: 8, border: "1px solid var(--line)", borderRadius: 12, padding: 12 }}>
       {board ? (
         <>
-          <div style={{ fontSize: ".78125rem", color: "var(--warn-ink)", fontWeight: 600 }}>Residual {scRes} is above {SOD.RISK_BOARD_THRESHOLD}. The Board must have approved this acceptance. Enter the evidence; a second person verifies it before the acceptance takes effect.</div>
+          <div style={{ fontSize: ".78125rem", color: "var(--warn-ink)", fontWeight: 600 }}>{RISK_BOARD_LABEL}, and this residual is {scRes}. The Board must have approved this acceptance. Enter the evidence; a second person verifies it before the acceptance takes effect.</div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <label className="field" style={{ flex: "1 1 150px", margin: 0 }}><span className="flab">Board decision reference</span><input className="input" id="rk-bd-ref" maxLength={20} placeholder="BRD-2026-04" disabled={off} value={ref} onChange={(e) => setRef(e.target.value)} /></label>
             <label className="field" style={{ flex: "1 1 140px", margin: 0 }}><span className="flab">Decision date</span><input className="input" type="date" id="rk-bd-date" disabled={off} value={date} onChange={(e) => setDate(e.target.value)} /></label>
@@ -68,7 +68,7 @@ function AcceptForm({ id, needAuth, scRes, block, onDone }: { id: string; needAu
       ) : (
         <dl id="rk-acc-auth" style={{ margin: 0, display: "grid", gridTemplateColumns: "max-content 1fr", gap: "2px 12px", fontSize: ".8125rem" }}>
           <dt style={{ color: "var(--muted)" }}>Accepted by</dt><dd style={{ margin: 0 }} className="strong">{recorderLabel()}</dd>
-          <dt style={{ color: "var(--muted)" }}>This rating requires</dt><dd style={{ margin: 0 }}>{needAuth}</dd>
+          <dt style={{ color: "var(--muted)" }}>This rating requires</dt><dd style={{ margin: 0 }}>{riskAuthorityText(needAuth)}</dd>
         </dl>
       )}
       <label className="field" style={{ flex: "0 0 auto", margin: 0, maxWidth: 220 }}><span className="flab">Valid until (max 12 months)</span><input className="input" type="date" id="rk-acc-until" disabled={off} value={until} onChange={(e) => setUntil(e.target.value)} /></label>
@@ -249,7 +249,7 @@ export default function RiskDetail({ id }: { id: string }) {
         {expired ? <div role="status" data-testid="risk-acceptance-expired" style={{ display: "flex", gap: 6, alignItems: "flex-start", color: "var(--warn-ink)", fontSize: ".8125rem", fontWeight: 600 }}><Icon name="alert" />This acceptance expired on {exp}. The risk counts as open again: accept it again or reopen it.</div> : null}
         <div style={{ background: expired ? "var(--surface-2)" : "var(--accent-weak)", borderRadius: 12, padding: 12, fontSize: ".8125rem" }}>
           <div className="strong">{expired ? "Was accepted by " : "Accepted by "}{r.acceptance.by}{bd ? <> <Chip cls="ok" icon="check">Board approved · {bd.ref} · {bd.date}</Chip></> : null}</div>
-          {r.acceptance.required && !bd ? <div>The rating required: {r.acceptance.required}</div> : null}
+          {r.acceptance.required && !bd ? <div>The rating required: {riskAuthorityText(r.acceptance.required)}</div> : null}
           {bd ? <div>{bd.body} · minutes: {bd.minutes}{bd.verifiedBy ? " · evidence verified by " + bd.verifiedBy : ""}</div> : null}
           <div>Rationale: {r.acceptance.note}</div>
           {r.acceptance.comp ? <div>Compensating controls: {r.acceptance.comp}</div> : null}
@@ -267,8 +267,8 @@ export default function RiskDetail({ id }: { id: string }) {
     acceptBlock = (
       <>
         <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>Residual is <strong>{resBand} ({scRes})</strong>. {riskNeedsBoard(scRes)
-          ? <>Above {SOD.RISK_BOARD_THRESHOLD}: <strong>Board approval evidence is required</strong> and a second person must verify it.</>
-          : <>Lowest authority that can accept: <strong>{needAuth}</strong>. Up to {SOD.RISK_BOARD_THRESHOLD} no Board approval is needed.</>} Acceptance lasts at most 12 months.</div>
+          ? <>{RISK_BOARD_LABEL}: <strong>Board approval evidence is required</strong> and a second person must verify it.</>
+          : <>Lowest authority that can accept: <strong>{riskAuthorityText(needAuth)}</strong>. {RISK_BOARD_LABEL}; this residual is within it.</>} Whoever owns, last edited or submitted this risk cannot accept it. Acceptance lasts at most 12 months.</div>
         {r.invalidatedAcceptance ? <div style={{ fontSize: ".75rem", color: "var(--warn-ink)" }}>Previous acceptance was withdrawn on {r.invalidatedAcceptance.invalidatedAt}: {r.invalidatedAcceptance.invalidatedReason}.</div> : null}
         <AcceptForm key={id + ":" + needAuth + ":" + riskNeedsBoard(scRes)} id={r.id} needAuth={needAuth} scRes={scRes} block={accBlock} onDone={bumpData} />
       </>

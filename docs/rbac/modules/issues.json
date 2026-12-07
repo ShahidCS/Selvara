@@ -1049,9 +1049,9 @@
     },
     {
       "id": "GAP-028",
-      "title": "Employees can own issues and treatment actions they cannot update",
+      "title": "Members can own issues and treatment actions they cannot update",
       "category": "UI/API mismatch",
-      "description": "Before this fix: Owners may be any member whose role opens My Work, which includes Employees, but Employees cannot open Issues or Risk, so they can neither update nor propose closure of what they own.",
+      "description": "Before this fix: Owners may be any member whose role opens My Work, which includes Members, but Members cannot open Issues or Risk, so they can neither update nor propose closure of what they own.",
       "evidence": [
         {
           "file": "front-end/src/server/ws/risk.ts",

@@ -16,7 +16,7 @@ export const isCompanyRole = (r: unknown): r is CompanyRole => typeof r === "str
 /** Roles a company admin may grant or invite to (the Trust Center visitor is not a team role). */
 export const ASSIGNABLE_ROLES = ["admin", "owner", "analyst", "employee", "auditor", "vendor"] as const;
 export const isAssignableRole = (r: unknown): boolean => typeof r === "string" && (ASSIGNABLE_ROLES as readonly string[]).includes(r);
-export const ROLE_LABEL: Record<string, string> = { admin: "Company Admin", owner: "Control, Policy and Risk Owner", analyst: "Risk Analyst", employee: "Employee", auditor: "External Auditor", vendor: "Vendor Contact", viewer: "Trust Center Visitor" };
+export const ROLE_LABEL: Record<string, string> = { admin: "Company Admin", owner: "Control, Policy and Risk Owner", analyst: "Risk Analyst", employee: "Member", auditor: "External Auditor", vendor: "Vendor Contact", viewer: "Trust Center Visitor" };
 /** Admin, owner and super roles need a second admin to be granted (SOD_MATRIX section 3, Team). Works for role ids and role names. */
 export const isPrivilegedRole = (role: string): boolean => /admin|owner|super/i.test(role);
 

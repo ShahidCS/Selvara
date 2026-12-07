@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { FRAMEWORK_REQS, DATA } from "@/lib/data";
-import { fwEdits, fwBand, fwScore, fwReadiness, fwReqControls, reqCtrl, reqStatus, seedReqCtrl, fwLegend } from "@/lib/frameworks";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { FW_BANDS, fwEdits, fwBand, fwBandLabel, fwBandOf, fwScore, fwReadiness, fwReqControls, readinessRows, reqCtrl, reqStatus, seedReqCtrl, fwLegend } from "@/lib/frameworks";
 
 const FW = "iso27001";
 const reqs = () => FRAMEWORK_REQS[FW].r.map((r) => r[0]);
@@ -75,14 +77,35 @@ describe("fwScore", () => {
   });
 });
 
-describe("fwBand", () => {
-  it("bands at 80 / 65 / 50", () => {
-    expect(fwBand(80)).toBe("var(--ok-ink)");
-    expect(fwBand(79)).toBe("var(--warn-ink)");
-    expect(fwBand(65)).toBe("var(--warn-ink)");
-    expect(fwBand(64)).toBe("var(--high-ink)");
-    expect(fwBand(50)).toBe("var(--high-ink)");
+describe("compliance status bands (owner decision 2026-12-06: 85 / 75 / 65 / 50)", () => {
+  it("labels every edge of the five bands", () => {
+    const at = (p: number) => fwBandLabel(p);
+    expect([100, 85].map(at)).toEqual(["Compliant", "Compliant"]);
+    expect([84, 84.9, 75].map(at)).toEqual(["Largely compliant", "Largely compliant", "Largely compliant"]);
+    expect([74, 65].map(at)).toEqual(["Partially compliant", "Partially compliant"]);
+    expect([64, 50].map(at)).toEqual(["Non-compliant", "Non-compliant"]);
+    expect([49, 0, -1].map(at)).toEqual(["Critically non-compliant", "Critically non-compliant", "Critically non-compliant"]);
+  });
+  it("colours with the status tokens only, never a hex value, and pairs each colour with a label and an icon", () => {
+    expect(fwBand(85)).toBe("var(--ok-ink)"); expect(fwBand(75)).toBe("var(--ok-ink)"); // both satisfactory: same ink, different label
+    expect(fwBand(74)).toBe("var(--warn-ink)"); expect(fwBand(65)).toBe("var(--warn-ink)");
+    expect(fwBand(64)).toBe("var(--high-ink)"); expect(fwBand(50)).toBe("var(--high-ink)");
     expect(fwBand(49)).toBe("var(--bad-ink)");
+    expect(FW_BANDS.map((b) => b.min)).toEqual([85, 75, 65, 50, 0]);
+    for (const b of FW_BANDS) { expect(b.ink).toMatch(/^var\(--[a-z-]+\)$/); expect(b.label).toBeTruthy(); expect(b.icon).toBeTruthy(); }
+    expect(new Set(FW_BANDS.map((b) => b.icon + b.label)).size).toBe(5);
+    expect(fwBandOf(80)).toMatchObject({ label: "Largely compliant", tone: "ok", chip: "ok", icon: "check" });
+  });
+  it("is the only copy of the cut-offs: no module keeps its own 80 / 65 / 50 compliance bands", () => {
+    for (const f of ["features/frameworks/FwSegsBar.tsx", "features/frameworks/FrameworksModule.tsx", "features/frameworks/FwDetail.tsx", "features/overview/OverviewModule.tsx", "features/reports/ReportsModule.tsx"]) {
+      const t = readFileSync(resolve(__dirname, "../../src", f), "utf8");
+      expect(t, f).not.toMatch(/readinessTone|>= ?80 \?|>= ?65 \?/);
+    }
+  });
+  it("readiness rows take their tone and status from the band; a framework with nothing assessed has none", () => {
+    const rows = readinessRows(DATA.frameworks);
+    for (const r of rows.filter((x) => x.assessed)) expect(r).toMatchObject({ tone: fwBandOf(r.value).tone, status: { label: fwBandLabel(r.value), icon: fwBandOf(r.value).icon } });
+    for (const r of rows.filter((x) => !x.assessed)) expect(r).toMatchObject({ tone: "muted", status: undefined });
   });
 });
 
