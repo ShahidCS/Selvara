@@ -27,6 +27,9 @@ import { PolicyWindow } from "./PolicyWindow";
 
 const VIEWS: [string, string][] = [["members", "Members"], ["settings", "Review cycles & SLAs"], ["gates", "Approvers & baseline"], ["perms", "Permissions"], ["exports", "Export permissions"], ["vendors", "Vendor rules"], ["policies", "Policy approvals"], ["rules", "Automation rules"], ["retention", "Data retention"]];
 
+/** Guided-tour hooks on the tabs the tour points at (data/tours/ws-settings.ts). */
+const TAB_TOUR: Record<string, string> = { vendors: "team-vendor-rules", policies: "team-policy-window" };
+
 /** `/ws/team` shows the tab selected here (`/ws/team/<tab>` opens that tab); `/ws/team/invite` is a form page. */
 export default function TeamModule() {
   const { param } = useRoute();
@@ -67,7 +70,7 @@ function TeamTabs() {
   return (
     <Page mod="team" acts={view === "members" && manage ? <button className="btn btn-primary" data-tour="team-invite" onClick={() => go("/ws/team/invite")}><Icon name="plus" />Invite member</button> : undefined}>
       <div className="card">
-        <div className="c-head" style={{ padding: "0 8px" }}><div className="tabs" role="tablist" aria-label="Team and rules" data-tour="team-views">{VIEWS.map((x) => <button key={x[0]} className="tab" role="tab" aria-selected={view === x[0]} onClick={() => setV(x[0])}>{x[1]}</button>)}</div></div>
+        <div className="c-head" style={{ padding: "0 8px" }}><div className="tabs" role="tablist" aria-label="Team and rules" data-tour="team-views">{VIEWS.map((x) => <button key={x[0]} className="tab" role="tab" data-tour={TAB_TOUR[x[0]]} aria-selected={view === x[0]} onClick={() => setV(x[0])}>{x[1]}</button>)}</div></div>
         <div className={`c-body ${flush ? "flush" : ""} scroll`} style={flush ? { padding: 0 } : undefined} id="teamBody" data-tour="team-body">
           {view === "members" ? (
             <>

@@ -38,7 +38,7 @@ export function ProfileSection() {
   if (!view) return <SignedOut />;
   return (
     <CardGrid cols={2} label="Profile">
-      <section className="card" aria-labelledby="ya-me"><div className="c-head"><h2 id="ya-me">Your profile</h2></div>
+      <section className="card" aria-labelledby="ya-me" data-tour="account-profile"><div className="c-head"><h2 id="ya-me">Your profile</h2></div>
         <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <Facts items={[["Display name", view.person], ["Email", <span key="e" className="num">{view.email}</span>], ["Role", roleOf(role).name], ["Company", company?.name ?? null]]} />
           {/* WS1: there is no server route to change a display name: it appears on approvals, records and the audit log, so it stays read only here */}
@@ -78,7 +78,7 @@ export function SecuritySection() {
           {w?.failedSince ? <div><Chip cls="warn" icon="alert">{w.failedSince} failed attempt{w.failedSince === 1 ? "" : "s"} before this sign-in</Chip></div> : null}
         </div>
       </section>
-      <section className="card" aria-labelledby="ya-mfa"><div className="c-head"><h2 id="ya-mfa">Two-step verification</h2>{view.authenticators.length ? <div className="r"><span className="tag num">{view.authenticators.length} of {view.authenticatorsMax}</span></div> : null}</div>
+      <section className="card" aria-labelledby="ya-mfa" data-tour="account-mfa"><div className="c-head"><h2 id="ya-mfa">Two-step verification</h2>{view.authenticators.length ? <div className="r"><span className="tag num">{view.authenticators.length} of {view.authenticatorsMax}</span></div> : null}</div>
         <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 10, fontSize: ".8125rem" }}>
           {view.demo ? <p style={{ margin: 0 }}>Demo accounts have no authenticator: the second step shows its code on screen.</p> : <>
             {view.passkeyRequired ? <p style={{ margin: 0 }}>Your passkey is your second step. You can also add an authenticator app: its code is then asked for after the passkey, as an extra step.</p> : null}
@@ -108,7 +108,7 @@ export function SecuritySection() {
         </div>
       </section>
 
-      <section className="card" aria-labelledby="ya-sess"><div className="c-head"><h2 id="ya-sess">Active sessions</h2><div className="r"><span className="tag num">{view.sessions.length}</span></div></div>
+      <section className="card" aria-labelledby="ya-sess" data-tour="account-sessions"><div className="c-head"><h2 id="ya-sess">Active sessions</h2><div className="r"><span className="tag num">{view.sessions.length}</span></div></div>
         <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <ul style={{ listStyle: "none", margin: 0, padding: 0 }} aria-label="Active sessions">
             {view.sessions.map((x) => (
@@ -136,7 +136,7 @@ export function SecuritySection() {
 
       {view.demo ? null : <ChangePassword />}
 
-      <section className="card span-all" aria-labelledby="ya-act"><div className="c-head"><h2 id="ya-act">Security activity</h2></div>
+      <section className="card span-all" aria-labelledby="ya-act" data-tour="account-activity"><div className="c-head"><h2 id="ya-act">Security activity</h2></div>
         <div className="c-body">
           {view.notices.length ? (
             <ul style={{ listStyle: "none", margin: 0, padding: 0 }} aria-label="Security activity">
@@ -157,7 +157,7 @@ function GuidedTours() {
   const pick = async (f: TourFreq) => { await setTourFreq(f); L.toast(`Guided tours: ${TOUR_FREQ_LABEL[f]}`); };
   const again = async () => { await resetTourProgress(); L.toast("Every tour will start again the next time you open its page"); };
   return (
-    <section className="card" id="tours" aria-labelledby="ya-tours"><div className="c-head"><h2 id="ya-tours">Guided tours</h2></div>
+    <section className="card" id="tours" aria-labelledby="ya-tours" data-tour="account-tours"><div className="c-head"><h2 id="ya-tours">Guided tours</h2></div>
       <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         <p className="field help" style={{ margin: 0 }}>A short walkthrough of a page, in bubbles you move through with Next or skip. Choose when a page&apos;s tour starts by itself. You can always play it again from Help (the question mark at the top), Take the tour of this page.</p>
         <Segmented<TourFreq> label="Start tours" value={prefs.freq} onChange={(f) => void pick(f)} options={(["first", "updates", "off"] as const).map((f) => ({ value: f, label: TOUR_FREQ_LABEL[f] }))} />
@@ -175,7 +175,7 @@ function MyTimeZone() {
     try { await setMyZone(tz); L.toast(tz ? `Your time zone: ${tz.replace(/_/g, " ")}` : "Your time zone cleared"); } catch (e) { L.toast(msg(e, "Could not change your time zone"), false); }
   };
   return (
-    <section className="card" id="time-zone" aria-labelledby="ya-tz"><div className="c-head"><h2 id="ya-tz">Time zone</h2></div>
+    <section className="card" id="time-zone" aria-labelledby="ya-tz" data-tour="account-timezone"><div className="c-head"><h2 id="ya-tz">Time zone</h2></div>
       <div className="c-body" data-testid="my-time-zone">
         <p className="field help" style={{ margin: "0 0 8px" }}>Times are shown in this zone, with its name. {src === "user" ? "You chose it." : src === "company" ? "Now: your company's default." : "Now: this browser's zone (your company has no default)."}</p>
         <ZonePicker id="my-tz" label="Your time zone" value={prefs.user} none={prefs.company ? `Company default (${prefs.company.replace(/_/g, " ")})` : "This browser's zone"} fallback={prefs.company ?? browserZone()} onSave={save} />
@@ -246,7 +246,7 @@ function Passkeys({ view }: { view: auth.AccountView }) {
   const add = () => L.openModal("Add a passkey", (close) => <ConfirmThen close={close} label="Add a passkey" run={async () => { await auth.addPasskey(); bumpData(); L.toast("Passkey added"); }} />);
   const remove = (id: string, label: string) => L.openModal("Remove passkey", (close) => <><p style={{ margin: "0 0 10px" }}>Passkey <strong>{label}</strong> no longer signs you in once it is removed.</p><ConfirmThen close={close} label="Remove passkey" danger run={async () => { await auth.removePasskey(id); bumpData(); L.toast("Passkey removed"); }} /></>);
   return (
-    <section className="card" aria-labelledby="ya-pk"><div className="c-head"><h2 id="ya-pk">Passkeys</h2>{view.passkeyRequired ? <div className="r">{view.passkeys.length ? <span className="tag">Required for your role</span> : <Chip cls="warn" icon="alert">Required, none added</Chip>}</div> : null}</div>
+    <section className="card" aria-labelledby="ya-pk" data-tour="account-passkeys"><div className="c-head"><h2 id="ya-pk">Passkeys</h2>{view.passkeyRequired ? <div className="r">{view.passkeys.length ? <span className="tag">Required for your role</span> : <Chip cls="warn" icon="alert">Required, none added</Chip>}</div> : null}</div>
       <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: ".8125rem" }}>
         {view.passkeyRequired ? null : <p style={{ margin: 0 }}>{PASSKEY_OPTIONAL}</p>}
         {view.passkeys.length ? (

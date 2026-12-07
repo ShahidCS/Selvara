@@ -40,9 +40,9 @@ function HelpHome() {
   const [q, setQ] = useState("");
   const hits = useMemo(() => searchArticles(q), [q]);
   return (
-    <Page mod="help" acts={staff ? undefined : <><button className="btn btn-secondary" onClick={() => go("/help/questions")}><Icon name="message" />My questions</button><button className="btn btn-primary" onClick={() => go("/help/ask")}><Icon name="plus" />Ask a question</button></>}>
+    <Page mod="help" acts={staff ? undefined : <><button className="btn btn-secondary" data-tour="help-questions" onClick={() => go("/help/questions")}><Icon name="message" />My questions</button><button className="btn btn-primary" onClick={() => go("/help/ask")}><Icon name="plus" />Ask a question</button></>}>
       <div className="scroll" style={{ overflow: "auto" }}>
-        <div className="help-search" role="search">
+        <div className="help-search" role="search" data-tour="help-search">
           <label htmlFor="help-q" className="vh">Search the Help centre</label>
           <Icon name="search" />
           <input id="help-q" className="input" type="search" maxLength={100} placeholder="Search guides, for example “accept a risk” or “pause agents”" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -55,7 +55,7 @@ function HelpHome() {
             </div>
           </section>
         ) : (
-          <div className="help-topics">
+          <div className="help-topics" data-tour="help-topics">
             {svc.HELP_TOPICS.filter(([k]) => HELP_ARTICLES.some((a) => a.topic === k)).map(([k, name]) => (
               <section key={k} className="card" aria-labelledby={`ht-${k}`}>
                 <div className="c-head"><h2 id={`ht-${k}`} className="cal-h">{name}</h2></div>
@@ -65,7 +65,7 @@ function HelpHome() {
           </div>
         )}
         {staff ? <p className="cell-sub" style={{ marginTop: 14 }}>Questions from companies are answered in the Admin Console, under Customers, Support questions.</p> : (
-          <section className="panel-soft help-ask-cta" aria-labelledby="help-cta-h" style={{ marginTop: 14 }}>
+          <section className="panel-soft help-ask-cta" aria-labelledby="help-cta-h" data-tour="help-ask" style={{ marginTop: 14 }}>
             <div><h2 id="help-cta-h" className="cal-h">Can&apos;t find what you need?</h2><p className="cell-sub" style={{ margin: "2px 0 0" }}>Ask Selvara support. Only support staff see your question; the answer appears under My questions.</p></div>
             <button className="btn btn-decide" onClick={() => go("/help/ask")}>Ask a question</button>
           </section>
