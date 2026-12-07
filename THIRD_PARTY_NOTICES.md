@@ -25,7 +25,7 @@ project does not use (no `next/image`). They are not modified, are dynamically l
 sharp or libvips file or reference appears in what is shipped. Licence and source: https://github.com/lovell/sharp and
 https://github.com/libvips/libvips.
 
-## Production dependencies (101)
+## Production dependencies (100)
 
 | Package | Version | Licence | Optional |
 |---|---|---|---|
@@ -57,18 +57,18 @@ https://github.com/libvips/libvips.
 | @img/sharp-win32-arm64 | 0.35.5 | Apache-2.0 AND LGPL-3.0-or-later | yes |
 | @img/sharp-win32-ia32 | 0.35.5 | Apache-2.0 AND LGPL-3.0-or-later | yes |
 | @img/sharp-win32-x64 | 0.35.5 | Apache-2.0 AND LGPL-3.0-or-later | yes |
-| @napi-rs/canvas | 0.1.100 | MIT | yes |
-| @napi-rs/canvas-android-arm64 | 0.1.100 | MIT | yes |
-| @napi-rs/canvas-darwin-arm64 | 0.1.100 | MIT | yes |
-| @napi-rs/canvas-darwin-x64 | 0.1.100 | MIT | yes |
-| @napi-rs/canvas-linux-arm-gnueabihf | 0.1.100 | MIT | yes |
-| @napi-rs/canvas-linux-arm64-gnu | 0.1.100 | MIT | yes |
-| @napi-rs/canvas-linux-arm64-musl | 0.1.100 | MIT | yes |
-| @napi-rs/canvas-linux-riscv64-gnu | 0.1.100 | MIT | yes |
-| @napi-rs/canvas-linux-x64-gnu | 0.1.100 | MIT | yes |
-| @napi-rs/canvas-linux-x64-musl | 0.1.100 | MIT | yes |
-| @napi-rs/canvas-win32-arm64-msvc | 0.1.100 | MIT | yes |
-| @napi-rs/canvas-win32-x64-msvc | 0.1.100 | MIT | yes |
+| @napi-rs/canvas | 1.2.1 | MIT | yes |
+| @napi-rs/canvas-android-arm64 | 1.2.1 | MIT | yes |
+| @napi-rs/canvas-darwin-arm64 | 1.2.1 | MIT | yes |
+| @napi-rs/canvas-darwin-x64 | 1.2.1 | MIT | yes |
+| @napi-rs/canvas-linux-arm-gnueabihf | 1.2.1 | MIT | yes |
+| @napi-rs/canvas-linux-arm64-gnu | 1.2.1 | MIT | yes |
+| @napi-rs/canvas-linux-arm64-musl | 1.2.1 | MIT | yes |
+| @napi-rs/canvas-linux-riscv64-gnu | 1.2.1 | MIT | yes |
+| @napi-rs/canvas-linux-x64-gnu | 1.2.1 | MIT | yes |
+| @napi-rs/canvas-linux-x64-musl | 1.2.1 | MIT | yes |
+| @napi-rs/canvas-win32-arm64-msvc | 1.2.1 | MIT | yes |
+| @napi-rs/canvas-win32-x64-msvc | 1.2.1 | MIT | yes |
 | @next/env | 16.4.6 | MIT |  |
 | @next/swc-darwin-arm64 | 16.4.6 | MIT | yes |
 | @next/swc-darwin-x64 | 16.4.6 | MIT | yes |
@@ -95,8 +95,7 @@ https://github.com/libvips/libvips.
 | jpeg-js | 0.4.4 | BSD-3-Clause |  |
 | nanoid | 3.3.20 | MIT |  |
 | next | 16.4.6 | MIT |  |
-| node-readable-to-web-readable-stream | 0.4.2 | MIT | yes |
-| pdfjs-dist | 5.5.207 | Apache-2.0 |  |
+| pdfjs-dist | 6.5.438 | Apache-2.0 |  |
 | pg | 8.23.1 | MIT |  |
 | pg-cloudflare | 1.4.1 | MIT | yes |
 | pg-connection-string | 2.14.1 | MIT |  |
