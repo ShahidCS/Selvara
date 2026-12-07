@@ -38,8 +38,9 @@
      requester does (in scope only, no member ids), is told on submission, return, acceptance, Overdue, reassignment and cancellation, may
      withdraw themselves with a reason (the due date stays), and never reassigns, cancels or reviews. Other requesters are still refused.
    - Engagement-level requests (owner decision B): tied to an audit engagement instead of a control or requirement, with a title ("Q3 board
-     minutes"). The engagement's external auditor while it is live (another engagement: 404; none live: 403), or a company admin or owner for
-     any engagement not yet complete. One open request per assignee, engagement and title. What the assignee submits is shared with the
+     minutes"). An external auditor assigned to the engagement (its lead or another, owner decision 2026-12-06) while it is live (another
+     engagement: 404; none live: 403), or a company admin or owner for any engagement not yet complete. One open request per assignee,
+     engagement and title. What the assignee submits is shared with the
      engagement (audit.shared.added, as management shares it). An auditor's has no control owner, so a company admin assigns its reviewer.
      When the engagement is no longer live, the auditor loses sight of it; it stays for the assignee and company admins, who may cancel it.
    - Added by a company admin (follow-up 3): a Company Admin (only; not an Owner) adds an External Auditor of the company to an open request as a
@@ -71,7 +72,7 @@ import { acceptUpload, uploadLimitMb } from "../upload";
 import type { FileSurfaceDef } from "../files/routes";
 import { invalid, missing, ok, refuse, str, sweepDue, txt, wsRoute, type WsHelpers } from "./common";
 import { LIB_FRAMEWORKS, LIB_REQS } from "./catalogue";
-import { addShared, assertNotFrozen, auditorScope, auditorScopeOf, engagementLive, live, withoutMemberIds, type Audit, type AuditorScope } from "./audits";
+import { addShared, assertNotFrozen, assignedIds, auditorScope, auditorScopeOf, engagementLive, live, withoutMemberIds, type Audit, type AuditorScope } from "./audits";
 import { companyZoneIn } from "./timezone";
 import { isoUtc, WsConflict, WsRefused, type Actor, type WsTx } from "./store";
 import type { Attachment, Evidence } from "./evidence";
@@ -137,7 +138,7 @@ async function liveEngagementIds(t: WsTx): Promise<Set<string>> {
  *  company admins receive members). Whether a request is inside an auditor's scope is checked when they are added. */
 async function eligibleAuditorsIn(t: WsTx, people: Map<string, Person>) {
   const today = isoDayOf(t.now);
-  const withLive = new Set((await t.list<Audit>("audit")).filter((r) => live(r.data, today, t.now)).map((r) => r.data.access.auditorId).filter((v): v is string => !!v));
+  const withLive = new Set((await t.list<Audit>("audit")).filter((r) => live(r.data, today, t.now)).flatMap((r) => assignedIds(r.data))); // the lead and every assigned auditor
   return [...people.values()].filter((p) => p.role === "auditor" && withLive.has(p.id)).map((p) => ({ id: p.id, name: p.name })).sort((a, b) => a.name.localeCompare(b.name));
 }
 /** The requester's page of the request (under Evidence for an external auditor). */

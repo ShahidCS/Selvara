@@ -10,6 +10,7 @@ import { clampText } from "@/lib/security";
 import { getActor } from "@/lib/sod";
 import * as svc from "@/services/audits";
 import { attempt } from "./util";
+import { askReason } from "@/components/kit/ReasonDialog";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const Req = () => <span style={{ color: "var(--bad-ink)" }}>*</span>;
@@ -98,5 +99,13 @@ export const openRejectFinding = (L: LayerApi, id: string, fid: string) => { con
 /** GAP-024: ends the auditor's access now without completing the engagement. */
 export const openRevokeAccess = (L: LayerApi, id: string, auditor: string) => L.openModal("Revoke auditor access",
   <TextForm L={L} intro={<>Ends <strong>{auditor || "the external auditor"}</strong>&rsquo;s access to this engagement now. The engagement is not completed: drafted findings and open requests stay for you to decide, and you can grant access again later.</>} label="Reason for revoking access" confirm="Revoke access" min={10} help="The auditor is told that their access ended. The reason is recorded in the audit log." run={async (v) => { await svc.revokeAuditorAccess(id, v.text); return "Auditor access revoked; the engagement stays open"; }} />);
+/** Owner decision 2026-12-06 (item 8): assigns another auditor to the engagement, inside its access window. */
+export const openAssignAuditor = (L: LayerApi, id: string, name: string, candidates: { id: string; name: string }[]) => askReason(L, { title: "Assign auditor", label: "", confirm: "Assign auditor",
+  select: candidates, selectLabel: "External auditor",
+  intro: <p style={{ margin: 0 }}>For <strong>{name}</strong>. The auditor shares the lead&apos;s access window: they see this engagement and what is shared with it, raise information and evidence requests and draft findings. Only the lead closes requests and generates the report.</p>,
+  run: async (_t, who) => { await svc.assignAuditor(id, who); return `${candidates.find((c) => c.id === who)?.name ?? "Auditor"} assigned to ${name}`; } });
+/** Removes one assigned auditor, with a reason; the lead and the others keep their access. */
+export const openRemoveAuditor = (L: LayerApi, id: string, who: string, auditor: string) => L.openModal("Remove auditor",
+  <TextForm L={L} intro={<>Ends <strong>{auditor}</strong>&rsquo;s access to this engagement now. The lead and the other assigned auditors keep theirs.</>} label="Reason for removing the auditor" confirm="Remove auditor" min={10} help="The auditor is told that their access ended. The reason is recorded in the audit log." run={async (v) => { await svc.removeAssignedAuditor(id, who, v.text); return `${auditor} removed from the engagement`; }} />);
 export const openEndAccess = (L: LayerApi, id: string, needReason: boolean) => L.openModal("Complete & end auditor access",
   <TextForm L={L} label={needReason ? "Reason for closing with open findings or outstanding requests" : "Closing note (optional)"} confirm="Complete engagement" min={needReason ? 10 : 0} help={API_ON ? "Completes the engagement, locks it and ends the auditor's access to it. Recorded in the audit log." : "Completes the engagement, locks it and revokes the external auditor's read access. Recorded in the audit log."} run={async (v) => { await svc.endAuditorAccess(id, v.text); return "Auditor access ended; audit completed"; }} />);

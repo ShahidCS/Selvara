@@ -112,7 +112,7 @@ export async function offboardRecords(t: WsTx, p: { id: string; name: string }, 
   });
   let returned = 0;
   await t.scan<Policy>("policy", { ownerId: p.id }, async (batch) => {
-    for (const x of batch) { if (!take()) return false; if (policyOwnerChanged(t, x.data, to, `${p.name} offboarded`)) returned++; await t.update("policy", x.id, x.data, x.version); policies++; }
+    for (const x of batch) { if (!take()) return false; if (await policyOwnerChanged(t, x.data, to, `${p.name} offboarded`)) returned++; await t.update("policy", x.id, x.data, x.version); policies++; }
   });
   // GAP-037: the person's risks (a closed risk is final and keeps its history), open treatment actions, open issues and AI systems
   let risks = 0, actions = 0, issues = 0, ai = 0, reset = 0;
