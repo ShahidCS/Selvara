@@ -43,7 +43,7 @@ test("policy approval window: a longer window waits for a second company admin; 
   for (const hours of [23, 337, 30.5, "48"]) expect((await api.call("POST", "ws/policy-settings", { hours, reason: "Approvers travel often" }, jordan.cookie)).status).toBe(400);
   expect((await api.call("POST", "ws/policy-settings", { hours: 168 }, jordan.cookie)).status).toBe(400);
 
-  // Jordan asks for 7 days: a request, the window stays 24 hours; one request at a time; he cannot approve his own
+  // Jordan asks for 7 days: a request, the window stays 24 hours; one request at a time; they cannot approve their own
   const asked = await api.call("POST", "ws/policy-settings", { hours: 168, reason: "Approvers travel often" }, jordan.cookie);
   expect(asked.status).toBe(202); const reqId = (asked.body as { pending: string }).pending;
   expect((await win()).hours).toBe(24);
