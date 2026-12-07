@@ -4,6 +4,58 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [0.4.19] - 2026-12-07
+
+The owner's answers of the evening of 2026-12-06 carried out: a **Billing admin** role (#257), questionnaires sent only when complete, with mandatory questions (#259), **four vendor tiers** with a reassessment cadence, a Critical onboarding count and question sets by tier (#260), and a **policy approval window** a Company Admin sets, with the spec boards' policy status names (#261). The answers are recorded in DECISIONS.md (#256). Two findings stay open, both Medium: GAP-075 (switch on Supabase leaked-password protection before go-live) and GAP-085 (the deputy alert, decided for back-end v2). The paid add-on for a company's own vendor questions is not in this release.
+
+**Migration 0033: the schema moves from 32 to 33.** No new secret or setting. The owner reports it already run on both projects:
+
+| Migration | Staging | Production |
+|---|---|---|
+| `0033_billing_admin_role.sql` (Billing admin) | applied | applied |
+
+Check each project before approving: `select max(version) from public.schema_version;` returns **33**.
+
+Routes since v0.4.18:
+- **New:**
+  - `GET` and `POST /api/ws/policy-settings`;
+  - `GET /api/ws/vendor-settings`, `POST /api/ws/vendor-settings/cadence` and `POST /api/ws/vendor-settings/critical-approvers`;
+  - `POST /api/ws/questionnaires/:id/questions/:n/mandatory`.
+- **Changed:** `POST /api/ws/questionnaires/:id/answers/:n` accepts N/A with a note; Submit for review and the approval that sends a questionnaire are refused until it is complete. `GET /api/ws/data/policies` and the v1 API name policy statuses Draft, In review, Awaiting approval, Approved, Review due and Overdue (no longer Active).
+- **Removed:** none.
+
+Merge this version bump before pushing the signed tag `v0.4.19`: the release workflow refuses a tag whose commit is not versioned 0.4.19.
+
+**Before approving the production release:**
+1. **Migration.** Confirm schema 33 on production (above). The server needs 33 and answers 503 (`SCHEMA_OUTDATED`) on an older one, so the deploy's readiness check fails without it. v0.4.18 keeps working on schema 33 (it needs 32 or later).
+2. Nothing to set.
+3. **After the deploy:**
+   - `/api/system/ready` answers ready.
+   - Team & Rules has the **Policy approvals** and **Vendor rules** tabs, and its role pickers offer **Billing admin**.
+   - A questionnaire with an unanswered question shows Submit for review disabled, with the reason.
+4. **Tell company admins and owners:**
+   - **Billing admin:** a new role for the people who manage the company's billing. It opens Billing & Invoices, My Work, the Help centre and their own account only, approves nothing, and needs an authenticator app like every role. Inviting someone as Billing admin, or changing a member's role to it, waits for a second Company Admin.
+   - **Questionnaires:** Submit for review, and the approval that sends a questionnaire, now need every question answered or marked N/A with a note saying why; no role can override it. Questions can be marked mandatory, and N/A never counts for those. One in progress meets the rule at its next submission, and a review requested before this release is checked again when someone approves it, so it may be refused until the missing answers are written.
+   - **Vendors:**
+     - Vendors are Critical, High, Medium or Low.
+     - The next review date follows the company's cadence by tier: by default 6, 12, 24 and 36 months, changed by a Company Admin in Team & Rules › Vendor rules. Dates already set stay.
+     - A Critical vendor request and onboarding gate now take **3 people** by default (the initiator and two other approvers; before, production took 2). A Company Admin can set 2 to 5; lowering needs a different Company Admin's approval. A request already open keeps the number it started with.
+     - Critical and High vendors answer the full assessment (40 questions), Medium and Low the short one (12). A questionnaire keeps the questions it was sent with.
+   - **Policies:**
+     - The approver of a version has 24 hours by default before the version returns to draft; a Company Admin sets 24 hours to 14 days in Team & Rules › Policy approvals (longer needs a second Company Admin).
+     - Policies show **Approved** where they showed Active, and **Awaiting approval**, **Review due** and **Overdue** where those apply. Anyone reading statuses through the API or a CSV export should expect the new names.
+5. **Review:**
+   - The CONTROLS and SOD_MATRIX rows these changes touched (ACC-09, ACC-20, ACC-24, ACC-37, ACC-38, SOD_MATRIX sections 2, 3, 5 and 22) and the DECISIONS.md entries are drafts for qualified compliance review.
+   - Under the organisation's rules, this code needs technical, security and management review before it is deployed.
+6. **Rollback to v0.4.18:**
+   - It works on schema 33.
+   - First decide or withdraw any waiting request of a kind v0.4.18 doesn't know (a longer policy approval window, `policy.window.lengthen`; a lower Critical onboarding count, `vendor.settings.critical-approvers`), and any open Critical vendor request or onboarding gate, which v0.4.18 would complete with two people.
+   - Change every Billing admin's role first: v0.4.18 does not know the role.
+   - Without v0.4.19 these go away: the policy approval window (requests lapse after 24 hours again), the Vendor rules tab and cadence by tier, the questionnaire send gate, N/A with a note and mandatory questions.
+   - What was recorded stays in the database. Policies stored as Approved or Awaiting approval and vendors marked Medium keep those values, so check the policy register and the vendor list after a rollback.
+
+The detailed notes for this release follow.
+
 ### Documentation: the owner's evening answers of 2026-12-06
 
 - `docs/architecture/DECISIONS.md` records the answers to the three questions that were still open and to the two proposed readings: policy approval requests lapse after a window the Company Admin sets (24 hours by default); the front-end lockfile may be refreshed for the patched `minimatch`; a **Billing admin** role (`billing`) sees Billing, My Work, Help and their own account, needs MFA, and is granted under Team with a second Company Admin approving; vendors answer a 41-question preset (Critical and High) or a 12-question preset (Medium and Low), and a company can add its own questions as a paid add-on; no password strength estimator is added (the current check and Supabase's breached-password refusal stay); a mandatory questionnaire question needs a real answer, not N/A; lowering the critical vendor approver count below three needs a second Company Admin and is audited. No customer relies yet on the current vendor tiers, cadence or policy status names, so those spec board changes go ahead. Later the same evening: the full vendor question set stays at 40 questions (the board's text; no 41st is added), and the paid add-on for a company's own vendor questions is approved as designed (a rate card price, turned on per company by a super admin, the questions then added by a Company Admin). Nothing is left open. Billing admin's readings, confirmed on 2026-12-07: not a privileged role, no exports, and it can own records assigned to it.
