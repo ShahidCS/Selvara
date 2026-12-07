@@ -3,11 +3,13 @@
  * In http mode the already-validated rows are POSTed; the server must re-validate (ids, ranges, lengths, RBAC) and enforce the same four-eyes rule. */
 import { wsLog } from "@/lib/audit";
 import { approve as approveReq, getApproval, reject as rejectReq, requestApproval, sweepExpired, withdraw as withdrawReq } from "@/lib/approvals";
-import { SodError, assertRole, getActor } from "@/lib/sod";
+import { DATA } from "@/lib/data";
+import { SodError, assertRole, baseRole, getActor, isSamePerson, personKey } from "@/lib/sod";
 import { riskCanEdit } from "@/lib/risk";
 import { clampText } from "@/lib/security";
-import { applyImport, type Parsed } from "@/features/risk/import/convert";
-import { viaApi } from "@/services/http";
+import { IMPORT_DIFF_GONE, IMPORT_DIFF_PAGE, importDiffBlock, importDiffCounts, type ImportDiff } from "@/lib/riskImportDiff";
+import { applyImport, importDiffRows, riskVersion, type Parsed } from "@/features/risk/import/convert";
+import { apiFetch, viaApi } from "@/services/http";
 import { wsPost } from "@/services/ws";
 
 export const IMPORT_KIND = "risk.import";
@@ -24,10 +26,12 @@ export function commitRiskImport(rows: Parsed[], fileName: string): Promise<Impo
       const nUpd = live.filter((r) => r._apply?.mode === "Update").length, nNew = live.length - nUpd;
       const fn = clampText(fileName, 120);
       if (!nUpd) return applyImport(rows, fileName, wsLog, getActor().name);
+      // each updated risk's fingerprint, so its approver is told when one changed after staging (owner decision 2026-12-06, item 5)
+      const before = Object.fromEntries(live.filter((r) => r._apply?.mode === "Update").map((r) => [r._apply!.id, riskVersion(DATA.risks.find((x) => x.id === r._apply!.id))]));
       const ap = requestApproval({
         kind: IMPORT_KIND, title: "Risk import " + fn + ": " + nNew + " new, " + nUpd + " update" + (nUpd !== 1 ? "s" : ""), subject: fn,
         needs: 1, approverRoles: ["admin"], forbid: [getActor().name], ttlHours: 72,
-        payload: { rows: JSON.parse(JSON.stringify(live)), fileName: fn, nNew, nUpd, ids: live.map((r) => r._apply?.id), applied: false },
+        payload: { rows: JSON.parse(JSON.stringify(live)), fileName: fn, nNew, nUpd, ids: live.map((r) => r._apply?.id), applied: false, before },
       });
       wsLog("risk.import.staged", ap.id + ": " + nNew + " new, " + nUpd + " updates (" + fn + ") awaiting approval", "Risk");
       return { nNew, nUpd, staged: true, approvalId: ap.id };
@@ -57,6 +61,28 @@ export function decideRiskImport(id: string, decision: "approve" | "reject", rea
       return res;
     },
     () => wsPost<ImportResult>(`/ws/risk-imports/${encodeURIComponent(id)}/${decision}`, { reason: reasonIn }),
+  );
+}
+/** Owner decision 2026-12-06 (item 5): what approving a staged import does, row by row (importDiffRows), a page of IMPORT_DIFF_PAGE rows
+ *  from `from`. Only its importer or an admin who could decide it now (importDiffBlock, the server's rule); anyone else gets a SodError.
+ *  In http mode the server computes it (GET ws/risk-imports/:id), so the screen never holds the staged rows. */
+export function riskImportDiff(id: string, from = 0): Promise<ImportDiff> {
+  return viaApi<ImportDiff>(
+    () => {
+      sweepExpired();
+      const ap = getApproval(id); if (!ap || ap.kind !== IMPORT_KIND) throw new SodError("Request not found.");
+      const me = getActor();
+      const bad = importDiffBlock({ key: personKey(me.name), base: baseRole(me.roleId) },
+        { status: ap.status, expiresAt: ap.expiresAt, approverRoles: ap.approverRoles, requestedBy: personKey(ap.requestedBy), forbid: ap.forbid.map(personKey), votes: ap.approvals.map((x) => personKey(x.by)) }, Date.now());
+      if (bad) throw new SodError(bad);
+      const p = ap.payload as { rows?: Parsed[]; fileName: string; applied?: boolean; before?: Record<string, string> };
+      if (p.applied || !Array.isArray(p.rows)) throw new SodError(IMPORT_DIFF_GONE);
+      const start = Number.isInteger(from) && from > 0 ? from : 0;
+      const rows = importDiffRows(p.rows, p.before, ap.requestedBy, p.fileName);
+      return { approvalId: ap.id, fileName: p.fileName, stagedBy: ap.requestedBy, stagedAt: ap.createdAt, expiresAt: ap.expiresAt, mine: isSamePerson(ap.requestedBy, me.name),
+        counts: importDiffCounts(rows), from: start, page: IMPORT_DIFF_PAGE, rows: rows.slice(start, start + IMPORT_DIFF_PAGE) };
+    },
+    () => apiFetch<ImportDiff>(`/ws/risk-imports/${encodeURIComponent(id)}${from > 0 ? `/from/${from}` : ""}`),
   );
 }
 /** The importer withdraws a staged import (nothing was changed). */

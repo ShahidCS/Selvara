@@ -36,7 +36,7 @@ export const MODULE_DEFAULT_EXPORT_ROLES: Readonly<Record<string, readonly strin
 export const defaultExportRoles = (mod: string): readonly string[] => MODULE_DEFAULT_EXPORT_ROLES[mod] ?? DEFAULT_EXPORT_ROLES;
 /** The roles a company admin may give the export permission to (vendors and Trust Center viewers never export). */
 export const EXPORT_ROLES: readonly string[] = ["admin", "owner", "auditor", "analyst", "employee"];
-export const EXPORT_ROLE_LABEL: Record<string, string> = { admin: "Company Admin", owner: "Control, Policy and Risk Owner", auditor: "External Auditor", analyst: "Risk Analyst", employee: "Employee" };
+export const EXPORT_ROLE_LABEL: Record<string, string> = { admin: "Company Admin", owner: "Control, Policy and Risk Owner", auditor: "External Auditor", analyst: "Risk Analyst", employee: "Member" };
 /** The company's export permissions as stored: module id → the roles that may export it. A module that is absent has the default. */
 export type ExportSettings = Record<string, string[]>;
 export const EXPORT_WIDEN_KIND = "export.permission.widen";

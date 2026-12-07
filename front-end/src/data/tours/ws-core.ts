@@ -8,7 +8,7 @@ export const TOURS: Tours = {
     title: "Your security posture at a glance",
     steps: [
       { target: "main#content h1", title: "Your posture this month", body: "This page sums up your frameworks, controls, risks and issues. The figures fill in as your team adds records." },
-      { target: "main#content .kpi-strip", title: "Headline figures", body: "Compliance, open risks, failing controls, open issues, audits and vendor reviews. A risk is above appetite when its current score is 11 or more." },
+      { target: "main#content .kpi-strip", title: "Headline figures", body: "Compliance, open risks, failing controls, open issues, audits and vendor reviews. A risk is above the risk appetite (watch level) when its current score is 11 or more; Board approval is a separate limit, needed to accept a residual above 15." },
       { target: '[data-tour="overview-panels"]', title: "Risk and readiness", body: "See the open-risk trend, issues by severity and the frameworks with the lowest readiness first. Use the links on each card to open that module." },
       { target: '[data-tour="overview-attention"]', title: "What needs attention", body: "Overdue issues, vendor reviews and audits in progress. Click an item to open its record. For modules your role cannot open you see only totals." },
       { target: '[data-tour="overview-coverage"]', title: "Control coverage", body: "Each cell shows the share of controls passing for that framework and category. A dash means no controls are mapped there yet." },

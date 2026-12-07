@@ -1,7 +1,7 @@
 import { Chip, DataTable, Icon, KpiStrip, KpiTile, Page, type DTColumn } from "@/components/ui";
 import { DATA } from "@/lib/data";
 import { setModState, useApp, useData } from "@/lib/store";
-import { isOpenFinding, whyCannotManage } from "@/services/audits";
+import { isOpenFinding, visibleAudits, whyCannotManage } from "@/services/audits";
 import { useGo, useRoute } from "@/lib/route";
 import { AuditDetail, StageChip } from "./AuditDetail";
 import { AuditFormPage } from "./AuditFormPage";
@@ -22,7 +22,7 @@ export default function AuditsModule({ param: propParam }: { param?: string | nu
   if (param) return <AuditDetail id={param} />;
 
   const auditorView = role === "auditor";
-  const pool = auditorView ? DATA.audits.filter((a) => /External/.test(a.lead)) : DATA.audits;
+  const pool = auditorView ? visibleAudits() : DATA.audits; // an auditor: only the engagements they lead or are assigned to
   const pctOf = (a: Audit) => Math.max(0, Math.min(100, Number(a.progress) || 0));
   const openCount = (a: Audit) => a.findings.filter(isOpenFinding).length;
   const cols: DTColumn<Audit>[] = [
@@ -49,7 +49,7 @@ export default function AuditsModule({ param: propParam }: { param?: string | nu
         {auditorView ? (
           <div className="card" role="note" data-tour="audits-auditor-note" style={{ background: "var(--surface-2)", borderColor: "var(--line)", marginBottom: 12 }}><div className="c-body" style={{ padding: 14 }}>
             <div style={{ fontWeight: 600, display: "flex", gap: 6, alignItems: "center" }}><Icon name="eye" /> Audits assigned to you</div>
-            <div style={{ fontSize: ".78125rem", color: "var(--muted)", marginTop: 2 }}>As external auditor you have read-only access to each engagement&apos;s framework and the controls, evidence and policies management shares with it, while your access is live. You can raise information requests and draft findings; management accepts a finding into an issue. You cannot advance stages, freeze populations, end access, create issues or change management requests.</div>
+            <div style={{ fontSize: ".78125rem", color: "var(--muted)", marginTop: 2 }}>As external auditor you have read-only access to each engagement you lead or are assigned to: its framework and the controls, evidence and policies management shares with it, while your access is live. You can raise information requests, request evidence and draft findings; management accepts a finding into an issue. The engagement&apos;s lead auditor also closes information requests and generates the report. You cannot advance stages, freeze populations, end access, create issues or change management requests.</div>
           </div></div>
         ) : null}
         <DataTable<Audit> id="audits" label="Audits" export={exportAud} rows={pool} rowKey={(a) => a.id} columns={cols} searchText={(a) => `${a.name} ${a.fw} ${a.auditor}`}

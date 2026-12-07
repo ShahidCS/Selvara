@@ -13,10 +13,20 @@
    the version back to review. Rejecting needs a reason of at least 15 characters; staff never reject. The self-approval, named-approver,
    delegation and emergency rules are unchanged (owner decision D14: one named approver; a second approver only on the emergency path).
    GAP-020: a Company Admin may name another approver for an Approved version waiting to be published, with a reason (never themselves, an
-   author or last editor, the owner or the submitter); the approval itself stays as given. */
+   author or last editor, the owner or the submitter); the approval itself stays as given.
+   Owner decision 2026-12-06 (item 7): policy approvals go through the approvals queue. Submitting a version opens one `policy.approve`
+   request addressed to the named approver, with the queue's standard expiry (POLICY_APPROVE_TTL_H); it is the approver's item in the one
+   inbox (My Work, GET ws/data/actionable). Approving, rejecting and requesting changes run the queue's checks on it (not the requester, not a
+   forbidden person, an approver role, not expired, one vote; the database's vote guard on an approval) on top of every rule above, and the
+   version record keeps the outcome as before. Renaming the approver, a withdrawal, an emergency publication or offboarding that returns the
+   version to draft close the open request with a recorded reason (one open request per version); a request that runs out returns the
+   version to draft (lapseReviews). A version in review without a request (submitted before this change, or sent back to review by WS6's
+   publication check) is decided on its record with the policy rules alone, as before. Publication stays on the version record (its effective
+   date may be up to 90 days ahead, beyond any queue expiry). */
 import {
-  POLICY_CYCLES, POLICY_EMERGENCY_DAYS, addBusinessDaysIso, addMonthsIso, bumpMinor, endOfLocalDay, isoDayOf, policyApproveBlock, policyApproverBlock, policyDecideExceptionBlock,
-  policyEditBlock, policyEffectiveBlock, policyEmergencyBlock, policyPublishBlock, policySubmitBlock, roleBlock, textBlock,
+  POLICY_APPROVE_KIND, POLICY_APPROVE_TTL_H, POLICY_CYCLES, POLICY_EMERGENCY_DAYS, POLICY_REVIEW_EXPIRED, addBusinessDaysIso, addMonthsIso, bumpMinor, endOfLocalDay, isoDayOf,
+  policyApproveBlock, policyApproveTitle, policyApproverBlock, policyDecideExceptionBlock, policyEditBlock, policyEffectiveBlock, policyEmergencyBlock, policyPublishBlock,
+  policyReviewExpiredText, policySubmitBlock, roleBlock, textBlock,
 } from "@/lib/rulesWs";
 import { approvalBlock, reasonBlock } from "@/lib/rules";
 import { unwindEmergency, unwoundText } from "@/lib/policyEmergency";
@@ -42,6 +52,9 @@ export interface Version {
   publishedBy?: string; publishedById?: string; publishedAt?: string; supersededAt?: string; emergency?: boolean; exceptionId?: string;
   /** An emergency version taken out of force: its retrospective approval was rejected, or not given in time. */
   withdrawn?: "rejected" | "lapsed";
+  /** Owner decision 2026-12-06 (item 7): the approvals-queue request of this version's review (`policy.approve`): open while the version is in
+   *  review; on an approved version, the request it was approved through. None: submitted before policy approvals used the queue. */
+  requestId?: string;
 }
 export interface PolicyException {
   id: string; ver: string; by: string; byId: string; at: string; reason: string; dueBy: string; approvalId: string; status: "Pending" | "Approved" | "Rejected" | "Expired"; decidedBy?: string; decidedAt?: string;
@@ -51,6 +64,7 @@ export interface Policy {
   versions: Version[]; changeLog: { at: string; ver: string; by: string; action: string; reason: string }[]; exceptions: PolicyException[]; mappedControls: string[]; lastRemindedAt?: number;
 }
 const EMG = ["policy.emergency"];
+const APPROVE = [POLICY_APPROVE_KIND];
 const WORKING: VStatus[] = ["Draft", "In review", "Approved"];
 export const live = (p: Policy) => p.versions.find((v) => v.status === "Published");
 const work = (p: Policy) => p.versions.find((v) => WORKING.includes(v.status));
@@ -116,18 +130,92 @@ function ownerBlock(p: Policy, w: Version | undefined, me: Actor, what: "approve
   if (w?.approverId !== p.ownerId && me.id !== p.ownerId) return null;
   return `Segregation of duties: the policy owner cannot ${what} their own policy. Return it to draft and name a different approver.`;
 }
+
+/* ---------- owner decision 2026-12-06 (item 7): the review's request in the approvals queue ---------- */
+const policyRec = (p: Policy) => ({ record: { kind: "policy", id: p.id } });
+/** Opens the version's one approval request, addressed to its named approver (payload `approverId`: only they or their live delegate decide
+ *  it), with the queue's standard expiry. The requester is the person submitting or renaming the approver; the owner, the submitter and every
+ *  author or editor are forbidden too, so the queue and the database's vote guard refuse them whatever else happens. */
+async function openReview(t: WsTx, p: Policy, w: Version): Promise<ApprovalRow> {
+  const forbid = [...new Set([p.ownerId, w.submittedById ?? "", ...editorIds(w)])].filter((x) => !!x && x !== t.actor.id);
+  const a = await t.request({ kind: POLICY_APPROVE_KIND, title: policyApproveTitle(w.name, w.ver), subject: p.id, needs: 1, approverRoles: ["admin", "owner"], forbid, ttlMs: POLICY_APPROVE_TTL_H * 3600_000,
+    payload: { policyId: p.id, ver: w.ver, approverId: w.approverId ?? null, approver: w.approver ?? null, hash: await contentHash(w) } });
+  w.requestId = a.id; return a;
+}
+/** Closes the version's open request with a recorded reason (superseded, withdrawn): once; a request already decided or expired stays as it
+ *  is. The version no longer names it. */
+async function closeReview(t: WsTx, p: Policy, w: Version, status: "Rejected" | "Withdrawn", reason: string): Promise<void> {
+  const id = w.requestId; if (!id) return; delete w.requestId;
+  const a = await t.approval(id, APPROVE); if (!a || a.status !== "Pending") return;
+  await t.setApproval(a.id, status, reason.slice(0, 500));
+  await t.audit(`approval.${POLICY_APPROVE_KIND}.${status === "Rejected" ? "rejected" : "withdrawn"}`, `${a.title} (${a.id}); ${reason.slice(0, 300)}`, "Approval", false, policyRec(p));
+}
+/** The open request of a version in review, locked for the decision (null: the version has none, and is decided on its record as before). */
+async function reviewOf(t: WsTx, w: Version | undefined): Promise<ApprovalRow | null> {
+  return w?.status === "In review" && w.requestId ? t.approval(w.requestId, APPROVE) : null;
+}
+/** The queue's refusal for this person on the version's request (the shared rule, lib/rules.ts): null when they may decide it, or when the
+ *  version has no request. Deny by default: a request the version names that cannot be found refuses. `changes`: a request for changes,
+ *  which a named approver who lost the admin or owner role may still make (as before; they can no longer approve), so the queue's role check
+ *  is left out of it and every other check (open, not expired, not the requester or a forbidden person) applies. */
+function queueBlock(t: WsTx, me: Actor, w: Version | undefined, a: ApprovalRow | null, changes = false): string | null {
+  if (!w?.requestId || w.status !== "In review") return null;
+  if (!a) return "The approval request of this version was not found.";
+  const base = changes && !a.approverRoles.includes(me.role) ? a.approverRoles[0] : me.role;
+  const why = approvalBlock({ key: me.id, base }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) }, t.now);
+  return why && (a.status === "Expired" || (a.status === "Pending" && a.expiresAt <= t.now)) ? POLICY_REVIEW_EXPIRED : why;
+}
+/** Records the approver's decision on the version's request: an approval is a vote (the database's vote guard applies) and approves it; a
+ *  rejection or a request for changes closes it as Rejected with the reason. Nothing for a version decided on its record. */
+async function decideReview(t: WsTx, p: Policy, w: Version, a: ApprovalRow | null, outcome: "Approved" | "Rejected", reason: string, onBehalfOf: string | null | undefined) {
+  if (!a) return;
+  if (outcome === "Approved") { await t.vote(a.id, reason); await t.setApproval(a.id, "Approved", reason); }
+  else { await t.setApproval(a.id, "Rejected", reason.slice(0, 500)); delete w.requestId; }
+  await t.audit(`approval.${POLICY_APPROVE_KIND}.${outcome === "Approved" ? "approved" : "rejected"}`, `${a.title} (${a.id}); reason: ${reason.slice(0, 300)}`, "Approval", false, { ...policyRec(p), onBehalfOf: onBehalfOf ?? null });
+}
+/** A version leaves review for its owner's draft: the approver is no longer named. */
+function backToDraft(w: Version) { w.status = "Draft"; delete w.approver; delete w.approverId; delete w.approverRole; }
+/** Approval requests of policy versions that ran out expire (the queue's own sweep: once, by "System", every pending one however many there
+ *  are, a batch at a time), and each version still waiting on its request returns to draft; its owner is told. Returns the policies it
+ *  changed. Run before anything reads or decides policies, as emergency changes lapse. */
+export async function lapseReviews(t: WsTx): Promise<Set<string>> {
+  const changed = new Set<string>();
+  for (const a of await sweepApprovals(t, APPROVE)) {
+    const id = typeof a.payload.policyId === "string" ? a.payload.policyId : String(a.subject ?? "");
+    const rec = id ? await t.get<Policy>("policy", id) : null; if (!rec) continue;
+    const p = rec.data; const w = work(p);
+    if (!w || w.status !== "In review" || w.requestId !== a.id) continue; // superseded meanwhile: nothing else to change
+    const what = policyReviewExpiredText(w.approver ?? "");
+    backToDraft(w); delete w.requestId;
+    p.changeLog.push({ at: isoUtc(t.now), ver: w.ver, by: "Deadline passed", action: "Review request expired", reason: what });
+    syncTop(p); await t.update("policy", rec.id, p, rec.version);
+    await t.audit("policy.review.expired", `${p.id} v${w.ver} (${a.id}): ${what}`, "Policy", true, policyRec(p));
+    await t.notify(p.ownerId, `The review of policy ${p.id} ${w.name.slice(0, 80)} v${w.ver} expired: ${what}.`, `/ws/policies/${p.id}`);
+    changed.add(p.id);
+  }
+  return changed;
+}
+
 /** WS9: the policy versions this person can approve or publish now (also by delegation), with exactly the checks of the approve and publish
- *  routes; and the published policies whose live version they have not acknowledged. */
+ *  routes (for a version with an approval request, the queue's too: it is their item in the one inbox, due when it expires); and the published
+ *  policies whose live version they have not acknowledged. */
 export async function policyWorkOf(t: WsTx, me: Actor) {
-  const decide: { id: string; name: string; ver: string; kind: "approve" | "publish"; onBehalfOf: string | null }[] = []; const acks: { id: string; name: string; ver: string }[] = [];
+  const decide: { id: string; name: string; ver: string; kind: "approve" | "publish"; onBehalfOf: string | null; requestId?: string; expiresAt?: number }[] = []; const acks: { id: string; name: string; ver: string }[] = [];
   // WS6: the person's acknowledgements, read by person (every one); one counts for the live version when it names that version's content
   const today = isoDayOf(t.now); const mine = await acksOfUser(t, me.id);
-  for (const { data: p } of await t.list<Policy>("policy")) {
+  const recs = await t.list<Policy>("policy");
+  // the open requests of the versions in review, read by their ids (paging phase 1c: never searched for among the newest 200)
+  const ids = recs.map((x) => work(x.data)).filter((w): w is Version => w?.status === "In review" && !!w.requestId).map((w) => w.requestId!);
+  const reqs = new Map((ids.length && modAllowed(me.role, "policies") ? await t.approvalsById(ids, APPROVE) : []).map((a) => [a.id, a]));
+  for (const { data: p } of recs) {
     const l = live(p); if (l) { const h = await contentHash(l); if (!mine.some((a) => a.policyId === p.id && ackCounts(a, l.ver, h))) acks.push({ id: p.id, name: p.name, ver: l.ver }); }
     const w = work(p); if (!w || !modAllowed(me.role, "policies") || (w.status !== "In review" && w.status !== "Approved")) continue;
     const as = await viaDelegate(t, me, p, w);
     const base = { role: me.role, workStatus: w.status, approver: w.approver ?? null, isEditor: editorIds(w).has(me.id), actsAsApprover: as.ok };
-    if (w.status === "In review" && !policyApproveBlock(base) && !ownerBlock(p, w, me, "approve")) decide.push({ id: p.id, name: w.name, ver: w.ver, kind: "approve", onBehalfOf: as.onBehalfOf });
+    if (w.status === "In review" && !policyApproveBlock(base) && !ownerBlock(p, w, me, "approve")) {
+      const a = w.requestId ? reqs.get(w.requestId) ?? null : null;
+      if (!queueBlock(t, me, w, a)) decide.push({ id: p.id, name: w.name, ver: w.ver, kind: "approve", onBehalfOf: as.onBehalfOf, ...(a ? { requestId: a.id, expiresAt: a.expiresAt } : {}) });
+    }
     if (w.status === "Approved" && !policyPublishBlock({ ...base, effective: w.effective, today }) && !ownerBlock(p, w, me, "publish")) decide.push({ id: p.id, name: w.name, ver: w.ver, kind: "publish", onBehalfOf: as.onBehalfOf });
   }
   return { decide, acks };
@@ -143,13 +231,16 @@ function unwind(p: Policy, x: PolicyException, today: string, outcome: "rejected
 }
 /** Ownership moves to someone else in offboarding: a version that names the new owner as its approver goes back to draft (the approver is
  *  never the owner), as when ownership is reassigned by hand. */
-export function policyOwnerChanged(t: WsTx, p: Policy, to: { id: string; name: string }, why: string): boolean {
+export async function policyOwnerChanged(t: WsTx, p: Policy, to: { id: string; name: string }, why: string): Promise<boolean> {
   const from = p.owner; p.owner = to.name; p.ownerId = to.id;
   log(t, p, p.ver, "Ownership reassigned", `${from} → ${to.name}: ${why}`);
   const w = work(p);
   if (!w || !["In review", "Approved"].includes(w.status) || w.approverId !== to.id) { syncTop(p); return false; }
-  const was = w.status; w.status = "Draft";
-  for (const k of ["approver", "approverId", "approverRole", "approvedBy", "approvedById", "approvedOnBehalfOf", "approvedAt", "approvalReason", "effective"] as const) delete w[k];
+  const was = w.status;
+  // owner decision 2026-12-06 (item 7): the review's open request is closed with the reason (an approved version's request was decided already)
+  if (was === "In review") await closeReview(t, p, w, "Withdrawn", `Superseded: ${to.name}, the new owner, was the named approver`);
+  w.status = "Draft";
+  for (const k of ["approver", "approverId", "approverRole", "approvedBy", "approvedById", "approvedOnBehalfOf", "approvedAt", "approvalReason", "effective", "requestId"] as const) delete w[k];
   log(t, p, w.ver, was === "Approved" ? "Approval withdrawn, returned to draft" : "Returned to draft", `${to.name}, the new owner, was the named approver; name a different approver`);
   syncTop(p); return true;
 }
@@ -187,7 +278,7 @@ export function policyRoutes(h: WsHelpers) {
   const hide = async (d: Deps, c: { actor: Actor }, id: string) => { if (c.actor.role === "auditor") await tx(d, c, (t) => scopeGuard(t, "policies", id, "Policy")); };
 
   const data = wsRoute(h, "policies", async (d, _r, c) => { const members = await membersOf(d, c.actor); return ok(await tx(d, c, async (t) => { // members: before the unit of work (connGuard.ts)
-    await lapseEmergencies(t); await sweepApprovals(t, EMG); await sweepDelegations(t);
+    await lapseEmergencies(t); await lapseReviews(t); await sweepApprovals(t, EMG); await sweepDelegations(t);
     const names = namesOf(members);
     const manager = ["admin", "owner"].includes(c.actor.role);
     const ackers = new Set(members.filter((m) => acknowledgesPolicies(m.role)).map((m) => m.id)); // GAP-018: only the people who acknowledge
@@ -207,7 +298,7 @@ export function policyRoutes(h: WsHelpers) {
       // an external auditor: mapped controls name only those shared with them, and no member ids
       policies.push(scope ? withoutMemberIds({ ...p, mappedControls: p.mappedControls.filter((id) => scope.controls.has(id)) }) : p);
     }
-    return { policies, acks: mine, approvals: manager ? await approvalsView(t, EMG, names) : [], delegations: await delegationsOf(t, c.actor.id) };
+    return { policies, acks: mine, approvals: manager ? await approvalsView(t, [...EMG, ...APPROVE], names) : [], delegations: await delegationsOf(t, c.actor.id) };
   })); });
 
   const create = wsRoute(h, "policies", async (d, r, c) => {
@@ -224,7 +315,7 @@ export function policyRoutes(h: WsHelpers) {
     });
   });
   const edit = wsRoute(h, "policies", async (d, r, c) => { await hide(d, c, str(r.path[2], 20)); await assertNotFrozen(d, c.actor, "policy", str(r.path[2], 20), "edit"); return tx(d, c, async (t) => { // GAP-025
-    await lapseEmergencies(t);
+    await lapseEmergencies(t); await lapseReviews(t); // a review that ran out is a draft again: its owner edits it
     const rec = await policy(t, str(r.path[2], 20)); const p = rec.data; const me = c.actor; let w = work(p); const fresh = !w;
     refuse(policyEditBlock(me.role, p.ownerId === me.id, p.owner, w?.status ?? null));
     const name = txt(r.body.name, 160); if (!name) invalid("Policy name is required.");
@@ -255,15 +346,22 @@ export function policyRoutes(h: WsHelpers) {
       : what === "owner" ? await adminOrOwner(d, me, { id: r.body.successorId, name: r.body.successor }, "Choose a successor with the admin or owner role.") : null;
     const everyone = what === "remind" || what === "approver-change" ? await membersOf(d, me) : []; // and the people a reminder or notice goes to (connGuard.ts)
     return tx(d, c, async (t) => {
-      await lapseEmergencies(t);
+      await lapseEmergencies(t); const lapsed = await lapseReviews(t);
       const rec = await policy(t, id); const p = rec.data; const w = work(p);
+      // owner decision 2026-12-06 (item 7): the review's request ran out just now; it is back in draft (kept: answered without an exception)
+      if (lapsed.has(p.id) && ["approver", "review", "defer", "return", "reject", "approve"].includes(what)) return { status: 409, body: { error: POLICY_REVIEW_EXPIRED } };
       if (what === "submit" || what === "approver") {
         if (what === "submit") refuse(policySubmitBlock(me.role, p.ownerId === me.id, p.owner, w?.status ?? null));
         else { if (!w || w.status !== "In review") invalid("Only a version in review has an approver."); refuse(roleBlock(me.role, "naming an approver", "admin", "owner"), p.ownerId === me.id ? null : `Only the policy owner (${p.owner}) can name the approver.`); }
         const bad = policyApproverBlock(editorIds(w!).has(named!.id), named!.id === p.ownerId || named!.id === me.id); if (bad) refuse(bad);
+        const was = w!.approver;
         w!.approver = named!.name; w!.approverId = named!.id; w!.approverRole = named!.role === "admin" ? "Company Admin" : "Control, Policy and Risk Owner";
         if (what === "submit") { w!.status = "In review"; w!.submittedAt = isoUtc(t.now); w!.submittedById = me.id; log(t, p, w!.ver, "Submitted for review", "Approver: " + named!.name); }
         else log(t, p, w!.ver, "Approver named", named!.name);
+        // owner decision 2026-12-06 (item 7): one open approval request per version, addressed to the named approver; renaming them moves it
+        // (the earlier request is closed with the reason; a version in review without a request gets its first one here)
+        await closeReview(t, p, w!, "Withdrawn", `Superseded: the approver is now ${named!.name}${was && was !== named!.name ? ` (was ${was})` : ""}`);
+        await openReview(t, p, w!);
         await save(t, rec);
         await t.audit(what === "submit" ? "policy.submitted" : "policy.approver.named", what === "submit" ? `${p.id} v${w!.ver} → approver ${named!.name}` : `${p.id} v${w!.ver} → ${named!.name}`, "Policy");
         await t.notify(named!.id, `${me.name} asked you to approve policy ${p.id} ${w!.name} v${w!.ver}.`);
@@ -295,7 +393,8 @@ export function policyRoutes(h: WsHelpers) {
         refuse(roleBlock(me.role, "opening a policy version for a decision", "admin", "owner"));
         if (!w || (w.status !== "In review" && w.status !== "Approved")) invalid("Only a version in review, or approved and waiting to be published, is opened for a decision.");
         const hash = await contentHash(w!); const at = await recordView(t, p.id, w!, hash);
-        const as = await viaDelegate(t, me, p, w); const prev = previousOf(p, w!); const dr = await t.get<DecisionDraft>(DRAFT_KIND, draftId(p.id, w!.ver, me.id));
+        const as0 = await viaDelegate(t, me, p, w); const as = { ...as0, ok: as0.ok && !queueBlock(t, me, w, await reviewOf(t, w)) }; // and the queue's checks on its request
+        const prev = previousOf(p, w!); const dr = await t.get<DecisionDraft>(DRAFT_KIND, draftId(p.id, w!.ver, me.id));
         const out: PolicyReading = { mode: "review", id: p.id, name: w!.name, ver: w!.ver, hash, body: w!.body, owner: p.owner, status: w!.status, approver: w!.approver, submittedAt: w!.submittedAt,
           approvedBy: w!.approvedBy, approvedOnBehalfOf: w!.approvedOnBehalfOf, approvedAt: w!.approvedAt, effective: w!.effective,
           previous: prev ? { ver: prev.ver, name: prev.name, body: prev.body } : null, feedback: [],
@@ -309,7 +408,8 @@ export function policyRoutes(h: WsHelpers) {
         if (!w || (w.status !== "In review" && w.status !== "Approved")) invalid("Only a version waiting for a decision can be saved to decide later.");
         const as = await viaDelegate(t, me, p, w);
         refuse(roleBlock(me.role, "deciding on a policy", "admin", "owner"), as.ok ? null : `Only the named approver (${w!.approver}) can do this.`,
-          editorIds(w!).has(me.id) ? "Segregation of duties: the author or a last editor cannot decide on their own policy." : null, ownerBlock(p, w, me, "approve"));
+          editorIds(w!).has(me.id) ? "Segregation of duties: the author or a last editor cannot decide on their own policy." : null, ownerBlock(p, w, me, "approve"),
+          queueBlock(t, me, w, await reviewOf(t, w))); // the version stays in their queue while its request is open
         const remarks = txt(r.body.remarks, NOTE_MAX);
         const hash = await assertRead(t, p.id, w!, r.body.hash);
         const key = draftId(p.id, w!.ver, me.id); const prev = await t.get<DecisionDraft>(DRAFT_KIND, key);
@@ -325,10 +425,14 @@ export function policyRoutes(h: WsHelpers) {
         const as = await viaDelegate(t, me, p, w);
         if (!as.ok) refuse(roleBlock(me.role, "returning a policy to draft", "admin", "owner"), p.ownerId === me.id ? null : "Only the named approver or the policy owner can return it to draft.");
         else if (editorIds(w!).has(me.id)) refuse("Segregation of duties: the author or a last editor cannot act as approver.");
+        const a = as.ok ? await reviewOf(t, w) : null; if (as.ok) refuse(queueBlock(t, me, w, a, true)); // requesting changes is a decision on the request
         const reason = txt(r.body.reason, 500); const bad = textBlock(reason, CHANGES_MIN); if (bad) invalid(bad);
         // WS6: requesting changes is the approver's decision on what they read; the owner withdrawing their own version reads nothing
         const hash = as.ok ? await assertRead(t, p.id, w!, r.body.hash) : null;
-        w!.status = "Draft"; delete w!.approver; delete w!.approverId; delete w!.approverRole;
+        backToDraft(w!);
+        // owner decision 2026-12-06 (item 7): the request is closed with the outcome (changes requested: Rejected; the owner's withdrawal: Withdrawn)
+        if (as.ok) await decideReview(t, p, w!, a, "Rejected", `Changes requested: ${reason}`, as.onBehalfOfId);
+        else await closeReview(t, p, w!, "Withdrawn", `Withdrawn from review by the policy owner: ${reason}`);
         log(t, p, w!.ver, as.ok ? "Changes requested" : "Withdrawn from review", as.ok && as.onBehalfOf ? `${reason} (on behalf of ${as.onBehalfOf}, by delegation)` : reason);
         await save(t, rec); await t.audit("policy.returned", `${p.id} v${w!.ver}: ${reason}`, "Policy", false, { onBehalfOf: as.onBehalfOfId ?? null, ...(hash ? { changes: { decidedHash: { from: null, to: hash } } } : {}) });
         if (as.ok) { await dropDraft(t, p.id, w!.ver); await t.notify(p.ownerId, `${me.name} asked for changes to policy ${p.id} v${w!.ver}: ${reason}`, `/ws/policies/${p.id}`); }
@@ -338,10 +442,12 @@ export function policyRoutes(h: WsHelpers) {
          least REJECT_MIN characters, on the version they read. The version goes back to draft for its owner; staff never reject. */
       if (what === "reject") {
         const as = await viaDelegate(t, me, p, w);
-        refuse(policyRejectBlock({ role: me.role, workStatus: w?.status ?? null, approver: w?.approver ?? null, isEditor: !!w && editorIds(w).has(me.id), actsAsApprover: as.ok, published: !!live(p) }), ownerBlock(p, w, me, "reject"));
+        const a = await reviewOf(t, w);
+        refuse(policyRejectBlock({ role: me.role, workStatus: w?.status ?? null, approver: w?.approver ?? null, isEditor: !!w && editorIds(w).has(me.id), actsAsApprover: as.ok, published: !!live(p) }), ownerBlock(p, w, me, "reject"),
+          queueBlock(t, me, w, a));
         const reason = txt(r.body.reason, 500); const bad = textBlock(reason, REJECT_MIN, "A rejection reason"); if (bad) invalid(bad);
         const hash = await assertRead(t, p.id, w!, r.body.hash);
-        w!.status = "Draft"; delete w!.approver; delete w!.approverId; delete w!.approverRole;
+        backToDraft(w!); await decideReview(t, p, w!, a, "Rejected", reason, as.onBehalfOfId);
         log(t, p, w!.ver, "Rejected", as.onBehalfOf ? `${reason} (on behalf of ${as.onBehalfOf}, by delegation)` : reason);
         await save(t, rec); await dropDraft(t, p.id, w!.ver);
         await t.audit("policy.rejected", `${p.id} v${w!.ver} by ${me.name}${as.onBehalfOf ? ` on behalf of ${as.onBehalfOf} (delegation)` : ""}: ${reason}`, "Policy", false, { onBehalfOf: as.onBehalfOfId ?? null, changes: { decidedHash: { from: null, to: hash } } });
@@ -349,11 +455,13 @@ export function policyRoutes(h: WsHelpers) {
         return ok(true);
       }
       if (what === "approve") {
-        const as = await viaDelegate(t, me, p, w);
-        refuse(policyApproveBlock({ role: me.role, workStatus: w?.status ?? null, approver: w?.approver ?? null, isEditor: !!w && editorIds(w).has(me.id), actsAsApprover: as.ok }), ownerBlock(p, w, me, "approve"));
+        const as = await viaDelegate(t, me, p, w); const a = await reviewOf(t, w);
+        refuse(policyApproveBlock({ role: me.role, workStatus: w?.status ?? null, approver: w?.approver ?? null, isEditor: !!w && editorIds(w).has(me.id), actsAsApprover: as.ok }), ownerBlock(p, w, me, "approve"),
+          queueBlock(t, me, w, a)); // owner decision 2026-12-06 (item 7): and the queue's checks on its request
         const reason = txt(r.body.reason, 500); const bad = textBlock(reason, 10, "An approval reason"); if (bad) invalid(bad);
         const eff = str(r.body.effective, 10) || isoDayOf(t.now); const effBad = policyEffectiveBlock(eff, t.now, t.actor.tz); if (effBad) invalid(effBad);
         const hash = await assertRead(t, p.id, w!, r.body.hash); // WS6: only the version served to the approver, bound to its content
+        await decideReview(t, p, w!, a, "Approved", reason, as.onBehalfOfId); // the request's vote and approval; the version keeps the outcome
         const read = w!.ver; if (w!.ver.startsWith("0.")) w!.ver = "1.0";
         if (w!.ver !== read) await carryView(t, p.id, read, w!.ver, hash); // the same content they read, under its new number
         Object.assign(w!, { status: "Approved", approvedBy: me.name, approvedById: me.id, approvedOnBehalfOf: as.onBehalfOf ?? undefined, approvedAt: isoUtc(t.now), approvalReason: reason, effective: eff, approvedHash: hash });
@@ -370,7 +478,9 @@ export function policyRoutes(h: WsHelpers) {
         const hash = await contentHash(w!);
         if (w!.approvedHash && w!.approvedHash !== hash) {
           const was = w!.approvedHash; w!.status = "In review";
-          for (const k of ["approvedBy", "approvedById", "approvedOnBehalfOf", "approvedAt", "approvalReason", "effective", "approvedHash"] as const) delete w![k];
+          // the request it was approved through stays as decided; back in review, the version is decided on its record (no request: the
+          // queue's requester would be the approver themselves, who could then never decide it; its owner may rename the approver to open one)
+          for (const k of ["approvedBy", "approvedById", "approvedOnBehalfOf", "approvedAt", "approvalReason", "effective", "approvedHash", "requestId"] as const) delete w![k];
           log(t, p, w!.ver, "Approval invalidated", "The text changed after it was approved; it needs a new approval");
           await save(t, rec);
           await t.audit("policy.approval.invalidated", `${p.id} v${w!.ver}: the content changed after approval; back in review`, "Policy", false, { onBehalfOf: as.onBehalfOfId ?? null, changes: { approvedHash: { from: was, to: null }, contentHash: { from: was, to: hash } } });
@@ -396,6 +506,7 @@ export function policyRoutes(h: WsHelpers) {
           approverRoles: ["admin", "owner"], forbid: [...new Set([me.id, ...editorIds(w!)])].filter((x) => x !== t.actor.id), ttlMs: endOfLocalDay(due) - t.now });
         const prev = live(p); if (prev) { prev.status = "Superseded"; prev.supersededAt = today; }
         const exId = "PX-" + (p.exceptions.length + 1);
+        await closeReview(t, p, w!, "Withdrawn", `Superseded: published as emergency change ${exId}`); // an in-review version's request (owner decision 2026-12-06)
         p.exceptions.push({ id: exId, ver: w!.ver, by: me.name, byId: me.id, at: isoUtc(t.now), reason, dueBy: due, approvalId: ap.id, status: "Pending" });
         Object.assign(w!, { status: "Published", emergency: true, exceptionId: exId, effective: today, publishedBy: me.name, publishedById: me.id, publishedAt: isoUtc(t.now), publishedHash: await contentHash(w!) });
         delete w!.approver; delete w!.approverId;
@@ -410,7 +521,7 @@ export function policyRoutes(h: WsHelpers) {
         if (named!.id === p.ownerId) invalid("The successor is already the owner.");
         if (named!.id === me.id) refuse("Segregation of duties: an admin cannot reassign a policy to themselves.");
         if (w && w.status === "In review" && w.approverId === named!.id) invalid("The successor is the named approver of the pending version. Return it to draft first.");
-        const prev = p.owner; const back = policyOwnerChanged(t, p, named!, reason); // an approved version naming the successor returns to draft
+        const prev = p.owner; const back = await policyOwnerChanged(t, p, named!, reason); // an approved version naming the successor returns to draft
         await save(t, rec); await t.audit("policy.owner.reassigned", `${p.id}: ${prev} → ${named!.name}: ${reason}${back ? `; v${w!.ver} returned to draft (${named!.name} was its approver)` : ""}`, "Policy");
         await t.notify(named!.id, `You are now the owner of policy ${p.id} ${p.name}.`);
         return ok(true);

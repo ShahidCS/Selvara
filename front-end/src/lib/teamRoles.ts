@@ -1,5 +1,5 @@
 /* Workspace role helpers shared by People and Team (ADD-only shared lib). Seed people carry job titles, not platform roles, so the effective
- * workspace role is: explicit `wsRole` (set by an approved role change) > demo seed mapping > matching persona > Employee/Vendor Contact. */
+ * workspace role is: explicit `wsRole` (set by an approved role change) > demo seed mapping > matching persona > Member/Vendor Contact. */
 import { DATA } from "./data";
 import { ROLES } from "./rbac";
 import { isSamePerson } from "./sod";
@@ -12,7 +12,7 @@ export function memberRole(p: any): string {
   if (p.wsRole) return String(p.wsRole);
   if (SEED_ROLES[p.id]) return SEED_ROLES[p.id];
   const persona = ROLES.find((r) => r.spaces.includes("ws") && isSamePerson(r.person, p.name));
-  return persona ? persona.name : p.contractor ? "Vendor Contact" : "Employee";
+  return persona ? persona.name : p.contractor ? "Vendor Contact" : "Member";
 }
 /** admin, owner and super-style roles need a second approver to be granted (SOD_MATRIX section 3, Team). */
 export const isPrivilegedRoleName = isPrivilegedRole;

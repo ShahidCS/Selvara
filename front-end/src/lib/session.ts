@@ -66,7 +66,7 @@ export function resetMembers() { MEMBERS = []; try { localStorage.removeItem(KEY
 
 /** `company`: the company code; production only (the server needs it to know which company's admins decide). The demonstration has one company. */
 export interface JoinInput { name: string; email: string; password: string; company?: string; /** Production: the token from an invitation link (`/login#invite=…`). */ invite?: string }
-/** Ask to join as an Employee. The answer never says whether the email is already known (no account enumeration); a duplicate is ignored. */
+/** Ask to join as a Member (role id `employee`). The answer never says whether the email is already known (no account enumeration); a duplicate is ignored. */
 export async function requestToJoin(input: JoinInput): Promise<void> {
   const name = normaliseName(clampText(input.name, 80)); const email = norm(input.email);
   const bad = nameBlock(name); if (bad) throw new Error(bad);
