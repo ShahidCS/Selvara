@@ -27,7 +27,7 @@
 | `@supabase/supabase-js` | Server-side client for Supabase Auth (and the sign-in tables), used only by the authentication API in src/server (never shipped to the browser) | `2.119.2` | `2.119.2` |
 | `jpeg-js` | Decodes and encodes uploaded JPEG pictures again on the server, dropping EXIF and other metadata (src/server/upload/image.ts; pure JavaScript, pinned; CONTROLS DATA-09) | `0.4.4` | `0.4.4` |
 | `next` | Web framework: Pages Router, server rendering, build and dev server | `^16.4.6` | `16.4.6` |
-| `pdfjs-dist` | Renders PDF attachments in the browser viewer (src/components/kit/PdfView.tsx) onto a canvas only: no eval, no scripting, no XFA, no annotation or form layer; the worker is served from the app's own origin (pinned, Apache-2.0; CONTROLS DATA-10) | `5.5.207` | `5.5.207` |
+| `pdfjs-dist` | Renders PDF attachments in the browser viewer (src/components/kit/PdfView.tsx) onto a canvas only: no eval, no scripting, no XFA, no annotation or form layer; the worker is served from the app's own origin (pinned, Apache-2.0; CONTROLS DATA-10) | `6.5.438` | `6.5.438` |
 | `pg` | Server-side Postgres driver for the module APIs, connecting as the row-level-security-bound selvara_app role (src/server/db.ts; never shipped to the browser) | `8.23.1` | `8.23.1` |
 | `pngjs` | Decodes and encodes uploaded PNG pictures and vendor logos again on the server, so only pixels are stored (src/server/upload/image.ts; pure JavaScript, pinned; CONTROLS DATA-09) | `7.0.0` | `7.0.0` |
 | `react` | UI library | `^19.3.1` | `19.3.1` |
