@@ -10,13 +10,15 @@ import { ApiServer, settle } from "./apiServer";
 const push = (page: Page, to: string) => page.evaluate((p) => (window as unknown as { next: { router: { push: (u: string) => Promise<boolean> } } }).next.router.push(p), to);
 const DEV_ONLY = /_clientMiddlewareManifest/;
 
-/** A page signed in as `cookie`, opened on `start` (a page the role opens), console errors collected. */
+/** A page signed in as `cookie`, opened on `start` (a page the role opens), console errors collected. A full load goes through the sign-in
+ *  page on to the role's start page (apiServer.ts, settle), so any other page is then opened through the app's own navigation, as a click does. */
 async function as(browser: Browser, api: ApiServer, cookie: string, start: string) {
   const ctx = await browser.newContext(); const page = await ctx.newPage(); const errors: string[] = [];
   page.on("console", (m: ConsoleMessage) => { if (m.type() === "error" && !DEV_ONLY.test(m.text())) errors.push(m.text().slice(0, 400)); });
   page.on("pageerror", (e) => errors.push(e.message));
   await api.serve(page, cookie);
   await page.goto(start); await settle(page);
+  if (new URL(page.url()).pathname !== start) { await push(page, start); await expect(page).toHaveURL(new RegExp(`${start}$`), { timeout: 30_000 }); }
   await expect(page.locator("main#content h1").first()).toBeVisible({ timeout: 60_000 });
   await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => undefined);
   return { page, errors, close: () => ctx.close() };
@@ -41,7 +43,7 @@ test("a Billing admin sees Billing, My Work, Help and their own account, and is 
   await r.page.locator("#sidebar .nav-item", { hasText: "My Work" }).click();
   await expect(r.page).toHaveURL(/\/ws\/work$/);
   await expect(heading(r.page)).toHaveText("My Work", { timeout: 30_000 });
-  await expect(r.page.getByRole("button", { name: /Overview/ })).toHaveCount(0);
+  await expect(r.page.locator("main#content").getByRole("button", { name: /Overview/ })).toHaveCount(0); // the sidebar's group heading is not a link
   // the Help centre, from the top bar's help menu
   await r.page.getByRole("button", { name: "Help", exact: true }).click();
   await r.page.getByRole("menuitem", { name: "Help centre" }).click();
