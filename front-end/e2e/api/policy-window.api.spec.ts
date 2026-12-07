@@ -87,8 +87,9 @@ test("policy approval window: a longer window waits for a second company admin; 
   const still = ((await ok("GET", "ws/data/policies", {}, owen.cookie)).approvals as { id: string; createdAt: number; expiresAt: number }[]).find((a) => a.expiresAt - a.createdAt === 168 * H);
   expect(still).toBeTruthy();
 
-  // the register: the new policy is Awaiting approval, with its own icon and label
-  await push(page, "/ws/policies");
+  // the register: the new policy is Awaiting approval, with its own icon and label. The policy was created through the API after this page
+  // loaded the workspace, so open the register from a fresh load (the screens read the records once per load; ws.ts loadWorkspace).
+  await start(page, "/ws/policies");
   const tabs = page.getByRole("tablist", { name: "Policies status" });
   await tabs.getByRole("tab", { name: /^Awaiting approval \d+$/ }).click({ timeout: 30_000 });
   await expect(page.getByRole("table", { name: "Policies" }).locator("tbody tr", { hasText: "Clean Desk Policy" })).toContainText("Awaiting approval");
