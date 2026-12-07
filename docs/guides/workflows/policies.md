@@ -184,7 +184,7 @@ stateDiagram-v2
 
 Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌ denied · N/I not implemented. Columns are the roles that exist in the code; a rule about one record (its owner, its last editor, an engagement) is a condition, not a role. The rule behind each row, with the file and line, is in the [source map](../../rbac-source-map.md#policies). Actions marked * are specific to this module.
 
-| Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Viewer | Billing admin | Notes / conditions |
+| Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Visitor | Billing admin | Notes / conditions |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | View (list) | ❌ | ❌ | ✅ | ✅ | ⚠️ | ✅ | ⚠️ | ❌ | ❌ | ❌ | Risk Analyst: No Policies module (403); sees published policies (live text only) in My Work. · Member: All policies, but draft and approved-unpublished versions have body, note and approval reason blanked; the change log and emergency exceptions are included. · External Auditor: Only policies shared with an engagement assigned to them while access is live; reader view; mapped controls limited to those shared; member ids removed. |
 | View (detail) | ❌ | ❌ | ✅ | ✅ | ⚠️ | ✅ | ⚠️ | ❌ | ❌ | ❌ | Risk Analyst: No Policies module (403); sees published policies (live text only) in My Work. · Member: All policies, but draft and approved-unpublished versions have body, note and approval reason blanked; the change log and emergency exceptions are included. · External Auditor: Only policies shared with an engagement assigned to them while access is live; reader view; mapped controls limited to those shared; member ids removed. |

@@ -127,7 +127,7 @@ stateDiagram-v2
 
 Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌ denied · N/I not implemented. Columns are the roles that exist in the code; a rule about one record (its owner, its last editor, an engagement) is a condition, not a role. The rule behind each row, with the file and line, is in the [source map](../../rbac-source-map.md#risk-register). Actions marked * are specific to this module.
 
-| Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Viewer | Billing admin | Notes / conditions |
+| Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Visitor | Billing admin | Notes / conditions |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | View (list) | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (wsRoute: platform sessions have no company). A support session reads only a company's members, sign-in setting and audit log, never this module. · Platform Support: Same as Platform Super Admin: no workspace module access; a support session does not open this module. · Member: Not in the risk module (ROLE_MODS). My Work lists treatment actions assigned to them (risk title hidden); Overview receives anonymised risk rows (no id, title or owner). · External Auditor: Not in the risk module. A register snapshot management shared with their engagement can be downloaded from Audits while their access is live (not here). |
 | View (detail) | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Member: Not in the risk module (ROLE_MODS). My Work lists treatment actions assigned to them (risk title hidden); Update (Low batch 4b; in the demonstration too since 2026-12-06) adds a progress note or marks the action done. Overview receives anonymised risk rows (no id, title or owner). · External Auditor: Not in the risk module. A register snapshot management shared with their engagement can be downloaded from Audits while their access is live (not here). |
@@ -271,7 +271,7 @@ The public demonstration runs on synthetic data in the browser. Where it differs
 
 - Demo compares people by name (personKey), production by user id.
 - Demo approve has no state or role-rank checks beyond riskCanApprove (super and admin); request changes keeps the status; reopen works from any state without a reason.
-- The demo close has no admin/owner role check (any editing role). Acceptance applies the same role limits as production (an analyst up to Medium; GAP-034).
+- The demo close applies production's role rule (riskCloseRoleBlock: admin or owner; a Risk Analyst sees Close risk disabled with the reason) but does not refuse while a review is Submitted. Acceptance applies the same role limits as production (an analyst up to Medium; GAP-034).
 - Demo snapshots use an FNV content hash in memory; production seals with SHA-256 and stores the frozen content.
 - Demo import applies new rows in the browser and forbids the importer by name; production re-validates rows on the server.
 - Demo staged-import changes are computed in the browser by the same rules (importDiffBlock, importChanges); 'changed since staging' compares a fingerprint of each risk taken at staging, where production compares the record version.
