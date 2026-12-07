@@ -67,30 +67,30 @@ stateDiagram-v2
 
 Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌ denied · N/I not implemented. Columns are the roles that exist in the code; a rule about one record (its owner, its last editor, an engagement) is a condition, not a role. The rule behind each row, with the file and line, is in the [source map](../../rbac-source-map.md#exchange-rates--tax). Actions marked * are specific to this module.
 
-| Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Viewer | Notes / conditions |
-|---|---|---|---|---|---|---|---|---|---|---|
-| View (list) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
-| View (detail) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
-| Create | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Edit | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Override request (currency, rate, tax type, rate, effective date validated; not on a held rate) with reason &gt;= 15 and ticket; applied only when a second elevated super admin approves. |
-| Edit after approval | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Only through a new override request; the previous applied rate is kept; issued invoices keep their locked rate. |
-| Assign / reassign | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Submit for review | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Release of a held rate and every override: a platform request (24 h, one pending per kind and rate) to a second elevated super admin; reason of at least 15 characters and a ticket. |
-| Approve | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated, not the requester, reason &gt;= 10; a release is refused if the held value changed since the request; an override is refused if the rate is now held. |
-| Reject / return | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Rejecting a request: elevated, not the requester, reason &gt;= 10. Rejecting a held rate itself is a separate single-person action (extra row). |
-| Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Download / export | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
-| Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Soft delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Hard delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Change owner | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Refresh rates from the feeds * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated, single person, no reason needed; within limits applied, otherwise held for a person. |
-| Release a held rate (four-eyes) * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated request with reason &gt;= 15 and ticket; a second elevated super admin approves. |
-| Reject a held rate (keep the rate in force) * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated, single person, reason &gt;= 15 and ticket. |
+| Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Viewer | Billing admin | Notes / conditions |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| View (list) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
+| View (detail) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
+| Create | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Edit | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Override request (currency, rate, tax type, rate, effective date validated; not on a held rate) with reason &gt;= 15 and ticket; applied only when a second elevated super admin approves. |
+| Edit after approval | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Only through a new override request; the previous applied rate is kept; issued invoices keep their locked rate. |
+| Assign / reassign | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Submit for review | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Release of a held rate and every override: a platform request (24 h, one pending per kind and rate) to a second elevated super admin; reason of at least 15 characters and a ticket. |
+| Approve | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated, not the requester, reason &gt;= 10; a release is refused if the held value changed since the request; an override is refused if the rate is now held. |
+| Reject / return | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Rejecting a request: elevated, not the requester, reason &gt;= 10. Rejecting a held rate itself is a separate single-person action (extra row). |
+| Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Download / export | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
+| Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Soft delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Hard delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Change owner | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Refresh rates from the feeds * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated, single person, no reason needed; within limits applied, otherwise held for a person. |
+| Release a held rate (four-eyes) * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated request with reason &gt;= 15 and ticket; a second elevated super admin approves. |
+| Reject a held rate (keep the rate in force) * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Elevated, single person, reason &gt;= 15 and ticket. |
 
 ## 6. Approval and segregation of duties
 

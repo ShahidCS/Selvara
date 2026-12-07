@@ -7,6 +7,7 @@ import { bumpData, useApp } from "@/lib/store";
 import { useGo } from "@/lib/route";
 import { isEmail } from "@/lib/security";
 import { SOD } from "@/lib/sod";
+import { grantNeedsSecondAdmin, isBillingRole } from "@/lib/rules";
 import * as svc from "@/services/team";
 
 const SRC_EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/; // prototype regex, kept; isEmail adds length caps
@@ -41,7 +42,7 @@ export function InviteFormPage() {
         </FormSection>
         <FormSection n={2} title="Role" note="What they can reach once they accept.">
           <div className="field"><label htmlFor="ti-role">Role</label><Select id="ti-role" value={role} onChange={(e) => setRole(e.target.value)}>{svc.USER_ROLES.map((r) => <option key={r}>{r}</option>)}</Select></div>
-          {svc.isPrivilegedRole(role) ? <p className="field help" role="status">A privileged role needs approval from a second admin before the invitation is sent.</p> : null}
+          {grantNeedsSecondAdmin(role) ? <p className="field help" role="status">{isBillingRole(role) ? "The Billing admin role needs approval from a second admin before the invitation is sent." : "A privileged role needs approval from a second admin before the invitation is sent."}</p> : null}
         </FormSection>
         {err ? <FormMessage id="ti-err">{err}</FormMessage> : null}
         <FormActions><button type="button" className="btn btn-secondary" onClick={() => go("/ws/team")}>Cancel</button><button type="submit" className="btn btn-primary" disabled={busy}>Send invitation</button></FormActions>

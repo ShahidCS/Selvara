@@ -1985,6 +1985,59 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
     });
   });
 
+  describe("Billing admin, a company role (0033, owner decision 2026-12-06)", () => {
+    // a company of its own, so no other test's member counts change: an admin, two Billing admins (one suspended) and a Member
+    const C = randomUUID(); let rae = "", robin = "", sol = "", tom = "";
+    let dir: PgDirectory; let ps: PgPlatStore;
+    const log = (actorId: string) => (action: string, target: string): AuditRow => ({ at: now, actor: "Someone", actorId, tenantId: C, action, target, cat: "Access", space: "ws", ip: "198.51.100.7" });
+    const roleChecks = async (table: string) => (await admin.query("select conname from pg_constraint where conrelid = $1::regclass and contype = 'c' and pg_get_constraintdef(oid) like '%role%' order by conname", [`public.${table}`])).rows.map((r) => r.conname);
+    beforeAll(async () => {
+      dir = new PgDirectory(app); ps = new PgPlatStore(app);
+      [rae, robin, sol, tom] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+      for (const [id, email, person] of [[rae, "rae@c.example.test", "Rae Holt"], [robin, "robin@c.example.test", "Robin Vale"], [sol, "sol@c.example.test", "Sol Park"], [tom, "tom@c.example.test", "Tom Reyes"]]) {
+        await admin.query("insert into auth.users (id, email) values ($1, $2)", [id, email]);
+        await admin.query("insert into public.profiles (id, email, person, status, requested_ms) values ($1, $2, $3, 'Active', $4)", [id, email, person, now]);
+      }
+      await admin.query("insert into public.tenants (id, ref, name, created_ms) values ($1, 'cust-c-billing', 'Company C', $2)", [C, now]);
+      await admin.query(`insert into public.memberships (tenant_id, user_id, role, status, created_ms) values
+        ($1, $2, 'admin', 'Active', $6), ($1, $3, 'billing', 'Active', $6), ($1, $4, 'billing', 'Suspended', $6), ($1, $5, 'employee', 'Active', $6)`, [C, rae, robin, sol, tom, now]);
+    });
+
+    it("memberships and invitations accept the role, and still refuse a role that does not exist; running 0033 again changes nothing", async () => {
+      expect((await dir.membership(C, robin))!.role).toBe("billing");
+      expect(await code(admin.query("update public.memberships set role = 'finance' where tenant_id = $1 and user_id = $2", [C, tom]))).toMatch(/memberships_role_check/);
+      // a role change and an invitation as the server makes them, through the application role and row level security
+      expect(await dir.setRole(C, rae, tom, "employee", "billing", now, log(rae)("member.role.changed", "Tom Reyes: employee → billing"))).toBe(true);
+      expect((await dir.membership(C, tom))!.role).toBe("billing");
+      expect(await dir.setRole(C, rae, tom, "billing", "employee", now, log(rae)("member.role.changed", "Tom Reyes: billing → employee"))).toBe(true);
+      const inv = await dir.createInvitation(C, rae, { email: "new.billing@c.example.test", role: "billing", tokenHash: null }, now, log(rae)("member.invited", "new.billing"));
+      expect((await admin.query("select role from public.invitations where id = $1", [inv])).rows[0].role).toBe("billing");
+      expect(await code(admin.query("insert into public.invitations (tenant_id, email, role, invited_by, created_ms, expires_ms) values ($1, 'x@c.example.test', 'finance', $2, $3, $4)", [C, rae, now, now + 1000]))).toMatch(/invitations_role_check/);
+      expect([await roleChecks("memberships"), await roleChecks("invitations")]).toEqual([["memberships_role_check"], ["invitations_role_check"]]);
+      await admin.query(readFileSync(path.join(MIGRATIONS, "0033_billing_admin_role.sql"), "utf8")); // safe to run more than once
+      expect([await roleChecks("memberships"), await roleChecks("invitations")]).toEqual([["memberships_role_check"], ["invitations_role_check"]]);
+      expect((await admin.query("select name from public.schema_version where version = 33")).rows[0].name).toBe("0033_billing_admin_role");
+    });
+
+    it("company_billing_request accepts an active Billing admin of the session's company, and nobody it did not accept before", async () => {
+      const ask = (tenant: string, user: string, id: string) => code(ps.company(tenant, user, now, (v) => v.request("billing-plan-request", id, { plan: "Enterprise" })));
+      expect(await ask(C, robin, "PR-C-1")).toBe("ok");
+      expect(await ask(C, rae, "PR-C-2")).toBe("ok"); // the company admin, as before
+      expect(await ask(C, sol, "PR-C-3")).toBe("42501"); // a suspended Billing admin
+      expect(await ask(C, tom, "PR-C-4")).toBe("42501"); // a Member
+      expect(await ask(C, casey, "PR-C-5")).toBe("42501"); // not a member of the company (an admin of another one)
+      expect(await ask(A, robin, "PR-C-6")).toBe("42501"); // a Billing admin of another company
+      expect(await code(ps.company(C, robin, now, (v) => v.request("billing-checkout", "CO-C-1", { invoiceId: "INV-C-1", session: "cs_test_c" })))).toBe("ok");
+      expect(await code(app.tx({ tenantId: C, userId: robin }, (q) => q.query("select company_billing_request('X-C-1', 'billing-account', '{}', $1)", [now])))).toBe("22023"); // the same two kinds only
+      expect(await code(app.tx({ tenantId: C, userId: robin }, (q) => q.query("insert into platform_records (kind, id, tenant_id, data, created_ms, updated_ms) values ('billing-account', 'X-C-2', $1, '{}', $2, $2)", [C, now])))).toBe("42501"); // never a direct write
+      const rows = (await admin.query("select id, tenant_id, updated_by from public.platform_records where id like 'PR-C-%' or id like 'CO-C-%' order by id")).rows;
+      expect(rows.map((r) => [r.id, r.tenant_id, r.updated_by])).toEqual([["CO-C-1", C, robin], ["PR-C-1", C, robin], ["PR-C-2", C, rae]]);
+      // nothing more: the audit chain check stays with company admins, and platform staff list only admins and owners for MFA resets
+      for (const fn of ["company_audit_verify()", "company_audit_check(null, null)"]) expect(await code(app.tx({ tenantId: C, userId: robin }, (q) => q.query(`select ${fn}`)))).toBe("42501");
+      expect((await app.tx({ tenantId: null, userId: drew, platform: true }, (q) => q.query("select user_id from platform_company_admins()"))).some((x) => x.user_id === robin)).toBe(false);
+    });
+  });
+
   describe("schema check and request context", () => {
     it("works at the current schema and fails closed when the database is older than the code", async () => {
       expect(await app.schemaVersion()).toBe(SCHEMA_VERSION);

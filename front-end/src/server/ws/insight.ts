@@ -27,7 +27,7 @@ import type { Evidence } from "./evidence";
 import { requestsOfEvidence, type EvidenceRequest } from "./evidenceRequests";
 import { actsAs } from "./delegation";
 import { fourEyesKinds, fourEyesMod, pendingOf } from "./foureyes";
-import { policyWorkOf } from "./policies";
+import { acknowledgesPolicies, policyWorkOf } from "./policies";
 import { EXPORT_FLAG_KIND, type ExportFlag } from "@/lib/exportFlags";
 import { FLAGS_PAGE } from "./exportFlags";
 
@@ -113,7 +113,8 @@ export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[]): Pr
   const pol = await policyWorkOf(t, me);
   for (const x of pol.decide) tasks.push({ id: `policy-${x.kind}:${x.id}`, kind: x.kind === "approve" ? "policy-approve" : "policy-publish", title: `${x.kind === "approve" ? "Approve" : "Publish"} ${x.name} v${x.ver}`,
     detail: x.kind === "approve" ? `You are the named approver${x.onBehalfOf ? ` (on behalf of ${x.onBehalfOf}, by delegation)` : ""}.` : "Approved and ready to publish.", path: `/ws/policies/${x.id}`, due: null, decision: true, sev: "Medium" });
-  const acks: AckItem[] = pol.acks.map((p) => ({ id: `ack-${p.id}`, policyId: p.id, title: `${p.name} v${p.ver}`, ver: p.ver }));
+  // GAP-018: only the roles that acknowledge policies (they open My Account) are asked to; a Billing admin opens My Work without it
+  const acks: AckItem[] = acknowledgesPolicies(role) ? pol.acks.map((p) => ({ id: `ack-${p.id}`, policyId: p.id, title: `${p.name} v${p.ver}`, ver: p.ver })) : [];
   // WS4: evidence requests assigned to the person, waiting for them
   for (const { data: x } of await t.list<EvidenceRequest>("evidence-request")) {
     const st = erStatusNow(x, t.now);

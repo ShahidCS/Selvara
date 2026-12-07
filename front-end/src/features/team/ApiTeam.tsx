@@ -4,7 +4,7 @@ import { LayerFoot, useLayer } from "@/hooks/useLayer";
 import { CUSTOM_BOUNDS, LOCKOUT, type LockoutPreset } from "@/lib/accountSecurity";
 import { parseJoinDomains } from "@/lib/emailDomains";
 import { apiMessage, notSentText, RequestsTable, utcMin } from "@/components/kit/serverRequests";
-import { ASSIGNABLE_ROLES, isAssignableRole, isPrivilegedRole, ROLE_LABEL } from "@/lib/rules";
+import { ASSIGNABLE_ROLES, grantNeedsSecondAdmin, isAssignableRole, isBillingRole, roleChangeNeedsSecondAdmin, ROLE_LABEL } from "@/lib/rules";
 import { bumpData, setModState, useApp, useData, useModState } from "@/lib/store";
 import * as svc from "@/services/team";
 import { ApiSupportAccess } from "./ApiSupportAccess";
@@ -42,7 +42,7 @@ export function ApiTeam() {
       <div className="card">
         <div className="c-head" style={{ padding: "0 8px" }}><div className="tabs" role="tablist" aria-label="Team and rules" data-tour="team-views">{VIEWS.map((x) => <button key={x[0]} className="tab" role="tab" data-tour={x[0] === "requests" ? "team-approvals" : undefined} aria-selected={view === x[0]} onClick={() => setV(x[0])}>{x[1]}</button>)}</div></div>
         <div className={`c-body ${view === "members" ? "flush" : ""} scroll`} style={view === "members" ? { padding: 0 } : undefined} data-tour="team-body">
-          {view === "members" ? <Members /> : view === "invitations" ? <Invitations /> : view === "requests" ? <RequestsTable id="team-requests-api" load={svc.listApprovals} decide={svc.decideRequest} exportAs={exportReq} note="Granting or inviting an admin or owner needs a second admin. Nobody approves their own request or a request about themselves. A request expires after 72 hours." /> : view === "signin" ? <SignIn /> : view === "retention" ? <ApiRetention /> : view === "uploads" ? <UploadLimit manage /> : view === "exports" ? <ExportPermissions manage /> : view === "timezone" ? <TimeZoneSetting manage /> : <ApiSupportAccess />}
+          {view === "members" ? <Members /> : view === "invitations" ? <Invitations /> : view === "requests" ? <RequestsTable id="team-requests-api" load={svc.listApprovals} decide={svc.decideRequest} exportAs={exportReq} note="Granting or inviting an admin, owner or Billing admin needs a second admin. Nobody approves their own request or a request about themselves. A request expires after 72 hours." /> : view === "signin" ? <SignIn /> : view === "retention" ? <ApiRetention /> : view === "uploads" ? <UploadLimit manage /> : view === "exports" ? <ExportPermissions manage /> : view === "timezone" ? <TimeZoneSetting manage /> : <ApiSupportAccess />}
         </div>
       </div>
     </Page>
@@ -77,7 +77,7 @@ function Members() {
 function RoleForm({ m, close }: { m: svc.MemberRow; close: () => void }) {
   const L = useLayer();
   const [role, setRole] = useState(m.role); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
-  const needsSecond = role !== m.role && (isPrivilegedRole(role) || isPrivilegedRole(m.role)); // same rule as the server's role change
+  const needsSecond = roleChangeNeedsSecondAdmin(m.role, role); // same rule as the server's role change
   const go = async () => {
     if (busy) return; setBusy(true);
     try {
@@ -94,7 +94,9 @@ function RoleForm({ m, close }: { m: svc.MemberRow; close: () => void }) {
         <Listbox id="rf-role" label="Workspace role" value={role} onChange={(v) => { setRole(v); setErr(""); }} invalid={!!err} describedBy="rf-help rf-err"
           options={[...ASSIGNABLE_ROLES.map((r) => ({ value: r as string, label: roleName(r) })),
             ...(isAssignableRole(m.role) ? [] : [{ value: m.role, label: roleName(m.role), disabled: "Current role. It cannot be given by a role change: the person joins this way through a Trust Center request." }])]} /></div>
-      <p className="field help" id="rf-help">{needsSecond ? "Giving or taking away the admin or owner role needs a second admin's approval. The change applies when they approve." : "Applies at once. Recorded in the audit log with your name."}</p>
+      <p className="field help" id="rf-help">{!needsSecond ? "Applies at once. Recorded in the audit log with your name."
+        : isBillingRole(role) ? "Giving the Billing admin role needs a second admin's approval. The change applies when they approve."
+        : "Giving or taking away the admin or owner role needs a second admin's approval. The change applies when they approve."}</p>
       <p className="field help" id="rf-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
       <LayerFoot>
         <button className="btn btn-secondary" onClick={close}>Cancel</button>
@@ -144,7 +146,7 @@ function Invitations() {
         <div className="field" style={{ margin: 0 }}><label htmlFor="iv-role">Role</label><Select id="iv-role" value={role} onChange={(e) => setRole(e.target.value)}>{ASSIGNABLE_ROLES.map((r) => <option key={r} value={r}>{roleName(r)}</option>)}</Select></div>
         <button type="submit" className="btn btn-primary" disabled={busy}>Invite</button>
       </form>
-      <p className="field help" id="iv-help">Selvara emails the person an invitation link. It works once, only for that email address, for 72 hours. {isPrivilegedRole(role) ? "Admin and owner invitations need a second admin's approval first; then send the invitation here." : ""}</p>
+      <p className="field help" id="iv-help">Selvara emails the person an invitation link. It works once, only for that email address, for 72 hours. {grantNeedsSecondAdmin(role) ? "Admin, owner and Billing admin invitations need a second admin's approval first; then send the invitation here." : ""}</p>
       <p className="field help" id="iv-err" role="alert" style={{ color: "var(--bad-ink)", display: ferr ? "block" : "none" }}>{ferr}</p>
       {err ? <p role="alert" style={{ color: "var(--bad-ink)" }}>{err}</p> : null}
       {rows ? (rows.length ? <DataTable<svc.InvitationItem> id="team-invitations-api" label="Invitations" rows={rows} rowKey={(i) => i.id} columns={cols} searchText={(i) => `${i.email} ${roleName(i.role)} ${i.status}`} export={exportInv} />

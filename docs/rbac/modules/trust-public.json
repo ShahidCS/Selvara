@@ -234,7 +234,8 @@
         "employee": "C",
         "auditor": "C",
         "vendor": "C",
-        "viewer": "C"
+        "viewer": "C",
+        "billing": "C"
       },
       "notes": {
         "super": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Only while the company's public page is on; only the sections it publishes; documents under NDA are counted, not named, unless granted to the verified visitor.",
@@ -245,7 +246,8 @@
         "employee": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Only while the company's public page is on; only the sections it publishes; documents under NDA are counted, not named, unless granted to the verified visitor.",
         "auditor": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Only while the company's public page is on; only the sections it publishes; documents under NDA are counted, not named, unless granted to the verified visitor.",
         "vendor": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Only while the company's public page is on; only the sections it publishes; documents under NDA are counted, not named, unless granted to the verified visitor.",
-        "viewer": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Only while the company's public page is on; only the sections it publishes; documents under NDA are counted, not named, unless granted to the verified visitor."
+        "viewer": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Only while the company's public page is on; only the sections it publishes; documents under NDA are counted, not named, unless granted to the verified visitor.",
+        "billing": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Only while the company's public page is on; only the sections it publishes; documents under NDA are counted, not named, unless granted to the verified visitor."
       },
       "sources": [
         {
@@ -276,7 +278,8 @@
         "employee": "C",
         "auditor": "C",
         "vendor": "C",
-        "viewer": "C"
+        "viewer": "C",
+        "billing": "C"
       },
       "notes": {
         "super": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. The same page: a document's name and access are shown only for public documents and for documents granted to that verified visitor (per person, GAP-061).",
@@ -287,7 +290,8 @@
         "employee": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. The same page: a document's name and access are shown only for public documents and for documents granted to that verified visitor (per person, GAP-061).",
         "auditor": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. The same page: a document's name and access are shown only for public documents and for documents granted to that verified visitor (per person, GAP-061).",
         "vendor": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. The same page: a document's name and access are shown only for public documents and for documents granted to that verified visitor (per person, GAP-061).",
-        "viewer": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. The same page: a document's name and access are shown only for public documents and for documents granted to that verified visitor (per person, GAP-061)."
+        "viewer": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. The same page: a document's name and access are shown only for public documents and for documents granted to that verified visitor (per person, GAP-061).",
+        "billing": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. The same page: a document's name and access are shown only for public documents and for documents granted to that verified visitor (per person, GAP-061)."
       },
       "sources": [
         {
@@ -308,7 +312,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -330,7 +335,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -352,7 +358,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -374,7 +381,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -396,7 +404,8 @@
         "employee": "C",
         "auditor": "C",
         "vendor": "C",
-        "viewer": "C"
+        "viewer": "C",
+        "billing": "C"
       },
       "notes": {
         "super": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Request documents under NDA: verified visitor only; reason of 10+ characters; 3 an hour per address; one pending per address; 10 pending per email domain; 200 pending overall; decided in Trust Center (admin).",
@@ -407,7 +416,8 @@
         "employee": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Request documents under NDA: verified visitor only; reason of 10+ characters; 3 an hour per address; one pending per address; 10 pending per email domain; 200 pending overall; decided in Trust Center (admin). A request from the address of any member of the company can never be approved (members use the workspace).",
         "auditor": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Request documents under NDA: verified visitor only; reason of 10+ characters; 3 an hour per address; one pending per address; 10 pending per email domain; 200 pending overall; decided in Trust Center (admin). A request from the address of any member of the company can never be approved (members use the workspace).",
         "vendor": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Request documents under NDA: verified visitor only; reason of 10+ characters; 3 an hour per address; one pending per address; 10 pending per email domain; 200 pending overall; decided in Trust Center (admin). A request from the address of any member of the company can never be approved (members use the workspace).",
-        "viewer": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Request documents under NDA: verified visitor only; reason of 10+ characters; 3 an hour per address; one pending per address; 10 pending per email domain; 200 pending overall; decided in Trust Center (admin). A request from the address of any member of the company can never be approved (members use the workspace)."
+        "viewer": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Request documents under NDA: verified visitor only; reason of 10+ characters; 3 an hour per address; one pending per address; 10 pending per email domain; 200 pending overall; decided in Trust Center (admin). A request from the address of any member of the company can never be approved (members use the workspace).",
+        "billing": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Request documents under NDA: verified visitor only; reason of 10+ characters; 3 an hour per address; one pending per address; 10 pending per email domain; 200 pending overall; decided in Trust Center (admin). A request from the address of any member of the company can never be approved (members use the workspace)."
       },
       "sources": [
         {
@@ -443,7 +453,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {
         "admin": "Decided in the workspace: see Trust Center (admin)."
@@ -467,7 +478,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {
         "admin": "Decided in the workspace: see Trust Center (admin)."
@@ -491,7 +503,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -513,7 +526,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -535,7 +549,8 @@
         "employee": "C",
         "auditor": "C",
         "vendor": "C",
-        "viewer": "C"
+        "viewer": "C",
+        "billing": "C"
       },
       "notes": {
         "super": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Public documents: anyone, 60 an hour per network address and 1,000 per company. Documents under NDA: only a verified visitor who was granted the document (per person) and who accepted the NDA. Served by the server (no storage link), audited when served; view and download count alike against the limits.",
@@ -546,7 +561,8 @@
         "employee": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Public documents: anyone, 60 an hour per network address and 1,000 per company. Documents under NDA: only a verified visitor who was granted the document (per person) and who accepted the NDA. Served by the server (no storage link), audited when served; view and download count alike against the limits.",
         "auditor": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Public documents: anyone, 60 an hour per network address and 1,000 per company. Documents under NDA: only a verified visitor who was granted the document (per person) and who accepted the NDA. Served by the server (no storage link), audited when served; view and download count alike against the limits.",
         "vendor": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Public documents: anyone, 60 an hour per network address and 1,000 per company. Documents under NDA: only a verified visitor who was granted the document (per person) and who accepted the NDA. Served by the server (no storage link), audited when served; view and download count alike against the limits.",
-        "viewer": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Public documents: anyone, 60 an hour per network address and 1,000 per company. Documents under NDA: only a verified visitor who was granted the document (per person) and who accepted the NDA. Served by the server (no storage link), audited when served; view and download count alike against the limits."
+        "viewer": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Public documents: anyone, 60 an hour per network address and 1,000 per company. Documents under NDA: only a verified visitor who was granted the document (per person) and who accepted the NDA. Served by the server (no storage link), audited when served; view and download count alike against the limits.",
+        "billing": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Public documents: anyone, 60 an hour per network address and 1,000 per company. Documents under NDA: only a verified visitor who was granted the document (per person) and who accepted the NDA. Served by the server (no storage link), audited when served; view and download count alike against the limits."
       },
       "sources": [
         {
@@ -577,7 +593,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -599,7 +616,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -621,7 +639,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -643,7 +662,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -665,7 +685,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -687,7 +708,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -709,7 +731,8 @@
         "employee": "NI",
         "auditor": "NI",
         "vendor": "NI",
-        "viewer": "NI"
+        "viewer": "NI",
+        "billing": "NI"
       },
       "notes": {},
       "sources": [
@@ -732,7 +755,8 @@
         "employee": "C",
         "auditor": "C",
         "vendor": "C",
-        "viewer": "C"
+        "viewer": "C",
+        "billing": "C"
       },
       "notes": {
         "super": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Email must be set up; personal and temporary domains refused; 5 codes an hour per address and 30 per network address; code 10 minutes, 5 tries; session for this company only, 15 minutes idle, 8 hours at most.",
@@ -743,7 +767,8 @@
         "employee": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Email must be set up; personal and temporary domains refused; 5 codes an hour per address and 30 per network address; code 10 minutes, 5 tries; session for this company only, 15 minutes idle, 8 hours at most.",
         "auditor": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Email must be set up; personal and temporary domains refused; 5 codes an hour per address and 30 per network address; code 10 minutes, 5 tries; session for this company only, 15 minutes idle, 8 hours at most.",
         "vendor": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Email must be set up; personal and temporary domains refused; 5 codes an hour per address and 30 per network address; code 10 minutes, 5 tries; session for this company only, 15 minutes idle, 8 hours at most.",
-        "viewer": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Email must be set up; personal and temporary domains refused; 5 codes an hour per address and 30 per network address; code 10 minutes, 5 tries; session for this company only, 15 minutes idle, 8 hours at most."
+        "viewer": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Email must be set up; personal and temporary domains refused; 5 codes an hour per address and 30 per network address; code 10 minutes, 5 tries; session for this company only, 15 minutes idle, 8 hours at most.",
+        "billing": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Email must be set up; personal and temporary domains refused; 5 codes an hour per address and 30 per network address; code 10 minutes, 5 tries; session for this company only, 15 minutes idle, 8 hours at most."
       },
       "sources": [
         {
@@ -780,7 +805,8 @@
         "employee": "C",
         "auditor": "C",
         "vendor": "C",
-        "viewer": "C"
+        "viewer": "C",
+        "billing": "C"
       },
       "notes": {
         "super": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Verified visitor already on an active account; for themselves only.",
@@ -791,7 +817,8 @@
         "employee": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Verified visitor already on an active account; for themselves only.",
         "auditor": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Verified visitor already on an active account; for themselves only.",
         "vendor": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Verified visitor already on an active account; for themselves only.",
-        "viewer": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Verified visitor already on an active account; for themselves only."
+        "viewer": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Verified visitor already on an active account; for themselves only.",
+        "billing": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Verified visitor already on an active account; for themselves only."
       },
       "sources": [
         {
@@ -813,7 +840,8 @@
         "employee": "C",
         "auditor": "C",
         "vendor": "C",
-        "viewer": "C"
+        "viewer": "C",
+        "billing": "C"
       },
       "notes": {
         "super": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Verified visitor; one subscription per address; every email carries an unsubscribe link.",
@@ -824,7 +852,8 @@
         "employee": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Verified visitor; one subscription per address; every email carries an unsubscribe link.",
         "auditor": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Verified visitor; one subscription per address; every email carries an unsubscribe link.",
         "vendor": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Verified visitor; one subscription per address; every email carries an unsubscribe link.",
-        "viewer": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Verified visitor; one subscription per address; every email carries an unsubscribe link."
+        "viewer": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Verified visitor; one subscription per address; every email carries an unsubscribe link.",
+        "billing": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Verified visitor; one subscription per address; every email carries an unsubscribe link."
       },
       "sources": [
         {
@@ -846,7 +875,8 @@
         "employee": "C",
         "auditor": "C",
         "vendor": "C",
-        "viewer": "C"
+        "viewer": "C",
+        "billing": "C"
       },
       "notes": {
         "super": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Anyone holding the token from an update email; works even when the page is off.",
@@ -857,7 +887,8 @@
         "employee": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Anyone holding the token from an update email; works even when the page is off.",
         "auditor": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Anyone holding the token from an update email; works even when the page is off.",
         "vendor": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Anyone holding the token from an update email; works even when the page is off.",
-        "viewer": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Anyone holding the token from an update email; works even when the page is off."
+        "viewer": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Anyone holding the token from an update email; works even when the page is off.",
+        "billing": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Anyone holding the token from an update email; works even when the page is off."
       },
       "sources": [
         {
@@ -879,7 +910,8 @@
         "employee": "C",
         "auditor": "C",
         "vendor": "C",
-        "viewer": "C"
+        "viewer": "C",
+        "billing": "C"
       },
       "notes": {
         "super": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. While the page is on; 20 an hour per network address and 300 per company; answered only from verified answers.",
@@ -890,7 +922,8 @@
         "employee": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. While the page is on; 20 an hour per network address and 300 per company; answered only from verified answers.",
         "auditor": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. While the page is on; 20 an hour per network address and 300 per company; answered only from verified answers.",
         "vendor": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. While the page is on; 20 an hour per network address and 300 per company; answered only from verified answers.",
-        "viewer": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. While the page is on; 20 an hour per network address and 300 per company; answered only from verified answers."
+        "viewer": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. While the page is on; 20 an hour per network address and 300 per company; answered only from verified answers.",
+        "billing": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. While the page is on; 20 an hour per network address and 300 per company; answered only from verified answers."
       },
       "sources": [
         {
@@ -917,7 +950,8 @@
         "employee": "Y",
         "auditor": "Y",
         "vendor": "Y",
-        "viewer": "Y"
+        "viewer": "Y",
+        "billing": "Y"
       },
       "notes": {
         "super": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Ends the visitor session.",
@@ -928,7 +962,8 @@
         "employee": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Ends the visitor session.",
         "auditor": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Ends the visitor session.",
         "vendor": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Ends the visitor session.",
-        "viewer": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Ends the visitor session."
+        "viewer": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Ends the visitor session.",
+        "billing": "Not a role column: anyone, signed in or not, acts as the public here; no Selvara role gives anything extra on this page. Ends the visitor session."
       },
       "sources": [
         {
@@ -950,7 +985,8 @@
         "employee": "N",
         "auditor": "N",
         "vendor": "N",
-        "viewer": "N"
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
         "viewer": "Refused with \"not available\" during the closure's export window; back when it is cancelled."
@@ -979,7 +1015,8 @@
         "employee": "C",
         "auditor": "C",
         "vendor": "C",
-        "viewer": "C"
+        "viewer": "C",
+        "billing": "C"
       },
       "notes": {
         "super": "Not a role column: anyone, signed in or not, acts as the public here. Public documents: anyone; documents under NDA: only the verified visitor they were granted to, after accepting the NDA (401 unverified, 404 not granted, 403 before the NDA). 60 opens an hour per network address and 1,000 per company, view and download alike. Audited when served.",
@@ -990,7 +1027,8 @@
         "employee": "Not a role column: anyone, signed in or not, acts as the public here. Public documents: anyone; documents under NDA: only the verified visitor they were granted to, after accepting the NDA (401 unverified, 404 not granted, 403 before the NDA). 60 opens an hour per network address and 1,000 per company, view and download alike. Audited when served.",
         "auditor": "Not a role column: anyone, signed in or not, acts as the public here. Public documents: anyone; documents under NDA: only the verified visitor they were granted to, after accepting the NDA (401 unverified, 404 not granted, 403 before the NDA). 60 opens an hour per network address and 1,000 per company, view and download alike. Audited when served.",
         "vendor": "Not a role column: anyone, signed in or not, acts as the public here. Public documents: anyone; documents under NDA: only the verified visitor they were granted to, after accepting the NDA (401 unverified, 404 not granted, 403 before the NDA). 60 opens an hour per network address and 1,000 per company, view and download alike. Audited when served.",
-        "viewer": "Not a role column: anyone, signed in or not, acts as the public here. Public documents: anyone; documents under NDA: only the verified visitor they were granted to, after accepting the NDA (401 unverified, 404 not granted, 403 before the NDA). 60 opens an hour per network address and 1,000 per company, view and download alike. Audited when served."
+        "viewer": "Not a role column: anyone, signed in or not, acts as the public here. Public documents: anyone; documents under NDA: only the verified visitor they were granted to, after accepting the NDA (401 unverified, 404 not granted, 403 before the NDA). 60 opens an hour per network address and 1,000 per company, view and download alike. Audited when served.",
+        "billing": "Not a role column: anyone, signed in or not, acts as the public here. Public documents: anyone; documents under NDA: only the verified visitor they were granted to, after accepting the NDA (401 unverified, 404 not granted, 403 before the NDA). 60 opens an hour per network address and 1,000 per company, view and download alike. Audited when served."
       },
       "sources": [
         {
@@ -1027,7 +1065,8 @@
         "employee": "C",
         "auditor": "C",
         "vendor": "C",
-        "viewer": "C"
+        "viewer": "C",
+        "billing": "C"
       },
       "notes": {
         "super": "Not a role column: anyone, signed in or not, acts as the public here. Public documents: anyone; documents under NDA: only the verified visitor they were granted to, after accepting the NDA (401 unverified, 404 not granted, 403 before the NDA). 60 opens an hour per network address and 1,000 per company, view and download alike. Audited when served.",
@@ -1038,7 +1077,8 @@
         "employee": "Not a role column: anyone, signed in or not, acts as the public here. Public documents: anyone; documents under NDA: only the verified visitor they were granted to, after accepting the NDA (401 unverified, 404 not granted, 403 before the NDA). 60 opens an hour per network address and 1,000 per company, view and download alike. Audited when served.",
         "auditor": "Not a role column: anyone, signed in or not, acts as the public here. Public documents: anyone; documents under NDA: only the verified visitor they were granted to, after accepting the NDA (401 unverified, 404 not granted, 403 before the NDA). 60 opens an hour per network address and 1,000 per company, view and download alike. Audited when served.",
         "vendor": "Not a role column: anyone, signed in or not, acts as the public here. Public documents: anyone; documents under NDA: only the verified visitor they were granted to, after accepting the NDA (401 unverified, 404 not granted, 403 before the NDA). 60 opens an hour per network address and 1,000 per company, view and download alike. Audited when served.",
-        "viewer": "Not a role column: anyone, signed in or not, acts as the public here. Public documents: anyone; documents under NDA: only the verified visitor they were granted to, after accepting the NDA (401 unverified, 404 not granted, 403 before the NDA). 60 opens an hour per network address and 1,000 per company, view and download alike. Audited when served."
+        "viewer": "Not a role column: anyone, signed in or not, acts as the public here. Public documents: anyone; documents under NDA: only the verified visitor they were granted to, after accepting the NDA (401 unverified, 404 not granted, 403 before the NDA). 60 opens an hour per network address and 1,000 per company, view and download alike. Audited when served.",
+        "billing": "Not a role column: anyone, signed in or not, acts as the public here. Public documents: anyone; documents under NDA: only the verified visitor they were granted to, after accepting the NDA (401 unverified, 404 not granted, 403 before the NDA). 60 opens an hour per network address and 1,000 per company, view and download alike. Audited when served."
       },
       "sources": [
         {
