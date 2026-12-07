@@ -59,6 +59,8 @@ describe("email (off until configured)", () => {
     const r = body<{ emailed: boolean; link?: string }>(await call("POST", "team/invitations", { email: "new.person@acme.example", role: "employee" }, jordan.c));
     expect(r.emailed).toBe(true); expect(r.link).toBeUndefined();
     expect(last().to).toBe("new.person@acme.example"); expect(last().text).toMatch(/#invite=[A-Za-z0-9_-]{20,}/);
+    // owner decision 2026-12-06: the email names the role as it is shown (Member), never its id
+    expect(last().text).toContain("workspace as Member."); expect(last().text).not.toMatch(/as employee/i);
     expect(log("email.sent")[0].target).toBe("invite to n•••@acme.example"); // a masked address, never the message
     d.mail = null;
     const off = body<{ emailed: boolean; link?: string; mail?: string }>(await call("POST", "team/invitations", { email: "second@acme.example", role: "employee" }, jordan.c));

@@ -3,7 +3,7 @@ import { Chip, DonutChart, Empty, Icon, KpiStrip, KpiTile, Page, ReqStatusPill, 
 import { ANNEXA, DATA, FRAMEWORK_REQS, annexCovered, controlsForFw } from "@/lib/data";
 import { useModState, setModState } from "@/lib/store";
 import {
-  REQ_PAGE, REQ_ST, NOT_ASSESSED, fwAssessed, fwCanAdmin, fwEdits, fwGroupMap, fwGroupStat, fwReqControls, fwScore, fwSnoozed, reqStatus,
+  REQ_PAGE, REQ_ST, NOT_ASSESSED, fwAssessed, fwBand, fwBandLabel, fwBandOf, fwCanAdmin, fwEdits, fwGroupMap, fwGroupStat, fwReqControls, fwScore, fwSnoozed, reqStatus,
 } from "@/lib/frameworks";
 import { codeWidth, csvCell, downloadText } from "@/lib/format";
 import { uiMessage } from "@/lib/grcSod";
@@ -11,7 +11,6 @@ import * as fw from "./services/frameworks";
 import { useLayer } from "@/hooks/useLayer";
 import { useGo } from "@/lib/route";
 import { useOpenControl } from "@/features/controls";
-import { readinessTone } from "./FwSegsBar";
 import { inAuditorScope } from "@/services/audits";
 import { When } from "@/components/ui";
 import { RecordTabs, openActivity, useCanSeeActivity } from "@/components/kit/ActivityPanel";
@@ -81,7 +80,7 @@ export function FwDetail({ fwId }: { fwId: string }) {
         {f.reqEdition ? <p className="banner warn" role="note" style={{ margin: 0, display: "flex", gap: 8, alignItems: "flex-start" }}><Icon name="alert" aria-hidden="true" /> <span><strong>Requirements reflect an earlier edition:</strong> {f.reqEdition}. Readiness here is measured against that text, not the latest version, until a qualified reviewer updates the requirements.</span></p> : null}
       </div></section>
       <KpiStrip label="Framework summary">
-        <KpiTile label="Readiness" value={ok ? p + "%" : "—"} caption={!ok ? `Not assessed: none of ${sc ? sc.total : 0} requirements assessed yet` : sc ? `${sc.impl} of ${sc.total} applicable requirements met` : undefined} />
+        <KpiTile label="Readiness" value={ok ? p + "%" : "—"} delta={ok ? { tone: fwBandOf(p).kpi, text: fwBandLabel(p), icon: fwBandOf(p).icon } : undefined} caption={!ok ? `Not assessed: none of ${sc ? sc.total : 0} requirements assessed yet` : sc ? `${sc.impl} of ${sc.total} applicable requirements met` : undefined} />
         <KpiTile label="Mapped controls" value={ctrls.length} caption={`${passing} passing, ${needs} need evidence`} />
         <KpiTile label="Open gaps" value={sc ? sc.cnt["Not met"] + sc.cnt["Not assessed"] : f.gaps} delta={(sc ? sc.cnt["Not met"] + sc.cnt["Not assessed"] : f.gaps) ? { tone: "watch", text: "To close" } : { tone: "good", text: "None" }} caption={sc ? `${sc.cnt["Not met"]} not met, ${sc.cnt["Not assessed"]} not assessed` : "Requirements to close"} />
         <KpiTile label="Next audit" value={auditDate(f.audit) ?? "Not set"} caption={f.audit || "No audit milestone recorded"} />
@@ -104,8 +103,8 @@ export function FwDetail({ fwId }: { fwId: string }) {
                 const st = fwGroupStat(f.id, g[0]); const q = st.tot ? Math.round((st.met / st.tot) * 100) : 0; const on = grp === g[0];
                 return (
                   <button key={g[0] + g[1]} type="button" className={`fwgrp ${on ? "on" : ""}`} aria-pressed={on} onClick={() => { setGrp(g[0]); setLimit(REQ_PAGE); }}>
-                    <span className="gl"><span>{g[0] ? g[0] + " " : ""}{g[1]}</span><span className="gr">{st.tot ? st.met + "/" + st.tot : "n/a"}</span></span>
-                    <span className="gbar"><span style={{ width: `${q}%`, background: st.tot ? readinessTone(q) : "var(--line-2)" }} /></span>
+                    <span className="gl"><span>{g[0] ? g[0] + " " : ""}{g[1]}</span><span className="gr">{st.tot ? st.met + "/" + st.tot : "n/a"}{st.tot ? <span className="vh">, {fwBandLabel(q)}</span> : null}</span></span>
+                    <span className="gbar" title={st.tot ? `${q}%, ${fwBandLabel(q)}` : undefined}><span style={{ width: `${q}%`, background: st.tot ? fwBand(q) : "var(--line-2)" }} /></span>
                   </button>
                 );
               })}

@@ -43,7 +43,7 @@ describe("risks above appetite: normalised when the data loads, one count everyw
     expect(metrics().aboveAppetite).toBe(n);
     const cause = postureBrief(() => true).facts.find((f) => /above appetite/.test(f));
     expect(cause).toContain(`, ${n} above appetite`);
-    expect(boardPackHTML("file")).toContain(`Open risks (${n} above appetite)`);
+    expect(boardPackHTML("file")).toContain(`Open risks, ${n} above appetite (watch level)`);
     expect(src("features/risk/RiskDash.tsx")).toContain("risksAboveAppetite().length");
     expect(src("features/risk/RiskDash.tsx")).not.toMatch(/sCur\(r\) >= 11/);
   });

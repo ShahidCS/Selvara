@@ -132,7 +132,7 @@ export function ImportWizard({ L, onDone }: { L: LayerApi; onDone?: () => void }
             <span style={{ width: 34, height: 34, color: "var(--accent)" }}><Icon name="download" /></span>
             <div style={{ fontWeight: 600, fontSize: ".875rem" }}>Choose your risk register file</div>
             <div style={{ fontSize: ".78125rem", color: "var(--muted)", maxWidth: 430 }}>Excel .xlsx or .csv, first sheet, one risk per row, headers in the first row. Up to {LIMITS.maxRows.toLocaleString("en-US")} rows, {LIMITS.maxFileBytes / 1024 / 1024} MB.</div>
-            <input type="file" data-focus accept=".xlsx,.xls,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" aria-label="Choose your risk register file"
+            <input type="file" data-focus accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" aria-label="Choose your risk register file"
               style={{ position: "absolute", width: 1, height: 1, opacity: 0, overflow: "hidden", clip: "rect(0 0 0 0)" }}
               onFocus={() => setDropFocus(true)} onBlur={() => setDropFocus(false)} onChange={(e) => onFile(e.currentTarget)} />
             <span className="btn btn-primary sm" style={{ pointerEvents: "none", marginTop: 2 }}>Browse files</span>

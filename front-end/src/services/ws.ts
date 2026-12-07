@@ -81,7 +81,7 @@ const LOADERS: Record<string, (b: any) => void> = {
   },
   policies(b) {
     DATA.policies = b.policies; setAcks(appStore.get().who || "", b.acks || {});
-    setApprovals(["policy.emergency"], b.approvals); setDelegations(b.delegations || []);
+    setApprovals(["policy.emergency", "policy.approve"], b.approvals); setDelegations(b.delegations || []); // owner decision 2026-12-06: a review's request too
   },
   /** My Work's Policies tab and (WS1) Your account's delegation section and banners: published policies (also for roles without the Policies module), acknowledgements, delegations. */
   me(b) {

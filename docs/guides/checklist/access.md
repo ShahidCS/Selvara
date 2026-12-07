@@ -15,7 +15,7 @@
 | Seed requests / reviews | 2991-2992 | `lib/requests.ts` (existing, via `data/accessSeed.json`) | Done | Names already anonymised |
 
 ## Open questions
-1. Role gates: the source has **none** per action. Employee has module access (`ROLE_MODS`) and can therefore approve/deny requests (including their own), create reviews, decide reviews. Ported as-is; `canActOnAccess(role)` (= module access) is the single switch for a stricter policy (e.g. admin/owner only, not the requester).
+1. Role gates: the source has **none** per action. Member has module access (`ROLE_MODS`) and can therefore approve/deny requests (including their own), create reviews, decide reviews. Ported as-is; `canActOnAccess(role)` (= module access) is the single switch for a stricter policy (e.g. admin/owner only, not the requester).
 2. "Revoke" and approved requests have no effect on `DATA.access` (inventory unchanged), as in the source. Revocations are only counted in the completion log line.
 3. Review ids are `REV-` + random 3 digits (demo id); now regenerated if it collides. Request ids come from the shared form (`AR-` + length + 3), unchanged.
 4. No confirmation for Deny, Revoke or Complete review (irreversible once completed); the source had none. Not added.
@@ -38,7 +38,7 @@
 ---
 ## Hardening vs prototype (SOD_MATRIX) - supersedes the Open questions above where they conflict
 **What changed**
-- **Roles**: `canActOnAccess` = admin or owner only; services call `assertRole`. Employees (and others) can only **request** (and only for themselves, Admin-level needs a reason >= 10 chars): `createRequest` in `services/access.ts` (the shared `AccessRequestForm` now calls it and records the requester).
+- **Roles**: `canActOnAccess` = admin or owner only; services call `assertRole`. Members (and others) can only **request** (and only for themselves, Admin-level needs a reason >= 10 chars): `createRequest` in `services/access.ts` (the shared `AccessRequestForm` now calls it and records the requester).
 - **Approve/Deny**: needs a reason (>= 10 chars); approver is neither the requester nor the beneficiary (button disabled with the reason). **Admin-level requests or privileged systems** (level Admin/Super admin, or a system matching identity/production/iam/vault or already holding an admin grant) need **two approvers**: first approval opens an approvals-engine request (`kind "access-request"`, 72 h), a *different* admin/owner gives the second; deny at either stage ends it. Approval now provisions the grant into `DATA.access` (`access.granted` audit).
 - **Reviews**: reviewer != account holder (Keep/Revoke disabled on own row, refused in service); each decision audited with reviewer; creator recorded; completing a review that contains privileged accounts needs a completer != creator (seed review attributed to "Casey Morgan"); **Revoke decisions are applied at completion**: matching `DATA.access` grant set to Revoked and removed (`access.revoked` audit); unmatched rows are logged `access.revoke.unmatched` for manual follow-up.
 - Audit logging moved into the service so it cannot be skipped by a caller.
