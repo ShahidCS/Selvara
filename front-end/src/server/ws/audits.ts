@@ -1,9 +1,16 @@
 /* Server-only. Audits and the company audit log on the server (production programme group 5; inventory group 5, sections 1 to 3).
    Management (admins and owners) runs an engagement: requests (PBC), information requests, populations, stages, findings into issues. An
    external auditor (a member with the Auditor role) works only on the engagements they are assigned to, while their access is live: they raise
-   information requests, draft findings and close requests. Deliberate differences from the demonstration, decided for production:
-   - Auditor access names a person (a member with the Auditor role) and a period, and ends by itself on its last day; it cannot be granted on a
-     completed engagement. Management may revoke it earlier with a reason without completing the engagement (GAP-024), and grant it again. An auditor sees only the engagements assigned to them while access is live, never other firms' engagements.
+   information requests, draft findings and request evidence; the engagement's lead also closes requests and generates the report. Deliberate
+   differences from the demonstration, decided for production:
+   - Auditor access names a person (a member with the Auditor role, the engagement's lead) and a period, and ends by itself on its last day; it
+     cannot be granted on a completed engagement. Management may revoke it earlier with a reason without completing the engagement (GAP-024), and grant it again. An auditor sees only the engagements assigned to them while access is live, never other firms' engagements.
+   - Owner decision 2026-12-06 (item 8): management may assign more members with the Auditor role to the engagement while its access is live
+     (`access.team`, at most AUDIT_TEAM_MAX). They share the lead's access window: any assigned auditor views the engagement and what is shared
+     with it, raises information and evidence requests and drafts findings. Closing an information request and the engagement report stay with
+     the lead (`leadOnlyBlock`); completing stays with management. Firm membership alone grants nothing: an auditor who is not assigned gets
+     "not found". Ending the engagement's access (expiry, revocation, completion) ends every assigned auditor's; removing one auditor, with a
+     reason, ends only theirs. A new grant starts with no assigned auditors. Every assignment and removal is recorded.
    - Every path to Complete applies the same rules: no drafted finding waiting for a decision, no information request still open (an answered
      one is closed with the engagement), and a reason when findings or requests remain open. A completed engagement is locked.
    - Accepting a finding creates a real issue (owner, real due date, linked to the finding) in the same unit of work.
@@ -28,7 +35,7 @@
      policies it shares cannot be changed or deleted (`assertNotFrozen`, used by those modules' routes; a refused attempt is recorded as
      `audit.populations.change_refused`). Completing the engagement releases it; there is no unfreeze. */
 import { createHash } from "node:crypto";
-import { LOG_READ_AUDITOR_ONLY, LOG_SHARE, SNAPSHOT_READ, endOfLocalDay, frozenBlock, frozenBy, isoDayOf, localDayOf, logPeriodBlock, namesOtherEngagement, roleBlock, type FrozenKind } from "@/lib/rulesWs";
+import { AUDITOR_ACTS_ONLY, AUDIT_REMOVE_LEAD, AUDIT_REMOVE_NOT_ASSIGNED, AUDIT_REMOVE_REASON, LOG_READ_AUDITOR_ONLY, LOG_SHARE, SNAPSHOT_READ, assignAuditorBlock, endOfLocalDay, frozenBlock, frozenBy, isoDayOf, leadOnlyBlock, localDayOf, logPeriodBlock, namesOtherEngagement, roleBlock, textBlock, type FrozenKind } from "@/lib/rulesWs";
 import fwShort from "@/data/fwShort.json";
 import type { Deps } from "../types";
 import { LIB_FRAMEWORKS } from "./catalogue";
@@ -62,7 +69,11 @@ interface Ir { id: string; item: string; by: string; byId: string; at: string; s
 /** GAP-071: the period of the company audit log a Company Admin shared with the engagement: calendar days where they were, and the instants
  *  they cover (from the start of `from` to the end of `to`). */
 interface LogShare { from: string; to: string; fromAt: number; toAt: number; by: string; at: string }
-interface Access { status: "none" | "granted" | "ended"; auditorId?: string; auditor?: string; from?: string; fromAt?: string; until?: string; /** EDGE-16: the UTC instant the last day ends where it was chosen */ untilAt?: number; grantedBy?: string; endedBy?: string; endedAt?: string; endedAtStamp?: string; /** GAP-024: access was revoked before the engagement was complete, and why */ revokeReason?: string }
+/** Owner decision 2026-12-06 (item 8): a member with the Auditor role assigned to the engagement besides its lead, inside the same access
+ *  window. Kept on the record once ended: removed on their own (`ended: "removed"`, with the reason) or with the engagement's access. */
+export interface Assigned { auditorId: string; auditor: string; at: string; by: string; endedAt?: string; endedBy?: string; ended?: "removed" | "access"; reason?: string }
+interface Access { status: "none" | "granted" | "ended"; /** the lead */ auditorId?: string; auditor?: string; from?: string; fromAt?: string; until?: string; /** EDGE-16: the UTC instant the last day ends where it was chosen */ untilAt?: number; grantedBy?: string; endedBy?: string; endedAt?: string; endedAtStamp?: string; /** GAP-024: access was revoked before the engagement was complete, and why */ revokeReason?: string;
+  /** the auditors assigned besides the lead (missing on older records: none) */ team?: Assigned[] }
 export interface Audit {
   id: string; name: string; fw: string; auditor: string; lead: string; stage: string; scope: string; period: string; progress: number; opened: string;
   pbc: Pbc[]; tests: unknown[]; findings: Finding[]; irs: Ir[]; access: Access; populationsFrozen: boolean; frozenAt?: string; frozenBy?: string; createdBy: string; createdById: string; closeReason?: string;
@@ -76,6 +87,21 @@ const stamp = (ms: number) => new Date(ms).toISOString().slice(0, 16).replace("T
 const isOpenFinding = (f: Finding) => f.status !== "Closed" && f.status !== "Draft" && f.status !== "Rejected";
 /** Access is live until its end: a UTC instant when known (EDGE-16), else the end of the date in UTC. */
 export const live = (a: Audit, today: string, now: number) => a.access.status === "granted" && !!a.access.until && (a.access.untilAt ? now < a.access.untilAt : a.access.until >= today);
+/** The auditors assigned besides the lead whose assignment has not ended. */
+export const teamOf = (a: Audit): Assigned[] => (Array.isArray(a.access.team) ? a.access.team : []).filter((m) => !m.endedAt);
+/** Whether the member is assigned to the engagement: its lead, or an auditor assigned besides them. Firm membership alone never counts. */
+export const isAssigned = (a: Audit, userId: string): boolean => !!userId && (a.access.auditorId === userId || teamOf(a).some((m) => m.auditorId === userId));
+/** Whether the member works on the engagement now: assigned, and its access live (what every auditor route and the auditor scope ask). */
+export const liveFor = (a: Audit, userId: string, today: string, now: number): boolean => isAssigned(a, userId) && live(a, today, now);
+/** Everyone assigned to the engagement by user id, the lead first (notices about the engagement go to each of them). */
+export const assignedIds = (a: Audit): string[] => [a.access.auditorId, ...teamOf(a).map((m) => m.auditorId)].filter((v): v is string => !!v);
+/** The engagement's access ended: every assigned auditor's assignment ends with it (kept on the record). Returns their names. */
+const endTeam = (a: Audit, by: string, at: string): string[] => {
+  const ended = teamOf(a); for (const m of ended) Object.assign(m, { endedAt: at, endedBy: by, ended: "access" });
+  return ended.map((m) => m.auditor);
+};
+/** The end of an entry about the engagement's access ending, naming the assigned auditors whose access ended with it (none: nothing). */
+const alsoEnded = (names: string[]) => (names.length ? `; assigned auditors' access ended too: ${names.join(", ")}` : "");
 const sharedOf = (a: Audit): Shared => ({ controls: a.shared?.controls ?? [], evidence: a.shared?.evidence ?? [], policies: a.shared?.policies ?? [] });
 /** GAP-021: the snapshots shared with this engagement, by explicit choice only. */
 export const sharedSnapshotsOf = (a: Audit): string[] => (Array.isArray(a.sharedSnapshots) ? a.sharedSnapshots : []);
@@ -83,10 +109,12 @@ export const sharedSnapshotsOf = (a: Audit): string[] => (Array.isArray(a.shared
 export const liveEngagements = (all: Audit[], now: number) => all.filter((a) => live(a, isoDayOf(now), now)).map((a) => ({ id: a.id, name: a.name, auditor: a.access.auditor ?? "" }));
 /** The audit as the screens read it (the demonstration's `auditorAccess` flag is derived). */
 export const auditView = (a: Audit) => ({ ...a, auditorAccess: a.access.status, shared: sharedOf(a) });
-/** What an external auditor receives: names, never the company's internal user ids. */
-const forAuditor = (a: Audit) => {
+/** What an external auditor receives: names, never the company's internal user ids. `myRole`: whether they lead the engagement or are assigned
+ *  to it besides the lead (the screen offers the lead-only actions by it; the routes decide). The other assigned auditors by name only. */
+const forAuditor = (a: Audit, me: string) => {
   const { createdById: _c, lastAdvance: _l, ...rest } = a; void _c; void _l;
-  return { ...rest, auditorAccess: a.access.status, shared: sharedOf(a), access: { status: a.access.status, auditor: a.access.auditor, from: a.access.from, until: a.access.until, endedAt: a.access.endedAt, endedBy: a.access.endedBy },
+  return { ...rest, auditorAccess: a.access.status, shared: sharedOf(a), myRole: a.access.auditorId === me ? "lead" : "assigned",
+    access: { status: a.access.status, auditor: a.access.auditor, from: a.access.from, until: a.access.until, endedAt: a.access.endedAt, endedBy: a.access.endedBy, team: teamOf(a).map((m) => ({ auditor: m.auditor, at: m.at })) },
     pbc: a.pbc.map(({ ownerId: _o, ...p }) => (void _o, p)), irs: a.irs.map(({ byId: _b, ...r }) => (void _b, r)), findings: a.findings.map(({ draftedById: _d, ...f }) => (void _d, f)) };
 };
 async function load(t: WsTx, id: string): Promise<Rec<Audit>> { return (await t.get<Audit>("audit", str(id, 20))) ?? missing("Audit"); }
@@ -113,7 +141,7 @@ export async function auditorScope(t: WsTx): Promise<AuditorScope | null> {
 export async function auditorScopeOf(t: WsTx, userId: string): Promise<AuditorScope> {
   const s: AuditorScope = { frameworks: new Set(), controls: new Set(), evidence: new Set(), policies: new Set(), engagements: new Set() }; const today = isoDayOf(t.now);
   for (const { data: a } of await t.list<Audit>("audit")) {
-    if (!userId || a.access.auditorId !== userId || !live(a, today, t.now)) continue;
+    if (!liveFor(a, userId, today, t.now)) continue;
     s.engagements.add(a.id);
     const fw = await fwIdOf(t, a.fw); if (fw) s.frameworks.add(fw);
     const sh = sharedOf(a); for (const k of Object.keys(SHARE_KINDS) as ShareKind[]) for (const id of sh[k]) s[k].add(id);
@@ -165,28 +193,30 @@ export async function assertNotFrozen(d: Deps, actor: Actor, kind: FrozenKind, i
 }
 const needsReason = (a: Audit) => a.findings.some(isOpenFinding) || a.pbc.some((p) => p.status !== "Received");
 
-/** Access that ran out ends by itself, once, recorded by the system; the auditor is told. */
+/** Access that ran out ends by itself, once, recorded by the system, for the lead and every assigned auditor; each of them is told. */
 async function sweepAudits(t: WsTx) {
   const today = isoDayOf(t.now);
   for (const rec of await t.list<Audit>("audit")) {
     const a = rec.data;
     if (a.access.status === "granted" && a.access.until && (a.access.untilAt ? t.now >= a.access.untilAt : a.access.until < today)) {
-      a.access.status = "ended"; a.access.endedBy = "System"; a.access.endedAt = today; a.access.endedAtStamp = `${a.access.until} 23:59`; await save(t, rec);
-      await t.audit("audit.auditor.access.expired", `${a.id} ${a.name}: ${a.access.auditor} (until ${a.access.until})`, "Audit", true);
-      if (a.access.auditorId) await t.notify(a.access.auditorId, `Your auditor access to ${a.name} ended on ${a.access.until}.`);
+      const told = assignedIds(a);
+      a.access.status = "ended"; a.access.endedBy = "System"; a.access.endedAt = today; a.access.endedAtStamp = `${a.access.until} 23:59`;
+      const team = endTeam(a, "System", a.access.endedAtStamp); await save(t, rec);
+      await t.audit("audit.auditor.access.expired", `${a.id} ${a.name}: ${a.access.auditor} (until ${a.access.until})${alsoEnded(team)}`, "Audit", true);
+      for (const id of told) await t.notify(id, `Your auditor access to ${a.name} ended on ${a.access.until}.`);
     }
   }
 }
-/** Completes the engagement: ends access, closes answered requests, locks it. */
+/** Completes the engagement: ends access (the lead's and every assigned auditor's), closes answered requests, locks it. */
 async function complete(t: WsTx, rec: Rec<Audit>, reason: string, how: string) {
   const a = rec.data; const why = whyCannotComplete(a); if (why) invalid(why);
   if (needsReason(a) && reason.length < 10) invalid("A reason for closing with open findings or outstanding requests of at least 10 characters is required.");
   for (const r of a.irs) if (r.status === "Answered") { r.status = "Closed"; r.closedBy = `${t.actor.name} (with the engagement)`; }
-  const wasLive = a.access.status === "granted";
-  if (wasLive) { a.access.status = "ended"; a.access.endedBy = t.actor.name; a.access.endedAt = isoDayOf(t.now); a.access.endedAtStamp = stamp(t.now); }
+  const wasLive = a.access.status === "granted"; const told = wasLive ? assignedIds(a) : []; let team: string[] = [];
+  if (wasLive) { a.access.status = "ended"; a.access.endedBy = t.actor.name; a.access.endedAt = isoDayOf(t.now); a.access.endedAtStamp = stamp(t.now); team = endTeam(a, t.actor.name, a.access.endedAtStamp); }
   a.stage = "Complete"; a.progress = 100; a.closeReason = reason || undefined; await save(t, rec);
-  await t.audit(wasLive ? "audit.auditor.access.ended" : "audit.stage.advanced", `${a.id} ${a.name} → Complete by ${t.actor.name}${reason ? `: ${reason}` : ""} (${how})`, "Audit");
-  if (wasLive && a.access.auditorId) await t.notify(a.access.auditorId, `${a.name} was completed and your auditor access ended.`);
+  await t.audit(wasLive ? "audit.auditor.access.ended" : "audit.stage.advanced", `${a.id} ${a.name} → Complete by ${t.actor.name}${reason ? `: ${reason}` : ""} (${how})${alsoEnded(team)}`, "Audit");
+  for (const id of told) await t.notify(id, `${a.name} was completed and your auditor access ended.`);
 }
 
 export function auditRoutes(h: WsHelpers) {
@@ -202,12 +232,12 @@ export function auditRoutes(h: WsHelpers) {
       return ok({ ok: true, ...((await fn(d, t, rec, r.body, r.path, members)) as object) });
     });
   });
-  /** An action of the assigned auditor while their access is live. */
+  /** An action of an auditor assigned to the engagement (its lead or another assigned auditor) while access is live. */
   const auditor = (fn: (t: WsTx, rec: Rec<Audit>, b: Record<string, unknown>, p: string[]) => Promise<unknown>) => wsRoute(h, "audits", async (d, r, c) => {
-    if (c.actor.role !== "auditor") refuse("Only the engagement's external auditor raises information requests and drafts findings.");
+    if (c.actor.role !== "auditor") refuse(AUDITOR_ACTS_ONLY);
     return tx(d, c, async (t) => {
       await sweepAudits(t); const rec = await load(t, r.path[2]); const a = rec.data;
-      if (a.access.auditorId !== c.actor.id) missing("Audit"); // another auditor's engagement does not exist for them
+      if (!isAssigned(a, c.actor.id)) missing("Audit"); // an engagement they are not assigned to does not exist for them
       if (!live(a, isoDayOf(t.now), t.now)) refuse(a.access.status === "ended" ? "Auditor access for this engagement has ended." : "Auditor access has not been granted for this engagement yet.");
       return ok({ ok: true, ...((await fn(t, rec, r.body, r.path)) as object) });
     });
@@ -219,12 +249,12 @@ export function auditRoutes(h: WsHelpers) {
     return ok(await tx(d, c, async (t) => {
     await sweepAudits(t);
     const today = isoDayOf(t.now); const all = (await t.list<Audit>("audit")).map((x) => x.data);
-    const mine = isAuditor ? all.filter((a) => a.access.auditorId === c.actor.id && live(a, today, t.now)) : all;
+    const mine = isAuditor ? all.filter((a) => liveFor(a, c.actor.id, today, t.now)) : all; // the lead's and the assigned auditors' live engagements only
     const snaps = (await t.list<RiskSnapshot>("risk-snapshot")).map((x) => x.data);
     const brief = (s: RiskSnapshot) => ({ id: s.id, at: s.at, count: s.count, scope: s.scope, hash: s.hash });
     const shared = (a: Audit) => { const ids = sharedSnapshotsOf(a); return snaps.filter((s) => ids.includes(s.id)).map(brief); };
     return {
-      audits: mine.map((a) => ({ ...(isAuditor ? forAuditor(a) : auditView(a)), snapshots: shared(a) })).reverse(), stages: AUDIT_STAGES, fws: AUDIT_FWS,
+      audits: mine.map((a) => ({ ...(isAuditor ? forAuditor(a, c.actor.id) : auditView(a)), snapshots: shared(a) })).reverse(), stages: AUDIT_STAGES, fws: AUDIT_FWS,
       auditors,
       /** management chooses from these which to share (an auditor gets none) */ riskSnapshots: isAuditor ? [] : snaps.map(brief).reverse(),
     };
@@ -249,6 +279,7 @@ export function auditRoutes(h: WsHelpers) {
     const today = localDayOf(t.now, t.actor.tz); const until = txt(b.until, 10); // EDGE-16: the granter's own today
     const ms = Date.parse(until + "T00:00:00Z"); // a real calendar day only ("2026-13-45" or "9999-99-99" never pass)
     if (!/^\d{4}-\d{2}-\d{2}$/.test(until) || Number.isNaN(ms) || isoDayOf(ms) !== until || until < today || ms > t.now + ACCESS_MAX_DAYS * 86400_000) invalid(`Choose an end date within ${ACCESS_MAX_DAYS} days.`);
+    // the member named leads the engagement; a new grant starts with no assigned auditors (an earlier grant's team is not carried over)
     a.access = { status: "granted", auditorId: m!.id, auditor: m!.name, from: today, fromAt: stamp(t.now), until, untilAt: endOfLocalDay(until, t.actor.tz), grantedBy: t.actor.name }; a.lead = `External, ${m!.name}`;
     if (a.stage === "Planned") { a.stage = "Fieldwork"; a.progress = PROGRESS[1]; }
     a.period = `Access ${today} to ${until}`; await save(t, rec);
@@ -256,6 +287,33 @@ export function auditRoutes(h: WsHelpers) {
     await t.notify(m!.id, `${t.actor.name} gave you auditor access to ${a.name} until ${until}.`);
     return { auditor: m!.name, until };
   }, { members: true });
+  /** Owner decision 2026-12-06 (item 8): management assigns another member with the Auditor role to the engagement, inside its live access
+   *  window (no date of their own: the lead's end date is theirs). They are told; recorded with the lead and the window. */
+  const assign = manage(async (_d, t, rec, b, _p, members) => {
+    const a = rec.data; const m = members.find((x) => x.id === str(b.auditorId, 100)); const team = teamOf(a);
+    const why = assignAuditorBlock({ accessLive: live(a, isoDayOf(t.now), t.now), auditor: m?.role === "auditor", name: m?.name ?? "", lead: !!m && m.id === a.access.auditorId,
+      assigned: !!m && team.some((x) => x.auditorId === m.id), count: team.length });
+    if (why) invalid(why);
+    // an earlier, ended assignment of the same person is replaced (its history is in the log)
+    a.access.team = [...(a.access.team ?? []).filter((x) => x.auditorId !== m!.id), { auditorId: m!.id, auditor: m!.name, at: stamp(t.now), by: t.actor.name }]; await save(t, rec);
+    await t.audit("audit.auditor.assigned", `${a.id} ${a.name}: ${m!.name} assigned by ${t.actor.name}, lead ${a.access.auditor}, access until ${a.access.until}`, "Audit");
+    await t.notify(m!.id, `${t.actor.name} assigned you to ${a.name} until ${a.access.until}. ${a.access.auditor} leads the engagement.`);
+    return { auditor: m!.name, until: a.access.until };
+  }, { members: true });
+  /** Management removes one assigned auditor (not the lead: revoking access ends everyone's) with a reason of at least 10 characters. Only
+   *  their access ends; the lead and the others keep theirs. They are told that it ended, not why. */
+  const unassign = manage(async (_d, t, rec, b, p) => {
+    const a = rec.data; const uid = str(p[4], 100);
+    if (uid && uid === a.access.auditorId) invalid(AUDIT_REMOVE_LEAD);
+    const m = teamOf(a).find((x) => x.auditorId === uid); if (!m) invalid(AUDIT_REMOVE_NOT_ASSIGNED);
+    const reason = txt(b.reason, 500); const bad = textBlock(reason, 10, AUDIT_REMOVE_REASON); if (bad) invalid(bad);
+    Object.assign(m!, { endedAt: stamp(t.now), endedBy: t.actor.name, ended: "removed", reason }); await save(t, rec);
+    await t.audit("audit.auditor.removed", `${a.id} ${a.name}: ${m!.auditor} removed by ${t.actor.name}; the lead and the other assigned auditors keep their access; reason: ${reason}`, "Audit");
+    await t.notify(m!.auditorId, `${t.actor.name} ended your auditor access to ${a.name}.`);
+    return {};
+  });
+  /** Tells every auditor assigned to the engagement (the lead and the others), while its access is live. */
+  const tellAssigned = async (t: WsTx, a: Audit, text: string) => { if (live(a, isoDayOf(t.now), t.now)) for (const id of assignedIds(a)) await t.notify(id, text); };
   /** Management adds (on) or removes one control, evidence item or policy from what the engagement's auditor may see. */
   const share = manage(async (_d, t, rec, b) => {
     const a = rec.data; const kind = str(b.kind, 20) as ShareKind; const id = str(b.id, 40); const on = b.on !== false;
@@ -273,7 +331,7 @@ export function auditRoutes(h: WsHelpers) {
       a.shared = sh; await save(t, rec);
       await t.audit("audit.shared.removed", `${a.id} ${a.name}: ${kind} ${id} by ${t.actor.name}`, "Audit");
     }
-    if (a.access.auditorId && live(a, isoDayOf(t.now), t.now)) await t.notify(a.access.auditorId, on ? `${t.actor.name} shared ${id} with you on ${a.name}.` : `${t.actor.name} stopped sharing ${id} with you on ${a.name}.`);
+    await tellAssigned(t, a, on ? `${t.actor.name} shared ${id} with you on ${a.name}.` : `${t.actor.name} stopped sharing ${id} with you on ${a.name}.`);
     return { shared: sharedOf(a) };
   });
   /** GAP-021: management shares (on) or stops sharing one risk register snapshot with the engagement's auditor. */
@@ -291,21 +349,22 @@ export function auditRoutes(h: WsHelpers) {
     }
     await save(t, rec);
     await t.audit(on ? "audit.snapshot.shared" : "audit.snapshot.unshared", `${a.id} ${a.name}: risk register snapshot ${sid} by ${t.actor.name}`, "Audit");
-    if (a.access.auditorId && live(a, isoDayOf(t.now), t.now)) await t.notify(a.access.auditorId, on ? `${t.actor.name} shared risk register snapshot ${sid} with you on ${a.name}.` : `${t.actor.name} stopped sharing risk register snapshot ${sid} with you on ${a.name}.`);
+    await tellAssigned(t, a, on ? `${t.actor.name} shared risk register snapshot ${sid} with you on ${a.name}.` : `${t.actor.name} stopped sharing risk register snapshot ${sid} with you on ${a.name}.`);
     return { snapshots: a.sharedSnapshots };
   });
   const end = manage(async (_d, t, rec, b) => { if (rec.data.access.status !== "granted") invalid("Auditor access is not granted."); await complete(t, rec, txt(b.reason, 500), "complete and end auditor access"); return {}; });
-  /** GAP-024: management ends the auditor's access now, with a reason, without completing the engagement. Drafted findings and open
-   *  information requests stay for management to decide; the engagement keeps its stage and can be given auditor access again later (the
-   *  same auditor or another). The auditor is told that their access ended, not why. */
+  /** GAP-024: management ends the auditor's access now, with a reason, without completing the engagement: the lead's and every assigned
+   *  auditor's. Drafted findings and open information requests stay for management to decide; the engagement keeps its stage and can be given
+   *  auditor access again later (the same auditor or another). Each of them is told that their access ended, not why. */
   const revoke = manage(async (_d, t, rec, b) => {
     const a = rec.data; if (a.access.status !== "granted") invalid("Auditor access is not granted.");
     const reason = txt(b.reason, 500); if (reason.length < 10) invalid("A reason for revoking auditor access of at least 10 characters is required.");
-    const day = isoDayOf(t.now);
+    const day = isoDayOf(t.now); const told = assignedIds(a);
     Object.assign(a.access, { status: "ended", endedBy: t.actor.name, endedAt: day, endedAtStamp: stamp(t.now), revokeReason: reason });
+    const team = endTeam(a, t.actor.name, a.access.endedAtStamp!);
     a.period = `Access ${a.access.from} to ${day}, revoked`; await save(t, rec);
-    await t.audit("audit.auditor.access.revoked", `${a.id} ${a.name}: ${a.access.auditor} (granted until ${a.access.until}) by ${t.actor.name}; the engagement stays at ${a.stage}; reason: ${reason}`, "Audit");
-    if (a.access.auditorId) await t.notify(a.access.auditorId, `${t.actor.name} ended your auditor access to ${a.name}.`);
+    await t.audit("audit.auditor.access.revoked", `${a.id} ${a.name}: ${a.access.auditor} (granted until ${a.access.until}) by ${t.actor.name}; the engagement stays at ${a.stage}${alsoEnded(team)}; reason: ${reason}`, "Audit");
+    for (const id of told) await t.notify(id, `${t.actor.name} ended your auditor access to ${a.name}.`);
     return { stage: a.stage };
   });
   const freeze = manage(async (_d, t, rec) => {
@@ -379,11 +438,13 @@ export function auditRoutes(h: WsHelpers) {
     await t.notify(x.byId, `${t.actor.name} answered your information request ${x.id} on ${a.name}.`);
     return {};
   });
-  /** Management closes an answered request (so a request the auditor never closes cannot block completion); the auditor closes any. */
+  /** Management closes an answered request (so a request the auditor never closes cannot block completion); the engagement's lead auditor
+   *  closes any (owner decision 2026-12-06: closing stays with the lead; another assigned auditor is refused and told so). */
   const closeIr = wsRoute(h, "audits", async (d, r, c) => tx(d, c, async (t) => {
     await sweepAudits(t); const rec = await load(t, r.path[2]); const a = rec.data; const me = c.actor;
-    if (me.role === "auditor" && (a.access.auditorId !== me.id || !live(a, isoDayOf(t.now), t.now))) missing("Audit"); // nothing about another engagement is revealed
+    if (me.role === "auditor" && !liveFor(a, me.id, isoDayOf(t.now), t.now)) missing("Audit"); // nothing about another engagement is revealed
     if (a.stage === "Complete") invalid("This engagement is complete and locked.");
+    if (me.role === "auditor" && a.access.auditorId !== me.id) refuse(leadOnlyBlock("closeIr", a.access.auditor ?? ""));
     const x = a.irs.find((y) => y.id === str(r.path[4], 20)) ?? missing("Request");
     if (x.status === "Closed") invalid("The request is already closed.");
     if (me.role !== "auditor") {
@@ -411,10 +472,12 @@ export function auditRoutes(h: WsHelpers) {
     if (a.createdById) await t.notify(a.createdById, `${t.actor.name} drafted a finding on ${a.name} for your decision.`);
     return { id };
   });
-  /** The engagement report (draft), for management and the assigned auditor while access is live. */
+  /** The engagement report (draft), for management and the engagement's lead auditor while access is live (owner decision 2026-12-06: the
+   *  report stays with the lead; another assigned auditor is refused and told so; anyone else gets "not found"). */
   const report = wsRoute(h, "audits", async (d, r, c) => tx(d, c, async (t) => {
     const rec = await load(t, r.path[2]); const a = rec.data;
-    if (c.actor.role === "auditor" ? a.access.auditorId !== c.actor.id || !live(a, isoDayOf(t.now), t.now) : !!manageBlock(c.actor.role)) missing("Audit");
+    if (c.actor.role === "auditor" ? !liveFor(a, c.actor.id, isoDayOf(t.now), t.now) : !!manageBlock(c.actor.role)) missing("Audit");
+    if (c.actor.role === "auditor" && a.access.auditorId !== c.actor.id) refuse(leadOnlyBlock("report", a.access.auditor ?? ""));
     const lines = [`${a.name} (DRAFT REPORT)`, `Framework: ${a.fw}. Auditor: ${a.auditor}${a.access.auditor ? ` (${a.access.auditor})` : ""}. Stage: ${a.stage}.`, `Scope: ${a.scope}`, "",
       "Requests (PBC)", ...a.pbc.map((p) => `  ${p.id} ${p.item} — ${p.owner}, ${p.status}`), "", "Information requests", ...a.irs.map((x) => `  ${x.id} ${x.item} — ${x.status}${x.response ? `: ${x.response}` : ""}`),
       "", "Findings", ...a.findings.filter((f) => f.status !== "Draft").map((f) => `  ${f.id} [${f.sev}] ${f.title} — ${f.status}${f.issue ? `, issue ${f.issue}` : ""}${f.rec ? `. Recommendation: ${f.rec}` : ""}`),
@@ -424,12 +487,13 @@ export function auditRoutes(h: WsHelpers) {
     await t.audit("audit.report.generated", `${a.id} ${a.name}; chain head ${head.n}`, "Audit");
     return ok({ fileName: `${a.id}-report.txt`, content: lines.join("\n") + "\n" });
   }));
-  /** A risk register snapshot management shared with this engagement (GAP-021), for the assigned auditor while access is live and, as in Risk,
-   *  for Company Admins only among management (GAP-022: an Owner reads neither the stored content nor the taker's id here). */
+  /** A risk register snapshot management shared with this engagement (GAP-021), for its assigned auditors (the lead and the others) while
+   *  access is live and, as in Risk, for Company Admins only among management (GAP-022: an Owner reads neither the stored content nor the
+   *  taker's id here). */
   const snapshot = wsRoute(h, "audits", async (d, r, c) => tx(d, c, async (t) => {
     if (c.actor.role !== "auditor") refuse(roleBlock(c.actor.role, SNAPSHOT_READ, "admin"));
     const rec = await load(t, r.path[2]); const a = rec.data;
-    if (c.actor.role === "auditor" && (a.access.auditorId !== c.actor.id || !live(a, isoDayOf(t.now), t.now))) missing("Audit");
+    if (c.actor.role === "auditor" && !liveFor(a, c.actor.id, isoDayOf(t.now), t.now)) missing("Audit");
     const s = (await t.get<RiskSnapshot>("risk-snapshot", str(r.path[4], 20))) ?? missing("Snapshot");
     if (!sharedSnapshotsOf(a).includes(s.id)) missing("Snapshot");
     await t.audit("risk.register.snapshot.downloaded", `${s.id} (SHA-256 ${s.data.sha256}) for ${a.id} by ${c.actor.name}`, "Risk");
@@ -444,7 +508,7 @@ export function auditRoutes(h: WsHelpers) {
     return tx(d, c, async (t) => {
       await sweepAudits(t); const rec = await load(t, r.path[2]); const a = rec.data; const was = a.logShare;
       if (a.stage === "Complete") invalid("This engagement is complete and locked.");
-      const tell = async (text: string) => { if (a.access.auditorId && live(a, isoDayOf(t.now), t.now)) await t.notify(a.access.auditorId, text); };
+      const tell = (text: string) => tellAssigned(t, a, text);
       if (r.body.on === false) {
         if (!was) return ok({ ok: true, logShare: null });
         delete a.logShare; await save(t, rec);
@@ -475,7 +539,7 @@ export function auditRoutes(h: WsHelpers) {
     const names = new Map((await d.dir.members(c.actor.tenantId, c.actor.id)).map((m) => [m.userId, m.person]));
     return tx(d, c, async (t) => {
       const rec = await load(t, r.path[2]); const a = rec.data;
-      if (a.access.auditorId !== c.actor.id || !live(a, isoDayOf(t.now), t.now)) missing("Audit");
+      if (!liveFor(a, c.actor.id, isoDayOf(t.now), t.now)) missing("Audit"); // the lead or another assigned auditor, while access is live
       const p = a.logShare ?? missing("Shared audit log");
       const page = await t.auditPeriod(p.fromAt, p.toAt, before, LOG_PAGE + 1);
       const read = page.slice(0, LOG_PAGE); const next = page.length > LOG_PAGE ? read[read.length - 1].chainN : null;
@@ -575,7 +639,7 @@ export function auditRoutes(h: WsHelpers) {
 
   return {
     "GET ws/data/audits": data, "POST ws/audits": create,
-    "POST ws/audits/:id/auditor-access": grant, "POST ws/audits/:id/shared": share, "POST ws/audits/:id/snapshots": shareSnapshot, "POST ws/audits/:id/auditor-access/end": end, "POST ws/audits/:id/auditor-access/revoke": revoke, "POST ws/audits/:id/populations/freeze": freeze,
+    "POST ws/audits/:id/auditor-access": grant, "POST ws/audits/:id/auditors": assign, "POST ws/audits/:id/auditors/:uid/remove": unassign, "POST ws/audits/:id/shared": share, "POST ws/audits/:id/snapshots": shareSnapshot, "POST ws/audits/:id/auditor-access/end": end, "POST ws/audits/:id/auditor-access/revoke": revoke, "POST ws/audits/:id/populations/freeze": freeze,
     "POST ws/audits/:id/advance": advance, "POST ws/audits/:id/stage/undo": undoAdvance, "POST ws/audits/:id/pbc": addPbc, "POST ws/audits/:id/pbc/:pid/advance": advancePbc,
     "POST ws/audits/:id/findings": draft, "POST ws/audits/:id/findings/:fid/issue": promote, "POST ws/audits/:id/findings/:fid/reject": reject,
     "POST ws/audits/:id/information-requests": raiseIr, "POST ws/audits/:id/information-requests/:rid/respond": respond, "POST ws/audits/:id/information-requests/:rid/close": closeIr,

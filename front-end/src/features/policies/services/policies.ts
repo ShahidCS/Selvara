@@ -1,5 +1,8 @@
 /* Policies API stubs. Contract: docs/security/SOD_MATRIX.md sections 3 and 5.
  * Lifecycle: Draft -> In review (NAMED approver) -> Approved (immutable, effective date) -> Published (status "Active") -> Review due (derived).
+ * Owner decision 2026-12-06 (item 7), as on the server: submitting opens one `policy.approve` request in the approvals queue for the named
+ * approver (the queue's standard expiry; lib/policyApprovals.ts); deciding runs the queue's checks too; renaming the approver, withdrawing, an
+ * emergency publication and expiry keep the request and the version consistent; the version record keeps the outcome.
  * Rules live here (deny by default, SodError) and are mirrored by the `whyCannot*` helpers the UI uses to disable buttons with the reason.
  * Mock mode mutates DATA; every transition writes wsLog with policy id + version. A real API must enforce all of this again,
  * own version numbers/timestamps, keep versions immutable and write an append-only trail (see docs/guides/checklist/policies.md). */
@@ -7,7 +10,10 @@ import { DATA } from "@/lib/data";
 import { wsLog } from "@/lib/audit";
 import { getActor, SodError } from "@/lib/sod";
 import { actsAs, onBehalfOf } from "@/lib/delegation";
-import { approve as engineApprove, reject as engineReject, requestApproval, getApproval, whyCannotApprove as engineWhy } from "@/lib/approvals";
+import { approvals, approve as engineApprove, reject as engineReject, requestApproval, getApproval, sweepExpired, whyCannotApprove as engineWhy } from "@/lib/approvals";
+import { approveReason, editorsOf, ownerReason, queueReason, reviewRequestOf } from "@/lib/policyApprovals";
+import { POLICY_APPROVE_KIND, POLICY_APPROVE_TTL_H, POLICY_REVIEW_EXPIRED, policyApproveTitle, policyReviewExpiredText } from "@/lib/rulesWs";
+import { bumpData } from "@/lib/store";
 import {
   addBusinessDays, addMonths, eligiblePeople, fmtDay, guard, iAm, isoDay, parseDay, parseIso, personByName, reasonText, roleReason, samePerson, selfReason,
 } from "@/lib/grcSod";
@@ -35,6 +41,9 @@ export interface PolicyVersion {
   emergency?: boolean; exceptionId?: string;
   /** An emergency version taken out of force: its retrospective approval was rejected, or not given in time. */
   withdrawn?: "rejected" | "lapsed";
+  /** Owner decision 2026-12-06 (item 7): the approvals-queue request of this version's review (open while it is in review; on an approved
+   *  version, the request it was approved through). None: submitted before policy approvals used the queue. */
+  requestId?: string;
 }
 export interface PolicyException {
   id: string; ver: string; by: string; at: string; reason: string; dueBy: string; approvalId: string; status: "Pending" | "Approved" | "Rejected" | "Expired"; decidedBy?: string; decidedAt?: string;
@@ -108,6 +117,40 @@ export function lapseEmergencies(): void {
   }
 }
 
+/* ---------- owner decision 2026-12-06 (item 7): the review's request in the approvals queue (as on the server) ---------- */
+/** Opens the version's one approval request, addressed to its named approver, with the queue's standard expiry; the owner and every author
+ *  or editor are forbidden from deciding it, as is the person asking (the queue's own rule). */
+function openReview(p: any, w: PolicyVersion) {
+  const ap = requestApproval({ kind: POLICY_APPROVE_KIND, title: policyApproveTitle(w.name, w.ver), subject: p.id, payload: { policyId: p.id, ver: w.ver, approver: w.approver }, needs: 1,
+    approverRoles: ["admin", "owner"], forbid: [p.owner, ...editorsOf(w)], ttlHours: POLICY_APPROVE_TTL_H });
+  w.requestId = ap.id; return ap;
+}
+/** Closes the version's open request with a recorded reason (superseded, withdrawn): once; a request already decided or expired stays as it is. */
+function closeReview(w: PolicyVersion, status: "Rejected" | "Withdrawn", reason: string) {
+  const id = w.requestId; if (!id) return; delete w.requestId;
+  const a = getApproval(id); if (!a || a.status !== "Pending") return;
+  a.status = status; a.decidedReason = reason.slice(0, 300);
+  wsLog(`approval.${POLICY_APPROVE_KIND}.${status === "Rejected" ? "rejected" : "withdrawn"}`, `${a.title} (${a.id}); ${reason.slice(0, 300)}`, "Approval");
+  approvals.set((s) => ({ list: [...s.list] })); bumpData();
+}
+/** Approval requests of policy versions that ran out expire (the queue's sweep, audited), and each version still waiting on its request returns
+ *  to draft. Returns the policies it changed (idempotent: called when policies are shown and before a decision). */
+export function lapseReviews(): Set<string> {
+  sweepExpired(); const changed = new Set<string>();
+  for (const p of DATA.policies as any[]) {
+    const w = workVersion(p); if (!w || w.status !== "In review" || !w.requestId) continue;
+    const a = getApproval(w.requestId); if (!a || a.status !== "Expired") continue;
+    const what = policyReviewExpiredText(w.approver ?? "");
+    w.status = "Draft"; w.approver = undefined; w.approverRole = undefined; delete w.requestId; syncTop(p);
+    p.changeLog.push({ at: today(), ver: w.ver, by: "Deadline passed", action: "Review request expired", reason: what });
+    wsLog("policy.review.expired", `${p.id} v${w.ver} (${a.id}): ${what}`, "Policy");
+    changed.add(p.id);
+  }
+  return changed;
+}
+/** Before a decision: a review whose request ran out just now is back in draft, and the decision is refused with the reason (as on the server). */
+function lapsedNow(id: string) { if (lapseReviews().has(id)) throw new SodError(POLICY_REVIEW_EXPIRED); }
+
 /* ---------- reasons (null = allowed). Services call guard() on the same functions. ---------- */
 export const isPolicyOwner = (p: any) => iAm(p.owner);
 export function whyCannotEdit(p: any): string | null {
@@ -122,19 +165,8 @@ export function whyCannotSubmit(p: any): string | null {
   if (w.status !== "Draft") return `The version is already ${w.status.toLowerCase()}.`;
   return roleReason("submitting a policy", "admin", "owner") || (isPolicyOwner(p) ? null : `Only the policy owner (${p.owner}) can submit it.`);
 }
-const editorsOf = (w: PolicyVersion) => [w.author, w.lastEditor, ...w.editors];
-/** As on the server: the owner never approves or publishes their own policy, however they became the owner. */
-const ownerReason = (p: any, w: PolicyVersion, what: string) => (isPolicyOwner(p) || (w.approver && samePerson(w.approver, p.owner))
-  ? `Segregation of duties: the policy owner cannot ${what} their own policy. Return it to draft and name a different approver.` : null);
-export function whyCannotApprove(p: any): string | null {
-  const w = workVersion(p);
-  if (!w || w.status !== "In review") return "Only a version in review can be approved.";
-  return roleReason("approving a policy", "admin", "owner")
-    || (w.approver ? null : "No approver has been named yet.")
-    || selfReason("the author or a last editor cannot approve their own policy", ...editorsOf(w))
-    || ownerReason(p, w, "approve")
-    || (actsAs(w.approver) ? null : `Only the named approver (${w.approver}) can do this.`);
-}
+/** The policy rules, then the queue's checks on the version's request (lib/policyApprovals.ts, shared with the one inbox). */
+export const whyCannotApprove = (p: any): string | null => approveReason(p);
 export function whyCannotPublish(p: any): string | null {
   const w = workVersion(p);
   if (!w || w.status !== "Approved") return "Only an approved version can be published.";
@@ -209,6 +241,7 @@ export function submitForReview(id: string, approverName: string) {
     const person = personByName(approverName, "admin", "owner"); if (!person) throw new SodError("Choose an approver with the admin or owner role.");
     if (editorsOf(w).some((e) => samePerson(e, person.name))) throw new SodError("Segregation of duties: the approver cannot be the author or a last editor.");
     w.status = "In review"; w.approver = person.name; w.approverRole = person.roleName; w.submittedAt = today();
+    closeReview(w, "Withdrawn", "Superseded: submitted again"); openReview(p, w); // one open request per version
     syncTop(p); log(p, w.ver, "Submitted for review", "Approver: " + person.name);
     wsLog("policy.submitted", `${p.id} v${w.ver} → approver ${person.name}`, "Policy");
     return { ver: w.ver };
@@ -218,12 +251,14 @@ export function submitForReview(id: string, approverName: string) {
 /** Owner changes or names the approver of a version that is in review (same eligibility rules). */
 export function setApprover(id: string, approverName: string) {
   return viaApi(() => {
-    const p = need(id); assertNotFrozen("policy", id, "policy change"); const w = workVersion(p);
+    const p = need(id); assertNotFrozen("policy", id, "policy change"); lapsedNow(id); const w = workVersion(p);
     if (!w || w.status !== "In review") throw new SodError("Only a version in review has an approver.");
     guard(roleReason("naming an approver", "admin", "owner"), isPolicyOwner(p) ? null : `Only the policy owner (${p.owner}) can name the approver.`);
     const person = personByName(approverName, "admin", "owner"); if (!person) throw new SodError("Choose an approver with the admin or owner role.");
     if (editorsOf(w).some((e) => samePerson(e, person.name))) throw new SodError("Segregation of duties: the approver cannot be the author or a last editor.");
-    w.approver = person.name; w.approverRole = person.roleName; syncTop(p);
+    const was = w.approver; w.approver = person.name; w.approverRole = person.roleName; syncTop(p);
+    // renaming the approver moves the request: the earlier one is closed with the reason (a version without one gets its first one here)
+    closeReview(w, "Withdrawn", `Superseded: the approver is now ${person.name}${was && !samePerson(was, person.name) ? ` (was ${was})` : ""}`); openReview(p, w);
     log(p, w.ver, "Approver named", person.name); wsLog("policy.approver.named", `${p.id} v${w.ver} → ${person.name}`, "Policy");
     return true;
   }, () => send<any>("POST", `/policies/${enc(id)}/approver`, { approver: approverName }));
@@ -271,7 +306,7 @@ export function previousOf(p: any, w: PolicyVersion): PolicyVersion | null {
 /** Opens the working version (in review, or approved and waiting to be published) for a decision; records that it was served. Decides nothing. */
 export async function openForReview(id: string): Promise<PolicyReading> {
   if (apiLive()) return apiFetch<PolicyReading>(`/ws/policies/${enc(id)}/review`, { method: "POST", body: JSON.stringify({}) });
-  const p = need(id); guard(roleReason("opening a policy version for a decision", "admin", "owner"));
+  const p = need(id); guard(roleReason("opening a policy version for a decision", "admin", "owner")); lapsedNow(id);
   const w = workVersion(p);
   if (!w || (w.status !== "In review" && w.status !== "Approved")) throw new SodError("Only a version in review, or approved and waiting to be published, is opened for a decision.");
   const { hash, at } = await serveDemo(p.id, w); const prev = previousOf(p, w); const d = DRAFTS.get(draftKey(p.id, w.ver));
@@ -280,7 +315,7 @@ export async function openForReview(id: string): Promise<PolicyReading> {
     approvedBy: w.approvedBy, approvedOnBehalfOf: w.approvedOnBehalfOf, approvedAt: w.approvedAt, effective: w.effective,
     previous: prev ? { ver: prev.ver, name: prev.name, body: prev.body } : null, feedback: [],
     draft: d ? { remarks: d.remarks, at: d.at, stale: d.hash !== hash } : null,
-    actsAsApprover: !!w.approver && actsAs(w.approver), onBehalfOf: w.approver ? onBehalfOf(w.approver) : null,
+    actsAsApprover: !!w.approver && actsAs(w.approver, reviewRequestOf(w)) && !queueReason(w), onBehalfOf: w.approver ? onBehalfOf(w.approver) : null,
     bindingBroken: !!w.approvedHash && w.approvedHash !== hash, viewedAt: at,
   };
 }
@@ -289,14 +324,17 @@ export async function openForReview(id: string): Promise<PolicyReading> {
 export async function returnToDraft(id: string, reason: string, hash?: string) {
   const now = await demoHash(id);
   return viaApi(() => {
-    const p = need(id); assertNotFrozen("policy", id, "policy change"); const w = workVersion(p);
+    const p = need(id); assertNotFrozen("policy", id, "policy change"); lapsedNow(id); const w = workVersion(p);
     if (!w || w.status !== "In review") throw new SodError("Only a version in review can be returned to draft.");
-    const isApprover = !!w.approver && actsAs(w.approver);
+    const isApprover = !!w.approver && actsAs(w.approver, reviewRequestOf(w));
     if (!isApprover) guard(roleReason("returning a policy to draft", "admin", "owner"), isPolicyOwner(p) ? null : "Only the named approver or the policy owner can return it to draft.");
-    else guard(selfReason("the author or a last editor cannot act as approver", ...editorsOf(w)));
+    else guard(selfReason("the author or a last editor cannot act as approver", ...editorsOf(w)), queueReason(w, true));
     const r = reasonText(reason, CHANGES_MIN, "A reason");
     if (isApprover) assertReadDemo(p.id, w.ver, now, hash);
     const proxy = isApprover && w.approver ? onBehalfOf(w.approver) : null;
+    // the request is closed with the outcome: changes requested (Rejected; checked above, the queue's role check aside) or the owner's
+    // withdrawal (Withdrawn)
+    closeReview(w, isApprover ? "Rejected" : "Withdrawn", isApprover ? `Changes requested: ${r}` : `Withdrawn from review by the policy owner: ${r}`);
     w.status = "Draft"; w.approver = undefined; w.approverRole = undefined; syncTop(p); if (isApprover) DRAFTS.delete(draftKey(p.id, w.ver));
     log(p, w.ver, isApprover ? "Changes requested" : "Withdrawn from review", proxy ? `${r} (on behalf of ${proxy}, by delegation)` : r);
     wsLog("policy.returned", `${p.id} v${w.ver}: ${r}`, "Policy");
@@ -308,16 +346,17 @@ export async function returnToDraft(id: string, reason: string, hash?: string) {
 export function whyCannotReject(p: any): string | null {
   const w = workVersion(p); const me = getActor();
   return policyRejectBlock({ role: me.base, workStatus: w?.status ?? null, approver: w?.approver ?? null, isEditor: !!w && editorsOf(w).some((e) => samePerson(e, me.name)),
-    actsAsApprover: !!w?.approver && actsAs(w.approver), published: !!liveVersion(p) }) || (w ? ownerReason(p, w, "reject") : null);
+    actsAsApprover: !!w?.approver && actsAs(w.approver, reviewRequestOf(w)), published: !!liveVersion(p) }) || (w ? ownerReason(p, w, "reject") : null) || queueReason(w);
 }
 /** WS6: Reject. The named approver or their delegate, a reason of at least REJECT_MIN characters, on the version read; it returns to draft. */
 export async function rejectVersion(id: string, input: { reason: string; hash: string }) {
   const now = await demoHash(id);
   return viaApi(() => {
-    const p = need(id); guard(whyCannotReject(p)); assertNotFrozen("policy", id, "policy reject"); const w = workVersion(p) as PolicyVersion;
+    lapsedNow(id); const p = need(id); guard(whyCannotReject(p)); assertNotFrozen("policy", id, "policy reject"); const w = workVersion(p) as PolicyVersion;
     const reason = reasonText(input.reason, REJECT_MIN, "A rejection reason");
     assertReadDemo(p.id, w.ver, now, input.hash);
     const proxy = w.approver ? onBehalfOf(w.approver) : null;
+    if (reviewRequestOf(w)) { engineReject(w.requestId!, reason); delete w.requestId; } // the request's outcome
     w.status = "Draft"; w.approver = undefined; w.approverRole = undefined; syncTop(p); DRAFTS.delete(draftKey(p.id, w.ver));
     log(p, w.ver, "Rejected", proxy ? `${reason} (on behalf of ${proxy}, by delegation)` : reason);
     wsLog("policy.rejected", `${p.id} v${w.ver} by ${getActor().name}${proxy ? ` on behalf of ${proxy} (delegation)` : ""}: ${reason}`, "Policy");
@@ -328,10 +367,10 @@ export async function rejectVersion(id: string, input: { reason: string; hash: s
 export async function deferDecision(id: string, input: { remarks: string; hash: string }) {
   const now = await demoHash(id);
   return viaApi(() => {
-    const p = need(id); const w = workVersion(p);
+    lapsedNow(id); const p = need(id); const w = workVersion(p);
     if (!w || (w.status !== "In review" && w.status !== "Approved")) throw new SodError("Only a version waiting for a decision can be saved to decide later.");
-    guard(roleReason("deciding on a policy", "admin", "owner"), w.approver && actsAs(w.approver) ? null : `Only the named approver (${w.approver}) can do this.`,
-      selfReason("the author or a last editor cannot decide on their own policy", ...editorsOf(w)), ownerReason(p, w, "approve"));
+    guard(roleReason("deciding on a policy", "admin", "owner"), w.approver && actsAs(w.approver, reviewRequestOf(w)) ? null : `Only the named approver (${w.approver}) can do this.`,
+      selfReason("the author or a last editor cannot decide on their own policy", ...editorsOf(w)), ownerReason(p, w, "approve"), queueReason(w));
     const remarks = String(input.remarks ?? "").trim().slice(0, NOTE_MAX);
     const hash = assertReadDemo(p.id, w.ver, now, input.hash);
     const at = new Date().toISOString(); DRAFTS.set(draftKey(p.id, w.ver), { remarks, at, hash });
@@ -346,13 +385,14 @@ export async function deferDecision(id: string, input: { remarks: string; hash: 
 export async function approveVersion(id: string, input: { reason: string; effective?: string; hash?: string }) {
   const now = await demoHash(id);
   return viaApi(() => {
-    const p = need(id); guard(whyCannotApprove(p)); assertNotFrozen("policy", id, "policy approve"); const w = workVersion(p) as PolicyVersion;
+    lapsedNow(id); const p = need(id); guard(whyCannotApprove(p)); assertNotFrozen("policy", id, "policy approve"); const w = workVersion(p) as PolicyVersion;
     const reason = reasonText(input.reason, 10, "An approval reason");
     const eff = input.effective || today();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(eff) || Number.isNaN(parseIso(eff).getTime())) throw new SodError("Enter a valid effective date.");
     if (eff < today()) throw new SodError("The effective date cannot be in the past.");
     if (parseIso(eff).getTime() > Date.now() + 90 * 86400_000) throw new SodError("The effective date can be at most 90 days ahead.");
     const hash = assertReadDemo(p.id, w.ver, now, input.hash);
+    if (reviewRequestOf(w)) engineApprove(w.requestId!, reason); // the request's approval (the engine's checks again); the version keeps the outcome
     const read = w.ver; if (w.ver.startsWith("0.")) w.ver = "1.0";
     if (w.ver !== read) carryDemoView(p.id, read, w.ver, hash); // the same content, under its new number
     const proxy = w.approver ? onBehalfOf(w.approver) : null; // acting for the named approver through a delegation
@@ -370,7 +410,7 @@ export async function publishVersion(id: string, hash?: string) {
   return viaApi(() => {
     const p = need(id); guard(whyCannotPublish(p)); assertNotFrozen("policy", id, "policy publish"); const w = workVersion(p) as PolicyVersion;
     if (w.approvedHash && w.approvedHash !== now) {
-      w.status = "In review"; for (const k of ["approvedBy", "approvedOnBehalfOf", "approvedAt", "approvalReason", "effective", "approvedHash"] as const) delete w[k];
+      w.status = "In review"; for (const k of ["approvedBy", "approvedOnBehalfOf", "approvedAt", "approvalReason", "effective", "approvedHash", "requestId"] as const) delete w[k]; // decided on its record, as on the server
       syncTop(p); log(p, w.ver, "Approval invalidated", "The text changed after it was approved; it needs a new approval");
       wsLog("policy.approval.invalidated", `${p.id} v${w.ver}: the content changed after approval; back in review`, "Policy");
       throw new SodError(BINDING_BROKEN);
@@ -403,6 +443,7 @@ export function emergencyPublish(id: string, reason: string) {
     });
     const prev = liveVersion(p); if (prev) { prev.status = "Superseded"; prev.supersededAt = today(); }
     const exId = "PX-" + (p.exceptions.length + 1);
+    closeReview(w, "Withdrawn", `Superseded: published as emergency change ${exId}`); // an in-review version's request
     p.exceptions.push({ id: exId, ver: w.ver, by: me.name, at: today(), reason: r, dueBy: isoDay(due), approvalId: ap.id, status: "Pending" } as PolicyException);
     w.status = "Published"; w.emergency = true; w.exceptionId = exId; w.effective = today(); w.publishedBy = me.name; w.publishedAt = today(); w.approver = undefined;
     syncTop(p); p.body = w.body; p.review = fmtDay(addMonths(new Date(), w.cycle)); p.acceptance = { required: 42, done: 0 };
@@ -470,7 +511,7 @@ export function reassignOwner(id: string, successor: string, reason: string) {
     log(p, p.ver, "Ownership reassigned", `${prev} → ${person.name}: ${r}`);
     // as on the server: an approved version naming the new owner as its approver returns to draft (the approver is never the owner)
     if (w && w.status === "Approved" && w.approver && samePerson(w.approver, person.name)) {
-      w.status = "Draft"; for (const k of ["approver", "approverRole", "approvedBy", "approvedOnBehalfOf", "approvedAt", "approvalReason", "effective"] as const) delete w[k];
+      w.status = "Draft"; for (const k of ["approver", "approverRole", "approvedBy", "approvedOnBehalfOf", "approvedAt", "approvalReason", "effective", "requestId"] as const) delete w[k];
       log(p, w.ver, "Approval withdrawn, returned to draft", `${person.name}, the new owner, was the named approver; name a different approver`); syncTop(p);
     }
     wsLog("policy.owner.reassigned", `${p.id}: ${prev} → ${person.name}: ${r}`, "Policy");

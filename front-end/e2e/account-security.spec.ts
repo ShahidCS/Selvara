@@ -79,7 +79,7 @@ async function realAccount(p: Page, name: string, email: string, pw: string): Pr
   await p.getByRole("region", { name: "Requests to join" }).getByRole("button", { name: `Approve: ${name}` }).click();
   await p.getByRole("dialog").getByLabel(/^Reason/).fill("Joined the team this week");
   await p.getByRole("dialog").getByRole("button", { name: "Approve", exact: true }).click();
-  await expect(p.getByText(`${name} can now sign in as an Employee`)).toBeVisible();
+  await expect(p.getByText(`${name} can now sign in as a Member`)).toBeVisible();
   await p.getByRole("button", { name: /^Account:/ }).click(); await p.getByRole("menuitem", { name: "Sign out" }).click(); await p.waitForURL(/\/login$/);
   await fill(p, email, pw);
   await expect(p.getByRole("img", { name: "QR code to add Selvara to your authenticator app" })).toBeVisible(); // scan, or type the key
@@ -89,7 +89,7 @@ async function realAccount(p: Page, name: string, email: string, pw: string): Pr
   await p.getByLabel("Authentication code").fill(totpNow(key)); await p.getByRole("button", { name: "Verify" }).click();
   const codes = (await p.getByRole("list", { name: "Recovery codes" }).getByRole("listitem").allInnerTexts()).map((c) => c.trim());
   await p.getByLabel("I have stored my recovery codes").check(); await p.getByRole("button", { name: "Continue" }).click();
-  await p.waitForURL(/\/ws\/overview$/);
+  await p.waitForURL(/\/ws\/work$/); // a Member lands on My Work
   return codes;
 }
 
@@ -104,7 +104,7 @@ test("a real account: a recovery code signs in once; forgot password needs the l
   await fill(p, email, pw);
   await p.getByRole("button", { name: "Use a recovery code instead" }).click();
   await p.getByLabel("Recovery code").fill(codes[0]); await p.getByRole("button", { name: "Verify" }).click();
-  await p.waitForURL(/\/ws\/overview$/);
+  await p.waitForURL(/\/ws\/work$/);
   await p.getByRole("button", { name: /^Account:/ }).click(); await p.getByRole("menuitem", { name: "Sign out" }).click(); await p.waitForURL(/\/login$/);
   // forgot password
   await p.getByRole("button", { name: "Forgot password?" }).click();
@@ -127,7 +127,7 @@ test("a real account: a recovery code signs in once; forgot password needs the l
   await fill(p, email, next);
   await p.getByRole("button", { name: "Use a recovery code instead" }).click();
   await p.getByLabel("Recovery code").fill(codes[2]); await p.getByRole("button", { name: "Verify" }).click();
-  await p.waitForURL(/\/ws\/overview$/);
+  await p.waitForURL(/\/ws\/work$/);
 });
 
 test("demo accounts are labelled and limited; sessions and sign out the others", async ({ browser }, ti) => {

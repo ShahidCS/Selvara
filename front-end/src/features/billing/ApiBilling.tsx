@@ -15,7 +15,7 @@ import * as api from "./services/api";
 
 /* Billing in production (programme group 8a): the platform's own ledger. Accounts (plan, cycle, currency, tax country, contact, method),
    invoices the server issues with the rate and tax in force locked in, and every payment, credit, refund, write-off and void as a ledger
-   entry. Support reads; an elevated super admin acts; above USD 1,000, every write-off and every price change a second super admin approves
+   entry. Support reads; an elevated super admin acts; above USD 1,000, every void, every write-off and every price change a second super admin approves
    under Requests. Card payments, when a payment provider is configured, are made on the provider's own page and recorded only when the
    provider confirms them. Nothing here computes an amount: the server does. */
 const VIEWS: [string, string][] = [["accounts", "Accounts"], ["invoices", "Invoices"], ["ledger", "Ledger"], ["plans", "Plan requests"], ["prices", "Price list"], ["requests", "Requests"]];
@@ -331,7 +331,7 @@ function FinanceForm({ b, inv, kind, close }: { b: api.Billing; inv: api.Invoice
   // as the server counts it: what one person already applied alone on this invoice adds to the threshold
   const alone = b.entries.filter((e) => e.invoiceId === inv.id && !e.approvalId && e.by !== "Payment provider" && ["credit", "refund", "markpaid", "void"].includes(e.type)).reduce((n, e) => n + e.amount, 0) / 100;
   const usd = ((Number(kind === "void" ? inv.total / 100 : amount) || 0) + alone) / (inv.rate.perUsd || 1);
-  const second = kind === "writeoff" || usd > b.thresholdUsd;
+  const second = kind === "writeoff" || kind === "void" || usd > b.thresholdUsd; // owner decision 2026-12-06: every void, like every write-off
   const go = async () => {
     if (busy) return; if (!reasonTicketOk(reason, ticket)) { setErr("Give a reason of at least 15 characters and a ticket such as FIN-1234."); return; }
     setBusy(true);
@@ -348,7 +348,7 @@ function FinanceForm({ b, inv, kind, close }: { b: api.Billing; inv: api.Invoice
           <input className="input num" id="fin-amt" data-focus type="number" min={0.01} step="0.01" inputMode="decimal" readOnly={full} value={amount} onChange={(e) => { setAmount(e.target.value); setErr(""); }} style={{ width: 180 }} /></div>}
       {kind === "refund" && inv.providerPaid ? <p className="field help">Card payments are refunded through the payment provider; the rest is a ledger entry you pay back by bank transfer.</p> : null}
       <ReasonTicket p="fin" reason={reason} setReason={(x) => { setReason(x); setErr(""); }} ticket={ticket} setTicket={(x) => { setTicket(x); setErr(""); }} />
-      <p className="field help" style={{ display: "flex", gap: 6, alignItems: "center" }}><Icon name={second ? "clock" : "check"} />{second ? `A second platform super admin approves this (${kind === "writeoff" ? "every write-off" : `above USD ${b.thresholdUsd.toLocaleString("en-US")}${alone ? ", counting what was already applied alone on this invoice" : ""}`}). The server makes the final check.` : `You can apply this yourself (USD ${b.thresholdUsd.toLocaleString("en-US")} or less).`}</p>
+      <p className="field help" style={{ display: "flex", gap: 6, alignItems: "center" }}><Icon name={second ? "clock" : "check"} />{second ? `A second platform super admin approves this (${kind === "writeoff" ? "every write-off" : kind === "void" ? "every void" : `above USD ${b.thresholdUsd.toLocaleString("en-US")}${alone ? ", counting what was already applied alone on this invoice" : ""}`}). The server makes the final check.` : `You can apply this yourself (USD ${b.thresholdUsd.toLocaleString("en-US")} or less).`}</p>
       <p className="field help" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className={"btn " + (kind === "void" || kind === "writeoff" ? "btn-danger" : "btn-primary")} disabled={busy} onClick={go}>{second ? "Send for approval" : KIND_LABEL[kind]}</button></LayerFoot>
     </>
@@ -370,5 +370,5 @@ function PayLink({ url, email }: { url: string; email: string }) {
 function BillingRequests() {
   const load = useCallback(async () => (await platform.listPlatformRequests()).filter((a) => a.kind.startsWith("billing.")), []);
   return <RequestsTable id="billing-requests-api" load={load} decide={platform.decidePlatformRequest}
-    note="Credits, refunds, manual payments and voids above USD 1,000, every write-off and every price-list change need a second platform super admin, each in an elevated session. Nobody approves their own request. A request expires after 24 hours." />;
+    note="Every void, every write-off and every price-list change need a second platform super admin, and so do credits, refunds and manual payments above USD 1,000, each in an elevated session. Nobody approves their own request. A request expires after 24 hours." />;
 }

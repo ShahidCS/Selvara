@@ -32,7 +32,7 @@
   "steps": [
     "**Any member with Overview** opens it → the server sends figures-only data for each module the role cannot open (the role's own modules supply full detail) → the page shows KPIs and lists only items whose module the role can open.",
     "**External Auditor** opens it → the server returns no company figures → the page lists their engagements with live access.",
-    "**Company Admin, Owner, Risk Analyst or Employee** exports the board pack → the server records `overview.boardpack.exported` → the browser builds the printable pack from what it holds."
+    "**Company Admin, Owner, Risk Analyst or Member** exports the board pack → the server records `overview.boardpack.exported` → the browser builds the printable pack from what it holds."
   ],
   "sod": [
     "Not applicable: no approvals or changes."
@@ -79,11 +79,11 @@
   "specific": [
     {
       "q": "What does each role see?",
-      "a": "Company Admin and Owner: full posture (all six source modules are theirs). Risk Analyst: full detail for risks, issues and controls; frameworks, vendors and audits as figures only. Employee: figures only for risks, issues, frameworks, vendors, audits and controls. External Auditor: no company figures, only their live engagements. Vendor Contact, Viewer, Super Admin and Support: no access."
+      "a": "Company Admin and Owner: full posture (all six source modules are theirs). Risk Analyst: full detail for risks, issues and controls; frameworks, vendors and audits as figures only. Member: figures only for risks, issues, frameworks, vendors, audits and controls. External Auditor: no company figures, only their live engagements. Vendor Contact, Viewer, Super Admin and Support: no access."
     },
     {
       "q": "Who can export the board pack?",
-      "a": "Company Admin, Owner, Risk Analyst and Employee, from the page. The server refuses the export record from anyone else, including an External Auditor, whose Overview holds no company figures and offers no pack (GAP-001). The pack is built in the browser from data the server already limited for that role; the server records only that an export happened."
+      "a": "Company Admin, Owner, Risk Analyst and Member, from the page. The server refuses the export record from anyone else, including an External Auditor, whose Overview holds no company figures and offers no pack (GAP-001). The pack is built in the browser from data the server already limited for that role; the server records only that an export happened."
     }
   ],
   "demoDifferences": [

@@ -8,6 +8,7 @@ import { MemoryWsStore } from "@/server/ws/store";
 import { MemoryFileStore } from "@/server/ws/files";
 import type { Deps } from "@/server/types";
 import { totpAt } from "@/lib/totp";
+import { testAuthenticator } from "./passkeyHelper";
 
 /* Security batch 1 of docs/rbac-gap-report.md (GAP-032, 038, 041, 066 exports; GAP-082 platform log export; GAP-067 company API reads;
    GAP-090 evidence retention on deletion; GAP-091 a manual Pass needs independent evidence) through `handle`, as /api runs them, against the
@@ -74,6 +75,21 @@ describe("table exports are recorded before the file is built (GAP-032, GAP-038,
 });
 
 describe("the platform audit log export (GAP-082)", () => {
+  /** Owner decision 2026-12-05: a second, elevated platform super admin approves the export first; the asker then downloads it once. */
+  async function approvedExport(asker: string, from: string, to: string) {
+    const email = "ravi@platform.example"; const id = await auth.createUser(email, PW, "Ravi Test"); await auth.confirmUser(id);
+    await store.insertProfile({ id, email, person: "Ravi Test", status: "Active", requestedAt: clock }); dir.staff.set(id, "super");
+    const key = await testAuthenticator("app.example.test", ORIGIN);
+    const st = body<{ ticket: string; challenge: string }>(await call("POST", "auth/sign-in", { email, password: PW }));
+    const res = await call("POST", "auth/sign-in/passkey", { ticket: st.ticket, register: key.register(st.challenge) }); expect(res.status).toBe(200);
+    const ravi = res.cookies![0].match(new RegExp(`${COOKIE}=([^;]*)`))![1];
+    expect(await d.plat.startElevation(id, { reason: "Reviewing platform export requests", ticket: "OPS-7", minutes: 60 }, clock,
+      { at: clock, actor: "Ravi Test", actorId: id, tenantId: null, action: "platform.elevation.started", target: "OPS-7", cat: "Access", space: "admin", ip: "198.51.100.9" })).not.toBeNull();
+    const q = await call("POST", "admin/audit/export-requests", { what: "log", from, to, reason: "Quarterly evidence for the auditor" }, asker); expect(q.status).toBe(202);
+    const rid = body<{ id: string }>(q).id;
+    expect((await call("POST", `admin/approvals/${rid}/approve`, { reason: "Checked the range and the reason" }, ravi)).status).toBe(200);
+    return call("POST", `admin/audit/export-requests/${rid}/download`, {}, asker);
+  }
   it("pages through the whole range, not only the newest 300, and records adminlog.exported with the range and row count", async () => {
     const sam = await member("sam@platform.example", "support", "Sam Hayes");
     await team(); // company members: their own entries stay out of the platform export
@@ -83,7 +99,7 @@ describe("the platform audit log export (GAP-082)", () => {
     await store.audit({ at: start + 1_000, actor: "Jordan Avery", action: "company.entry", target: "a company's own entry", cat: "System", space: "ws", ip: "system", tenantId: ACME });
     expect(body<{ entries: unknown[] }>(await call("GET", "admin/audit", {}, sam.cookie)).entries).toHaveLength(300); // the screen: the newest page of 300 (GAP-083: older pages on request)
     const from = isoDay(start); const to = isoDay(start + 2 * day);
-    const res = await call("POST", "admin/audit/export", { from, to }, sam.cookie);
+    const res = await approvedExport(sam.cookie, from, to);
     expect(res.status).toBe(200);
     const rows = body<{ entries: { target: string; action: string }[] }>(res).entries.filter((e) => e.action === "platform.test.entry");
     expect(rows).toHaveLength(1_234); expect(rows.map((e) => e.target)).not.toContain("before the range");
@@ -96,9 +112,10 @@ describe("the platform audit log export (GAP-082)", () => {
   it("refuses company members and a bad range, and writes nothing then", async () => {
     const sam = await member("sam@platform.example", "support", "Sam Hayes");
     const { jordan } = await team();
-    expect((await call("POST", "admin/audit/export", { from: "2027-01-01", to: "2027-01-10" }, jordan.cookie)).status).toBe(403);
-    expect((await call("POST", "admin/audit/export", { from: "2027-01-10", to: "2027-01-01" }, sam.cookie)).status).toBe(400);
-    expect((await call("POST", "admin/audit/export", { from: "yesterday", to: "2027-01-01" }, sam.cookie)).status).toBe(400);
+    const ask = (from: string, to: string, cookie: string) => call("POST", "admin/audit/export-requests", { what: "log", from, to, reason: "Quarterly evidence for the auditor" }, cookie);
+    expect((await ask("2027-01-01", "2027-01-10", jordan.cookie)).status).toBe(403);
+    expect((await ask("2027-01-10", "2027-01-01", sam.cookie)).status).toBe(400);
+    expect((await ask("yesterday", "2027-01-01", sam.cookie)).status).toBe(400);
     expect(log("adminlog.exported")).toEqual([]);
   });
 });
