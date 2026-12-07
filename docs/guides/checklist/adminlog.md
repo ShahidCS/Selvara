@@ -39,12 +39,14 @@
 * New entries written by the other admin modules now include the elevation ticket, actor, initiator/approver and reasons (see customers, billing, rates).
 
 ## Open questions (added)
-7. Should the Evidence package generation (creates a register entry) need elevation? Treated as an audited read/export (no elevation).
+7. Should the Evidence package generation (creates a register entry) need elevation? Treated as an audited read/export (no elevation). Answered by the owner on 2026-12-05: asking needs no elevation, but a different elevated super admin must approve every export before the requester downloads it once.
 
 ## Security notes (added)
 * Actor, role, IP, time and ticket must be set server-side; the elevation ticket here is client state.
 
 > Wave F update: the log is a data table with a summary strip; tenant and lawful-basis filters and search moved into the table, and the JSON and CSV exports cover the whole log.
+
+**Owner decision 2026-12-05**: every export (the log, the RoPA register, an evidence package) is now a request a different elevated super admin approves, and the requester downloads it once within 24 hours (see Export requests below; the demonstration build does the same). The direct export routes named in the batch notes below were replaced by `admin/audit/export-requests`.
 
 **Security batch 1 (docs/rbac-gap-report.md)**: production exports the platform log through the server (`POST /api/admin/audit/export`, a range of whole UTC days): every entry of the range, paged (not only the newest 300 the screen lists), at most 50,000; the server records `adminlog.exported` with the range and the row count before it answers. The table's own 'Export selected' is removed in production (GAP-082).
 
@@ -60,9 +62,10 @@ Low batch 3b (GAP-083, docs/rbac-gap-report.md; CONTROLS LOG-13). Platform Super
 |---|---|---|---|
 | Platform log | Done | `GET /api/admin/audit` (`from`, `to`, `before`, `action`) | 300 entries a page, newest first; "Load older entries"; an optional range of whole UTC days. Search and the Action filter apply to the entries loaded. An unknown, repeated or malformed filter is refused. Viewing is not audited |
 | Chain status | Done | the first page of `GET /api/admin/audit` | "Chain verified" or "Chain broken at entry N" chip; "Check an export", "Checkpoints" and "Verify a checkpoint" (LOG-05). No separate chain-integrity tab |
-| Export (CSV, a range of days) | Done | `POST /api/admin/audit/export` | GAP-082: every entry of the range, at most 50,000, recorded as `adminlog.exported`; the last line is the chain head (GAP-069) |
-| RoPA register | Done | `GET /api/admin/audit/ropa`; `POST /api/admin/audit/ropa/export` | Read-only: kept with the code (`src/data/platform.json`, `ROPA`), changed only by a reviewed release; a draft for the data protection officer's review. JSON and CSV exports are recorded as `ropa.exported` first; the CSV cells go through `csvCell` |
-| Evidence package | Done | `POST /api/admin/audit/packages` | A range of whole UTC days (at most 50,000 entries, oldest first), the RoPA register, the SHA-256 of each, the chain's verification and head, as one JSON file. Recorded first as `evidence.package.generated` with the reference (`PEXP-<UTC minute>-<6 hex>`), the range, the count and both digests. Neither stored nor signed; the packages list is those entries (`GET /api/admin/audit?action=evidence.package.generated`, newest 300) |
+| Export requests (owner decision 2026-12-05) | Done | `POST /api/admin/audit/export-requests` (ask), `GET /api/admin/audit/export-requests` (list), `POST /api/admin/audit/export-requests/<id>/download`, `POST /api/admin/audit/export-requests/<id>/withdraw` | Every export below is first a request (what, the days or the format, a reason of 10+ characters; no elevation), approved under Requests by a different elevated super admin within 24 hours (`platform-audit-export`). Only the requester downloads it, once, within 24 hours of the approval, from the Export requests tab. Recorded: `approval.platform-audit-export.*` and `platform.export.downloaded`; each file's own entry below is written when it is made |
+| Export (CSV, a range of days) | Done | an export request (`what: "log"`) | GAP-082: every entry of the range, at most 50,000, recorded as `adminlog.exported` at the download; the last line is the chain head (GAP-069) |
+| RoPA register | Done | `GET /api/admin/audit/ropa`; an export request (`what: "ropa"`, JSON or CSV) | Read-only: kept with the code (`src/data/platform.json`, `ROPA`), changed only by a reviewed release; a draft for the data protection officer's review. JSON and CSV exports are recorded as `ropa.exported` at the download; the CSV cells go through `csvCell` |
+| Evidence package | Done | an export request (`what: "package"`) | A range of whole UTC days (at most 50,000 entries, oldest first), the RoPA register, the SHA-256 of each, the chain's verification and head, as one JSON file. Recorded at the download as `evidence.package.generated` with the reference (`PEXP-<UTC minute>-<6 hex>`), the range, the count and both digests. Neither stored nor signed; the packages list is those entries (`GET /api/admin/audit?action=evidence.package.generated`, newest 300) |
 | Tenant and lawful-basis filters, RoPA activity per entry | Demonstration only | none | Platform entries carry no tenant, lawful basis or data categories in production |
 | Reset demo data | Demonstration only | none | |
 

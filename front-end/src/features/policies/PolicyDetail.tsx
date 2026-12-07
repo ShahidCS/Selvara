@@ -136,7 +136,7 @@ export function PolicyDetail({ id }: { id: string }) {
                   <Why t={editWhy || (work?.status === "In review" ? apprWhy : work?.status === "Approved" ? pubWhy : submitWhy)} />
                   <p className="field help" style={{ margin: "6px 0 0" }}>Only the creator edits content. Approval and publication are separate audited steps by the named approver, who is never the author or a last editor. Editing a published policy starts a new draft version; the published one stays immutable.</p>
                 </>
-              ) : <p className="field help" role="note">Read-only for your role. Employees read and acknowledge policies; auditors have read access.</p>}
+              ) : <p className="field help" role="note">Read-only for your role. Members read and acknowledge policies; auditors have read access.</p>}
             </div></div>
 
             <div className="card"><div className="c-head"><h2>Policy text</h2><span className="sub">{live ? `Published v${live.ver}` : work ? `Draft v${work.ver}, not published` : ""}</span></div><div className="c-body">

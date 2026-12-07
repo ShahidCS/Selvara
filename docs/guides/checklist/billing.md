@@ -43,7 +43,7 @@
 ## Open questions (added)
 9. "Mark paid" amount is the full invoice total (amount + tax) in the invoice currency; refunds are capped at total minus already refunded; credits at the invoice total. Confirm the intended caps (credits against balance rather than an invoice?).
 10. A currency without an applied rate (or whose seed rate is Held, e.g. GBP) is treated as ABOVE the threshold (needs a second approver). Confirm.
-11. Void, Retry, Resend, Issue invoices, Pricing: elevation + audit only (not listed in the dual-control table). Void also cancels a receivable; should it be dual-control like write-off?
+11. Void, Retry, Resend, Issue invoices, Pricing: elevation + audit only (not listed in the dual-control table). Void also cancels a receivable; should it be dual-control like write-off? Answered by the owner on 2026-12-06: yes. Every void is a request (`billing.void`, reason of 15+ characters and a ticket, 24 hours) that a different elevated super admin approves, in both builds.
 12. Written-off invoices get status "Written off" (neutral chip); the customer balance is reduced.
 13. Approval expiry is the engine default (24 h) and is audited on sweep.
 

@@ -65,7 +65,7 @@ export async function grantFor(t: WsTx, r: { userId: string; user: string; syste
 
 export function accessRoutes(h: WsHelpers) {
   const tx = <T,>(d: Deps, c: { actor: Actor }, w: (t: WsTx) => Promise<T>) => d.ws.tx(c.actor, d.now(), w);
-  /** Employees (and anyone with My Work) may request; admins and owners decide. */
+  /** Members (and anyone with My Work) may request; admins and owners decide. */
   const canRequest = (role: string) => modAllowed(role, "access") || modAllowed(role, "work");
 
   const data = wsRoute(h, "access", async (d, _r, c) => { const names = namesOf(await membersOf(d, c.actor)); return ok(await tx(d, c, async (t) => {

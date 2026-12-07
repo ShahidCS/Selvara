@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SERVER_READY, firstMod, landingPath, modAllowed } from "@/lib/rbac";
+import { ROLES, SERVER_READY, firstMod, landingPath, modAllowed } from "@/lib/rbac";
 
 /* Decision D4 (docs/architecture/BACKEND_FOUNDATION.md section 10): in production only modules with a server API are shown. */
 describe("module access in production (API mode) and in the demonstration", () => {
@@ -33,14 +33,30 @@ describe("module access in production (API mode) and in the demonstration", () =
     expect(modAllowed("viewer", "ws", "team", true)).toBe(false);
   });
 
-  it("production lands company roles on the Overview, platform staff on Customers & Usage, and a role with nothing on the server yet on its account page", () => {
+  it("production lands company roles on the Overview (a Member on My Work), platform staff on Customers & Usage, and a role with nothing on the server yet on its account page", () => {
     expect(landingPath("admin", "ws", true)).toBe("/ws/overview");
     expect(firstMod("admin", "ws", true)).toBe("overview");
-    for (const r of ["owner", "auditor", "analyst", "employee"]) expect(landingPath(r, "ws", true)).toBe("/ws/overview");
+    for (const r of ["owner", "auditor", "analyst"]) expect(landingPath(r, "ws", true)).toBe("/ws/overview");
+    expect(landingPath("employee", "ws", true)).toBe("/ws/work"); // a Member lands on My Work (owner decision 2026-12-06)
     expect(landingPath("vendor", "ws", true)).toBe("/ws/questionnaires"); expect(landingPath("viewer", "ws", true)).toBe("/ws/trust");
     expect(landingPath("super", "admin", true)).toBe("/admin/customers");
     expect(landingPath("support", "admin", true)).toBe("/admin/customers");
     expect(modAllowed("support", "admin", "elevation", true)).toBe(false); // support never elevates
     expect(modAllowed("support", "admin", "adminlog", true)).toBe(true);
+  });
+
+  /* Owner decision 2026-12-06: a Member (role id `employee`) lands on My Work after sign-in; every other role is unchanged. */
+  it("every role's landing page, in the demonstration and in production, from either space", () => {
+    const want: Record<string, string> = {
+      super: "/admin/customers", super2: "/admin/customers", support: "/admin/customers",
+      admin: "/ws/overview", admin2: "/ws/overview", owner: "/ws/overview", owner2: "/ws/overview", analyst: "/ws/overview", auditor: "/ws/overview",
+      employee: "/ws/work", vendor: "/ws/questionnaires", viewer: "/ws/trust",
+    };
+    expect(Object.keys(want).sort()).toEqual(ROLES.map((r) => r.id).sort()); // a new persona needs its landing page stated here
+    for (const r of ROLES) for (const apiOn of [false, true]) for (const space of ["ws", "admin"]) expect(`${r.id} ${apiOn} ${space} ${landingPath(r.id, space, apiOn)}`).toBe(`${r.id} ${apiOn} ${space} ${want[r.id]}`);
+  });
+  it("the Member's landing page is My Work only because the role opens it; the Overview stays open to them", () => {
+    for (const apiOn of [false, true]) { expect(modAllowed("employee", "ws", "work", apiOn)).toBe(true); expect(modAllowed("employee", "ws", "overview", apiOn)).toBe(true); }
+    expect(modAllowed("vendor", "ws", "work", false)).toBe(false); // the rule is for the Member alone: the vendor contact keeps Questionnaires
   });
 });

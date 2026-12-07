@@ -4,7 +4,7 @@
 > Draft for review: this describes the code as built and requires technical, security and management review before it is relied on.
 
 **Where:** Workspace › Overview · `/ws/overview`  
-**Who can open it:** Company Admin, Control, Policy & Risk Owner, Risk Analyst, Employee, External Auditor (some with conditions, see the permissions).
+**Who can open it:** Company Admin, Control, Policy & Risk Owner, Risk Analyst, Member, External Auditor (some with conditions, see the permissions).
 
 ## 1. Purpose
 
@@ -32,15 +32,15 @@ Records here have no lifecycle of their own: nothing moves between states.
 
 1. **Any member with Overview** opens it → the server sends figures-only data for each module the role cannot open (the role's own modules supply full detail) → the page shows KPIs and lists only items whose module the role can open.
 2. **External Auditor** opens it → the server returns no company figures → the page lists their engagements with live access.
-3. **Company Admin, Owner, Risk Analyst or Employee** exports the board pack → the server records `overview.boardpack.exported` → the browser builds the printable pack from what it holds.
+3. **Company Admin, Owner, Risk Analyst or Member** exports the board pack → the server records `overview.boardpack.exported` → the browser builds the printable pack from what it holds.
 
 ## 5. Permissions
 
 Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌ denied · N/I not implemented. Columns are the roles that exist in the code; a rule about one record (its owner, its last editor, an engagement) is a condition, not a role. The rule behind each row, with the file and line, is in the [source map](../../rbac-source-map.md#overview). Actions marked * are specific to this module.
 
-| Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Employee | Auditor | Vendor | Viewer | Notes / conditions |
+| Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Viewer | Notes / conditions |
 |---|---|---|---|---|---|---|---|---|---|---|
-| View (list) | ❌ | ❌ | ✅ | ✅ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | Risk Analyst: Frameworks, vendors and audits as figures only (no titles, owners or text). · Employee: Risks, issues, frameworks, vendors, audits and controls as figures only. · External Auditor: No company figures (the route returns nothing); the page lists their engagements with live access from the Audits data. · Vendor Contact: Overview is not in ROLE_MODS for this role. · Trust Center Viewer: Overview is not in ROLE_MODS for this role. |
+| View (list) | ❌ | ❌ | ✅ | ✅ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | Risk Analyst: Frameworks, vendors and audits as figures only (no titles, owners or text). · Member: Risks, issues, frameworks, vendors, audits and controls as figures only. · External Auditor: No company figures (the route returns nothing); the page lists their engagements with live access from the Audits data. · Vendor Contact: Overview is not in ROLE_MODS for this role. · Trust Center Viewer: Overview is not in ROLE_MODS for this role. |
 | View (detail) | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Company Admin: No records of its own; each item opens its module. |
 | Create | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
@@ -51,7 +51,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Reject / return | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Download / export | ❌ | ❌ | ✅ | ✅ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | Risk Analyst: Board pack built in the browser from what the role may see (figures only for modules it cannot open). · Employee: As analyst: figures only for every source module. |
+| Download / export | ❌ | ❌ | ✅ | ✅ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | Risk Analyst: Board pack built in the browser from what the role may see (figures only for modules it cannot open). · Member: As analyst: figures only for every source module. |
 | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Soft delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
@@ -96,11 +96,11 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 
 **What does each role see?**
 
-Company Admin and Owner: full posture (all six source modules are theirs). Risk Analyst: full detail for risks, issues and controls; frameworks, vendors and audits as figures only. Employee: figures only for risks, issues, frameworks, vendors, audits and controls. External Auditor: no company figures, only their live engagements. Vendor Contact, Viewer, Super Admin and Support: no access.
+Company Admin and Owner: full posture (all six source modules are theirs). Risk Analyst: full detail for risks, issues and controls; frameworks, vendors and audits as figures only. Member: figures only for risks, issues, frameworks, vendors, audits and controls. External Auditor: no company figures, only their live engagements. Vendor Contact, Viewer, Super Admin and Support: no access.
 
 **Who can export the board pack?**
 
-Company Admin, Owner, Risk Analyst and Employee, from the page. The server refuses the export record from anyone else, including an External Auditor, whose Overview holds no company figures and offers no pack (GAP-001). The pack is built in the browser from data the server already limited for that role; the server records only that an export happened.
+Company Admin, Owner, Risk Analyst and Member, from the page. The server refuses the export record from anyone else, including an External Auditor, whose Overview holds no company figures and offers no pack (GAP-001). The pack is built in the browser from data the server already limited for that role; the server records only that an export happened.
 
 ## In the demonstration build
 

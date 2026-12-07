@@ -89,6 +89,38 @@ export function logPeriodBlock(from: string, to: string, today: string): string 
 /** Whether an audit log entry names an engagement other than `id` (an External Auditor never sees another engagement, so such entries are
  *  left out of what they read). Engagement ids are "AUD-" and a number. */
 export const namesOtherEngagement = (text: string, id: string): boolean => (text.match(/\bAUD-\d+\b/g) ?? []).some((x) => x !== id);
+/* Owner decision 2026-12-06 (item 8): an engagement has one lead External Auditor (the member auditor access is granted to) and may have more
+   assigned auditors, members with the Auditor role, all inside the engagement's one access window. While access is live any of them sees the
+   engagement and what is shared with it, raises information requests and evidence requests and drafts findings. Closing an information
+   request and the engagement report stay with the lead; completing the engagement stays with management. Belonging to the audit firm grants
+   nothing: only an assignment does. The server checks every rule again. */
+/** The most auditors assigned to one engagement besides its lead. */
+export const AUDIT_TEAM_MAX = 20;
+/** Why any role but an assigned External Auditor is refused the auditor's own actions. */
+export const AUDITOR_ACTS_ONLY = "Only an external auditor assigned to the engagement raises information requests and drafts findings.";
+/** Why an External Auditor is refused an engagement they are not assigned to (the demonstration; the server answers "not found"). */
+export const AUDITOR_NOT_ASSIGNED = "You are not assigned to this engagement.";
+/** The auditor actions only the engagement's lead takes, as the refusal says them. */
+export const AUDIT_LEAD_ONLY = { closeIr: "closes information requests", report: "generates the engagement report" } as const;
+export type AuditLeadAction = keyof typeof AUDIT_LEAD_ONLY;
+/** Why an assigned auditor who is not the lead is refused a lead-only action (`lead`: the lead's name, when known). */
+export const leadOnlyBlock = (what: AuditLeadAction, lead: string): string => `Only the engagement's lead auditor${lead ? ` (${lead})` : ""} ${AUDIT_LEAD_ONLY[what]}.`;
+/** Why this person cannot be assigned to the engagement now, or null. `accessLive`: the engagement's access is granted and live; `auditor`:
+ *  an active member with the Auditor role; `lead`: they are its lead already; `assigned`: assigned already; `count`: auditors assigned now. */
+export function assignAuditorBlock(x: { accessLive: boolean; auditor: boolean; name: string; lead: boolean; assigned: boolean; count: number }): string | null {
+  if (!x.accessLive) return "Grant auditor access first: assigned auditors share the engagement's access window.";
+  if (!x.auditor) return "Choose a member with the Auditor role. Invite them in Team & Rules first.";
+  if (x.lead) return `${x.name} is the engagement's lead auditor.`;
+  if (x.assigned) return `${x.name} is already assigned to this engagement.`;
+  if (x.count >= AUDIT_TEAM_MAX) return `At most ${AUDIT_TEAM_MAX} auditors can be assigned to one engagement besides its lead.`;
+  return null;
+}
+/** Why the lead cannot be removed on their own: their access is the engagement's. */
+export const AUDIT_REMOVE_LEAD = "The lead auditor's access is the engagement's access. Revoke auditor access to end it for everyone.";
+/** Why removing someone who is not assigned (any more) is refused. */
+export const AUDIT_REMOVE_NOT_ASSIGNED = "This auditor is not assigned to this engagement.";
+/** What the reason for removing an assigned auditor is called in its refusal (at least 10 characters). */
+export const AUDIT_REMOVE_REASON = "A reason for removing the auditor";
 export const runTestsBlock = (role: string) => roleBlock(role, "running tests", "admin", "owner", "analyst");
 export const ticketBlock = (role: string) => roleBlock(role, "creating tickets", "admin", "owner", "analyst");
 export const attestBlock = (role: string, isOwner: boolean, owner: string) =>
@@ -329,7 +361,7 @@ export const isPrivilegedSystem = (system: string) => /identity admin|iam|produc
 export function accessRequestBlock(r: { system: string; level: string; reason: string; forOther: boolean; employee: boolean }): string | null {
   if (!r.system.trim()) return "System is required.";
   if (!(ACCESS_LEVELS as readonly string[]).includes(r.level)) return "Choose a valid access level.";
-  if (r.employee && r.forOther) return "Employees can only request access for themselves.";
+  if (r.employee && r.forOther) return "Members can only request access for themselves.";
   if (r.level === "Admin" && r.reason.trim().length < 10) return "Admin-level access needs a reason of at least 10 characters.";
   return null;
 }
@@ -343,6 +375,15 @@ export function accessDecideBlock(d: { role: string; isRequester: boolean; isBen
 /* ---------- risk (group 3) ---------- */
 export const RISK_BOARD_THRESHOLD = 15;
 export const RISK_APPETITE_SCORE = 11;
+/** Display wording (owner decision 2026-12-06), so the two numbers are never confused. Neither number changes. The risk appetite (11) is the
+ *  watch level: an open risk whose current score is at or above it is flagged and needs treatment. The Board threshold (15) is the highest
+ *  residual score that can be accepted without Board approval. */
+export const RISK_APPETITE_LABEL = "Risk appetite (watch level)";
+export const RISK_BOARD_LABEL = `Board approval needed above ${RISK_BOARD_THRESHOLD}`;
+/** The acceptance ladder's lowest rung, "Risk owner", is an authority LEVEL, not the risk's own owner, who never accepts their own risk
+ *  (riskAcceptSodBlock; owner decision 2026-12-06). Display text for a ladder title; the stored title is unchanged. */
+export const RISK_OWNER_LEVEL = "Risk owner level (anyone with risk-owner authority except this risk's owner)";
+export const riskAuthorityText = (title: string): string => (title === "Risk owner" ? RISK_OWNER_LEVEL : title);
 export const RISK_CATEGORIES = ["Technology", "People", "Third party", "AI", "Operational", "Compliance", "AML"] as const;
 export const RISK_TREATMENTS = ["Mitigate", "Transfer", "Accept", "Avoid"] as const;
 export const RISK_SCORES = ["l", "i", "cl", "ci", "rl", "ri"] as const;
@@ -508,7 +549,7 @@ export function certStateOf(c: { expires: string; waived?: boolean }, today: str
 /** Questionnaire work (import, answer, submit for review) and answer verification. */
 export const questionnaireWorkBlock = (role: string) => roleBlock(role, "questionnaire work", "admin", "owner", "employee");
 /** GAP-057: a vendor questionnaire sent to a member is read and answered by its contact while their role is still Vendor (a contact moved to
- *  another role, such as Employee, which also opens Questionnaires, no longer can). */
+ *  another role, such as Member, which also opens Questionnaires, no longer can). */
 export const vendorAnswerBlock = (role: string) => roleBlock(role, "answering a vendor questionnaire", "vendor");
 export const answerVerifyBlock = (role: string, isAuthorOrEditor: boolean) =>
   (["admin", "owner"].includes(role) ? null : "Only admin or owner can verify answers (verified answers feed the public chatbot).")

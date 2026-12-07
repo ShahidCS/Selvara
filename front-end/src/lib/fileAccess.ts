@@ -48,7 +48,7 @@ export interface FileCan { view: boolean; download: boolean }
 /** Who may do what, in words, for the documents and the access matrix (the order of the surfaces in SOD_MATRIX.md). */
 export const FILE_MATRIX: Readonly<Record<FileSurface, { label: string; view: string; download: string }>> = {
   evidence: { label: "Evidence attachments", view: "Company Admin, Owner, Risk Analyst; External Auditor for evidence shared with their live engagement", download: "The same people" },
-  kb: { label: "Knowledge-base documents", view: "Company Admin, Owner, Employee", download: "The same people" },
+  kb: { label: "Knowledge-base documents", view: "Company Admin, Owner, Member", download: "The same people" },
   trust: { label: "Trust Center documents (members)", view: "Company Admin, Owner: every document. Viewer and Vendor members: public documents, and documents under NDA granted to them once they accepted the NDA", download: "The same people" },
   "vendor-q": { label: "Vendor portal evidence (company side)", view: "Company Admin, Owner", download: "The same people" },
   "evidence-request": { label: "Evidence request files", view: "Company Admin, Owner: every file of a request; the assignee (any role with My Work): only the files they uploaded themselves, while the request is assigned to them; External Auditor: the files submitted for a request they made, while its control or requirement is in their live engagement scope", download: "The same people" },

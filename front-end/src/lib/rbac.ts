@@ -43,11 +43,13 @@ export function firstMod(roleId: string, space: "ws" | "admin", apiOn: boolean =
   if (m === "*") return NAV[space]?.[0]?.items?.[0]?.[0] || null;
   return (m as string[])[0] || null;
 }
-/** Path (not hash) of the role's landing page. In production, a role with no module on the server yet lands on its account page. */
+/** Path (not hash) of the role's landing page. In production, a role with no module on the server yet lands on its account page.
+ *  A Member (role id `employee`) lands on My Work (owner decision 2026-12-06); every other role keeps the Overview first. */
 export function landingPath(roleId: string, currentSpace: string, apiOn: boolean = API_ON): string {
   const spaces = allowedSpaces(roleId);
   const sp = (spaces.includes(currentSpace) ? currentSpace : spaces[0]) as "ws" | "admin";
-  const mod = sp === "ws" && modAllowed(roleId, sp, "overview", apiOn) ? "overview" : sp === "admin" && modAllowed(roleId, sp, "customers", apiOn) ? "customers" : firstMod(roleId, sp, apiOn);
+  const mod = sp === "ws" && roleId === "employee" && modAllowed(roleId, sp, "work", apiOn) ? "work"
+    : sp === "ws" && modAllowed(roleId, sp, "overview", apiOn) ? "overview" : sp === "admin" && modAllowed(roleId, sp, "customers", apiOn) ? "customers" : firstMod(roleId, sp, apiOn);
   if (!mod && apiOn) return "/auth";
   return `/${sp}/${mod || "overview"}`;
 }
