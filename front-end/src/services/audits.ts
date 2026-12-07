@@ -75,12 +75,14 @@ export function whyCannotAuditorAct(a: any): string | null {
 }
 /** Why the signed-in person may not take a lead-only auditor action (close an information request, generate the report). The server decides again. */
 export const whyCannotLeadAct = (a: any, what: AuditLeadAction): string | null => whyCannotAuditorAct(a) || (amLead(a) ? null : leadOnlyBlock(what, leadAuditorOf(a)));
-/** Whether the signed-in person may see the engagement at all: an auditor only one assigned to them (production: the server sends nothing else). */
-export const auditorMaySee = (a: any): boolean => API_ON || baseRole(getActor().roleId) !== "auditor" || assignedTo(auditInit(a), getActor().name);
+/** Whether the signed-in person may see the engagement at all: an auditor only one assigned to them (lead or assigned) while its access is
+ *  live, as the server serves the list (server/ws/audits.ts liveFor); once access ends, it and what it shares are gone for every auditor. */
+export const auditorMaySee = (a: any): boolean => API_ON || baseRole(getActor().roleId) !== "auditor" || (assignedTo(auditInit(a), getActor().name) && a.auditorAccess === "granted");
 /** The engagements the signed-in person may see in the list. */
 export const visibleAudits = (): any[] => DATA.audits.filter(auditorMaySee);
-/** For an auditor, an engagement not assigned to them does not exist (the same answer the server gives). */
-const needSeen = (id: string) => { const a = need(id); if (!auditorMaySee(a)) throw new SodError("Audit not found."); return a; };
+/** For an auditor, an engagement not assigned to them does not exist; one assigned whose access ended is refused by the action's own check
+ *  ("Auditor access for this engagement has ended."), as the server's auditor routes answer. */
+const needSeen = (id: string) => { const a = need(id); if (!API_ON && baseRole(getActor().roleId) === "auditor" && !assignedTo(auditInit(a), getActor().name)) throw new SodError("Audit not found."); return a; };
 /** Production: an answered request is closed with the engagement, so only open ones block completion. */
 const openIrs = (a: any) => (a.irs || []).filter((r: any) => (API_ON ? r.status === "Open" : r.status !== "Closed"));
 const draftFindings = (a: any) => (a.findings || []).filter((f: any) => f.status === "Draft");

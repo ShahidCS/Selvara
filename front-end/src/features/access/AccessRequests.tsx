@@ -1,15 +1,15 @@
 import { Chip, DataTable, Empty, type DTColumn, RowActions } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { sodMessage } from "@/lib/approvalFlow";
-import { bumpData } from "@/lib/store";
-import { ACCESS_REQUESTS } from "@/lib/requests";
+import { bumpData, useApp } from "@/lib/store";
 import * as svc from "@/services/access";
 import { DecisionForm } from "@/features/mfa";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Req = any;
 export function AccessRequests({ canAct }: { canAct: boolean }) {
-  const L = useLayer();
+  const L = useLayer(); const role = useApp((s) => s.role);
+  const rows = svc.visibleRequests(role); // a Member sees the requests for them or raised by them (as the server serves them)
   const decide = (r: { id: string; user: string; system: string }, d: svc.AccessDecision) => L.openModal(d === "Approved" ? "Approve access request" : "Deny access request", (close) => (
     <DecisionForm record={r.id} title={`${r.user} → ${r.system}. Your decision and reason are written to the audit log.`} verb={d === "Approved" ? "Approve" : "Deny"} close={close}
       onSubmit={async (reason) => {
@@ -21,7 +21,7 @@ export function AccessRequests({ canAct }: { canAct: boolean }) {
         } catch (e) { L.toast(sodMessage(e, "Could not record the decision"), false); }
       }} />
   ));
-  if (!ACCESS_REQUESTS.length) return <Empty icon="access" title="No requests">No access requests are open.</Empty>;
+  if (!rows.length) return <Empty icon="access" title="No requests">No access requests are open.</Empty>;
   const cols: DTColumn<Req>[] = [
     { key: "id", header: "ID", nowrap: true, value: (r) => r.id, locked: true, render: (r) => <span className="strong num">{r.id}</span> },
     { key: "user", header: "User", value: (r) => r.user, render: (r) => <>{r.user}{r.requester && r.requester !== r.user ? <div style={{ fontSize: ".75rem", color: "var(--muted)" }}>requested by {r.requester}</div> : null}</> },
@@ -48,7 +48,7 @@ export function AccessRequests({ canAct }: { canAct: boolean }) {
     } },
   ];
   return (
-    <DataTable<Req> id="access-requests" label="Access requests" rows={ACCESS_REQUESTS} rowKey={(r) => `${r.id}|${ACCESS_REQUESTS.indexOf(r)}`} columns={cols} searchText={(r) => `${r.id} ${r.user} ${r.system} ${r.reason}`}
+    <DataTable<Req> id="access-requests" label="Access requests" rows={rows} rowKey={(r) => `${r.id}|${rows.indexOf(r)}`} columns={cols} searchText={(r) => `${r.id} ${r.user} ${r.system} ${r.reason}`}
       tabs={["Pending", "Approved", "Denied", "Expired"].map((x) => ({ key: x, label: x, match: (r: Req) => r.status === x }))} />
   );
 }

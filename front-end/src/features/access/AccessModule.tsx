@@ -3,9 +3,8 @@ import { RecordGrantForm } from "./GrantForms";
 import { API_ON } from "@/lib/rbac";
 import { Icon, Page } from "@/components/ui";
 import { useApp, useData, useModState } from "@/lib/store";
-import { ACCESS_REVIEWS } from "@/lib/requests";
 import { useLayer } from "@/hooks/useLayer";
-import { ACCESS_VIEWS, canActOnAccess } from "@/services/access";
+import { ACCESS_VIEWS, canActOnAccess, visibleReviews } from "@/services/access";
 import { AccessRequestForm } from "@/features/work";
 import { GrantsTable } from "./GrantsTable";
 import { AccessRequests } from "./AccessRequests";
@@ -20,7 +19,7 @@ export default function AccessModule() {
   const [v, setV] = useModState<string>("access.view", "inventory");
   const view = ACCESS_VIEWS.some((x) => x[0] === v) ? v : "inventory"; // never trust stored state blindly
   /* the registers show their own row count; only the reviews view (cards, no table) needs a count here */
-  const count = view === "reviews" ? ACCESS_REVIEWS.filter((r) => r.status === "Open").length + " open" : null;
+  const count = view === "reviews" ? visibleReviews(role).filter((r) => r.status === "Open").length + " open" : null;
   const tabKey = (e: KeyboardEvent<HTMLButtonElement>, i: number) => {
     const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
     const n = e.key === "Home" ? 0 : e.key === "End" ? ACCESS_VIEWS.length - 1 : d ? (i + d + ACCESS_VIEWS.length) % ACCESS_VIEWS.length : -1;

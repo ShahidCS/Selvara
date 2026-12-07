@@ -4,7 +4,7 @@ import { DATA } from "@/lib/data";
 import { appStore } from "@/lib/store";
 import { getMe, hashStr, wsLog } from "@/lib/audit";
 import { approve as approveReq, getApproval, reject as rejectReq, requestApproval, sweepExpired, withdraw as withdrawReq, whyCannotApprove } from "@/lib/approvals";
-import { SodError, assertNotSelf, assertRole, getActor, isMe, isSamePerson } from "@/lib/sod";
+import { SodError, assertNotSelf, assertRole, baseRole, getActor, isMe, isSamePerson } from "@/lib/sod";
 import { type BoardEvidence, type BoardEvidenceInput, riskNeedsBoard, validateAcceptExpiry, validateBoardEvidence } from "@/lib/riskBoard";
 import { nowStamp } from "@/lib/format";
 import { clampText, isIsoDate } from "@/lib/security";
@@ -315,7 +315,9 @@ export function cancelAction(id: string, ai: number, whyIn: string): Promise<Res
 }
 /** Why the current person cannot close this risk (null = may close). Used by the UI and re-checked in closeRisk. */
 export function closeBlock(r: any): string | null {
-  if (API_ON) { const why = riskCloseRoleBlock(role().replace(/2$/, "")) || (r.review === "Submitted" ? "The risk is awaiting approval. Decide the review first." : null); if (why) return why; }
+  /* Closing is a Company Admin's or Control Owner's (riskCloseRoleBlock; the server refuses it the same way), in the demonstration too. */
+  const roleWhy = riskCloseRoleBlock(baseRole(role())); if (roleWhy) return roleWhy;
+  if (API_ON && r.review === "Submitted") return "The risk is awaiting approval. Decide the review first.";
   if (r.status === "Expired") return RISK_EXPIRED_CLOSE; // GAP-033
   const open = riskOpenActions(r);
   if (open.length) return "Close or cancel the open actions first.";
@@ -328,6 +330,7 @@ export function closeRisk(id: string, whyIn: string): Promise<Res> {
     if (!edit()) return DENIED;
     const r = riskFindR(id); if (!r) return NOT_FOUND;
     if (r.status === "Closed") return { ok: false, msg: "This risk is already closed." };
+    { const why = riskCloseRoleBlock(baseRole(role())); if (why) throw new SodError(why); } // as the server: admin or owner only
     if (r.status === "Expired") return { ok: false, msg: RISK_EXPIRED_CLOSE }; // GAP-033
     if (riskOpenActions(r).length) throw new SodError("Close or cancel the open actions first.");
     assertNotSelf("you last edited this risk, so a different person must close it", r.lastEditedBy);

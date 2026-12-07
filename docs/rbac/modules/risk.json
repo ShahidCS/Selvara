@@ -350,7 +350,7 @@
   "demoDifferences": [
     "Demo compares people by name (personKey), production by user id.",
     "Demo approve has no state or role-rank checks beyond riskCanApprove (super and admin); request changes keeps the status; reopen works from any state without a reason.",
-    "The demo close has no admin/owner role check (any editing role). Acceptance applies the same role limits as production (an analyst up to Medium; GAP-034).",
+    "The demo close applies production's role rule (riskCloseRoleBlock: admin or owner; a Risk Analyst sees Close risk disabled with the reason) but does not refuse while a review is Submitted. Acceptance applies the same role limits as production (an analyst up to Medium; GAP-034).",
     "Demo snapshots use an FNV content hash in memory; production seals with SHA-256 and stores the frozen content.",
     "Demo import applies new rows in the browser and forbids the importer by name; production re-validates rows on the server.",
     "Demo staged-import changes are computed in the browser by the same rules (importDiffBlock, importChanges); 'changed since staging' compares a fingerprint of each risk taken at staging, where production compares the record version.",

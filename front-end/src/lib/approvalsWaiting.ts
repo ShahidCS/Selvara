@@ -1,7 +1,7 @@
 /* One source for "waiting for you" (UI review v0.4 B1; WS9, owner decision D12). The header pill, the phone tab bar, the sidebar badge, My Work's
    header, cards and My tasks list all read `actionableFor`, so they show the same figures (lib/actionable.ts defines the lists and counts).
    - Open tasks: assigned issues, open risk treatment actions, the reviews and approvals the person can decide (also by delegation), each access
-     request on its own, evidence requests assigned to them, evidence reviews assigned to them, and (company admins, phase 3c-1c) flagged exports.
+     request on its own, issue closures to verify (`issue.close`, as the server lists them), evidence requests assigned to them, evidence reviews assigned to them, and (company admins, phase 3c-1c) flagged exports.
    - Policies to acknowledge: separate. Badge: open tasks + policies to acknowledge. Pill: the decisions among the open tasks.
    Production takes the object from the server (GET ws/data/actionable); the demonstration builds it from the demo lists for the signed-in
    person, with the server's `own` and `owned` for the owner path from My Work (GAP-028/GAP-045; owner decision 2026-12-06). The bell's
@@ -9,13 +9,13 @@
    aid only: every decision is checked again by its service (the owner path: features/work/services/ownedDemo.ts). */
 import { API_ON, modAllowed, roleOf } from "./rbac";
 import { DATA } from "./data";
-import { hasRole, isSamePerson } from "./sod";
+import { getActor, hasRole, isSamePerson } from "./sod";
 import { inlineApprovalsFor, inlineHome } from "./inboxApprovals";
 import { wsMeta } from "@/services/ws";
 import { demoFlagTasks } from "@/services/exports";
 import { WORK_REVIEWS } from "@/data/workReviews";
 import { actionable, EMPTY_ACTIONABLE, type AckItem, type ActionItem, type Actionable, type Owned, type OwnedIssue, type OwnedNote } from "./actionable";
-import { getApproval } from "./approvals";
+import { approvals, getApproval, whyCannotApprove } from "./approvals";
 import { aiSignalsOf, demoSignalId } from "./aiSignals";
 import { erStatusNow, type ErStatus } from "./evidenceRequests";
 import { tasksFor, ackOf } from "./me";
@@ -98,6 +98,13 @@ export function actionableFor(role: string): Actionable {
       signals: open.map(({ s, k }) => ({ id: demoSignalId(s, k), at: s.at, sev: s.sev, source: s.source, text: s.text, rec: s.rec ?? "" })) });
     if (open.length) tasks.push({ id: `ai-signal:${a.id}`, kind: "ai-signal", title: `Triage ${open.length} ${open.length === 1 ? "signal" : "signals"}: ${a.id} ${a.name}`, detail: "AI system you own",
       path: null, due: null, decision: false, sev: open.some((x) => x.s.sev === "Alert") ? "High" : "Medium", own: `ai:${a.id}` });
+  }
+  // issue closures to verify (the `issue.close` four-eyes request, proposed in Issues or by the owner from My Work), as the server lists them:
+  // for anyone who opens Issues and may decide the request now (approvalBlock: role, not the proposer, not the issue's owner or assignee)
+  if (opens("issues") && getActor().roleId === role) for (const a of approvals.get().list) {
+    if (a.kind !== "issue.close" || a.domain !== "ws" || whyCannotApprove(a) !== null) continue;
+    tasks.push({ id: `approval:${a.id}`, kind: "approval", title: a.title, detail: `Requested by ${a.requestedBy}`, path: `/ws/issues/${encodeURIComponent(String(a.payload?.issueId ?? a.subject ?? ""))}`,
+      due: new Date(a.expiresAt - 1).toISOString().slice(0, 10), decision: true, sev: "Medium" });
   }
   for (const d of decisionsFor(role)) tasks.push({ id: `approval:${d.id}`, kind: d.kind ?? (d.mod === "access" ? "access-request" : "approval"), title: d.title, detail: d.detail, path: d.path, due: d.due ?? (d.overdue ? dayPlus(-1) : d.week ? dayPlus(3) : null), decision: true, sev: d.sev === "High" ? "High" : d.sev === "Low" ? "Low" : "Medium" });
   const acks: AckItem[] = []; const acknowledges = opens("me"); // GAP-018, as the server: a Billing admin opens My Work without My Account

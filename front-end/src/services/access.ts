@@ -11,6 +11,8 @@ import { clampText } from "@/lib/security";
 import { assertNotSelf, assertRole, getActor, hasRole, isMe, isSamePerson, SodError } from "@/lib/sod";
 import { bumpData } from "@/lib/store";
 import { isPrivilegedLevel, isPrivilegedSystem } from "@/lib/teamRoles";
+import { API_ON } from "@/lib/rbac";
+import { accessRequestBlock } from "@/lib/rulesWs";
 import { eligibleApprovers } from "./mfa";
 import { viaApi } from "./http";
 import { wsPost } from "./ws";
@@ -23,6 +25,8 @@ export const ACCESS_VIEWS: [string, string][] = [["inventory", "Account inventor
 /** UI gate only. The source had no per-action gate beyond module access (access: super, admin, owner, employee); deny by default otherwise. */
 /** Only admin and owner decide requests and reviews (deny by default). Members, analysts etc. can only REQUEST access. UI gate; the service asserts again. */
 export const canActOnAccess = (roleId: string) => hasRole(roleId, "admin", "owner");
+/** Who may request access for someone else: an admin or owner (the server's accessRequestBlock); everyone else for themselves only. */
+export const requestsForOthers = (roleId: string) => hasRole(roleId, "admin", "owner");
 export const KIND_ACCESS = "access-request";
 export const LEVELS = ["Read", "Write", "Admin"];
 const todayStamp = () => new Date().toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
@@ -30,16 +34,28 @@ const todayStamp = () => new Date().toLocaleDateString("en-GB", { day: "2-digit"
 export const requesterOf = (r: any): string => String(r.requester || r.user);
 export const isPrivilegedRequest = (r: any): boolean => isPrivilegedLevel(r.level) || isPrivilegedSystem(r.system);
 
-/** Creates an access request (employees may request, for themselves only). Prototype: accDoRequest. */
+/* What the signed-in person sees in Access, as the server serves it (GET ws/data/access): a person who does not decide access (anyone but an
+ * admin or owner, in practice a Member) sees their own grants and the requests for them or raised by them, and no reviews. In production the
+ * server has filtered already; the demonstration filters its sample data the same way, matching people by name. */
+const seesAllAccess = (roleId: string) => API_ON || canActOnAccess(roleId);
+/** The grants `roleId` may see. */
+export const visibleGrants = (roleId: string): any[] => (seesAllAccess(roleId) ? DATA.access : DATA.access.filter((g) => isMe(g.user)));
+/** The access requests `roleId` may see: for them or raised by them. */
+export const visibleRequests = (roleId: string): any[] => (seesAllAccess(roleId) ? ACCESS_REQUESTS : ACCESS_REQUESTS.filter((r) => isMe(r.user) || isMe(requesterOf(r))));
+/** The access reviews `roleId` may see: none for a person who does not decide access. */
+export const visibleReviews = (roleId: string): any[] => (seesAllAccess(roleId) ? ACCESS_REVIEWS : []);
+
+/** Creates an access request (only an admin or owner may request for someone else; accessRequestBlock, as the server). Prototype: accDoRequest. */
 export function createRequest(input: { system: string; level: string; user: string; reason: string }) {
   return viaApi<{ id: string; system: string }>(() => {
     const me = getActor();
     const system = clampText(input.system, 100); if (!system) throw new SodError("System is required.");
     if (!LEVELS.includes(input.level)) throw new SodError("Choose a valid access level.");
     const user = clampText(input.user, 100) || me.name;
-    // as the server (accessRequestBlock): a Billing admin, who requests from My Work, requests for themselves only too
-    if (hasRole(me.roleId, "employee", "billing") && !isSamePerson(user, me.name)) throw new SodError("Members can only request access for themselves.");
     const reason = clampText(input.reason, 300);
+    // the server's rule (accessRequestBlock): anyone but an admin or owner (a Member, a Risk Analyst, a Billing admin) requests for themselves only
+    const bad = accessRequestBlock({ system, level: input.level, reason, forOther: !isSamePerson(user, me.name), employee: !requestsForOthers(me.roleId) });
+    if (bad) throw new SodError(bad);
     if (isPrivilegedLevel(input.level) && reason.length < 10) throw new SodError("Admin-level access needs a reason of at least 10 characters.");
     const id = "AR-" + String(ACCESS_REQUESTS.length + 3).padStart(2, "0");
     ACCESS_REQUESTS.unshift({ id, user, requester: me.name, system, level: input.level, reason: reason || "—", status: "Pending" });

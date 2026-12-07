@@ -4,7 +4,7 @@ import { gotoModule, nextPush, openAs, switchTo } from "./helpers";
 /* GAP-028/GAP-045 in the demonstration build (owner decision 2026-12-06, option A): the owner path from My Work on the synthetic demo data,
    with the same dialogs as production (e2e/api/low-batch4b.api.spec.ts). The Employee persona owns an issue (R-041), a treatment action (on
    RK-05) and an AI system (AI-05) in modules their role cannot open, and updates them from My Work; a closure they propose waits for a
-   colleague who opens Issues. tests/unit/demoOwnerPath.test.ts covers every rule. */
+   colleague who opens Issues, listed in that colleague's My Work. tests/unit/demoOwnerPath.test.ts covers every rule. */
 test("demo owner path: the Employee updates the issue, treatment action and AI system they own from My Work", async ({ browser }, ti) => {
   test.setTimeout(120_000);
   const s = await openAs(browser, ti, "employee"); const p = s.page;
@@ -59,9 +59,14 @@ test("demo owner path: the Employee updates the issue, treatment action and AI s
   await expect(tasks.getByText("AI signals")).toHaveCount(0);
   expect(s.errors).toEqual([]);
 
-  // a colleague who opens Issues reads the owner's note on the issue's page and verifies the fix there
-  await switchTo(p, "Jordan Avery");
-  await nextPush(p, "/ws/issues/R-041");
+  // a colleague who opens Issues (here the Risk Analyst) finds the closure waiting in their own My Work, as in production, and verifies the
+  // fix on the issue's page after reading the owner's note
+  await switchTo(p, "Sam Lee");
+  await nextPush(p, "/ws/work");
+  const verifyTask = p.getByTestId("my-tasks").getByRole("listitem").filter({ hasText: "Verify closure of R-041 Awareness training below 95% target" });
+  await expect(verifyTask).toContainText("Requested by Priya Nair");
+  await verifyTask.getByRole("button").click();
+  await expect(p).toHaveURL(/\/ws\/issues\/R-041$/);
   await expect(p.getByTestId("issue-progress-notes").getByText("Reminder sent to the three teams below target.")).toBeVisible();
   await expect(p.getByText("Closure awaiting verification")).toBeVisible();
   await expect(p.getByText("Proposed by Priya Nair: Completion is at 96% after the reminders.")).toBeVisible();

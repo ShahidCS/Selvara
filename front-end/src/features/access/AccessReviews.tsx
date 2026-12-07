@@ -1,13 +1,13 @@
-import { Chip, Icon, StatusChip, Table } from "@/components/ui";
+import { Chip, Empty, Icon, StatusChip, Table } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { sodMessage } from "@/lib/approvalFlow";
 import { sodReason } from "@/lib/sod";
-import { bumpData } from "@/lib/store";
-import { ACCESS_REVIEWS } from "@/lib/requests";
+import { bumpData, useApp } from "@/lib/store";
 import * as svc from "@/services/access";
 
 export function AccessReviews({ canAct }: { canAct: boolean }) {
-  const L = useLayer();
+  const L = useLayer(); const role = useApp((s) => s.role);
+  const reviews = svc.visibleReviews(role); // none for a person who does not decide access (as the server serves them)
   const decide = async (rid: string, ai: number, d: svc.ReviewDecision) => {
     try {
       const r = await svc.decideReviewAccount(rid, ai, d);
@@ -23,9 +23,10 @@ export function AccessReviews({ canAct }: { canAct: boolean }) {
     } catch (e) { L.toast(sodMessage(e, "Could not complete the review"), false); }
   };
   const block = (rv: { accounts: { level: string; system: string }[] }) => (svc.reviewHasPrivileged(rv) ? sodReason("a review with privileged accounts must be completed by someone other than its creator", svc.reviewCreator(rv)) : null);
+  if (!reviews.length) return <Empty icon="access" title="No access reviews">{canAct ? "No access reviews yet. Create one to recertify accounts." : "Access reviews are run by your company admins and control owners."}</Empty>;
   return (
     <div style={{ padding: 12 }}>
-      {ACCESS_REVIEWS.map((rv, i) => {
+      {reviews.map((rv, i) => {
         const decided = rv.accounts.filter((a: { decision: string }) => a.decision).length;
         return (
           <div className="card" style={{ boxShadow: "none", marginBottom: 12 }} key={rv.id + i}>

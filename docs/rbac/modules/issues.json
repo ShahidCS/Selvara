@@ -222,7 +222,7 @@
     "Demo compares names and has an optional separate assignee; production has one owner by user id.",
     "Demo due dates are text ('Due 14d'); production stores a real date and computes 'Overdue' per viewer's day.",
     "Demo delete removes the issue from memory; production soft-deletes.",
-    "The owner path from My Work (Low batch 4b) works in the demonstration too (owner decision 2026-12-06), with the server's rules on the demo data and the owner matched by name. A closure the owner proposes there is not listed in the verifier's My Work; the verifier finds it on the issue's page."
+    "The owner path from My Work (Low batch 4b) works in the demonstration too (owner decision 2026-12-06), with the server's rules on the demo data and the owner matched by name. A pending closure is listed in a verifier's My Work as in production."
   ],
   "actions": [
     {
