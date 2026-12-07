@@ -8,7 +8,7 @@
 
 ## 1. Purpose
 
-The platform's own audit log (entries with no company): sign-ins of platform staff, elevations, platform requests and decisions, billing, rates, MFA resets, erasures and purge runs. It is append-only and SHA-256 hash-chained in the database, and the chain is verified each time the list's first page loads. Production serves the whole log a page at a time (optionally for a range of days), the platform's RoPA register and evidence packages from the server (GAP-083). Each company's own log stays in that company's workspace. Once a day the purge job signs the head of every audit chain (platform and companies) with a key outside the database and stores the signed checkpoint outside the database (CONTROLS LOG-05); staff list, download and verify those checkpoints here.
+The platform's own audit log (entries with no company): sign-ins of platform staff, elevations, platform requests and decisions, billing, rates, MFA resets, erasures and purge runs. It is append-only and SHA-256 hash-chained in the database, and the chain is verified each time the list's first page loads. Production serves the whole log a page at a time (optionally for a range of days), the platform's RoPA register and evidence packages from the server (GAP-083). Every export (the log for a range of days, the RoPA register as JSON or CSV, an evidence package) is a request that a different elevated platform super admin approves; the requester then downloads it once, within 24 hours of the approval (owner decision 2026-12-05). Each company's own log stays in that company's workspace. Once a day the purge job signs the head of every audit chain (platform and companies) with a key outside the database and stores the signed checkpoint outside the database (CONTROLS LOG-05); staff list, download and verify those checkpoints here.
 
 ## 2. Key objects and fields
 
@@ -57,41 +57,73 @@ The platform's own audit log (entries with no company): sign-ins of platform sta
 - retention
 - security measures
 
+**Export request** (owned by the requester; a platform request (kind platform-audit-export, 24 hours to decide) with a single-use download grant for 24 hours after the approval)
+
+- what (the log, the RoPA register or an evidence package)
+- range of whole UTC days, or format (JSON or CSV) for the register
+- reason (10 or more characters)
+- requester
+- status (Pending, Approved, Rejected, Withdrawn, Expired)
+- approver and time
+- download (Ready, Downloaded, Window ended)
+
 ## 3. Lifecycle states
 
 | State | Meaning |
 |---|---|
 | Recorded (append-only) | No lifecycle; an entry is never changed except a personal-data redaction by an approved account erasure (version-2 entries). |
+| Export request Pending / Approved / Rejected / Withdrawn / Expired | A request to export; after Approved the requester may download it once within 24 hours (Ready, then Downloaded or Window ended). |
 
 ```mermaid
 stateDiagram-v2
     direction LR
     state "Recorded (append-only)" as s0
-    state "Recorded" as s1
-    state "Recorded (redacted)" as s2
-    s1 --> s2 : Account erasure completes (an elevated Platform Super Admin after a second super admin…)
+    state "Export request Pending / Approved / Rejected / Withdrawn / Expired" as s1
+    state "Recorded" as s2
+    state "Recorded (redacted)" as s3
+    state "Pending" as s4
+    state "Approved" as s5
+    state "Rejected" as s6
+    state "Withdrawn" as s7
+    state "Expired" as s8
+    state "Downloaded" as s9
+    s2 --> s3 : Account erasure completes (an elevated Platform Super Admin after a second super admin…)
+    [*] --> s4 : Ask for an export (Platform Super Admin or Platform Support (no elevation), wi…)
+    s4 --> s5 : Approve (a different elevated Platform Super Admin, within 24 hours,…)
+    s4 --> s6 : Reject (a different elevated Platform Super Admin, within 24 hours,…)
+    s4 --> s7 : Withdraw (the requester)
+    s4 --> s8 : 24 hours pass without a decision (nobody (recorded when the requests are next read))
+    s5 --> s9 : Download (the requester only, once, within 24 hours of the approval)
 ```
 
 | From | To | Action | Who can do it |
 |---|---|---|---|
 | Recorded | Recorded (redacted) | Account erasure completes | an elevated Platform Super Admin after a second super admin approved the erasure (audit_redact_person) |
+| (none) | Pending | Ask for an export | Platform Super Admin or Platform Support (no elevation), with a reason |
+| Pending | Approved | Approve | a different elevated Platform Super Admin, within 24 hours; never the requester |
+| Pending | Rejected | Reject | a different elevated Platform Super Admin, within 24 hours; never the requester |
+| Pending | Withdrawn | Withdraw | the requester |
+| Pending | Expired | 24 hours pass without a decision | nobody (recorded when the requests are next read) |
+| Approved | Downloaded | Download | the requester only, once, within 24 hours of the approval |
 
 ## 4. Step-by-step workflow
 
 1. **Platform Support or Super Admin** opens Audit Logs → the server verifies the whole platform chain in the database and returns the newest 300 entries, with older pages on request (Load older entries) and, if chosen, only a range of whole UTC days (GAP-083) → the page shows 'Chain verified' or the first entry that does not verify
-2. **Platform Support or Super Admin** chooses Export and a range of days → the server pages through every platform entry of those days, records adminlog.exported (range, row count and the chain's head), and the browser saves the CSV, whose last line is the platform chain's head (GAP-069)
-3. **Platform Support or Super Admin** chooses Check an export and enters the head an earlier export recorded → the server verifies the platform chain (the newest entry against the head included) and whether it still contains that entry with that hash, and records adminlog.chain.verified
-4. **Platform Support or Super Admin** opens RoPA register → the server returns the platform's register, read-only (kept with the code; a draft for the data protection officer's review); JSON or CSV records ropa.exported with the format before the register goes back (GAP-083)
-5. **Platform Support or Super Admin** opens Evidence package and chooses a range of days → the server pages through every platform entry of those days (at most 50,000), adds the RoPA register, the SHA-256 of each, the chain's verification and its head, records evidence.package.generated (reference, range, count and both digests in full), and the browser saves the JSON; the packages made so far are listed from those entries (GAP-083)
-6. **Vercel Cron (purge job, no person)** runs daily → after the purge the server reads every chain's head (audit_checkpoint_heads, the job only), signs them with AUDIT_CHECKPOINT_SIGNING_KEY, stores platform/audit-checkpoints/&lt;day&gt;.json (refused if that day's exists), emails a copy to AUDIT_CHECKPOINT_EMAIL and records platform.audit.checkpoint; without the key it skips with one warning (LOG-05)
-7. **Platform Support or Super Admin** opens Checkpoints → the server lists the stored checkpoints and the key ids; Download returns one checkpoint's JSON, read by the server (no signed link) and recorded as adminlog.checkpoint.downloaded
-8. **Platform Support or Super Admin** chooses Verify a checkpoint and gives the JSON → the server checks the signature against AUDIT_CHECKPOINT_PUBLIC_KEYS (unknown key, bad signature, other environment or malformed: refused, nothing else read), then every head in the database (platform_audit_checkpoint_check) → intact, missing, differs, beyond head, broken or deleted per scope; recorded as adminlog.checkpoint.verified
+2. **Platform Support or Super Admin** chooses Ask for an export, a range of days and a reason → the server records approval.platform-audit-export.requested; nothing is exported yet (owner decision 2026-12-05)
+3. **A different Platform Super Admin** (elevated) approves or rejects the request under Requests within 24 hours (never the requester; the requester must still be platform staff) → an approval lets the requester download it once within 24 hours
+4. **The requester** chooses Download under Export requests → the server reads the request again (approved by someone else, within 24 hours, not downloaded), makes the file and records its entry (the log: adminlog.exported with the range, row count and the chain's head; the register: ropa.exported; a package: evidence.package.generated) and platform.export.downloaded; the browser saves the CSV, whose last line is the platform chain's head (GAP-069), or the JSON; a second download is refused
+5. **Platform Support or Super Admin** chooses Check an export and enters the head an earlier export recorded → the server verifies the platform chain (the newest entry against the head included) and whether it still contains that entry with that hash, and records adminlog.chain.verified
+6. **Platform Support or Super Admin** opens RoPA register → the server returns the platform's register, read-only (kept with the code; a draft for the data protection officer's review); a JSON or CSV export is asked for, approved and downloaded as above, and ropa.exported is recorded when the file is made (GAP-083)
+7. **Platform Support or Super Admin** opens Evidence package and asks for a package of a range of days → once approved, the requester's download pages through every platform entry of those days (at most 50,000), adds the RoPA register, the SHA-256 of each, the chain's verification and its head, records evidence.package.generated (reference, range, count and both digests in full), and the browser saves the JSON; the packages made so far are listed from those entries (GAP-083)
+8. **Vercel Cron (purge job, no person)** runs daily → after the purge the server reads every chain's head (audit_checkpoint_heads, the job only), signs them with AUDIT_CHECKPOINT_SIGNING_KEY, stores platform/audit-checkpoints/&lt;day&gt;.json (refused if that day's exists), emails a copy to AUDIT_CHECKPOINT_EMAIL and records platform.audit.checkpoint; without the key it skips with one warning (LOG-05)
+9. **Platform Support or Super Admin** opens Checkpoints → the server lists the stored checkpoints and the key ids; Download returns one checkpoint's JSON, read by the server (no signed link) and recorded as adminlog.checkpoint.downloaded
+10. **Platform Support or Super Admin** chooses Verify a checkpoint and gives the JSON → the server checks the signature against AUDIT_CHECKPOINT_PUBLIC_KEYS (unknown key, bad signature, other environment or malformed: refused, nothing else read), then every head in the database (platform_audit_checkpoint_check) → intact, missing, differs, beyond head, broken or deleted per scope; recorded as adminlog.checkpoint.verified
 
 ## 5. Permissions
 
 Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌ denied · N/I not implemented. Columns are the roles that exist in the code; a rule about one record (its owner, its last editor, an engagement) is a condition, not a role. The rule behind each row, with the file and line, is in the [source map](../../rbac-source-map.md#audit-logs-platform). Actions marked * are specific to this module.
 
-| Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Employee | Auditor | Vendor | Viewer | Notes / conditions |
+| Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Viewer | Notes / conditions |
 |---|---|---|---|---|---|---|---|---|---|---|
 | View (list) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: 300 platform entries a page, newest first; older pages and a range of whole UTC days on request. · Platform Support: Same. |
 | View (detail) | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — |
@@ -99,12 +131,12 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Edit | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Never a free edit. Only an approved account erasure (two elevated super admins) redacts an erased person's name, email and address in version-2 entries through audit_redact_person; every other column is checked unchanged and the chain still verifies. |
 | Edit after approval | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Assign / reassign | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Submit for review | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Approve | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Reject / return | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
+| Submit for review | ⚠️ | ⚠️ | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Platform Super Admin: Asking for an export (the log, the RoPA register or an evidence package) with a reason of 10 or more characters; no elevation; one open request per person and export; refused when no other super admin could approve. The requester may withdraw it. · Platform Support: Same. |
+| Approve | ⚠️ | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Platform Super Admin: An export request: elevated; never the requester; within 24 hours; refused if the requester is no longer platform staff. An approval grants the requester one download for 24 hours. |
+| Reject / return | ⚠️ | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Platform Super Admin: An export request: elevated; never the requester; within 24 hours; refused if the requester is no longer platform staff. A rejection grants nothing. |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Download / export | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Server export of every platform entry of a range of days (paged, not only the newest page), recorded as adminlog.exported with the range and row count; the evidence package (the same range rules, with the RoPA register and SHA-256 digests) is recorded as evidence.package.generated; the RoPA register export as ropa.exported. No elevation. · Platform Support: Same. |
+| Download / export | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Owner decision 2026-12-05: a request first (what, range of whole UTC days or format, reason; no elevation), approved by a different elevated super admin within 24 hours; then the requester downloads it once, within 24 hours of the approval. The log (every entry of the days, paged) is recorded as adminlog.exported with the range and row count, the evidence package as evidence.package.generated and the RoPA register as ropa.exported, when the file is made, and the download as platform.export.downloaded. · Platform Support: Same: asks and downloads their own approved export; cannot approve. |
 | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Soft delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
@@ -113,13 +145,14 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Verify the platform chain * | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Runs when the list's first page loads (result shown, not logged); 'Check an export' checks an exported head and is logged as adminlog.chain.verified. · Platform Support: Same. |
-| RoPA register (tab) * | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Read-only: the platform's register as the server keeps it (no route changes it). JSON and CSV exports are recorded as ropa.exported first. No elevation. · Platform Support: Same. |
-| Evidence package * | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: A range of whole UTC days with the RoPA register, SHA-256 digests, the chain's state and head; recorded as evidence.package.generated (reference, range, count, both digests) before the file goes back. Not stored or signed: the log entry is its register. No elevation. · Platform Support: Same. |
+| RoPA register (tab) * | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Read-only: the platform's register as the server keeps it (no route changes it). A JSON or CSV export is a request a second elevated super admin approves; the requester downloads it once within 24 hours, recorded then as ropa.exported. Viewing needs no elevation. · Platform Support: Same. |
+| Evidence package * | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: A range of whole UTC days with the RoPA register, SHA-256 digests, the chain's state and head. Asked for with a reason and approved by a second elevated super admin; the requester downloads it once within 24 hours and evidence.package.generated (reference, range, count, both digests) is recorded as the file is made. Not stored or signed: the log entry is its register. · Platform Support: Same. |
 | Signed checkpoints (list, download, verify) * | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Lists and downloads the stored checkpoints (download logged) and verifies one: signature first, then every scope's head; logged as adminlog.checkpoint.verified. Made only by the daily job; no route makes, replaces or deletes one. · Platform Support: Same. |
 
 ## 6. Approval and segregation of duties
 
 - Read-only for every role; no route writes, edits or deletes entries; reading needs no elevation.
+- Exports need a second step (owner decision 2026-12-05): any platform staff asks (what, range or format, reason of 10 or more characters; no elevation); a different elevated platform super admin approves under Requests within 24 hours, never the requester, and the requester must still be platform staff then; only the requester downloads, once, within 24 hours of the approval. The request, the decision and the download are audited.
 - The database refuses UPDATE and DELETE on audit_log (append-only trigger; the application role has only SELECT and INSERT). The only exception is audit_redact_person, run inside a four-eyes account erasure by an elevated super admin, which may change only the actor name, target and address of version-2 entries.
 - The checkpoint is made by the purge job only (audit_checkpoint_heads checks app.platform and app.system = 'retention-purge'); no person can make, replace or delete one through the application: storage refuses an overwrite, and the file store refuses links to and removal of the platform/ prefix. The signing key is in the hosting environment only, never in the database.
 
@@ -139,13 +172,15 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 
 | Event | When | Fields captured |
 |---|---|---|
-| adminlog.exported | Export (a range of days) | actor, number of entries, range, chain head |
+| adminlog.exported | An approved log export is downloaded (the file is made then) | actor (the requester), number of entries, range, chain head |
 | adminlog.chain.verified | Check an export (POST admin/audit/verify) | actor, result (intact or the first bad entry and why), whether the exported head is still in the chain |
 | platform.audit.checkpoint | The daily purge job made a checkpoint | actor System, day, number of scopes, key id, storage path, email result (masked address); covered by the next day's checkpoint |
 | adminlog.checkpoint.downloaded | Download a stored checkpoint | actor, day |
 | adminlog.checkpoint.verified | Verify a checkpoint (POST admin/audit/checkpoints/verify) | actor, day and key id, and either the refusal reason or the number of scopes intact and the codes of those that are not |
-| ropa.exported | RoPA register, JSON or CSV (POST admin/audit/ropa/export) | actor, number of activities, format |
-| evidence.package.generated | Evidence package (POST admin/audit/packages) | actor, reference, number of entries, range, number of RoPA activities, SHA-256 of the entries and of the register (in full), chain verified or broken, chain head |
+| ropa.exported | An approved RoPA export is downloaded (POST admin/audit/export-requests/:id/download) | actor (the requester), number of activities, format |
+| evidence.package.generated | An approved evidence package is downloaded (POST admin/audit/export-requests/:id/download) | actor (the requester), reference, number of entries, range, number of RoPA activities, SHA-256 of the entries and of the register (in full), chain verified or broken, chain head |
+| approval.platform-audit-export.requested / approved / rejected / withdrawn / expired | An export is asked for, decided, withdrawn or runs out (POST admin/audit/export-requests, the Requests decision) | actor, title (what and range or format), reason |
+| platform.export.downloaded | The requester downloads an approved export | actor, title and request id, requester, approver |
 | (none) | Viewing the log (any page), the RoPA register and the packages list, and the chain verification on the list's first page | n/a |
 
 ## 10. Edge cases
@@ -153,16 +188,16 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | Case | What happens |
 |---|---|
 | Owner leaves the company | Entries keep the actor's name and id; if the person is later erased, version-2 entries show a pseudonym and no address (the chain still verifies); version-1 entries are unchanged. |
-| Role downgraded mid-workflow | A person who stops being platform staff loses access at their next request; platform_audit_verify and the row policy require the platform flag. |
+| Role downgraded mid-workflow | A person who stops being platform staff loses access at their next request; platform_audit_verify and the row policy require the platform flag. An export request whose requester is no longer platform staff cannot be approved (the approver is told to reject it), and only the requester can download an approved export. |
 | Record reassigned | Not applicable. |
-| Plan limit reached | The list shows 300 entries a page, newest first, with older pages on request and an optional range of whole UTC days (GAP-083). The export and the evidence package return every entry of a range of days, at most 50,000, and are audited. |
+| Plan limit reached | The list shows 300 entries a page, newest first, with older pages on request and an optional range of whole UTC days (GAP-083). The export and the evidence package return every entry of a range of days, at most 50,000; each is asked for, approved by a second super admin and downloaded once, all audited. |
 | File upload rejected | No uploads in this module. |
 
 ## Questions this module must answer
 
 **Who views and exports the platform audit log?**
 
-Platform Super Admins and Platform Support, without elevation. The server returns the platform log 300 entries a page (newest first, older pages on request, optionally for a range of whole UTC days); export is a server export of a range of days (every entry, paged) recorded as adminlog.exported with the range and row count. Company roles cannot open it (the route refuses company sessions); they see their own company's log in the workspace, which also receives platform entries about them (tenant.*, billing, support access).
+Platform Super Admins and Platform Support, without elevation. The server returns the platform log 300 entries a page (newest first, older pages on request, optionally for a range of whole UTC days); an export (owner decision 2026-12-05) is a request (range of days and reason) that a different elevated Platform Super Admin approves; the requester then downloads it once within 24 hours, a server export of every entry of those days (paged) recorded as adminlog.exported with the range and row count, and platform.export.downloaded. Company roles cannot open it (the route refuses company sessions); they see their own company's log in the workspace, which also receives platform entries about them (tenant.*, billing, support access).
 
 **Can anyone, including a Super Admin, edit or delete entries?**
 
@@ -174,7 +209,7 @@ Each time the list's first page loads the server calls platform_audit_verify (pl
 
 **Is there a RoPA tab?**
 
-Yes, in both builds. In production (GAP-083) the server serves the platform's RoPA register read-only: it is kept with the code (src/data/platform.json, ROPA) and changes only by a reviewed release, and it is a draft for the data protection officer's review. JSON and CSV exports are recorded as ropa.exported. An Evidence package tab builds a package of a range of days on the server. Production has no separate chain-integrity tab: the chain chip, Check an export, Checkpoints and Verify a checkpoint cover it.
+Yes, in both builds. In production (GAP-083) the server serves the platform's RoPA register read-only: it is kept with the code (src/data/platform.json, ROPA) and changes only by a reviewed release, and it is a draft for the data protection officer's review. A JSON or CSV export is a request that a second elevated super admin approves; the requester downloads it once within 24 hours, recorded as ropa.exported. An Evidence package tab builds a package of a range of days on the server. Production has no separate chain-integrity tab: the chain chip, Check an export, Checkpoints and Verify a checkpoint cover it.
 
 **What protects the audit logs against someone who controls the database (LOG-05)?**
 
@@ -184,7 +219,7 @@ A signed checkpoint, once a day. The purge job signs every chain's head (number 
 
 The public demonstration runs on synthetic data in the browser. Where it differs from production:
 
-- The demo has tabs for the log, chain integrity (Verify writes an entry), RoPA register and evidence export packages, plus tenant and lawful-basis filters; exports and verification are audited; the chain is a 32-bit FNV-1a demonstration and 'Reset demo data' needs elevation.
+- The demo has tabs for the log, chain integrity (Verify writes an entry), RoPA register and evidence export packages, plus tenant and lawful-basis filters; exports follow the same second step (a second super admin approves under Export requests; the requester downloads once within 24 hours) and the request, decision, download and verification are audited; the chain is a 32-bit FNV-1a demonstration and 'Reset demo data' needs elevation.
 - Production shows the platform log 300 entries a page (older pages on request, optionally a range of whole UTC days) with the database's SHA-256 chain status, a server export that carries the chain's head, a check of an exported head, the platform's RoPA register (read-only, from the server) and server-built evidence packages (SHA-256 digests and the chain head; not signed). It has no chain-integrity tab, no tenant or lawful-basis filters and no RoPA activity per entry (GAP-083).
 - Signed checkpoints exist only in production: the demonstration build has no server and no signing key, and says so under Chain integrity instead of imitating one.
 

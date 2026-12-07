@@ -222,7 +222,7 @@
     "Demo compares names and has an optional separate assignee; production has one owner by user id.",
     "Demo due dates are text ('Due 14d'); production stores a real date and computes 'Overdue' per viewer's day.",
     "Demo delete removes the issue from memory; production soft-deletes.",
-    "The demonstration has no owner path: an issue owned by someone whose role cannot open Issues is listed in My Work without Update. Production (Low batch 4b) lets them add progress notes and propose or withdraw a closure there."
+    "The owner path from My Work (Low batch 4b) works in the demonstration too (owner decision 2026-12-06), with the server's rules on the demo data and the owner matched by name. A closure the owner proposes there is not listed in the verifier's My Work; the verifier finds it on the issue's page."
   ],
   "actions": [
     {
@@ -291,7 +291,7 @@
         "viewer": "N"
       },
       "notes": {
-        "employee": "Not in the Issues module. Issues they own are listed in My Work; in production (Low batch 4b) Update opens a dialog for progress notes and a closure proposal, not the issue's page."
+        "employee": "Not in the Issues module. Issues they own are listed in My Work, where Update (Low batch 4b; in the demonstration too since 2026-12-06) opens a dialog for progress notes and a closure proposal, not the issue's page."
       },
       "sources": [
         {
@@ -438,7 +438,7 @@
         "admin": "Propose closure of a High or Critical issue that is not closed and has no pending proposal, with a fix description of 10+ characters.",
         "owner": "As Company Admin.",
         "analyst": "As Company Admin.",
-        "employee": "Production only (Low batch 4b): an issue they own, from My Work, at any severity (their role cannot move the status); a fix description of 10+ characters; someone other than them verifies it in Issues."
+        "employee": "Low batch 4b (in the demonstration too, owner decision 2026-12-06): an issue they own, from My Work, at any severity (their role cannot move the status); a fix description of 10+ characters; someone other than them verifies it in Issues."
       },
       "sources": [
         {
@@ -900,7 +900,7 @@
         "admin": "Only the proposer, while pending.",
         "owner": "As Company Admin.",
         "analyst": "As Company Admin.",
-        "employee": "Production only: their own proposal on an issue they own, from My Work."
+        "employee": "Their own proposal on an issue they own, from My Work (Low batch 4b; in the demonstration too)."
       },
       "sources": [
         {
@@ -957,7 +957,7 @@
         "admin": "Refused (\"You can open Issues: update it there.\"): the owner path is only for roles that cannot open Issues; in the module they record root cause, tasks and links.",
         "owner": "As Company Admin.",
         "analyst": "As Company Admin.",
-        "employee": "Production only (Low batch 4b): an open issue they own; 1 to 1,000 characters; at most 100 notes; shown on the issue's page as Progress notes and audited issue.progress.noted. Another person's issue answers 404.",
+        "employee": "Low batch 4b (in the demonstration too, owner decision 2026-12-06): an open issue they own; 1 to 1,000 characters; at most 100 notes; shown on the issue's page as Progress notes and audited issue.progress.noted. Another person's issue is not found (404 in production).",
         "auditor": "No My Work."
       },
       "sources": [
@@ -1049,9 +1049,9 @@
     },
     {
       "id": "GAP-028",
-      "title": "Employees can own issues and treatment actions they cannot update",
+      "title": "Members can own issues and treatment actions they cannot update",
       "category": "UI/API mismatch",
-      "description": "Before this fix: Owners may be any member whose role opens My Work, which includes Employees, but Employees cannot open Issues or Risk, so they can neither update nor propose closure of what they own.",
+      "description": "Before this fix: Owners may be any member whose role opens My Work, which includes Members, but Members cannot open Issues or Risk, so they can neither update nor propose closure of what they own.",
       "evidence": [
         {
           "file": "front-end/src/server/ws/risk.ts",

@@ -63,10 +63,10 @@ export const TOURS: Tours = {
     steps: [
       { target: H1, title: "What administrators did", body: "An append-only record of platform administrator actions. Entries are never edited or deleted." },
       { target: KPIS, title: "Log at a glance", body: "Shows the number of entries, whether the hash chain is intact, the tenants touched and the latest event." },
-      { target: '[data-tour="adminlog-table"]', title: "Search the log", body: "Search by actor, action or object and use the filters to narrow the list. Export the rows from the table when you need them." },
+      { target: '[data-tour="adminlog-table"]', title: "Search the log", body: "Search by actor, action or object and use the filters to narrow the list." },
       { target: '[data-tour="adminlog-chain"]', title: "Chain check", body: "Each entry hashes the one before it. A broken chain means an entry was changed or removed after it was written." },
       { target: '[data-tour="adminlog-views"]', title: "Chain, RoPA and exports", body: "Chain integrity verifies every link, the RoPA register maps entries to GDPR Article 30 activities, and Evidence export builds a package for auditors." },
-      { target: '[data-tour="adminlog-export"]', title: "Export entries", body: "Download the log as JSON or CSV. On the RoPA register tab these buttons export the register instead." },
+      { target: '[data-tour="adminlog-export"]', title: "Ask for an export", body: "Ask to export the log (on the RoPA register tab, the register) with a reason. A second elevated super admin approves it; you then download it once under Export requests." },
     ],
   },
   elevation: {

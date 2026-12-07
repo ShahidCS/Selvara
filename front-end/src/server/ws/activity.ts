@@ -12,7 +12,7 @@ import { activityKind, actionText, activityModAllowed, activityRoleAllowed, fiel
 import type { Deps } from "../types";
 import type { AuditChanges } from "../types";
 import { LIB_FRAMEWORKS, LIB_REQS } from "./catalogue";
-import { auditorScope, live, type Audit } from "./audits";
+import { auditorScope, liveFor, type Audit } from "./audits";
 import { err, modAllowed, ok, str, wsRoute, type WsHelpers } from "./common";
 import { isoDayOf } from "@/lib/rulesWs";
 import { sees as erSees, type EvidenceRequest } from "./evidenceRequests";
@@ -41,7 +41,7 @@ async function visible(t: WsTx, a: Actor, kind: string, id: string): Promise<boo
     if (kind === "evidence") return scope.evidence.has(id);
     if (kind === "policy") return scope.policies.has(id);
     if (kind === "test") return Array.isArray(x.controls) && (x.controls as string[]).some((c) => scope.controls.has(c));
-    if (kind === "audit") { const au = x as unknown as Audit; return au.access?.auditorId === a.id && live(au, isoDayOf(t.now), t.now); }
+    if (kind === "audit") { const au = x as unknown as Audit; return !!au.access && liveFor(au, a.id, isoDayOf(t.now), t.now); } // its lead or another assigned auditor
     if (kind === "evidence-request") return erSees(a, x as unknown as EvidenceRequest, scope); // phase 4c: their own or joined, in scope
     return false;
   }

@@ -6,6 +6,7 @@ import { risksAboveAppetite } from "@/lib/metrics";
 import {
   Ib, Lb, RBANDS, RISK_APPETITE, bandTint, heatEdge, heatFill, heatInk, rband, riskOpen, riskPriority, sCur, sRes,
 } from "@/lib/risk";
+import { RISK_BOARD_LABEL } from "@/lib/rulesWs";
 import { HeatView, K_HEAT, riskGoReg, riskOpenDetail } from "./nav";
 import { useModState } from "@/lib/store";
 import { RatingPill, ScoreChip } from "./RiskBits";
@@ -109,7 +110,7 @@ export default function RiskDash() {
     <div className="rcaps" data-tour="risk-dash">
       <KpiStrip label="Risk summary">
         <KpiTile label="Open risks" value={open.length} caption={`Not closed or accepted (includes in review); ${DATA.risks.length} on the register`} />
-        <KpiTile label="Above appetite (High+)" value={aboveApp} delta={aboveApp ? { tone: "bad", text: "Needs treatment" } : { tone: "good", text: "None" }} caption="Current rating" />
+        <KpiTile label="Above appetite (watch level)" value={aboveApp} delta={aboveApp ? { tone: "bad", text: "Needs treatment" } : { tone: "good", text: "None" }} caption={`Current score ${RISK_APPETITE} or more`} />
         <KpiTile label="Awaiting approval" value={awaiting} delta={awaiting ? { tone: "watch", text: "Needs a decision" } : undefined} caption="Submitted for review" />
         <KpiTile label="Accepted and valid" value={accepted} caption="Within their expiry" />
         <KpiTile label="No control mapped" value={unmapped} delta={unmapped ? { tone: "watch", text: "Data gap" } : { tone: "good", text: "None" }} caption="Open risks" />
@@ -128,7 +129,7 @@ export default function RiskDash() {
           </div>
           <div className="heat" style={{ gridTemplateColumns: "auto repeat(5,1fr)" }}>{cells}</div>
           <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", fontSize: ".75rem", color: "var(--muted)", marginTop: 10 }}>
-            <span>Impact up, likelihood across. Numbers are open risks; colour is the {word} rating of every cell. Outlined cells are at or above appetite ({RISK_APPETITE}). Click a cell to filter.</span>
+            <span>Impact up, likelihood across. Numbers are open risks; colour is the {word} rating of every cell. Outlined cells are at or above the risk appetite (watch level, {RISK_APPETITE}): those risks need treatment. {RISK_BOARD_LABEL} (residual score). Click a cell to filter.</span>
             <BandLegend fill />
           </div>
         </div></section>

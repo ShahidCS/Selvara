@@ -1,9 +1,10 @@
 /* Server-only. The Admin Console's billing, exchange rates and tax, admin-level MFA resets and sign-in blocks (production programme group 8a).
    Platform staff only: support reads (and may ask for an MFA reset), and only a platform super admin with a live elevation changes anything.
    Rules (docs/security/SOD_MATRIX.md, the Billing, Rates and MFA rows; decisions in docs/architecture/PRODUCTION_PROGRAMME.md, group 8):
-   - Credits, refunds and manual "paid" marks above USD 1,000 (or in a currency without an applied rate), every write-off, voids above the
-     threshold, every price-list change, releasing a held rate and every rate or tax override are requests another elevated super admin
-     approves. Below the threshold one elevated super admin applies it. Every action needs a reason (15 characters) and a ticket.
+   - Credits, refunds and manual "paid" marks above USD 1,000 (or in a currency without an applied rate), every write-off, every void (owner
+     decision 2026-12-06: the same dual control as a write-off, whatever the amount), every price-list change, releasing a held rate and every
+     rate or tax override are requests another elevated super admin approves. Below the threshold one elevated super admin applies a credit,
+     a refund or a manual "paid" mark. Every action needs a reason (15 characters) and a ticket.
    - Rejecting a held rate keeps the rate in force (safe direction): one elevated super admin, with a reason.
    - An admin-level MFA reset (a company admin or owner who lost their authenticator) is asked by support or an elevated super admin, after
      three identity checks, with a ticket and a named second super admin, who alone decides it. On approval the person's authenticators and
@@ -26,6 +27,7 @@ import { applyErasure, blockForErasure, cancelErasure, completeErasure, ERASE_KI
 import { applyCancelClose, applyClose, CANCEL_CLOSE_KIND, CLOSE_KIND, EXPORT_WINDOW_MS, listClosures, openClosure, pstoreOf as closurePstore } from "./closure";
 import { recordRanOut, sweepPlatform } from "./expiry";
 import { removePasskeysOnReset, resetKeepsPasskeys } from "./mfaReset";
+import { EXPORT_GRANT, EXPORT_KIND, type ExportGrant } from "./adminlog";
 
 type H = (d: Deps, r: Req) => Promise<Res>;
 export interface Admin8Helpers { signed: (h: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => H; entry: (d: Deps, r: Req, p: Ctx["p"], a: Ctx["a"], action: string, target: string) => AuditRow }
@@ -59,6 +61,8 @@ export async function group8Check(d: Deps, a: ApprovalRow, deciderId: string): P
     const still = (await d.plat.companyAdmins(deciderId)).some((x) => x.userId === String(p.userId) && x.tenantId === String(p.tenantId));
     return { id: a.id, block: still ? null : `${p.person} is no longer an admin or owner of ${p.company}. Reject this request.`, keepPasskeys: await resetKeepsPasskeys(d, String(p.userId)) };
   }
+  // owner decision 2026-12-05: an export goes only to platform staff; one who left since asking gets nothing
+  if (a.kind === EXPORT_KIND) return { id: a.id, block: (await d.dir.platformRole(a.requestedBy)) ? null : `${a.requestedByName || "The requester"} is no longer platform staff. Reject this request.` };
   return { id: a.id, block: null };
 }
 /** Applies an approved request in the decision's transaction. Returns what goes once the decision has committed, if anything (the caller
@@ -75,6 +79,11 @@ export async function applyGroup8(d: Deps, q: Tx | null, a: ApprovalRow, approve
     await blockForErasure(d, userId, d.now()); return undefined;
   }
   if (a.kind === PURGE_KIND) { await within(d, q, decider, (t) => applyPurgeDeletion(t, a, approvers)); return undefined; }
+  if (a.kind === EXPORT_KIND) {
+    // owner decision 2026-12-05: the approval grants the requester one download within 24 hours (admin.ts exportDownload takes it, once). The
+    // download also reads this request again and refuses unless it is approved, so a grant left by a decision that did not commit opens nothing.
+    await d.store.kvSet(EXPORT_GRANT.NS, a.id, { requestedBy: a.requestedBy, approvedAt: d.now() } satisfies ExportGrant, EXPORT_GRANT.MS); return undefined;
+  }
   if (a.kind === CLOSE_KIND) { await within(d, q, decider, (t) => applyClose(d, q, t, a, approvers, decider.id!)); return undefined; }
   if (a.kind === CANCEL_CLOSE_KIND) { await within(d, q, decider, (t) => applyCancelClose(d, q, t, a, approvers, decider.id!)); return undefined; }
   if (a.kind.startsWith("billing.") && a.kind !== "billing.pricing") {
@@ -248,7 +257,8 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
     const m = await mailInvoice(d, r, c, found.to, found.inv, true);
     return m.sent ? ok({ sent: true }) : err(m.reason === "rate limited" ? 429 : 502, m.reason === "rate limited" ? "Too many messages to this address in the last hour. Try later." : "The email could not be sent. Try again later.");
   });
-  /** credit | refund | markpaid | writeoff | void: below the threshold at once, above it (and every write-off) a second super admin approves. */
+  /** credit | refund | markpaid | writeoff | void: a credit, refund or "paid" mark below the threshold at once; above it, every write-off and
+   *  every void (owner decision 2026-12-06) a second elevated super admin approves. */
   const finance = elevated(async (d, r, c) => {
     const kind = r.path[4] as FinanceKind; if (!["credit", "refund", "markpaid", "writeoff", "void"].includes(kind)) return err(404, "Not found.");
     const m = meta(r); if (m.bad) return err(400, m.bad);
@@ -259,7 +269,7 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
       // the threshold counts what one person already applied alone on this invoice, so an amount cannot be split to avoid a second approver
       const alone = (await t.list<Entry>("billing-entry", inv.tenantId)).map((x) => x.data).filter((e) => e.invoiceId === inv.id && !e.approvalId && e.by !== "Payment provider" && ["credit", "refund", "markpaid", "void"].includes(e.type)).reduce((n, e) => n + e.amount, 0);
       const usd = usdCents((kind === "void" ? inv.total : amount) + alone, inv.rate.perUsd);
-      const dual = kind === "writeoff" || usd === null || usd > FINANCE_DUAL_USD_CENTS || (inv.currency !== "USD" && !(await appliedRate(t, inv.currency)));
+      const dual = kind === "writeoff" || kind === "void" || usd === null || usd > FINANCE_DUAL_USD_CENTS || (inv.currency !== "USD" && !(await appliedRate(t, inv.currency)));
       if (dual) {
         const title = `${FINANCE_TITLE[kind]} ${money(kind === "void" ? inv.total : amount, inv.currency)} on ${inv.id} (${inv.ref})${usd !== null ? `, about ${money(usd, "USD")}` : ""}`;
         return asking(`billing.${kind}`, inv.id, title, { invoiceId: inv.id, amount, reason: m.reason, ticket: m.ticket }); // asked once this commits

@@ -839,7 +839,7 @@
       "id": "GAP-092",
       "title": "One admin can make an outside domain internal by changing a member's role",
       "category": "Missing segregation of duties",
-      "description": "Before this fix: Since the fix for GAP-003, the company's own email domains come from members with internal roles. A change between roles that are not admin or owner applies at once, so one admin can change an External Auditor or Vendor Contact to Employee (or invite an outside address as an Employee), schedule a pack to that domain without a second admin, and change the role back. Each step is audited (member.role.changed, report.scheduled), and the schedule's external flag is set when it is saved and not re-checked. Delivery is not built yet, so nothing is sent today.",
+      "description": "Before this fix: Since the fix for GAP-003, the company's own email domains come from members with internal roles. A change between roles that are not admin or owner applies at once, so one admin can change an External Auditor or Vendor Contact to Member (or invite an outside address as a Member), schedule a pack to that domain without a second admin, and change the role back. Each step is audited (member.role.changed, report.scheduled), and the schedule's external flag is set when it is saved and not re-checked. Delivery is not built yet, so nothing is sent today.",
       "evidence": [
         {
           "file": "front-end/src/server/ws/reports.ts",

@@ -19,8 +19,9 @@ import { testAuthenticator } from "./passkeyHelper";
 
 /* Low findings, batch 3b: GAP-083. Audit Logs (Admin Console) in production serves the whole platform log a page at a time (optionally for a
    range of whole UTC days and one exact action), the platform's RoPA register and an evidence package from the server, through `handle` as
-   /api runs it, against the in-memory stand-ins (tests/db proves the action filter on Postgres). All three are reads for platform staff (no
-   elevation); every file that leaves is recorded first. Synthetic people, companies and addresses only. */
+   /api runs it, against the in-memory stand-ins (tests/db proves the action filter on Postgres). Reading is for platform staff (no
+   elevation). Owner decision 2026-12-05: every file is a request a second elevated super admin approves, and the requester downloads it once
+   (platformSod.test.ts proves those rules); the file's own entry is written when it is made. Synthetic people, companies and addresses only. */
 const ORIGIN = "https://app.example.test"; const RP = "app.example.test"; const PW = "Lantern-orbit-Quince-71";
 const MIN = 60_000; const DAY = 86_400_000; const IP = "198.51.100.7";
 let clock = 1_800_000_000_000; let d: Deps; let auth: MemoryAuth; let store: MemoryStore; let dir: MemoryDirectory; let ACME = "";
@@ -69,6 +70,25 @@ async function superAdmin(email: string, name: string) {
 }
 const entry = (at: number, action: string, target: string, tenantId: string | null = null): AuditRow =>
   ({ at, actor: "Platform job", actorId: null, tenantId, action, target, cat: "System", space: tenantId ? "ws" : "admin", ip: "system" });
+const REASON = "Quarterly evidence for the external auditor";
+let ravi: Jar | null = null;
+beforeEach(() => { ravi = null; });
+/** The second, elevated platform super admin who approves exports (owner decision 2026-12-05). */
+async function approver() {
+  if (ravi) return ravi;
+  ravi = await superAdmin("ravi@platform.example", "Ravi Test"); const id = (await store.profileByEmail("ravi@platform.example"))!.id;
+  expect(await d.plat.startElevation(id, { reason: "Reviewing platform export requests", ticket: "OPS-7", minutes: 60 }, clock, entry(clock, "platform.elevation.started", "OPS-7"))).not.toBeNull();
+  return ravi;
+}
+/** Asks for an export and has the second super admin approve it; the request's id, for the asker's one download. */
+async function approved(asker: Jar, ask: Record<string, unknown>) {
+  const ok = await approver(); // a second super admin exists before anyone may ask
+  const q = await call("POST", "admin/audit/export-requests", { reason: REASON, ...ask }, asker); expect(q.status).toBe(202);
+  const id = body<{ id: string }>(q).id;
+  expect((await call("POST", `admin/approvals/${id}/approve`, { reason: "Checked the range and the reason" }, ok)).status).toBe(200);
+  return id;
+}
+const download = (id: string, who: Jar) => call("POST", `admin/audit/export-requests/${id}/download`, {}, who);
 const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const sha = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
 type Page = { entries: { seq: number; at: number; action: string; target: string }[]; next: number | null; verified?: boolean; firstBad?: number | null };
@@ -162,14 +182,16 @@ describe("GAP-083: the platform's RoPA register", () => {
     expect(Object.isFrozen(PLATFORM_ROPA) && Object.isFrozen(PLATFORM_ROPA[0])).toBe(true); // nothing in the server changes it
   });
 
-  it("its export is recorded as ropa.exported with the format before the register goes back; a wrong format or a company member writes nothing", async () => {
+  it("its approved export is recorded as ropa.exported with the format when the register goes back; a wrong format or a company member writes nothing", async () => {
     const sam = await member("sam@platform.example", "support", "Sam Hayes");
     const jordan = await member("jordan@acme.example", "admin", "Jordan Avery");
-    const r = await call("POST", "admin/audit/ropa/export", { format: "csv" }, sam);
+    const id = await approved(sam, { what: "ropa", format: "csv" });
+    expect(log("ropa.exported")).toEqual([]); // nothing leaves on the approval
+    const r = await download(id, sam);
     expect(r.status).toBe(200); expect(body<{ activities: unknown[] }>(r).activities).toHaveLength(17);
     expect(log("ropa.exported")).toEqual([expect.objectContaining({ actor: "Sam Hayes", tenantId: null, target: "17 activities, CSV", ip: IP })]);
-    expect(err(await call("POST", "admin/audit/ropa/export", { format: "xlsx" }, sam))).toEqual([400, "Choose JSON or CSV."]);
-    expect((await call("POST", "admin/audit/ropa/export", { format: "json" }, jordan)).status).toBe(403);
+    expect(err(await call("POST", "admin/audit/export-requests", { what: "ropa", format: "xlsx", reason: REASON }, sam))).toEqual([400, "Choose JSON or CSV."]);
+    expect((await call("POST", "admin/audit/export-requests", { what: "ropa", format: "json", reason: REASON }, jordan)).status).toBe(403);
     expect(log("ropa.exported")).toHaveLength(1);
   });
 
@@ -183,15 +205,16 @@ describe("GAP-083: the platform's RoPA register", () => {
 });
 
 describe("GAP-083: the evidence package", () => {
-  it("holds every entry of the days (oldest first) with the register, digests that match, the chain's state and head; recorded first", async () => {
-    const dana = await superAdmin("dana@platform.example", "Dana Test"); // not elevated: a read
+  it("holds every entry of the days (oldest first) with the register, digests that match, the chain's state and head; recorded when made", async () => {
+    const dana = await superAdmin("dana@platform.example", "Dana Test"); // not elevated: asking changes nothing
     const day0 = Date.parse(`${isoDay(clock - 5 * DAY)}T00:00:00Z`);
     await store.audit(entry(day0 - 1, "platform.test.entry", "the day before"));
     for (let i = 0; i < 40; i++) await store.audit(entry(day0 + i * 30 * MIN, "platform.test.entry", `#${i}`));
     await store.audit(entry(day0 + MIN, "company.entry", "a company's own entry", ACME));
     const from = isoDay(day0); const to = isoDay(day0 + DAY);
+    const id = await approved(dana, { what: "package", from, to });
     const before = store.auditLog.length;
-    const r = await call("POST", "admin/audit/packages", { from, to }, dana);
+    const r = await download(id, dana);
     expect(r.status).toBe(200);
     const res = body<{ id: string; fileName: string; content: string; entries: number; entriesSha256: string; chainHead: { n: number; hash: string } }>(r);
     expect(res.id).toMatch(/^PEXP-\d{12}-[0-9A-F]{6}$/); expect(res.fileName).toBe(`${res.id}.json`);
@@ -204,7 +227,7 @@ describe("GAP-083: the evidence package", () => {
     expect(file.manifest.entriesSha256).toBe(sha(JSON.stringify(file.entries))); expect(file.manifest.ropaSha256).toBe(sha(JSON.stringify(file.ropa)));
     expect(file.ropa).toEqual(plat.ROPA); expect(res.entries).toBe(40); expect(res.entriesSha256).toBe(file.manifest.entriesSha256);
     expect(file.manifest.chainHead.n).toBe(res.chainHead.n); expect(res.chainHead.hash).toMatch(/^[0-9a-f]{64}$/);
-    expect(store.auditLog.length).toBe(before + 1); // one entry: the package
+    expect(store.auditLog.length).toBe(before + 2); // two entries: the package and the download
     const rec = log("evidence.package.generated");
     expect(rec).toEqual([expect.objectContaining({ actor: "Dana Test", tenantId: null, ip: IP })]);
     expect(rec[0].target).toBe(`${res.id}: 40 entries, ${from} to ${to} (UTC), RoPA 17 activities; entries SHA-256 ${file.manifest.entriesSha256}; RoPA SHA-256 ${file.manifest.ropaSha256}; chain verified, head ${res.chainHead.n} ${res.chainHead.hash.slice(0, 16)}`);
@@ -216,21 +239,25 @@ describe("GAP-083: the evidence package", () => {
   it("refuses a bad range and company members, and writes nothing then", async () => {
     const sam = await member("sam@platform.example", "support", "Sam Hayes");
     const jordan = await member("jordan@acme.example", "admin", "Jordan Avery");
-    expect(err(await call("POST", "admin/audit/packages", { from: "2027-01-10", to: "2027-01-01" }, sam))).toEqual([400, "The first day must be on or before the last day."]);
-    expect(err(await call("POST", "admin/audit/packages", { from: "last week", to: "2027-01-01" }, sam))).toEqual([400, "Choose the first and last day."]);
-    expect((await call("POST", "admin/audit/packages", { from: "2027-01-01", to: "2027-01-10" }, jordan)).status).toBe(403);
-    expect(log("evidence.package.generated")).toEqual([]);
-    expect((await call("POST", "admin/audit/packages", { from: isoDay(clock), to: isoDay(clock) }, sam)).status).toBe(200); // support may make one
+    const ask = (from: string, to: string, who: Jar) => call("POST", "admin/audit/export-requests", { what: "package", from, to, reason: REASON }, who);
+    expect(err(await ask("2027-01-10", "2027-01-01", sam))).toEqual([400, "The first day must be on or before the last day."]);
+    expect(err(await ask("last week", "2027-01-01", sam))).toEqual([400, "Choose the first and last day."]);
+    expect((await ask("2027-01-01", "2027-01-10", jordan)).status).toBe(403);
+    expect(log("evidence.package.generated")).toEqual([]); expect(log("approval.platform-audit-export.requested")).toEqual([]);
+    expect((await download(await approved(sam, { what: "package", from: isoDay(clock), to: isoDay(clock) }), sam)).status).toBe(200); // support may have one
   });
 
   it("refuses a range of more than 50,000 entries, for the package and the CSV export alike, and writes nothing then", async () => {
     const sam = await member("sam@platform.example", "support", "Sam Hayes");
     const day0 = Date.parse(`${isoDay(clock - 5 * DAY)}T00:00:00Z`);
     for (let i = 0; i <= 50_000; i++) await store.audit(entry(day0 + i, "platform.test.entry", `#${i}`)); // 50,001 in one day
-    const before = store.auditLog.length; const day = isoDay(day0);
+    const day = isoDay(day0);
+    const pkg = await approved(sam, { what: "package", from: day, to: day }); const csv = await approved(sam, { what: "log", from: day, to: day });
+    const before = store.auditLog.length;
     const tooMany = [413, "More than 50,000 entries in this range. Choose a shorter range."];
-    expect(err(await call("POST", "admin/audit/packages", { from: day, to: day }, sam))).toEqual(tooMany);
-    expect(err(await call("POST", "admin/audit/export", { from: day, to: day }, sam))).toEqual(tooMany);
+    expect(err(await download(pkg, sam))).toEqual(tooMany);
+    expect(err(await download(csv, sam))).toEqual(tooMany);
+    expect(err(await download(csv, sam))).toEqual(tooMany); // the refusal did not use up the one download
     expect(store.auditLog.length).toBe(before); // neither is recorded: no file left
   }, 60_000);
 });

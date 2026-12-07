@@ -226,7 +226,7 @@
     "Demo lets a Risk Analyst register and dismiss (the button allows analyst when not in production), although analysts cannot open the module.",
     "Demo writes AI decisions with names; production compares user ids and writes the company audit log (category AI governance).",
     "Demo shows invented signals and discovered AI; production starts empty (signals from the AI Assistant's PII blocker only).",
-    "The demonstration has no owner path: My Work shows no AI systems. In production (Low batch 4b) an owner whose role cannot open AI governance edits the description and triages signals from My Work."
+    "The owner path from My Work (Low batch 4b) works in the demonstration too (owner decision 2026-12-06): Your AI systems lists the systems the person owns, with the server's rules on the demo data and the owner matched by name."
   ],
   "actions": [
     {
@@ -245,7 +245,7 @@
       "notes": {
         "super": "Platform staff are refused by every workspace route (wsRoute: platform sessions have no company). A support session reads only a company's members, sign-in setting and audit log, never this module.",
         "support": "Same as Platform Super Admin: no workspace module access; a support session does not open this module.",
-        "analyst": "Not in the module (ROLE_MODS), even when they are an AI system's owner; in production the systems they own are listed in My Work (Your AI systems, Low batch 4b).",
+        "analyst": "Not in the module (ROLE_MODS), even when they are an AI system's owner; the systems they own are listed in My Work (Your AI systems, Low batch 4b; in the demonstration too since 2026-12-06).",
         "employee": "As Risk Analyst."
       },
       "sources": [
@@ -343,7 +343,7 @@
       "notes": {
         "admin": "Name, purpose, basis, evidence link, bias test, oversight; not when archived. The code also lets the system's owner (by member id) use these routes, but only admins and owners open the module, so that exception does not apply.",
         "owner": "As Company Admin.",
-        "analyst": "Production only (Low batch 4b): a system they own that is not archived, from My Work: name, purpose and basis (audited ai.updated \"; by the owner from My Work\").",
+        "analyst": "Low batch 4b (in the demonstration too, owner decision 2026-12-06): a system they own that is not archived, from My Work: name, purpose and basis (audited ai.updated \"; by the owner from My Work\").",
         "employee": "As Risk Analyst."
       },
       "sources": [
@@ -885,7 +885,7 @@
       "notes": {
         "admin": "The risk or issue is owned by the AI system's owner, so it is refused when the owner's role cannot work on it (\"change the system's owner first\"); dismissing needs a reason of 10+ characters.",
         "owner": "As Company Admin.",
-        "analyst": "Production only (Low batch 4b): a system they own that is not archived, from My Work; the same rules (audited with \"; by the owner from My Work\").",
+        "analyst": "Low batch 4b (in the demonstration too, owner decision 2026-12-06): a system they own that is not archived, from My Work; the same rules (audited with \"; by the owner from My Work\").",
         "employee": "As Risk Analyst."
       },
       "sources": [

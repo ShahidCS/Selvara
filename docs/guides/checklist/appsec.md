@@ -34,7 +34,7 @@ The board is stricter than the portal in the places below. Portal behaviour was 
 | 11 | Auditor and company audit log | Auditor may view company audit log | `auditor` role has no `auditlog` module | `ROLE_MODS`, SPEC_BOARDS 9.3 |
 | 12 | Super admin reach | No policy view, no other-tenant data without customer-approved grant | `ws: "*"` wildcard | SPEC_BOARDS 9.3 |
 | 13 | Policy edit / approve | Creator-only edit; only a named approver approves | Open to the module's roles | SPEC_BOARDS 9.3 |
-| 14 | Member remarks / policy view | Member views policies, remarks if invited | Employee has Overview, Work, Policies, Access, Questionnaires; remarks not modelled | SPEC_BOARDS 9.3 |
+| 14 | Member remarks / policy view | Member views policies, remarks if invited | Member has Overview, Work, Policies, Access, Questionnaires; remarks not modelled | SPEC_BOARDS 9.3 |
 
 ## Open questions
 1. Route/space: ships as `/ws/appsec` (nav and `ROLE_MODS` already wired, label "Security Controls"). The board plan suggested `/ws/security-spec` or `/admin/security-spec`; confirm.

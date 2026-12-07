@@ -249,7 +249,7 @@
     },
     {
       "case": "Role downgraded mid-workflow",
-      "behaviour": "The role is read on every request. An Admin or Owner moved to Employee, Risk Analyst or External Auditor loses the module; moved to Vendor they see only the member page. Four-eyes requests they raised stay decidable by others; approver roles are checked at decision time."
+      "behaviour": "The role is read on every request. An Admin or Owner moved to Member, Risk Analyst or External Auditor loses the module; moved to Vendor they see only the member page. Four-eyes requests they raised stay decidable by others; approver roles are checked at decision time."
     },
     {
       "case": "Record reassigned",
@@ -287,7 +287,7 @@
     },
     {
       "q": "Customer viewer accounts?",
-      "a": "Created automatically when the first request from an email domain is approved: one account per domain, holding document ids and its people (members by user id, visitors by a keyed hash of the address), each with their own NDA acceptance. Admins and Owners see them with their viewers and NDA state, and can revoke an account with a reason (people and access cleared at once). The Viewer company role exists in the database but cannot be given in-app (invitations and role changes accept only admin, owner, analyst, employee, auditor, vendor; join requests are Employee), so customers normally use the public page as verified visitors."
+      "a": "Created automatically when the first request from an email domain is approved: one account per domain, holding document ids and its people (members by user id, visitors by a keyed hash of the address), each with their own NDA acceptance. Admins and Owners see them with their viewers and NDA state, and can revoke an account with a reason (people and access cleared at once). The Viewer company role exists in the database but cannot be given in-app (invitations and role changes accept only admin, owner, analyst, employee, auditor, vendor; join requests are Member), so customers normally use the public page as verified visitors."
     },
     {
       "q": "Documents while the company is closing?",

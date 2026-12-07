@@ -11,7 +11,7 @@
 <!-- generated:release-badge -->![Release: v0.4.18](https://img.shields.io/badge/release-v0.4.18-5b36e0)<!-- /generated:release-badge -->
 ![Status: server built, in review](https://img.shields.io/badge/status-server%20built%2C%20in%20review-blue)
 
-> **Status:** latest release <!-- generated:release -->v0.4.18 (6 Dec 2026)<!-- /generated:release -->, in production once its signed tag is approved; **owner setup and review pending.** Every module runs on the server (Next.js API routes on Supabase Postgres with row level security per company, Supabase Auth with MFA). The same app also builds as a demonstration on synthetic in-browser data. See [Project status](#project-status).
+> **Status:** latest release <!-- generated:release -->v0.4.18 (7 Dec 2026)<!-- /generated:release -->, in production once its signed tag is approved; **owner setup and review pending.** Every module runs on the server (Next.js API routes on Supabase Postgres with row level security per company, Supabase Auth with MFA). The same app also builds as a demonstration on synthetic in-browser data. See [Project status](#project-status).
 
 ![Overview dashboard](docs/screenshots/01-overview.png)
 
@@ -51,7 +51,7 @@ It is designed for **regulated sectors** (banks and financial institutions, crit
 | Control, policy and risk owners | Attest controls, supply evidence, own policies and risks, work their task list |
 | External auditors | Engagements, information requests, findings (engagement-scoped, read-only on records) |
 | Procurement and third-party risk | Vendor assessments, certificates, questionnaires |
-| Employees | Read and acknowledge policies, request access, manage account security |
+| Members (all staff) | Read and acknowledge policies, request access, manage account security; they land on My Work |
 | Platform operators (SaaS provider) | Onboard companies, billing and rates, MFA resets under dual control |
 | Vendors and customers (external) | Answer an assessment; browse a Trust Center |
 
@@ -112,7 +112,7 @@ All screenshots use synthetic data. Workspace screens are from the demonstration
 | Server (API, database, authentication, sessions, tenant isolation) | **Built**: every module ([production programme](docs/architecture/PRODUCTION_PROGRAMME.md)) |
 | Segregation of duties | Enforced on the server and in the database; mirrored in the UI. Findings and fixes: [gap report](docs/rbac-gap-report.md) |
 | Automated tests and CI/CD | Unit, database-isolation and end-to-end suites; security gates; staging previews; signed-tag releases |
-| Production | Latest release <!-- generated:release -->v0.4.18 (6 Dec 2026)<!-- /generated:release -->, deployed by the signed-tag release once approved; what each release changes and needs is in the [CHANGELOG](CHANGELOG.md). Owner setup and review pending |
+| Production | Latest release <!-- generated:release -->v0.4.18 (7 Dec 2026)<!-- /generated:release -->, deployed by the signed-tag release once approved; what each release changes and needs is in the [CHANGELOG](CHANGELOG.md). Owner setup and review pending |
 | Back-end v2 (redesign) | Design approved through an independent audit; readiness gate **No-Go** until budget, vendor facts, open decisions and legal assumptions are settled ([backend-v2](docs/architecture/backend-v2/README.md)) |
 
 What production still needs: the owner setup in section 3 (production reviewer, platform super admins, the first company, an email provider, a separate staging database), the technical, security and management review, and the items listed as **Not implemented** in this guide and in the [gap report](docs/rbac-gap-report.md).
@@ -156,7 +156,7 @@ flowchart LR
 |---|---|
 | Web app | One Next.js 16 application (Pages Router, React 19, TypeScript) in `front-end/`. The browser code only mirrors the rules; the server enforces them. |
 | Server API | Next.js API routes under `front-end/src/server`, one entry point (`src/pages/api/[...path].ts`). Every write is checked for the site's origin; every response passes a guard that strips credential fields. Without its required settings the API answers 503 and the demonstration is unaffected. |
-| Database | Supabase Postgres. Migrations <!-- generated:migrations -->`supabase/migrations/0001` to `0031`<!-- /generated:migrations -->. Workspace records live in one generic table (`ws_records`, per company), platform records in `platform_records`. The server refuses to run on an older schema. |
+| Database | Supabase Postgres. Migrations <!-- generated:migrations -->`supabase/migrations/0001` to `0032`<!-- /generated:migrations -->. Workspace records live in one generic table (`ws_records`, per company), platform records in `platform_records`. The server refuses to run on an older schema. |
 | Authentication | Supabase Auth for passwords and TOTP; passkeys (WebAuthn) for platform super admins, asked again to start every elevation; an authenticator app (TOTP) for vendor portal contacts after their emailed code; sessions in an HttpOnly, Secure, SameSite=Strict `__Host-` cookie. |
 | File storage | One private Supabase Storage bucket. Paths start with the company's id; files are viewed and downloaded only through the server, after the same checks as their record, and each view and download is audited (no signed storage links; CONTROLS DATA-10). The platform's signed audit checkpoints are kept under `platform/audit-checkpoints/`, which no company path, signed link or removal reaches. |
 | Background jobs | The daily retention purge (`/api/cron/purge`, Vercel Cron, `CRON_SECRET`). It is report-only for its first 30 days; switching deletion on needs two platform super admins. It also deletes companies whose approved closure has passed its 30-day export window (section 3.5), even while retention deletion is off, makes the day's signed audit checkpoint (section 2, LOG-05) and runs the evidence request reminders. The reminder job also has its own route (`/api/cron/reminders`, `CRON_SECRET`, safe hourly), not scheduled until the owner decides (docs/guides/SUPABASE.md 4l). Agent schedules, integration syncs, automatic invoicing, rate refresh and email digests are **not implemented**. |
@@ -227,7 +227,7 @@ The full list with comments is [`front-end/.env.example`](front-end/.env.example
 ### 3.4 Database
 
 - **One database per environment**, shared by all companies, with row level security per company (section 1). There are no per-tenant databases to migrate.
-- **Migrations:** run <!-- generated:migrations -->`supabase/migrations/0001` to `0031`<!-- /generated:migrations --> in order (SQL editor, or `supabase db push`). A release that needs a new migration says so in its CHANGELOG deploy notes; run it **before** approving that release.
+- **Migrations:** run <!-- generated:migrations -->`supabase/migrations/0001` to `0032`<!-- /generated:migrations --> in order (SQL editor, or `supabase db push`). A release that needs a new migration says so in its CHANGELOG deploy notes; run it **before** approving that release.
 - **Schema check:** the server reads the schema version and answers 503 (`SCHEMA_OUTDATED`) if the database is older than it needs.
 - **Least privilege:** the app connects as `selvara_app`, which cannot bypass row level security; platform writes to company data are refused by restrictive policies.
 - **Connection pooling:** connect through the provider's transaction pooler (port 6543), as `selvara_app.<project-ref>`.
@@ -331,7 +331,7 @@ More cases: [SUPABASE.md](docs/guides/SUPABASE.md), "Troubleshooting".
 | Company Admin (`admin`) | Company | The customer's administrators | First admin at company creation; later by invitation or role change approved by a second admin; at least one admin always remains | One role per company membership; a person may hold different roles in different companies |
 | Control, Policy and Risk Owner (`owner`) | Company | Compliance leads, control and policy owners | Invitation or role change approved by a second admin | As above |
 | Risk Analyst (`analyst`) | Company | Risk and GRC analysts | Invitation or role change (at once) | As above |
-| Employee (`employee`) | Company | All staff | Approved request to join (default), invitation or role change | As above |
+| Member (`employee`) | Company | All staff | Approved request to join (default), invitation or role change | As above |
 | External Auditor (`auditor`) | Company, limited to engagements management grants, until the grant expires | Audit firms | Invitation or role change, then engagement access | As above |
 | Vendor Contact (`vendor`) | Only the questionnaires sent to them | Suppliers | Invitation or role change; also account-less portal visitors | As above |
 | Trust Center Viewer (`viewer`) | Trust Center only | Customers | Allowed by the database but not assignable in the app | As above |
@@ -352,7 +352,7 @@ Platform staff never see company data, except a **read-only support session** (m
 | Compliance Manager | Control, Policy and Risk Owner | Coarser (one role for controls, policies and risks) |
 | Risk Manager | Risk Analyst (accepts up to Medium) with Company Admin | Coarser |
 | Risk Owner / Control Owner | the record's owner field | Exact as a record rule; acting on a control also needs the Admin or Owner role |
-| Contributor | Risk Analyst and Employee | Coarser (no per-record contributor grant) |
+| Contributor | Risk Analyst and Member | Coarser (no per-record contributor grant) |
 | Internal / External Auditor | External Auditor | External exact; no internal auditor role |
 | Viewer (read-only) | none (`viewer` is the Trust Center role) | Missing |
 | Vendor Contact | `vendor`, and portal visitors | Exact |
@@ -363,7 +363,7 @@ Platform staff never see company data, except a **read-only support session** (m
 ✅ allowed · ⚠️ conditional · ❌ denied · N/I not implemented. This is the "View (list)" row of each module; the full matrix has every action.
 
 <!-- generated:module-access -->
-| Module | Super Admin | Support | Company Admin | Owner | Risk Analyst | Employee | Auditor | Vendor | Viewer |
+| Module | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Viewer |
 |---|---|---|---|---|---|---|---|---|---|
 | [Overview](docs/guides/workflows/overview.md) | ❌ | ❌ | ✅ | ✅ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ |
 | [My Work](docs/guides/workflows/work.md) | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ |
@@ -460,7 +460,7 @@ This section states what the product supports. It does not claim compliance with
 
 | Date | Version | Change |
 |---|---|---|
-| 2026-12-06 | v0.4.18 | Twenty-nine Low findings fixed, so every Low finding is closed: what runs out is recorded and vendor views are audited (#229, #231); the platform log, RoPA register and evidence packages from the server (#230); a passkey instead of the code for everyone (#232); owners update what they own from My Work (#233); risk acceptance with an Expired status (#234); test result times, AI reclassification and policy acknowledgement counts (#235); vendor questionnaires cancelled or given another contact (#236); another approver for an approved policy and auditor access revoked (#237); Trust Center notices, findings that follow their issue and library answer edits (#238); the customer-data question for vendors and company email domains verified by a second admin (#239); a new first admin for a company left without one, support sessions that never read workspace records and redaction kept to the person's companies (#240). CI runs the database tests on Postgres 17 (#241). Schema 31 (migrations 0030 and 0031). |
+| 2026-12-07 | v0.4.18 | Twenty-nine Low findings fixed, so every Low finding is closed: what runs out is recorded and vendor views are audited (#229, #231); the platform log, RoPA register and evidence packages from the server (#230); a passkey instead of the code for everyone (#232); owners update what they own from My Work (#233); risk acceptance with an Expired status (#234); test result times, AI reclassification and policy acknowledgement counts (#235); vendor questionnaires cancelled or given another contact (#236); another approver for an approved policy and auditor access revoked (#237); Trust Center notices, findings that follow their issue and library answer edits (#238); the customer-data question for vendors and company email domains verified by a second admin (#239); a new first admin for a company left without one, support sessions that never read workspace records and redaction kept to the person's companies (#240, #245). The owner's decisions of 2026-12-06: policy approvals through the approvals queue (#250), assigned auditors (#249), a field-level diff for staged risk imports (#248), a second approver for every void and for platform exports (#247), clearer risk labels, compliance bands and the Member role (#246), and the owner path in the demonstration (#244). CI runs the database tests on Postgres 17 (#241); PDF.js 6 and other dependency updates (#251 to #255). Schema 32 (migrations 0030 to 0032). |
 | 2026-12-04 | v0.4.17 | Twenty Low findings fixed: production screens offer only what the server allows (#221); exports and reads stay in scope (#222); Risk Analysts review evidence and Owners decide AI Assistant requests (#223); a Company Admin shares one period of the audit log with an engagement's auditor (#224); trusted office networks per company, approved by a second admin (#225); each company keeps its own RoPA register with approved versions (#226). Schema 29 (migration 0029). |
 | 2026-12-04 | v0.4.16 | A password Supabase Auth refuses as breached is answered instead of failing: a reset or a change says why, a request to join or an invitation is told by email (GAP-075 groundwork; the check itself is Supabase leaked-password protection, switched on before go-live) (#219); passwords are at most 72 bytes, Supabase Auth's limit (#219); the production sign-in page says why after a reload on an ended session (#216); the findings fixed in v0.4.15 name their release (#218). Schema 28. |
 | 2026-12-03 | v0.4.15 | One database connection per unit of work: offboarding completes in production, and an approved MFA reset with email set up no longer waits on its company's audit chain, in the workspace and the Admin Console (#206, #215); the remaining checks read every record (#207; GAP-109 to GAP-114); paging phase 2: a query route that reads a list a page at a time, and exports that are whole or refused, never cut (#210, #211); the PII blocker checks every name, up to 50,000 (#213); a policy is read in the viewer before it is acknowledged or decided on, with remarks and concerns (WS6, #208, #214); one select everywhere (WS8, #209); the demo's sign-in page says why on a session that has already ended (#212). Schema 28. |
@@ -501,7 +501,7 @@ Demonstration accounts exist only in the demonstration build (`NEXT_PUBLIC_API_M
 | Jordan Avery, Casey Morgan | Company Admin | `jordan.avery@demo.selvara.test`, `casey.morgan@demo.selvara.test` |
 | Owen Hart, Taylor Reed | Control, Policy and Risk Owner | `owen.hart@demo.selvara.test`, `taylor.reed@demo.selvara.test` |
 | Sam Lee | Risk Analyst | `sam.lee@demo.selvara.test` |
-| Priya Nair | Employee | `priya.nair@demo.selvara.test` |
+| Priya Nair | Member | `priya.nair@demo.selvara.test` |
 | Morgan Blake | External Auditor | `morgan.blake@demo.selvara.test` |
 | Grace Lin | Vendor Contact | `grace.lin@demo.selvara.test` |
 | Lee Park | Trust Center Visitor | `lee.park@demo.selvara.test` |

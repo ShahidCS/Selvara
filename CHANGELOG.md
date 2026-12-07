@@ -4,9 +4,11 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
-## [0.4.18] - 2026-12-06
+## [0.4.18] - 2026-12-07
 
-Twenty-nine Low findings fixed, in eleven batches. **Every Low finding is now closed** (0 open, 68 closed). Two findings stay open, both Medium: GAP-075 (switch on Supabase leaked-password protection before go-live) and GAP-085 (the deputy alert, decided for back-end v2).
+Twenty-nine Low findings fixed, so **every Low finding is now closed** (0 open, 68 closed), and the owner's decisions of 2026-12-06 carried out. Two findings stay open, both Medium: GAP-075 (switch on Supabase leaked-password protection before go-live) and GAP-085 (the deputy alert, decided for back-end v2).
+
+Low findings:
 - **Batch 3a** (#229, #231): what runs out is recorded (elevations, platform requests, Team requests and invitations), vendor views, draft saves and wrong emailed codes are audited, and the daily job records elevations whose holder never came back (GAP-056, 065, 081, 086, 087).
 - **Batch 3b** (#230): the Admin Console's platform log pages through every entry, and the RoPA register and evidence packages come from the server (GAP-083).
 - **Batch 4a** (#232): a passkey instead of the authenticator code for everyone who adds one; risk import owners and vendor answers checked by role (GAP-035, 057, 076).
@@ -17,57 +19,200 @@ Twenty-nine Low findings fixed, in eleven batches. **Every Low finding is now cl
 - **Batch 6b** (#237): an admin names another approver for an approved policy, and auditor access can be revoked without completing the engagement (GAP-020, 024).
 - **Batch 7a** (#238): members told of Trust Center updates in the app, findings follow their issue, and library answers edited on screen (GAP-023, 052, 062).
 - **Batch 7b** (#239): whether a vendor processes customer data is asked and can be changed, and company email domains are verified by a second admin (GAP-049, 092).
-- **Batch 8** (#240): a new first admin for a company left without one, support sessions never read workspace records, and audit redaction stays in the person's companies (GAP-015, 070, 078).
+- **Batch 8** (#240, #245): a new first admin for a company left without one (only an open admin invitation, or one for the same address, stops it), support sessions never read workspace records, and audit redaction stays in the person's companies (GAP-015, 070, 078).
 
-Also: the owner's answers on batch 9 recorded in DECISIONS.md (#228), and CI runs the database tests on Postgres 17, the version Supabase runs (#241).
+Owner decisions of 2026-12-06:
+- **Policy approvals go through the approvals queue** (#250): submitting a version opens one approval request for its named approver, decided from My Work after reading the version. A request not decided within 24 hours expires, and the version returns to draft.
+- **Assigned auditors** (#249): a Company Admin or Owner assigns more Auditor-role members to an engagement besides its lead (up to 20); closing information requests and the report stay with the lead.
+- **Staged risk imports** (#248): the approver sees what changes, field by field, before approving.
+- **Platform controls** (#247): every invoice void needs a second elevated super admin; platform log, RoPA and evidence-package exports are requests a second elevated super admin approves, downloaded once by the requester; wrong Trust Center codes are recorded.
+- **Wording and landing** (#246): Risk appetite (watch level) and Board approval needed above 15 are named apart; compliance status bands (85/75/65/50) with an icon and a name; the `employee` role is shown as **Member** and lands on My Work; the import picker offers .xlsx and .csv only.
+- **Demonstration build** (#244): owners update what they own from My Work, as in production.
 
-**Migrations 0030 and 0031 (the schema moves from 29 to 31).** No new secret, setting, role change or dependency.
-- `0030_elevation_expiry_job.sql` (batch 3a follow-up) is already applied on staging and production.
-- `0031_reinvite_support_redaction.sql` (batch 8) is applied on staging. **Production still needs it.**
+Also:
+- The owner's decisions recorded in DECISIONS.md (#228, #243).
+- CI runs the database tests on Postgres 17, the version Supabase runs (#241).
+- Dependency updates:
+  - `pdfjs-dist` 5.5.207 to 6.5.438, with the attachment viewer adapted to PDF.js 6 (#255);
+  - six front-end development tools: `@axe-core/playwright`, `@types/node`, `@types/react`, `eslint`, `postcss`, `vitest` (#254);
+  - CodeQL actions 4.39.5 (#253);
+  - `sigstore/cosign-installer` 4.1.4 (#252);
+  - `anchore/sbom-action` 0.24.4 (#251).
 
-New routes:
-- `GET /api/admin/audit/ropa`, `POST /api/admin/audit/ropa/export` and `POST /api/admin/audit/packages`;
-- `POST /api/ws/audits/:id/auditor-access/revoke`;
-- `POST /api/ws/reports/domains` and `POST /api/ws/reports/domains/remove`;
-- `POST /api/ws/trust/subscriptions/cancel`;
-- `POST /api/ws/vendor-questionnaires/:id/cancel` and `.../contact`;
-- `POST /api/ws/vendors/:id/data`;
-- under `POST /api/ws/work/owned/`: `issues/:id/notes`, `issues/:id/closure`, `issues/:id/closure/withdraw`, `actions/:riskId/:n/notes`, `actions/:riskId/:n/done`, `ai/:id` and `ai/:id/signals/:sid/:action`;
-- a new action on an existing route: `admin-invite` for a company in the Admin Console (Invite first admin).
+**Migrations 0030, 0031 and 0032: the schema moves from 29 to 32.** No new secret, setting or role. Run each in the Supabase SQL Editor of the project, as a whole file:
+
+| Migration | Staging | Production |
+|---|---|---|
+| `0030_elevation_expiry_job.sql` (batch 3a follow-up) | applied | applied |
+| `0031_reinvite_support_redaction.sql` (batch 8) | applied | **run it** |
+| `0032_first_admin_invite_rule.sql` (GAP-078 follow-up) | **run it** | **run it, after 0031** |
+
+Check each project afterwards: `select max(version) from public.schema_version;` returns **32**.
+
+Routes since v0.4.17:
+- **New:**
+  - `GET /api/admin/audit/ropa`;
+  - `GET` and `POST /api/admin/audit/export-requests`, `POST /api/admin/audit/export-requests/:id/download` and `.../withdraw`;
+  - `GET /api/ws/risk-imports/:id` and `GET /api/ws/risk-imports/:id/from/:n`;
+  - `POST /api/ws/audits/:id/auditor-access/revoke`, `POST /api/ws/audits/:id/auditors` and `POST /api/ws/audits/:id/auditors/:uid/remove`;
+  - `POST /api/ws/reports/domains` and `POST /api/ws/reports/domains/remove`;
+  - `POST /api/ws/trust/subscriptions/cancel`;
+  - `POST /api/ws/vendor-questionnaires/:id/cancel` and `.../contact`;
+  - `POST /api/ws/vendors/:id/data`;
+  - under `POST /api/ws/work/owned/`: `issues/:id/notes`, `issues/:id/closure`, `issues/:id/closure/withdraw`, `actions/:riskId/:n/notes`, `actions/:riskId/:n/done`, `ai/:id` and `ai/:id/signals/:sid/:action`.
+- **New action on an existing route:** `admin-invite` for a company in the Admin Console (Invite first admin).
+- **Removed:** `POST /api/admin/audit/export`. A platform log export is now an export request a second elevated super admin approves.
 
 Merge this version bump before pushing the signed tag `v0.4.18`: the release workflow refuses a tag whose commit is not versioned 0.4.18.
 
 **Before approving the production release:**
-1. **Run `supabase/migrations/0031_reinvite_support_redaction.sql` on the production database before approving the deploy.**
-   - The server needs schema 31 and answers 503 (`SCHEMA_OUTDATED`) on an older one, so the deploy's readiness check fails until it is applied.
-   - It is safe to run twice, and v0.4.17 keeps working on it: that release never calls the new function, never reads workspace records with the platform flag, and calls the two replaced functions with the same arguments.
+1. **Migrations.** Run `0031`, then `0032` on the production database **before** approving the deploy, and `0032` on staging before staging gets this code.
+   - The server needs schema 32 and answers 503 (`SCHEMA_OUTDATED`) on an older one, so the deploy's readiness check fails until both are applied.
+   - Both are safe to run twice.
+   - v0.4.17 keeps working on schema 32:
+     - it never calls the new functions;
+     - it never reads workspace records with the platform flag;
+     - it reads `platform_companies()` by column name.
 2. Nothing to set.
 3. **After the deploy:**
    - `/api/system/ready` answers ready.
    - Reports shows the **Company email domains** card, and Add vendor asks whether the vendor processes customer data.
-   - The Admin Console's Customers list offers **Invite first admin** only for an active company with no active admin and no open invitation.
+   - The Admin Console's Customers list shows **Open admin invitations** and **All open invitations**. It offers **Invite first admin** for an active company with no active admin, and shows it unavailable, with the reason, while an admin invitation is open.
+   - Audit Logs in the Admin Console has an **Export requests** tab.
    - The first daily job after the deploy records every platform elevation that ran out without its holder coming back (up to 1,000).
 4. **Tell company admins and owners:**
+   - **Policy approvals:** **Submit for review** now sends the named approver a request in My Work that expires after 24 hours. If it lapses, the version returns to draft and the owner is told; submit it again. A version already in review before this release keeps its old path and does not expire.
+   - **The Member role:** the Employee role is now shown as **Member** everywhere (its permissions are unchanged), and a Member lands on My Work after signing in.
+   - **Risk:**
+     - "Risk appetite (watch level)" (11) and "Board approval needed above 15" are now named apart.
+     - An acceptance past its date shows **Expired**. Add risk no longer offers Accept, and an import never sets it. An acceptance shows the recorder's name and role.
+     - The approver of a staged import sees each change before approving. The import picker no longer offers .xls.
+   - **Frameworks:** readiness now shows a compliance band (Compliant, Largely, Partially, Non-compliant, Critically non-compliant), each with an icon and its name.
+   - **Audits:**
+     - Management can assign more auditors to an engagement and revoke auditor access without completing the engagement.
+     - A finding now closes and reopens with the issue it became.
    - **Company email domains:** only the domains verified on Reports' new card count as the company's own. Until a Company Admin asks and a different one approves, every address counts as outside the company, so a schedule sent inside the company shows **Held** and is not sent. Verify the domain once, then schedule it again.
    - **Vendors and the Trust Center:** a vendor added directly had no "processes customer data" answer, so it never appeared as a sub-processor. Check those vendors and use **Change** on the vendor's page for any that do (with a reason; audited).
-   - **Risk:** an acceptance past its date now shows **Expired**; Add risk no longer offers Accept, and an import never sets it; an acceptance shows the recorder's name and role.
    - **My Work:** owners whose role can't open Issues, Risk or AI governance now update what they own there (progress notes, propose closure, mark an action done, triage an AI system's signals).
    - **Passkeys:** everyone can add a passkey on Your account once an authenticator app is set up, and use it instead of the code at sign-in. An MFA reset now also removes the person's passkeys.
-   - **Policies and audits:** a Company Admin can name another approver for an approved policy version; management can revoke an auditor's access without completing the engagement; an audit finding now closes and reopens with the issue it became.
+   - **Policies:** a Company Admin can name another approver for an approved policy version.
    - **Vendor questionnaires:** an open questionnaire can be cancelled or given another contact; a clarification link starts a new sign-in.
    - **Trust Center and questionnaires:** members who subscribe get an in-app notice when a document is published, and can unsubscribe; library answers can be edited from their drawer, and a verified one then needs verifying again.
-   - **Platform staff:** a company left without an admin gets a new first admin through a four-eyes request; support sessions never read workspace records, only the members, the sign-in setting and the audit log, as before.
+   - **Platform staff:**
+     - Every invoice void needs a second elevated super admin.
+     - Platform log, RoPA and evidence-package exports are requests a different elevated super admin approves, and only the requester downloads them, once.
+     - A company left without an admin gets a new first admin through a four-eyes request.
+     - Support sessions never read workspace records, only the members, the sign-in setting and the audit log, as before.
 5. **Review:**
-   - the CONTROLS and SOD_MATRIX rows these batches changed, the DECISIONS.md entries and the RoPA register's wording are drafts for qualified compliance review;
-   - under the organisation's rules, this code needs technical, security and management review before it is deployed.
+   - The CONTROLS and SOD_MATRIX rows these changes touched, the DECISIONS.md entries and the RoPA register's wording are drafts for qualified compliance review.
+   - Under the organisation's rules, this code needs technical, security and management review before it is deployed.
 6. **Rollback to v0.4.17:**
-   - It works on schema 31: v0.4.17 needs 29 or later.
-   - Decide or withdraw any waiting company-domain or first-admin request first: v0.4.17 doesn't know those kinds.
-   - Without v0.4.18, the company-domain card, the owner path in My Work, the questionnaire cancel and change-contact actions, auditor revocation, the approver change and Invite first admin go away. Company domains come from members' addresses again, and a member's passkey no longer replaces the code (the authenticator app still works).
+   - It works on schema 32: v0.4.17 needs 29 or later.
+   - First decide or withdraw any waiting request of a kind v0.4.17 doesn't know:
+     - company domain;
+     - first admin;
+     - platform export;
+     - policy approval (`policy.approve`).
+   - Without v0.4.18, these go away:
+     - the company-domain card;
+     - the owner path in My Work;
+     - the questionnaire cancel and change-contact actions;
+     - auditor revocation and assigned auditors (only the lead keeps access);
+     - the approver change;
+     - Invite first admin;
+     - the import diff and the export requests.
+   - Rollback also changes these:
+     - A single super admin can void an invoice of USD 1,000 or less again.
+     - Company domains come from members' addresses again.
+     - A member's passkey no longer replaces the code (the authenticator app still works).
    - What was recorded stays in the database. Records with a status v0.4.17 doesn't know keep it (a risk marked Expired, a questionnaire marked Cancelled), so check the risk register and vendor questionnaires after a rollback.
-   - Migration 0031's database rules stay: support sessions still can't read workspace records, and redaction stays in the person's companies.
+   - The database rules of migrations 0031 and 0032 stay: support sessions still can't read workspace records, and redaction stays in the person's companies.
 
 The detailed notes for this release follow.
+
+### Security: policy approvals go through the approvals queue
+
+Owner decision 2026-12-06 (item 7): policy approvals go through the approvals queue (one inbox, the same expiry and segregation-of-duties checks), and the version record keeps the outcome. No migration (the approvals table and `ws_records`), no new setting, no dependency change. Policy status names are unchanged.
+
+- **Submitting opens one request.** **Submit for review** opens one approval request (`policy.approve`) for the version, addressed to the named approver, with the queue's standard expiry of **24 hours** (the queue's default; no window of its own). The requester is the person submitting; the policy owner, the submitter and every author or editor are forbidden on it, so the queue's rule and the database's vote guard refuse them too. At most one request is open per version.
+- **The approver decides from the one inbox.** The request is the approver's item in My Work (`approval:<id>`, due the day it expires) and in the header pill; **Open review** opens the policy, where the version is read in the viewer before it is decided. Every decision runs the queue's checks on top of every policy rule and WS6's read-before-deciding rule; the approval is a vote on the request. The version keeps the outcome and names its request; the policy page shows it under **Approval request**. Only the policy routes decide it (never the generic approval routes or the notifications panel). Publication is not a request and is unchanged.
+- **The request and the version stay consistent.** The owner's withdrawal, naming another approver (or the same one again, which renews it), an emergency change published from the version in review, and offboarding that makes the approver the owner close the open request as Withdrawn with the reason; changes requested and a rejection close it as Rejected with the reason. A request not decided in time expires: the version returns to draft (change log "Review request expired", `policy.review.expired` by "System") and the owner is told. An action that finds its version lapsed in the same call is answered 409 and the lapse is kept. GAP-020 (**Change approver** on an approved version) leaves the decided request as it is. A named approver who lost the admin or owner role may still request changes, as before, never approve.
+- **Versions in review from before.** A version in review with no request (submitted before this change, or back in review because its approval no longer matched the text) is decided on its record with every policy rule and does not expire; naming the approver again opens its first request. No request is made up for it.
+- **Code:** `src/server/ws/policies.ts` (`openReview`, `closeReview`, `reviewOf`, `queueBlock`, `decideReview`, `lapseReviews`, the routes, `policyWorkOf`, `policyOwnerChanged` now async); `src/server/ws/insight.ts` (the item is the request); `src/server/ws/people.ts`; `src/server/ws/structured.ts` (the request's record); `src/lib/rulesWs.ts` (`POLICY_APPROVE_KIND`, `POLICY_APPROVE_TTL_H`, the expiry texts, `SERVER_KINDS`); `src/services/ws.ts`; the demonstration in the new `src/lib/policyApprovals.ts`, `src/features/policies/services/policies.ts` and `src/lib/approvalsWaiting.ts` (My Work and the panel); `PolicyDetail.tsx` and `PoliciesModule.tsx`.
+- **Docs:** SOD_MATRIX section 5 (the queue's rules) and section 8; CONTROLS ACC-37 (new), ACC-18 and ACC-34; the policies checklist; the policies RBAC module file (states, transitions, steps, segregation of duties, notifications, audit events, objects, edge cases, demonstration differences, four actions and two moved citations) with the regenerated matrix, source map, gap report and workflow page.
+- **Tests:** unit `policy-approvals-queue.test.ts` (15: one request on submit with its payload, forbidden people and 24 hours; the approver decides from My Work and the request and version keep the outcome; the owner, submitter, another admin and an employee refused, and a closed or missing request refuses the approver; deciding without the served version refused; expiry by an action (409, kept) and by the Policies screen; withdraw, re-submit after a content change, changes requested, rejection and the same approver named again; a demoted approver; renaming moves the request and GAP-020 opens none; the emergency path; offboarding; a delegate; an invalidated approval; two for versions without a request), `policy-approvals-queue-demo.test.ts` (11, the same in the demonstration), and `ws6-read-before-ack.test.ts` updated (the queue item's id is now the request's); API end-to-end `e2e/api/policy-approvals-queue.api.spec.ts` (the approver approves from My Work).
+
+### Audits: auditors assigned to an engagement besides its lead (owner decision 8)
+
+Owner approved (2026-12-06, item 8). An engagement keeps one lead auditor, the person named when auditor access is granted, and a Company Admin or Owner can now assign more members with the Auditor role to it while its access is live. Assigned auditors share the lead's access window and have no end date of their own. At most 20 can be assigned besides the lead. Each assignment and each removal is recorded (`audit.auditor.assigned`, `audit.auditor.removed`), and the auditor concerned is told in the app.
+
+Any assigned auditor can view the engagement and the records shared with it, raise information requests, request evidence, draft findings and read the shared audit log period, as the lead could before. Closing an information request and generating the engagement report stay with the lead. Another assigned auditor is refused with a message that names the lead, and the screen disables those buttons with the same words. Completing the engagement stays with management, as before. Being in the same firm grants nothing: an auditor who is not assigned to the engagement gets "Audit not found" and sees nothing of it, in Audits, in Activity and in the shared records.
+
+When the engagement's access ends by expiry, by revocation (GAP-024, which still needs a reason) or by completion, it ends for the lead and every assigned auditor, and all of them are told. Removing one assigned auditor needs a reason of at least 10 characters and ends only that auditor's access. The lead cannot be removed alone; to change the lead, management revokes access and grants it again. A new grant starts with no assigned auditors. The engagement page has a new "Assigned auditors" section with the lead and the team, and Activity shows the engagement's assigned auditors. The server and the demonstration build apply the same rules and messages (`src/lib/rulesWs.ts`). No migration: the team is kept on the engagement's record. Documented in the Audits workflow page, SOD_MATRIX (Audit rows) and CONTROLS ACC-21. Tests: unit `assignedAuditors.test.ts` (server and demonstration) and an end-to-end spec `e2e/api/assigned-auditors.api.spec.ts`.
+
+### Risk: the approver of a staged import sees what changes, field by field
+
+Owner decision (2026-12-06, item 5). Before, the approver of a staged risk import saw only the file name and the number of new and updated rows, so they approved changes they could not see. Now **Review changes** in Pending imports shows the file name, who staged it and when, the expiry and the counts, then each row as approving would apply it. For an updated risk it lists only the fields that change, each with its current and imported value, and counts the rest ("11 fields unchanged"). When the risk changed after the import was staged it says so plainly ("Changed since staging") and the current value is the register's value now. For a new risk it lists every imported value. People are shown by name, never by id, and status is an icon with a label. Closed risks left unchanged, an owner the file names who cannot be set, a review that goes back to Draft and an acceptance that no longer holds are noted on their row. No migration, no new setting, no dependency change.
+
+- **Who may see it.** The server computes the changes from the staged rows and the current register. Only an admin who could decide the request now (not its importer, still pending, within its 72 hours) or the person who imported the file can read them; anyone else is refused, deny by default, and another company's request is not found. Reading the changes is not audited, like the other approval details (the approvals list, an evidence request's page); the decision stays audited. Every existing rule is kept: a second admin, never the importer, the 72-hour expiry, the rows applied once, and the audit entries. Approving still applies the file as it was staged.
+- **Changed since staging.** A newly staged import records the version of each risk it updates. A request staged before this change says "Not known" for those rows, and shows the current values.
+- **Large files.** The changes come 100 rows a page (Previous rows, Next rows), with the counts of the whole file.
+- **Code:** `src/lib/riskImportDiff.ts` (new: the fields compared, `importDiffBlock` for who may read, `importChanges`, the texts); `src/server/ws/risk.ts` (`GET ws/risk-imports/:id` and `GET ws/risk-imports/:id/from/:n`; `importDiffOf` works out each row with the same field rules as applying, now shared as `importOwner`, `importInto`, `importedRisk` and `acceptanceBreach`; the staged record keeps `versions`); the demonstration does the same in the browser (`features/risk/import/convert.ts` `importDiffRows`, `features/risk/services/riskImport.ts` `riskImportDiff`, with a fingerprint of each risk taken at staging); the screen `features/risk/ImportDiffView.tsx` (new) and `PendingImports.tsx`.
+- **Docs:** the risk module's RBAC file (a new action, See a staged import's changes; the staged import's fields; a segregation line; a question and answer; a demonstration difference; GAP-094's evidence moved to the renamed lookup), with the regenerated workflow page, matrix, source map and gap report; SOD_MATRIX (Risk import row); CONTROLS ACC-19; the back-end v2 risk inventory (S-RK-07, E-RK-08).
+- **Tests:** unit `riskImportDiff.test.ts` (11: only the changed fields with the unchanged count and every value of a new risk, by name and never an id, and no audit entry for the read; a risk changed since staging and a request staged before versions were kept; a closed risk, a review back to Draft, an owner who cannot be set and a new row without an id; paging; the refusals for the risk owner, another analyst, an employee, another company, an unknown request, no session, a withdrawn and an expired request, and once decided; the shared rule; the owner compared as a person; the demonstration's store, its refusals; the row on screen with icons and labels); API end-to-end `risk-import-diff.api.spec.ts` (type-checked, not run here).
+
+### Security: a second approver for every void, for platform exports and for a tenant user's role change, and wrong Trust Center codes recorded
+
+Your decisions of 2026-12-05 and 2026-12-06 on the Admin Console's controls. No migration, no new setting, no dependency change.
+
+- **Every void needs a second elevated super admin (2026-12-06).** Before, one elevated super admin could void an invoice of USD 1,000 or less alone. Now a void is always a request (`billing.void`, 24 hours), as a write-off is: the requester gives a reason (15+ characters) and a ticket, and a different elevated super admin approves it (reason 10+ characters). The invoice is checked again when the approval is applied. Billing's note now says that every void, every write-off and every price-list change need a second approver. The demonstration build does the same.
+- **Platform exports need a second step (2026-12-05).** Before, any platform staff could download the platform log for a range of days, the RoPA register (JSON or CSV) or an evidence package at once. Now each is a request with what, the days or the format, and a reason (10+ characters). Asking needs no elevation. A different elevated super admin approves it under Requests within 24 hours, never the requester, and the requester must still be platform staff then. Only the requester downloads it, once, within 24 hours of the approval, from the new **Export requests** tab. The request, the decision and the download are audited (`approval.platform-audit-export.*`, `platform.export.downloaded`), and the file's own entry (`adminlog.exported`, `ropa.exported`, `evidence.package.generated`) is still written when the file is made. The requester can withdraw a pending request. The demonstration build follows the same rules.
+- **A tenant user's role change by platform staff needs a second elevated super admin (2026-12-06), demonstration build only.** The server has no such action: platform staff never change a company member's role, and company admins do that under Team with their own four-eyes rules. In the demonstration's Customers screen, Change role is now a request (`customer.user-role`, reason 10+ characters, 24 hours) that a different elevated super admin approves under Pending role changes; Edit profile no longer changes the role. The user's role is checked again at approval, and the request, approval, rejection and expiry are audited.
+- **Wrong emailed codes on the public Trust Center are recorded (2026-12-05).** Each wrong code tried against an address's live code writes `trust.visitor.code_failed` to the company's log ("attempt n of 5"; the fifth says the code no longer works and a new one is needed), as the vendor portal does. The entry never holds the code and names the visitor only by the masked address every visitor entry carries; the security log keeps a hash instead of the address.
+- **Code:** `src/server/admin8.ts` (a void is always dual; the export kind checked again at approval and its single-use download grant); `src/server/admin.ts` (`exportRequest`, `exportList`, `exportDownload`, `exportWithdraw` on `admin/audit/export-requests`; the three direct export routes removed); `src/server/adminlog.ts` (`EXPORT_KIND`, `EXPORT_GRANT`, `exportAsk`, `exportTitle`); `src/server/trustpublic.ts` (`wrongCode`); `src/services/platform.ts` (the export request, list, download and withdraw calls); the screens (`ApiAdminLog.tsx`, `ApiAdminViews.tsx` with `AskExport` and `ApiExportsView`, `ApiBilling.tsx`, `BillingDetail.tsx`, `UserForms.tsx`, `UsersTab.tsx`, `AdminLogModule.tsx`, `AdminViews.tsx`); the demonstration services (`features/billing/services/billing-admin.ts` `requestVoid`, `features/adminlog/services/adminlog.ts` `requestExport` and `downloadExport`, `services/customers.ts` `requestUserRole`); the Admin Console tour step.
+- **Docs:** CONTROLS ACC-24, ACC-25 and LOG-13; SOD_MATRIX (Admin-log, Billing, and a row for a tenant user's role change); the adminlog, billing and customers checklists (the open questions marked answered); the RBAC module files for billing, audit logs, customers, the public Trust Center and RoPA (new action: Void an invoice; the audit-log export, submit, approve and reject rows), with the regenerated matrix, source map, gap report and workflow pages.
+- **Tests:** unit `platformSod.test.ts` (10: a void of USD 490 is a request the requester cannot approve, applied after another super admin approves; a rejected void and an expired one; asking, the refusals and one open request; no self-approval, support refused, elevation and a reason needed; only the requester downloads, once, within 24 hours, with both entries; the register and a package; the window ending; expired, rejected and withdrawn requests never downloaded; a requester who left platform staff cannot be approved; wrong Trust Center codes recorded without the code). `demoSodDecisions.test.ts` (5, the demonstration build: void, role change and its expiry, export and its window). `lowBatch3b.test.ts`, `admin-batch3.test.ts` and `ws-batch1.test.ts` now export through an approval. e2e `api/low-batch3b.api.spec.ts` asks for the register and a package, approves them as a second super admin and downloads them from Export requests.
+
+### Owner decisions of 2026-12-06: clearer risk labels, compliance bands, the Member role name, the Member landing page and the import picker
+
+Six small decisions, mostly about wording. No rule changes, no migration (schema stays 31), no new setting, no dependency change.
+
+- **Risk appetite and the Board threshold are named apart.** Both numbers stay: the appetite is still 11 and the Board threshold still 15. The appetite now reads **Risk appetite (watch level)**: an open risk whose current score is 11 or more is flagged and needs treatment. The Board threshold now reads **Board approval needed above 15**: accepting a residual score above 15 needs the Board's decision. The risk register, the dashboards, the board pack, the report text, the help centre and the tours use the new names. The help article on approvals said a second person verifies a risk accepted "above appetite"; it now says above 15, which is what the rule does.
+- **The lowest rung of the acceptance ladder is a level, not a person.** It now reads "Risk owner level (anyone with risk-owner authority except this risk's owner)". The rule was already correct: whoever owns, last edited or submitted a risk cannot accept it, at every level.
+- **Compliance status bands.** A framework's readiness now has a named band: Compliant (85% and above), Largely compliant (75% to 84%), Partially compliant (65% to 74%), Non-compliant (50% to 64%) and Critically non-compliant (under 50%). Each band shows an icon and its name next to the colour, on the frameworks page, the framework detail, the overview and reports (with a legend). These bands replace the old 80/65/50 colour steps.
+- **The employee role is shown as Member.** Role pickers, the team table, invitations and their emails, join requests, the account menu, the export permissions and the docs now say Member. The role's id stays `employee`, so stored records, the API and permissions do not change. The invitation email now names the role by its display name, not its id.
+- **A Member lands on My Work.** After signing in, a Member opens My Work (`/ws/work`) instead of the Overview, in the demonstration and with the server API. Every other role lands where it did.
+- **The risk import picker offers .xlsx and .csv only.** It no longer offers old .xls files, which it cannot read. An .xls file dropped on it is still refused with the message to save it as .xlsx or CSV.
+- **Code:** `src/lib/rulesWs.ts` (`RISK_APPETITE_LABEL`, `RISK_BOARD_LABEL`, `RISK_OWNER_LEVEL`, `riskAuthorityText`); `src/lib/frameworks.ts` (`FW_BANDS`, `fwBandOf`, `fwBandLabel`); `src/components/kit/ComplianceBand.tsx`; the ranked bar list's status icon, legend and Status column (`src/components/ui/Charts.tsx`); `src/data/roles.json` (the employee role's display name only); `src/lib/rbac.ts` (`landingPath` only); `src/features/risk/import/ImportWizard.tsx`.
+- **Docs:** the risk, frameworks, work and team workflow pages, the RBAC module files and the README's role tables (regenerated); SPEC_BOARDS conflict rows; DESIGN_SYSTEM (the compliance band and the Non-compliant ink); SOD_MATRIX, CONTROLS and the guides where they name the role.
+- **Tests:** unit `ownerDecisions1206.test.tsx` (13), the landing page of every role in both modes (`rbac.test.ts`), the band edges and their icons (`frameworks.test.ts`), and the updated strings in the existing tests. End-to-end `login.spec.ts`, `account-security.spec.ts` and `readonly.spec.ts` now expect Member and My Work.
+
+### Demonstration: owners update what they own from My Work
+
+Owner decision (2026-12-06, option A). Before, the demonstration listed an issue, a treatment action or an AI system in My Work for an owner whose role cannot open that module, but offered no way to update it; only production had the owner path (Low batch 4b). Now the demonstration has it too, with the same dialogs. No server change, no migration, no new setting, no dependency change.
+
+- **What it does.** An Employee (or a Risk Analyst, for AI governance) who owns a record in a module their role cannot open sees **Update** in My tasks, and **Your AI systems** lists the AI systems they own. They add progress notes to an issue and propose its closure or withdraw that proposal, add notes to a treatment action and mark it done, and edit an AI system's name, purpose and basis and triage its signals.
+- **The same rules as the server.** Only the record's owner, only when their role cannot open the module ("You can open Issues: update it there."); another person's record is not found; the same limits and messages; nothing on a closed issue, a closed risk, a done or cancelled action or an archived system. A closure proposal is the same four-eyes request as in Issues: the issue stays open until a colleague who opens Issues verifies it on the issue's page, never the owner or the proposer. Every change writes a demo audit entry ending "; by the owner from My Work". The demonstration matches the owner by name, and a closure proposal is not listed in the verifier's My Work (they find it on the issue's page).
+- **Demo data.** The Employee persona owns a treatment action on RK-05 and an open signal on AI-05 (it already owned issue R-041 and AI-05). The Risk Analyst persona owns a new AI system, AI-07, with one open signal. Synthetic data only.
+- **Code:** `src/features/work/services/owned.ts` (one function per change: the server in production, the demo store in the demonstration); `src/features/work/services/ownedDemo.ts` (new, the demo store); `src/lib/approvalsWaiting.ts` (the demonstration's tasks carry `own`, and `owned` holds what the dialogs show); `src/features/work/OwnedDialogs.tsx` (`useOwned` reads both builds); `src/lib/aiSignals.ts` (new: a system's signals before AI governance fills them, shared with `features/ai/lib/ai.ts`); `src/lib/actionable.ts` (a signal's time may be the demonstration's relative text); `src/features/ai/AiModule.tsx` (the notice names the owner path in both builds); `src/data/seed.json`.
+- **Docs:** CONTROLS ACC-36; the My Work, Issues, Risk and AI governance checklists; the RBAC module files (the owner path notes and demonstration differences), with the regenerated matrix, source map, gap report and workflow pages.
+- **Tests:** unit `demoOwnerPath.test.ts` (17: what each persona owns, the owner allowed, another person and a role that opens the module refused, the limits and states refused, the closure proposal left open and never decided by its proposer, the withdrawal by the proposer only, notes and done on an action, the description and each triage, an audit entry for each change, and the service calls); end-to-end `e2e/demo-owner-path.spec.ts` (2: the Employee updates the issue, action and AI system from My Work and a colleague verifies the closure in Issues; the Risk Analyst raises an issue from a signal).
+
+### Security: GAP-078 follow-up, only an open admin invitation stops Invite first admin
+
+Owner decision (2026-12-06). **Migration 0032 (schema 32): production must run it before this release is deployed** (staging first; the server refuses an older database with `SCHEMA_OUTDATED`). No new setting, no dependency change.
+
+- **What changed.** Before, the server refused to ask for a new first admin, and Customers hid **Invite first admin**, while the company had any open invitation, of any role. A company with no admin and an open employee invitation waited up to 72 hours for no reason. Now only an open admin invitation (for any address), or an open invitation of any role for the address being invited, stops it. That is the rule the database already applied when the request is approved (`platform_reinvite_first_admin`, 0031, unchanged). The refusal says which invitation stops it, when the request is made and when it is approved; a request that can no longer be applied stays pending with that reason and the vote undone, as before. A company with an active admin, or one that is not active, is still refused.
+- **Customers.** The list shows **Open admin invitations** where it showed open invitations, and **All open invitations** next to it. Invite first admin is offered for an active company with no active admin; while an admin invitation is open it is shown unavailable, with the reason (send it with Email first admin; a new first admin can be invited once it runs out). Email first admin is offered only while an admin invitation is open (before, an open employee invitation also showed it, and the server then refused).
+- **Migration 0032.** `platform_companies()` also returns `pending_admin_invites`, the company's admin invitations still open by the database's clock. Its other columns, their order, its security and its grants are as 0006 made them; it is dropped and created again, so run the file as a whole, in one transaction. The new `platform_reinvite_open_invite`, for an elevated platform super admin only, answers which open invitation stops a request for an address (`admin-invite` or `address-invite`); platform staff still never read a company's invitations. The release before this one reads the function's columns by name and keeps working on the new schema.
+- **Code:** `supabase/migrations/0032_first_admin_invite_rule.sql`; `src/server/db.ts` (schema 32); `src/server/platform.ts` (`pendingAdminInvites`, `reinviteOpenInvite` in Postgres and the in-memory stand-in, `REINVITE_REFUSED` says which invitation at approval); `src/server/admin.ts` (`admin-invite` refuses only for an open admin invitation or one for the address, `REINVITE_OPEN`); `src/services/platform.ts`; `src/features/customers/ApiCustomers.tsx` (the two counts, Invite first admin unavailable with the reason, the dialog's text).
+- **Docs:** CONTROLS ACC-15; SOD_MATRIX (section 3, inviting a new first admin); SUPABASE.md (migration 0032, and 0031's rule restated); the customers checklist; GAP-078's RBAC module entry (the rule, its sources and the new database function), with the regenerated matrix, source map, gap report, workflow page and the README's migration range; the Admin Console inventory's company counts.
+- **Tests:** unit `lowBatch8.test.ts` (6: an open employee invitation no longer stops the request, an open admin invitation, one for the same address and an active admin do, each with its message, the counts in the list, an admin invitation that ran out no longer counts, the stand-in refuses a super admin who is not elevated; at approval an employee invitation for the same address and an admin invitation each keep the request pending with the vote undone and their own message, and an employee invitation for another address does not stop it). Db `isolation.test.ts` (0032: `platform_companies()` keeps its columns, security definer, search path and grants and adds `pending_admin_invites`; the counts with live and run-out invitations of each role; `platform_reinvite_open_invite` refused to a company admin, a person claiming the platform flag, support and a super admin who is not elevated, and its three answers; approval refused for the address with the vote undone, approved past an open employee invitation, then refused for the new admin invitation; the 0031 test reads the admin message). API end-to-end `e2e/api/low-batch8.api.spec.ts` (the two columns; Invite first admin unavailable with the reason for a company with an open admin invitation and after the approval; offered for a company with only an employee invitation, and the server's refusal for the employee's own address shown in the dialog).
+
+### Documentation: owner decisions of 2026-12-06, and the deploy tooling's accepted advisories re-assessed
+
+- `docs/architecture/DECISIONS.md` records the owner's decisions on Low findings batches 3a to 8 (each with the pull request that carries it), the answers to the twelve questions that were still open, GAP-070's scope (approved as merged), GAP-078's rule (only an open admin invitation, or one for the same address, will block Invite first admin) and the demonstration build's owner path. What is decided but not built yet is marked Pending; three questions stay open (a password strength estimator, the Billing admin role's scope, and which vendor question set the vendor answers).
+- `.github/vercel-cli/audit-baseline.json`: each of the seven accepted High advisories in the deploy tooling now has its own reason instead of one shared text. GHSA-2m5v-pch6-74hx is a certificate-validation bypass, not denial of service; it needs a function-valued `tls` option that the Vercel CLI never passes, so it is not reachable, and it is reviewed again by 2027-01-09. The rest stay accepted to 2027-02-09: no Vercel CLI release fixes them (68.6.0 still pins undici 5), and the CLI bundles its own undici, so an override would hide them without changing the code that runs. Owner-approved 2026-12-06.
 
 ### CI: the database tests run on Postgres 17, the version Supabase runs
 

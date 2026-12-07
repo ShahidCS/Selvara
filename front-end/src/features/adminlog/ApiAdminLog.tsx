@@ -2,48 +2,17 @@ import { useEffect, useState } from "react";
 import { Chip, DataTable, Icon, Page, type DTColumn, Skeleton } from "@/components/ui";
 import { apiMessage, utcMin } from "@/components/kit/serverRequests";
 import { LayerFoot, useLayer } from "@/hooks/useLayer";
-import { toCsv } from "@/lib/dataTable";
-import { downloadText } from "@/lib/format";
-import { EXPECTED_HEAD_FORMAT, anchorText, chainText, headCsvLine, parseExpectedHead } from "@/lib/auditHead";
+import { EXPECTED_HEAD_FORMAT, anchorText, chainText, parseExpectedHead } from "@/lib/auditHead";
 import { useData, useModState } from "@/lib/store";
 import * as svc from "@/services/platform";
 import { CheckpointList, VerifyCheckpoint } from "./Checkpoints";
-import { API_VIEWS, ApiPackageView, ApiRopaView, ViewTabs, isoDay } from "./ApiAdminViews";
+import { API_VIEWS, ApiExportsView, ApiPackageView, ApiRopaView, AskExport, ViewTabs, isoDay } from "./ApiAdminViews";
 
 /* Audit Logs (Admin Console) in production (slice 3a): the platform's own entries (no company), newest first, with the database's SHA-256 chain checked
    on every load. Each company's own log stays in that company's workspace. GAP-083 (Low batch 3b): the whole history, 300 entries a page with
-   older pages on request, optionally for a range of days; the RoPA register and the evidence package are the server's too (ApiAdminViews.tsx). */
-const EXPORT_COLS = ["seq", "at", "actor", "action", "target", "ip", "chainN", "hash"] as const;
-
-/** GAP-082: the export is the server's: every entry of the chosen days (not only the newest shown here), recorded as adminlog.exported first. */
-function ExportForm({ close }: { close: () => void }) {
-  const L = useLayer(); const [today] = useState(() => isoDay(Date.now()));
-  const [from, setFrom] = useState(() => isoDay(Date.now() - 29 * 86400_000)); const [to, setTo] = useState(today);
-  const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
-  const go = async () => {
-    setBusy(true); setErr("");
-    try {
-      const { entries, chainHead } = await svc.exportPlatformAudit(from, to);
-      const csv = toCsv([...EXPORT_COLS], entries.map((e) => EXPORT_COLS.map((k) => (k === "at" ? new Date(e.at).toISOString() : String(e[k] ?? "")))));
-      const ok = downloadText(`platform-audit-${from}-to-${to}.csv`, chainHead ? `${csv}\r\n${headCsvLine(chainHead)}` : csv, "text/csv;charset=utf-8"); // GAP-069: the chain's head, to check against later
-      L.toast(ok ? `Exported ${entries.length} entr${entries.length === 1 ? "y" : "ies"} (recorded in the platform log)` : "Download is not available in this browser", ok);
-      close();
-    } catch (e) { setErr(apiMessage(e, "Could not export the audit log")); }
-    finally { setBusy(false); }
-  };
-  return (
-    <>
-      <div className="field"><label htmlFor="ale-from">First day (UTC)</label><input className="input num" id="ale-from" type="date" value={from} max={to} onChange={(e) => { setFrom(e.target.value); setErr(""); }} aria-describedby="ale-help ale-err" /></div>
-      <div className="field"><label htmlFor="ale-to">Last day (UTC)</label><input className="input num" id="ale-to" type="date" value={to} min={from} max={today} onChange={(e) => { setTo(e.target.value); setErr(""); }} aria-describedby="ale-help ale-err" /></div>
-      <p className="field help" id="ale-help">Every platform entry of these days, as CSV. The export is recorded in the platform log with your name, the range and the number of entries.</p>
-      <p className="field help" id="ale-err" role="alert" style={{ color: "var(--bad-ink)", display: err ? "block" : "none" }}>{err}</p>
-      <LayerFoot>
-        <button className="btn btn-secondary" onClick={close}>Cancel</button>
-        <button className="btn btn-primary" disabled={busy || !from || !to || from > to} onClick={go}>Export CSV</button>
-      </LayerFoot>
-    </>
-  );
-}
+   older pages on request, optionally for a range of days; the RoPA register and the evidence package are the server's too (ApiAdminViews.tsx).
+   GAP-082 and owner decision 2026-12-05: an export of the log (every entry of the chosen days, not only the newest shown here) is a request a
+   second elevated super admin approves; the requester downloads it under Export requests. */
 
 /** GAP-069: checks the platform chain against the head an earlier export recorded (its last line). */
 function CheckHeadForm({ close }: { close: () => void }) {
@@ -110,7 +79,7 @@ function LogView({ tabs }: { tabs: React.ReactNode }) {
         <button className="btn btn-secondary sm" onClick={() => L.openModal("Check against an export", (close) => <CheckHeadForm close={close} />)}><Icon name="check" />Check an export</button>
         <button className="btn btn-secondary sm" onClick={() => L.openModal("Signed checkpoints", (close) => <CheckpointList close={close} />, undefined, { wide: true })}><Icon name="shieldcheck" />Checkpoints</button>
         <button className="btn btn-secondary sm" onClick={() => L.openModal("Verify a checkpoint", (close) => <VerifyCheckpoint close={close} />, undefined, { wide: true })}><Icon name="shieldcheck" />Verify a checkpoint</button>
-        <button className="btn btn-secondary sm" data-tour="adminlog-export" onClick={() => L.openModal("Export the platform log", (close) => <ExportForm close={close} />)}><Icon name="download" />Export</button></div></div>
+        <button className="btn btn-secondary sm" data-tour="adminlog-export" onClick={() => L.openModal("Ask to export the platform log", (close) => <AskExport what="log" close={close} />)}><Icon name="download" />Ask for an export</button></div></div>
       <form style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "flex-end", padding: "10px 16px", borderBottom: "1px solid var(--line)" }} onSubmit={(e) => { e.preventDefault(); if (!bad) show({ from: fromIn, to: toIn }); }} aria-label="Days shown">
         <div className="field" style={{ margin: 0 }}><label htmlFor="all-from">First day (UTC)</label><input className="input num" id="all-from" type="date" value={fromIn} max={toIn || today} onChange={(e) => setFromIn(e.target.value)} aria-describedby="all-help" /></div>
         <div className="field" style={{ margin: 0 }}><label htmlFor="all-to">Last day (UTC)</label><input className="input num" id="all-to" type="date" value={toIn} min={fromIn || undefined} max={today} onChange={(e) => setToIn(e.target.value)} aria-describedby="all-help" /></div>
@@ -134,7 +103,7 @@ export function ApiAdminLog() {
   const view = API_VIEWS.some((x) => x[0] === v) ? v : "log"; const tabs = <ViewTabs view={view} setView={setV} />;
   return (
     <Page mod="adminlog" sub="Platform actions: sign-ins of platform staff, elevations, company requests and decisions.">
-      {view === "ropa" ? <ApiRopaView tabs={tabs} /> : view === "exp" ? <ApiPackageView tabs={tabs} /> : <LogView tabs={tabs} />}
+      {view === "ropa" ? <ApiRopaView tabs={tabs} /> : view === "exp" ? <ApiPackageView tabs={tabs} /> : view === "req" ? <ApiExportsView tabs={tabs} /> : <LogView tabs={tabs} />}
     </Page>
   );
 }
