@@ -34,6 +34,7 @@ Also:
 - CI runs the database tests on Postgres 17, the version Supabase runs (#241).
 - Dependency updates:
   - `pdfjs-dist` 5.5.207 to 6.5.438, with the attachment viewer adapted to PDF.js 6 (#255);
+  - `minimatch` 11.0.9 to 11.0.10, a development tool, for a Low advisory (GHSA-3924-r96c-gp9w) (#258);
   - six front-end development tools: `@axe-core/playwright`, `@types/node`, `@types/react`, `eslint`, `postcss`, `vitest` (#254);
   - CodeQL actions 4.39.5 (#253);
   - `sigstore/cosign-installer` 4.1.4 (#252);
