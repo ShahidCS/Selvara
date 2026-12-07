@@ -198,7 +198,7 @@ function PlanRequests({ b, lock }: { b: api.Billing; lock?: string }) {
 function AddOns({ b, acc, lock }: { b: api.Billing; acc: api.Account; lock?: string }) {
   const L = useLayer();
   return (
-    <div style={{ marginTop: 14 }} data-testid="account-addons">
+    <div style={{ marginTop: 14 }} data-testid="account-addons" data-tour="billing-addons">
       <div className="sectitle" style={{ marginTop: 0 }}>Add-ons</div>
       <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 8 }}>
         {Object.entries(ADDONS).map(([id, name]) => {

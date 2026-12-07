@@ -26,7 +26,7 @@ export function ApiPurge({ s }: { s: ElevationState }) {
   const lock = s.locked ? ELEVATE_TEXT : undefined;
   const on = p?.settings?.deletion === "on"; const early = !p?.open;
   return (
-    <section className="card" aria-labelledby="purge-h">
+    <section className="card" aria-labelledby="purge-h" data-tour="security-purge">
       <div className="c-head"><h2 id="purge-h">Retention purge</h2>
         <div className="r">{s.canElevate && p ? (on
           ? <button className="btn btn-secondary sm" disabled={!!lock} title={lock} onClick={() => L.openModal("Switch deletion off", (close) => <Off close={close} />)}><Icon name="pause" />Switch deletion off</button>
