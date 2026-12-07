@@ -18,7 +18,7 @@ export default function Questionnaire({ a, onSubmit, onToast, busy }: { a: Answe
       <Section pad={20} gap={12}>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 12, justifyContent: "space-between", alignItems: "flex-end" }}>
           <div>
-            <div style={{ fontSize: ".8125rem", color: "var(--muted)" }}>Questionnaire · due {INVITE.dueAt}</div>
+            <div style={{ fontSize: ".8125rem", color: "var(--muted)" }}>Questionnaire · due {INVITE.dueAt} · {INVITE.preset}</div>
             <div style={{ marginTop: 4 }}><H1>{INVITE.vendorSubject}</H1></div>
           </div>
           <div style={{ textAlign: "right" }}>

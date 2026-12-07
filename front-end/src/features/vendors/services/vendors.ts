@@ -1,7 +1,9 @@
 /* Third-party (vendor) API stubs. Mock mode mutates DATA / VENDOR_REQS and returns what the caller needs for wsLog / toast.
  * CONTRACT (docs/security/SOD_MATRIX.md section 3, Vendor): every decision is admin/owner only (assertRole, deny by default); approving a request or the
- * onboarding gate needs an approver other than the requester / whoever added the vendor; Critical tier needs TWO approvers (approvals engine);
+ * onboarding gate needs an approver other than the requester / whoever added the vendor; a Critical vendor's onboarding takes the number of people
+ * the company set (owner decision of 2026-12-06, default 3: the initiator and two other approvers, approvals engine); the request keeps its count;
  * a tier change and a certificate waiver are approvals by someone other than the initiator (waivers carry reason + expiry + named approver).
+ * The next review follows the company's cadence for the tier; a questionnaire is sent with its own copy of the tier's preset.
  * Rule violations throw SodError (the UI shows its message). The real API MUST enforce all of this server-side from the session identity. */
 import { isLogoDataUrl } from "@/lib/logoImage";
 import { DATA } from "@/lib/data";
@@ -13,8 +15,10 @@ import { assertNotSelf, assertRole, getActor, SOD, SodError } from "@/lib/sod";
 import { nowStamp } from "@/lib/format";
 import { clampText, isIsoDate } from "@/lib/security";
 import { VENDOR_REQS } from "@/lib/requests";
-import { FINDING_SEVS, REASSESS_OUTCOMES, TIER_WINDOW, VENDOR_TIERS, parseScore, personOnly, vFind, vInit } from "@/features/vendors/lib/vendors";
+import { FINDING_SEVS, REASSESS_OUTCOMES, VENDOR_TIERS, parseScore, personOnly, tierWindow, vFind, vInit } from "@/features/vendors/lib/vendors";
+import { PRESET_LABEL, approvalsNeeded, presetFor, presetQuestions, type VendorPreset, type VendorQuestion } from "@/lib/vendorPolicy";
 import { viaApi } from "@/services/http";
+import { vendorRules } from "@/services/vendorSettings";
 import { wsPost } from "@/services/ws";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -31,12 +35,21 @@ const approversOf = (a: Approval) => a.approvals.map((x) => x.by).join(", ");
 /** Who may never approve a decision about this vendor: the person who requested it or added it. */
 const ownersOf = (v: any) => [v.requestedBy, v.addedBy].filter(Boolean);
 const APPROVERS = ["admin", "owner"];
+/** A Critical onboarding approval with the company's count as it is now: the initiator starts it, `people - 1` others approve. The request
+ *  keeps its own count (a later change of the setting never changes it). The engine's request type allows 1 or 2; the count is set after. */
+function criticalApproval(o: { kind: string; title: string; subject: string; payload: Record<string, unknown>; forbid: string[] }): Approval {
+  const people = vendorRules.get().criticalPeople; const n = approvalsNeeded(people);
+  const ap = requestApproval({ ...o, payload: { ...o.payload, people, needsTotal: n }, needs: n >= 2 ? 2 : 1, approverRoles: APPROVERS, ttlHours: SOD.INVITE_TTL_H });
+  ap.needs = n; return ap;
+}
+/** "Due in 6 months": the company's cadence for the tier. */
+const windowOf = (tier: string) => tierWindow(tier);
 
 /** Moves an approved request into the inventory (status "Needs evidence", gate Pending: the onboarding gate is a separate step). */
 function onboard(r: any, approvedBy: string) {
   const ix = VENDOR_REQS.findIndex((x) => x.id === r.id); if (ix >= 0) VENDOR_REQS.splice(ix, 1);
   const crit = pickOf(String(r.crit), VENDOR_TIERS, "Medium"); // source copied r.crit as-is
-  const v = vInit({ name: r.name, cat: r.cat, tier: crit, score: 70, status: "Needs evidence", due: TIER_WINDOW[crit] || "Due 30d" });
+  const v = vInit({ name: r.name, cat: r.cat, tier: crit, score: 70, status: "Needs evidence", due: windowOf(crit) });
   v.ai = !!r.data; v.requestedBy = personOnly(r.requester); v.approvedBy = approvedBy; DATA.vendors.push(v);
   return v;
 }
@@ -61,7 +74,8 @@ registerApprovalHandler("vendor.tier", {
   apply: (a) => {
     const v = vFind(payloadStr(a, "vendorId")); if (!v) throw new SodError("Vendor not found.");
     const to = pickOf(payloadStr(a, "to"), VENDOR_TIERS, ""); if (!to) throw new SodError("Invalid tier.");
-    const from = v.tier as string; v.tier = to; v.due = TIER_WINDOW[to]; delete v.tierPending;
+    // a questionnaire already sent keeps the questions it was sent with; the next one gets the new tier's preset
+    const from = v.tier as string; v.tier = to; v.due = windowOf(to); delete v.tierPending;
     wsLog("vendor.tier.changed", `${v.name}: ${from} → ${to} (approved by ${approversOf(a)}; requested by ${a.requestedBy})`, "Vendor");
   },
   closed: (a) => { const v = vFind(payloadStr(a, "vendorId")); if (v) delete v.tierPending; },
@@ -76,9 +90,9 @@ registerApprovalHandler("vendor.waiver", {
   closed: (a) => { const v = vFind(payloadStr(a, "vendorId")); if (v) delete v.waiverPending; },
 });
 
-/** Prototype: vReqApprove. Approver must not be the requester. Critical tier is not added here: it opens a 2-approver request. */
+/** Prototype: vReqApprove. Approver must not be the requester. Critical tier is not added here: it opens a request for the company's count. */
 export function approveRequest(id: string) {
-  return viaApi<Res<{ name: string; pending: boolean }>>(() => {
+  return viaApi<Res<{ name: string; pending: boolean; people?: number }>>(() => {
     gate();
     const r = VENDOR_REQS.find((x) => x.id === id); if (!r) return fail("Request not found");
     if (stillPending(r.pendingApproval)) return fail("This request is already awaiting approval");
@@ -86,12 +100,12 @@ export function approveRequest(id: string) {
     assertNotSelf("you cannot approve a vendor request you raised", requester);
     const crit = pickOf(String(r.crit), VENDOR_TIERS, "Medium");
     if (crit === "Critical") {
-      const ap = requestApproval({ kind: "vendor.request.critical", title: `Onboard Critical-tier vendor ${clampText(r.name, 80)} (${r.id})`, subject: r.id, payload: { reqId: r.id }, needs: 2, approverRoles: APPROVERS, forbid: [requester], ttlHours: SOD.INVITE_TTL_H });
-      r.pendingApproval = ap.id; return { ok: true, name: r.name as string, pending: true };
+      const ap = criticalApproval({ kind: "vendor.request.critical", title: `Onboard Critical-tier vendor ${clampText(r.name, 80)} (${r.id})`, subject: r.id, payload: { reqId: r.id }, forbid: [requester] });
+      r.pendingApproval = ap.id; return { ok: true, name: r.name as string, pending: true, people: Number(ap.payload.people) };
     }
     const v = onboard(r, getActor().name);
     return { ok: true, name: v.name as string, pending: false };
-  }, () => post<Res<{ name: string; pending: boolean }>>(`/vendor-requests/${enc(id)}/approve`, {}));
+  }, () => post<Res<{ name: string; pending: boolean; people?: number }>>(`/vendor-requests/${enc(id)}/approve`, {}));
 }
 /** Prototype: vReqDismiss. Admin/owner only (the source card was only hidden for other roles). */
 export function dismissRequest(id: string, reason = "") {
@@ -112,14 +126,14 @@ export function createVendor(input: { name: string; cat: string; tier: string; s
     if (sc === null) return fail("Enter a score between 0 and 100.");
     if (typeof input.data !== "boolean") return fail("Say whether this vendor processes customer data."); // GAP-049, as the server
     const tier = pickOf(input.tier, VENDOR_TIERS, "Medium");
-    const v = vInit({ name, cat: clampText(input.cat, 80) || "General", tier, score: sc, status: "Needs evidence", due: TIER_WINDOW[tier] });
+    const v = vInit({ name, cat: clampText(input.cat, 80) || "General", tier, score: sc, status: "Needs evidence", due: windowOf(tier) });
     v.addedBy = getActor().name; v.data = input.data; DATA.vendors.push(v);
     return { ok: true, name, tier };
   }, () => post<Res<{ name: string; tier: string }>>("/vendors", input));
 }
-/** Prototype: vendorGate. Block is immediate (safe direction). Approve: not the person who requested/added the vendor; Critical needs two approvers. */
+/** Prototype: vendorGate. Block is immediate (safe direction). Approve: not the person who requested/added the vendor; Critical takes the company's count. */
 export function setGate(id: string, decision: string, reason = "") {
-  return viaApi<Res<{ name: string; pending: boolean }>>(() => {
+  return viaApi<Res<{ name: string; pending: boolean; people?: number }>>(() => {
     gate();
     const v = vFind(id); if (!v) return NOT_FOUND;
     if (decision !== "Approved" && decision !== "Blocked") return fail("Invalid decision");
@@ -127,12 +141,12 @@ export function setGate(id: string, decision: string, reason = "") {
     assertNotSelf("you requested or added this vendor, so you cannot approve its onboarding gate", ...ownersOf(v));
     if (stillPending(v.gatePending)) return fail("The onboarding gate is already awaiting approval");
     if (v.tier === "Critical") {
-      const ap = requestApproval({ kind: "vendor.gate", title: `Approve onboarding gate for Critical-tier vendor ${clampText(v.name, 80)}`, subject: v.id, payload: { vendorId: v.id }, needs: 2, approverRoles: APPROVERS, forbid: ownersOf(v), ttlHours: SOD.INVITE_TTL_H });
-      v.gatePending = ap.id; return { ok: true, name: v.name as string, pending: true };
+      const ap = criticalApproval({ kind: "vendor.gate", title: `Approve onboarding gate for Critical-tier vendor ${clampText(v.name, 80)}`, subject: v.id, payload: { vendorId: v.id }, forbid: ownersOf(v) });
+      v.gatePending = ap.id; return { ok: true, name: v.name as string, pending: true, people: Number(ap.payload.people) };
     }
     v.gate = "Approved"; if (v.status === "Needs evidence") v.status = "Active";
     return { ok: true, name: v.name as string, pending: false };
-  }, () => post<Res<{ name: string; pending: boolean }>>(`/vendors/${enc(id)}/gate`, { decision, reason }));
+  }, () => post<Res<{ name: string; pending: boolean; people?: number }>>(`/vendors/${enc(id)}/gate`, { decision, reason }));
 }
 /** Prototype: vendorDoCert. */
 export function addCert(id: string, input: { type: string; expires: string }) {
@@ -179,13 +193,21 @@ export function closeFinding(id: string, fi: number, reason = "") {
     f.status = "Closed"; return { ok: true, title: f.title as string };
   }, () => post<Res<{ title: string }>>(`/vendors/${enc(id)}/findings/${enc(vFind(id)?.findings?.[fi]?.id ?? "")}/close`, { reason }));
 }
-/** Prototype: vendorSendQ. The source only flips the status; nothing is sent. */
+/** A questionnaire as the demonstration keeps it on the vendor: its own copy of the tier's preset when it was sent (a later tier change never
+ *  touches it). */
+export interface DemoVendorQ { id: string; preset: VendorPreset; tier: string; questions: VendorQuestion[]; sentBy: string; at: string }
+/** Prototype: vendorSendQ. Nothing is emailed in the demonstration: the questionnaire is kept on the vendor with its own copy of the questions
+ *  of the vendor's tier (owner decision of 2026-12-06: Critical and High the full assessment, Medium and Low the short one), and recorded. */
 export function sendQuestionnaire(id: string, contactId = "") {
-  return viaApi<Res<{ name: string }>>(() => {
+  return viaApi<Res<{ name: string; preset: VendorPreset }>>(() => {
     gate();
     const v = vFind(id); if (!v) return NOT_FOUND;
-    v.status = "In review"; return { ok: true, name: v.name as string };
-  }, () => post<Res<{ name: string }>>(`/vendors/${enc(id)}/questionnaire`, { contactId }));
+    const preset = presetFor(v.tier); const list: DemoVendorQ[] = Array.isArray(v.questionnaires) ? v.questionnaires : (v.questionnaires = []);
+    const q: DemoVendorQ = { id: `VQ-${list.length + 1}`, preset, tier: String(v.tier), questions: presetQuestions(v.tier), sentBy: getActor().name, at: nowStamp().slice(0, 10) };
+    list.push(q); v.status = "In review";
+    wsLog("vendor.questionnaire.sent", `${v.name} (${q.id}): ${PRESET_LABEL[preset]}, ${v.tier} tier`, "Vendor");
+    return { ok: true, name: v.name as string, preset };
+  }, () => post<Res<{ name: string; preset: VendorPreset }>>(`/vendors/${enc(id)}/questionnaire`, { contactId }));
 }
 /** Prototype: vendorDoReassess. Fix: score is parsed as a decimal 0-100 (the source's parseInt turned "7.9" into 7 and "12abc" into 12). The recorder is always the signed-in person. */
 export function reassess(id: string, input: { score: string; outcome: string; by: string }) {
@@ -194,7 +216,7 @@ export function reassess(id: string, input: { score: string; outcome: string; by
     const v = vFind(id); if (!v) return NOT_FOUND;
     const sc = parseScore(input.score); if (sc === null) return fail("Enter a score between 0 and 100.");
     const out = pickOf(input.outcome, REASSESS_OUTCOMES, REASSESS_OUTCOMES[0]);
-    v.score = sc; v.status = out.startsWith("Escalate") ? "In review" : "Active"; v.due = TIER_WINDOW[v.tier] || v.due;
+    v.score = sc; v.status = out.startsWith("Escalate") ? "In review" : "Active"; v.due = windowOf(v.tier);
     v.reassessments.push({ at: nowStamp().slice(0, 10), by: clampText(input.by, 80) || getMe().name, recordedBy: getActor().name, score: sc, outcome: out });
     return { ok: true, name: v.name as string, score: sc, outcome: out };
   }, () => post<Res<{ name: string; score: number; outcome: string }>>(`/vendors/${enc(id)}/reassessments`, input));

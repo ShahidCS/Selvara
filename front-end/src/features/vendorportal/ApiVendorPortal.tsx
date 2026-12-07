@@ -10,6 +10,7 @@ import * as svc from "@/features/vendorportal/services/vendorPortal";
 import { SecurityPanel, Toast, type VpToast, type VpTone } from "./parts";
 import { UploadHint, uploadAccept, uploadProblem } from "@/components/kit/UploadHint";
 import { UPLOAD_MAX_BYTES } from "@/lib/uploadPolicy";
+import { PRESET_LABEL, type VendorPreset } from "@/lib/vendorPolicy";
 
 /* The standalone vendor assessment portal in production (programme group 8b): the vendor contact opens the link from their email, confirms
    the invited address, enters the code emailed to it, gives the code of their authenticator app (added at the first sign-in, GAP-055), and
@@ -19,7 +20,7 @@ import { UPLOAD_MAX_BYTES } from "@/lib/uploadPolicy";
 type Answer = "" | "Y" | "P" | "N" | "NA";
 interface Question { domain: string; id: string; text: string; critical: boolean; evidence: string }
 interface Item { answer: Answer; comment: string; file: { name: string } | null }
-interface Portal { id: string; customer: string; vendor: string; due: string; status: "Sent" | "Submitted" | "Reopened"; version: number; clarify: string[]; clarifyNote: string; questions: Question[]; items: Record<string, Item>; readiness: { unanswered: number; noEvidence: number; clar: number; ready: boolean }; /** WS5: the company's upload limit (bytes), sent with the questionnaire */ uploadMax?: number }
+interface Portal { id: string; customer: string; vendor: string; due: string; status: "Sent" | "Submitted" | "Reopened"; version: number; clarify: string[]; clarifyNote: string; questions: Question[]; /** the preset it was sent with (owner decision of 2026-12-06) */ preset?: VendorPreset; items: Record<string, Item>; readiness: { unanswered: number; noEvidence: number; clar: number; ready: boolean }; /** WS5: the company's upload limit (bytes), sent with the questionnaire */ uploadMax?: number }
 type Step = "loading" | "verify" | "otp" | "mfa" | "codes" | "portal" | "done" | "dead" | "nomail";
 const ANSWERS: [Answer, string][] = [["Y", "Yes"], ["P", "Partially"], ["N", "No"], ["NA", "Not applicable"]];
 const STAGES = [{ key: "verify", label: "Confirm email" }, { key: "otp", label: "Enter code" }, { key: "mfa", label: "Authenticator app" }, { key: "portal", label: "Questionnaire" }, { key: "done", label: "Submitted" }];
@@ -167,7 +168,7 @@ function Answers({ p, setP, onSubmit, busy, onToast }: { p: Portal; setP: (x: Po
     <>
       <section className="card" style={{ padding: "18px 20px", gap: 6 }}>
         <h2 style={{ fontSize: "1.125rem", margin: 0 }}>{p.status === "Reopened" ? "Clarification requested" : "Security questionnaire"}</h2>
-        <p style={{ margin: 0, color: "var(--ink-2)" }}>{p.customer} asks {p.vendor} to answer{p.due ? ` by ${p.due}` : ""}. Required items are marked; a &ldquo;Yes&rdquo; on them needs evidence. Answers are saved as you go{saving === "saving" ? " (saving…)" : saving === "saved" ? " (saved)" : ""}.</p>
+        <p style={{ margin: 0, color: "var(--ink-2)" }}>{p.customer} asks {p.vendor} to answer the {PRESET_LABEL[p.preset ?? "short"].toLowerCase()}{p.due ? ` by ${p.due}` : ""}. Required items are marked; a &ldquo;Yes&rdquo; on them needs evidence. Answers are saved as you go{saving === "saving" ? " (saving…)" : saving === "saved" ? " (saved)" : ""}.</p>
         <UploadHint surface="vendor-portal" maxBytes={limit} id="vp-upload-hint" note="Evidence files are checked before they are stored." />
         {p.status === "Reopened" ? <div className="banner warn" role="status" style={{ marginTop: 6 }}><b>Note from {p.customer}:</b> {p.clarifyNote} Only the {p.clarify.length} questions marked below can change.</div> : null}
       </section>

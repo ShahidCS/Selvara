@@ -5,6 +5,7 @@ import questions from "@/data/vendorQuestions.json";
 import invite from "@/features/vendorportal/data/vendorInviteSeed.json";
 import { randInt, safeFileName, type UploadRule } from "@/lib/security";
 import { SURFACE_TYPES, UPLOAD_MAX_BYTES, precheckUpload } from "@/lib/uploadPolicy";
+import { PRESET_LABEL, presetFor, presetQuestions } from "@/lib/vendorPolicy";
 
 export type Answer = "Y" | "P" | "N" | "NA";
 export const ANSWERS: { value: Answer; label: string }[] = [
@@ -18,9 +19,11 @@ export type SubmissionStatus = "draft" | "submitted" | "clarification";
 export interface SubmissionItem { answer: Answer; comment: string; file?: { name: string; hash?: string } }
 export interface VendorSubmission { ref: string; ver: number; items: Record<string, SubmissionItem>; status: SubmissionStatus }
 
-export const QUESTIONS = questions.questions as VendorQuestion[];
+/** The demonstration's invitation is for a Critical-tier vendor, so it answers the full assessment (owner decision of 2026-12-06: Critical and
+ *  High vendors the full set, Medium and Low the short one; lib/vendorPolicy.ts). Production sends each questionnaire's own copy. */
+export const QUESTIONS: VendorQuestion[] = presetQuestions(invite.tier);
 export const CLARIFICATIONS = questions.clarifications as Record<string, string>;
-export const INVITE = { customerName: invite.customerName, vendorSubject: invite.vendorSubject, expiresAt: invite.expiresAt, dueAt: invite.dueAt, clarifyBy: invite.clarifyBy };
+export const INVITE = { customerName: invite.customerName, vendorSubject: invite.vendorSubject, expiresAt: invite.expiresAt, dueAt: invite.dueAt, clarifyBy: invite.clarifyBy, tier: invite.tier, preset: PRESET_LABEL[presetFor(invite.tier)] };
 
 export const MAX_COMMENT = 2000;
 export const IDLE_MS = 15 * 60 * 1000;

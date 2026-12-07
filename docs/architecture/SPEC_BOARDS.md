@@ -328,7 +328,7 @@ The portal vendor drawer has tier, score 0-100 (typed in by hand), procurement g
 | 6.G7 | **Vendor response review** ("Vendor response" tab): locked versioned snapshot with per-file hash and "scan clean", per-answer validation Accept / Accept with finding (Yes counts as Partial) / Reject (counts as No) / Request clarification, "In score" effect text, "Accepted without evidence" block for a critical Yes ("a Yes on a critical control cannot be accepted without evidence. Request clarification or reject."), counters, "Send N clarification requests to vendor", "Apply validated answers to assessment" enabled only when every answer is reviewed and none pending, "Only validated answers feed the control score." | L |
 | 6.G8 | **Four-eyes**: "The approval decision must be made by someone other than the reviewer." (copy only; not enforced in the board). | S |
 | 6.G9 | **Expiry and review tracker** (own and vendor documents; tabs Needs action / Expired-overdue / Certificates / Policies / All; days column with "(overdue)"; reminders at "90, 60, 30" days). | M |
-| 6.G10 | **Review settings**: reassessment cycle by tier in months (6/12/24/36), policy review months, default certificate validity months, reminder days. | S |
+| 6.G10 | **Review settings**: reassessment cycle by tier in months (6/12/24/36), policy review months, default certificate validity months, reminder days. The reassessment cycle by tier is built (owner decision of 2026-12-06, Team & Rules › Vendor rules); the rest is not. | S |
 | 6.G11 | **Register columns**: Questionnaire progress bar, Control score, Residual risk, Compliance, Next review (auto), "Questionnaires incomplete" KPI (excludes Low tier), Vendor policies due review KPI. | S |
 | 6.G12 | "Auto-tracking scope: Policies and certificates only. Contracts, DPAs and other files are stored but not date-tracked." | S |
 | 6.G13 | "Preview vendor portal" and "Send questionnaire to vendor" buttons linking to the external portal (section 10). Portal "Send questionnaire" only sets status. | S (with 10) |
@@ -337,14 +337,14 @@ The portal vendor drawer has tier, score 0-100 (typed in by hand), procurement g
 
 | Topic | Board says | Portal does | Security impact | Recommendation |
 |---|---|---|---|---|
-| Tiers | Critical / High / Medium / Low (4) | Critical / Medium / Low (3; "Critical shown as High" in table, `vendors.md`) | none | Add High tier, or confirm the portal's 3-tier intent. |
-| Reassessment cadence | Critical 6 months, High 12, Medium 24, Low 36; configurable | Critical 12 ("Annual review + continuous monitoring"), Medium 24, Low 36 (`TIER_WINDOW`) | Critical vendors reviewed half as often in portal | Owner decision; board is stricter for Critical. |
+| Tiers | Critical / High / Medium / Low (4) | Critical / Medium / Low (3; "Critical shown as High" in table, `vendors.md`) | none | Add High tier, or confirm the portal's 3-tier intent. **Decided (owner, 2026-12-06): four tiers, with High; built.** The 6.G3 tier weights (Critical 4, High 3, Medium 2, Low 1) are used where a weight is used today; the rest of 6.G3 is not built. |
+| Reassessment cadence | Critical 6 months, High 12, Medium 24, Low 36; configurable | Critical 12 ("Annual review + continuous monitoring"), Medium 24, Low 36 (`TIER_WINDOW`) | Critical vendors reviewed half as often in portal | Owner decision; board is stricter for Critical. **Decided (owner, 2026-12-06): 6/12/24/36 months by tier, configurable by a Company Admin in Team & Rules › Vendor rules; built.** |
 | Score | computed from questionnaire | manually typed 0-100 (blank/0 becomes 75; `vendors.md` OQ 2) | manual score is easy to game | Adopt computed score. |
 | Procurement gate | recommendation + decision by business owner and CISO; High residual needs risk-committee acceptance | Approve/Block button, any role that opens module (OQ 1) | SoD | See security table. |
 | Decision vocabulary | Approved / Approved with conditions / Under review / Onboarding / Not approved | Active / Needs evidence / In review (+ gate Pending/Approved/Blocked) | none | Map. |
 | Certificate expiry | date with auto default and surveillance | free text ("TBD", "Valid") | stale certificates unnoticed | Adopt dates. |
 | Scope of tracking | policies and certificates only | n/a | none | Adopt. |
-| Question set size | 41 questions in TPRM; the vendor portal (board 10) shows only **12** | 6 hard-coded vendor questions free text (`VENDOR_Q`) | none | Board-internal mismatch; ask owner which set the vendor sees. |
+| Question set size | 41 questions in TPRM; the vendor portal (board 10) shows only **12** | 6 hard-coded vendor questions free text (`VENDOR_Q`) | none | Board-internal mismatch; ask owner which set the vendor sees. **Decided (owner, 2026-12-06): presets by tier; built.** Critical and High answer the board's weighted questions (40 in 10 domains as the board lists them), Medium and Low the portal's 12. More questions are a paid add-on, not built yet. |
 
 **Security-relevant conflicts (board stricter)**
 
@@ -575,7 +575,7 @@ Existing coverage: `QuestionnairesModule.tsx` renders `questionnaires/VendorPort
 | Link lifetime | "expires 09 Nov 2026" (demo date) vs controls list "expires in 14 days" vs appsec "72-hour invite" | n/a | link exposure window | Board-internal inconsistency; ask owner (default 14 days per this board). |
 | Idle timeout | 15 min | none | session | Adopt. |
 | Max upload | 25 MB, allow-list pdf/docx/xlsx/png/jpg | 10 MB default, broader allow-list (`UPLOAD_DEFAULT`), no vendor use | larger attack surface for uploads | Use a vendor-specific `UploadRule` (see 10.4). |
-| Question count | 12 in portal, 41 in TPRM board | 6 hard-coded | none | Ask owner which set (see 6.3). |
+| Question count | 12 in portal, 41 in TPRM board | 6 hard-coded | none | Ask owner which set (see 6.3). **Decided (owner, 2026-12-06): see 6.3; built.** |
 | Required evidence | critical "Yes" only | none | evidence quality | Adopt. |
 | Requested-by name | `ACME [CUSTOMER] Ltd` | hard-coded "ACME Ltd" | none | Parameterise (no real-looking names). |
 
@@ -639,7 +639,7 @@ Owner decision 2026-12-06: the `employee` role is shown as **Member**, the board
 | Attestation window | 14 days | |
 | Remarks review window | 10 days | |
 | Policy review cycle | 12 months (6/12/24) | |
-| Vendor reassessment | 6/12/24/36 months by tier | portal 12/24/36 |
+| Vendor reassessment | 6/12/24/36 months by tier | decided (owner, 2026-12-06): 6/12/24/36, configurable; built |
 | Reminders | 90/60/30 days (TPRM), 14 days (policies) | |
 | Dunning | retry 3/5/7; read-only day 14; notice day 45 | |
 | Log retention | 12 months online | |
@@ -716,8 +716,8 @@ Dependencies: P0 `_app` bypass blocks `/vendor-portal` and standalone `/auth`; p
 5. **Password policy:** keep composition rules (upper/lower/number/special) and the "last 5" history rule, which both boards and the portal use but ASVS 2.1.9/2.1.10 and NIST 800-63B discourage, or switch to length plus breached-password blocklist only? Also: drop the dictionary-substring blocklist (rejects passphrases containing words like "test")?
 6. **SMS:** confirm removal of the SMS backup option from `/auth` (board: not offered).
 7. **Timeouts:** what are the figures for the absolute session timeout and the invitation link expiry (boards give 24 h, 72 h, 7 d and 14 days in different places)?
-8. **Vendor tiers and cadence:** add the High tier and the 6/12/24/36-month cadence, or keep 3 tiers and 12/24/36?
-9. **Vendor question set and Low-tier short form:** which questions does the external vendor see (board shows 12 externally, 41 internally) and what is in the "short form (certifications and contract only)"?
+8. **Vendor tiers and cadence:** add the High tier and the 6/12/24/36-month cadence, or keep 3 tiers and 12/24/36? **Decided (owner, 2026-12-06):** four tiers with High, cadence 6/12/24/36 months by tier, configurable; built.
+9. **Vendor question set and Low-tier short form:** which questions does the external vendor see (board shows 12 externally, 41 internally) and what is in the "short form (certifications and contract only)"? **Decided (owner, 2026-12-06):** presets by tier: the board's weighted questions for Critical and High, the portal's 12 for Medium and Low (the short form); a company can add more as a paid add-on (not built yet); built.
 10. **Policy status vocabulary:** migrate Active to Approved and add Awaiting approval and Annual review states?
 11. **Member role:** rename "Employee" to "Member", or keep the portal name and only add the workspace?
 12. **Auditor:** should External Auditor see the company audit log (board matrix: yes; portal: no)?

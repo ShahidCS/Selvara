@@ -18,6 +18,7 @@
         "link token (only its hash is stored)",
         "link expiry (30 days)",
         "wrong-address count (3 ends the link)",
+        "the questions it was sent with, its own copy: the preset of the vendor's tier (Critical and High: the full assessment, 40 questions in 10 domains, 9 required items; Medium and Low: the short one, 12 questions, 9 required items)",
         "per question: answer (Yes, Partially, No, Not applicable), comment (2,000), evidence file",
         "version and history",
         "questions reopened for clarification and the note"
@@ -28,7 +29,7 @@
       "name": "Member questionnaire",
       "fields": [
         "id VQ-n",
-        "5 free-text questions (4 required), answers of 4,000 characters",
+        "the preset of the vendor's tier as free-text questions (Critical and High: 40; Medium and Low: 12), every one required, answers of 4,000 characters; the preset and tier it was sent with",
         "contactId (a Vendor-role member)",
         "status",
         "clarification note"
@@ -109,7 +110,7 @@
   "steps": [
     "**Admin or Owner** sends the assessment by email from the vendor's page (work address, due in 3 to 60 days) → the link is emailed; only the token's hash is stored.",
     "**Vendor Contact** opens the link → confirms the invited address (a wrong address gets the same answer and counts; three end the link) → receives a 6-digit code → enters it (10 minutes, 5 tries) → adds an authenticator app at the first sign-in (scan the key, confirm a code, save 10 recovery codes shown once) or enters its code (or a recovery code) → a session for that one questionnaire (15 minutes idle, 8 hours at most). Nothing of the questionnaire is shown before the authenticator step.",
-    "**Vendor Contact** answers the 12 questions (answer and comment), attaches evidence (pdf, docx, xlsx, png, jpg; 4 MB; content checked) → submits when every question is answered and every required Yes has evidence → answers lock (version 1) and the sender is told in-app.",
+    "**Vendor Contact** answers the questions of the vendor's tier's preset (40 or 12; answer and comment), attaches evidence (pdf, docx, xlsx, png, jpg; 4 MB; content checked) → submits when every question is answered and every required Yes has evidence → answers lock (version 1) and the sender is told in-app.",
     "**Admin or Owner** reads the answers and views or downloads evidence through the server (audited when served, WS2) → may ask for a clarification on chosen questions → a new link is emailed → the vendor changes only those questions → version 2.",
     "Member path: **Admin or Owner** sends to a member with the Vendor role → in-app notice → the **Vendor Contact** answers 5 questions in Questionnaires and submits → the Admin or Owner may reopen it with a note.",
     "**Company Admin** (Vendors › Vendor portal contacts) asks to reset the authenticator app of a contact who lost both the app and the recovery codes: the address the company sent a questionnaire to, a reason of 10+ characters, the password confirmed → the company's other admins and owners are told in-app → **a different Admin or Owner** approves in Vendor approvals (password confirmed; never the requester) → the key and every recovery code are removed in the same unit of work, every open portal session of the contact ends, the contact is emailed (no secret) → at their next sign-in they add an app again.",
@@ -262,11 +263,15 @@
     {
       "q": "What happens while the company is suspended or closing?",
       "a": "While the company is suspended (owner decision), during the 30-day export window of an approved closure, and for any company that is not Active, the link, the address check, the emailed code, the authenticator steps and every questionnaire route answer \"not available\" (403), open sessions included. Reactivating the company, or cancelling the closure, gives everything back."
+    },
+    {
+      "q": "Which questions does the vendor answer?",
+      "a": "The preset of the vendor's tier when the questionnaire is sent (Owner decision of 2026-12-06): the full assessment (40 questions in 10 domains, 9 required items) for Critical and High vendors, the short one (12 questions, 9 required items) for Medium and Low. The questionnaire keeps its own copy: a tier change affects the next questionnaire, never one in progress, and a clarification can reopen only questions of its own set. The CAIQ and SIG references are marked \"Not mapped\". A company cannot add its own questions yet (the paid add-on \"Custom vendor questions\" is a later step)."
     }
   ],
   "demoDifferences": [
     "The demonstration portal checks a real authenticator code in the browser (and shows the code an app would show, since a demo has no phone), has 25 MB uploads with a simulated type check, a CAIQ/SIG prefill stub and client-side attempt counters; production checks everything on the server, with 4 MB uploads.",
-    "The demonstration's in-workspace Vendor view answers one global questionnaire for \"ACME Ltd\"; production shows the questionnaires actually sent to the member.",
+    "The demonstration's in-workspace Vendor view answers one global questionnaire for \"ACME Ltd\" (the short preset, as for a Medium vendor), and the demonstration portal's invitation is for a Critical vendor (the full preset); production shows the questionnaires actually sent to the member.",
     "The demonstration's authenticator reset covers its one portal contact, keeps the four-eyes rules (an admin asks, a different admin or owner approves) and asks for no password confirmation."
   ],
   "actions": [

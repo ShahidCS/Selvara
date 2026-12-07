@@ -2,6 +2,7 @@
  * Seed extracted from the source with scripts/extract-source.js (src/data/trustSeed.json). Mutate in an event handler, wsLog, then bumpData(). */
 import seed from "@/data/trustSeed.json";
 import { sectionsOf, type TrustSections } from "@/lib/trustSections";
+import { presetQuestions } from "@/lib/vendorPolicy";
 
 const PRODUCTION = (process.env.NEXT_PUBLIC_API_MODE || "mock") === "http"; // production fills these from the server (services/ws.ts)
 const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
@@ -43,7 +44,11 @@ export const ANSWER_LIB: AnswerLibEntry[] = demo(seed.ANSWER_LIB, []);
 export const KB_DOCS: { id?: string; name: string; type: string; /** WS2: what the server lets this person do with the file */ can?: import("@/lib/fileAccess").FileCan }[] = demo(seed.KB_DOCS, []);
 /** Records a vendor's answer to question `i` (the source mutated VENDOR_Q on every input event). */
 export function setVendorAnswer(i: number, answer: string) { VENDOR_Q[i].a = answer; }
-export const VENDOR_Q: { q: string; a: string; required: boolean }[] = demo(seed.VENDOR_Q, []);
+/** The demonstration's vendor persona (Vendor role) answers a Medium-tier vendor's questionnaire: the short preset (owner decision of
+ *  2026-12-06: Critical and High vendors answer the full assessment, Medium and Low the short one; lib/vendorPolicy.ts). Every question needs
+ *  an answer, as on the server. Production fills the questionnaires sent to the member from the server (services/ws.ts g4Meta.assigned). */
+export const DEMO_VENDOR_Q_TIER = "Medium";
+export const VENDOR_Q: { id: string; q: string; a: string; required: boolean }[] = demo(presetQuestions(DEMO_VENDOR_Q_TIER).map((x) => ({ id: x.id, q: x.text, a: "", required: true })), []);
 
 export const INCIDENT: { active: boolean; started: string | null; startedBy?: string; closedBy?: string; summary?: string; deadline?: string; overdue?: boolean } = { active: false, started: null };
 export const STANDARD_TERMS: { term: string; val: string }[] = demo(seed.STANDARD_TERMS, []);

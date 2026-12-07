@@ -31,10 +31,13 @@
    - Everything the vendor does is written to the company's audit log, attributed to the vendor contact (masked address). GAP-056 (owner's
      decision): that includes each opening of the questionnaire (vendor.portal.viewed) and each draft save that changed an answer or comment
      (vendor.portal.draft_saved), recorded with the question ids only, never the answers or comments. A wrong emailed code is counted
-     (server/visitor.ts, 5 tries a code), not recorded. */
+     (server/visitor.ts, 5 tries a code), not recorded.
+   - The questions (owner decision of 2026-12-06): each questionnaire keeps its own copy of the questions it was sent with (`questions`), the
+     preset of the vendor's tier at that time (lib/vendorPolicy.ts: Critical and High the full assessment, Medium and Low the short one); a
+     later tier change never touches a questionnaire already sent. One sent before this release has none and answers the short set. */
 import { scalarText } from "@/server/text";
 import { createHash, randomBytes } from "node:crypto";
-import questions from "@/data/vendorQuestions.json";
+import { FULL_QUESTIONS, SHORT_QUESTIONS, type VendorPreset, type VendorQuestion } from "@/lib/vendorPolicy";
 import type { Req, Res } from "./core";
 import { mailConfigured, maskEmail, sendMail } from "./mail";
 import type { Deps } from "./types";
@@ -52,14 +55,20 @@ import { companyStopped, NOT_AVAILABLE } from "./closing";
 import { FILE_AS, type FileAs } from "@/lib/fileAccess";
 import { serveFile } from "./files/serve";
 
-export interface PortalQuestion { domain: string; id: string; text: string; critical: boolean; evidence: string }
-export const PORTAL_QUESTIONS = (questions as { questions: PortalQuestion[] }).questions;
+export type PortalQuestion = VendorQuestion;
+/** The questions of a questionnaire sent before the question set presets: the short set. */
+export const PORTAL_QUESTIONS: readonly PortalQuestion[] = SHORT_QUESTIONS;
+/** Every question id of any set, for a first check before the questionnaire is read (the questionnaire's own list decides). */
+const ANY_QID = new Set([...FULL_QUESTIONS, ...SHORT_QUESTIONS].map((q) => q.id));
 export type PortalAnswer = "" | "Y" | "P" | "N" | "NA";
 export interface PortalItem { answer: PortalAnswer; comment: string; file?: { name: string; path: string; at: number; /** WS5 */ size?: number; sha256?: string; scan?: ScanRecord } }
 export interface Portal {
   email: string; tokenHash: string; expiresAt: number; due: string; fails: number; dead: boolean; /** the link cannot start a new sign-in after a submission */ linkUsed?: boolean;
   items: Record<string, PortalItem>; version: number; clarify: string[]; clarifyNote?: string; base?: Record<string, PortalItem>; history: { version: number; at: number }[];
+  /** the questions it was sent with (its own copy) and their preset; missing on one sent before the presets (the short set) */ questions?: PortalQuestion[]; preset?: VendorPreset;
 }
+/** The questions a portal questionnaire answers: its own copy, else (sent before the presets) the short set. */
+export const questionsOf = (p: Pick<Portal, "questions">): readonly PortalQuestion[] => (Array.isArray(p.questions) && p.questions.length ? p.questions : PORTAL_QUESTIONS);
 export type PortalQuestionnaire = VendorQuestionnaire & { portal?: Portal };
 const ANSWERS: PortalAnswer[] = ["Y", "P", "N", "NA"];
 const LABEL: Record<string, string> = { Y: "Yes", P: "Partially", N: "No", NA: "Not applicable" };
@@ -72,16 +81,19 @@ export const portalLink = (d: Deps, token: string) => `${d.site.origin}/vendor-p
 const NO_MAIL = "This portal needs email, which is not set up yet. Ask your contact at the company to send the questionnaire again later.";
 const DEAD = "This link no longer works. Ask your contact at the company to send a new one.";
 
-/** A new portal invitation on a questionnaire record (company side): the token is returned once, to be emailed. */
-export function newPortal(email: string, due: string, now: number): { portal: Portal; token: string } {
+/** A new portal invitation on a questionnaire record (company side): the token is returned once, to be emailed. `qs`: the questions it is
+ *  sent with (a new questionnaire: its tier's preset; a new link for one already sent only takes the token and expiry from it). */
+export function newPortal(email: string, due: string, now: number, qs: readonly PortalQuestion[] = PORTAL_QUESTIONS, preset?: VendorPreset): { portal: Portal; token: string } {
   const token = randomBytes(32).toString("base64url");
-  return { token, portal: { email, tokenHash: h(token), expiresAt: now + LINK_DAYS * DAY, due, fails: 0, dead: false, items: Object.fromEntries(PORTAL_QUESTIONS.map((q) => [q.id, { answer: "", comment: "" }])), version: 0, clarify: [], history: [] } };
+  return { token, portal: { email, tokenHash: h(token), expiresAt: now + LINK_DAYS * DAY, due, fails: 0, dead: false, items: Object.fromEntries(qs.map((q) => [q.id, { answer: "", comment: "" }])), version: 0, clarify: [], history: [],
+    questions: qs.map((q) => ({ ...q })), ...(preset ? { preset } : {}) } };
 }
 /** The answers as text, for the company's existing questionnaire views. */
-export const portalAnswers = (p: Portal) => PORTAL_QUESTIONS.map((q) => { const i = p.items[q.id]; return i?.answer ? `${LABEL[i.answer]}${i.comment ? `: ${i.comment}` : ""}${i.file ? ` [evidence: ${i.file.name}]` : ""}` : ""; });
+export const portalAnswers = (p: Portal) => questionsOf(p).map((q) => { const i = p.items[q.id]; return i?.answer ? `${LABEL[i.answer]}${i.comment ? `: ${i.comment}` : ""}${i.file ? ` [evidence: ${i.file.name}]` : ""}` : ""; });
 export const portalReadiness = (p: Portal) => {
-  const unanswered = PORTAL_QUESTIONS.filter((q) => !p.items[q.id]?.answer).length;
-  const noEvidence = PORTAL_QUESTIONS.filter((q) => q.critical && p.items[q.id]?.answer === "Y" && !p.items[q.id]?.file).length;
+  const qs = questionsOf(p);
+  const unanswered = qs.filter((q) => !p.items[q.id]?.answer).length;
+  const noEvidence = qs.filter((q) => q.critical && p.items[q.id]?.answer === "Y" && !p.items[q.id]?.file).length;
   const clar = p.clarify.filter((id) => { const now = p.items[id]; const was = p.base?.[id]; return !now?.comment || now.comment === was?.comment || (now.answer === "Y" && (!now.file || now.file.path === was?.file?.path)); }).length;
   return { unanswered, noEvidence, clar, ready: !unanswered && !noEvidence && !clar };
 };
@@ -286,7 +298,7 @@ const signedIn = (fn: (d: Deps, r: Req, v: V) => Promise<Res>) => guard(async (d
 });
 const view = (rec: Rec<PortalQuestionnaire>, p: Portal) => ({
   id: rec.id, customer: rec.data.customer, vendor: rec.data.vendor, due: p.due, status: rec.data.status, version: p.version, clarify: p.clarify, clarifyNote: rec.data.status === "Reopened" ? p.clarifyNote ?? rec.data.note ?? "" : "",
-  questions: PORTAL_QUESTIONS, items: Object.fromEntries(Object.entries(p.items).map(([k, i]) => [k, { answer: i.answer, comment: i.comment, file: i.file ? { name: i.file.name } : null }])), readiness: portalReadiness(p),
+  questions: questionsOf(p), preset: p.preset ?? "short", items: Object.fromEntries(Object.entries(p.items).map(([k, i]) => [k, { answer: i.answer, comment: i.comment, file: i.file ? { name: i.file.name } : null }])), readiness: portalReadiness(p),
 });
 /** GAP-056: a list of question ids for an audit entry (never the answers or comments), at most 20 named. */
 export const idList = (ids: string[]) => (ids.length > 20 ? `${ids.slice(0, 20).join(", ")} and ${ids.length - 20} more` : ids.join(", "));
@@ -299,7 +311,7 @@ const get = signedIn(async (d, r, v) => {
   return out ? ok(out) : err(404, DEAD);
 });
 /** What the vendor may change now: everything before the first submission, only the questions reopened for clarification afterwards. */
-const editable = (rec: Rec<PortalQuestionnaire>, p: Portal) => (rec.data.status === "Sent" ? PORTAL_QUESTIONS.map((q) => q.id) : rec.data.status === "Reopened" ? p.clarify : []);
+const editable = (rec: Rec<PortalQuestionnaire>, p: Portal) => (rec.data.status === "Sent" ? questionsOf(p).map((q) => q.id) : rec.data.status === "Reopened" ? p.clarify : []);
 const draft = signedIn(async (d, r, v) => {
   const items = (r.body.items ?? {}) as Record<string, { answer?: unknown; comment?: unknown }>;
   const out = await withQ(d, v.tenantId, v.subject, visitorActor(v.tenantId, v.email, r.ip), async (t, rec, p) => {
@@ -321,7 +333,7 @@ const draft = signedIn(async (d, r, v) => {
 });
 const upload = signedIn(async (d, r, v) => {
   if (!d.files.configured) return err(409, "File uploads are not set up yet. Describe the evidence in the comment instead.");
-  const qid = s(r.path[2], 10); if (!PORTAL_QUESTIONS.some((q) => q.id === qid)) return err(404, "Question not found.");
+  const qid = s(r.path[2], 10); if (!ANY_QID.has(qid)) return err(404, "Question not found.");
   if (!(await under(d, `vupload-${v.tenantId}`, h(v.email).slice(0, 32), 60))) return err(429, "Too many files in the last hour. Please wait, then try again.");
   // WS5: the platform's upload check for the vendor portal surface (documents, spreadsheets, presentations and email; no pictures). A
   // refusal is recorded in the customer's audit log, attributed to the vendor contact, and answered 422 (also a security event, core.ts).
@@ -345,7 +357,7 @@ const upload = signedIn(async (d, r, v) => {
  *  before submission is gone). At most 120 opens an hour per contact. Each view and download is audited, attributed to the contact. */
 const ownFile = signedIn(async (d, r, v) => {
   const as = r.path[3] as FileAs; if (!FILE_AS.includes(as)) return err(404, "Not found.");
-  const qid = s(r.path[2], 10); if (!PORTAL_QUESTIONS.some((q) => q.id === qid)) return err(404, "Question not found.");
+  const qid = s(r.path[2], 10); if (!ANY_QID.has(qid)) return err(404, "Question not found.");
   if (!(await under(d, `vopen-${v.tenantId}`, h(v.email).slice(0, 32), 120))) return err(429, "Too many files opened in the last hour. Please wait, then try again.");
   const out = await withQ(d, v.tenantId, v.subject, visitorActor(v.tenantId, v.email, r.ip), async (t, rec, p) => {
     if (!live(p, t.now) || p.email !== v.email) return null;
