@@ -1,7 +1,10 @@
 import { inAuditorScope } from "@/services/audits";
 import { API_ON } from "@/lib/rbac";
 import { useEffect } from "react";
-import { Chip, Empty, Icon, Page, Ring, Stepper, StatusChip, Table, Timeline, When, type TimelineItem } from "@/components/ui";
+import { Chip, Empty, Icon, Page, Ring, Stepper, Table, Timeline, When, type TimelineItem } from "@/components/ui";
+import { workStatusOf } from "@/lib/policyStatus";
+import { policyWindowText, requestWindowH } from "@/lib/rulesWs";
+import { PolicyStatusChip } from "./PolicyStatusChip";
 import { useLayer } from "@/hooks/useLayer";
 import { ackOf } from "@/lib/me";
 import { useApp, useData } from "@/lib/store";
@@ -33,7 +36,7 @@ export function PolicyDetail({ id }: { id: string }) {
   svc.polInit(p);
   const me = getActor(); const manager = me.base === "admin" || me.base === "owner";
   const live = svc.liveVersion(p), work = svc.workVersion(p);
-  const state = svc.policyState(p);
+  const state = svc.policyState(p); const workState = workStatusOf(work);
   const open = svc.openExceptions(p);
   const request = reviewRequestOf(work); // owner decision 2026-12-06 (item 7): the review's request in the approvals queue
   const remind = async () => { try { const out = await svc.remindOutstanding(id); L.toast("Reminder sent to " + out + " people"); } catch (e) { L.toast(uiMessage(e), false); } };
@@ -65,7 +68,7 @@ export function PolicyDetail({ id }: { id: string }) {
   }));
 
   return (
-    <Page title={p.name} sub={`${p.id}${live ? `, published v${live.ver}` : ", not published yet"}`} back={back} acts={<StatusChip s={state} />}>
+    <Page title={p.name} sub={`${p.id}${live ? `, published v${live.ver}` : ", not published yet"}`} back={back} acts={<PolicyStatusChip s={state} />}>
       <RecordTabs kind="policy" id={id} stamps={stampsOf("policy", p, API_ON)}>
       <div className="scroll rec-scroll">
         {open.map((x: svc.PolicyException) => {
@@ -93,11 +96,11 @@ export function PolicyDetail({ id }: { id: string }) {
             <div className="card"><div className="c-head"><h2>Details</h2></div><div className="c-body">
               <dl className="meta-grid">
                 <dt>Published version</dt><dd>{live ? `v${live.ver}${live.emergency ? " (emergency)" : ""}, ${live.effective ? `effective ${live.effective}` : "effective date not recorded"}` : "None yet"}</dd>
-                <dt>Working version</dt><dd>{work ? <>v{work.ver} <Chip cls={VER_TONE[work.status]} icon={VER_ICON[work.status]}>{work.status}</Chip></> : "None"}</dd>
+                <dt>Working version</dt><dd>{work ? <>v{work.ver} {workState ? <PolicyStatusChip s={workState} /> : <Chip cls={VER_TONE[work.status]} icon={VER_ICON[work.status]}>{work.status}</Chip>}</> : "None"}</dd>
                 <dt>Owner (creator)</dt><dd>{p.owner}</dd>
                 <dt>Named approver</dt><dd>{work?.approver ? `${work.approver} (${work.approverRole})` : "Not named"}</dd>
                 {work?.status === "In review" ? <><dt>Approval request</dt><dd>{request
-                  ? <>{request.id}, {request.status === "Pending" ? <>decide by <When at={request.expiresAt} /></> : request.status.toLowerCase()}</>
+                  ? <>{request.id}, {request.status === "Pending" ? <>lapses <When at={request.expiresAt} /> ({policyWindowText(requestWindowH(request))} to decide; if not decided by then, the version returns to draft)</> : request.status.toLowerCase()}</>
                   : work.requestId ? "Not available to your role" : "None: submitted before approvals used the queue, so it does not expire"}</dd></> : null}
                 <dt>Next review</dt><dd>{p.review}</dd>
               </dl>

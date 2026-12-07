@@ -4,6 +4,46 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Policies: a configurable approval window, and the spec boards' status names
+
+Owner decisions of 2026-12-06 (evening). **A**: the time a policy's named approver has to decide is a company setting. **F**: policy statuses use the spec boards' names. The server and the demonstration build apply the same rules and messages.
+
+**No migration.** The window is a `company-settings` record in `ws_records`, as the company time zone is. Records stored as "Active" are read as Approved and are not rewritten. No dependency change.
+
+- **Policy approval window (A).** Team & Rules has a new **Policy approvals** tab (`/ws/team/policies`, both builds).
+  - It sets how long a version's request in the approvals queue stays open before the version returns to draft. The default is **24 hours**; allowed values are whole hours from 24 to 336. The screen offers 24 h, 48 h, 72 h, 7 days and 14 days.
+  - Only a Company Admin reads or changes it; anyone else is refused with 403.
+  - A shorter window applies at once.
+  - A longer window needs a reason of at least 10 characters. It becomes a four-eyes request (`policy.window.lengthen`, 72 hours) that a different Company Admin approves or rejects with a reason; the requester never decides it and may withdraw it. Only one request can be open at a time, and asking is refused when there is no other Company Admin. In production the request is also the other admins' item in My Work, which opens the tab.
+  - A change applies to requests opened from then on: an open request keeps its expiry, which is stored on the request (payload `windowH`). Each lapse and its refusal name the window the request was opened with, for example "not decided within 72 hours".
+  - The policy page's **Approval request** row says when the request lapses.
+  - The change is audited as `policy.settings.window.changed`, with the value before and after (changes `policyApprovalWindowH`). The request is audited when made, approved, rejected, withdrawn or expired (`approval.policy.window.lengthen.*`, `policy.window.lengthen.applied`).
+  - New routes: `GET` and `POST /api/ws/policy-settings`. Decisions use the shared `POST /api/ws/four-eyes/:id/:decision`.
+- **Status names (F).** Policies show **Draft, In review, Awaiting approval, Approved, Review due, Overdue**, each with its own icon and label. This changes vocabulary and display only; every rule is unchanged.
+  - **Awaiting approval:** the working version waits in the approvals queue (it has an open `policy.approve` request).
+  - **In review:** a version in review without a request, either submitted before the queue or sent back to review after its text changed.
+  - **Approved:** replaces Active. It covers a policy in force, and a policy whose approved version waits to be published with nothing in force; the register then adds "vX approved, not yet published".
+  - **Review due and Overdue:** derived for a policy in force from the next review date (within 30 days, or past it). They are never stored.
+  - **Where the names apply:** the register's tabs (all six, in lifecycle order), its KPI tiles (Approved, Awaiting approval, Review due, Overdue), the policy page, the CSV export, My Work's published policies, `GET ws/data/policies`, the v1 API, the Policies tour (version 2) and the assistant's summary.
+  - **Stored values:** new writes say Approved or Awaiting approval, and a stored "Active" reads as Approved. `seed.json` now says Approved.
+- **Code:**
+  - Server: `src/server/ws/policyWindow.ts` (new), `src/server/ws/policies.ts` (`openReview` uses the window; `lapseReviews` returns each lapsed policy's window; the status is written and read in the new names), `src/server/ws/apikeys.ts`, `src/server/ws/insight.ts`, `src/server/ws/routes.ts`.
+  - Shared rules: `src/lib/policyStatus.ts` (new) and `src/lib/rulesWs.ts` (`POLICY_WINDOW_*`, `policyWindowText`, `requestWindowH`, `policyReviewExpired(h)`, `SERVER_KINDS`).
+  - Demonstration and screens: `src/services/policyWindow.ts` (new), `src/services/sodApprovals.ts`, `src/lib/policyApprovals.ts`, `src/lib/exportDatasets.ts`, `src/lib/me.ts`, `src/services/policyReading.ts`, `src/features/policies/*` (with the new `PolicyStatusChip.tsx`), `src/features/team/PolicyWindow.tsx` (new), `TeamModule.tsx` and `ApiTeam.tsx`.
+- **Docs (drafts for compliance review):**
+  - SOD_MATRIX: section 2 (a new Team row for the window; the Policy row) and section 5 (the lifecycle, the expiry row and the status names).
+  - CONTROLS ACC-37.
+  - The policies and team checklists.
+  - The policies and team RBAC module files, with the regenerated matrix, source map, gap report and workflow pages.
+- **Tests:**
+  - New unit tests:
+    - `policy-window.test.ts` (9, through `handle`): the default; refusals for the owner and employee; the allowed range and refused values; a longer window waiting for a second admin, one request at a time, the requester and an owner refused; rejection and withdrawal; no second admin; a shorter window at once; an open request keeping its expiry while a new one uses the new window, each lapsing after its own window; the statuses written and read, including a stored "Active" and a legacy In review.
+    - `policy-window-demo.test.ts` (11): the same in the demonstration, plus the derived Review due and Overdue, filters and counts, and the export.
+  - Updated unit tests: `policy-approvals-queue*.test.ts` and `ws-group2.test.ts`.
+  - End-to-end specs, type-checked but not run here:
+    - New: `e2e/api/policy-window.api.spec.ts`. An admin asks for a longer window; a second admin approves it in the tab; a new request uses the longer window and the register shows Awaiting approval; the admin then shortens it at once.
+    - Updated: `e2e/registers.spec.ts` (the six status tabs, no Active) and `e2e/api/policy-approvals-queue.api.spec.ts` ("lapses").
+
 ### Vendors: four tiers, a reassessment cadence by tier, the number of people a Critical onboarding takes, and question sets by tier
 
 Owner decisions of 2026-12-06 (items 12 and 2, and the question set). **No migration** (schema stays 33). No dependency change. The server and the demonstration build apply the same rules.

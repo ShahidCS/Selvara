@@ -71,6 +71,15 @@
         "revoked_ms and revoked_by"
       ],
       "ownedBy": "the granting company admin (granted_by)"
+    },
+    {
+      "name": "Policy approval window (company-settings record policy-approval-window; owner decision 2026-12-06, evening)",
+      "fields": [
+        "hours (whole hours from 24 to 336; 24 when never set)",
+        "changed by",
+        "changed at"
+      ],
+      "ownedBy": "the company; changed by a Company Admin (a longer window only through a policy.window.lengthen request a second Company Admin approves, 72 hours)"
     }
   ],
   "states": [
@@ -210,6 +219,7 @@
     "One approval completes a request; a rejection ends it (ask again); requests expire after 72 hours. The approved change is re-checked when applied: a role or setting that changed meanwhile rolls the vote back (409).",
     "Any change that gives or takes away admin or owner needs a second admin (not the requester, not the member), since v0.4.6. Before, a demotion applied at once, and the demoted person could then be offboarded by one admin (GAP-063, fixed).",
     "Only the requester withdraws a pending request.",
+    "Policy approval window (owner decision 2026-12-06, evening): only a Company Admin changes it; a shorter window applies at once; a longer one is a four-eyes request (policy.window.lengthen) a different Company Admin approves with a reason, never the requester, one at a time, refused when no other Company Admin exists.",
     "Lowering the number of people a Critical vendor's onboarding takes (vendor.settings.critical-approvers, owner decision of 2026-12-06): a different Company Admin approves, never the requester; a reason of 10+ characters; 72 hours; one pending at a time; refused when no other Company Admin exists. A Critical request already open keeps the number it started with. Raising it and changing the reassessment cadence apply at once and are audited.",
     "Billing admin (owner decision 2026-12-06): granting it, by invitation or by role change, needs a second, different Company Admin (the requester and the member never approve; an owner, analyst or Billing admin cannot open Team). Taking it away follows the role given: to admin or owner with a second admin, to any other role at once. A Billing admin approves nothing, anywhere."
   ],
@@ -307,6 +317,11 @@
       "event": "member.invitation.expired",
       "when": "an invitation past its 72 hours, when Team & Rules reads the requests or invitations (production)",
       "fields": "actor System (no actor id, address system), email, role, invitation id"
+    },
+    {
+      "event": "policy.settings.window.changed",
+      "when": "a company admin shortens the policy approval window, or a second company admin approves a longer one (Team & Rules > Policy approvals)",
+      "fields": "actor, time, the window before and after (for example 24 hours to 7 days) as changes (policyApprovalWindowH), who asked and approved and the reason, category Policy; the request is approval.policy.window.lengthen.requested / approved / rejected / withdrawn / expired"
     },
     {
       "event": "vendor.settings.cadence.changed",
@@ -409,7 +424,8 @@
     "The credential-policy minimum length is demonstration-only; the production server has no route for it. Trusted office networks (team-network four-eyes) work in both: the demonstration lists them under Review cycles & SLAs, production under Sign-in protection, per company (migration 0029).",
     "Demo invitations create no token and send no email; production emails a single-use hashed link.",
     "The demo Data retention tab only previews what is past its period; production stores periods and holds per company and the purge job applies them.",
-    "The demo member table shows an MFA chip from seed data; production shows no MFA column in Team (People shows real MFA status)."
+    "The demo member table shows an MFA chip from seed data; production shows no MFA column in Team (People shows real MFA status).",
+    "The demonstration keeps the policy approval window in the browser tab (back to 24 hours on reload) and checks for another company admin in its synthetic people list."
   ],
   "actions": [
     {
@@ -1670,6 +1686,65 @@
           "file": "front-end/src/server/ws/exportFlags.ts",
           "find": "invalid(\"A request to lift this block is already waiting.\")",
           "what": "one waiting request per block"
+        }
+      ]
+    },
+    {
+      "action": "Set the policy approval window (Policy approvals)",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "super": "Platform staff are refused by every workspace route (no company in the session).",
+        "support": "Platform staff are refused by every workspace route (no company in the session).",
+        "admin": "Whole hours from 24 to 336 (the screen offers 24 h, 48 h, 72 h, 7 days, 14 days). A shorter window applies at once; a longer one needs a reason and a different company admin's approval (policy.window.lengthen, 72 hours), never the requester's, one request at a time. Applies to policy approval requests opened from then on.",
+        "owner": "Refused (403): only a company admin reads or changes it."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/policyWindow.ts",
+          "find": "return { \"GET ws/policy-settings\": get, \"POST ws/policy-settings\": set };",
+          "what": "the setting (company admins only)"
+        },
+        {
+          "file": "front-end/src/server/ws/policyWindow.ts",
+          "find": "const me = c.actor; refuse(me.role === \"admin\" ? null : POLICY_WINDOW_ADMIN_ONLY);",
+          "what": "deny by default: a company admin only"
+        },
+        {
+          "file": "front-end/src/server/ws/policyWindow.ts",
+          "find": "const to = r.body.hours; const bad = policyWindowBlock(to); if (bad) invalid(bad);",
+          "what": "whole hours from 24 to 336"
+        },
+        {
+          "file": "front-end/src/server/ws/policyWindow.ts",
+          "find": "if (hours < from) { // stricter: at once",
+          "what": "a shorter window at once"
+        },
+        {
+          "file": "front-end/src/server/ws/policyWindow.ts",
+          "find": "registerFourEyes(POLICY_WINDOW_KIND, {",
+          "what": "a longer window through the four-eyes engine"
+        },
+        {
+          "file": "front-end/src/server/ws/policyWindow.ts",
+          "find": "needs: 1, approverRoles: [\"admin\"], forbid: [], ttlMs: POLICY_WINDOW_REQUEST_TTL_H * 3600_000 });",
+          "what": "a second company admin, never the requester"
+        },
+        {
+          "file": "front-end/src/server/ws/policyWindow.ts",
+          "find": "await t.audit(\"policy.settings.window.changed\",",
+          "what": "audited with the value before and after"
         }
       ]
     },

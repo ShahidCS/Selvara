@@ -23,8 +23,9 @@ import { InviteFormPage } from "./InviteFormPage";
 import { SettingsTab } from "./SettingsTab";
 import { ExportPermissions } from "./ExportPermissions";
 import { VendorRules } from "./VendorRules";
+import { PolicyWindow } from "./PolicyWindow";
 
-const VIEWS: [string, string][] = [["members", "Members"], ["settings", "Review cycles & SLAs"], ["gates", "Approvers & baseline"], ["perms", "Permissions"], ["exports", "Export permissions"], ["vendors", "Vendor rules"], ["rules", "Automation rules"], ["retention", "Data retention"]];
+const VIEWS: [string, string][] = [["members", "Members"], ["settings", "Review cycles & SLAs"], ["gates", "Approvers & baseline"], ["perms", "Permissions"], ["exports", "Export permissions"], ["vendors", "Vendor rules"], ["policies", "Policy approvals"], ["rules", "Automation rules"], ["retention", "Data retention"]];
 
 /** `/ws/team` shows the tab selected here (`/ws/team/<tab>` opens that tab); `/ws/team/invite` is a form page. */
 export default function TeamModule() {
@@ -96,7 +97,7 @@ function TeamTabs() {
               filters={[{ key: "role", label: "Workspace role", options: Array.from(new Set(DATA.people.slice(0, 8).map((p: Member) => memberRole(p)))), get: (p: Member) => memberRole(p) }]}
               onOpen={(p) => openPerson(p.id)} />
             </>
-          ) : view === "exports" ? <ExportPermissions manage={manage} /> : view === "vendors" ? <VendorRules manage={manage} /> : view === "rules" ? <><PendingApprovals kinds={["team-rule"]} title="Pending approvals (rules)" subjectLabel="Rule" /><RulesTab manage={manage} /></> : view === "retention" ? <><PendingApprovals kinds={["team-retention", "team-hold"]} title="Pending approvals (retention and holds)" subjectLabel="Records" /><RetentionTab manage={manage} /></> : view === "settings" ? <SettingsTab manage={manage} /> : view === "gates" ? (
+          ) : view === "exports" ? <ExportPermissions manage={manage} /> : view === "vendors" ? <VendorRules manage={manage} /> : view === "policies" ? <PolicyWindow manage={manage} /> : view === "rules" ? <><PendingApprovals kinds={["team-rule"]} title="Pending approvals (rules)" subjectLabel="Rule" /><RulesTab manage={manage} /></> : view === "retention" ? <><PendingApprovals kinds={["team-retention", "team-hold"]} title="Pending approvals (retention and holds)" subjectLabel="Records" /><RetentionTab manage={manage} /></> : view === "settings" ? <SettingsTab manage={manage} /> : view === "gates" ? (
             <div className="fields-cap">
               <div className="sectitle" style={{ marginTop: 0 }}>Procurement gate approvers</div>
               <Table cols={[{ t: "Approver" }, { t: "" }]}>

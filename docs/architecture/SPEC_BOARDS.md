@@ -112,7 +112,7 @@ Existing coverage: `/ws/policies`, `PoliciesModule.tsx`, `policies/PolicyLayers.
 |---|---|---|---|---|
 | Who may edit a policy | creator only; company admin cannot edit | any role that can open the module (no gate; `docs/guides/checklist/policies.md` OQ 1) | **segregation of duties** | See security-relevant table. |
 | Who may approve | named approver only; self-approval impossible only if approver differs from owner (board does not forbid owner = approver; sample data always differs) | any user, including the submitter (OQ 2) | SoD | Adopt named-approver rule; add owner != approver check (board silent, **ambiguous**). |
-| Status vocabulary | Draft / In review / Awaiting approval / Approved / Review due / Overdue | Draft / In review / Active | none | Owner decides; mapping "Active" = "Approved" needs a data migration of `seed.json`. |
+| Status vocabulary | Draft / In review / Awaiting approval / Approved / Review due / Overdue | Adopted (owner decision F, 2026-12-06): the board's six names (`front-end/src/lib/policyStatus.ts`); "Active" reads as Approved, `seed.json` updated, no SQL migration | none | Done. |
 | Version numbering | `bumpMinor` ("2.1" to "2.2") when editing an approved policy; "0.1" on upload | "N.0" on publish, "+0.1 draft" strings (`parseFloat`, OQ 3) | none | Adopt board's explicit minor-bump; fixes the `NaN draft` open question. |
 | Review cycle default | 12 months | free text "Not started" / date strings | none | Adopt numeric setting (2.G10). |
 | Remark review window | default 10 days (company setting) | not modelled | none | Adopt as setting. |

@@ -6,6 +6,7 @@ import { DATA } from "@/lib/data";
 import { roleOf } from "@/lib/rbac";
 import { randInt } from "@/lib/security";
 import type { PolicyFeedback } from "@/lib/policyReading";
+import { isPolicyInForce, policyBaseStatus } from "@/lib/policyStatus";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export interface Ack { at: string; ver: string; /** WS6: the content hash acknowledged (none: seeded, or recorded before WS6) */ hash?: string }
@@ -28,8 +29,9 @@ export const feedbackStore = (): PolicyFeedback[] => FEEDBACK;
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 export const fmtDay = (d = new Date()) => `${String(d.getDate()).padStart(2, "0")} ${MON[d.getMonth()]} ${d.getFullYear()}`;
 
-/** Published = approved and Active. Read-only view of the policy register. */
-export const publishedPolicies = () => DATA.policies.filter((p: any) => p.status === "Active");
+/** Published = a version in force: status Approved ("Active" before the spec boards' names, read as Approved; lib/policyStatus.ts). Read-only
+ *  view of the policy register. */
+export const publishedPolicies = () => DATA.policies.filter((p: any) => isPolicyInForce(p));
 /** The published text of a policy: its published version's body, else the register's copy (what production sends a member without the Policies module). */
 export const publishedText = (id: string): string => {
   const p: any = DATA.policies.find((x: any) => x.id === id);
@@ -64,7 +66,7 @@ export function tasksFor(roleId: string, user: string = roleOf(roleId).person): 
   if (PRODUCTION) return []; // WS9: production lists the person's tasks from GET ws/data/actionable (lib/approvalsWaiting.ts actionableFor)
   const all = seed.tasks as Record<string, MeTask[]>;
   /* a review task is open while its policy waits for review (as production lists them); once the policy is approved or returned it drops off */
-  const seeded = (all[roleId] || []).filter((t) => t.kind !== "Review" || DATA.policies.some((x: any) => x.id === t.policyId && x.status === "In review")).map((t) => {
+  const seeded = (all[roleId] || []).filter((t) => t.kind !== "Review" || DATA.policies.some((x: any) => x.id === t.policyId && ["In review", "Awaiting approval"].includes(policyBaseStatus(x)))).map((t) => {
     const p = t.policyId ? DATA.policies.find((x: any) => x.id === t.policyId) : null;
     return p && t.kind !== "Review" ? { ...t, title: p.name } : t; // seeded titles are kept; ack titles follow the register name
   });

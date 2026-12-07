@@ -15,19 +15,26 @@
    GAP-020: a Company Admin may name another approver for an Approved version waiting to be published, with a reason (never themselves, an
    author or last editor, the owner or the submitter); the approval itself stays as given.
    Owner decision 2026-12-06 (item 7): policy approvals go through the approvals queue. Submitting a version opens one `policy.approve`
-   request addressed to the named approver, with the queue's standard expiry (POLICY_APPROVE_TTL_H); it is the approver's item in the one
+   request addressed to the named approver, expiring after the policy approval window (see below); it is the approver's item in the one
    inbox (My Work, GET ws/data/actionable). Approving, rejecting and requesting changes run the queue's checks on it (not the requester, not a
    forbidden person, an approver role, not expired, one vote; the database's vote guard on an approval) on top of every rule above, and the
    version record keeps the outcome as before. Renaming the approver, a withdrawal, an emergency publication or offboarding that returns the
    version to draft close the open request with a recorded reason (one open request per version); a request that runs out returns the
    version to draft (lapseReviews). A version in review without a request (submitted before this change, or sent back to review by WS6's
    publication check) is decided on its record with the policy rules alone, as before. Publication stays on the version record (its effective
-   date may be up to 90 days ahead, beyond any queue expiry). */
+   date may be up to 90 days ahead, beyond any queue expiry).
+   Owner decision 2026-12-06 (evening): the request's expiry is the company's policy approval window (policyWindow.ts; 24 hours unless a
+   company admin chose up to 14 days), read when the request is opened and stored on it: a later change of the setting does not move it. An
+   expiry's messages name the window the request was opened with. Status names follow the spec boards (lib/policyStatus.ts): the stored
+   top-level status says Approved for a policy in force ("Active" before, read as Approved) and Awaiting approval while the working version's
+   request is open in the approvals queue; Review due and Overdue are derived from the review date, never stored. */
 import {
-  POLICY_APPROVE_KIND, POLICY_APPROVE_TTL_H, POLICY_CYCLES, POLICY_EMERGENCY_DAYS, POLICY_REVIEW_EXPIRED, addBusinessDaysIso, addMonthsIso, bumpMinor, endOfLocalDay, isoDayOf,
+  POLICY_APPROVE_KIND, POLICY_CYCLES, POLICY_EMERGENCY_DAYS, addBusinessDaysIso, addMonthsIso, bumpMinor, endOfLocalDay, isoDayOf,
   policyApproveBlock, policyApproveTitle, policyApproverBlock, policyDecideExceptionBlock, policyEditBlock, policyEffectiveBlock, policyEmergencyBlock, policyPublishBlock,
-  policyReviewExpiredText, policySubmitBlock, roleBlock, textBlock,
+  policyReviewExpired, policyReviewExpiredText, policySubmitBlock, requestWindowH, roleBlock, textBlock,
 } from "@/lib/rulesWs";
+import { policyBaseStatus } from "@/lib/policyStatus";
+import { policyWindowIn } from "./policyWindow";
 import { approvalBlock, reasonBlock } from "@/lib/rules";
 import { unwindEmergency, unwoundText } from "@/lib/policyEmergency";
 import type { Deps } from "../types";
@@ -70,10 +77,13 @@ export const live = (p: Policy) => p.versions.find((v) => v.status === "Publishe
 const work = (p: Policy) => p.versions.find((v) => WORKING.includes(v.status));
 const editorIds = (v: Version) => new Set([v.authorId, v.lastEditorId, ...v.editorIds]);
 const DAY_FMT = (iso: string) => new Date(iso + "T00:00:00Z").toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
+/** The top-level fields other readers use (the v1 API, exports): the live version's, else the working one's. The status in the spec boards'
+ *  words (lib/policyStatus.ts): Approved when in force (written "Active" before; read as Approved), Awaiting approval while the working
+ *  version's request is open in the approvals queue. */
 function syncTop(p: Policy) {
   const l = live(p), w = work(p);
-  if (l) { p.status = "Active"; p.ver = l.ver; p.name = l.name; }
-  else if (w) { p.status = w.status; p.ver = w.status === "Draft" ? w.ver + " draft" : w.ver; p.name = w.name; }
+  if (l) { p.status = "Approved"; p.ver = l.ver; p.name = l.name; }
+  else if (w) { p.status = policyBaseStatus(p); p.ver = w.status === "Draft" ? w.ver + " draft" : w.ver; p.name = w.name; }
 }
 /** WS7: events keep their UTC instant (older entries keep the day they were stored with; the screens show those as dates). */
 const log = (t: WsTx, p: Policy, ver: string, action: string, reason = "") => { p.changeLog.push({ at: isoUtc(t.now), ver, by: t.actor.name, action, reason: reason.slice(0, 500) }); };
@@ -134,12 +144,14 @@ function ownerBlock(p: Policy, w: Version | undefined, me: Actor, what: "approve
 /* ---------- owner decision 2026-12-06 (item 7): the review's request in the approvals queue ---------- */
 const policyRec = (p: Policy) => ({ record: { kind: "policy", id: p.id } });
 /** Opens the version's one approval request, addressed to its named approver (payload `approverId`: only they or their live delegate decide
- *  it), with the queue's standard expiry. The requester is the person submitting or renaming the approver; the owner, the submitter and every
+ *  it), expiring after the company's policy approval window as it is now (policyWindow.ts): the expiry is stored on the request, so a later
+ *  change of the setting never moves it. The requester is the person submitting or renaming the approver; the owner, the submitter and every
  *  author or editor are forbidden too, so the queue and the database's vote guard refuse them whatever else happens. */
 async function openReview(t: WsTx, p: Policy, w: Version): Promise<ApprovalRow> {
   const forbid = [...new Set([p.ownerId, w.submittedById ?? "", ...editorIds(w)])].filter((x) => !!x && x !== t.actor.id);
-  const a = await t.request({ kind: POLICY_APPROVE_KIND, title: policyApproveTitle(w.name, w.ver), subject: p.id, needs: 1, approverRoles: ["admin", "owner"], forbid, ttlMs: POLICY_APPROVE_TTL_H * 3600_000,
-    payload: { policyId: p.id, ver: w.ver, approverId: w.approverId ?? null, approver: w.approver ?? null, hash: await contentHash(w) } });
+  const hours = await policyWindowIn(t);
+  const a = await t.request({ kind: POLICY_APPROVE_KIND, title: policyApproveTitle(w.name, w.ver), subject: p.id, needs: 1, approverRoles: ["admin", "owner"], forbid, ttlMs: hours * 3600_000,
+    payload: { policyId: p.id, ver: w.ver, approverId: w.approverId ?? null, approver: w.approver ?? null, hash: await contentHash(w), windowH: hours } });
   w.requestId = a.id; return a;
 }
 /** Closes the version's open request with a recorded reason (superseded, withdrawn): once; a request already decided or expired stays as it
@@ -163,7 +175,7 @@ function queueBlock(t: WsTx, me: Actor, w: Version | undefined, a: ApprovalRow |
   if (!a) return "The approval request of this version was not found.";
   const base = changes && !a.approverRoles.includes(me.role) ? a.approverRoles[0] : me.role;
   const why = approvalBlock({ key: me.id, base }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) }, t.now);
-  return why && (a.status === "Expired" || (a.status === "Pending" && a.expiresAt <= t.now)) ? POLICY_REVIEW_EXPIRED : why;
+  return why && (a.status === "Expired" || (a.status === "Pending" && a.expiresAt <= t.now)) ? policyReviewExpired(requestWindowH(a)) : why;
 }
 /** Records the approver's decision on the version's request: an approval is a vote (the database's vote guard applies) and approves it; a
  *  rejection or a request for changes closes it as Rejected with the reason. Nothing for a version decided on its record. */
@@ -177,21 +189,21 @@ async function decideReview(t: WsTx, p: Policy, w: Version, a: ApprovalRow | nul
 function backToDraft(w: Version) { w.status = "Draft"; delete w.approver; delete w.approverId; delete w.approverRole; }
 /** Approval requests of policy versions that ran out expire (the queue's own sweep: once, by "System", every pending one however many there
  *  are, a batch at a time), and each version still waiting on its request returns to draft; its owner is told. Returns the policies it
- *  changed. Run before anything reads or decides policies, as emergency changes lapse. */
-export async function lapseReviews(t: WsTx): Promise<Set<string>> {
-  const changed = new Set<string>();
+ *  changed, each with the window (hours) its request was opened with. Run before anything reads or decides policies, as emergency changes lapse. */
+export async function lapseReviews(t: WsTx): Promise<Map<string, number>> {
+  const changed = new Map<string, number>();
   for (const a of await sweepApprovals(t, APPROVE)) {
     const id = typeof a.payload.policyId === "string" ? a.payload.policyId : String(a.subject ?? "");
     const rec = id ? await t.get<Policy>("policy", id) : null; if (!rec) continue;
     const p = rec.data; const w = work(p);
     if (!w || w.status !== "In review" || w.requestId !== a.id) continue; // superseded meanwhile: nothing else to change
-    const what = policyReviewExpiredText(w.approver ?? "");
+    const hours = requestWindowH(a); const what = policyReviewExpiredText(w.approver ?? "", hours);
     backToDraft(w); delete w.requestId;
     p.changeLog.push({ at: isoUtc(t.now), ver: w.ver, by: "Deadline passed", action: "Review request expired", reason: what });
     syncTop(p); await t.update("policy", rec.id, p, rec.version);
     await t.audit("policy.review.expired", `${p.id} v${w.ver} (${a.id}): ${what}`, "Policy", true, policyRec(p));
     await t.notify(p.ownerId, `The review of policy ${p.id} ${w.name.slice(0, 80)} v${w.ver} expired: ${what}.`, `/ws/policies/${p.id}`);
-    changed.add(p.id);
+    changed.set(p.id, hours);
   }
   return changed;
 }
@@ -293,7 +305,8 @@ export function policyRoutes(h: WsHelpers) {
       const l = live(x.data); const h = l ? await contentHash(l) : "";
       const done = l ? [...(await ackersOf(t, x.id, l.ver, h))].filter((u) => ackers.has(u)).length : 0;
       const a = l ? myAcks.find((y) => y.policyId === x.id && ackCounts(y, l.ver, h)) : undefined; if (a) mine[x.id] = { at: a.at, ver: a.ver };
-      const p = { ...(manager ? x.data : forReader(x.data)), acceptance: { required: l ? ackers.size : 0, done },
+      // the status in the spec boards' words, whatever the record was stored with ("Active" before is Approved; lib/policyStatus.ts)
+      const p = { ...(manager ? x.data : forReader(x.data)), status: policyBaseStatus(x.data), acceptance: { required: l ? ackers.size : 0, done },
         ...(x.data.ownerId === c.actor.id ? { feedback: fb.filter((f) => f.policyId === x.id).map((f) => feedbackView(f, x.data.ownerId, c.actor.id)) } : {}) };
       // an external auditor: mapped controls name only those shared with them, and no member ids
       policies.push(scope ? withoutMemberIds({ ...p, mappedControls: p.mappedControls.filter((id) => scope.controls.has(id)) }) : p);
@@ -349,7 +362,7 @@ export function policyRoutes(h: WsHelpers) {
       await lapseEmergencies(t); const lapsed = await lapseReviews(t);
       const rec = await policy(t, id); const p = rec.data; const w = work(p);
       // owner decision 2026-12-06 (item 7): the review's request ran out just now; it is back in draft (kept: answered without an exception)
-      if (lapsed.has(p.id) && ["approver", "review", "defer", "return", "reject", "approve"].includes(what)) return { status: 409, body: { error: POLICY_REVIEW_EXPIRED } };
+      if (lapsed.has(p.id) && ["approver", "review", "defer", "return", "reject", "approve"].includes(what)) return { status: 409, body: { error: policyReviewExpired(lapsed.get(p.id)) } };
       if (what === "submit" || what === "approver") {
         if (what === "submit") refuse(policySubmitBlock(me.role, p.ownerId === me.id, p.owner, w?.status ?? null));
         else { if (!w || w.status !== "In review") invalid("Only a version in review has an approver."); refuse(roleBlock(me.role, "naming an approver", "admin", "owner"), p.ownerId === me.id ? null : `Only the policy owner (${p.owner}) can name the approver.`); }
@@ -611,7 +624,7 @@ export function policyRoutes(h: WsHelpers) {
       // WS7: the stored instant (an older record keeps its day); the screen formats it
       const a = acks.find((x) => x.policyId === p.id && ackCounts(x, l.ver, h)); if (a) mine[p.id] = { at: a.at, ver: a.ver };
       const concern = fb.some((f) => f.type === "concern" && f.policyId === p.id && f.ver === l.ver && f.hash === h);
-      published.push({ id: p.id, name: p.name, status: "Active", ver: l.ver, owner: p.owner, body: l.body, approvedAt: l.approvedAt ?? l.publishedAt ?? "", ackStatus: ackStatusOf(!!a, concern) });
+      published.push({ id: p.id, name: p.name, status: "Approved", ver: l.ver, owner: p.owner, body: l.body, approvedAt: l.approvedAt ?? l.publishedAt ?? "", ackStatus: ackStatusOf(!!a, concern) });
     }
     // WS9: the person's tasks (policies to approve, publish or acknowledge) come from GET ws/data/actionable, the one list every count reads
     return { published, acks: mine, feedback: fb.map((f) => feedbackView(f, null, me.id)), delegations: await delegationsOf(t, me.id) };

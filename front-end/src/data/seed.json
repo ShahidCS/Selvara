@@ -6847,7 +6847,7 @@
   {
    "id": "P-001",
    "name": "Information Security Policy",
-   "status": "Active",
+   "status": "Approved",
    "owner": "J. Avery",
    "ver": "4.2",
    "review": "01 Feb 2027",
@@ -6856,7 +6856,7 @@
   {
    "id": "P-004",
    "name": "Access Control & Identity Policy",
-   "status": "Active",
+   "status": "Approved",
    "owner": "O. Hart",
    "ver": "3.1",
    "review": "15 Mar 2027",
@@ -6874,7 +6874,7 @@
   {
    "id": "P-009",
    "name": "AML/CFT & Sanctions Policy",
-   "status": "Active",
+   "status": "Approved",
    "owner": "J. Avery",
    "ver": "5.0",
    "review": "20 Jan 2027",
@@ -6892,7 +6892,7 @@
   {
    "id": "P-003",
    "name": "Data Protection & Privacy Policy",
-   "status": "Active",
+   "status": "Approved",
    "owner": "A. Rivera",
    "ver": "3.4",
    "review": "10 Feb 2027",
@@ -6901,7 +6901,7 @@
   {
    "id": "P-007",
    "name": "Business Continuity & DR Policy",
-   "status": "Active",
+   "status": "Approved",
    "owner": "J. Avery",
    "ver": "2.6",
    "review": "05 Mar 2027",
@@ -6919,7 +6919,7 @@
   {
    "id": "P-014",
    "name": "Cryptography & Key Management Policy",
-   "status": "Active",
+   "status": "Approved",
    "owner": "N. Kim",
    "ver": "2.1",
    "review": "18 Apr 2027",

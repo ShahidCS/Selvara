@@ -4,14 +4,14 @@ import type { Tours } from "./types";
 
 export const TOURS: Tours = {
   policies: {
-    version: 1,
+    version: 2,
     title: "Getting started with policies",
     steps: [
       { target: "main#content h1", title: "Your policy library", body: "Every policy your company keeps lives here, with its version, owner and next review date. Everyone reads and acknowledges published policies." },
-      { target: "main#content .kpi-strip", title: "Policy summary", body: "See how many policies are active, which are past their review date and which emergency publications still wait for a second approver." },
-      { target: '[data-tour="policies-table"]', title: "Find and open a policy", body: "Filter by status with the tabs, search by ID or name, or filter by owner. Click a row to open the policy, read it and acknowledge it." },
+      { target: "main#content .kpi-strip", title: "Policy summary", body: "See how many policies are approved, which wait for their approver, which are due for review within 30 days or overdue, and which emergency publications still wait for a second approver." },
+      { target: '[data-tour="policies-table"]', title: "Find and open a policy", body: "Filter by status with the tabs, from Draft to Awaiting approval, Approved, Review due and Overdue. Search by ID or name, or filter by owner. Click a row to open the policy, read it and acknowledge it." },
       { target: '[data-tour="policies-add"]', title: "Write a new policy", body: "New policy starts a draft. You become its owner: only you edit its text, and an admin can hand it to someone else." },
-      { title: "Approval and versions", body: "Submit a draft for review and name an approver who did not write it. Editing a published policy starts a new draft; the published one stays in force until the new one is published." },
+      { title: "Approval and versions", body: "Submit a draft and name an approver who did not write it. It is Awaiting approval until they decide, within the window your admins set (24 hours by default). A new draft of a published policy leaves the published one in force." },
       { title: "Emergency publication", body: "In an emergency an admin can publish at once; another admin or owner must then approve it within 5 business days." },
     ],
   },
