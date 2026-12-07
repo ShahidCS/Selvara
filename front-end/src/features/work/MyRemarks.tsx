@@ -13,7 +13,7 @@ export default function MyRemarks() {
   useData(); const role = useApp((s) => s.role); const L = useLayer();
   const list = myFeedback(); const page = modAllowed(role, "ws", "policies");
   return (
-    <div className="card" style={{ flex: "1 1 420px" }} data-testid="my-remarks">
+    <div className="card" style={{ flex: "1 1 420px" }} data-testid="my-remarks" data-tour="work-remarks">
       <div className="c-head"><h2>My remarks</h2><span className="sub">Remarks and concerns you sent to policy owners</span></div>
       <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         {list.length === 0 ? <Empty compact icon="policies" title="No remarks yet">Open a published policy to add a remark for its owner, or raise a concern.</Empty> : list.map((f) => {
