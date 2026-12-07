@@ -2,7 +2,11 @@
  * CONTRACT (docs/security/SOD_MATRIX.md section 3): SENDING a questionnaire externally ("Mark complete" in the source) is a four-eyes step: the author submits it for review and
  * a reviewer (admin/owner) who is not the author and has not edited it approves the send (approvals engine). VERIFYING an answer publishes it to the PUBLIC Trust Center
  * chatbot, so it needs admin/owner, a verifier who is not the answer's author/editor, and is audited. Violations throw SodError.
- * The real API MUST enforce this, vendor-portal isolation (a vendor sees only its own questionnaire), required-answer checks and progress arithmetic. */
+ * The real API MUST enforce this, vendor-portal isolation (a vendor sees only its own questionnaire), required-answer checks and progress arithmetic.
+ * SEND GATE (owner decision of 2026-12-06, item 10; lib/questionnaireGate.ts, the same function and words as the server): submitting for review, and
+ * approving the send, are refused unless every question is answered or marked N/A with a note, and every mandatory question has a real answer (N/A
+ * is not enough). No role overrides it. N/A without a note is saved but counts as missing. Marking a question mandatory or unmarking it: the roles
+ * that work on questionnaires, never while the review is pending or once sent; audited, naming the question; the person becomes an editor. */
 import { DATA } from "@/lib/data";
 import { wsLog } from "@/lib/audit";
 import { getApproval, requestApproval } from "@/lib/approvals";
@@ -14,6 +18,7 @@ import { apiFetch, viaApi } from "@/services/http";
 import { wsPost, wsUpload } from "@/services/ws";
 import { API_ON } from "@/lib/rbac";
 import { roleReason } from "@/lib/grcSod";
+import { gateMessage, MANDATORY_NA, NA_NOTE_MAX, questionnaireGate, UNMARK_SENT, type QuestionnaireGate } from "@/lib/questionnaireGate";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const stillPending = (id?: string) => !!id && getApproval(id)?.status === "Pending";
@@ -39,6 +44,7 @@ registerApprovalHandler("q.send", {
     const content = payloadStr(ap, "content");
     if (!content) throw new SodError("This request was made before answers were kept question by question. Reject it; the author submits it for review again.");
     if (content !== answersContent(answersOf(q) ?? [])) throw new SodError("The answers changed after this review was requested. Reject it; the author submits it for review again.");
+    const why = sendBlock(q); if (why) throw new SodError(`${why}. Reject this request.`); // item 10: the gate again at the send, deny by default
     q.sentContent = content; q.status = "Complete"; q.due = "Submitted"; q.sentBy = ap.requestedBy; q.reviewedBy = ap.approvals.map((x) => x.by).join(", "); delete q.pendingSend;
     wsLog("questionnaire.completed", `${q.name} (sent externally; author ${q.author || ap.requestedBy}; reviewed by ${q.reviewedBy})`, "Vendor");
   },
@@ -96,8 +102,9 @@ export function importQuestionnaire(name: string, total: number, due: string, qu
 /** GAP-051: where an answer came from: a library answer (its id, the version of the library record it was copied from, and whether it was
  *  verified then), typed by a person, or nothing yet. The same shape as the server's (server/ws/questionnaires.ts). */
 export type QSource = { kind: "library"; id: string; version: number; verified: boolean } | { kind: "written"; by: string; byId?: string } | { kind: "none" };
-/** One answered question as the reviewer sees it: the answer and where it came from. `verified` mirrors a library source's flag. */
-export interface QAnswer { n: number; q: string; a: string; source: QSource; verified?: boolean; at?: number }
+/** One answered question as the reviewer sees it: the answer and where it came from. `verified` mirrors a library source's flag. Item 10:
+ *  `na` (the answer is then empty) with the `note` saying why, and `mandatory` (it needs a real answer; N/A is not enough). */
+export interface QAnswer { n: number; q: string; a: string; source: QSource; verified?: boolean; at?: number; na?: boolean; note?: string; mandatory?: boolean }
 const libId = (k: number) => ANSWER_LIB[k]?.id ?? `AL-${k + 1}`;
 /** A draft made from the answer library. Demonstration only and synthetic: the imported file's own questions are not kept, so the library
  *  question stands in for question `n`. */
@@ -105,55 +112,101 @@ const draftFromLibrary = (n: number): QAnswer => {
   const k = ANSWER_LIB.length ? (n - 1) % ANSWER_LIB.length : -1; const lib = k >= 0 ? ANSWER_LIB[k] : null;
   return lib ? { n, q: lib.q, a: lib.a, source: { kind: "library", id: libId(k), version: (lib as { version?: number }).version ?? 1, verified: !!lib.verified }, verified: !!lib.verified } : { n, q: `Question ${n}`, a: "", source: { kind: "none" }, verified: false };
 };
-/** GAP-051: the content a review approves: every answer's number, question, text and source, in order. */
-export const answersContent = (list: QAnswer[]) => JSON.stringify(list.map((x) => [x.n, x.q, x.a, x.source.kind === "library" ? `library:${x.source.id}@${x.source.version}` : x.source.kind === "written" ? `written:${x.source.by}` : "none"]));
+/** GAP-051: the content a review approves: every answer's number, question, text and source, in order, and an N/A with its note. */
+export const answersContent = (list: QAnswer[]) => JSON.stringify(list.map((x) => {
+  const row = [x.n, x.q, x.a, x.source.kind === "library" ? `library:${x.source.id}@${x.source.version}` : x.source.kind === "written" ? `written:${x.source.by}` : "none"];
+  return x.na ? [...row, "N/A", x.note ?? ""] : row;
+}));
 /** Where an answer came from, in words. */
-export const sourceText = (x: QAnswer) => (x.source.kind === "library" ? `Library answer ${x.source.id}, version ${x.source.version}${x.source.verified ? ", verified" : ", not verified"}` : x.source.kind === "written" ? `Written by ${x.source.by}` : "No source");
-/** Each answered question with its answer, so the author and the reviewer see what is sent (B3, D2-27). The demonstration drafts one from the
- *  answer library for every answered question (also the ones answered before drafts were kept). Production does not keep answers question by
- *  question yet: null. */
+export const sourceText = (x: QAnswer) => (x.na ? `Marked N/A${x.source.kind === "written" ? ` by ${x.source.by}` : ""}${(x.note ?? "").trim() ? ", with a note" : ", no note yet"}` : x.source.kind === "library" ? `Library answer ${x.source.id}, version ${x.source.version}${x.source.verified ? ", verified" : ", not verified"}` : x.source.kind === "written" ? `Written by ${x.source.by}` : "No source");
+/** Each drafted question with its answer, so the author and the reviewer see what is sent (B3, D2-27). The demonstration drafts one from the
+ *  answer library for every question its seeded progress counts as answered, once; after that the drafts are the record (as on the server).
+ *  Production: the answers the server kept, or null for a questionnaire whose answers were not kept. */
 export function answersOf(q: any): QAnswer[] | null {
   if (API_ON) return Array.isArray(q?.answers) ? q.answers : null;
   if (!q) return [];
-  const [a] = splitProg(q.prog);
-  if (!Array.isArray(q.answers)) q.answers = [];
-  while (q.answers.length < (a || 0)) q.answers.push(draftFromLibrary(q.answers.length + 1));
+  if (!Array.isArray(q.answers)) {
+    const [a] = splitProg(q.prog); q.answers = [];
+    while (q.answers.length < (a || 0)) q.answers.push(draftFromLibrary(q.answers.length + 1));
+  }
   return q.answers;
 }
+/** The number of questions (the server's `total`; the demonstration keeps it in `prog`). */
+export const totalOf = (q: any): number => Number(q?.total) || splitProg(q?.prog)[1] || 0;
+/** Item 10: the send gate over the drafted answers (what still needs an answer, and why); the same function as the server. */
+export const gateOf = (q: any): QuestionnaireGate => questionnaireGate(answersOf(q) ?? [], totalOf(q));
+/** Item 10: why this questionnaire cannot be submitted for review or sent yet (null = it can). Shared with the screen, which shows it under the
+ *  disabled button. No role overrides it. */
+export const sendBlock = (q: any): string | null => gateMessage(gateOf(q));
+/** The demonstration's progress, as the server counts it: the questions that count for the send (answered, or N/A with a note). */
+const recount = (q: any) => { const g = gateOf(q); q.prog = `${g.total - g.missing} / ${g.total}`; };
 export function advanceQuestionnaire(i: number) {
   return viaApi(() => {
     work("answering questions");
     const q = DATA.questionnaires[i]; if (!q) throw new SodError("Questionnaire not found.");
     if (q.status === "Complete") throw new SodError("This questionnaire has already been sent.");
     if (stillPending(q.pendingSend)) throw new SodError("This questionnaire is awaiting review and cannot be edited.");
-    const [a0, b] = splitProg(q.prog);
-    answersOf(q); // the answers so far, before the count moves on
-    const a = Math.min(b, a0 + 10);
-    q.prog = a + " / " + b; q.status = "In progress"; // never Complete by answering: sending needs the review (as on the server)
-    answersOf(q); // drafts for the questions just answered
+    const b = totalOf(q); const list = answersOf(q) ?? []; // the answers so far
+    const to = Math.min(b, list.length + 10);
+    while (list.length < to) list.push(draftFromLibrary(list.length + 1)); // drafts for the next ten questions
+    recount(q); q.status = "In progress"; // never Complete by answering: sending needs the review (as on the server)
     const me = getActor().name; q.editors = Array.from(new Set([...(q.editors || []), me])); qid(q);
-    return { q, a, b };
+    return { q, a: splitProg(q.prog)[0], b };
   }, () => wsPost<any>(`/ws/questionnaires/${encodeURIComponent(DATA.questionnaires[i]?.qid ?? "")}/advance`, {}));
 }
+/** What one answer becomes: typed, a library answer, or N/A with a note saying why (item 10; the note may come later, but N/A without one
+ *  counts as missing). */
+export type AnswerInput = { text: string } | { lib: number } | { na: true; note: string };
 /** GAP-051: changes one answer, typed by the signed-in person (source: written by them) or taken from a library answer (its id and version).
+ *  Item 10: or marks it N/A (the answer is then empty; the source is the person), refused for a mandatory question.
  *  Refused once sent or while the review is pending; the person becomes one of its editors, who can never review it. */
-export function setAnswer(i: number, n: number, v: { text: string } | { lib: number }) {
+export function setAnswer(i: number, n: number, v: AnswerInput) {
   return viaApi(() => {
     work("answering questions");
     const q = DATA.questionnaires[i]; if (!q) throw new SodError("Questionnaire not found.");
     if (q.status === "Complete") throw new SodError("This questionnaire has already been sent.");
     if (stillPending(q.pendingSend)) throw new SodError("This questionnaire is awaiting review and cannot be edited.");
     const x = (answersOf(q) ?? []).find((y) => y.n === n); if (!x) throw new SodError("Answer not found.");
-    if ("lib" in v) {
+    if ("na" in v) {
+      if (x.mandatory) throw new SodError(MANDATORY_NA(n));
+      const note = clampText(v.note, NA_NOTE_MAX);
+      x.a = ""; x.na = true; if (note) x.note = note; else delete x.note; x.source = { kind: "written", by: getActor().name }; x.verified = false;
+    } else if ("lib" in v) {
       const lib = ANSWER_LIB[v.lib]; if (!lib) throw new SodError("Library answer not found.");
-      x.a = lib.a; x.source = { kind: "library", id: libId(v.lib), version: (lib as { version?: number }).version ?? 1, verified: !!lib.verified }; x.verified = !!lib.verified;
+      x.a = lib.a; x.source = { kind: "library", id: libId(v.lib), version: (lib as { version?: number }).version ?? 1, verified: !!lib.verified }; x.verified = !!lib.verified; delete x.na; delete x.note;
     } else {
       const t = clampText(v.text, 4000); if (!t) throw new SodError("Write the answer, or choose one from the library.");
-      x.a = t; x.source = { kind: "written", by: getActor().name }; x.verified = false;
+      x.a = t; x.source = { kind: "written", by: getActor().name }; x.verified = false; delete x.na; delete x.note;
     }
-    x.at = Date.now(); q.editors = Array.from(new Set([...(q.editors || []), getActor().name]));
+    x.at = Date.now(); q.editors = Array.from(new Set([...(q.editors || []), getActor().name])); recount(q);
     return { n };
-  }, () => wsPost<{ n: number }>(`/ws/questionnaires/${encodeURIComponent(DATA.questionnaires[i]?.qid ?? "")}/answers/${n}`, "lib" in v ? { libraryId: ANSWER_LIB[v.lib]?.id ?? "" } : { a: v.text }));
+  }, () => wsPost<{ n: number }>(`/ws/questionnaires/${encodeURIComponent(DATA.questionnaires[i]?.qid ?? "")}/answers/${n}`, "na" in v ? { na: true, note: v.note } : "lib" in v ? { libraryId: ANSWER_LIB[v.lib]?.id ?? "" } : { a: v.text }));
+}
+/** Item 10: why the signed-in person cannot mark (or, with `unmark`, unmark) this questionnaire's questions as mandatory (null = may). Shared
+ *  with the screen; the service and the server decide. */
+export function mandatoryBlock(q: any, unmark = false): string | null {
+  const role = roleReason(unmark ? "unmarking a mandatory question" : "marking a question mandatory", "admin", "owner", "employee"); if (role) return role;
+  if (q?.status === "Complete") return unmark ? UNMARK_SENT : "This questionnaire has already been sent.";
+  if (API_ON ? !!q?.pendingSend : stillPending(q?.pendingSend)) return "This questionnaire is awaiting review and cannot be edited.";
+  return null;
+}
+/** Item 10: marks a drafted question mandatory (it then needs a real answer; N/A is not enough) or unmarks it. The roles that work on
+ *  questionnaires (no one edits the questions themselves); never while the review is pending, never once sent (unmarking a sent questionnaire's
+ *  question is refused). The person becomes an editor, so they never review the send. Audited, naming the question (the server does the same:
+ *  POST ws/questionnaires/:id/questions/:n/mandatory). */
+export function setMandatory(i: number, n: number, on: boolean) {
+  return viaApi(() => {
+    work(on ? "marking a question mandatory" : "unmarking a mandatory question");
+    const q = DATA.questionnaires[i]; if (!q) throw new SodError("Questionnaire not found.");
+    if (q.status === "Complete") throw new SodError(on ? "This questionnaire has already been sent." : UNMARK_SENT);
+    if (stillPending(q.pendingSend)) throw new SodError("This questionnaire is awaiting review and cannot be edited.");
+    const x = (answersOf(q) ?? []).find((y) => y.n === n); if (!x) throw new SodError("Question not found.");
+    if (!!x.mandatory === on) throw new SodError(on ? `Question ${n} is already mandatory.` : `Question ${n} is not mandatory.`);
+    if (on) x.mandatory = true; else delete x.mandatory;
+    const me = getActor().name; q.editors = Array.from(new Set([...(q.editors || []), me])); recount(q);
+    wsLog(on ? "questionnaire.mandatory.marked" : "questionnaire.mandatory.unmarked", `${q.name} Q${n}: "${String(x.q).slice(0, 120)}" ${on ? "marked mandatory" : "no longer mandatory"} by ${me}`, "Vendor");
+    return { n, mandatory: on };
+  }, () => wsPost<{ n: number; mandatory: boolean }>(`/ws/questionnaires/${encodeURIComponent(DATA.questionnaires[i]?.qid ?? "")}/questions/${n}/mandatory`, { mandatory: on }));
 }
 /** Source "Mark complete" (sent to the customer). Now: submit for review. A reviewer other than the author/editors approves the send. */
 export function requestSend(i: number) {
@@ -162,6 +215,7 @@ export function requestSend(i: number) {
     const q = DATA.questionnaires[i]; if (!q) throw new SodError("Questionnaire not found.");
     if (q.status === "Complete") throw new SodError("This questionnaire has already been sent.");
     if (stillPending(q.pendingSend)) throw new SodError("This questionnaire is already awaiting review.");
+    const why = sendBlock(q); if (why) throw new SodError(why); // item 10: no override for any role
     const me = getActor().name; q.editors = Array.from(new Set([...(q.editors || []), me]));
     // GAP-051: the request carries the content the reviewer reads; the approval sends that content or nothing
     const ap = requestApproval({ kind: "q.send", title: `Send questionnaire "${clampText(q.name, 100)}" externally (${q.prog})`, subject: q.name, payload: { qid: qid(q), content: answersContent(answersOf(q) ?? []) }, needs: 1, approverRoles: ["admin", "owner"], forbid: qContributors(q) });
