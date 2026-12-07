@@ -1,17 +1,31 @@
 /* Every module's guided tour (bubble walkthrough), by sidebar group. The shell starts a module's tour by itself according to the person's
    preference (lib/tours.ts) and plays it again from Help › "Take the tour of this page" in the header. A tour can have a variant per role
    group (types.ts TourAudience); `tourFor` picks the one for the person's role, or the general tour. */
-import type { ModuleTour, TourAudience, TourStep, Tours } from "./types";
+import type { ModuleTour, TourAudience, TourStep, TourVariant, Tours } from "./types";
 import { TOURS as CORE } from "./ws-core";
 import { TOURS as ASSURANCE } from "./ws-assurance";
 import { TOURS as TRUST } from "./ws-trust";
 import { TOURS as SETTINGS } from "./ws-settings";
 import { TOURS as ADMIN } from "./admin";
 import { TOURS as PERSONAL } from "./personal";
+import { VARIANTS as CONTRIBUTE } from "./variants/contribute";
+import { VARIANTS as READONLY } from "./variants/readonly";
+import { VARIANTS as VENDOR } from "./variants/vendor";
+import { VARIANTS as BILLING } from "./variants/billing";
+import { VARIANTS as SUPPORT } from "./variants/support";
 
 export type { ModuleTour, TourAudience, TourStep, TourVariant, Tours } from "./types";
 export { TOUR_AUDIENCES } from "./types";
-export const MODULE_TOURS: Tours = { ...CORE, ...ASSURANCE, ...TRUST, ...SETTINGS, ...ADMIN, ...PERSONAL };
+const GENERAL: Tours = { ...CORE, ...ASSURANCE, ...TRUST, ...SETTINGS, ...ADMIN, ...PERSONAL };
+/** Role-group variants, one file per group (variants/*.ts); `manage` and `super` see the general tours, which are written for them. */
+const BY_GROUP: [TourAudience, Record<string, TourVariant>][] = [["contribute", CONTRIBUTE], ["readonly", READONLY], ["vendor", VENDOR], ["billing", BILLING], ["support", SUPPORT]];
+export const MODULE_TOURS: Tours = Object.fromEntries(Object.entries(GENERAL).map(([mod, t]) => {
+  const variants = { ...t.variants };
+  for (const [aud, set] of BY_GROUP) if (Object.hasOwn(set, mod)) variants[aud] = set[mod];
+  return [mod, Object.keys(variants).length ? { ...t, variants } : t];
+}));
+/** Variant entries naming a module that has no tour (a typo): the content test lists them, they must be none. */
+export const STRAY_VARIANTS: string[] = BY_GROUP.flatMap(([aud, set]) => Object.keys(set).filter((m) => !Object.hasOwn(GENERAL, m)).map((m) => `${m}.${aud}`));
 
 const AUDIENCE: Readonly<Record<string, TourAudience>> = {
   admin: "manage", owner: "manage", analyst: "contribute", employee: "contribute", viewer: "readonly", auditor: "readonly",

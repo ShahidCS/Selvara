@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import nav from "@/data/nav.json";
-import { MODULE_TOURS, TOUR_AUDIENCES, audienceOf, tourFor, type TourStep } from "@/data/tours";
+import roles from "@/data/roles.json";
+import { MODULE_TOURS, STRAY_VARIANTS, TOUR_AUDIENCES, audienceOf, tourFor, type TourStep } from "@/data/tours";
 import { TOUR_KEY } from "@/lib/tours";
 
 /* Every module in the sidebar has a guided tour, and every tour is short, plain and well formed. */
@@ -12,6 +13,17 @@ const selectorLooksValid = (sel: string) => {
 };
 const MODS = (["ws", "admin"] as const).flatMap((sp) => (nav.NAV[sp] as { items: string[][] }[]).flatMap((g) => g.items.map((i) => i[0])));
 describe("guided tours", () => {
+  it("give variants only for modules that have a tour", () => {
+    expect(STRAY_VARIANTS).toEqual([]);
+  });
+  it("give a role group a variant only for a module one of its roles opens", () => {
+    const RM = (roles as unknown as { ROLE_MODS: Record<string, Record<string, string[] | "*">> }).ROLE_MODS;
+    const opens = (role: string, mod: string) => Object.values(RM[role] ?? {}).some((m) => m === "*" || m.includes(mod));
+    const PERSONAL = new Set(["auth", "help"]); // every signed-in person
+    const bad = Object.entries(MODULE_TOURS).flatMap(([mod, t]) => Object.keys(t.variants ?? {}).filter((aud) =>
+      !PERSONAL.has(mod) && !Object.keys(RM).some((r) => audienceOf(r) === aud && opens(r, mod))).map((aud) => `${mod}.${aud}`));
+    expect(bad).toEqual([]);
+  });
   it("cover every module in the sidebar", () => {
     expect(MODS.filter((m) => !MODULE_TOURS[m])).toEqual([]);
   });
