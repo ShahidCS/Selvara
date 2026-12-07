@@ -6,8 +6,9 @@ import { ADMIN_AUDIT } from "@/lib/adminAudit";
 import { sodMessage } from "@/lib/elevation";
 import { useGate } from "@/components/kit/admin/ElevateGate";
 import { REGION_TREE } from "@/lib/platform";
+import { REASON_MIN } from "@/lib/rules";
 import { isEmail } from "@/lib/security";
-import { setModState } from "@/lib/store";
+import { bumpData, setModState } from "@/lib/store";
 import * as svc from "@/services/customers";
 
 const custName = (cid: string) => svc.findCustomer(cid)?.name || cid;
@@ -37,7 +38,8 @@ export function UserForm({ cid, uid, close }: { cid: string; uid?: string; close
       <div className={"field" + (err?.f === "email" ? " err" : "")}><label htmlFor="uf-email">Email <span aria-hidden="true" style={{ color: "var(--bad-ink)" }}>*</span></label><input className="input" id="uf-email" type="email" placeholder="name@company.example" maxLength={254} autoComplete="off" required aria-required="true" aria-invalid={err?.f === "email"} aria-describedby={err?.f === "email" ? "uf-err" : undefined} value={email} onChange={(x) => { setEmail(x.target.value); setErr(null); }} />
         {err?.f === "email" ? <span className="help" id="uf-err" role="alert" style={{ color: "var(--bad-ink)" }}>{err.m}</span> : null}</div>
       <div className="grid2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-        <div className="field"><label htmlFor="uf-role">Role</label><SelectList className="select" id="uf-role" value={role} onChange={(x) => setRole(x.target.value)}>{svc.USER_ROLES.map((r) => <option key={r}>{r}</option>)}</SelectList></div>
+        {uid ? <div className="field"><label htmlFor="uf-role">Role</label><input className="input" id="uf-role" readOnly value={role} aria-describedby="uf-role-h" /><span className="help" id="uf-role-h">Change it with Change role: a second elevated super admin approves.</span></div>
+          : <div className="field"><label htmlFor="uf-role">Role</label><SelectList className="select" id="uf-role" value={role} onChange={(x) => setRole(x.target.value)}>{svc.USER_ROLES.map((r) => <option key={r}>{r}</option>)}</SelectList></div>}
         <div className="field"><label htmlFor="uf-country">Country</label><SelectList className="select" id="uf-country" value={country} onChange={(x) => setCountry(x.target.value)}>{countries.map((c) => <option key={c}>{c}</option>)}</SelectList></div>
       </div>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" onClick={save} disabled={gate.locked} title={gate.title}>{uid ? "Save changes" : "Add user"}</button></LayerFoot>
@@ -47,22 +49,23 @@ export function UserForm({ cid, uid, close }: { cid: string; uid?: string; close
 export const openAddUser = (L: ReturnType<typeof useLayer>, cid: string) => { setModState("customers.tab", "users"); L.openModal("Add user", (close) => <UserForm cid={cid} close={close} />); };
 export const openEditUser = (L: ReturnType<typeof useLayer>, uid: string, cid: string) => { const u = svc.findUser(uid); if (!u) return; L.openModal("Edit " + u.name, (close) => <UserForm cid={cid} uid={uid} close={close} />); };
 
-/** Prototype: uChangeRole / uDoRole. */
+/** Prototype: uChangeRole / uDoRole. Owner decision 2026-12-06: a request with a reason that a different elevated super admin approves
+ *  (Pending approvals on the Users tab); the service checks every rule. */
 function RoleForm({ cid, uid, close }: { cid: string; uid: string; close: () => void }) {
-  const L = useLayer(); const gate = useGate(); const u = svc.findUser(uid); const [role, setRole] = useState(u ? u.role : svc.USER_ROLES[0]);
+  const L = useLayer(); const gate = useGate(); const u = svc.findUser(uid); const [role, setRole] = useState(u ? u.role : svc.USER_ROLES[0]); const [reason, setReason] = useState("");
+  const why = gate.locked ? "Elevate to make changes: this needs an active elevated session." : u && role === u.role ? "Choose a different role." : reason.trim().length < REASON_MIN ? `Give a reason of at least ${REASON_MIN} characters to send for approval.` : "";
   const go = async () => {
-    try {
-      const r = await svc.changeUserRole(cid, uid, role);
-      if (r && u) L.toast("Role updated");
-      close();
-    } catch (x) { L.toast(sodMessage(x, "Could not update the role"), false); }
+    try { await svc.requestUserRole(cid, uid, role, reason); close(); bumpData(); L.toast("Role change sent for approval by a second super admin"); }
+    catch (x) { L.toast(sodMessage(x, "Could not send the role change"), false); }
   };
   return (
     <>
       {u ? <p style={{ margin: "0 0 10px" }}><strong>{u.name}</strong> at {custName(cid)} has the {u.role} role.</p> : null}
-      <div className="field"><label htmlFor="uf-role2">Role</label><SelectList className="select" id="uf-role2" value={role} onChange={(x) => setRole(x.target.value)}>{svc.USER_ROLES.map((r) => <option key={r}>{r}</option>)}</SelectList></div>
-      <p className="field help">Role changes take effect at the user&apos;s next sign-in and are written to the audit log.</p>
-      <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" onClick={go} disabled={gate.locked} title={gate.title}>Update role</button></LayerFoot>
+      <div className="field"><label htmlFor="uf-role2">New role</label><SelectList className="select" id="uf-role2" value={role} onChange={(x) => setRole(x.target.value)}>{svc.USER_ROLES.map((r) => <option key={r}>{r}</option>)}</SelectList></div>
+      <div className="field"><label htmlFor="uf-role-why">Reason (at least {REASON_MIN} characters)</label><textarea className="input" id="uf-role-why" maxLength={300} value={reason} onChange={(x) => setReason(x.target.value)} /></div>
+      <p className="field help">A second elevated super admin approves the change within 24 hours; you cannot approve your own request. It takes effect at the user&apos;s next sign-in. The request, the decision and the change are written to the audit log.</p>
+      {why ? <p className="field help" id="uf-role-block" style={{ margin: "10px 0 0" }}>{why}</p> : null}
+      <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" onClick={go} disabled={!!why} aria-describedby={why ? "uf-role-block" : undefined} title={gate.title}>Send for approval</button></LayerFoot>
     </>
   );
 }

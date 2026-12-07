@@ -1,10 +1,14 @@
 /* Risk import: scale conversion, compute preview, commit to DATA. Source lines 2884-2934.
  * All imported strings are clamped; numerics are range-checked after conversion; new rows can never reuse an existing id. */
 import { DATA } from "@/lib/data";
+import { hashStr } from "@/lib/audit";
 import { nowStamp, } from "@/lib/format";
 import { clampText } from "@/lib/security";
+import { personKey } from "@/lib/sod";
+import { riskReviewResets } from "@/lib/rulesWs";
+import { importChanges, type ImportDiffRow, type ImportDiffSince, type ImportDiffValues } from "@/lib/riskImportDiff";
 import type { Grid } from "./parse";
-import { riskCancelPending, riskLog as riskLogShared, riskNorm, riskOpenActions, riskResetReview, riskRevalidateAcceptance } from "@/lib/risk";
+import { riskCancelPending, riskLog as riskLogShared, riskNorm, riskOpenActions, riskResetReview, riskRevalidateAcceptance, riskScoreEffect, riskScoresOf } from "@/lib/risk";
 const riskLog = riskLogShared;
 
 export const CATS = ["Technology", "People", "Third party", "AI", "Operational", "Compliance", "AML"];
@@ -100,6 +104,31 @@ export function compute(g: Grid, map: Record<string, number>, conflict: "update"
 }
 
 /* ---- run import (mutates DATA; caller does wsLog is done here, then toast/bumpData) ---- */
+/* eslint-disable @typescript-eslint/no-explicit-any -- the demonstration's risks are untyped records (lib/risk.ts) */
+/** The values an Update row sets on `r`, with its history lines. Used on the risk itself (applyImport) and, for the approver's diff, on a copy
+ *  (importDiffRows), so the diff shows what approving does. */
+function importInto(r: any, a: Apply, editor: string | undefined, today: string): void {
+  r.title = a.title; r.cat = a.cat; r.owner = a.owner; r.l = a.l; r.i = a.i; r.rl = a.rl; r.ri = a.ri;
+  r.cl = Math.max(a.rl, a.l - 1); r.ci = Math.max(a.ri, a.i - 1);
+  /* an import never closes a risk that has open actions, never changes an accepted or expired risk's status, and never records an
+     acceptance (own workflow): it never sets status Accepted or treatment Accept (GAP-031) */
+  const held = r.status === "Accepted" || r.status === "Expired";
+  if (held) { /* keep: acceptance is re-checked below against the new scores */ }
+  else if (a.status === "Closed" && riskOpenActions(r).length) { riskLog(r, "Import tried to close this risk but treatment actions are still open; status kept"); }
+  else if (a.status !== "Accepted") r.status = a.status;
+  if (!held) { if (a.treat !== "Accept") r.treat = a.treat; else if (r.treat !== "Accept") riskLog(r, "Import asked for treatment Accept; treatment kept (record an acceptance through the workflow)"); }
+  if (editor) r.lastEditedBy = editor;
+  if (a.due) r.planned = a.due;
+  if (a.controls) r.desc = clampText((r.desc ? r.desc + " · " : "") + "Existing controls: " + a.controls, 2000);
+  r.reviewed = today;
+}
+/** The new risk a New row makes (not yet in the register). */
+function importedRisk(a: Apply, editor: string | undefined, fn: string, today: string): Record<string, unknown> {
+  const st = a.status === "Accepted" ? "Open" : a.status;
+  const r: Record<string, unknown> = { id: a.id, title: a.title, desc: a.controls ? "Existing controls: " + a.controls : "", cat: a.cat, owner: a.owner, l: a.l, i: a.i, cl: Math.max(a.rl, a.l - 1), ci: Math.max(a.ri, a.i - 1), rl: a.rl, ri: a.ri, treat: a.treat === "Accept" ? "Mitigate" : a.treat, status: st, review: "Draft", linked: [], imported: true, planned: a.due || "", identified: today, reviewed: today };
+  if (editor) r.lastEditedBy = editor; riskNorm(r); r.review = "Draft"; r.status = st; riskLog(r, "Imported from " + fn);
+  return r;
+}
 export function applyImport(parsed: Parsed[], fileName: string, wsLog: (a: string, t: string, c?: string) => unknown, editor?: string): { nNew: number; nUpd: number } {
   let nNew = 0, nUpd = 0, nClosed = 0; const fn = clampText(fileName, 120);
   const today = () => nowStamp().slice(0, 10);
@@ -109,30 +138,56 @@ export function applyImport(parsed: Parsed[], fileName: string, wsLog: (a: strin
     if (a.mode === "Update") {
       const r = found; if (!r) return; // source: silently skipped when the id is gone
       if (r.status === "Closed") { nClosed++; return; } // GAP-030: a closed risk is final, an import leaves it as it is
-      r.title = a.title; r.cat = a.cat; r.owner = a.owner; r.l = a.l; r.i = a.i; r.rl = a.rl; r.ri = a.ri;
-      r.cl = Math.max(a.rl, a.l - 1); r.ci = Math.max(a.ri, a.i - 1);
-      /* an import never closes a risk that has open actions, never changes an accepted or expired risk's status, and never records an
-         acceptance (own workflow): it never sets status Accepted or treatment Accept (GAP-031) */
-      const held = r.status === "Accepted" || r.status === "Expired";
-      if (held) { /* keep: acceptance is re-checked below against the new scores */ }
-      else if (a.status === "Closed" && riskOpenActions(r).length) { riskLog(r, "Import tried to close this risk but treatment actions are still open; status kept"); }
-      else if (a.status !== "Accepted") r.status = a.status;
-      if (!held) { if (a.treat !== "Accept") r.treat = a.treat; else if (r.treat !== "Accept") riskLog(r, "Import asked for treatment Accept; treatment kept (record an acceptance through the workflow)"); }
-      if (editor) r.lastEditedBy = editor;
-      if (a.due) r.planned = a.due;
-      if (a.controls) r.desc = clampText((r.desc ? r.desc + " · " : "") + "Existing controls: " + a.controls, 2000);
-      r.reviewed = today();
+      importInto(r, a, editor, today());
       riskLog(r, "Updated by import (" + fn + ")"); nUpd++;
       riskResetReview(r, "content (import " + fn + ")");
       riskRevalidateAcceptance(r);
       if (r.pendingAcceptance && r.rl * r.ri !== r.pendingAcceptance.score) riskCancelPending(r, "residual score changed by import");
     } else {
       if (found) return; // never overwrite or duplicate an id that appeared after the preview was computed
-      const st = a.status === "Accepted" ? "Open" : a.status;
-      const r: Record<string, unknown> = { id: a.id, title: a.title, desc: a.controls ? "Existing controls: " + a.controls : "", cat: a.cat, owner: a.owner, l: a.l, i: a.i, cl: Math.max(a.rl, a.l - 1), ci: Math.max(a.ri, a.i - 1), rl: a.rl, ri: a.ri, treat: a.treat === "Accept" ? "Mitigate" : a.treat, status: st, review: "Draft", linked: [], imported: true, planned: a.due || "", identified: today(), reviewed: today() };
-      if (editor) r.lastEditedBy = editor; riskNorm(r); r.review = "Draft"; r.status = st; riskLog(r, "Imported from " + fn); DATA.risks.push(r); nNew++;
+      DATA.risks.push(importedRisk(a, editor, fn, today())); nNew++;
     }
   });
   wsLog("risk.register.imported", nNew + " new, " + nUpd + " updated (" + fn + ")" + (nClosed ? "; " + nClosed + " closed risk" + (nClosed === 1 ? "" : "s") + " left unchanged" : ""), "Risk");
   return { nNew, nUpd };
+}
+
+/** A risk's fingerprint, the demonstration's stand-in for the server's record version: staged with an import (`before`), compared by its diff. */
+export const riskVersion = (r: unknown): string => hashStr(JSON.stringify(r ?? null));
+/** Owner decision 2026-12-06 (item 5): what approving a staged import does, row by row, from its staged rows and the register as it is now,
+ *  with applyImport's own rules on copies (importInto, importedRisk, the review reset, the acceptance check): nothing changes. An updated
+ *  risk shows the fields that change, from its current values to the imported ones; a new risk every value; a closed risk, or a row
+ *  applyImport would skip, nothing. `before`: each updated risk's fingerprint when the import was staged. */
+export function importDiffRows(parsed: Parsed[], before: Record<string, string> | undefined, editor: string | undefined, fileName: string): ImportDiffRow[] {
+  const fn = clampText(fileName, 120); const today = nowStamp().slice(0, 10);
+  const work = new Map<string, any>(); // the risks as the earlier rows of this file leave them
+  const shown = (r: any): ImportDiffValues => {
+    const s = riskScoresOf(r);
+    return { ownerKey: personKey(r.owner), values: { title: String(r.title ?? ""), desc: String(r.desc ?? ""), cat: String(r.cat ?? ""), owner: String(r.owner || "Unassigned"),
+      l: String(s.l), i: String(s.i), cl: String(s.cl), ci: String(s.ci), rl: String(s.rl), ri: String(s.ri), treat: String(r.treat ?? ""), planned: String(r.planned ?? ""), status: String(r.status ?? ""), review: String(r.review ?? "") } };
+  };
+  return parsed.filter((p) => p.result !== "Skip" && p._apply).map((p, k): ImportDiffRow => {
+    const a = p._apply as Apply; const real = DATA.risks.find((x) => x.id === a.id); const earlier = work.get(a.id); const cur = earlier ?? real;
+    const since: ImportDiffSince = earlier ? null : a.mode === "Update" ? (!real ? "removed" : !before?.[a.id] ? "unknown" : riskVersion(real) !== before[a.id] ? "changed" : "same") : real ? "created" : null;
+    const row = { n: k + 1, id: a.id, since, unchanged: 0, changes: [] };
+    if (a.mode === "New" && real) return { ...row, title: a.title, kind: "skipped", notes: ["The row is skipped: an import never replaces an existing risk with a new one."] };
+    if (a.mode === "Update" && !cur) return { ...row, title: a.title, kind: "skipped", notes: ["The row is skipped."] };
+    if (a.mode === "Update" && cur.status === "Closed") return { ...row, title: String(cur.title ?? ""), kind: "closed", notes: ["Closed risks are final: the import leaves this one unchanged."] };
+    if (a.mode === "Update") { // a repeated id (compute() makes it an update) changes the risk as the earlier row leaves it
+      const next = JSON.parse(JSON.stringify(cur)); const h0 = (next.history ?? []).length;
+      importInto(next, a, editor, today);
+      const notes: string[] = [...(earlier ? ["An earlier row of this file also changes this risk; this row applies after it."] : []), ...(next.history ?? []).slice(h0).map((x: { a: string }) => String(x.a))];
+      if (riskReviewResets(next.review)) next.review = "Draft"; // GAP-030 (riskResetReview): shown as the Review field's change
+      const eff = riskScoreEffect(next, riskScoresOf(next));
+      if (eff.withdraws) { next.status = "Open"; next.treat = "Mitigate"; notes.push(`The acceptance no longer holds (${eff.withdraws}), so the risk becomes Open.`); }
+      if (eff.cancelsPending) notes.push("The acceptance waiting for its Board evidence to be verified is cancelled: the residual score changes.");
+      work.set(a.id, next);
+      return { ...row, title: a.title, kind: "update", ...importChanges(shown(cur), shown(next)), notes };
+    }
+    const r = importedRisk(a, editor, fn, today); work.set(a.id, r);
+    const notes: string[] = [];
+    if (a.treat === "Accept") notes.push("The file asks for treatment Accept; a new risk starts as Mitigate (record an acceptance through the workflow).");
+    if (a.status === "Accepted") notes.push("The file asks for status Accepted; a new risk is never accepted, so it starts Open.");
+    return { ...row, title: a.title, kind: "new", ...importChanges(null, shown(r)), notes };
+  });
 }

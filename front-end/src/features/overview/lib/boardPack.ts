@@ -6,7 +6,8 @@ import { esc } from "@/lib/format";
 import { longDate } from "@/lib/greeting";
 import { getMe } from "@/lib/audit";
 import { fwReadiness } from "@/lib/frameworks";
-import { metrics, risksAboveAppetite, sCur } from "@/lib/metrics";
+import { RISK_APPETITE, metrics, risksAboveAppetite, sCur } from "@/lib/metrics";
+import { RISK_APPETITE_LABEL, RISK_BOARD_THRESHOLD } from "@/lib/rulesWs";
 import { API_ON, modAllowed } from "@/lib/rbac";
 import { appStore } from "@/lib/store";
 import { apiFetch } from "@/services/http";
@@ -66,7 +67,7 @@ export function boardPackHTML(kind: BoardPackKind = "file"): string {
  const role=appStore.get().role; const sees=(m: string)=>!API_ON||modAllowed(role,"ws",m);
  const hidden=(n: number,what: string)=>`<tr><td colspan="5" class="bp-empty">${n} ${what}. Your role does not open this module, so the detail is not included.</td></tr>`;
  const risks=risksAboveAppetite().slice(0,8);
- const riskRows=!sees("risk")?hidden(M.aboveAppetite,"risks above appetite"):risks.length?risks.map(r=>`<tr><td class="bp-id">${esc(r.id)}</td><td>${esc(r.title)}</td><td>${esc(r.owner)}</td><td>${esc(r.treat)}</td><td class="bp-ctr"><span class="bp-score">${sCur(r)}</span></td></tr>`).join(""):`<tr><td colspan="5" class="bp-empty">No risks currently above appetite.</td></tr>`;
+ const riskRows=!sees("risk")?hidden(M.aboveAppetite,"risks above appetite (watch level)"):risks.length?risks.map(r=>`<tr><td class="bp-id">${esc(r.id)}</td><td>${esc(r.title)}</td><td>${esc(r.owner)}</td><td>${esc(r.treat)}</td><td class="bp-ctr"><span class="bp-score">${sCur(r)}</span></td></tr>`).join(""):`<tr><td colspan="5" class="bp-empty">No risks currently above appetite (watch level).</td></tr>`;
  const issues=DATA.issues.filter(i=>i.status!=='Closed').slice(0,8);
  const issRows=!sees("issues")?hidden(M.openIssues,"open issues"):issues.length?issues.map(i=>`<tr><td class="bp-id">${esc(i.id)}</td><td>${esc(i.title)}</td><td><span class="bp-sev bp-sev-${String(i.sev||'').toLowerCase().replace(/[^a-z]/g,'')}">${esc(i.sev)}</span></td><td>${esc(i.owner)}</td><td>${esc(i.due)}</td></tr>`).join(""):`<tr><td colspan="5" class="bp-empty">No open issues.</td></tr>`;
  const audits=DATA.audits.filter(a=>a.stage!=='Complete');
@@ -135,15 +136,16 @@ export function boardPackHTML(kind: BoardPackKind = "file"): string {
    </div>
    <div class="bp-body">
      <div class="bp-section"><div class="bp-h"><span class="n">1</span><h2>Executive summary</h2></div>
-       <p class="bp-lede">${M.overdueControls} control${M.overdueControls===1?'':'s'} failing and ${M.openIssues} open issue${M.openIssues===1?'':'s'} need attention; ${M.aboveAppetite} risk${M.aboveAppetite===1?'':'s'} sit above appetite. Weighted compliance stands at ${M.compliance}%.</p>
-       <div class="bp-kpis">${kpi(M.compliance+'%','Weighted compliance','accent')}${kpi(M.openRisks,'Open risks ('+M.aboveAppetite+' above appetite)','warn')}${kpi(M.overdueControls,'Controls failing','bad')}${kpi(M.openIssues,'Open issues')}${kpi(M.upcomingAudits,'Upcoming audits','accent')}${kpi(M.vendorDue,'Vendor reviews due','warn')}</div>
+       <p class="bp-lede">${M.overdueControls} control${M.overdueControls===1?'':'s'} failing and ${M.openIssues} open issue${M.openIssues===1?'':'s'} need attention; ${M.aboveAppetite} risk${M.aboveAppetite===1?'':'s'} sit above the risk appetite (watch level). Weighted compliance stands at ${M.compliance}%.</p>
+       <div class="bp-kpis">${kpi(M.compliance+'%','Weighted compliance','accent')}${kpi(M.openRisks,'Open risks, '+M.aboveAppetite+' above appetite (watch level)','warn')}${kpi(M.overdueControls,'Controls failing','bad')}${kpi(M.openIssues,'Open issues')}${kpi(M.upcomingAudits,'Upcoming audits','accent')}${kpi(M.vendorDue,'Vendor reviews due','warn')}</div>
      </div>
      <div class="bp-section"><div class="bp-h"><span class="n">2</span><h2>Framework readiness</h2></div>${fwBars}</div>
      <div class="bp-section"><div class="bp-h"><span class="n">3</span><h2>Control coverage</h2></div>
        <p class="bp-lede">Implemented %, framework × control category. Each cell is controls passing ÷ controls mapped to that framework in that category; “—” means no mapped controls.</p>
        <div class="bp-cov-table"><table><thead>${covHead}</thead><tbody>${covBody}</tbody></table></div>
      </div>
-     <div class="bp-section"><div class="bp-h"><span class="n">4</span><h2>Risks above appetite</h2></div>
+     <div class="bp-section"><div class="bp-h"><span class="n">4</span><h2>Risks above appetite (watch level)</h2></div>
+       <p class="bp-lede">${RISK_APPETITE_LABEL}: ${RISK_APPETITE}. An open risk whose current score is ${RISK_APPETITE} or more needs treatment. Separately, Board approval is needed to accept a residual score above ${RISK_BOARD_THRESHOLD}: that is the most that can be accepted without the Board.</p>
        <table class="bp-table"><thead><tr><th>ID</th><th>Risk</th><th>Owner</th><th>Treatment</th><th class="bp-ctr">Current</th></tr></thead><tbody>${riskRows}</tbody></table></div>
      <div class="bp-section"><div class="bp-h"><span class="n">5</span><h2>Open issues</h2></div>
        <table class="bp-table"><thead><tr><th>ID</th><th>Issue</th><th>Severity</th><th>Owner</th><th>Due</th></tr></thead><tbody>${issRows}</tbody></table></div>

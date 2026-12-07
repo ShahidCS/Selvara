@@ -186,7 +186,7 @@ describe("people", () => {
 describe("access", () => {
   it("employees request for themselves; a privileged request needs a second, different admin or owner; grants appear only on the final approval", async () => {
     const { jordan, casey, priya } = await team();
-    expect((await call("POST", "ws/access/requests", { system: "Analytics warehouse", level: "Read", userId: jordan.id }, priya.cookie)).body).toEqual({ error: "Employees can only request access for themselves." });
+    expect((await call("POST", "ws/access/requests", { system: "Analytics warehouse", level: "Read", userId: jordan.id }, priya.cookie)).body).toEqual({ error: "Members can only request access for themselves." });
     const r1 = body<{ id: string }>(await call("POST", "ws/access/requests", { system: "Analytics warehouse", level: "Read", reason: "Q4 reporting" }, priya.cookie)).id;
     expect((await call("POST", "ws/access/requests", { system: "Analytics warehouse", level: "Read", reason: "Q4 reporting" }, priya.cookie)).status).toBe(400); // already pending
     expect((await call("POST", `ws/access/requests/${r1}/decision`, { decision: "Approved", reason: "Needed for reporting" }, priya.cookie)).status).toBe(403);

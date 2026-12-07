@@ -1,6 +1,8 @@
 import { Chip, DataTable, Icon, StatusChip, type DTColumn, type DTRowAction } from "@/components/ui";
+import { PendingApprovals } from "@/components/kit/admin/PendingApprovals";
 import { useLayer } from "@/hooks/useLayer";
 import { sodMessage } from "@/lib/elevation";
+import { bumpData } from "@/lib/store";
 import { useGo } from "@/lib/route";
 import * as svc from "@/services/customers";
 import { useGate } from "@/components/kit/admin/ElevateGate";
@@ -65,6 +67,8 @@ export function UsersTab({ cid }: { cid: string }) {
   }
   return (
     <>
+      {/* Owner decision 2026-12-06: role changes wait here for a second elevated super admin (every customer's, each title names it). */}
+      <PendingApprovals prefix={svc.USER_ROLE_KIND} title="Pending role changes" run={async (id, ok, reason) => { svc.decideUserRole(id, ok, reason); bumpData(); }} withdraw={async (id) => { svc.withdrawUserRole(id); bumpData(); }} />
       <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "6px 8px", marginBottom: 10 }}>
         <div style={{ flex: "1 1 220px", minWidth: 0 }}><div className="sectitle" style={{ margin: 0 }}>Directory, {cn}</div><span className="meta">Tenant {cid}</span></div>
         {addBtn}

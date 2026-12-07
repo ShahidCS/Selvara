@@ -132,12 +132,22 @@ describe("an elevation needs a fresh passkey assertion with user verification (G
 
 type Head = { scope: string; n: number; hash: string; at: string };
 type Check = { intact: boolean; firstBad: number | null; reason: string | null; entries: number; head: { n: number; hash: string }; anchor?: { contained: boolean; reason: string } };
+/** Owner decision 2026-12-05: the log's export is asked for, a second elevated super admin approves it, and the asker downloads it once. */
+async function exportLog(asker: string, day: string) {
+  const dana = await superAdmin("dana@platform.example", "Dana Whitfield");
+  expect((await elevate(dana.cookie, await signed(dana.key, dana.cookie))).status).toBe(200);
+  const q = await call("POST", "admin/audit/export-requests", { what: "log", from: day, to: day, reason: "Keep the chain head for a later check" }, asker); expect(q.status).toBe(202);
+  const id = body<{ id: string }>(q).id;
+  expect((await call("POST", `admin/approvals/${id}/approve`, { reason: "Checked the range and the reason" }, dana.cookie)).status).toBe(200);
+  const r = await call("POST", `admin/audit/export-requests/${id}/download`, {}, asker); expect(r.status).toBe(200);
+  return body<{ entries: unknown[]; chainHead: Head }>(r);
+}
 describe("the platform chain's head goes out with exports and is checked (GAP-069)", () => {
   it("the export carries the head; verify checks the newest entry against it and an exported head is checked later", async () => {
     const sam = await member("sam@platform.example", "support", "Sam Hayes");
     for (let i = 0; i < 5; i++) await store.audit({ at: clock + i, actor: "Platform job", action: "platform.test.entry", target: `#${i}`, cat: "System", space: "admin", ip: "system" });
     const day = new Date(clock).toISOString().slice(0, 10);
-    const ex = body<{ entries: unknown[]; chainHead: Head }>(await call("POST", "admin/audit/export", { from: day, to: day }, sam.cookie));
+    const ex = await exportLog(sam.cookie, day);
     expect(ex.chainHead).toMatchObject({ scope: "platform", n: expect.any(Number), hash: expect.stringMatching(/^[0-9a-f]{64}$/), at: expect.stringMatching(/Z$/) });
     const head = { n: ex.chainHead.n, hash: ex.chainHead.hash };
     const v = body<Check>(await call("POST", "admin/audit/verify", { expectedHead: head }, sam.cookie));
@@ -154,7 +164,7 @@ describe("the platform chain's head goes out with exports and is checked (GAP-06
   it("an exported head finds a chain rewritten together with its head, which verification alone cannot", async () => {
     const sam = await member("sam@platform.example", "support", "Sam Hayes");
     const day = new Date(clock).toISOString().slice(0, 10);
-    const head = body<{ chainHead: Head }>(await call("POST", "admin/audit/export", { from: day, to: day }, sam.cookie)).chainHead;
+    const head = (await exportLog(sam.cookie, day)).chainHead;
     // remove every platform entry from the exported head on, rewind the head, and write different entries in their place
     const platform = store.auditLog.filter((x) => !x.tenantId);
     for (const x of platform.slice(head.n - 1)) store.auditLog.splice(store.auditLog.indexOf(x), 1);

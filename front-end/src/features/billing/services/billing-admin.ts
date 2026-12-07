@@ -111,19 +111,47 @@ function applyPricing(p: PricingPayload, approver: string, initiator: string) {
 }
 
 /** Prototype: invoiceAction (looked up by invoice id instead of array index). "Mark paid" is no longer a plain action: it is a manual override and goes
- *  through financeRequest (dual control). Only Retry / Void remain here, with elevation + audit. Void on anything not already "Void" (source). */
-export type InvoiceAction = "Retry" | "Void";
+ *  through financeRequest (dual control). A void is a request too (requestVoid). Only Retry remains here, with elevation + audit. */
+export type InvoiceAction = "Retry";
 export function invoiceAction(cid: string, invId: string, action: InvoiceAction) {
   return viaApi<{ id: string; name: string }>(() => {
-    guard(action === "Void" ? "voiding an invoice" : "payment retries"); const c = findCustomer(cid); if (!c) throw new ApiError(404, "Unknown customer");
+    if (action !== "Retry") throw new ApiError(400, "Unknown action");
+    guard("payment retries"); const c = findCustomer(cid); if (!c) throw new ApiError(404, "Unknown customer");
     const iv = c.invoices.find((x: any) => x.id === invId); if (!iv) throw new ApiError(404, "Unknown invoice");
-    if (action === "Retry" && iv.status !== "Past due") throw new SodError("Invoice is not past due.");
-    if (action === "Retry" && billingStopped(c)) { audit("invoice.payment_retry.refused", iv.id + ", " + c.name + ": the company is " + stoppedWord(c), { tenant: cid }); throw new SodError(BILLING_STOPPED); }
-    if (action === "Void" && iv.status === "Void") throw new SodError("Invoice is already void.");
-    if (action === "Void") { audit("invoice.voided", iv.id + ", " + c.name, { tenant: cid, before: iv.status, after: "Void" }); iv.status = "Void"; }
-    else audit("invoice.payment_retried", iv.id + ", " + c.name, { tenant: cid });
+    if (iv.status !== "Past due") throw new SodError("Invoice is not past due.");
+    if (billingStopped(c)) { audit("invoice.payment_retry.refused", iv.id + ", " + c.name + ": the company is " + stoppedWord(c), { tenant: cid }); throw new SodError(BILLING_STOPPED); }
+    audit("invoice.payment_retried", iv.id + ", " + c.name, { tenant: cid });
     return { id: iv.id, name: c.name };
   }, () => post<{ id: string; name: string }>(`/billing/${encodeURIComponent(cid)}/invoices/${encodeURIComponent(invId)}/${action.toLowerCase()}`, {}));
+}
+
+/* ---------- void: owner decision 2026-12-06, every void needs a second elevated super admin, as a write-off does, whatever the amount ---------- */
+export const VOID_KIND = "billing.void";
+interface VoidPayload { cid: string; invId: string; reason: string; ticket: string; summary: string }
+function voidTarget(cid: string, invId: string) {
+  const c = findCustomer(cid); if (!c) throw new ApiError(404, "Unknown customer");
+  const iv = c.invoices.find((x: any) => x.id === invId); if (!iv) throw new ApiError(404, "Unknown invoice");
+  if (iv.status === "Void") throw new SodError("Invoice is already void.");
+  return { c, iv };
+}
+/** Asks to void an invoice: reason (>= 15 characters) and ticket; an elevated super admin asks, a DIFFERENT elevated super admin approves it
+ *  (Pending approvals on the Billing page; 24 hours). Nothing changes until then. */
+export function requestVoid(cid: string, invId: string, reasonRaw: string, ticketRaw: string) {
+  return viaApi<FinanceOutcome>(() => {
+    guard("voiding an invoice", "super");
+    const reason = clampText(reasonRaw, 300); if (reason.length < ELEV_REASON_MIN) throw new SodError(`Enter a reason of at least ${ELEV_REASON_MIN} characters.`);
+    const ticket = String(ticketRaw || "").trim(); if (!validTicket(ticket)) throw new SodError("Enter a ticket reference such as FIN-1234.");
+    const { c, iv } = voidTarget(cid, invId);
+    const summary = `Void ${money(invTotal(iv), String(iv.cur || c.currency))}`;
+    const p: VoidPayload = { cid, invId, reason, ticket, summary };
+    const approval = createAdminApproval({ kind: VOID_KIND, title: `${summary} on ${invId}, ${c.name} (${ticket})`, subject: cid + "/" + invId, payload: { ...p }, ticket });
+    return { outcome: "pending" as const, approval, message: `Void of ${invId} sent for approval by a second super admin` };
+  }, () => post<FinanceOutcome>(`/billing/${encodeURIComponent(cid)}/invoices/${encodeURIComponent(invId)}/void`, { reason: reasonRaw, ticket: ticketRaw }));
+}
+function applyVoid(p: VoidPayload, approver: string, initiator: string) {
+  const { c, iv } = voidTarget(p.cid, p.invId); const before = iv.status;
+  iv.status = "Void";
+  adminLog("invoice.voided", p.invId + ", " + c.name, { tenant: p.cid, before, after: `Void; ${p.summary}; reason: ${p.reason}; ticket ${p.ticket}; initiator ${initiator}; second approver ${approver}`, categories: ["Billing"] });
 }
 
 /* ---------- finance dual control: credit, refund, write-off, manual mark paid (docs/security/SOD_MATRIX.md section 3) ---------- */
@@ -191,9 +219,12 @@ export function decideFinance(id: string, ok: boolean, reason: string) {
   return viaApi<Approval>(() => decideAdminApproval(PREFIX, id, ok, reason,
     (a) => {
       if (a.kind === PRICING_KIND) { const bad = pricingError(a.payload as unknown as PricingPayload); if (bad) throw new SodError(bad.msg); return; }
+      if (a.kind === VOID_KIND) { const v = a.payload as unknown as VoidPayload; voidTarget(v.cid, v.invId); return; }
       const p = a.payload as unknown as FinancePayload; financeTarget(p.kind, p.cid, p.invId, p.amount);
     },
-    (a) => (a.kind === PRICING_KIND ? applyPricing(a.payload as unknown as PricingPayload, getActor().name, a.requestedBy) : applyFinance(a.payload as unknown as FinancePayload, getActor().name, a.requestedBy))),
+    (a) => (a.kind === PRICING_KIND ? applyPricing(a.payload as unknown as PricingPayload, getActor().name, a.requestedBy)
+      : a.kind === VOID_KIND ? applyVoid(a.payload as unknown as VoidPayload, getActor().name, a.requestedBy)
+      : applyFinance(a.payload as unknown as FinancePayload, getActor().name, a.requestedBy))),
   () => post<Approval>(`/billing/approvals/${encodeURIComponent(id)}/${ok ? "approve" : "reject"}`, { reason }));
 }
 export function withdrawFinance(id: string) {

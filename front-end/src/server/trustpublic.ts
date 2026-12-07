@@ -6,7 +6,8 @@
    only to a verified visitor they were granted to (as a viewer of their company's account), who opens them after accepting the NDA
    themselves (security fix F1-02).
    - Verifying: a work email (personal and temporary domains refused), a one-time code by email, then a visitor session for this company
-     (server/visitor.ts). Without email set up, the page is read-only and says so.
+     (server/visitor.ts). Without email set up, the page is read-only and says so. A wrong code tried against the live code is recorded in the
+     company's log (trust.visitor.code_failed, attempt n of 5; owner decision 2026-12-05, as the vendor portal), never the code itself.
    - Requests: for "Documents under NDA" with a reason (the approver chooses which to grant), 3 an hour per address, one pending at a time, 200 pending at most; a blocked domain may ask, but its requests cannot be
      approved. Questions to the chatbot: 20 an hour per network address, answered only from verified answers. Paging phase 1b: the limits
      count the requests by address, status and time (targeted reads), never in a list cut at 5,000 (trust requests are never pruned).
@@ -23,11 +24,11 @@ import { createHash, randomBytes } from "node:crypto";
 import type { Req, Res } from "./core";
 import { mailConfigured, maskEmail, sendMail } from "./mail";
 import type { Deps } from "./types";
-import { checkCode, endVisitor, sendCode, visitorOf, workEmailBlock, type Visitor } from "./visitor";
+import { checkCode, endVisitor, sendCode, visitorOf, workEmailBlock, type Visitor, type WrongCode } from "./visitor";
 import { onCommitted } from "./ws/common";
 import type { Answer } from "./ws/questionnaires";
 import { WsConflict, WsRefused, cursorOf, type Actor, type Rec, type ScanCursor, type WsTx } from "./ws/store";
-import { logFailure } from "./errors";
+import { logFailure, logSecurityEvent } from "./errors";
 import { accountFor, accountsOf, activity, personAccess, blockedBy, botAnswer, labelOf, NEEDS_PERSON, pageView, settings, visitorKey, type Chat, type Resource, type Settings, type TrustRequest } from "./ws/trust";
 import { isNdaDoc, NDA_DOCS, sectionsOf } from "@/lib/trustSections";
 import { companyClosing } from "./closing";
@@ -97,10 +98,20 @@ const verify = guard(async (d, r) => {
   const tenantId = await onPage(d, r, r.path[1], async (_t, tid) => tid); if (!tenantId) return err(404, NOT_PUBLIC);
   const email = s(r.body.email, 254).toLowerCase();
   const res = await checkCode(d, r, { tenantId, purpose: "trust", subject: "visitor", email }, s(r.body.code, 12));
-  if (res.ok === false) return err(400, res.error);
+  if (res.ok === false) { if (res.wrong) await wrongCode(d, r, tenantId, email, res.wrong); return err(400, res.error); }
   await d.ws.tx(actorFor(tenantId, r.ip, { tenantId, email } as Visitor), d.now(), (t) => t.audit("trust.visitor.verified", maskEmail(email), "Policy"));
   return ok({ ok: true }, [res.cookie]);
 });
+/** Owner decision 2026-12-05, as the vendor portal does (GAP-056 follow-up): a wrong emailed code tried against the live code of this address
+ *  is recorded in the company's log (trust.visitor.code_failed, "attempt n of 5"; the fifth says the code no longer works) and the security
+ *  log (a hash instead of the address). Never the code typed, and no more about the visitor than the masked address every visitor entry
+ *  carries. A code goes only to the address that asked, works for 5 tries, and at most 5 are sent an hour (visitor.ts), so one address writes
+ *  at most 25 entries an hour; tries without a live code (an expired or used code, the hourly limit) write nothing. */
+async function wrongCode(d: Deps, r: Req, tenantId: string, email: string, w: WrongCode) {
+  logSecurityEvent({ event: "trust-public.code.failed", route: "POST trust-public/:ref/verify", ip: r.ip, subject: h(`log-subject|${email}`).slice(0, 16) }, d.now());
+  await d.ws.tx(actorFor(tenantId, r.ip, { tenantId, email } as Visitor), d.now(), (t) => t.audit("trust.visitor.code_failed",
+    `Public page: emailed code not accepted (attempt ${w.attempt} of 5)${w.ended ? "; that code no longer works, a new one is needed" : ""}`, "Policy"));
+}
 /** A verified visitor of this page, or a refusal. */
 const verified = (v: Visitor | null): Visitor => v ?? bad("Confirm your email address first.", 401);
 const NO_DOC = "Document not found.";

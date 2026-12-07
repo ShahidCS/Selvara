@@ -7,10 +7,11 @@ import plans from "@/data/plans.json";
 import { CUSTOMERS, REGION_TREE, TENANT_ADMINS, custList } from "@/lib/platform";
 import { adminLog } from "@/lib/adminAudit";
 import { ELEV_REASON_MIN, assertElevated, ticketNote, validTicket } from "@/lib/elevation";
-import { createAdminApproval, decideAdminApproval } from "@/lib/adminApprovals";
-import { getApproval } from "@/lib/approvals";
+import { createAdminApproval, decideAdminApproval, withdrawAdminApproval } from "@/lib/adminApprovals";
+import { getApproval, sweepExpired, type Approval } from "@/lib/approvals";
 import { modAllowed } from "@/lib/rbac";
-import { SodError, assertRole, isSamePerson } from "@/lib/sod";
+import { reasonBlock } from "@/lib/rules";
+import { SodError, assertRole, getActor, isSamePerson } from "@/lib/sod";
 import { appStore } from "@/lib/store";
 import { USERS, nextUserId, usersFor, type TenantUser } from "@/lib/tenantUsers";
 import { clampText, isEmail } from "@/lib/security";
@@ -152,21 +153,49 @@ export function createUser(cid: string, v: UserInput) {
     USERS.push(u); audit("user.created", u.name + " (" + u.role + "), " + cu.name, { tenant: cid }); return u;
   }, () => post<TenantUser>(`/customers/${encodeURIComponent(cid)}/users`, v));
 }
-/** Prototype: uSave (Object.assign of name/email/role/country). */
+/** Prototype: uSave (Object.assign of name/email/country). The role is never changed here: a role change is a request (requestUserRole). */
 export function saveUser(cid: string, uid: string, v: UserInput) {
   return viaApi<TenantUser>(() => {
-    guard("tenant user changes"); const u = userOf(cid, uid); Object.assign(u, checkUser(v));
+    guard("tenant user changes"); const u = userOf(cid, uid); const c = checkUser(v);
+    if (c.role !== u.role) throw new SodError(ROLE_VIA_REQUEST);
+    Object.assign(u, c);
     audit("user.updated", u.name + ", " + must(cid).name, { tenant: cid }); return u;
   }, () => post<TenantUser>(`/customers/${encodeURIComponent(cid)}/users/${encodeURIComponent(uid)}`, v));
 }
-/** Prototype: uDoRole. Returns the previous role, or null when nothing changed. */
-export function changeUserRole(cid: string, uid: string, role: string) {
-  return viaApi<{ from: string; to: string } | null>(() => {
-    guard("tenant user role changes"); const u = userOf(cid, uid); if (!(USER_ROLES as string[]).includes(role)) throw new ApiError(400, "Unknown role");
-    if (role === u.role) return null; const from = u.role; u.role = role;
-    audit("user.role.changed", u.name + ": " + from + " → " + role, { tenant: cid, before: from, after: role }); return { from, to: role };
-  }, () => post<{ from: string; to: string } | null>(`/customers/${encodeURIComponent(cid)}/users/${encodeURIComponent(uid)}/role`, { role }));
+
+/* ---- Owner decision 2026-12-06: a tenant user's role change by platform staff needs a second elevated super admin ----
+ * An elevated super admin asks with a reason (10+ characters); a DIFFERENT elevated super admin approves within 24 hours (the shared admin
+ * approvals: never the requester). The user's customer and current role are checked again when it is approved. The request, the decision,
+ * an expiry and the change are written to the admin log. The server has no such action: platform staff never change a company's roles
+ * there (its admins do, with their own four eyes, in Team & Rules). */
+export const USER_ROLE_KIND = "customer.user-role";
+export const ROLE_VIA_REQUEST = "A role change needs a second elevated super admin. Use Change role.";
+interface RolePayload { cid: string; uid: string; name: string; from: string; to: string; reason: string }
+/** Asks to change a tenant user's role. Nothing changes until another elevated super admin approves. */
+export function requestUserRole(cid: string, uid: string, role: string, reasonRaw: string) {
+  return viaApi<Approval>(() => {
+    guard("tenant user role changes"); const u = userOf(cid, uid); const c = must(cid);
+    if (!(USER_ROLES as string[]).includes(role)) throw new ApiError(400, "Unknown role");
+    if (role === u.role) throw new SodError(`${u.name} already has the ${role} role.`);
+    const reason = clampText(reasonRaw, 300); const short = reasonBlock(reason); if (short) throw new SodError(short);
+    const p: RolePayload = { cid, uid, name: u.name, from: u.role, to: role, reason };
+    return createAdminApproval({ kind: USER_ROLE_KIND, title: `Change ${u.name}'s role at ${c.name}: ${u.role} → ${role}`, subject: cid + "/" + uid, payload: { ...p }, ticket: "" });
+  }, () => post<Approval>(`/customers/${encodeURIComponent(cid)}/users/${encodeURIComponent(uid)}/role`, { role, reason: reasonRaw }));
 }
+/** Approve or reject (a different elevated super admin, reason 10+ characters). Approval checks the user is still in that customer with the
+ *  role the request started from, then changes it and records user.role.changed with both names. */
+export function decideUserRole(approvalId: string, approveIt: boolean, reason: string) {
+  sweepExpired(); // a request that ran out is recorded as expired first (as the server does)
+  return decideAdminApproval(USER_ROLE_KIND, approvalId, approveIt, reason, (a) => {
+    const p = a.payload as unknown as RolePayload; const u = findUser(p.uid);
+    if (!u || u.custId !== p.cid) throw new SodError(`${p.name} is no longer a user of this customer. Reject this request.`);
+    if (u.role !== p.from) throw new SodError(`${p.name}'s role changed since the request (now ${u.role}). Reject this request.`);
+  }, (a) => {
+    const p = a.payload as unknown as RolePayload; const u = userOf(p.cid, p.uid); u.role = p.to;
+    audit("user.role.changed", u.name + ": " + p.from + " → " + p.to + ", " + must(p.cid).name, { tenant: p.cid, before: p.from, after: `${p.to}; reason: ${p.reason}; requested by ${a.requestedBy}; approved by ${getActor().name} (${a.id})` });
+  });
+}
+export const withdrawUserRole = (approvalId: string) => withdrawAdminApproval(USER_ROLE_KIND, approvalId);
 
 /* ---- GAP-077: closing a company (demonstration build; the server does this with migration 0022, src/server/closure.ts) ----
  * An elevated super admin asks with a reason and a ticket; a different elevated super admin approves (four eyes, the shared admin

@@ -3,9 +3,13 @@
    - The list pages through the platform's own entries, newest first, optionally for a range of whole UTC days and one exact action.
    - The platform's Record of Processing Activities (GDPR Article 30) is kept in the code (src/data/platform.json, ROPA) and changes only by a
      reviewed release; the server serves it read-only. It is a draft for the data protection officer's review (org rule).
-   - The evidence package is a range of the platform log with the RoPA register, SHA-256 digests and the chain's state and head. */
+   - The evidence package is a range of the platform log with the RoPA register, SHA-256 digests and the chain's state and head.
+   - Owner decision 2026-12-05: each of the three files (the log for a range of days, the register, a package) is a request another elevated
+     super admin approves (EXPORT_KIND); the requester then downloads it once, within 24 hours of the approval (exportAsk, EXPORT_GRANT). */
 import { createHash } from "node:crypto";
 import plat from "@/data/platform.json";
+import { reasonBlock } from "@/lib/rules";
+import { scalarText } from "./text";
 import type { PlatformAuditRow } from "./platform";
 
 /** Entries a page of the list holds (the screen's earlier fixed 300, now with older pages). */
@@ -70,3 +74,32 @@ export function buildPackage(o: { id: string; at: number; by: string; from: stri
 }
 /** A package's reference: when it was made (UTC, to the minute) and 3 random bytes, so two made in the same minute differ. */
 export const packageId = (at: number, rnd: string) => `PEXP-${new Date(at).toISOString().slice(0, 16).replace(/[-:T]/g, "")}-${rnd.toUpperCase()}`;
+
+/* ---------------- owner decision 2026-12-05: a platform export is a request a second elevated super admin approves ---------------- */
+/** The platform approval kind of an export request (24 hours to decide, as every platform request). */
+export const EXPORT_KIND = "platform-audit-export";
+/** What an approval grants: one download by the requester, within MS of the approval. `NS` holds the grant (set when the request is approved,
+ *  taken atomically by the download: single use, as the elevation's passkey challenge); `USED_NS` only lets the list say it was downloaded. */
+export const EXPORT_GRANT = { NS: "platform-export", USED_NS: "platform-export-used", MS: 24 * 3600_000 } as const;
+export type ExportWhat = "log" | "ropa" | "package";
+/** An export request as asked and approved: what, the days (the log and a package) or the format (the register), and why. */
+export interface ExportAsk { what: ExportWhat; from: string; to: string; format: "csv" | "json"; reason: string }
+const field = (v: unknown, max: number) => scalarText(v).slice(0, max).trim();
+/** The request's details from a body, or why they are refused (deny by default: only the three exports, whole UTC days, a known format, a
+ *  reason of at least 10 characters). */
+export function exportAsk(b: Record<string, unknown>): ExportAsk | string {
+  const what = field(b.what, 10); const reason = field(b.reason, 300);
+  if (what !== "log" && what !== "ropa" && what !== "package") return "Choose what to export: the platform log, the RoPA register or an evidence package.";
+  let from = ""; let to = ""; let format: "csv" | "json";
+  if (what === "ropa") { const f = field(b.format, 4); if (f !== "json" && f !== "csv") return "Choose JSON or CSV."; format = f; }
+  else { from = field(b.from, 10); to = field(b.to, 10); const range = dayRange(from, to); if (typeof range === "string") return range; format = what === "log" ? "csv" : "json"; }
+  const short = reasonBlock(reason); if (short) return short;
+  return { what, from, to, format, reason };
+}
+/** The request's title, as the requests lists and the platform log show it. */
+export const exportTitle = (a: Pick<ExportAsk, "what" | "from" | "to" | "format">) => (a.what === "log" ? `Export the platform log, ${a.from} to ${a.to} (UTC), CSV`
+  : a.what === "ropa" ? `Export the platform's RoPA register, ${a.format.toUpperCase()}` : `Generate an evidence package of the platform log, ${a.from} to ${a.to} (UTC)`);
+/** One open request per person and export (two people may each ask for the same one: each downloads only their own). */
+export const exportSubject = (userId: string, a: ExportAsk) => `${userId}:${a.what}:${a.what === "ropa" ? a.format : `${a.from}..${a.to}`}`;
+/** What the grant holds: whose it is, and when it was approved. */
+export interface ExportGrant { requestedBy: string; approvedAt: number }

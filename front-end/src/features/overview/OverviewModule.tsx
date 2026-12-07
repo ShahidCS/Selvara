@@ -9,6 +9,7 @@ import { baseRole } from "@/lib/sod";
 import { DATA } from "@/lib/data";
 import { appStore, useData } from "@/lib/store";
 import { fwAssessed, readinessRows } from "@/lib/frameworks";
+import { ComplianceBandLegend } from "@/components/kit/ComplianceBand";
 import { metrics, openAudits, overdueIssues as listOverdueIssues, overdueVendors as listOverdueVendors } from "@/lib/metrics";
 import { getMe, wsLog } from "@/lib/audit";
 import { useGo } from "@/lib/route";
@@ -116,7 +117,7 @@ function PostureOverview() {
       <div className="scroll" style={{ flex: "1 1 auto", minHeight: 0, display: "flex", flexDirection: "column", gap: 14 }}>
       <KpiStrip label="Posture summary">
         <KpiTile label="Weighted compliance" value={anyAssessed ? M.compliance + "%" : "—"} delta={live(tile("good", `+${rise.compliance} pt${rise.compliance === 1 ? "" : "s"}`))} caption={anyAssessed ? "Across frameworks in scope" : "Not assessed yet"} />
-        <KpiTile label="Open risks" value={M.openRisks} delta={live(rise.risks ? tile("good", `${rise.risks} fewer`) : tile("flat", "No change"))} caption={`${M.aboveAppetite} above appetite`} />
+        <KpiTile label="Open risks" value={M.openRisks} delta={live(rise.risks ? tile("good", `${rise.risks} fewer`) : tile("flat", "No change"))} caption={`${M.aboveAppetite} above appetite (watch level)`} />
         <KpiTile label="Controls failing" value={M.overdueControls} delta={live(tile("bad", "1 more this week"))} caption="Need remediation" />
         <KpiTile label="Open issues" value={M.openIssues} delta={live(tile("flat", "No change"))} caption="Not yet closed" />
         <KpiTile label="Upcoming audits" value={M.upcomingAudits} caption={M.nextAuditDays === null ? "Not yet complete" : `Not yet complete · next ${M.nextAuditDays === 0 ? "today" : `in ${plural(M.nextAuditDays, "day")}`}`} />
@@ -130,7 +131,7 @@ function PostureOverview() {
           <div className="c-head"><h2>Risk posture</h2>{can("risk") ? <div className="r"><button className="btn btn-ghost sm" onClick={() => go("/ws/risk")}>Risk register</button></div> : null}</div>
           <div className="c-body scroll">
             <div className="c-toolbar"><Segmented label="Trend period" value={per} options={PERIODS} onChange={setPeriod} /></div>
-            {API_ON ? <p className="field help" style={{ margin: 0 }}>{M.openRisks} open risk{M.openRisks === 1 ? "" : "s"}, {M.aboveAppetite} above appetite. The trend for {periodRange(per)} appears here once daily figures have been recorded.</p>
+            {API_ON ? <p className="field help" style={{ margin: 0 }}>{M.openRisks} open risk{M.openRisks === 1 ? "" : "s"}, {M.aboveAppetite} above the risk appetite (watch level). The trend for {periodRange(per)} appears here once daily figures have been recorded.</p>
               : <LineChart title={`Open risks, ${periodRange(per)}`} data={openTrend.map((v, i) => ({ label: tk[i].label, value: v }))} unit="" />}
             <div className="hr" />
             <HBarList title="Open issues by severity" rows={([["High", "bad"], ["Medium", "warn"], ["Low", "muted"]] as const).map(([s, tone]) => ({ label: s, value: sev[s], tone }))} max={sevMax} />
@@ -139,7 +140,7 @@ function PostureOverview() {
         <div className="card">
           <div className="c-head"><h2>Framework readiness</h2>{can("frameworks") ? <div className="r"><button className="btn btn-ghost sm" onClick={() => go("/ws/frameworks")}>View all</button></div> : null}</div>
           <div className="c-body scroll">
-            <HBarList title="Lowest readiness first" rows={fwRank} max={100} />
+            <HBarList title="Lowest readiness first" rows={fwRank} max={100} legend={fwRank.some((r) => r.assessed) ? <ComplianceBandLegend /> : undefined} />
           </div>
         </div>
         <div className="card" data-tour="overview-attention">
